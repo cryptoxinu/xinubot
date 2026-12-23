@@ -1078,7 +1078,8 @@ already trades.
 
 ## D47. A system a bot builds is sandboxed code that sleeps
 
-**Decision.** A request to research stocks, or to do anything else that must keep working, is answered with a system: code the bot writes, with tests, its own data and steps
+**Decision.** A request to research stocks, or to do anything else that must keep working, is answered with a
+system: code the bot writes, with tests, its own data and steps
 on the scheduler (R-180 to R-184, lane L41). It runs in the command sandbox of the host with a Python the daemon
 supplies and pins, as jobs that start, run and end. It calls no model unless a step is marked as a judgement.
 

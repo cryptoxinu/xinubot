@@ -45,7 +45,7 @@ Only these. Do not load the rest of the plan.
 - `02-architecture.md` sections 5, 8 ("Kill switch", spending limits), 11; `03-decisions.md` D04, D24
 - `04-security.md` the ids under "Security requirements"; ST-17, ST-47, ST-53, ST-85
 - `06-verification.md` sections 3 (the rows on quiet days), 4.8, 4.13 (priority and share rows, the two quiet days);
-  `01-product.md` scenarios S7 and S12
+  `01-product.md` scenario S7
 - "Interfaces". L19a: L03 (queue, limits, `registerSystemJob`), L06 (`setUnattendedGate`), L07 (`SandboxRunner`), L09b
   (`PushGate`), L11 (`home/`), L16 (`EgressProxy`, fetch). L19b: L14, L07 (folders)
 

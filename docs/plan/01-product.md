@@ -441,7 +441,8 @@ opening the other app shows the same rows and states. The minutes are taken with
 
 S12 and S13 are scenarios of other lanes. Setup: full access is on; the owner has a key for a market-data service.
 
-1. The owner asks the bot to research stocks and keep a portfolio. The bot answers with one sheet: what the system will do, the two sites it
+1. The owner asks the bot to research stocks and keep a portfolio. The bot answers with one sheet: what the system
+   will do, the two sites it
    calls, the two secrets it needs, the packages by name, 2 GB of disk, a balance for repairs, a weekly report, 90
    days. It says that the system runs as code, costs nothing a month in model money, and trades on paper.
 2. The owner signs once and enters the key in the secure form. The bot writes the code and its tests in its
