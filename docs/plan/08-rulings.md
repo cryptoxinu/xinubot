@@ -1585,6 +1585,16 @@ owner signed for a thread still sends. Lowering the number needs only the device
 risk 26 says what remains: words in a message can steer the wording of the answer to its own sender, and what point 3
 allows can reach that sender.
 
+**R-169. Real money, in lane L43 alone.** What a money sheet can allow: orders at a broker account the owner
+connected, and purchases and paid bookings at merchants the sheet names, through a payment instrument with a limit of
+its own. What no sheet allows: paying a person, bank transfers, withdrawals, transfers of crypto assets, margin,
+options, short selling and leverage. A sheet has one currency and four numbers that mean one thing each: for one
+order, committed today, at risk at one time, and lost in all, which is the only one called "can lose up to". The
+amount is reserved, fees included, before anything is sent. An order whose outcome is unknown is looked up and never
+sent again, and no card offers to send it anyway. A trading system runs 14 days on paper, version by version, before a
+real sheet can name it; a purchase needs no rehearsal: a merchant, a maximum and a signature. Inside the limits no
+order asks, unless the owner turns that on. A bank is only read. Nothing the product writes promises a return.
+
 ## 17. Seventh round: reminders, code first, and the systems a bot builds
 
 The owner asked that reminders and scheduled jobs simply work, that a bot asked to "be my stock picker" builds a

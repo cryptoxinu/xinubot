@@ -837,7 +837,8 @@ tier exists.
   Creating, changing or enabling one writes a version. It runs at once when it is free (R-155), when a mandate of
   the bot covers it, or under full access when it changes only the owner's own things; otherwise it runs only after
   the owner's signed approval. A script without a sheet has no network: it names whole addresses and the daemon
-  fetches them. Disabling is always allowed, with a notice and an undo when the context was untrusted, and "run now" runs the approved version.
+  fetches them. Disabling is always allowed, with a notice and an undo when the context was untrusted, and "run now"
+  runs the approved version.
 - **The morning is one card** (R-120). At 07:25 on weekdays the night's mail that needs the owner is gathered in each
   space, and code puts the results into the 07:30 brief as separate sections. An investor's mail that asks for something
   raises its own card with "Draft a reply".

@@ -59,7 +59,7 @@ The owner uses an assistant for two kinds of work:
 5. The owner can read, change and undo what a bot knows and how it behaves.
 6. The host is shared with other work. Xinu Bot uses little memory and closes what it opens.
 7. A bot works freely inside a balance the owner set, and asks only to go beyond it. Limits are counted by code, and
-   what was done is listed and undone where it can be (D45).
+   what was done is listed in one place (D45).
 
 ### 1.3 What "better than the reference product" means
 
@@ -101,8 +101,8 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 | 14 | A public repository so that checks run on hosted runners and not on this Mac | Public code, private research, hosted runners only | none (process) | iOS and daemon checks run on hosted runners; a scan finds no secret or personal data in the repository |
 | 15 | Assume the host is always on; be light and reliable; stop endless tabs; handle CAPTCHAs and blocks; search the web and X with a browser fallback; set allow, always ask or block per thing | On-demand Chrome with a tab governor, owner challenge cards, a ladder of ways to reach the web, and the policy engine | 3.1, 3.3, 8, 10, 13 | S6 and S10 pass; a test that asks for 20 tabs never holds more than 3 for one run or 8 in total, pop-ups included; each of the three rule settings is enforced on one read and one write tool |
 | 16 | Serve the real work and personal uses, write in the right voice for each, and improve by measuring | Spaces, voices, audiences, trackers, the outbound pipeline, and budgets used as gates | 7.1, 7.4, 7.6, 11, 13 | S1 to S5 pass; the voice target in 1.3 is met; each Arch 13 budget has a scripted check, in CI or on the host |
-| 17 | Do what is asked and work freely inside a balance the owner sets; do not ask all day; turn every tool on for a single owner | Full access as one signed choice at set-up, a mandate for each larger piece of work, limits counted in code, and one short list that nothing covers (D45, R-153 to R-163) | 8, 11, 13, 14 | The two scripted days stay inside `asks.week1` and `asks.week6`; ST-95, ST-96, ST-97 and ST-99 pass; the usage screen names what each mandate used while the owner was away |
-| 18 | Buy, book and trade for the owner, with real money only where the owner signed for it | Orders at a connected broker and purchases at listed merchants inside a signed money sheet, on paper first; views of broker and bank accounts that only read (D46, R-158) | 8, 14 | ST-98 passes; 14 days on paper before a real sheet can be proposed; 100 forced stops mid-order give no order placed twice |
+| 17 | Do what is asked and work freely inside a balance the owner sets; do not ask all day; turn every tool on for a single owner | Full access as one signed choice at set-up, a mandate for each larger piece of work, limits counted in code, and one short list that only a signature covers (D45, R-153 to R-164; lane L42) | 8, 11, 13, 14 | The two scripted days and the four days of R-161 stay inside their asks; ST-94 to ST-97 and ST-99 pass; the usage screen names what each mandate used while the owner was away |
+| 18 | Buy, book and trade for the owner, with real money only where the owner signed for it | A form on a site, a booking without payment included, under one sheet signed before the run (lane L46). Orders at a connected broker and purchases at listed merchants inside a signed money sheet; views of broker and bank accounts that only read (D46, R-169; lane L43) | 8, 14 | The 25-field form: 1 decision before, 0 after, 1 submission. ST-98 until L43; then 14 days on paper before a real sheet, and 100 forced stops mid-order give no order placed twice |
 | 19 | Reminders, scheduled tasks and repeating jobs must simply work | A reminder is made from the owner's words or in the app, needs no approval and fires with no model call; a job that costs nothing and only tells the owner is free; missed ones arrive once (R-165, R-168) | 11 | 200 reminders fire with 0 model requests and 0 signatures; each late or travelling reminder arrives exactly once |
 | 20 | Bots should lean to work that needs no model call; an assistant that idles must not use up what the owner pays for | The order code, check, model is held by code; every job states its cost a month; a still day costs nothing and an away day at most 0.10 dollars; unattended work never draws on a subscription plan unless the owner named the plan for that work (R-166, R-167) | 11, 13 | `idle.still_day`, `idle.away_day`, `forms.order`, `plan.unattended` and `brief.quiet_morning` pass |
 
@@ -167,8 +167,9 @@ Setup: the owner uses the primary bot, in its Personal thread. The friend has th
    text and friend to the voice `personal-friend`.
 4. The bot drafts a short text using examples from that voice. The lint uses that voice's rules, not the Work rules.
 5. A `draft` card shows the resolved contact, number, full text, the voice and the reason: "friend in Personal texts".
-6. The owner approves: the voice is new, so the text is shown. Once the voice holds, an answer in this chat to a
-   friend the owner has written to goes without a card and is listed under "Sent for you" (R-164).
+6. The owner approves: the voice is new, so the text is shown. "From now on" on the card signs this friend for
+   texts. Once the voice holds, an answer in this chat goes without a card and is listed under "Done for you"
+   (R-163, R-164).
 7. When the undo time ends, the helper checks the signed approval and sends the text through the Messages app. The
    action is `confirmed` when the app has taken the text or it is read back, and `unconfirmed` when neither can be
    shown. It is never sent a second time to find out.
@@ -316,8 +317,8 @@ belongs to the scheduler lane.
 
 1. The bot proposes an automation: an hourly script, the page address, the text to compare, an expiry date and a budget.
 2. The script has been tried offline on recorded input, and the owner sees the result with the schedule. Nothing is
-   signed: the job calls no model, reads one public page and only tells the owner, so it is free (R-155) and is listed
-   under "Automations" with Undo.
+   signed: the job calls no model, names the one address the owner gave, which the daemon fetches for it, and only
+   tells the owner, so it is free (R-155) and is listed under "Automations" with Undo.
 3. Each hour the script fetches the page and compares the chosen part with the saved value.
 4. When nothing changed, the occurrence is logged and ends as `gated_out`. No model runs and no notification is sent.
 5. When the page changes, one background model call checks whether registration opened.
@@ -567,9 +568,9 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | 81 | Import memory from another assistant | Should | Saves re-teaching; Phase 2 | Importers in Arch 7.2, `origin=imported` |
 | 82 | Team memory review | Skip | One owner | None |
 | 83 | Launch coding agents | Later | Not among the stated uses | None yet |
-| 84 | Shopping and checkout | Should | An owner ask. Off until a money sheet names the merchant, the instrument and the limits (R-158); Phase 6 | Purchases through an instrument with its own limit; lane L43, second slice |
-| 85 | Built-in travel and dining booking | Should | The same. A booking without payment is a submission on a site under an ordinary term | Trips tracker, `trip` card; paid bookings in lane L43, second slice |
-| 86 | Bank and broker views | Should | The stock research system needs the account it reports on; views only read | Read-only connections; lane L42 |
+| 84 | Shopping and checkout | Should | An owner ask. A hard block until lane L43; then a merchant, a maximum and a signature (R-169); Phase 6 | Purchases through an instrument with its own limit; L43c |
+| 85 | Built-in travel and dining booking | Should | A booking without payment is a form on a site (lane L46). A paid one is a purchase | Trips tracker, `trip` card; L46, L43c |
+| 86 | Bank and broker views | Should | The stock research system needs the account it reports on; views only read | Read-only connections; L43a |
 | 87 | X account actions | Should | One more channel of the owner: posts and replies go through the outbound path as sends to the public | Lane L44; X search stays row 104 |
 | 88 | Plans, credits and referrals | Skip | No billing (Arch 14) | None |
 | 89 | Usage breakdown | Must | Running out of usage is a main complaint | `usage` by bot, run and automation; money left, the date a limit is reached at this week's pace, credit loaded with each provider, quota and reset time |
@@ -625,8 +626,8 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
-| X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap (D45) |
-| X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet: paper first, real as a separate signature, limits for each order and day, orders sent once, a daily comparison with the account, instant stop; lanes L42 and L43 (D46) |
+| X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap; lane L42, Phase 2 (D45) |
+| X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and four figures; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
 
 ### 4.9 What each milestone holds
 
@@ -707,7 +708,7 @@ R-159 decided each of these again.
   extensions.
 - Paying or sending money to a person, bank transfers, withdrawals, transfers of crypto assets, margin, options, short
   selling and leverage. Buying, paid bookings and broker orders are possible only inside a money sheet the owner
-  signed (R-158).
+  signed, from lane L43 on (R-169).
 - Any promise of a return. A backtest is past data and is called that.
 - Cloud-hosted agent computers, and cookies copied from the owner's browser.
 - Solving or evading CAPTCHAs and other site challenges, stealth browsing and disguised browser fingerprints.
@@ -756,7 +757,7 @@ table shows the answers.
 | 21 | How many seconds Send can be undone | 10. The owner can set 0 to 30. |
 | 22 | Whether the owner chooses "Full access" at set-up, and which kinds of recipient get "send" | **Full access**, as the owner said: every tool on, nothing asked inside the owner's own accounts and machines. "Send" for people the owner has written to; "show me first" for people who wrote first, new people, groups, the public and sites. Each can be moved later. |
 | 23 | Whether Work and Personal are joined | Kept apart. The setting `spaces.joined` exists for the owner to sign; an employer's rules may speak against it for Work. |
-| 24 | Which broker account and which payment instrument real money would use, and the first limits | None until the paper system has run for 14 days. Then a broker account that offers a paper environment and an API key limited to trading, and a virtual card with its own limit. The lanes L42 and L43 pick providers by a spike. |
+| 24 | Which broker account and which payment instrument real money would use, and the numbers of the sheet | None until lane L43. For trading, a broker account with a paper environment and a key limited to trading, after a system has run on paper for 14 days. For a purchase, a card with its own limit, a merchant and a maximum. The lane picks providers by a spike. |
 | 25 | Whether the owner's X account is connected for posting | Read and search first. Posting through the service's own API on the owner's own developer access, with "show me first" for the public. |
 
 ### 7.1 What the owner commits to

@@ -18,144 +18,39 @@ after it. An entry that is too long for a row has its list under a heading after
 | 7 | 2026-12-23 | Orchestrator, for the owner | L38 | Entry 6 left mail as the wiki's only source. The owner asked for the wiki of the "LLM wiki" note, which its owner feeds and corrects, so L38 becomes two slices. **L38a** is the brief of entry 6, unchanged. **L38b**, built when L38a has passed its audit, adds three things on L38a's tables, `publish` and nightly allowance: (1) text files and web pages the owner adds by hand, in either app or by a fixed phrase in the owner's own typed or spoken words with exactly one attachment or address, each stored once, `untrusted`, one source row, purged like any source; an address is fetched once through L16 as one that came unchanged from the owner, and no model, tool call or text that was read can add a source or cause a fetch; (2) the owner's own messages in chats of the space, one message a source, never from a private thread, an "only you" message or another space, and only when the signed switch lists that kind; (3) "Correct" on a line: it becomes an owner line that the job cannot drop, a later line that disagrees must name it and is shown beside it, and a purge removes it only when it names the purged source. The tool still only reads and SEC-027 keeps four writes. **New machinery, all small:** five columns and one state, the route `POST /wiki/{space}/sources` and the line route, `MemoryService.onOwnerWords` in L12 and `fetchPage` in L16. **Limits the designer states plainly:** code cannot see a disagreement the model does not mark, so the gate counts unmarked ones and the slice fails with one; PDF and office files are `unsupported` because L07 reads none; a large document is worked in by parts over up to four calls. | `lanes/L38-wiki.md`, `lanes/L12-memory.md`, `lanes/L16-search-and-fetch.md`, `08-rulings.md` R-145, `03-decisions.md` D42, `04-security.md` SEC-179, `07-contracts.md` sections 2, 4 and 6, `05-build-plan.md` sections 1 and 6, `PROGRESS.md` | accepted as asked; everything else stays in "Later" | Designer |
 | 8 | 2026-12-23 | L01 builder | L01 | What the audit of L01 changed for the lanes that call the store. No signature changed. **File cards:** the store holds the reference of the file a `file` card shows and moves it when the body changes; a lane that makes one (L07) calls no `addRef` for it, and an unknown file is `not_found`. **Card bodies:** `putCard` and `updateCard` check the cleaned body against the kind and answer `invalid_argument`; a test's stand-in needs a whole body too. **Card labels:** `updateCard` adds labels and never removes one. **Messages:** other lanes update `messages.run_id` and no other column. A message or unsent text that is over 100,000 characters once its secrets are replaced is refused. **Epoch:** only `bumpEpoch` writes it. **Reads:** a write inside `readTx` is `conflict`. **Operations:** each function of `Tx` that writes more than one row does all or nothing, also when the caller catches its error. **Listeners:** the rows they get are frozen. **Requests:** a free value in a request or in the params of a helper method states its greatest size in the schema as `x-maxSize`, counted as one for each value plus the length of each string and field name; the linter asks for it. | `lanes/L01-protocol-and-store.md`, `07-contracts.md` sections 2, 3 and 6, L02, L03, L07, L12 | in-lane | |
 | 9 | 2026-12-23 | L01 builder | L01 | The rest of the audit of L01. No signature changed. **Stopping:** every try is told at once and `need` answers `off` from that moment. `serve`, each run of modules that are not core, and each core module then have a turn, last first; a turn gets an even part of what is left of the 10 seconds, less half a second for closing the store. The `deadline` that `stop` gets is the end of the module's own turn, so L03 drains until it and no longer until the end of the stop. **Offline:** opening a connection or a port, or `fetch`, throws during `reconcile` too. **Order of `work`:** as rule 26 and R-137 say, a module that is needed starts at once, also while the look-ups of unfinished sends run; the audit asked for a wait here, which would lock up look-ups that need their connector. **Data folder:** each file in `blobs/`, `ledger/`, `run/` and `logs/` is checked, at every depth. The other folders hold what programs of the daemon write with modes of their own, or are checked by the lane that owns them (L34), so only the folder itself is. **Files:** one whose naming fails after the commit is `tool_failed` until a later use succeeds, not `not_found`. **Redaction:** a header, a field, a command-line flag or a link that names a secret is enough, whatever the value looks like; the log passes each field with its name. **Writer lock:** SQLite waits 0.5 seconds, so that a second process is refused within the 1 second of rule 8. | `lanes/L01-protocol-and-store.md`, L02, L03, L08, L16, L34 | in-lane | |
-| 10 | 2026-12-23 | Designer, for the owner | L01, L02, L03, L05, L06, L08, L09a, L09b, and later lanes | **Freedom inside a balance.** The owner asked for an assistant that does what it is asked and works freely inside a balance the owner sets. The plan asked for a signature at each new automation, script, version, package, first contact and text, and left purchases, bookings, broker and bank accounts, bot-built pages and the owner's X account out. Now: **full access**, one signed choice at set-up after which nothing inside the owner's own accounts and machines is asked about, with one choice for each of six kinds of recipient between "show me first" and "send"; the **mandate**, one signed sheet for a piece of work, with terms, reach, a balance, a report and an end; a **free list** for day one; one short list that nothing covers; **real money** only inside a signed money sheet, on paper first. The step table keeps its eight steps. The gates of 8 and 3 signatures become `asks.week1` (2) and `asks.week6` (6). The list by lane is below the table. | `01` to `08`, `PROGRESS.md`, `README.md`; `proto/` through L01 | **Granted** as R-153 to R-163, D45 and D46, SEC-190 to SEC-195, ST-95 to ST-99 and accepted risks 23 to 25. R-147 to R-152, D43, D44, SEC-180 to SEC-189, ST-90 to ST-94 and risks 21 and 22 are left free for a lane designed apart. The briefs of the lanes named below are edited by their own sessions, or by the designer for lanes not yet open; until then the rulings win over a brief (R-153 onward are later than every brief). | Designer |
-| 11 | 2026-12-23 | Orchestrator, for the owner | L06, L13a, L13b, L21, connector lanes | **A reply inside its own thread goes out unshown** under full access, also from a context with outside content, where code fixes who gets it, what goes with it, what was read for it, that it states no money, that the lint passed, and a count of 20 a day. Part 0 showed every such reply unless a term named the thread, which is most messages of a day. **Owed:** L06, tightener (a): the exception `reply_in_thread`, judged from stored facts at evaluation and again at dispatch, the fixed key `send.replies_per_day`, the rule id `full_access.reply`. L13b: the facts of a send name the origin of each attachment and each link (that thread, the owner's words in this conversation, or elsewhere), and the dispatcher counts the reply. L13a: the lint's list of commitments for each language, and a flag for an amount of money in the draft and in the newest message answered. L20a, L22, L23, L37a: `ownRecords` also holds earlier threads of the account with exactly these people. L21: a read of free and busy times with its own source entry, apart from event details. L09b and L25a: the list "Sent for you". L19a: the morning card names them. | `02`, `04`, `06`, `07`, `08` | **Granted** as R-164, SEC-196, ST-94 and accepted risk 26. | Designer |
-| 12 | 2026-12-23 | Designer, for the owner | L19a, and what it needs from L01, L03, L08, L09b, L23, L24, L27 | **Reminders, code first, quiet days.** The plan had no plain reminder, held "code before a model" only as a principle and one line of a Phase 5 skill, let a prompt alone fire every 15 minutes, and checked idleness for one hour. Now a reminder is free and fires with no model call; code classes each job and lets a prompt alone fire once a day with a reason; every job carries its cost a month; a still day and an away day are gates; the morning card calls no model on a quiet morning; jobs run at background priority and catch up once. **Owed:** L01: the card kind `reminder`, the two `/reminders` routes, `job` and `why` in `automation.json`, the provenance `system`, the key `reminders.store`, the operations `schedule.remind` and `schedule.guide`. L03 and L08: the host sample gains the memory pressure state; the refusal of a plan route for a run nobody started. L09b: a notification category `reminder` whose actions post to the state route. L20b, L22, L38a: each gather and each page job gated so that no change means no model request. L23, L24, L27: one line each, already in their briefs. | `02`, `03`, `06`, `07`, `08`, the L19 brief | **Granted** as R-165 to R-168. | Designer |
+| 10 | 2026-12-23 | Designer, for the owner | L42, L43, and the lanes that follow | **Freedom inside a balance.** The owner asked for an assistant that does what it is asked and works freely inside a balance set once. The plan asked for a signature at each new automation, script, version, package, first contact and text. Now: a **free list** for day one; **full access**, one signed choice after which the owner's own things are not asked about and messages follow one choice for each of six kinds of recipient; the **mandate**, one signed sheet for a piece of work; one short list that only a signature covers. The first form of this entry asked eight lanes that were being built to change. That is withdrawn (entry 13): lane L42 builds all of it after they are merged, and its brief holds the lists. | `01` to `08`, `PROGRESS.md`, the briefs of L42 and L43 | **Granted** as R-153 to R-164, D45, SEC-190 to SEC-196, ST-94 to ST-99 and accepted risks 23, 25 and 26. | Designer |
+| 11 | 2026-12-23 | Orchestrator, for the owner | L42d | **A reply inside its own thread goes out unshown** under full access, also from a context with outside content, where code fixes who gets it, what it drew on, that it states no money, that the lint passed, and a count of 20 a day, after the undo time. The first form of this entry listed what five lanes owed; slice L42d now does that work. | `04`, `06`, `08`, the brief of L42 | **Granted** as R-164, SEC-196, ST-94 and accepted risk 26. | Designer |
+| 12 | 2026-12-23 | Designer, for the owner | L19a | **Reminders, code first, quiet days.** The plan had no plain reminder, held "code before a model" only as a principle and one line of a Phase 5 skill, let a prompt alone fire every 15 minutes, and checked idleness for one hour. Now a reminder is free and fires with no model call; code classes each job and lets a prompt alone fire once a day with a reason; every job carries its cost a month; a still day and an away day are gates; the morning card calls no model on a quiet morning; jobs run at background priority and catch up once. L19a brings its own names (`07-contracts.md`, section 13.2) and the memory pressure state in the host sample; no lane that is being built changes. L20b, L22 and L38a gate each gather so that no change means no model request; L09b gives the push of a reminder its actions; L23, L24 and L27 have one line each in their briefs. | `02`, `03`, `06`, `07`, `08`, the L19 brief | **Granted** as R-165 to R-168. | Designer |
+| 13 | 2026-12-23 | Auditor and security reviewer, before the build | L42, L43, L19a | The audit of entries 10 and 11 (22 findings, M0-1 to M0-22) and the second security review (SH-2, SH-10, SH-11, SH-12, and SH-3, SH-5, SH-14 where they touch this design) were accepted. **Split:** nothing changes a lane that is being built; L42 builds freedom inside a balance in four slices, and real money left the base design for L43. **Rewritten in place:** R-153 to R-164, SEC-190 to SEC-196, ST-94 to ST-99, the cases of `06-verification.md`, section 4.3a. Sections 1 to 12 of `07-contracts.md`, section 4.3 of `06-verification.md`, section 8 of the architecture and the security rows of Phase 1 are back to what those lanes build. The table below says where each finding went. | `02` to `08`, the briefs of L19, L42 and L43 | **Granted.** R-169 holds the rules of money for L43. | Designer |
 
-## Entry 10: what each lane changes
+## Entry 13: where each finding went
 
-Rules R-153 to R-163 are the source. Names are those of `07-contracts.md`. "Add" means nothing existing changes.
-
-### L01, protocol and store
-
-1. Add the table `mandates` (07, section 2) and the id prefix `mnd`.
-2. Add columns: `grants.mandate_id?`, `grants.covers`, `grants.per_day?`, `grants.same_text?`; `runs.mandate?`;
-   `usage.attended`, `usage.mandate?`. `grants.subject` may hold a `SubjectClass`.
-3. `parseSignedBody` (the `OwnerBody` parser): add the kind `mandate` with `MandateBalance`. `GrantBody`: add the
-   optional fields `mandateId`, `covers`, `perDay`, `sameText`, and a subject that may be a `SubjectClass`. Add types
-   `Condition` and `RecipientKind`, and `Decision.beyond`.
-4. Vectors in `proto/vectors/signing-v1.json`: one `mandate` body with two terms, one money sheet, one `GrantBody` with
-   a class subject and every new field. A `GrantBody` without the new fields keeps the bytes it has today.
-5. Card kinds: `mandate` replaces `grant_renewal`. Event: add `mandate.changed`. Tool: add `mandate` (`status`,
-   `propose`). Routes: add the five `/mandates` routes, with `POST /mandates/confirm` among the approval-key routes.
-6. `policy_items` fixed keys: remove `text_grants`; add `full_access`, `send.<kind>` for the six kinds, `spaces.joined`.
-7. Effect class: an external effect carries `reach` (`own`, `others`, `money`) and `undoable` in its facts.
-8. Regenerate the inventory. `pnpm codegen:check` lists exactly these as missing today.
-
-### L02, gateway
-
-1. Route table: the five `/mandates` routes. `POST /mandates/confirm` is a **K** route checked by `checkOwnerSigned`;
-   `stop` and `shrink` need only the device, as `/grants/{id}/revoke` does.
-2. `GET /usage` takes `from`, `to` and `attended`. `GET /setup` gains the row `access`.
-
-### L03, run engine
-
-1. `LimitName`: add `mandate_day` and `mandate_month`. Limit keys `mandate_day:<id>` and `mandate_month:<id>`, written
-   by L06 when a sheet is confirmed. Every attempt of a run whose `runs.mandate` is set reserves against both, children
-   included (rule 20 onward).
-2. `runs.mandate?` is set when the run is made: from the automation or system that started it, from the parent, or by
-   L05 when a turn works under one mandate. `usage.mandate?` and `usage.attended` are written with each usage row.
-3. `Budget.report` takes `{ from?, to?, attended? }` and groups by mandate as well as by bot, source and automation
-   (rule 24). This is the answer to "what used this while I was away".
-4. At 80 percent of a mandate's limit one notice; at the limit `out_of_budget` with the limit's name, on one card that
-   offers "Add to the balance".
-5. A signal from L06, in its transaction, when a mandate stops: its runs are cancelled as an owner Stop cancels a run.
-6. An unattended run takes the bot's mode when `full_access` is in force. The cap at `ask` stays when it is not.
-7. A run that is not attended never takes a route marked as a subscription plan unless its mandate names that plan
-   (R-157). Today no route is so marked, so this is one refusal and one test with a fixture route.
-8. No change to the effects path, the second check at dispatch, or one send for one intent.
-
-### L05, native agent loop
-
-1. `ToolContext` gains `mandate?: string`.
-2. `ActionFacts` gains `reach?: 'own' | 'others' | 'money'` and `undoable?: boolean`, set by `Tool.facts` in code.
-3. One line written by code in the newest message, never in the frozen prefix (rule 2): whether full access is on,
-   the bot's mandates by purpose, and what is left of each meter. It is data for the model and no control.
-4. `prompt/harness.md`: act inside what was signed without asking; to go beyond it, stage one sheet with
-   `mandate.propose` and go on with the rest. No text there is the only control.
-5. Nothing else. The provider check, redaction and the tool registry are as they are.
-
-### L06, policy engine
-
-By the rule numbers of its brief.
-
-1. **Rule 2, step 1.** `purchase` stays a hard block behind one function, `setMoneyGate(fn)`, that only a money lane
-   sets. Until it is set, and whenever it answers no, the answer is `block`. Payments to a person, transfers and
-   withdrawals have no gate.
-2. **Rule 4, step 4.** Split in two. **Signature only:** `always_ask`; a crossing of spaces, unless `spaces.joined` is
-   signed; an earlier copy (rule 30); `lint_failed_twice`; a permanent delete and a rewrite of history;
-   `credential_tier1`; `install_extension` and a new connection. **A term may cover** (`Condition`): `automation`
-   (was `automation_change` and `enable_script`), `package`, `first_contact`, `group`, `several_people`, `invitation`,
-   `text`, `same_text`, `desktop_commit`, `bulk_trash` (the delete of more than 20 items when it goes to the Trash),
-   `new_bot`. Such a condition is met by a grant in force whose `covers` names it and whose subject matches, or under
-   full access when the effect's reach is `own`. `shell_floor` is removed: `sudo` is refused, and a job is an internal
-   write when it can write only its workspace and has no network. `registerFloor` takes which list a registered
-   condition is on.
-3. **Rule 5, step 5.** Read `reach`. Under `full_access`: `own` is allow, attended or not; `others` is allow when the
-   signed choice `send.<kind>` for the recipient's kind is "send" and the conditions of SEC-177 hold, else ask; the
-   kind comes from `contacts_sent`, `repliedTo`, the count of recipients and the tool. No reach stated counts as
-   `others`. Without `full_access` the unattended cap at `ask` stays (SEC-022). `computer.act` follows the same rule
-   and no longer asks in every mode.
-4. **Rule 6, step 6.** A grant matches by equal subject or by a `SubjectClass` resolved in code from the sheet's list,
-   a mail domain, a group of the owner's own contacts, or `repliedTo`; never from a tracker row, a memory or a text
-   that was read. `per_day` and `same_text` are counted in `verifyAndConsume` (rule 17). A term of a mandate that is
-   not `in_force` matches nothing.
-5. **Rule 7, tightener (a).** Under full access an `own` effect that is `undoable` stays allow in an `untrusted`
-   context, is listed with Undo and raises one `notice`. Everything else is as it is.
-6. **Internal writes (SEC-027).** The free list of R-155 is judged here from the facts of the action: an automation or
-   a system is free when its facts say no model, no tool, no account, tracker or folder, delivery to the owner only,
-   and only hosts a fetch could reach unasked. Count 20 a day for each bot.
-7. **Rules 11 and 15, choices.** `always` is shown as "From now on" and writes one term into the bot's everyday
-   mandate in that space, made at the first such answer: the request carries the `ApprovalBody`, the `GrantBody` and,
-   the first time, the `mandate` body, under one Face ID. `Decision.beyond` tells the card which term, number or reach
-   an ask would add.
-8. **Rule 16, renewal.** The daily job lists mandates that end within 7 days, and terms for helper-gated effects at 30
-   days, on one `mandate` card in its renewal form. `grant_renewal` goes.
-9. **Rule 33, grants made in Settings.** Replaced by the mandate routes: `POST /mandates/pending` stages a sheet from
-   typed fields (from the tool `mandate.propose` or from Settings), mints the `GrantBody` of each term and builds the
-   `mandate` card, which only this lane builds. `POST /mandates/confirm` verifies the `mandate` body and every
-   `GrantBody` and writes all rows or none. A widening is a new `version` of the same id; the card shows `changes[]`.
-   `POST /mandates/{id}/shrink` refuses anything that adds or raises. `POST /mandates/{id}/stop` sets `stopped`,
-   revokes the terms, signals L03 and holds the mandate's automations, in one transaction.
-10. **Staging rules (SEC-190).** A sheet staged in an `untrusted` context carries the source and may hold no money
-    balance and no `coversDisclosure`. A real-money sheet cannot be staged by a tool at all before the money lane says
-    the 14 days on paper have passed.
-11. **`policy_items`.** `full_access`, `send.<kind>` and `spaces.joined` are fixed keys that only a signed
-    confirmation sets. Narrowing any of them needs the device only. `text_grants` goes.
-12. **Shown and logged.** Audit kind `mandate`. Rule ids `mandate.<id>.<term>`, `full_access.own`,
-    `full_access.send.<kind>`, `free.<item>`. The first five uses of a new term set a flag on the action that the
-    delivery lane shows whatever the report says.
-13. **Silence limit (rule 27).** Under a mandate the gate uses the mandate's `away_days`.
-14. **Tests.** ST-95, ST-96, ST-97 and ST-99; the rewritten cases of `06-verification.md`, section 4.3; the two days
-    `asks.week1` and `asks.week6` in place of the two days of prompts.
-
-### L08, Mac app shell
-
-The helper verifies a `GrantBody` as before. It must accept the new optional fields, and it refuses a class subject
-for a helper-gated operation: such a term always names one chat, one contact or one account.
-
-### L09a, phone app, first version
-
-1. A card part for the kind `mandate` in the signing sheet's own layout (rules 19 to 23): bot, space, purpose marked as
-   the bot's or the owner's words, each term in one sentence with its count, reach, the three balances, report and
-   end. No Markdown. On a widening only `changes[]`. A sheet staged from an `untrusted` context shows its source.
-2. One Face ID signs the `mandate` body and every `GrantBody` for `POST /mandates/confirm`.
-3. The renewal form of the same card takes the place of `grant_renewal`: a list with a tick for each, one signature.
-4. On an approval card the choices read "Just this once", "This task", "From now on" and "Never". "From now on" shows
-   the term it adds. For a condition that only a signature meets, the last two grants are not offered (rule 22).
-5. A plain list of mandates with their meters, Stop and Shrink, enough for the Phase 1 gate. The full screen is L25a.
-6. The money sheet's layout is not built here. It comes with L43.
-
-### L09b, phone app: inbox, push and delivery
-
-The row "Full access" on the screen "Set up", after the first answer: the two choices, the six kinds of recipient with
-their defaults, accepted risks 23 and 25 in words, one signature. The tap count of journey S11 is taken again.
-
-### Lanes not yet open
-
-Their briefs are edited before they open. L07: the shell is judged by reach, the command classes that asked go, and an
-overwrite keeps the old file so that it can be undone. L10: the gates `asks.week1` and `asks.week6`. L11: the tool
-`mandate`, starter recipes that carry one sheet, a new bot made by its first sheet. L13b, L21, L23, L37a: each
-registered condition says which list it is on, and each send states its recipients for the kind. L18b: its terms live
-in a mandate. L19a: reminders and free automations, written with its own changes. L25a: the screen "Mandates". L29:
-`computer.act` states its reach. Every tool lane: `reach` and `undoable` in `Tool.facts`.
+| Finding | Decision | Where |
+|---|---|---|
+| M0-1 free list | Only new reminders, automations and systems are counted, together, 20 a bot a day. Labels and archives are free in any number. A tracker only its maker writes and a page that loads nothing are free | R-155; L42 rules 3 to 5; `free.items`, `free.count` |
+| M0-2 web jobs | One sheet before the run, on the errand's own card: site, field sources, named files, pages, and the final submit if ticked. A reservation that shows no payment is an ordinary submit | R-154 (the row for a form), R-159; the subject `errand` in `07`, 13.1; the card and the sheet are L46's; 4.3a "A form overnight" |
+| M0-3 step 4 | A signed "send" meets the conditions about recipients of that kind at step 4 and nothing else. The day of week 6 has 5 asks by the rules as written | R-163, point 4; L42 rules 12 and 13; `kinds.table`; the table of 4.3a |
+| M0-4 the helper | The helper is unchanged. People are picked from the contacts and signed as ordinary terms with exact handles, at set-up and with "From now on" | R-163, point 6; L42 rule 15; `text.helper` |
+| M0-5 sources of a reply | A fresh context for each thread and one closed list of typed sources, which stands in for the rules on outside content and disclosure for that send alone | R-164, points 1 and 3; L42 rules 41 and 43; `reply.four` |
+| M0-6 who is known | The owner's own Sent history, read within bounds, an approved send or the owner's word. Bot-only history proves nothing. The verified author, the audience from the connector, checked again at dispatch | R-163, point 5; L42 rules 14 and 16; `known.import` |
+| M0-7 undo | A reply waits the undo time, 10 seconds, shows at once with Undo, and is checked and counted at release. The risk text says what the check is | R-164, point 7; risk 26; L42 rule 46; `reply.release` |
+| M0-8 one mandate | Work is bound to one mandate when it is accepted. Nothing is combined and nothing falls back | R-153, point 5; L42 rules 30 and 31; `mandate.binding` |
+| M0-9 less, and renewal | A signed version never changes; every change is a revision; a stale card commits nothing; "less" is a closed list | R-153, points 2 to 4; L42 rules 23 to 26 |
+| M0-10 Stop | Stop supersedes everything not yet sent and is checked before each call out | R-153, point 7; L42 rule 33; `mandate.stop` |
+| M0-11 time and restore | Fixed periods, elapsed time, a last trusted time; after a restore everything wider is suspended and the ledger is applied | R-156, points 4 and 8; L42 rules 29 and 37 |
+| M0-12 spaces | Authority is filtered to the bot and space; joining removes only the question | R-156, point 5; L42 rule 35; `mandate.spaces` |
+| M0-13 paper and real | 14 distinct days for the exact version, for trading systems only. A purchase needs a merchant, a maximum and a signature | R-169; L43 rules 6, 7 and 25 |
+| M0-14 the numbers | One currency; for one order, committed today, at risk now, lost in all; reserved with fees before dispatch | R-169; L43 rules 11 to 15; `figures.*` |
+| M0-15 unknown orders | Looked up, never sent again, no "Send anyway" | R-169; L43 rules 16 and 17; `order.unknown` |
+| M0-16 one gesture | Typed requests; the device completes the terms, signs the sheet that lists their digests, and sends one selection. "Ask first" completes the row unsigned | `07`, 13.1; L42 rules 10 and 22 |
+| M0-17 migration | One forward migration; old cards readable; old standing grants suspended until adopted; new content marked | L42 rules 38 to 40; `migrate.*` |
+| M0-18 typed terms | Typed subjects for a job, packages, an exact set of people and an errand; `reads` in reach; Trash apart from permanent delete; proved age of a package | R-154; `07`, 13.1; L42 rules 2, 6 and 7 |
+| M0-19 the balance | Left is the ceiling less settled and held amounts under the tightest limit; counts by recipient; a stretch `[from, to)`; no plan route | R-157; L42 rules 29 and 32 |
+| M0-20 gates and bounds | The old cases keep their settings in their names; new cases state theirs; ST-94 is one changed condition a row; bounds in `07`, 13.3 | `06`, 4.3a; ST-94; `07`, 13.3 |
+| M0-21 one activity list | "Done for you": one list that updates, one line in the morning card, no push for what needs nothing | R-156, point 6; L42 rule 48 |
+| M0-22 a small prompt | Only the run's own authority in the newest message; the first everyday sheet is filled in by code | R-153, point 6; L42 rules 27 and 36 |
+| SH-2 scripts | A script without a sheet has no network. It names whole addresses given to its thread; the daemon fetches them | R-155; SEC-192; L19 rules 2, 7 and 15; L42 rule 4; ST-99 |
+| SH-10 own stores | Own only when the connector reads that nobody else has access; read again at dispatch | R-155; L42 rule 6; `free.own_store` |
+| SH-11 pages | A page loads nothing from outside and navigates nowhere | R-159; the brief of L41 |
+| SH-12 desktop | A click asks only after outside content, or in an app that can share or send | R-163, point 7; L42 rule 17 |
+| SH-3, SH-5, SH-14 | A site on a sheet counts as named; a run from the command line stays at `ask`; signed items are verified at every use | R-153 (reach); R-163; L42 rules 9 and 11 |
