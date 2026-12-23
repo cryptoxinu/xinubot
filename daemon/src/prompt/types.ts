@@ -1,0 +1,47 @@
+import type { Labels } from '@xinu/proto';
+import type { CanonicalMessage, ModelRef, SystemBlock, ToolSchema } from '../models/types.ts';
+import type { Tool } from '../tools/types.ts';
+
+/** The models of a bot, by role. */
+export interface BotModel {
+  primary: ModelRef;
+  fallback: ModelRef[];
+  background?: ModelRef;
+  writing?: ModelRef;
+}
+
+/** Where the parts of a prompt come from. `promptPart` replaces one, or one field of its result. */
+export interface PromptSources {
+  tools(bot: string): { core: Tool[]; pinned: Tool[] };
+  owner(): Promise<{ profile: string; standing: string }>;
+  bot(slug: string): Promise<{ soul: string; voiceCard: string; model: BotModel }>;
+  memory(bot: string, space: string): Promise<{ memory: string; spaceIndex: string }>;
+  indexes(bot: string, space: string): Promise<{ skills: string; connectors: string }>;
+  volatile(i: {
+    runId: string;
+    input: CanonicalMessage[];
+  }): Promise<{ recall: string; openLoops: string; labels: Labels }>;
+  /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */
+  opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;
+}
+
+export const PREFIX_PARTS = [
+  'tools',
+  'harness',
+  'owner',
+  'identity',
+  'memory',
+  'skills',
+  'connectors',
+  'spaces',
+] as const;
+export type PrefixPart = (typeof PREFIX_PARTS)[number];
+
+/** The fixed part of every request of a session, kept byte for byte. */
+export interface Prefix {
+  tools: ToolSchema[];
+  /** The harness rules; the owner; the bot; memory with the indexes. */
+  system: [SystemBlock, SystemBlock, SystemBlock, SystemBlock];
+  sha256: string;
+  tokens: Record<PrefixPart, number>;
+}

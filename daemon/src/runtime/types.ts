@@ -1,0 +1,61 @@
+import type { ErrorBody, Needs } from '@xinu/proto';
+import type { RunContext } from '../engine/types.ts';
+import type { CanonicalMessage, ModelRef, TokenUsage } from '../models/types.ts';
+import type { Prefix } from '../prompt/types.ts';
+import type { Tx } from '../store/index.ts';
+import type { ToolExecutor } from '../tools/types.ts';
+
+export interface SessionSpec {
+  threadId: string;
+  /** `sessions.id`. */
+  sessionId: string;
+  bot: string;
+  space: string;
+  prefix: Prefix;
+  history: CanonicalMessage[];
+  chain: ModelRef[];
+  tools: ToolExecutor;
+}
+export interface SessionHandle {
+  sessionId: string;
+  resumed: boolean;
+}
+
+export interface TurnInput {
+  runId: string;
+  /** Stands before the input, in the same message. Empty when the run goes on. */
+  volatile: string;
+  messages: CanonicalMessage[];
+  attended: boolean;
+  /** The engine's hold on this run: its steps, its budget and its signal. */
+  run: RunContext;
+  /**
+   * Marks as read what `messages` and `steer` have brought. Call it inside the transaction that keeps them, so that a
+   * crash neither loses a message of the owner nor shows it twice. More that came meanwhile arrives by `steer` first.
+   */
+  take(t: Tx): void;
+}
+
+export type RuntimeEvent =
+  /** The next piece of the text block at this index of the present answer. `done` closes the block. */
+  | { type: 'text'; index: number; text: string; done: boolean }
+  /** The present answer broke off and is made again; what came of its text does not count. */
+  | { type: 'restart' }
+  | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
+  | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
+  /** `ref` becomes `runs.wait_ref`: the step, or the draft for `draft_review`. */
+  | { type: 'waiting'; needs: Needs; stepId: string; ref: string; expiresAt: number }
+  /** The last event of a turn, also after `waiting`. */
+  | { type: 'done'; reason: 'end' | 'interrupted' | 'error'; error?: ErrorBody };
+
+/**
+ * One instance for each session. `send` yields the events of one turn and ends with `done`, except that a `waiting`
+ * ends it too. `interrupt` makes a turn under way end with `interrupted`.
+ */
+export interface AgentRuntime {
+  start(spec: SessionSpec): Promise<SessionHandle>;
+  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
+  steer(text: string): void;
+  interrupt(): void;
+  stop(): Promise<void>;
+}

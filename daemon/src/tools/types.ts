@@ -1,0 +1,146 @@
+import type { Effect, ErrorCode, Json, Labels, Needs, Origin, Receipt } from '@xinu/proto';
+import type { Action, RunContext } from '../engine/types.ts';
+import type { ContentBlock, JSONSchema } from '../models/types.ts';
+import type { Clock } from '../ports.ts';
+import type { ProposedAction } from '../policy/types.ts';
+import type { BlobStore, Tx } from '../store/index.ts';
+
+export type DataFlags = { readsPrivate: boolean; returnsUntrusted: boolean };
+/** Decided in code. A function that throws means `external_effect`. */
+export type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);
+
+/** What `Tool.facts` states in code of one call. The executor adds the rest. */
+export type ActionFacts = Omit<
+  ProposedAction,
+  'runId' | 'stepId' | 'actionId' | 'tool' | 'operation' | 'effect'
+>;
+
+export interface Operation {
+  schema: JSONSchema;
+  effect: EffectOf;
+  /** `per_result`: each result states its labels. One that does not gets both flags. */
+  labels: DataFlags | 'per_result';
+  /** May run in the turn before a compaction. */
+  flush?: true;
+  timeoutMs?: number;
+  /** Refused to the model. */
+  engineOnly?: true;
+  /** Only these are tried again by a transport; never a send (R-102). */
+  idempotent?: true;
+}
+
+export interface Tool {
+  name: string;
+  description: string;
+  load: 'always' | 'deferred';
+  /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
+  localSummary?: string;
+  /** The vendor's own form of this tool, for the providers that have one. */
+  vendorTool?: { provider: string; type: string };
+  operations: Record<string, Operation>;
+  run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
+  /** Subject, target, account, risks. A tool without it cannot have an external effect. */
+  facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /** A read-only check of the outcome. */
+  lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  /** The progress line, written by code. */
+  summary?(op: string, args: unknown): string;
+  /**
+   * What the model reads when a wait that this tool asked for has ended: `ref` is the step that waited. Without it the
+   * executor tells how the wait ended, with the owner's answer when it was a question.
+   */
+  resume?(op: string, args: unknown, ctx: ToolContext, end: WaitEnd): Promise<ToolResult>;
+}
+export interface WaitEnd {
+  stepId: string;
+  by: 'answer' | 'child' | 'draft' | 'expired' | 'owner_message';
+}
+
+export interface ToolContext {
+  runId: string;
+  stepId: string;
+  threadId: string;
+  bot: string;
+  space: string;
+  attended: boolean;
+  signal: AbortSignal;
+  clock: Clock;
+  cards: BotCards;
+  blobs: BlobStore;
+  /** The id of the action, in an external effect only. */
+  key?: string;
+  progress(line: string): void;
+}
+
+export type ToolWait =
+  | { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
+  | { needs: 'draft_review'; draftId: string; expiresAt: number };
+
+export interface ToolResult {
+  content: ContentBlock[];
+  origin: Origin;
+  /** Required for `per_result`; otherwise they can only add. */
+  labels?: Labels;
+  isError?: boolean;
+  receipt?: Receipt;
+  wait?: ToolWait;
+}
+
+/** The kinds of card that a tool may make, in its own thread. */
+export type BotCardKind = 'text' | 'question' | 'file' | 'progress' | 'table' | 'trip' | 'digest';
+export interface BotCards {
+  create(kind: BotCardKind, body: Json): string;
+  update(id: string, body: Json): void;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: unknown;
+}
+/** A result with what a runtime needs to know of its step. */
+export interface Called extends ToolResult {
+  stepId: string;
+  /** Set when the tool did not run or failed: `policy_blocked`, `invalid_argument`, `timeout` and so on. */
+  code?: ErrorCode;
+}
+/**
+ * The only caller of `Tool.run`, for every runtime. It keeps the order itself: calls that a runtime makes at once are
+ * started in the order they were made, at most four reads side by side and everything else alone. It throws only
+ * `LeaseLost`; whatever else goes wrong is a result that the model can read. A result with `wait` ends the turn.
+ */
+export interface ToolExecutor {
+  call(c: ToolCall, ctx: RunContext): Promise<Called>;
+  /** The progress line of a call, written by code and without any of its arguments' text. */
+  describe(c: Pick<ToolCall, 'name' | 'args'>): string;
+}
+
+export type FoundTool = {
+  name: string;
+  operation: string;
+  description: string;
+  parameters: JSONSchema;
+  /** The words of a server added by address or by a plug-in. */
+  vendorText: boolean;
+};
+/** Tools that are looked up when they are asked for. */
+export interface DeferredSource {
+  /** The names it answers for, as `mcp:*`. */
+  pattern: string;
+  search(q: string, ctx: ToolContext): Promise<FoundTool[]>;
+  resolve(name: string, ctx: ToolContext): Promise<Tool | null>;
+}
+/** In `wire` only, through `Host.extend('toolRegistry', …)`. */
+export interface ToolRegistry {
+  register(t: Tool): void;
+  addSource(s: DeferredSource): void;
+}
+
+/** The only writer of `threads.labels` and `threads.taint_sources`. */
+export interface LabelStore {
+  /** Union; notes the step that first set each label. */
+  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
+  /** `carried`: what a new session starts with; nothing for a reset. */
+  startSession(t: Tx, threadId: string, carried: Labels): void;
+}
