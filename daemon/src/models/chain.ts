@@ -193,10 +193,10 @@ export class Chain {
       .filter((s) => s.until !== undefined)
       .sort((a, b) => (a.until ?? 0) - (b.until ?? 0))[0];
     const free = rest.findLast((s) => s.why === 'failed' || (s.why === 'cooling' && s.until === undefined));
-    // A shorter request helps at once, and a wait for the model with room may not.
+    // A shorter request helps at once, whatever became of the models with room.
     const small = rest.find((s) => s.why === 'too_long');
     const chosen =
-      free ?? small ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
+      small ?? free ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
     const from = chosen === undefined ? undefined : skips[skipped.indexOf(chosen)];
     const code =
       (chosen?.why === 'failed' && from !== undefined ? codes.get(from) : undefined) ??

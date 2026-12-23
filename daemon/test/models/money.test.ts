@@ -704,6 +704,16 @@ test('window.fallback: a request that does not fit into the window of the next m
   lab.script.add(says('two', 'main'));
   assert.equal(textOf(await lab.ask({ chain: [{ ...TWO, profile: small }] })), 'two');
   lab.gate.check();
+  // Whatever failed before it or after it, a shorter request is what helps, and the failure is told beside it.
+  await lab.clock.advance(3_600_000);
+  const both = [ONE, { ...TWO, profile: small }];
+  for (const chain of [both, both.toReversed()]) {
+    lab.script.add(fails({ code: 'provider_error' }));
+    const failed = errorOf(await lab.ask({ chain, messages }));
+    assert.deepEqual([failed?.code, failed?.retryable], ['context_too_long', false]);
+    assert.match(failed?.detail ?? '', /status 500/);
+    assert.deepEqual(failed?.skipped?.map((s) => s.why).sort(), ['failed', 'too_long']);
+  }
 });
 
 test('cache.write_uncounted: from the day a write costs more, input that may have been written pays for it', async (t) => {
