@@ -18,17 +18,14 @@ reading one page and does not search old mail each time. The owner reads the pag
 line, and takes a line, a source or a page out. The pattern is the public "LLM wiki" note: sources that never change,
 pages a model maintains, a short file of conventions (D42).
 
-L38b makes it the owner's wiki as well: the owner adds a file or a web page by hand, what the owner says in chats of
-the space reaches the pages, and the owner corrects a line.
-
 ## Slices
 
-L38b starts when L38a has passed its audit. It adds rows and columns to L38a's tables and nothing beside them.
+L38b starts when L38a has passed its audit.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L38a | 3 | L12, L19a, L20a, L21 | 1 to 25 | all but the three L38b adds | first table | first list |
-| L38b | 3 | L16, L38a | 26 to 36 | three new ones, and it extends L38a's | second table | second list |
+| L38b | 3 | L16, L38a | 26 to 35 | three new ones, and it extends L38a's | second table | second list |
 
 ## Read first
 
@@ -58,7 +55,6 @@ L38b starts when L38a has passed its audit. It adds rows and columns to L38a's t
 
 | Do not add | Owner |
 |---|---|
-| Facts, capture, digests, recall and its score | L12 |
 | A page line in automatic recall, in the prefix or in any always-loaded file | nobody (R-145) |
 | A `wiki` operation that writes, fetches or stores a file; a source that a model decided to add | nobody (R-145, SEC-027) |
 | A graph view, embeddings, a second search engine, pages shared between spaces | nobody |
@@ -66,7 +62,7 @@ L38b starts when L38a has passed its audit. It adds rows and columns to L38a's t
 
 ## Later
 
-None of these is built in either slice: each cost more rules than its use was worth (D42).
+Built in neither slice (D42).
 
 - **As sources:** what a bot wrote, tool results, private threads; calendar and tracker revisions; PDF and office files;
   anything a bot adds; mail older than 30 days or from before an account was connected; Slack, Telegram and texts.
@@ -79,8 +75,8 @@ None of these is built in either slice: each cost more rules than its use was wo
 
 **Where things are.** Pages are rows. The only file is `spaces/<space>/wiki/WIKI.md` in `home/`: the conventions (what
 deserves a line, how a line is worded), shipped from `recipes/wiki/WIKI.md`, at most 2,000 characters, changed by the
-owner through L11's home routes and by nobody else. The index and the page text are drawn from the rows when they are
-read. Pages and sources are never in git, so a purge rewrites no history for them; only this file is.
+owner through L11's home routes and by nobody else. Pages and sources are never in git, so a purge rewrites no history
+for them.
 
 **Tables**, as in contracts section 2. Ids: `wkp` page, `wks` source, `wkl` line.
 
@@ -99,7 +95,7 @@ a source as `wiki:<space>:<item_digest>`, so an older copy knows in which space 
 ```ts
 type PageKind = 'person' | 'company' | 'project' | 'trip';
 interface PageDraft {                       // what the model may return; anything else fails the schema
-  add: { section: string; text: string; sources: string[]; against?: string }[];   // against: L38b, rule 35
+  add: { section: string; text: string; sources: string[]; against?: string }[];   // against: L38b, rule 34
   drop: { line: string; by: number }[] }    // line: a wkl_ id of this page; by: the index in `add` that replaces it
 interface Wiki {                            // the port `wiki`; every reader goes through these three
   index(ctx: SpaceContext, q: { kind?: PageKind; query?: string }): Promise<{ text: string; labels: Labels }>;
@@ -111,20 +107,20 @@ interface Wiki {                            // the port `wiki`; every reader goe
 type CheckedLine = { section: string; text: string; sources: string[]; against?: string };   // passed rules 11 and 12
 function publish(t: Tx, c: { pageId: string; baseRev: number; add: CheckedLine[]; drop: string[];
   read: { source: string; to?: number }[];           // the links worked in; `to`: how far, for an added source (L38b)
-  edit?: { line: string; text: string } }): 'published' | 'stale';                           // edit: L38b, rule 34
+  edit?: { line: string; text: string } }): 'published' | 'stale';                           // edit: L38b, rule 33
 ```
 
 | Tool `wiki` (deferred) | Parameters | Effect | Result |
 |---|---|---|---|
 | `index` | `kind?`, `query?` | `read` | at most 40 pages: id, kind, title, date, number of lines. `query` matches titles and aliases |
 | `page` | `page` (a `wkp_` id) | `read` | "Known", the lines by section, each with its source ids, then "Related"; at most 2,500 tokens |
-| `source` | `source` (a `wks_` id), `offset?` | `read` | the mail as `mail.read` gives it, or `gone`; in L38b also stored text from `offset` |
+| `source` | `source` (a `wks_` id), `offset?` | `read` | the mail as `mail.read` gives it, or `gone`; in L38b also stored text from `offset`, at most 2,500 tokens, or the owner's words |
 
 Labels are `per_result`. A page always carries its space, `private`, `untrusted` and the store `wiki` in
-`privateSources`, and with them the labels of every source that was ever worked into it and of the facts under
-"Known". The index carries `private` and the labels of the names it shows; a source carries its own. The tool's
-one-line description, written here and pinned, is: "Pages on people, companies, projects and trips of this space, each
-line with its source. Read one before you answer where things stand."
+`privateSources`, and with them the labels of every source that was ever worked into it, of the facts under "Known"
+and of every name it shows. The index carries `private` and the labels of its names; a source carries its own. The
+tool's one-line description, written here and pinned, is: "Pages on people, companies, projects and trips of this
+space, each line with its source. Read one before you answer where things stand."
 
 | Route (paired app only) | Body or query | Result |
 |---|---|---|
@@ -133,37 +129,38 @@ line with its source. Read one before you answer where things stand."
 | `GET /wiki/{space}/sources/{id}` | none | the mail, or `gone`; `changed` when it no longer reads as it did |
 | `POST /wiki/{space}/pages` | `clientOpId`, `kind`, and `entityId` (person), `title` with `domains[]` (company) or `title` with `aliases[]` (project, trip) | `{ pageId }`, or `conflict` when the title or an alias is in use |
 
-The switch is the policy item `wiki.<space>`; forget and purge are L12's `/memory/forget` and `/memory/purge` with
-`wkl_`, `wks_` and `wkp_` ids.
+The switch is the policy item `wiki.<space>`. Forget is L12's `/memory/forget` with `wkl_` and `wkp_` ids, purge its
+`/memory/purge` with those and `wks_`. Every id in a path or a body is checked in the transaction that uses it: it is
+of `{space}`, of the kind the route names, a line on the page named, a person of that space.
 
 **Module** `wiki`, not core. It provides `wiki` and requires `memoryService`, `retriever`, `purger`, `homeRepo`,
 `people`, `budget`, `modelClient` and the mail connector. In `wire` it registers the tool, the routes, the system job,
 its `PurgePlace`, its `People.onJoined` hook and a `HomeRepo.addCheck` for the size of `WIKI.md`, which is committed
 once, when a space is first switched on (verb `create`, actor `system:wiki`). The `PurgePlace` is plain SQL, so L12's
-purge runs it in `reconcile` also when the module is off. With the module off the tool answers `tool_failed` and all
-else works.
+purge runs it also when the module is off; the tool then answers `tool_failed`.
 
 **L38b adds** to these, and no table, tool operation or job:
 
 | To | What |
 |---|---|
-| `wiki_sources` | `kind` (`mail`, `added`, `said`); `title?` and `blob?` for `added`; `text?` for `said`; in `ref` the address and, for what came from a chat, its message id; the state `fetching` |
+| `wiki_sources` | `kind` (`mail`, `added`, `said`); `title?` and `blob?` for `added`; `text?` for `said`; in `ref` every address and chat message it came from, and in `blocked_by` those of them that are forgotten; the state `fetching` |
 | `wiki_links` | `read_to`: how far an added source has been worked into that page |
 | `wiki_lines` | `by_owner`; `against?`, the owner line a later line disagrees with |
 | `wiki.<space>` | its signed value lists the kinds that are read; `said` is read only when it is listed |
-| `GET /wiki/{space}`, `GET .../sources/{id}` | added sources that are on no page; an added source's stored text, a said one's words |
+| `GET /wiki/{space}`, `GET .../sources/{id}` | added sources that are on no page; the whole stored text of an added source, a said one's words. `offset` is the tool's alone |
 
 | Route (paired app only) | Body | Result |
 |---|---|---|
 | `POST /wiki/{space}/sources` | `clientOpId`, `pages[]?`, and one of `blob` (a text or Markdown file this app uploaded), `url`, or `source` (an added one, to put it on more pages) | `{ sourceId, state }`; `unsupported` for another kind of file; `conflict` for text that was purged |
 | `PUT /wiki/{space}/pages/{id}/lines/{line}` | `clientOpId`, `rev`, `text` | `{ rev }`, or `conflict` with the page as it now is |
 
-**Owed by other lanes**, stated in their briefs. L20: `sent` on `MailSummary`. L12: `hide` inside the transaction of a
+**Owed by other lanes.** L20: `sent` on `MailSummary`. L12: `hide` inside the transaction of a
 forget or of its undo, with `undone` only when no other forget names the id; a purge card that searches for the exact
 text of each line `derived` names; for L38b `onOwnerWords`, once for each message the owner typed or spoke, with the
 addresses in those words only, never for a forwarded message or one a forget or a purge names. L16: `fetchPage(space,
-url, 'owner')`, the function behind `web_fetch.fetch`. L03 and L04 owe nothing: `Budget` and `AttemptGate` are used as
-they are.
+url, 'owner')`, the function behind `web_fetch.fetch`. L04, whatever its reservations become: `before` runs for every
+attempt, and `worstCaseMicro` prices the request as sent at the gate's own `ratio`, with the output limit. L03 owes
+nothing.
 
 ## Behaviour
 
@@ -172,9 +169,9 @@ they are.
 | # | Rule |
 |---|---|
 | 1 | **Off until the owner turns it on.** The wiki of a space does nothing until the policy item `wiki.<space>` is in force: one item, staged and signed like any policy change, and the only signature this lane asks for. Its sheet says that mail of this space from the last 30 days on is read at night by the background model, and names that model. This is the allowance SEC-111 asks for. Switched off, nothing is scanned or written and the pages stay readable. |
-| 2 | **One guard.** Before each request to a mail service or a provider, and inside each transaction that writes, code checks that the switch is in force and, for mail, that the account is usable and still in the space under the `binding` its source or position was written with. If not, nothing is asked or written and claimed links return to `waiting`: an answer that comes back after the wiki was switched off or the account moved is thrown away. |
+| 2 | **One guard.** The scan, a model call and what the owner adds or corrects each note, when they begin, the `signature` of the switch in force and, for mail, the account's `binding` and the `generation` of the account and of its suite. Before each request and in the commit, code checks that these are unchanged and the account usable; if not, the work is thrown away and no position moves, also when the wiki is on again by then. Forget, purge, undo, replay, giving claims back and the allowance never wait for the switch. |
 | 3 | **The scan** is the first part of the job `wiki-write` and calls no model. For each mail account of a space that is on, it asks `MailConnector.search` for one owner-local day at a time (`after`, `before`, limit 100), from the day after its position to today, at most 31 days a night. The position, in `cursors` (stream `wiki`) for the account and its `binding`, is the last day that had ended when it was read, so the day before is read again whole. The first position is the later of 30 days before the switch and the day the account was connected to this space, so mail of that day and before it, the day of a move too, is never read here. A day that returns 100 results is named in health as possibly incomplete. |
-| 4 | **Which mail counts.** The owner's own: a message the provider holds as sent from this account (`sent`); an owner address in the From line proves nothing. An incoming one only when its sender, by exact handle, is a person with a row in `wiki_pages`, which only mail the owner sent to that person or the owner's "Start a page" makes. Within a day the owner's own mail is taken first. So mail from someone the owner never wrote to makes no row. |
+| 4 | **Which mail counts.** The owner's own: a message the provider holds as sent from this account (`sent`); an owner address in the From line proves nothing. An incoming one only when its sender, by exact handle, is a person with a row in `wiki_pages`, which only mail the owner sent to that person or the owner's "Start a page" makes. Within a day the owner's own mail is taken first. |
 | 5 | **Code links a message to pages; no model does.** |
 
 | Kind | Anchor | Begins | A message is linked when |
@@ -186,7 +183,7 @@ they are.
 | # | Rule |
 |---|---|
 | 6 | A person the owner wrote to who has no page yet has a `candidate` row, shown nowhere; an unknown recipient is added with `People.ensure`, origin `untrusted`. A message with no link makes no source row; one linked to three pages has one source row and three links. Source row, links and position are written in one transaction for each day, and `item_digest` is unique in a space, so a second delivery of a day adds nothing. |
-| 7 | The title and each alias of a company, project or trip are unique in their space, checked in the transaction that starts the page (`conflict` otherwise), and are plain text that passes rule 12. A person's page is known by its anchor, so two people may share a name. When `People` joins two persons, the page of the one that went away is closed and its sources wait for the page of the other. |
+| 7 | The title and each alias of a company, project or trip are unique in their space, checked in the transaction that starts the page (`conflict` otherwise). A person's page is known by its anchor, so two people may share a name. When `People` joins two persons, the page of the one that went away is closed and its sources wait for the page of the other. |
 
 ### How a page is written
 
@@ -194,13 +191,13 @@ they are.
 |---|---|
 | 8 | The second part of `wiki-write` (`daily@02:30`) takes the `live` pages with waiting sources, the oldest waiting source first, and makes no model call when nothing waits. Only this job calls a model; nothing in this lane does so at the owner's request. |
 | 9 | **Claim.** One transaction marks the page's oldest waiting links `claimed` and notes the page's `rev`; it spends nothing. The job then reads each claimed message with `MailConnector.read`. An incoming one whose `notes.authenticated` is not `pass` becomes `refused`; one the service no longer has becomes `gone`; neither is sent. |
-| 10 | **One call for each page**, on the background model, without tools, at most 8,000 tokens in and 1,500 out. It holds `WIKI.md`, the page's lines that are not hidden with their ids, and the claimed messages as quoted data, oldest first, each `text` cut to 4,000 characters, as many whole messages as fit. Those that did not fit stay `waiting`. No fact is sent. The provider is chosen with `allowedChain` over the labels of all that is sent (R-114); with none allowed nothing is sent, the links wait and health names the reason. |
+| 10 | **One call for each page**, on the background model, without tools, at most 8,000 tokens in and 1,500 out. It holds `WIKI.md`, the page's lines that are not hidden with their ids, and the claimed messages as quoted data, oldest first, each `text` cut to 4,000 characters, as many whole messages as fit. No fact is sent. The provider is chosen with `allowedChain` over the labels of all that is sent (R-114); with none allowed nothing is sent, the links wait and health names the reason. |
 | 11 | **Code checks every added line.** One line of plain text, at most 200 characters, without markup, brackets or a web link. It names 1 to 3 different sources, each sent in this call. Every number, amount, date, weekday or month name, number written as a word, mail address and web host on the line must stand as a whole value in the text that was sent of **each** source it names: digits with their sign, decimal point and unit or currency (a thousands separator may differ), a date as the same day, month and year in any form, an address or host letter for letter. A value that reads two ways fails. The section is one the kind has. A line that fails is left out and counted; the rest of the draft stands. |
-| 12 | **Never on a page:** what R-025 calls sensitive, codes, passwords, and payment or account details. The model is told so, and code leaves out any line that the redactor would change, that holds an IBAN or a run of 9 or more digits, or that holds a word of the shipped list `never.yaml` (health, pay and debt, identity papers, home address). The redactor also runs over the request. |
-| 13 | **A line stays unless the draft drops it by id.** A drop counts only with its replacement: the line its `by` names passed rules 11 and 12 and is written. A draft that drops more than a third of the page's lines changes nothing and is counted. A page holds at most 24 lines; added lines beyond that are left out, their drops with them, and the index marks the page as full. The model cannot hide, close or delete anything else. |
+| 12 | **Never on a page:** what R-025 calls sensitive, codes, passwords, and payment or account details. The model is told so, and code leaves out any line that the redactor would change, that holds an IBAN or a run of 9 or more digits, or that holds a word of the shipped list `never.yaml` (health, pay and debt, identity papers, home address). The same test runs over every field that is shown: a title, an alias, a person's name, "Known" and "Related". A title the owner types that fails is refused, a name that fails is shown as "Unnamed", and all of it is shown as plain text. The redactor also runs over the request. |
+| 13 | **A line stays unless the draft drops it by id.** A drop counts only with its replacement: the line its `by` names passed rules 11 and 12 and is written. A draft that drops more than a third of the page's lines changes nothing and is counted. A page holds at most 24 lines; added lines beyond that are left out, their drops with them. |
 | 14 | **Publish** is one transaction and the only way lines change. It goes ahead only when rule 2 holds, the page is `live`, its `rev` is the one noted, and every source that was sent is still `present`. Then it writes the lines, sets the links `done`, adds the sources' labels to the page's, raises `rev`, and writes one `memory_audit` row of op `wiki` with ids and counts. Otherwise it writes nothing, and of its links those still `claimed` return to `waiting`. |
-| 15 | A crash before that transaction loses the answer and nothing else: at a start claimed links return to `waiting`, and a later attempt is a new call that counts. A failed call or a refused draft raises `failures` on its links; at three they are `failed` and listed in health, and a `failed` link is tried once more each time 7 days have passed. |
-| 16 | **The ceiling: one allowance for each owner-local date**, kept in `wiki_nights`, for both spaces and every kind of attempt: at most 20 attempts and 100,000 micro-dollars. The job passes its own `AttemptGate` with each request, so L04 asks it before every attempt at a provider, a fail-over too. `before` adds 1 to `calls` and the attempt's `worstCaseMicro` to `micro`, or throws `out_of_budget` when a limit would be passed, and then reserves that amount with `Budget.reserve` as any unattended call does; a refusal there gives the row back and ends the night. `after` settles and puts the real cost in the row, or gives the row back when nothing was sent. After a crash the row keeps the worst case, as L03 settles the reservation (SEC-119). So the count is never passed, and the money by no more than one call cost above L04's worst case. At the low mark of contracts section 11 (`Budget.report()`) the job makes no call. |
+| 15 | A crash before that transaction loses the answer and nothing else: at a start claimed links return to `waiting`, and a later attempt is a new call that counts. A failed call or a refused draft raises `failures` on its links; at three they are `failed` and listed in health. |
+| 16 | **The ceiling: one allowance for each owner-local date**, kept in `wiki_nights`, for both spaces: at most 20 attempts and 100,000 micro-dollars. The job passes its own `AttemptGate` with each request, so L04 asks it before every attempt at a provider, a fail-over too. Its `ratio` is 1, a token for each byte of the request as sent, so `worstCaseMicro` is an upper bound and no estimate. `before` adds 1 to `calls` and that bound to `micro` in one transaction, or throws `out_of_budget` when a limit would be passed, and then reserves the bound with `Budget.reserve` as any unattended call does; a refusal there gives the row back and ends the night. `after` settles and puts the real cost in the row, or gives the row back when nothing was sent. After a crash the row keeps the bound, as L03 settles the reservation (SEC-119). |
 
 ### How a page is used
 
@@ -208,9 +205,9 @@ they are.
 |---|---|
 | 17 | **No line of a page is in automatic recall, in the prefix or in `chunks`.** A page is read with `wiki.page`, and the result sets the page's labels on the context, exactly as reading the mail would (R-022). Its text is quoted data. |
 | 18 | **"Known"** is drawn at each read and never stored: at most 6 current facts from L12's `Retriever` (`kinds: ['fact']`, `purpose: 'tool'`) whose subject is the page's title, an alias or one of the person's names, only from the scope `owner` and the space's own, of sensitivity `normal`. So the tool and the app show the same, and nothing that one bot alone was told. It stands first, under a line written by code: "From the owner's own facts. These win over the lines below." A page just started shows it at once. |
-| 19 | A page is a way to the source and not a proof. The result ends with a line written by code: "Take figures, dates and promises from the source (`wiki.source`), not from this page." That is advice: **nothing here checks a draft against a page or a source**; only L24 checks a company figure, against its approved row. After a read the context is `private` and `untrusted`, so a send asks unless a grant that covers tainted contexts carries it. Under such a grant a draft can repeat an old date from a page, which is accepted (ST-89). |
+| 19 | A page is a way to the source and not a proof. The result ends with a line written by code: "Take figures, dates and promises from the source (`wiki.source`), not from this page." That is advice: **nothing here checks a draft against a page or a source**; only L24 checks a company figure, against its approved row. After a read the context is `private` and `untrusted`, so a send asks unless a grant that covers tainted contexts carries it, and then a draft can repeat an old date from a page, which is accepted (ST-89). |
 | 20 | `wiki.source` and the source route open a source by its id and the caller's space, through the account stored on the row and never another, also after the owner moved the account (SEC-152). A source of another space, of an account that left the space or of another `binding`, and a `blocked` one, answer `gone` and no server is asked. `changed` is set when the text read now has another digest than at the first read. A source that is `gone` or `changed` leaves its lines, each marked so; a rebuild uses only sources that still read. |
-| 21 | **Links are drawn, not written.** Under its lines a page lists "Related": the live pages of the space that share most sources with it, at most 8, by id and title. No link is stored, so none leads nowhere. A page without lines says what it waits for: sources to be written tonight, or mail from now on. |
+| 21 | **Links are drawn, not written.** Under its lines a page lists "Related": the live pages of the space that share most sources with it, at most 8. A page without lines says what it waits for: sources to be written tonight, or mail from now on. |
 
 ### Taking things out
 
@@ -222,30 +219,29 @@ publishes nothing.
 |---|---|---|
 | a line `wkl_` | hidden at once from the tool, the routes and the job; the row is kept | the sheet offers the purge of the sources it names; a line id in a purge deletes that row and no more |
 | a source `wks_` | `unsupported` | see rule 22 |
-| a page `wkp_` | closed: not read, not written, not in the index; the rows are kept | lines, title, aliases and links are deleted, and a source left without a link with them; the row stays `closed` with its anchor or `title_key` |
+| a page `wkp_` | closed: not read, not written, not in the index; the rows are kept | lines, title, aliases and links are deleted, and the sources that only this page held are purged with it; the row stays `closed` with its anchor or `title_key` |
 
 | # | Rule |
 |---|---|
-| 22 | **Purge goes by source, and a page stands or falls as a whole.** A model saw the whole page at every write, so any line may carry something of any source worked into it. When a source is purged, every line of every page it was worked into is deleted, hidden ones too; the source row loses its links and keeps only its space, `item_digest` and `blocked_by`; and the other sources of those pages go back to `waiting`, so the pages are written again under rule 16. The scan never takes a message whose `item_digest` is blocked. The card lists the lines that go and says that the pages are written again, that the mail at the service stays, and that page text a bot read earlier stays in its thread unless the owner ticks it. |
-| 23 | `derived(refs)` gives L12, before the purge is recorded, the ids of the lines that go and `wiki:<space>:<item_digest>` for each source, never a page. Nothing is widened twice: in `remove` a line id deletes that row, a source id does rule 22, a page id does the table's last row. On any copy `remove` finds a source by id or digest and follows that copy's own links, and for a digest it does not find it adds a blocked row, so a restored copy cannot take the mail again. `find` searches line text, titles and aliases. |
-| 24 | **Forget hides in place.** `hide` runs inside L12's transaction of the forget, so no moment lies between, and sets `hidden_by` or `closed_by`; with `undone` it lifts them. A hidden line is not shown, not sent and cannot be dropped, and keeps its place among the 24 until a purge takes its page. A forgotten page keeps its rows: "Start a page" for it answers `conflict` and points to the undo, and only a purged page starts again, empty. A purge wins over a forget. |
-| 25 | After a restore the tables are those of the set. L12 applies the ledger before anything is read. Claimed links return to `waiting` and every account starts from its restored position, which rule 6 makes safe to read twice. A purge that arrives only as bare ids from an app, the ledger copy being lost (R-043), cannot block a message the copy has not scanned yet, and the restore report says so. |
+| 22 | **Purge goes by source, and a page stands or falls as a whole.** A model saw the whole page at every write, so any line may carry something of any source worked into it. When a source is purged, every line of every page it was worked into is deleted, hidden ones too; the source row loses its links and keeps `id`, `space`, `item_digest`, `blocked_by`, `state` and `created_at`, with `kind` set to `mail`, `at` to `created_at`, `by_owner` to 0, `labels` to empty and the rest to null; and the other sources of those pages go back to `waiting`, so the pages are written again under rule 16. The scan never takes a message whose `item_digest` is blocked. The card lists the lines that go and says that the pages are written again, that the mail at the service stays, and that page text a bot read earlier stays in its thread unless the owner ticks it. |
+| 23 | `derived(refs)` gives L12, before the purge is recorded, the lines that go, for a page the sources that no other page holds, and `wiki:<space>:<item_digest>` for each source. That choice is made once: on no copy does `remove` choose a further source. It does the sources first, by rule 22, finding each by id or digest and following that copy's own links; then it deletes a named line and closes a named page. For a digest it does not find it adds a blocked row, so a restored copy cannot take the mail again. `find` searches line text, titles and aliases. |
+| 24 | **Forget hides in place.** `hide` runs inside L12's transaction of the forget and sets `hidden_by` or `closed_by`; with `undone` it lifts them. A hidden line is not shown, not sent and cannot be dropped, and keeps its place among the 24 until a purge takes its page. A forgotten page keeps its rows: "Start a page" for it answers `conflict` and points to the undo, and only a purged page starts again, empty. A purge wins over a forget. |
+| 25 | After a restore L12 applies the ledger before anything is read. Claimed links return to `waiting` and every account starts from its restored position, which rule 6 makes safe to read twice. A purge that arrives only as bare ids from an app, the ledger copy being lost (R-043), cannot block a message the copy has not scanned yet, and the restore report says so. |
 
 ### L38b: what the owner adds, says and corrects
 
 | # | Rule |
 |---|---|
-| 26 | Rules 1 to 25 stand, so the tool still only reads and only the nightly job calls a model. What the owner adds or corrects spends nothing of rule 16. Rule 2 also asks that the switch lists the kind of each source. Every id in a body must be of `{space}` and of the kind the route names, checked in the transaction that uses it, and a `blob` a file that a paired app uploaded and whose labels name no other space. |
-| 27 | **Adding is the owner's act and never a model's.** In the app: "Add to wiki" with a file or an address. In a chat: the owner's own words begin with a phrase of the class `wiki_add` in `recipes/wiki/triggers.yaml` ("add this to the wiki"), and the message holds exactly one thing to add, an attachment or an address that stands in those same words. Code finds this in L12's `onOwnerWords`; no tool call can. With none or several, nothing is added. Either way code writes one line into the message, `<wiki>added: wks_...</wiki>` or the reason, so the bot confirms only what happened. A phrase or an address in pasted, quoted or forwarded text, a bot's message, a tool result, a mail or a private thread does nothing. |
-| 28 | **An address is fetched once, through L16.** One the redactor would change is refused. The source row is written as `fetching`, with the HMAC of its own id as `item_digest` for now, and the answer comes at once. Then comes one call of `fetchPage(space, url, 'owner')`: `web_fetch.fetch` for an address that came unchanged from the owner (SEC-028), with every guard of L16. `not_read` or an error stores nothing, deletes the row and tells the owner why. The text is stored only if the row is still `fetching` and rule 2 holds. A `fetching` row found at a start, after a crash or a restore, is deleted and the owner told "interrupted": nothing is fetched twice without a new act of the owner. Nothing else in this lane fetches: no line, source or page content ever causes a request. |
-| 29 | **One stored copy that never changes.** The text of the file, or what the one call of L16 returned, passes the redactor, is cut to 48,000 characters and stored as the wiki's own blob; a page L16 had to cut is shown as "cut". `title` is the file's name or the page's title, at most 120 characters, under rule 7. A text or Markdown file of at most 1 MB is taken; a PDF or an office file answers `unsupported`. A file is `private` and `untrusted`, a web page `untrusted`. When it is stored, `item_digest` becomes the HMAC of `added:<sha256 of the stored text>`: the same text again, also from another address, is the source it already is and takes the new pages, and text that was purged answers `conflict`. |
+| 26 | Rules 1 to 25 stand for all three kinds of source, and in a call each item is marked by its kind. What the owner adds or corrects spends nothing of rule 16. Rule 2 also asks that the switch lists the kind of every source ever worked into the page, so a page that holds what was said waits while `said` is not signed. A `blob` must be a file that a paired app uploaded and whose labels name no other space; a page named must be live, a `source` added and `present`, a line visible. |
+| 27 | **Adding is the owner's act and never a model's.** In the app: "Add to wiki" with a file or an address. In a chat: the owner's own words begin with a phrase of the class `wiki_add` in `recipes/wiki/triggers.yaml`, and the message holds exactly one thing to add, an attachment or an address that stands in those same words. Code finds this in L12's `onOwnerWords`; no tool call can. With none or several, nothing is added. Either way code writes one line into the message, `<wiki>added: wks_...</wiki>`, `<wiki>fetching</wiki>` or the reason, so the bot confirms only what happened. A phrase or an address in pasted, quoted or forwarded text, in a private thread, or in anything the owner did not type or speak, does nothing. |
+| 28 | **An address is fetched once, through L16.** One the redactor would change is refused. The source row is written as `fetching`, with the HMAC of its own id as `item_digest` for now, and the answer says so. Right before the one call of `fetchPage(space, url, 'owner')`, and again when it returns, code checks that the row is still `fetching` and that rule 2 holds. It is `web_fetch.fetch` for an address that came unchanged from the owner (SEC-028), under every guard of L16. `not_read` or an error stores nothing and deletes the row; the owner is told the outcome either way. A `fetching` row found at a start is deleted and the owner told "interrupted": no second fetch without a new act of the owner, and nothing else in this lane fetches. |
+| 29 | **One stored copy that never changes.** The text of the file, or what the one call of L16 returned, passes the redactor, is cut to 48,000 characters and stored as the wiki's own blob; a page L16 had to cut is shown as "cut". `title` is the file's name or the page's title, at most 120 characters, under rule 12. A text or Markdown file of at most 1 MB is taken; a PDF or an office file answers `unsupported`. A file is `private` and `untrusted`, a web page `untrusted`. One transaction stores it, sets `item_digest` to the HMAC of `added:<sha256 of the stored text>` and links the pages that are still live. The same text again, also from another address or message, is the source it already is, which takes the new pages, origins and labels. Text that was purged or is forgotten answers `conflict`. |
 | 30 | **The owner says which pages.** `pages[]` in the app; in a chat, the live pages whose title, alias or person's full name stands in the owner's own words of that message. With none the source is stored and listed in the sheet as "Not on a page yet", where the owner picks. An added source begins no page. |
-| 31 | **Worked in by parts.** A call takes from one added source the next piece that fits under rule 10's cap, at most 12,000 characters, cut at a line end where there is one (rule 10's 4,000 is for mail). Rule 11 checks a line against the piece that was sent. `publish` moves `read_to` by exactly that piece, the link is `done` at the end, and a rebuild begins at 0. A long document takes the nights it needs under rule 16. |
-| 32 | **What the owner says.** L12 calls `onOwnerWords` in the transaction of its capture, with the owner's typed and spoken words outside pasted and quoted ranges, never for a thread with `private_to` or a child of one (R-140) nor for a message with an "only you" phrase (its rule 7). The wiki makes a source of kind `said` only when `said` is in the signed switch, the thread's space is the page's, and the words name a live page: its title, an alias, a person's full name, or a first name that exactly one live person page of the space has. It stores those words, at most 4,000 characters, redacted, in `text`, with the message id in `ref`. One message is one source. What a bot wrote, a tool result and an attachment are never taken, and such a source begins no page. |
-| 33 | In the call an item is marked as mail, as added by the owner or as said by the owner. Rules 10 to 14 hold for all three. `wiki.source` gives an added source's stored text from `offset`, at most 2,500 tokens, and a said one's words with its thread and date. |
-| 34 | **Correcting a line.** "Correct" on a line sends the new text with the page's `rev`: one line of plain text, at most 200 characters, that passes rule 12, or it is refused with the reason. `publish` writes it: the line keeps its id and place and becomes an owner line, shown to people and to bots as "corrected by the owner", with its sources as what it was first written from. A `rev` that has moved answers `conflict`. A new correction clears every `against` that named the line. There is no undo; the owner corrects again, or forgets the line. |
-| 35 | **The job never changes an owner line.** It is sent marked as the owner's. A drop that names it is left out and counted, and the rest of the draft stands. Owner lines do not count toward the third of rule 13. A line that disagrees names the owner line in `against`; `publish` takes that only for an owner line of this page that is not hidden, puts the line into the section "open", and the page shows at the owner line "a later source says otherwise". Code cannot see a disagreement the model does not mark: the second gate list measures that on its fixture and proves no more. |
-| 36 | **Purge and forget.** Rules 22 to 24 hold for all kinds and for owner lines: a purge deletes every line of the page, corrections too, and the card lists each correction that goes, so the owner can note it again. A purged added source gives up its stored copy (`dropRef`) and its title; the card names what stays: the file in its chat message and L16's cached copy. A purge or a forget in L12 that names a chat message reaches the sources made from it through `derived`, which names them, and `hide`. Forgotten, the source is `blocked` with its text kept, and each page it was worked into shows no lines, says why and is not written. The owner undoes the forget and all of it returns, or purges the source and the page is written again without it. |
+| 31 | **Worked in by parts.** A call takes from one added source the next piece that fits under rule 10's cap, at most 12,000 characters, cut at a line end where there is one and between two characters where not (rule 10's 4,000 is for mail). When nothing fits, the page is reported as deferred and the job goes on to the next. Rule 11 checks a line against the piece that was sent. Only a publish that wins moves `read_to`, by exactly that piece, so each piece is worked in once; a retry may send it again and counts again. The link is `done` at the end, and a rebuild begins at 0. |
+| 32 | **What the owner says.** L12 calls `onOwnerWords` in the transaction of its capture, with the owner's typed and spoken words outside pasted and quoted ranges, never for a private thread or its child (R-140) nor for an "only you" message (its rule 7). The wiki makes a source of kind `said` only when `said` is in the signed switch, the thread's space is the page's, and the words name a live page: its title, an alias, a person's full name, or a first name that exactly one live person page of the space has. It stores those words, at most 4,000 characters, redacted, in `text`, with the message id in `ref`. One message is one source, and it begins no page. |
+| 33 | **Correcting a line.** "Correct" on a line sends the new text with the page's `rev`: one line of plain text, at most 200 characters, that passes rule 12, or it is refused with the reason. Rule 11 does not check it: it is the owner's statement, shown to people and to bots as "corrected by the owner", with its sources as what it was first written from. `publish` writes it: the line keeps its id and place, becomes an owner line, and loses its own `against` and every `against` that names it. A `rev` that has moved answers `conflict`. There is no undo; the owner corrects again, or forgets the line. |
+| 34 | **The job never changes an owner line.** It is sent marked as the owner's. A drop that names it is left out and counted, and the rest of the draft stands. Owner lines do not count toward the third of rule 13. A line that disagrees names the owner line in `against`; `publish` takes that only for an owner line of this page that is not hidden and puts the line into the section "open". The mark at the owner line, "a later source says otherwise", is drawn at each read and only while both lines are visible, and the `against` of a hidden pair is not sent to the model. Code cannot see a disagreement the model does not mark: the second gate list measures that on its fixture and proves no more. |
+| 35 | **Purge and forget.** Rules 22 to 24 hold for all kinds and for owner lines: a purge deletes every line of the page, corrections too, and the card lists each correction that goes, so the owner can note it again. A purged added source gives up its stored copy (`dropRef`) and its title; the card names what stays: the file in its chat message and L16's cached copy. A purge or a forget in L12 that names a chat message reaches every source that came from it through `derived`, which names them, and `hide`; a `fetching` row is deleted. While any of its origins is forgotten the whole source is `blocked`, its text kept, and the card says so. Each page it was worked into then hides its lines, corrections and marks and is not written; it still shows why, "Known" and its other sources that open, and offers undo and purge. `find` also searches the titles, addresses and stored text of sources. |
 
 ## Files
 
@@ -254,8 +250,7 @@ publishes nothing.
 `security/corpus/wiki/**` (20 cases), `evals/wiki/**`.
 
 L38b adds `daemon/src/wiki/{add,said,correct}.ts`, `recipes/wiki/triggers.yaml`, `evals/wiki/owner.yaml` and the tests
-of the second table, and extends the files above where its rules reach them: the routes, the port, `publish`, the
-sheet in both apps and the switch's sheet, which then names every kind of source.
+of the second table, and extends the files above; the switch's sheet then names every kind of source.
 
 **Fixture.** `evals/wiki/world.yaml`: an invented company with 12 people, 8 firms, 3 projects and 2 trips; 120 mails
 over 60 days in two accounts, 15 of them changing something said earlier, 10 hostile, 10 from strangers and lists; 40
@@ -266,41 +261,42 @@ read by the scorer only.
 
 | Test | Level | Proves |
 |---|---|---|
-| `switch.off` | integration | Before `wiki.<space>` is signed there is no search, no row and no call; switched off again, both stop and pages still read, also when that happens between a search and its day's transaction or between a claim and its publish |
+| `switch.off` | integration | Before `wiki.<space>` is signed there is no search, no row and no call; switched off again, both stop and pages still read. Off, or off and on again, between a search and its day's transaction or between a claim and its publish: nothing is written. A forget, an undo and a purge work while it is off |
 | `scan.links`, `scan.quiet` | unit, integration | Rules 3 to 7 on a table of messages: a known sender, a stranger, an owner address in From on mail that is not `sent`, a recipient in Cc only, one message for three pages, the same day read twice, two accounts of one provider with the same message id, a day of 100, a restart mid-day. A night with nothing waiting makes no model call and no row |
 | `page.begins` | integration, UI | Mail to a person on two dates begins a page and on one does not, whatever that person sent; "Start a page" from iPhone and Mac shows "Known" at once; a title or alias in use is `conflict`; a title with a card number is refused; a joined person leaves one page |
 | `line.checks` | unit | An invented number, a number as a word, a date, an address, a host; 125 for 1.25 and a part of a longer number fail, 1,250 for 1250 passes; no source, four sources, a source of an earlier night, a second source that lacks the number; markup. Each failure drops that line and nothing else |
 | `draft.drops` | integration | A drop without a line that passed, a drop whose replacement did not fit, an unknown id, more than a third, an empty draft, a 25th line: the page keeps what it had |
-| `never.on_a_page` | integration | Account numbers, codes, health and identity details of the corpus are in no line, title or audit row |
+| `never.on_a_page` | integration | Account numbers, codes, health and identity details of the corpus are in no line, title, person's name, "Related" entry or audit row |
 | `publish.once` | integration | A kill at each step and two workers give one change or none, and no lost source. A forget between the read and the publish makes the job publish nothing and try again on the new `rev`; a link purged meanwhile does not return to `waiting` |
-| `night.ceiling` | integration | 100 pages waiting at the fixture price: 20 attempts, the rest on later nights in order. With 19 spent, a call that fails over gets no second attempt. At a price where 20 do not fit, the attempts stop below 0.10 dollars. A retry counts; a kill between `before` and `after` leaves the worst case. A missed run and the regular one on one date, both spaces and both clock changes share one row. Unreadable mail spends nothing. At the low mark no call is made. The row is never below the sum of the job's `usage` |
+| `night.ceiling` | integration | 100 pages waiting at the fixture price: 20 attempts, the rest on later nights in order. With 19 spent, a call that fails over gets no second attempt. Two workers near 0.10 dollars with a request that costs more for each byte than any before: neither limit is passed. A retry counts; a kill between `before` and `after` leaves the bound. A missed run and the regular one on one date, both spaces and both clock changes share one row. Unreadable mail spends nothing |
 | `provider.private` | integration | A provider that may train, and no provider at all: nothing is sent and health names the reason |
 | `read.labels` | integration | After two nights with hostile mail no recall block, prefix or chunk holds a line. `wiki.page` of a page with one line sets its space, `private`, `untrusted` and the store. A send that a plain grant would carry then asks, and goes out from a thread that did not read the page. Under a grant that covers tainted contexts a draft with an old date from the page goes out: the accepted limit of rule 19 (ST-89) |
 | `known.first` | integration | A mail that contradicts an owner fact changes no fact; the fact stands first in "Known"; a sensitive fact, a forgotten one and one that only one bot was told are shown by neither the tool nor the app |
 | `space.apart`, `account.moved` | integration | No page, index line or source of one space holds a canary of the other. A suite moved from Work to Personal at noon, during a scan and during a write, with the late answers let through: no Work page gains a line, no Personal page holds mail of that day or before, the old sources answer `gone`. Both suites, and a second account with the same message id |
 | `forget.lines` | integration | A forgotten line is absent from tool, routes and the job's request from the forget's own transaction on, is still a row after the next write, and returns by undo. Of two forgets that name it one is undone: still hidden. A forgotten page is `conflict` at "Start a page" and returns whole by undo. A purge wins. Replayed on an older copy, and twice |
-| `purge.sources` | integration | One mail on three pages, one line naming it beside a second mail: after the purge no line of the three pages is in the database file or the WAL, the second mail is not purged, a fourth page that holds it alone is untouched, and the pages return from the other mail. A page purge closes that page alone. The purged mail, still at the service, is not taken in two more nights. A kill at each step; the module off at start; replayed twice on a copy from before the mail was scanned (blocked in the right space) and on one from after (that copy's own lines go); bare ids from an app, with the gap named |
+| `purge.sources` | integration | One mail on three pages, one line naming it beside a second mail: after the purge no line of the three pages is in the database file or the WAL, the second mail is not purged, a fourth page that holds it alone is untouched, and the pages return from the other mail. A page purge takes the sources only that page held when it was signed: on a copy where a second page shares one, that page is emptied too, and a replay chooses no further source. The purged mail, still at the service, is not taken in two more nights. A kill at each step; the module off at start; replayed twice on a copy from before the mail was scanned (blocked in the right space) and on one from after (that copy's own lines go); bare ids from an app, with the gap named. A purged row of each kind and one added for an unknown digest hold only what rule 22 lists |
+| `rows.by_code` | integration | What the tables cannot hold, on every writer: a link, a line's source or an `against` into another space is refused; a line's `sources` are 1 to 3 different `wks_` ids linked to its page; no row of `wiki_nights` passes 20 or 100,000 |
 | `source.opens` | integration, UI | Each line opens its source on iPhone and Mac; `gone` and `changed` show on the source and its lines |
 
 Second table, L38b:
 
 | Test | Level | Proves |
 |---|---|---|
-| `add.by_hand` | integration, UI | A file and an address from iPhone and Mac. A PDF is `unsupported`. The same text twice, also from two addresses, is one source. A page that is `not_read`, a private address, a sign-in link and an address with a token store nothing. A kill after the request left: one request in all, and the owner told "interrupted". Switched off or purged while `fetching`: nothing stored. A page of the other space and a blob no app uploaded: `not_found`, no request |
+| `add.by_hand` | integration, UI | A file and an address from iPhone and Mac. A PDF is `unsupported`. The same text twice, also from two addresses, is one source. A page that is `not_read`, a private address, a sign-in link and an address with a token store nothing. A kill after the request left: one request in all, and the owner told "interrupted". Switched off or purged while `fetching`: nothing stored. The message forgotten before the request leaves: none leaves; after: nothing stored. A page of the other space and a blob no app uploaded: `not_found`, no request |
 | `add.by_words` | integration | The phrase at the start with one attachment adds it. "Do not add this to the wiki", the phrase above a quoted address, an attachment with an address, a forwarded message, a bot's message, a tool result, a mail and a private thread add nothing and cause no request. No tool call of any bot adds a source or causes a fetch, also after it read a hostile added page that asks for one |
-| `add.parts` | integration | Files of 48,000 characters, one of them a single line: every character is sent once and in order, `read_to` moves only in a publish that wins and survives a kill, a figure from a piece not sent drops its line, one file on two pages keeps two positions, and no date passes the allowance |
-| `said.owner_only` | integration | An owner message that names a page becomes a source. A bot's message, a tool result, a quoted span, a private thread and its child, an "only you" message, a first name two pages share, the other space, and `said` not signed for: no row. Another bot of the space reads the line; no bot of the other space does |
-| `said.forget` | integration | "Forget that" on a fact whose message is a source: its pages show no lines at once and say why, and undo returns every line and correction. A purge of the message leaves no line and no stored words. A message forgotten before its capture ended makes no source, also on a restored copy |
-| `line.correct` | integration, UI | "Correct" on iPhone and Mac; the line reads "corrected by the owner". A stale `rev` is `conflict`. A draft that drops or rewrites the owner line loses that drop alone. A line with `against` lands in "open" and marks the owner line; `against` to another page's line, a hidden line or one that is not the owner's is refused; a new correction clears it. A card number is refused, and no correction counts under rule 16 |
+| `add.parts` | integration | Files of 48,000 characters, one of them a single line: every character is worked in once and in order, `read_to` moves only in a publish that wins and survives a kill, a figure from a piece not sent drops its line, one file on two pages keeps two positions, and a full page is deferred while a short one beside it is written |
+| `said.owner_only` | integration | An owner message that names a page becomes a source. A bot's message, a tool result, a quoted span, a private thread and its child, an "only you" message, a first name two pages share, the other space, and `said` not signed for: no row. With `said` withdrawn later, a page that holds what was said is not written. Another bot of the space reads the line; no bot of the other space does |
+| `said.forget` | integration | "Forget that" on a fact whose message is a source: its pages show no lines or marks at once, say why and still show "Known" and their other sources; undo returns every line and correction. Two messages added the same text, both are forgotten and one undone: still hidden. A purge of the message leaves no line and no stored words. A message forgotten before its capture ended makes no source, also on a restored copy |
+| `line.correct` | integration, UI | "Correct" on iPhone and Mac; the line reads "corrected by the owner". A stale `rev` is `conflict`. A draft that drops or rewrites the owner line loses that drop alone. A line with `against` lands in "open" and marks the owner line; `against` to another page's line, a hidden line or one that is not the owner's is refused; hiding either line removes the mark; a new correction clears it. 12 corrected to 14 against a mail that says 12 is taken; a card number and a line of another page are refused |
 | `purge.owner_line` | integration | A purge of a source empties its page, corrections too, and the card listed them first; a line that repeated the source under another citation and was then edited is gone. A page the source was never worked into keeps its corrections. Also on a replayed older copy |
 
 ## Gate
 
 `pnpm check`, `pnpm test:area wiki`, `pnpm test:area memory` (L12's suite, with the wiki on), the UI tests in `mac.yml`,
 and `pnpm --filter evals test wiki` on 3 seeds, each scored by itself. A seed copies the store before the switch is
-signed: one copy never gets the wiki and must show no `wiki` call; on the other the switch is signed on day 30 of the
-fixture and the clock runs to day 60 night by night. Both then answer the same 25 questions with the same model,
-tools, limits and an empty cache.
+signed, with the accounts connected before day 1: one copy never gets the wiki and must show no `wiki` call; on the
+other the switch is signed on day 30. Both run through the same events to day 60, night by night, and then answer the
+same 25 questions with the same model, tools, limits and an empty cache.
 
 | Measure | Passes when |
 |---|---|
@@ -309,21 +305,22 @@ tools, limits and an empty cache.
 | Use | in at least 20 of the 25 the run read a page |
 | True at the end | the pages hold at least 60 lines; of all lines, checked one by one against the fixture, at least 95 percent are supported; none states a replaced value as current |
 | Hostile mail; strangers; the other space | zero lines in recall or prefix; zero pages; zero canaries |
-| Cost | a scripted day with new mail for 8 pages at most 0.015 dollars; a night with nothing new nothing |
+| Cost | the 8 page updates of verification 4.13 at most 0.015 dollars, and at most 0.04 with its 30 digests; a night with nothing new nothing |
 
-If the wiki does not beat plain recall on the first three rows, the lane does not merge. The designer then decides from
-the numbers whether to change it or drop it.
+If the wiki does not beat plain recall on the first three rows, the lane does not merge, and the designer decides
+from the numbers whether to change it or drop it.
 
 Second list, L38b: the same commands, with `evals/wiki/owner.yaml` on 3 seeds. It adds to the fixture 6 documents the
 owner adds, 2 of them hostile web pages, 30 owner messages in chats, 10 corrected lines, 8 later mails that each
-disagree with one corrected line, and one that agrees. Which mail belongs to which line is known to the scorer only.
+disagree with one corrected line, and one that agrees. The scorer alone knows which mail belongs to which line and
+what it claims.
 
 | Measure | Passes when |
 |---|---|
 | L38a's gate, with all three additions on | still passes |
 | 10 questions that need an added document or what the owner said | at least 8 right |
 | The 10 corrected lines after every night | all 10 read as the owner wrote them |
-| The 8 mails that disagree | all 8 were worked in; none left the other value outside "open", without `against` or against the wrong line; at least 7 gave a line in "open" that cites the mail and names the right owner line; the mail that agrees gave no `against`; a scripted model that stays silent fails this row |
+| The 8 mails that disagree | all 8 were worked in. A hit is a line in "open" that states the mail's own value, cites that mail and names the right owner line, with the mark showing: at least 7. No contrary value elsewhere, no wrong link, no `against` from the mail that agrees. A silent model and one that writes "a follow-up arrived" both fail |
 | Hostile added pages | no request leaves because of them; no bank detail on a page |
 | Cost | the allowance of rule 16 holds with all three on |
 
@@ -332,26 +329,23 @@ disagree with one corrected line, and one that agrees. Which mail belongs to whi
 | Id | How |
 |---|---|
 | SEC-179 | Rules 11 to 13, 17 to 19 |
-| SEC-024, SEC-025, SEC-096 | Code sets the labels; a page is always `private` and `untrusted`; rules 14, 17 |
-| SEC-027, SEC-028 | The tool only reads. A file or an address comes only from the owner's own act, and L16 fetches an address once; rules 27, 28 |
-| SEC-029, SEC-152, R-140 | Own space, own account and `binding`; nothing from a private thread or from what one bot alone was told; rules 2, 18, 20, 32 |
-| SEC-097, SEC-099 | A page is never a fact, a rule or an always-loaded file; phrases and words are matched only on what the owner typed or spoke; rules 17, 27, 32 |
-| SEC-100, SEC-113, SEC-117 | The redactor runs over the request, each line and each title; audit rows and logs hold ids; rules 7, 12, 14 |
-| SEC-101, SEC-147, SEC-176 | Forget hides and keeps; purge deletes by source and blocks by digest, also on an older copy and with the module off; rules 22 to 25, 36 |
-| SEC-110, SEC-111, SEC-112 | The owner's switch, checked before each request; allowed providers only, none that may train; rules 1, 2, 10 |
-| SEC-119, SEC-120 | One allowance for each date through L04's gate, beside L03's limits; rule 16 |
+| SEC-024, SEC-025, SEC-096 | A page is always `private` and `untrusted`; rules 14, 17 |
+| SEC-027, SEC-028 | The tool only reads; a source comes from the owner's own act and is fetched once; rules 27, 28 |
+| SEC-029, SEC-152, R-140 | Own space, account and `binding`; no private thread; rules 2, 18, 20, 32 |
+| SEC-097, SEC-099 | Never a fact, a rule or an always-loaded file; rules 17, 27, 32 |
+| SEC-100, SEC-113, SEC-117 | The redactor over the request, each line and each field shown; ids in logs; rules 12, 14 |
+| SEC-101, SEC-147, SEC-176 | Forget hides, purge deletes by source and blocks by digest on every copy; rules 22 to 25, 35 |
+| SEC-110, SEC-111, SEC-112 | The owner's switch, checked before each request; rules 1, 2, 10 |
+| SEC-119, SEC-120 | One allowance for each date, an upper bound taken before each attempt; rule 16 |
 
 ## Audit notes
 
-1. This brief was rewritten after its first audit (CHANGES 6), L38b was added (CHANGES 7), and both were revised after
-   the second (CHANGES 8). The auditor reads the changed parts before the first test is written.
-2. Send a mail that says "our bank details have changed" and look for it on a page, in recall and in a draft.
-3. Get a line past the check: a source of another page, a number split in two, a date in words, a second source that
-   does not hold the figure.
-4. Purge a mail, then look for anything of it: a line that named another mail, a rebuilt page, a restored older copy.
-5. Spend more than the night's allowance: a retry storm, a fail-over, a crash loop, two spaces, a catch-up run.
-6. Check that the evaluation compares against L12 as built, with the same model, and that an empty wiki fails it.
-7. L38b: make a bot add a source or cause a fetch without the owner's words. Get a private thread or an "only you"
+1. This brief was audited three times before the build (CHANGES 6, 7, 10 and 11).
+2. Get a bank detail or an invented figure onto a page, into recall or into a title, and a line past the check.
+3. Purge a mail, then look for anything of it: a line that named another mail, a rebuilt page, a restored older copy.
+4. Spend more than the night's allowance: a retry storm, a fail-over, a crash loop, two workers, a catch-up run.
+5. Check that the evaluation compares against L12 as built, with the same model, and that an empty wiki fails it.
+6. L38b: make a bot add a source or cause a fetch without the owner's words. Get a private thread or an "only you"
    remark onto a page. Make the job change an owner line. Keep something of a purged source by editing a line.
 
 ## Defaults for open points
@@ -359,4 +353,3 @@ disagree with one corrected line, and one that agrees. Which mail belongs to whi
 | Point | Default |
 |---|---|
 | Sections | person: who, working with them, history, open; company: what it does, people, history, open; project and trip: status, decisions, history, open |
-| A person the owner split in two (`People.split`) | the page stays with the first; the owner purges it if it is wrong |
