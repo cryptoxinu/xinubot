@@ -628,7 +628,8 @@ export async function wireServer(
         return void setImmediate(() => res.destroy());
       } else if (b.type === 'error') {
         const status = b.error.status ?? STATUS[b.error.code];
-        const said = WORDS[b.error.code][wire === 'openai_compatible' ? 'openai' : wire];
+        const usual = WORDS[b.error.code][wire === 'openai_compatible' ? 'openai' : wire];
+        const said = { ...usual, message: b.error.message ?? usual.message };
         if (b.begun) {
           send([format.failureFrame(b.error, status, said)]);
           return void res.end();

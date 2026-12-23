@@ -1,3 +1,4 @@
+import { type Obj, listOf, objOf } from '../../../daemon/src/models/adapters/usage.ts';
 import { classify, knownCode } from '../../../daemon/src/models/errors.ts';
 import { SHIPPED, assumedFree, unbilled } from '../../../daemon/src/models/vendor-list.ts';
 import type { JSONSchema, ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
@@ -16,7 +17,6 @@ export interface Ask {
   begun?: true;
   marks?: number;
 }
-type Obj = Record<string, unknown>;
 
 const PARAMETERS: JSONSchema = {
   ...{ type: 'object', additionalProperties: false, required: ['key'] },
@@ -45,8 +45,11 @@ export function asks(wire: Wire, reasoning: boolean): Ask[] {
   ];
 }
 export const asksFake = (wire: Wire, m: ModelInfo): Turn[] =>
-  asks(wire, m.capabilities.includes('reasoning')).map(() => ({
-    events: [{ text: 'ready' }, { stop: 'end' }],
+  asks(wire, m.capabilities.includes('reasoning')).map(({ choice }) => ({
+    events:
+      choice === 'any' || choice === 'named'
+        ? [{ tool_call: { name: NAME, args: { key: 'alpha' } } }, { stop: 'tool_calls' }]
+        : [{ text: 'ready' }, { stop: 'end' }],
   }));
 
 /** The body of one such request in a vendor's own format, from its public reference (2026-12-23). */
@@ -148,13 +151,77 @@ function headers(wire: Wire, key: string | null): Record<string, string> {
 
 const shortCode = (body: string): string => knownCode(body) ?? 'no code';
 
-/** `telling`: an answer, or a refusal of what was asked for. An outage, a limit or silence says nothing about it. */
 export interface Heard {
   said: string;
   telling: boolean;
 }
-/** Each format's own sign that an answer is over. */
-const OVER = /"(?:stop_reason|finish_reason|finishReason)"\s*:\s*"|"response\.(?:completed|incomplete)"/;
+const ANSWERED = 'accepted, answered';
+const CALLED = 'accepted, called the tool';
+const NAMED = ', names the control';
+
+/** The words by which a vendor's refusal shows that it speaks of the control, and not of the request in general. */
+const CHOICE = /tool[_ ]?(choice|config)|function[_ ]?calling|\bforc(e|es|ed|ing)\b/i;
+const REASONING = /thinking|reasoning/i;
+function controlsOf(a: Ask): RegExp[] {
+  return [
+    ...(a.choice === undefined ? [] : [CHOICE]),
+    ...(a.thinking === undefined ? [] : [REASONING]),
+    ...(a.temperature === undefined ? [] : [/temperature/i]),
+    ...(a.begun === undefined ? [] : [/prefill|assistant|\brole\b|(end|last)[^"]{0,40}(user|message|turn)/i]),
+    ...(a.marks === undefined ? [] : [/cache_control|cache (mark|breakpoint|block)/i]),
+  ];
+}
+
+/**
+ * Whether what was heard shows what this request was made for: a forced tool was called, a forbidden one was not, any
+ * other control left an answer, or the vendor refused the control by its name. An outage, a limit, silence and an empty
+ * answer show nothing. The first request has no control that could be refused.
+ */
+export function shows(a: Ask, said: string | number | undefined): boolean {
+  if (/^refused: 4\d\d /.test(String(said)) && String(said).endsWith(NAMED)) return a.id !== 'choice.auto';
+  if (a.choice === 'any' || a.choice === 'named') return said === CALLED;
+  return said === ANSWERED || (a.choice === 'auto' && said === CALLED);
+}
+
+/** What came in the frames of an answer: words, calls of the tool, and the format's own sign that it is over. */
+function heardIn(wire: Wire, body: string): { words: string; called: boolean; over: boolean } {
+  let [words, called, over] = ['', false, false];
+  const add = (text: unknown): void => {
+    if (typeof text === 'string') words += text;
+  };
+  for (const [, data = ''] of body.matchAll(/^data: ?(\{.*\})\s*$/gm)) {
+    let f: Obj;
+    try {
+      f = JSON.parse(data) as Obj;
+    } catch {
+      continue;
+    }
+    if (wire === 'anthropic') {
+      add(objOf(f['delta'])['text']);
+      add(objOf(f['content_block'])['text']);
+      called ||= objOf(f['content_block'])['name'] === NAME;
+      over ||= typeof objOf(f['delta'])['stop_reason'] === 'string';
+    } else if (wire === 'openai') {
+      if (f['type'] === 'response.output_text.delta') add(f['delta']);
+      called ||= f['type'] === 'response.output_item.done' && objOf(f['item'])['name'] === NAME;
+      over ||= f['type'] === 'response.completed' || f['type'] === 'response.incomplete';
+    } else if (wire === 'google') {
+      const [c = {}] = listOf(f['candidates']);
+      for (const p of listOf(objOf(c['content'])['parts'])) {
+        if (p['thought'] !== true) add(p['text']);
+        called ||= objOf(p['functionCall'])['name'] === NAME;
+      }
+      over ||= typeof c['finishReason'] === 'string';
+    } else {
+      const [c = {}] = listOf(f['choices']);
+      const delta = objOf(c['delta']);
+      add(delta['content']);
+      called ||= listOf(delta['tool_calls']).some((x) => objOf(x['function'])['name'] === NAME);
+      over ||= typeof c['finish_reason'] === 'string';
+    }
+  }
+  return { words, called, over };
+}
 
 /**
  * One such request. The most it can cost is booked, because its usage is not read; nothing is booked for a refusal that
@@ -166,6 +233,7 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<Heard>
   const u = { requestBytes: Buffer.byteLength(body), ratio: lab.ratio(m.model), maxOutputTokens: LIMIT };
   const worst = lab.host.port('prices').worstCase({ provider: m.provider, model: m.model }, u);
   const ticket = lab.ledger.reserve(worst.micro);
+  const told = (said: string): Heard => ({ said, telling: shows(a, said) });
   let cost = worst.micro;
   let free: number | undefined;
   try {
@@ -177,19 +245,17 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<Heard>
     if (!res.ok) {
       if (unbilled(SHIPPED, lab.spec, { status: res.status })) cost = 0;
       else if (assumedFree(res.status)) [cost, free] = [0, worst.micro];
-      return {
-        said: `refused: ${res.status} ${shortCode(text)}`,
-        telling:
-          classify({ status: res.status, headers: res.headers, body: text }, 0).code === 'invalid_argument',
-      };
+      const { code } = classify({ status: res.status, headers: res.headers, body: text }, 0);
+      const named = code === 'invalid_argument' && controlsOf(a).some((words) => words.test(text));
+      return told(`refused: ${res.status} ${shortCode(text)}${named ? NAMED : ''}`);
     }
     if (/"type"\s*:\s*"error"|"error"\s*:\s*\{/.test(text))
-      return { said: `refused in the stream: ${shortCode(text)}`, telling: false };
-    if (!OVER.test(text)) return { said: 'an answer without an end', telling: false };
-    const call = /"tool_use"|"function_call"|"functionCall"|"tool_calls"\s*:\s*\[\s*\{/.test(text);
-    return { said: `accepted, ${call ? 'called the tool' : 'no call'}`, telling: true };
+      return told(`refused in the stream: ${shortCode(text)}`);
+    const { words, called, over } = heardIn(wire, text);
+    if (!over) return told('an answer without an end');
+    return told(called ? CALLED : words.trim() === '' ? 'accepted, an empty answer' : ANSWERED);
   } catch (e) {
-    return { said: `no answer: ${e instanceof Error ? e.name : 'unknown'}`, telling: false };
+    return told(`no answer: ${e instanceof Error ? e.name : 'unknown'}`);
   } finally {
     lab.ledger.settle(ticket, cost, free);
   }

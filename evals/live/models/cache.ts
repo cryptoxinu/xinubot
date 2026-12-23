@@ -6,7 +6,7 @@ import type {
   ToolSchema,
 } from '../../../daemon/src/models/types.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
-import { Incomplete, type Try, codeOf, collect, kept, said } from './cases.ts';
+import { Incomplete, type Try, codeOf, collect, kept, said, textOf } from './cases.ts';
 
 /** `07-contracts.md`, section 11, "Cache-share gate". */
 export const SHARE_GATE = 0.7;
@@ -83,7 +83,7 @@ export async function studyCache(
     const usage = events.find((e) => e.type === 'usage');
     const { input, cachedRead, cacheWrite, unreported } = usage?.usage ?? NO_COUNT;
     const all = input + cachedRead + cacheWrite;
-    if (all === 0 || events.at(-1)?.type === 'error')
+    if (all === 0 || events.at(-1)?.type === 'error' || textOf(events).trim() === '')
       throw new Incomplete(`a turn of the cache study ended with ${codeOf(events)}`);
     messages.push(kept(events));
     if (prefixTokens === 0) prefixTokens = all;

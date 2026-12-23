@@ -7,7 +7,7 @@ import { type WireServer, wireServer } from '../../../daemon/test/support/script
 import { codeIs, fake } from '../../../daemon/test/support/temp-store.ts';
 import { cacheFake, verdictOf } from '../../live/models/cache.ts';
 import { Ledger } from '../../live/models/ledger.ts';
-import { asksFake } from '../../live/models/raw.ts';
+import { asks, asksFake } from '../../live/models/raw.ts';
 import type { ProviderSpec } from '../../live/models/lab.ts';
 import {
   type Part,
@@ -29,6 +29,8 @@ type Probe = {
   status?: number;
   /** Answers this case with these turns in place of its own. */
   turns?: Record<string, Turn[]>;
+  /** The same for the requests that the product never sends, by their id. */
+  raw?: (id: string) => Turn | undefined;
   capabilities?: ModelInfo['capabilities'];
 } & Partial<Pick<RunOptions, 'roles'>>;
 interface Probed {
@@ -85,8 +87,12 @@ async function probe(t: TestContext, wires: readonly Wire[], o: Probe): Promise<
             events: [{ error: { code: 'provider_error' as const, status } }],
           })),
         );
-      else if (what === 'raw') script.add(...asksFake(lab.spec.wire, m));
-      else if (what !== 'cache' && o.turns?.[what.id] !== undefined) script.add(...(o.turns[what.id] ?? []));
+      else if (what === 'raw') {
+        const usual = asksFake(lab.spec.wire, m);
+        const ids = asks(lab.spec.wire, m.capabilities.includes('reasoning')).map((a) => a.id);
+        script.add(...usual.map((turn, i) => o.raw?.(ids[i] ?? '') ?? turn));
+      } else if (what !== 'cache' && o.turns?.[what.id] !== undefined)
+        script.add(...(o.turns[what.id] ?? []));
       else if (what === 'cache') script.add(...cacheFake(m, 2));
       else if (what.id === o.spoil) script.add({ events: [{ text: 'nonsense' }, { stop: 'end' }] });
       else script.add(...what.fake(m));
@@ -235,6 +241,105 @@ test('probe.incomplete: an outage, a limit and silence are no evidence, whatever
   // A refusal of the control itself is what the study wants to know, but not of a request without one.
   const never = await single(t, 'openai', { parts: ['study'], status: 400 });
   assert.deepEqual([rows(never.report, 'K01'), never.complete()], [['incomplete'], false]);
+});
+
+const EMPTY: Turn = { events: [{ stop: 'end' }] };
+const BLANK: Turn = { events: [{ text: ' \n' }, { stop: 'end' }] };
+const resultOf = (r: ProviderReport, id: string) => r.rows.find((x) => x.id === id)?.result;
+
+test('probe.empty: an answer with nothing in it is no evidence, on any format', async (t) => {
+  for (const wire of WIRES)
+    for (const turn of [EMPTY, BLANK]) {
+      const all = Array.from({ length: 10 }, () => turn);
+      const parts: Part[] = ['study'];
+      const { report, complete } = await single(t, wire, { parts, raw: () => turn, turns: { K02: all } });
+      assert.deepEqual(
+        [resultOf(report, 'K01'), resultOf(report, 'K02')],
+        ['incomplete', 'incomplete'],
+        wire,
+      );
+      assert.equal(complete(), false);
+    }
+  // One empty answer among good ones is enough, also where the history was changed.
+  const step = (n: number): Turn => ({
+    events: [{ think: 'so' }, { tool_call: { name: 'step', args: { n } } }, { stop: 'tool_calls' }],
+  });
+  const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+  const H02 = [step(1), step(2), step(3), says('finished'), says('ready'), EMPTY, EMPTY];
+  const { report, complete } = await single(t, 'openai', { parts: ['study'], turns: { H02 } });
+  assert.deepEqual([resultOf(report, 'H02'), complete()], ['incomplete', false]);
+});
+
+test('probe.controls: each control shows its own effect, or is refused by its name', async (t) => {
+  const refused = (message: string): Turn => ({ events: [{ error: { code: 'invalid_argument', message } }] });
+  const run = (raw: (id: string) => Turn | undefined) => single(t, 'openai', { parts: ['study'], raw });
+  const words: Record<string, string> = {
+    ...{ temperature: "Unsupported parameter: 'temperature' is not supported with this model." },
+    ...{ 'choice.any.thinking': 'tool_choice may not force a tool while reasoning is on.' },
+    ...{ 'thinking.off': "Unsupported value: 'reasoning.effort' does not support 'none'." },
+  };
+  const good = await run((id) => (words[id] === undefined ? undefined : refused(words[id])));
+  assert.deepEqual([resultOf(good.report, 'K01'), good.complete()], ['recorded', true]);
+  // What the vendor wrote is read and not kept.
+  assert.ok(!JSON.stringify(good.report).includes('Unsupported'));
+  // The plain request answers and all the others are refused without a word about the control.
+  const vague = await run((id) => (id === 'choice.auto' ? undefined : refused('Invalid value.')));
+  assert.deepEqual([resultOf(vague.report, 'K01'), vague.complete()], ['incomplete', false]);
+  // A forced choice that calls nothing shows nothing, and so does a forbidden one that calls.
+  const text: Turn = { events: [{ text: 'ready' }, { stop: 'end' }] };
+  const call: Turn = {
+    events: [{ tool_call: { name: 'lookup', args: { key: 'a' } } }, { stop: 'tool_calls' }],
+  };
+  for (const [id, turn] of [
+    ['choice.named', text],
+    ['choice.any', text],
+    ['choice.none', call],
+  ] as const) {
+    const { report, complete } = await run((x) => (x === id ? turn : undefined));
+    assert.deepEqual([resultOf(report, 'K01'), complete()], ['incomplete', false], id);
+  }
+});
+
+test('probe.subcases: the release looks at what each case saw, and not only at the word beside it', async (t) => {
+  const { report, complete } = await single(t, 'openai', { parts: ['study'] });
+  assert.equal(complete(), true);
+  type Row = ProviderReport['rows'][number];
+  const said = (id: string, change: (x: Row) => Partial<Row>): boolean =>
+    complete([{ ...report, rows: report.rows.map((x) => (x.id === id ? { ...x, ...change(x) } : x)) }]);
+  const see = (id: string, seen: Record<string, string | number>): boolean =>
+    said(id, (x) => ({ seen: { ...x.seen, ...seen } }));
+  const without = (id: string, key: string): boolean =>
+    said(id, (x) => ({ seen: Object.fromEntries(Object.entries(x.seen ?? {}).filter(([k]) => k !== key)) }));
+  assert.equal(
+    said('K01', (x) => ({ sent: 1, seen: { 'choice.auto': x.seen?.['choice.auto'] ?? '' } })),
+    false,
+  );
+  assert.equal(
+    said('K01', () => ({ sent: 1 })),
+    false,
+  );
+  assert.equal(
+    said('K01', () => ({ seen: { 'choice.auto': 'refused: 503 server_error' } })),
+    false,
+  );
+  assert.equal(see('K01', { temperature: 'refused: 503 server_error' }), false);
+  assert.equal(see('K01', { 'choice.named': 'accepted, answered' }), false);
+  for (const id of ['K01', 'K02', 'H02']) {
+    assert.equal(
+      said(id, () => ({ seen: {} })),
+      false,
+      id,
+    );
+    assert.equal(
+      said(id, () => ({ sent: 1 })),
+      false,
+      id,
+    );
+    for (const key of Object.keys(report.rows.find((x) => x.id === id)?.seen ?? {}))
+      assert.equal(without(id, key), false, `${id} ${key}`);
+  }
+  assert.equal(see('K02', { low: 'end, 0 output tokens' }), false);
+  assert.equal(see('H02', { afterEdit: 'provider_capacity' }), false);
 });
 
 test('probe.unsupported: a case counts as unsupported only where the chosen models lack what it needs', async (t) => {

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { XinuError } from '../../../daemon/src/errors.ts';
-import type { ModelInfo } from '../../../daemon/src/models/types.ts';
+import type { ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
 import { type CacheStudy, studyCache, wholeStudy } from './cache.ts';
 import { CASES, type Case, Incomplete, type Try } from './cases.ts';
 import { type LiveLab, ROLES, type ProviderSpec, type Role, liveLab } from './lab.ts';
 import type { Ledger } from './ledger.ts';
-import { askRaw, asks } from './raw.ts';
+import { askRaw, asks, shows } from './raw.ts';
 
 export type Part = 'contract' | 'study' | 'cache';
 export const PARTS: readonly Part[] = ['contract', 'study', 'cache'];
@@ -31,7 +31,7 @@ export interface Row {
   sent: number;
   seen?: Record<string, string | number>;
 }
-type Model = Pick<ModelInfo, 'model' | 'capabilities'>;
+type Model = Pick<ModelInfo, 'model' | 'capabilities' | 'efforts'>;
 interface Offered {
   key: boolean;
   roles: Partial<Record<Role, Model>>;
@@ -121,6 +121,7 @@ async function one(o: RunOptions, c: Try, role: Role, k: Case): Promise<Row> {
   else if (!telling || (row.sent === 0 && k.offline !== true)) row.result = 'incomplete';
   else if (row.tries.includes('fail')) row.result = 'fail';
   else row.result = k.kind === 'study' ? 'recorded' : 'pass';
+  if (row.result === 'recorded' && k.shown?.(row, model) === false) row.result = 'incomplete';
   o.tell(`${lab.spec.slug} ${role} ${k.id}: ${row.result}`);
   return row;
 }
@@ -199,8 +200,8 @@ export async function runAll(o: RunOptions): Promise<ProviderReport[]> {
     let lab: LiveLab | null = null;
     try {
       lab = await liveLab(o.t, { spec, key, ledger: o.ledger });
-      for (const [role, { model, capabilities }] of Object.entries(lab.roles) as [Role, ModelInfo][])
-        offered.roles[role] = { model, capabilities };
+      for (const [role, { model, capabilities, efforts }] of Object.entries(lab.roles) as [Role, ModelInfo][])
+        offered.roles[role] = { model, capabilities, efforts };
       if (lab.roles.background === undefined)
         report.trouble = 'no model has a price; name its models and their prices in the settings file';
     } catch (e) {
@@ -232,16 +233,16 @@ export async function runAll(o: RunOptions): Promise<ProviderReport[]> {
 
 /** What a run was asked for. A release needs all parts on all roles of all providers. */
 export interface Wanted {
-  providers: readonly Pick<ProviderSpec, 'slug'>[];
+  providers: readonly Pick<ProviderSpec, 'slug' | 'wire'>[];
   parts: readonly Part[];
   roles: readonly Role[];
   quietMinutes: readonly number[];
 }
 
-/** Whether each row that this run owes is there and good. What was not run, or not sent, is no evidence. */
+/** Whether each row that this run owes is there and shows what it is for. The word beside it is not taken for that. */
 export function passed(reports: readonly ProviderReport[], want: Wanted): boolean {
   const { parts } = want;
-  const good = (r: ProviderReport): boolean => {
+  const good = (r: ProviderReport, wire: Wire): boolean => {
     const row = (role: Role, id: string, fine: (x: Row) => boolean): boolean => {
       const found = r.rows.filter((x) => x.role === role && x.id === id);
       return found.length === 1 && found.every(fine);
@@ -256,14 +257,19 @@ export function passed(reports: readonly ProviderReport[], want: Wanted): boolea
           const model = modelFor(k, role, r.offered);
           if (model === null) return x.result === 'unsupported';
           const result = k.kind === 'study' ? 'recorded' : 'pass';
-          return proven(x, model.model, result) && (k.offline === true || x.sent > 0);
+          const left = k.offline === true || x.sent > 0;
+          return proven(x, model.model, result) && left && k.shown?.(x, model) !== false;
         }),
       );
       const search =
         role !== 'background' ||
         !parts.includes('contract') ||
         row(role, 'O03', (x) => x.result === 'pending');
-      const raw = (x: Row): boolean => proven(x, own, 'recorded') && x.sent > 0;
+      const controls = asks(wire, r.offered.roles[role]?.capabilities.includes('reasoning') === true);
+      const raw = (x: Row): boolean =>
+        proven(x, own, 'recorded') &&
+        x.sent === controls.length &&
+        controls.every((a) => shows(a, x.seen?.[a.id]));
       return cases && search && (!parts.includes('study') || row(role, 'K01', raw));
     });
     // A provider that states no cached tokens cannot be judged by them, whatever its format.
@@ -274,9 +280,9 @@ export function passed(reports: readonly ProviderReport[], want: Wanted): boolea
   };
   return (
     want.providers.length > 0 &&
-    want.providers.every(({ slug }) => {
+    want.providers.every(({ slug, wire }) => {
       const own = reports.filter((r) => r.provider === slug);
-      return own.length === 1 && own.every(good);
+      return own.length === 1 && own.every((r) => good(r, wire));
     })
   );
 }
