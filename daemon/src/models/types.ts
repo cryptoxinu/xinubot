@@ -15,6 +15,23 @@ export interface ModelRef {
   profile?: string;
 }
 
+/** The settings of a provider's sign-in: `config.provider` of an `accounts` row. No secret is in it. */
+export interface ConfiguredProvider {
+  slug: string;
+  wire: Wire;
+  baseUrl?: string;
+  auth?: 'api_key' | 'none';
+  keyName?: string;
+  models?: ConfiguredModel[];
+}
+export interface ConfiguredModel {
+  id: string;
+  contextTokens: number;
+  maxOutputTokens: number;
+  capabilities: Capability[];
+  efforts?: Effort[];
+}
+
 export type Capability = 'images' | 'cache' | 'native_search' | 'reasoning';
 /** Every model that is offered does text, tool calls and streaming. */
 export interface ModelInfo {

@@ -170,11 +170,13 @@ export class ScriptedProvider {
     );
   }
 
+  /** A state holds a digest of all that came before the answer it stands in. */
   #bound(seen: Seen): boolean {
-    return seen.blocks.every(
-      (b, i) =>
-        b.state === undefined || b.state.split('.')[1] === this.#before(seen, seen.blocks.slice(0, i)),
-    );
+    return seen.blocks.every((b, i) => {
+      if (b.state === undefined) return true;
+      const start = seen.blocks.slice(0, i).findLastIndex((x) => x.role === 'user') + 1;
+      return b.state.split('.')[1] === this.#before(seen, seen.blocks.slice(0, start));
+    });
   }
 
   #beats(n: number, turn: Turn, seen: Seen, model: ScriptModel): Beat[] {

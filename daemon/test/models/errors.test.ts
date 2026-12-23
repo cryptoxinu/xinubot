@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ErrorCode } from '@xinu/proto';
+import { type Failure, classify } from '../../src/models/errors.ts';
+import { quotaIn } from '../../src/models/transport.ts';
+
+const NOW = Date.parse('2026-12-23T12:00:00Z');
+const at = (iso: string): number => Date.parse(iso);
+
+test('errors.table: the documented answers of the vendors, with their stated times', () => {
+  const table: [
+    string,
+    number | null,
+    Record<string, string>,
+    string,
+    ErrorCode,
+    Failure['cools'],
+    number?,
+  ][] = [
+    [
+      'a limit by the minute',
+      429,
+      { 'retry-after': '12' },
+      '{"error":{"type":"rate_limit_error"}}',
+      'provider_capacity',
+      'profile',
+      NOW + 12_000,
+    ],
+    [
+      'a date in the header',
+      429,
+      { 'retry-after': 'Wed, 23 Dec 2026 12:01:00 GMT' },
+      '',
+      'provider_capacity',
+      'profile',
+      NOW + 60_000,
+    ],
+    [
+      'a spend cap with its day',
+      429,
+      {},
+      '{"error":{"type":"rate_limit_error","error_code":"enforced_spend_limit_reached","message":"You will regain access on 2027-01-01 at 00:00 UTC."}}',
+      'provider_quota',
+      'profile',
+      at('2027-01-01T00:00:00Z'),
+    ],
+    [
+      'a limit of the owner',
+      400,
+      {},
+      '{"error":{"message":"You have reached your specified API usage limits."}}',
+      'provider_quota',
+      'profile',
+    ],
+    [
+      'an empty account',
+      429,
+      {},
+      '{"error":{"code":"credit_balance_exhausted"}}',
+      'provider_quota',
+      'profile',
+    ],
+    [
+      'Google by the minute',
+      429,
+      {},
+      '{"error":{"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota","details":[{"quotaId":"PerMinute"},{"retryDelay":"30s"}]}}',
+      'provider_capacity',
+      'profile',
+      NOW + 30_000,
+    ],
+    [
+      'Google by the day',
+      429,
+      {},
+      '{"error":{"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota","details":[{"quotaId":"RequestsPerDay"},{"retryDelay":"30s"}]}}',
+      'provider_quota',
+      'profile',
+      NOW + 30_000,
+    ],
+    [
+      'no workers at Ambient',
+      429,
+      {},
+      '{"error":{"message":"No workers available"}}',
+      'provider_capacity',
+      'vendor',
+    ],
+    ['overloaded in a stream', null, {}, '{"type":"overloaded_error"}', 'provider_capacity', 'vendor'],
+    ['a gateway error', 502, {}, '<html>', 'provider_error', null],
+    ['a slow gateway', 408, {}, '', 'provider_error', null],
+    ['too large', 413, {}, '', 'context_too_long', null],
+  ];
+  for (const [name, status, headers, body, code, cools, until] of table) {
+    const f = classify({ status, headers: new Headers(headers), body }, NOW);
+    assert.deepEqual([f.code, f.cools, f.until], [code, cools, until], name);
+  }
+  const quoting = classify(
+    { status: 400, headers: null, body: '{"error":{"type":"bad","message":"my secret words"}}' },
+    NOW,
+  );
+  assert.ok(!quoting.detail.includes('secret'));
+});
+
+test('errors.quota: what is left is read from the headers of both kinds', () => {
+  const openai = new Headers({
+    'x-ratelimit-remaining-requests': '9',
+    'x-ratelimit-remaining-tokens': '100',
+    'x-ratelimit-reset-tokens': '6m0s',
+    'x-ratelimit-reset-requests': '1s',
+  });
+  assert.deepEqual(quotaIn(openai, NOW), {
+    requestsLeft: 9,
+    tokensLeft: 100,
+    resetsAt: NOW + 360_000,
+    seenAt: NOW,
+  });
+  assert.equal(quotaIn(new Headers({ 'content-type': 'x' }), NOW), null);
+});
