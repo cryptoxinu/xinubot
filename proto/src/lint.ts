@@ -19,10 +19,10 @@ export interface Problem {
 
 const ANNOTATIONS = ['description', 'examples', 'x-nullable'];
 const KEYWORDS: Record<string, readonly string[]> = {
-  ref: ['$ref'],
+  ref: ['$ref', 'x-maxSize'],
   const: ['const'],
   union: ['oneOf'],
-  json: ['x-json', 'type'],
+  json: ['x-json', 'type', 'x-maxSize'],
   object: ['type', 'additionalProperties', 'required', 'properties'],
   array: ['type', 'items', 'maxItems'],
   string: ['type', 'enum', 'pattern', 'maxLength'],
@@ -57,6 +57,11 @@ export function lintSchema(raw: RawSchema): Problem[] {
     }
     if (n['x-json'] !== undefined && n['x-json'] !== true) say('x-json-value', at);
     if (shape === 'json' && n.type !== undefined && n.type !== 'object') say('type-refused', at);
+    const size = n['x-maxSize'];
+    const free = shape === 'json' || refName(n.$ref ?? '') === 'JsonObject';
+    // The Swift side does not count, so the two verdicts on a signed body could differ.
+    if (size !== undefined && (!free || closed || !Number.isSafeInteger(size) || size < 1))
+      say('size-value', at);
     if (n.$ref !== undefined) checkRef(n.$ref, at, file, closed);
     if (n.const !== undefined && typeof n.const !== 'string' && !Number.isSafeInteger(n.const)) {
       say('const-value', at);
@@ -151,19 +156,23 @@ export function lintSchema(raw: RawSchema): Problem[] {
 
   // Everything that arrives from outside has a greatest length.
   const bounded = new Set<string>();
-  const needBounds = (n: Node, at: string): void => {
+  const needBounds = (n: Node, at: string, closed: boolean): void => {
     const shape = shapeOf(n);
     if (shape === 'array' && n.maxItems === undefined) say('request-unbounded', at);
     if (shape === 'string' && n.enum === undefined && n.maxLength === undefined) say('request-unbounded', at);
-    if (n.items !== undefined) needBounds(n.items, `${at}[]`);
-    for (const [name, p] of Object.entries(n.properties ?? {})) needBounds(p, `${at}.${name}`);
+    // The free part of a signed body has the bound of the request that carries it.
+    const free = shape === 'json' || refName(n.$ref ?? '') === 'JsonObject';
+    if (free && !closed && n['x-maxSize'] === undefined) say('request-unbounded', at);
+    if (n.items !== undefined) needBounds(n.items, `${at}[]`, closed);
+    for (const [name, p] of Object.entries(n.properties ?? {})) needBounds(p, `${at}.${name}`, closed);
     for (const name of refs(n)) {
-      if (bounded.has(name) || !schema.defs.has(name)) continue;
+      if (bounded.has(name) || name === 'JsonObject' || !schema.defs.has(name)) continue;
       bounded.add(name);
-      needBounds(getDef(schema, name).node, name);
+      const def = getDef(schema, name);
+      needBounds(def.node, name, def.closed);
     }
   };
-  for (const def of schema.defs.values()) if (def.closed) needBounds(def.node, def.name);
+  for (const def of schema.defs.values()) if (def.closed) needBounds(def.node, def.name, true);
 
   const use = (n: Node, at: string, file: string): void => {
     if ((n as { 'x-bytes'?: boolean })['x-bytes'] === true) return;
@@ -185,7 +194,8 @@ export function lintSchema(raw: RawSchema): Problem[] {
       if (n !== undefined) use(n, `${id} ${part}`, 'routes');
     }
     for (const n of [...(r.clientFrames ?? []), ...(r.serverFrames ?? [])]) use(n, `${id} frame`, 'routes');
-    for (const n of [r.request, r.query, ...(r.clientFrames ?? [])]) if (n !== undefined) needBounds(n, id);
+    for (const n of [r.request, r.query, ...(r.clientFrames ?? [])])
+      if (n !== undefined) needBounds(n, id, false);
     checkRoute(id, r, say, (name) => schema.defs.get(name)?.node);
   }
   for (const [id, m] of Object.entries(schema.methods)) {
@@ -193,7 +203,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (!['daemon', 'helper', 'node'].includes(m.from)) say('method-from', id);
     use(m.params, `${id} params`, 'helper');
     use(m.result, `${id} result`, 'helper');
-    needBounds(m.params, id);
+    needBounds(m.params, id, false);
   }
   found.push(...lintStore(raw['store'] as StoreSchema));
   return found;

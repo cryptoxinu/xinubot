@@ -7,6 +7,7 @@ import type { AuditSink } from '../../src/ports.ts';
 import { Registry } from '../../src/registry.ts';
 import { mount, routes } from '../../src/routes.ts';
 import { DevAuditSink } from '../support/dev-audit.ts';
+import { settle } from '../support/fake-clock.ts';
 import { fakeModule, fakeStart } from '../support/fake-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -218,5 +219,13 @@ test('start.core_fails: a module that fails before serving is named, and its mes
   await refused(t, bad({ core: true, reconcile: () => Promise.reject(new Error('x')) }), [
     ...['step reconcile', 'broken'],
   ]);
+  const later = async (): Promise<void> => {
+    await settle();
+    await fetch('http://127.0.0.1:1');
+  };
+  await refused(t, bad({ core: true, reconcile: later }), ['step reconcile', 'broken', 'network']);
+  const own = globalThis.fetch;
+  await fakeStart(t).start([fakeModule('fine', { core: true, reconcile: settle })]);
+  assert.equal(globalThis.fetch, own);
   await refused(t, bad({ reconcile: () => Promise.resolve() }), [...wire, 'only a core module']);
 });

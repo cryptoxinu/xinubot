@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
-import { SECRETS } from '../support/secrets.ts';
+import { LETTERS, SECRETS } from '../support/secrets.ts';
 import { NO_LABELS, tempStore, typed } from '../support/temp-store.ts';
 
 test('redact.before_write: thirty canaries, written through each function, are on the disk nowhere', (t) => {
@@ -10,7 +10,9 @@ test('redact.before_write: thirty canaries, written through each function, are o
   const s = tempStore(t);
   const threadId = s.thread();
   const deviceId = s.newId('dev');
-  for (const [i, { text, name }] of SECRETS.entries()) {
+  const letters = { name: 'letters alone', secret: LETTERS, text: `Authorization: Bearer ${LETTERS}` };
+  const all = [...SECRETS, letters];
+  for (const [i, { text, name }] of all.entries()) {
     const op = { deviceId, clientOpId: `op-${i}`, bodyDigest: 'd' };
     const about = { threadId, createdBy: 'engine', labels: NO_LABELS } as const;
     const said = `Please keep this: ${text}`;
@@ -27,20 +29,23 @@ test('redact.before_write: thirty canaries, written through each function, are o
     assert.ok(!JSON.stringify(answer).includes(text), name);
     s.log.info('test', { said });
   }
+  // A field of the log says what it holds, as one of a request does.
+  s.log.info('test', { authorization: LETTERS, botToken: LETTERS });
   // Once with the write-ahead log still there, and once after an orderly stop.
   for (const stop of [() => undefined, () => s.close()]) {
     stop();
-    const all = s.everything();
-    assert.ok(all.includes('Please keep this'));
-    for (const { secret, name } of SECRETS) {
+    const written = s.everything();
+    assert.ok(written.includes('Please keep this'));
+    for (const { secret, name } of all) {
       for (const form of [secret, JSON.stringify(secret).slice(1, -1), secret.split('\n')[1] ?? secret]) {
-        assert.ok(!all.includes(form), name);
+        assert.ok(!written.includes(form), name);
       }
     }
   }
   s.raw((db) => {
     const words = db.prepare('SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?');
-    assert.equal(words.get('removed')?.['n'], 60);
+    assert.equal(words.get('removed')?.['n'], 62);
+    assert.equal(words.get(LETTERS)?.['n'], 0);
   });
 });
 
@@ -76,7 +81,7 @@ test('log: one JSON object a line, no message of a foreign error, and a broken r
   });
   const lines: string[] = [];
   const redactor = new PatternRedactor();
-  redactor.redact = () => {
+  redactor.redactJson = () => {
     throw new Error('broken');
   };
   createLogger({ write: (l) => lines.push(l), clock: s.clock, redactor }).info('e', { words: 'private' });
