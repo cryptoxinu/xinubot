@@ -6,12 +6,14 @@ import { modelsModule } from '../../src/models/module.ts';
 import { NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
 import type { CanonicalMessage, Wire } from '../../src/models/types.ts';
 import type { AdapterLoader } from '../../src/models/wire.ts';
-import type { StoredStep } from '../../src/runtime/context.ts';
+import { Contexts, type StoredStep } from '../../src/runtime/context.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
+import { type Session, Sessions } from '../../src/runtime/session.ts';
 import { type RouteHandler, routes } from '../../src/routes.ts';
+import type { BlobStore } from '../../src/store/index.ts';
 import { readJson } from '../../src/tools/stored.ts';
 import type { LabelStore, Tool } from '../../src/tools/types.ts';
-import { type EngineOptions, type EngineTest, engineStart, rest, until } from './engine-start.ts';
+import { type EngineOptions, type EngineTest, engineStart, queueRun, rest, until } from './engine-start.ts';
 import { FakePolicy } from './fake-policy.ts';
 import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
@@ -40,24 +42,31 @@ export const calls = (...c: { name: string; args: JsonObject }[]): Turn => ({
 /** Nothing listens there: it only tells one provider from another. */
 const PORT = 1_001;
 
+/** The id of the n-th sign-in at a provider; the first is the one in use when none is named. */
+export const profileOf = (slug: string, n = 0): string =>
+  `acc_${`${slug}${'ABC'[n] ?? 'Z'}`.toUpperCase().padStart(26, '0')}`;
+
 type Role = 'primary' | 'background' | 'writing';
 export interface LoopTest extends EngineTest {
   policy: FakePolicy;
   script: ScriptedProvider;
   labels: LabelStore;
   h: Host;
-  worker_: RunWorker;
   deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
   /** Sets which providers may see a space, and the role of each model. */
   allow(space: string, provider: string, models: Partial<Record<string, Role | null>>, o?: JsonObject): void;
   price(provider: string, model: string, set?: Partial<PriceSet>): void;
   /** Sends a message and waits until its run rests: it ended, or it waits for the owner. */
   ask(threadId: string, text: string): Promise<string>;
+  /** A run that nobody watches, with its task; waits until it rests. */
+  unattended(threadId: string, task: string): Promise<string>;
   settled(runId: string): Promise<void>;
   /** The model steps of a run, or of all runs of a thread. */
   modelSteps(id: string): Promise<(StoredStep & { id: string; status: string })[]>;
   messages(threadId: string): { id: string; role: string; text: string; runId: string | null }[];
   sessions(threadId: string): Record<string, unknown>[];
+  /** The session in force, and the conversation as the next run would load it. */
+  context(threadId: string): Promise<{ session: Session; history: CanonicalMessage[] }>;
   route(
     id: Parameters<typeof routes.get>[0],
     params: Record<string, string>,
@@ -74,6 +83,8 @@ export interface LoopOptions extends EngineOptions {
   wire_?: Wire;
   modules?: DaemonModule[];
   extend?: (h: Host) => void;
+  /** How many sign-ins a provider has, when it is not one. */
+  signIns?: Record<string, number>;
 }
 
 /** The real store, engine, model layer and agent loop, with a scripted provider and a policy that asks. */
@@ -160,10 +171,11 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
             ...{ capabilities: m.capabilities, efforts: [] },
           })),
         };
-        tx.prepare(
-          `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-           VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-        ).run([`acc_${slug.toUpperCase().padStart(26, '0')}`, JSON.stringify({ provider })]);
+        for (let n = 0; n < (o.signIns?.[slug] ?? 1); n++)
+          tx.prepare(
+            `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+             VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
+          ).run([profileOf(slug, n), JSON.stringify({ provider })]);
       }
       o.prepare?.(tx);
     },
@@ -231,6 +243,15 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     await y.settled(id);
     return id;
   };
+  y.unattended = async (thread, task) => {
+    const id = queueRun(y, { thread });
+    const blocks = [{ type: 'text' as const, text: task }];
+    const about = { role: 'system', source: 'automation', origin: 'system' } as const;
+    y.tx((tx) => tx.putMessage({ ...about, threadId: thread, runId: id, blocks }));
+    y.e.notify(thread);
+    await y.settled(id);
+    return id;
+  };
   y.modelSteps = async (id) => {
     const rows = y.store.readTx((r) =>
       r
@@ -261,6 +282,17 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     y.store.readTx((r) =>
       r.prepare('SELECT * FROM sessions WHERE thread_id = ? ORDER BY session_no').all([threadId]),
     );
+  y.context = async (threadId) => {
+    const store = (): typeof y.store => y.store;
+    const blobs = (): BlobStore => y.h.port('blobs');
+    const nobody = (): never => {
+      throw new Error('this one only reads');
+    };
+    const parts = { clock: y.clock, log: () => y.f.log, store, blobs, sources: nobody, harness: '' };
+    const session = await new Sessions(parts).current(threadId);
+    if (session === null) throw new Error('no session yet');
+    return { session, history: await new Contexts(store, blobs).load(session, '') };
+  };
   y.route = async (id, params, body = {}) => {
     const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
     if (handler === undefined) throw new Error(`nobody mounted ${id}`);
@@ -275,3 +307,11 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
 /** The words of a message, whatever stands between them. */
 export const wordsOf = (m: CanonicalMessage | null): string =>
   m?.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n') ?? '';
+
+/** A text of exactly so many tokens of the estimate, made of short lines that say where they stand. */
+export function filler(tokens: number, mark = 'line'): string {
+  const bytes = Math.floor(tokens * 3.5);
+  let text = '';
+  for (let i = 0; text.length < bytes; i++) text += `${mark} ${i} of a long text.\n`;
+  return text.slice(0, bytes);
+}

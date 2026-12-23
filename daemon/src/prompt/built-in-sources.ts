@@ -117,7 +117,7 @@ export function builtInSources(d: Deps): PromptSources {
         ? await (own[part] as (...x: unknown[]) => Promise<object>)(...a)
         : {};
       const result: Record<string, unknown> = { ...EMPTY, ...mine };
-      let told = !FIELDS[part].some((f) => (f) === 'labels');
+      let told = !FIELDS[part].some((f) => f === 'labels');
       let words = false;
       for (const { fn, module, fields } of owners) {
         let value: Record<string, unknown> = {};

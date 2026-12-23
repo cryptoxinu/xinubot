@@ -40,12 +40,12 @@ const TAIL_ROWS = 100;
 type ToolCallBlock = Extract<ContentBlock, { type: 'tool_call' }>;
 export const callsOf = (m: CanonicalMessage | null | undefined): ToolCallBlock[] =>
   m?.content.filter((b) => b.type === 'tool_call') ?? [];
+/** The same model through the same sign-in: provider state, caches and limits do not cross from one to another. */
 export const sameModel = (a: ModelRef | null, b: ModelRef | null): boolean =>
-  a !== null &&
-  b !== null &&
-  a.provider === b.provider &&
-  a.model === b.model &&
-  (a.profile === undefined || b.profile === undefined || a.profile === b.profile);
+  a !== null && b !== null && a.provider === b.provider && a.model === b.model && a.profile === b.profile;
+/** Each entry once, where it stands first. */
+export const unique = (chain: readonly ModelRef[]): ModelRef[] =>
+  chain.filter((r, i) => chain.findIndex((x) => sameModel(x, r)) === i);
 const hasState = (m: CanonicalMessage): boolean => m.content.some((b) => b.type === 'provider_state');
 export const withoutState = (m: CanonicalMessage): CanonicalMessage =>
   hasState(m) ? { ...m, content: m.content.filter((b) => b.type !== 'provider_state') } : m;

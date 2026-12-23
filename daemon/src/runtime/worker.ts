@@ -5,9 +5,8 @@ import { LeaseLost, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
-import type { CanonicalMessage, ModelRef } from '../models/types.ts';
+import type { CanonicalMessage } from '../models/types.ts';
 import type { Redactor } from '../ports.ts';
-import type { BotModel } from '../prompt/types.ts';
 import { clockLine, volatileBlock } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -17,6 +16,7 @@ import type { Contexts } from './context.ts';
 import { type Unread, ownerContent, ownerLabels, plainText, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
+import type { ResolveModels } from './resolve-models.ts';
 import { runtimes } from './runtimes.ts';
 import { type DeltaSink, Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
@@ -34,18 +34,12 @@ export interface WorkerParts extends OpeningParts {
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
   deltas: () => DeltaSink | null;
+  resolveModels: ResolveModels;
   newId: (p: IdPrefix) => string;
 }
 
 type Volatile = { text: string; labels: Labels };
 const NOTHING: Volatile = { text: '', labels: NONE };
-
-/** The models of a bot in the order in which they are asked (rule 36). */
-export function chainOf(m: BotModel, choice: 'writing' | null): ModelRef[] {
-  const first = choice === 'writing' && m.writing !== undefined ? [m.writing] : [];
-  const all = [...first, m.primary, ...m.fallback];
-  return all.filter((r, i) => all.findIndex((x) => x.provider === r.provider && x.model === r.model) === i);
-}
 
 /** Runs the turns of a run on the runtime of its lane, and shows and stores what comes of them. */
 export class Worker implements RunWorker {
@@ -74,12 +68,12 @@ export class Worker implements RunWorker {
 
   async #execute(ctx: RunContext, screen: Screen | null): Promise<RunOutcome> {
     const { run } = ctx;
-    const { contexts, need, whyOff, sources, executor, clock, log } = this.#p;
+    const { contexts, need, whyOff, resolveModels, executor, clock, log } = this.#p;
     const make = runtimes.get(run.lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    const { model } = await sources().bot(run.bot);
+    const chain = await resolveModels('talk', { bot: run.bot, threadId: run.threadId });
 
     let session = await this.#session(ctx);
     const history = await contexts.load(session, run.id).catch(async (e: unknown) => {
@@ -103,12 +97,7 @@ export class Worker implements RunWorker {
       const tools = executor.as({ progress: (summary) => progress.tell({ tool: '', summary }) });
       await runtime.start({
         ...{ threadId: run.threadId, sessionId: session.id, bot: run.bot, space: run.space },
-        ...{
-          prefix: session.prefix,
-          history,
-          chain: chainOf(model, this.#choice(run)),
-          tools,
-        },
+        ...{ prefix: session.prefix, history, chain, tools },
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
       let begun = (await contexts.tail(run.threadId))?.runId === run.id;
@@ -187,12 +176,6 @@ export class Worker implements RunWorker {
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
-  #choice(run: Run): 'writing' | null {
-    const row = this.#p
-      .store()
-      .readTx((r) => r.prepare('SELECT model_choice FROM threads WHERE id = ?').get([run.threadId]));
-    return row?.['model_choice'] === 'writing' ? 'writing' : null;
-  }
   #madeCard(run: Run): boolean {
     return (
       this.#p

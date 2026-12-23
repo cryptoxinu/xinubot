@@ -8,6 +8,7 @@ import { Contexts } from './context.ts';
 import { NativeRuntime } from './native.ts';
 import { Planner } from './planner.ts';
 import { mountRoutes } from './routes.ts';
+import { modelResolver } from './resolve-models.ts';
 import { registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
 import { Worker } from './worker.ts';
@@ -35,6 +36,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const sources = (): PromptSources => h.port('promptSources');
       const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
       const contexts = new Contexts(store, blobs);
+      const resolveModels = modelResolver({ store, sources, control: () => h.optional('modelControl') });
       const common = { clock, log, store, blobs, redactor, labels, sessions, contexts, sources, executor };
 
       registerRuntime(
@@ -44,7 +46,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             ...{ ...common, tools },
             client: () => h.port('modelClient'),
             allowed: () => h.port('allowedChain'),
-            models: async (bot) => (await sources().bot(bot)).model,
+            resolveModels,
           }),
       );
       h.provide('planner', new Planner({ store, clock }));
@@ -55,6 +57,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           deltas: () => h.optional('deltas'),
+          resolveModels,
           newId: idMaker(clock),
         }),
       );

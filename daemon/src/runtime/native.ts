@@ -3,17 +3,18 @@ import { LeaseLost, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { CanonicalMessage, ContentBlock, ModelInfo, ModelRef } from '../models/types.ts';
 import { messageTokens, textTokens } from '../prompt/estimate.ts';
-import type { BotModel, Prefix } from '../prompt/types.ts';
+import type { Prefix } from '../prompt/types.ts';
 import { volatileTokens, withVolatile } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
 import { type Answer, ask } from './answer.ts';
 import { type CompactionParts, Compactor, cutPoint, keepWhole } from './compaction.ts';
-import { callsOf, noted, sameModel, withoutState } from './context.ts';
+import { callsOf, noted, sameModel, unique, withoutState } from './context.ts';
 import { type Whole, fit, withoutPictures } from './fit.ts';
 import { joined } from './input.ts';
 import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
 import { checked, contextPolicy } from './provider-check.ts';
+import type { ResolveModels } from './resolve-models.ts';
 import { lateNote, resultBlock, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from './types.ts';
@@ -32,8 +33,8 @@ const NUDGE = `: your last answer was empty. Answer the owner now, or use a tool
 const GO_ON = `: your last answer reached its limit. Go on exactly where it stopped, without repeating anything, and come to an end soon.`;
 
 export interface NativeParts extends CompactionParts {
-  /** The models of a bot as they are now; its background model writes what a compaction keeps. */
-  models: (bot: string) => Promise<BotModel>;
+  /** Its background models write what a compaction keeps. */
+  resolveModels: ResolveModels;
 }
 
 /** After one of these another model may make the same step. */
@@ -54,7 +55,7 @@ interface Turn {
   next: CanonicalMessage[];
   told: ((t: Tx) => void)[];
   wholes: Whole[];
-  /** Models whose answer broke off in this round. */
+  /** The entries of the chain whose answer broke off in this round. */
   broken: ModelRef[];
   rounds: number;
   /** Set by a provider that found the context too long: its limits hold for the one compaction that follows. */
@@ -193,7 +194,7 @@ export class NativeRuntime implements AgentRuntime {
   /** The models that may be asked now, the limits of the first, and whether any of them can see a picture. */
   #models({ broken, ctx, known }: Turn): { chain: ModelRef[]; info: ModelInfo; sees: boolean } {
     const { spec } = this.#here();
-    const wanted = [...(this.#last === null ? [] : [this.#last]), ...spec.chain];
+    const wanted = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
     const chain = wanted.filter((r) => !broken.some((b) => sameModel(b, r)));
     const policy = contextPolicy(this.#p.labels.read(spec.threadId).labels, ctx.run.space);
     const { chain: left } = checked(this.#p.allowed(), chain, policy);
@@ -206,7 +207,7 @@ export class NativeRuntime implements AgentRuntime {
 
   /** Makes the next request small enough, by cutting what is new and by a compaction. Limits are in estimated tokens. */
   async #room(turn: Turn, model: ModelInfo): Promise<ContextLimits> {
-    const { prefix, session, spec } = this.#here();
+    const { prefix, session } = this.#here();
     const forced = turn.refusedBy !== null;
     const info = turn.refusedBy ?? model;
     turn.refusedBy = null;
@@ -230,7 +231,7 @@ export class NativeRuntime implements AgentRuntime {
 
     const made = await this.#compactor.compact({
       ...{ ctx: turn.ctx, session, prefix, history: this.#history, next: turn.next, limits },
-      ...{ begun: !turn.first, background: await this.#background(turn, spec.bot) },
+      ...{ begun: !turn.first, background: await this.#background(turn) },
     });
     if (made !== null) {
       this.#session = made.session;
@@ -240,11 +241,10 @@ export class NativeRuntime implements AgentRuntime {
     return limits;
   }
 
-  async #background(turn: Turn, bot: string): Promise<{ chain: ModelRef[]; info: ModelInfo } | null> {
+  async #background(turn: Turn): Promise<{ chain: ModelRef[]; info: ModelInfo } | null> {
     try {
-      const m = await this.#p.models(bot);
-      const wanted = [...(m.background === undefined ? [] : [m.background]), m.primary, ...m.fallback];
       const { run } = turn.ctx;
+      const wanted = await this.#p.resolveModels('background', { bot: run.bot, threadId: run.threadId });
       const policy = contextPolicy(this.#p.labels.read(run.threadId).labels, run.space);
       const { chain } = checked(this.#p.allowed(), wanted, policy);
       const [first] = chain;
@@ -306,7 +306,10 @@ export class NativeRuntime implements AgentRuntime {
       return null;
     }
     if (!hadOutput || from === undefined || !BROKE_OFF.has(error.code)) return failed(error);
-    turn.broken.push(from);
+    // An entry without a profile led to the one that broke off, and would lead there again. One of the same model
+    // through another sign-in is still good.
+    const led = chain.filter((r) => sameModel(r.profile === undefined ? { ...from, ...r } : r, from));
+    turn.broken.push(...(led.length > 0 ? led : chain.slice(0, 1)));
     if (chain.every((r) => turn.broken.some((b) => sameModel(b, r)))) {
       if (turn.rounds > 0) return failed(error);
       turn.rounds += 1;
