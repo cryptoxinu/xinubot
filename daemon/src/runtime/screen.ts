@@ -22,13 +22,38 @@ interface ScreenParts {
   newId: (p: IdPrefix) => string;
 }
 
+/** Well under what the store takes for one block, as it cleans each of them once more. */
+const BLOCK = 90_000;
+
+/** A text on its way, and how much of it was told. The blocks of an answer come one after the other. */
+interface OpenBlock {
+  text: string;
+  told: number;
+}
+
+/** Cuts at a line where there is one near the end, and never inside a character. */
+function pieces(text: string, most: number): string[] {
+  const all: string[] = [];
+  let rest = text;
+  while (rest.length > most) {
+    const line = rest.lastIndexOf('\n', most - 1) + 1;
+    let at = line > most / 2 ? line : most;
+    if (/[\uD800-\uDBFF]/.test(rest.charAt(at - 1))) at -= 1;
+    all.push(rest.slice(0, at));
+    rest = rest.slice(at);
+  }
+  return [...all, rest];
+}
+
 /** What the owner sees of an attended run while it answers: pieces, then whole blocks, then the message (rule 8). */
 export class Screen {
   readonly #p: ScreenParts;
   readonly #ctx: RunContext;
   /** The message that is being written. One that is made again keeps its id, so that it takes the old one's place. */
   #messageId: string | null = null;
-  readonly #blocks = new Map<number, { at: number; text: string }>();
+  readonly #open = new Map<number, OpenBlock>();
+  /** The blocks of the present message as they are stored, each at its index. */
+  #settled: MessageBlock[] = [];
 
   constructor(p: ScreenParts, ctx: RunContext) {
     this.#p = p;
@@ -59,36 +84,47 @@ export class Screen {
     });
     this.#messageId = open;
     for (const texts of answers.slice(written)) {
-      texts.forEach((text, i) => this.#blocks.set(i, { at: i, text }));
+      texts.forEach((text, i) => this.#open.set(i, { text, told: 0 }));
       this.end();
     }
   }
 
   text(index: number, piece: string, done: boolean): void {
-    let block = this.#blocks.get(index);
-    if (block === undefined) this.#blocks.set(index, (block = { at: this.#blocks.size, text: '' }));
+    let block = this.#open.get(index);
+    if (block === undefined) this.#open.set(index, (block = { text: '', told: 0 }));
     block.text += piece;
-    const messageId = this.#id();
+    // One without a word in it is no block, and has no index.
+    if (block.text.trim() !== '') this.#tell(block);
+    if (!done) return;
+    this.#open.delete(index);
     const { threadId } = this.#ctx.run;
-    if (piece !== '') this.#p.deltas()?.push({ threadId, messageId, blockIndex: block.at, text: piece });
-    if (!done || block.text === '') return;
-    const payload = { messageId, blockIndex: block.at, block: this.#block(block.text) };
-    this.#write((t) => t.append({ type: 'message.block', threadId, payload }));
+    const messageId = this.#id();
+    const from = this.#settled.length;
+    const blocks = this.#settle(block.text);
+    if (blocks.length === 0) return;
+    this.#write((t) =>
+      blocks.forEach((b, i) => {
+        t.append({
+          type: 'message.block',
+          ...{ threadId, payload: { messageId, blockIndex: from + i, block: b } },
+        });
+      }),
+    );
   }
 
   /** What was shown of the present message does not count; the next one takes its place. */
   again(): void {
-    this.#blocks.clear();
+    this.#open.clear();
+    this.#settled = [];
   }
 
   /** The present message is whole. */
   end(): void {
-    const texts = [...this.#blocks.values()]
-      .filter((b) => b.text.trim() !== '')
-      .map((b) => this.#block(b.text));
-    this.#blocks.clear();
-    if (texts.length === 0) return;
-    this.#put({ role: 'bot', source: 'bot', origin: 'agent', blocks: texts });
+    for (const { text } of this.#open.values()) this.#settle(text);
+    const blocks = this.#settled;
+    this.again();
+    if (blocks.length === 0) return;
+    this.#put({ role: 'bot', source: 'bot', origin: 'agent', blocks });
   }
 
   /** A sentence written by code, in the place of an answer that did not come. */
@@ -106,8 +142,23 @@ export class Screen {
   #id(): string {
     return (this.#messageId ??= this.#p.newId('msg'));
   }
-  #block(text: string): MessageBlock {
-    return { type: 'text', text: this.#p.redactor().redact(text, 'store').text };
+  #tell(block: OpenBlock): void {
+    const { threadId } = this.#ctx.run;
+    const text = block.text.slice(block.told);
+    block.told = block.text.length;
+    if (text === '') return;
+    this.#p.deltas()?.push({ threadId, messageId: this.#id(), blockIndex: this.#settled.length, text });
+  }
+  /**
+   * The blocks that a finished text makes. Cleaning can make it longer, so it is cut afterwards, and what is told now
+   * is the same as what the message holds in the end.
+   */
+  #settle(text: string): MessageBlock[] {
+    if (text.trim() === '') return [];
+    const clean = this.#p.redactor().redact(text, 'store').text;
+    const blocks = pieces(clean, BLOCK).map((t): MessageBlock => ({ type: 'text', text: t }));
+    this.#settled = [...this.#settled, ...blocks];
+    return blocks;
   }
 
   /** What was said before a stop is still written while the run ends; nothing is once another worker has it. */

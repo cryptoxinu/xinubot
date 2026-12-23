@@ -1,5 +1,5 @@
 import type { Effect, Json } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -34,7 +34,7 @@ import {
 import type { Judge } from './policy-port.ts';
 import { type At, StepRecords } from './record.ts';
 import { type Tools, TOOL_MS } from './registry.ts';
-import { argsFault } from './schema.ts';
+import { argsFault, argsText } from './schema.ts';
 import { TOOL_SEARCH } from './search.ts';
 import { type StoredCall, readBlob, readJson } from './stored.ts';
 import type {
@@ -158,7 +158,7 @@ export class Executor implements ToolExecutor {
       // A model can write anything in place of a name.
       tool: SAFE_NAME.test(name) ? name : 'unknown',
       operation: SAFE_NAME.test(operation) ? operation : 'unknown',
-      argsDigest: sha256Hex(canonicalJson(kept)),
+      argsDigest: sha256Hex(argsText(kept)),
     });
     return {
       ...{ ctx, callId: c.id, stepId: step.id, name, operation, args: kept },
@@ -246,7 +246,7 @@ export class Executor implements ToolExecutor {
         );
       const facts = (await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at))) ?? {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
-        payload: new TextEncoder().encode(canonicalJson(at.args)),
+        payload: new TextEncoder().encode(argsText(at.args)),
       };
       p = {
         ...facts,

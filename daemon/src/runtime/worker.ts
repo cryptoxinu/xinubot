@@ -12,7 +12,7 @@ import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Contexts, isGone } from './context.ts';
-import { type Unread, ownerContent, ownerLabels, plainText, unread } from './input.ts';
+import { type Unread, neverShown, ownerContent, ownerLabels, plainText, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { ResolveModels } from './resolve-models.ts';
@@ -89,7 +89,9 @@ export class Worker implements RunWorker {
     const runtime = make();
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
-    const reader = new Inbox(this.#p, ctx, runtime);
+    // The notes of a session that began later hold what was said before it.
+    const from = session.reason === 'new' ? 0 : session.startedAt;
+    const reader = new Inbox(this.#p, ctx, runtime, from);
     ctx.onSteer(() => reader.look());
     try {
       const tools = executor.as({ progress: (summary) => progress.tell({ tool: '', summary }) });
@@ -274,12 +276,19 @@ class Inbox {
   readonly #ctx: RunContext;
   readonly #by: ResumedBy | undefined;
   readonly #runtime: AgentRuntime;
+  readonly #from: number;
   /** What the runtime has and nobody has marked yet. */
   #given = new Set<string>();
   /** The labels of whatever else goes with the first request. */
   also: Labels = NONE;
 
-  constructor(p: Pick<WorkerParts, 'store' | 'labels'>, ctx: RunContext, runtime: AgentRuntime) {
+  constructor(
+    p: Pick<WorkerParts, 'store' | 'labels'>,
+    ctx: RunContext,
+    runtime: AgentRuntime,
+    from: number,
+  ) {
+    this.#from = from;
     this.#p = p;
     this.#ctx = ctx;
     this.#run = ctx.run;
@@ -298,7 +307,7 @@ class Inbox {
   next(begun: boolean): CanonicalMessage[] {
     const { unread: found, task } = this.#p.store().readTx((r) => ({
       unread: this.#unread(r),
-      task: begun ? [] : taskOf(r, this.#run),
+      task: begun ? [] : this.#asked(r),
     }));
     this.#given = new Set(found.map((u) => u.id));
     this.#task = task.reduce((l, u) => unionLabels(l, u.labels), NONE);
@@ -306,6 +315,13 @@ class Inbox {
     return content.length === 0 ? [] : [{ role: 'user', content }];
   }
   #task: Labels = NONE;
+  /** What else a run begins with: words of the owner that were left over, or its task. */
+  #asked(r: Pick<Tx, 'prepare'>): Unread[] {
+    const { id, threadId, source } = this.#run;
+    return source === 'owner'
+      ? neverShown(r, { threadId, runId: id, from: this.#from })
+      : taskOf(r, this.#run);
+  }
 
   /** Something came while a turn is under way. */
   look(): void {

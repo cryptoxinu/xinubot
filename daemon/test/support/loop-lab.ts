@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { RunWorker } from '../../src/engine/types.ts';
+import { loadAdapter } from '../../src/models/adapters/index.ts';
 import { modelsModule } from '../../src/models/module.ts';
 import { NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
 import type { CanonicalMessage, ModelRequest, Wire } from '../../src/models/types.ts';
@@ -17,6 +20,7 @@ import { type EngineOptions, type EngineTest, engineStart, queueRun, rest, until
 import { FakePolicy } from './fake-policy.ts';
 import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
+import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { DEVICE } from './temp-store.ts';
 import { inProcess } from './scripted-provider/in-process.ts';
 import {
@@ -25,6 +29,10 @@ import {
   ScriptedProvider,
   type Turn,
 } from './scripted-provider/script.ts';
+
+// No test of the loop pulls the plug, and waiting for the disk is three quarters of their time.
+fs.fsyncSync = () => undefined;
+syncBuiltinESMExports();
 
 /** The provider and the models of nearly every test. */
 export const MAIN: ScriptModel = {
@@ -53,6 +61,8 @@ export interface LoopTest extends EngineTest {
   script: ScriptedProvider;
   labels: LabelStore;
   h: Host;
+  /** The provider of `loopback`. */
+  server: WireServer | null;
   /** What went to the model layer, whether or not a provider got it. */
   asked: ModelRequest[];
   deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
@@ -80,9 +90,8 @@ export interface LoopTest extends EngineTest {
 export interface LoopOptions extends EngineOptions {
   models?: ScriptModel[];
   tools?: Tool[];
-  /** The address of a wire server in place of the adapter in this process. */
-  load?: AdapterLoader;
-  baseUrl?: string;
+  /** The first provider is a server on loopback, reached with the adapter that ships. */
+  loopback?: true;
   wire_?: Wire;
   modules?: DaemonModule[];
   extend?: (h: Host) => void;
@@ -105,6 +114,11 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   };
   const script = new ScriptedProvider({ models, turns }, clock);
   const providers = [...new Set(models.map((m) => m.provider))];
+  const wire = o.wire_ ?? 'openai_compatible';
+  const server =
+    o.loopback === true
+      ? await wireServer(t, { script, clock, provider: { [wire]: providers[0] ?? '' } })
+      : null;
   const deltas: LoopTest['deltas'] = [];
   const asked: ModelRequest[] = [];
   let worker: RunWorker | null = null;
@@ -164,7 +178,10 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
       models: () => Promise.reject(new Error('there is no catalogue here')),
     };
   };
-  const vendors = modelsModule({ list: { checkedOn: '2026-12-23', vendors: [] }, load: o.load ?? load });
+  const vendors = modelsModule({
+    list: { checkedOn: '2026-12-23', vendors: [] },
+    load: server === null ? load : loadAdapter,
+  });
   x = await engineStart(t, {
     ...o,
     more: [stand, vendors, caught, ...(o.modules ?? []), ...(o.more ?? [])],
@@ -174,8 +191,8 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
         const provider = {
           ...{
             slug,
-            wire: o.wire_ ?? 'openai_compatible',
-            baseUrl: o.baseUrl ?? `http://127.0.0.1:${PORT + i}/v1`,
+            wire,
+            baseUrl: server?.baseUrl(wire) ?? `http://127.0.0.1:${PORT + i}/v1`,
           },
           models: own.map((m) => ({
             ...{ id: m.model, contextTokens: m.contextTokens, maxOutputTokens: m.maxOutputTokens ?? 16_000 },
@@ -192,10 +209,10 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     },
   });
   const y = x as LoopTest;
-  Object.assign(y, { policy, script, asked, deltas });
+  Object.assign(y, { policy, script, asked, deltas, server });
   Object.defineProperty(y, 'h', { get: () => y.f.host });
   Object.defineProperty(y, 'labels', { get: () => y.h.port('labels') });
-  const { abandon } = y.f;
+  const abandon = y.f.abandon.bind(y.f);
   y.f.abandon = () => {
     abandon();
     y.clock.forget();

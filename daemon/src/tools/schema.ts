@@ -114,3 +114,11 @@ export function argsFault(schema: JSONSchema, args: unknown): string | null {
   if (check(args) === true) return null;
   return (check.errors ?? []).slice(0, MAX_FAULTS).map(told).join('; ');
 }
+
+/** Arguments as one text with the keys in order. Unlike what is signed, they may hold a fraction or half a character. */
+export const argsText = (args: Json): string =>
+  JSON.stringify(args, (_, v: Json) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v,
+  );

@@ -197,3 +197,24 @@ test('executor.binding: a sign-in that ended while the facts were read refuses t
   assert.deepEqual(mail.ran, []);
   await w.end();
 });
+
+test('executor.schema_table: a fraction or half a character in the arguments is no reason to stop', async (t) => {
+  const schema = {
+    type: 'object',
+    properties: { size: { type: 'number' }, text: { type: 'string' } },
+    additionalProperties: false,
+  } as const;
+  const lamp = fakeTool('lamp', { dim: { schema }, turn: { ...outside(), schema } });
+  const x = await toolStart(t, [lamp]);
+  x.policy.usual = decision('allow');
+  const w = await atWork(x);
+  for (const op of ['dim', 'turn']) {
+    const r = await x.call(w.ctx, 'lamp', { op, size: 0.5, text: '\ud83d' });
+    assert.match(textIn(r), /did it/, op);
+  }
+  assert.deepEqual(
+    lamp.ran.map((r) => (r.args as { size?: number }).size),
+    [0.5, 0.5],
+  );
+  await w.end();
+});

@@ -78,11 +78,33 @@ export function unread(
       `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id`,
     )
     .all([run.threadId])
-    .map((m): Unread => {
-      const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
-      return { id: String(m['id']), content: ownerContent(blocks), labels: ownerLabels(blocks) };
-    });
+    .map(ownerMessage);
   return [...notes, ...messages];
+}
+
+/**
+ * What the owner wrote and no model has ever read, because the run was stopped or failed before. The next run of the
+ * owner begins with it. `from`: what is older stands in the notes of the session.
+ */
+export function neverShown(
+  r: Pick<Tx, 'prepare'>,
+  o: { threadId: string; runId: string; from: number },
+): Unread[] {
+  return r
+    .prepare(
+      `SELECT m.id, m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'owner' AND m.run_id <> ?2
+         AND m.created_at >= ?3 AND e.seq > (
+           SELECT ifnull(max(x.input_seq), 0) FROM runs x WHERE x.thread_id = ?1 AND EXISTS (
+             SELECT 1 FROM steps s WHERE s.run_id = x.id AND s.kind = 'model' AND s.result_blob IS NOT NULL))
+       ORDER BY e.seq`,
+    )
+    .all([o.threadId, o.runId, o.from])
+    .map(ownerMessage);
+}
+function ownerMessage(m: Record<string, unknown>): Unread {
+  const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
+  return { id: String(m['id']), content: ownerContent(blocks), labels: ownerLabels(blocks) };
 }
 
 /** Puts more content of the user's side behind what is there: results and new words go out in one message. */

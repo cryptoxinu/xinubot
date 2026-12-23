@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { MessageBlock } from '@xinu/proto';
+import { until } from '../support/engine-start.ts';
+import { calls, loopLab, says } from '../support/loop-lab.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+
+interface Shown {
+  message?: { id: string; role: string; blocks: MessageBlock[] };
+}
+
+test('screen: long and blank texts: what is told block by block is what the message holds, also when cleaning makes it longer', async (t) => {
+  // Each line becomes longer when its password is taken out.
+  const line = 'password: hunter2x\n';
+  const long = line.repeat(Math.floor(99_990 / line.length));
+  const x = await loopLab(t, [says(long, [{ text: ' \n' }, { text: 'Here they are:' }])]);
+  const thread = x.thread();
+  const run = await x.ask(thread, 'show me');
+  assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-6).join(''));
+  const message = x
+    .events('message.created')
+    .map((e) => (e as Shown).message)
+    .find((m) => m?.role === 'bot');
+  const told = x.events('message.block');
+  assert.ok(message !== undefined && message.blocks.length >= 3);
+  assert.deepEqual(
+    told.map((e) => [e['messageId'], e['blockIndex'], e['block']]),
+    message.blocks.map((b, i) => [message.id, i, b]),
+  );
+  const texts = message.blocks.map((b) => (b.type === 'text' ? b.text : ''));
+  assert.equal(texts[0], 'Here they are:');
+  assert.ok(texts.every((s) => s.length <= 100_000));
+  assert.ok(texts.join('').length > long.length + 1_000);
+  assert.doesNotMatch(texts.join(''), /hunter/);
+  // Lines are left whole, and the pieces that came first name the block they became a part of.
+  assert.ok(texts.slice(1, -1).every((s) => s.endsWith('\n')));
+  assert.deepEqual([...new Set(x.deltas.map((d) => d.blockIndex))], [0, 1]);
+});
+
+test('background.silent: a run that nobody watches says nothing, and ends with nothing to do unless it made a card', async (t) => {
+  const desk = fakeTool('desk', {
+    ask: {
+      effect: 'internal_write',
+      does: (_, { cards }) => {
+        cards.create('text', { markdown: 'It rains. Take a coat.' });
+        return words('the card is there');
+      },
+    },
+  });
+  const x = await loopLab(t, [says('I looked, and all is well.')], { tools: [desk] });
+  x.policy.allow('desk.ask');
+  const thread = x.thread();
+  const quiet = await x.unattended(thread, 'Look at the weather.');
+  x.script.check();
+  assert.equal(x.run(quiet).state, 'nothing_to_do', x.f.lines.slice(-6).join(''));
+  assert.deepEqual(
+    x.messages(thread).map((m) => m.role),
+    ['system'],
+  );
+  assert.equal(x.deltas.length, 0);
+  assert.equal(x.events('message.block').length, 0);
+  // Its words are kept with the step, for the record.
+  const [step] = await x.modelSteps(quiet);
+  assert.match(JSON.stringify(step?.output), /all is well/);
+
+  // A card is something to say; the words around it still are not shown.
+  x.script.add(calls({ name: 'desk', args: { op: 'ask' } }), says('There is a card now.'));
+  const carded = await x.unattended(thread, 'Look again.');
+  assert.equal(x.run(carded).state, 'succeeded', x.f.lines.slice(-6).join(''));
+  assert.equal(x.events('card.created').length, 1);
+  assert.equal(x.messages(thread).filter((m) => m.role === 'bot').length, 0);
+  assert.equal(x.deltas.length, 0);
+
+  // One that fails is silent as well.
+  x.script.add(
+    { events: [{ error: { code: 'provider_error' } }] },
+    { events: [{ error: { code: 'provider_error' } }] },
+  );
+  const broken = await x.unattended(thread, 'Look once more.');
+  assert.equal(x.run(broken).state, 'failed');
+  assert.equal(x.messages(thread).filter((m) => m.role !== 'system' || !/^Look/.test(m.text)).length, 0);
+});
+
+test('progress.no_silence: a model that says nothing for a minute, and a slow tool, are told of every ten seconds', async (t) => {
+  const secret = 'the lamp is blue';
+  const slow = fakeTool(
+    'desk',
+    {
+      read: {
+        timeoutMs: 120_000,
+        does: async (_, ctx) => {
+          await new Promise<void>((resolve) => ctx.clock.setTimer(35_000, resolve));
+          return words(secret);
+        },
+      },
+    },
+    { summary: () => 'Reading the desk' },
+  );
+  const first = calls({ name: 'desk', args: { op: 'read' } });
+  const x = await loopLab(
+    t,
+    [{ events: [{ stall_ms: 60_000 }, ...first.events] }, says('so it is', [{ think: 'a thought' }])],
+    { tools: [slow] },
+  );
+  x.policy.allow('desk.read');
+  const run = x.say(x.thread(), 'look');
+  await until('it is asked', () => x.script.seen.length === 1);
+  for (let i = 0; i < 59; i++) await x.clock.advance(1_000);
+  const waiting = x.events('step.progress');
+  assert.ok(waiting.length >= 5, `${waiting.length}`);
+  assert.ok(waiting.every((e) => e['summary'] === 'Waiting for the model' && e['runId'] === run));
+  await x.clock.advance(1_500);
+  await until('the tool works', () => slow.ran.length === 1);
+  for (let i = 0; i < 34; i++) await x.clock.advance(1_000);
+  const working = x.events('step.progress').slice(waiting.length);
+  assert.ok(working.filter((e) => e['tool'] === 'desk' && e['summary'] === 'Reading the desk').length >= 4);
+  await x.clock.advance(5_000);
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'succeeded');
+  assert.doesNotMatch(JSON.stringify(x.events('step.progress')), /blue|a thought|so it is/);
+  // Nothing goes on telling once the run is over.
+  const all = x.events('step.progress').length;
+  await x.clock.advance(60_000);
+  assert.equal(x.events('step.progress').length, all);
+});
