@@ -554,8 +554,8 @@ and appends.
 **Why.** These three carry the product's main jobs: work mail, outreach and follow-ups, Slack catch-up, personal mail
 and bookings. They need reliable triggers ("new mail matching a filter"), drafts as cards, thread-aware context and
 tracker updates, which generic MCP servers do not give uniformly. Each account belongs to one space. The connectors for
-both suites, Google and Microsoft 365, are built, because the owner has accounts at both (R-146). A mail is submitted as
-the frozen message, never through a draft kept at the provider (D41).
+both suites, Google and Microsoft 365, are built, so that an account at either can be connected (R-146). A mail is
+submitted as the frozen message, never through a draft kept at the provider (D41).
 
 **Risk.** Work accounts may need an administrator to approve the OAuth client or the Slack app. A Google OAuth client
 left in testing status issues refresh tokens that expire after seven days, so the client is created as internal for a

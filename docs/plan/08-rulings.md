@@ -1318,9 +1318,9 @@ and the message is never taken again. One allowance for each owner-local date, 2
 both spaces, retries and rebuilt pages. The lane merges only when questions that need several sources are answered
 better with the wiki, at half the tokens read. (Amended after the audit of the brief, CHANGES 6 and 7.)
 
-**R-146. Both suites, and Slack when it is there.** The owner has accounts at Google and at Microsoft 365, so L36a,
-L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected first is
-that of the Personal mail account. Several mail accounts may be connected in each space. The owner has no Slack access
-yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
-workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
-spike E5 until the owner has it.
+**R-146. Both suites, and Slack when it is there.** An installation may hold accounts at Google and at Microsoft 365, so
+L36a, L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected
+first is that of the Personal mail account. Several mail accounts may be connected in each space. No gate depends on a
+real Slack workspace: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits
+for a real workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the
+sense of spike E5 until a workspace is connected.
