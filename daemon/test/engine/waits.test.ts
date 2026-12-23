@@ -237,6 +237,30 @@ test('wait.paths', async (t) => {
     assert.deepEqual([x.run(run).state, x.run(run).stateReason], ['failed', 'inputs_unread']);
     assert.ok(x.worker.seen.length <= 5);
   });
+  await t.test('a worker that reads nothing new and waits for what is over', async (t) => {
+    const x = await engineStart(t);
+    let turns = 0;
+    x.worker.usual = (ctx) => {
+      ctx.commit((tx) => void ctx.takeInputs(tx));
+      // No child is there, so the wait is over before it begins. Without an end this would hold up the whole daemon.
+      return ++turns > 30 ? { state: 'succeeded' } : waitFor(x, 'child', 'run_1');
+    };
+    const run = x.say(x.thread(), 'Hello');
+    await rest();
+    assert.deepEqual([x.run(run).state, x.run(run).stateReason], ['failed', 'inputs_unread']);
+    assert.ok(turns <= 5, String(turns));
+  });
+  await t.test('a worker that gets on between waits that are over', async (t) => {
+    const x = await engineStart(t);
+    let turns = 0;
+    x.worker.usual = (ctx) => {
+      ctx.beginStep({ kind: 'model' });
+      return ++turns > 8 ? { state: 'succeeded' } : waitFor(x, 'child', 'run_1');
+    };
+    const run = x.say(x.thread(), 'Hello');
+    await rest();
+    assert.equal(x.run(run).state, 'succeeded');
+  });
 });
 
 test('wait.draft_review', async (t) => {

@@ -26,8 +26,8 @@ const DEADLINE_MS = { owner: 30 * 60_000, others: 15 * 60_000 };
 const LIMIT_WAIT_MS = 24 * 60 * 60_000;
 /** How long a run that was stopped, and an effect under way in it, may take to end. */
 export const GRACE_MS = 2000;
-/** A worker that waits again and again without reading what ended its wait would never stop by itself. */
-const MAX_UNREAD_WAITS = 3;
+/** A worker that waits again and again for what is over, and does nothing in between, would never stop by itself. */
+const MAX_IDLE_WAITS = 3;
 
 interface Resumed {
   ref: string;
@@ -44,8 +44,8 @@ interface Held {
   verdict?: End;
   /** Its own effects under way. */
   effects: Set<Promise<unknown>>;
-  /** Waits that ended at once without its inputs being read. */
-  unreadWaits: number;
+  /** Waits that ended at once, since it last read something new or began a step. */
+  idleWaits: number;
   /** One of its own effects ended with nobody knowing the result. */
   unknown: boolean;
   ended: PromiseWithResolvers<void>;
@@ -175,10 +175,10 @@ export class Workers {
     return this.#e.budget.reasonFor(t, run.id, refused?.limit ?? 'run');
   }
 
-  #start(run: Run, lowDisk: boolean, resumed?: Resumed, unreadWaits = 0): void {
+  #start(run: Run, lowDisk: boolean, resumed?: Resumed, idleWaits = 0): void {
     const held: Held = {
       ...{ run, lowDisk, abort: new AbortController(), steer: new Set(), effects: new Set() },
-      ...{ unreadWaits, unknown: false, ended: Promise.withResolvers<void>() },
+      ...{ idleWaits, unknown: false, ended: Promise.withResolvers<void>() },
       ...(resumed === undefined ? {} : { resumed }),
     };
     this.#held.set(run.id, held);
@@ -258,7 +258,7 @@ export class Workers {
       return;
     }
     this.#forget(h);
-    if (next !== null) this.#start(next.run, h.lowDisk, next.resumed, h.unreadWaits + 1);
+    if (next !== null) this.#start(next.run, h.lowDisk, next.resumed, h.idleWaits + 1);
   }
 
   /** The run to go on with at once, when its wait had ended before it began. */
@@ -290,7 +290,7 @@ export class Workers {
         : { needs: 'limit' as const, ref: '', until: e.clock.now() + LIMIT_WAIT_MS };
     const ended = waitEnd(e, t, run, wait);
     if (ended !== null) {
-      if (h.unreadWaits >= MAX_UNREAD_WAITS) {
+      if (h.idleWaits >= MAX_IDLE_WAITS) {
         endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
         return null;
       }
@@ -387,8 +387,9 @@ export class Workers {
       budget: e.budget.forRun(id, generation),
       takeInputs: (t) => {
         fenced(t);
-        h.unreadWaits = 0;
-        return takeInputs(t, id);
+        const inputs = takeInputs(t, id);
+        if (inputs.length > 0) h.idleWaits = 0;
+        return inputs;
       },
       onSteer: (fn) => void h.steer.add(fn),
       beginStep: (s) => {
@@ -408,7 +409,10 @@ export class Workers {
           return step;
         });
         FAULT: fault('after_step_begin');
-        if (typeof result === 'object') return result;
+        if (typeof result === 'object') {
+          h.idleWaits = 0;
+          return result;
+        }
         // The engine ends the run, whatever its worker makes of this.
         void this.stop(id, { state: 'failed', reason: result });
         throw new LeaseLost();
