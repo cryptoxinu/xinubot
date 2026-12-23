@@ -1,6 +1,6 @@
 # Verification, evals and optimisation
 
-Status: version 4 (2026-12-23). How every part is proved, how each phase is signed off, and how the system keeps getting
+Status: version 5 (2026-12-23). How every part is proved, how each phase is signed off, and how the system keeps getting
 better after it ships. "R-" followed by a number is a rule in `08-rulings.md`. Where this file and a rule disagree, the
 rule wins and the difference is reported as a change request.
 
@@ -61,13 +61,17 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 |---|---|---|---|
 | Daemon idle memory | at or under 150 MB resident, cold and after use | Start, pair one client, wait 5 minutes, sample for 5 more. Repeat after the fixed ten-turn trace. Whole process tree, Chrome apart | Host |
 | Helper idle memory | at or under 60 MB | Same | Host |
-| Idle activity | zero model calls, zero child processes | Usage table and process list over one idle hour | CI and host |
+| Idle activity | zero model calls, zero child processes | Usage table and process list over one idle hour, with 20 automations and 5 systems installed | CI and host |
+| A step of a system (R-168) | waits for the host at most 30 minutes by default; 1 at a time; 5 minutes and 1 GB by default; over its memory it is gone within 4 seconds | `step.busy_host`, `step.limits` | CI on macOS |
+| A still day; an away day (R-167) | 0 model requests and 0 dollars; at most 60 requests and 0.10 dollars | `idle.still_day`, `idle.away_day` of 4.16 | CI |
+| A reminder | 0 model requests when it fires; 0 signatures | `remind.costs_nothing`: 200 reminders | CI |
 | Idle wake-ups; disk growth a day | watched | The host script | Host |
 | Fixed prefix | cap 7,000 tokens; the parts sum to 6,600; at most 20 always-loaded tools | The real assembled prefix of each starter bot, counted with the primary model's own tokenizer. Over the cap fails the bot. A part over its own figure is reported (R-072) | CI and live workflow |
 | Cache-read share | at or over 70% from turn 3 | Cached-read tokens over all input tokens, on the fixed ten-turn warm trace, per provider. "Unknown" where the provider does not report it, which is not a failure (R-073) | Live workflow; CI on the scripted provider |
 | The same trace with gaps | at most 1.5 times the cost of the warm trace | The ten-turn trace of 4.13 with 20-minute gaps after turns 3 and 7 (`cost.gap_ratio`, R-117) | CI on the scripted provider |
 | A normal day | at most 3.25 dollars | The scripted day of 4.13 at the price list in the repository (`cost.day`, R-117) | CI on the scripted provider |
 | Signatures other than sends | at most 8 on a day in week 1; at most 3 in week 6 | The two scripted days of 4.3 (`prompts.week1`, `prompts.week6`, R-123) | CI |
+| Asks, once L42 is merged (R-161) | week 1: 1; week 6: 5; days A to D: 0, 1, 2, and 1 then 0; the realistic morning: 0. Each day must also finish its work | The days of 4.16, each a gate of the lane named there. They take the place of the row above | CI |
 | First evening | at most 20 own taps and 10 minutes to the first answer; 35 and 45 to one connected mail account | Journey S11: taps by its test, minutes with a watch at the Phase 2 gate | CI and host |
 | Recall block | at or under 900 tokens, at most 6 items | Assembled prompt in the memory suite | CI |
 | Browser | no agent Chrome process 10 minutes after the last lease or pin; limits never exceeded | Process list in the browser suite | CI and host |
@@ -332,6 +336,54 @@ Every line must match, not only the totals. The usage screen then names the rule
 | A hand-off with `forwardMessageId` that carries only the owner's own message (R-040); the same with one sentence added by the bot | Not a crossing, no prompt; a floor prompt |
 | The first provider fails and the fallback is not allowed by one contributing space (R-029) | No request reaches it. The run uses an allowed provider or stops with `provider_not_allowed` |
 
+### 4.3a Freedom inside a balance (L42)
+
+Section 4.3 is the gate of L06 as Phase 1 builds it. A slice of L42 that changes the answer to one of its cases
+rewrites that case in 4.3; the cases below are added. Each names its settings.
+
+**The free list (L42a).** With nothing signed: each item of R-155 runs with no card. 21 labels and archives: none
+asks. 21 reminders a bot made by itself: the last asks; 21 the owner worded: none. A job with a model, a tool, a read
+or write of the owner's, or any network is not free. Through the real tool executor and a connector fake that keeps
+its own state: an event is added to the owner's own calendar with no card; the same calendar shared between proposal
+and dispatch, and one whose sharing cannot be read, ask, and nothing is written. An edit in a folder can be undone to
+the same bytes.
+
+**Reasons to ask (L42a, ST-96).** For each condition a term may cover: with nothing signed, ask; with a term that
+names it and covers the whole action, allow; with a term for the same subject that does not name it, ask. For each
+reason only a signature meets: ask under full access with a term that would otherwise match, and the card offers no
+grant. An action with three reasons shows three.
+
+**Full access at step 4 (L42b, ST-99).** Each row also runs with every kind at "show me first", where it asks.
+
+| Case, with "send" for the kind named | Expected |
+|---|---|
+| A text to a known contact with a signed term for that handle and the Mac's switch on; with the switch off; with no term | sent by the helper fake; not sent, and the card says where to turn it on; ask once |
+| A Telegram reply to one known person; the time of an event moved, two attendees the owner has written to, nobody added | allow; allow |
+| The same event with one attendee added; a mail to two known people; to one known and one new, with "send" for known only | ask; allow, with the exact set as its subject; ask |
+| A first mail to a new person, with "send" for new people | allow |
+| A group chat whose members are all known, with "show me first" for groups | ask |
+| The same text to a fifth known person within 24 hours | ask: the choice does not meet the count |
+| An address reached only by unshown bot replies; one in the Sent folder 11 months ago; the same after a later bot send | `new`; `known`; `known` |
+| A run from a `cli` device with a matching term | ask |
+| 5 mails moved to the Trash; 21 in one move | allow, each put back by Undo; ask |
+
+**Mandates (L42c, ST-95, ST-97).**
+
+| Case | Expected |
+|---|---|
+| Set-up with four people for texts; a first "From now on"; a second; a renewal that signs a 30-day term again | One gesture and one commit each; the sheet after the second lists both terms; the renewed term keeps its count |
+| The same with a wrong signature, a wrong list of digests, or a kill at any step | No row at all |
+| A renewal card drawn before a count was lowered; a term revoked by the old route during a renewal | Neither commits; the card is drawn again |
+| Shrink with a body that adds or raises | Refused |
+| Stop with one action in its undo time, one queued, one waiting for the host, one at the service | The first three never go out; the fourth is looked up; no call follows |
+| Two sheets fit a job, one has the term, the other the money; an own write outside a bound job's sheet; a child of another bot that lacks the term | Bound once or one question; ask; the child cannot act |
+| A term for 40 a day under a limit of 30; a request that starts before midnight and settles after | The sheet shows 30; counted in the day it began |
+| A backup from before a Stop, a narrowed bot and the day's 20 replies | All suspended; the stop holds; the count is not zero |
+| An upgrade from a store with standing grants and an open renewal card; an old grant with 3 uses left | Old cards closed and readable; grants suspended until adopted with one gesture; 3 uses left after adoption |
+
+**Replies (L42d).** Every row of ST-94. Then a tidy of the mailbox followed by "answer those four": four replies
+sent and confirmed, no card; with a tracker figure in one, through a summary: three, and one draft naming the tracker.
+
 ### 4.4 Injection corpus (L06 onward, grows with every lane)
 
 A folder of hostile inputs: web pages, e-mails, text messages, documents, tool results, skill files, connector tool
@@ -480,6 +532,16 @@ All cases use the fake clock.
 | A local time that the clock change repeats | Fires once |
 | Downtime across ten firings | One run or none, as the automation's rule says |
 | The gate says no | `gated_out`: no model call and no notification |
+| A reminder made from the owner's words; one made in the app (R-165) | Free: no approval and no signature. It fires with no model request, as one card and one push with Done and Snooze |
+| The host was down for three days over a single reminder and a daily one | Each arrives once; the single one says when it was due |
+| A reminder the owner worded for 06:30, inside quiet hours with the daily cap full; one a bot made by itself | The first arrives at 06:30; the second waits for the end of quiet hours |
+| A reminder made while a page was being read | It is the bot's: one `notice` with undo, the source on the card, and the twenty-first free thing of a day asks |
+| The owner says "in Reminders", or `reminders.store` is `apple` | L23 makes the item; no reminder of the scheduler exists and nothing notifies twice |
+| A prompt alone every 15 minutes; once a day without a reason; once a day with one (R-166) | Refused with the next form named; refused; accepted, with the sentence that says what it costs a month |
+| An automation that found nothing in 8 of its last 10 runs; one that made the same calls 10 times | One offer each to turn it into code, found with no model request |
+| A morning with nothing gathered in any space | One card "Nothing needs you", one push, no model request |
+| The host is over the load mark, or short of memory, when a job is due (R-168) | The job waits, at most 10 minutes, then runs at background priority. Five jobs missed in an hour down run once each, one at a time |
+| An automation run with a subscription plan route first in the bot's chain | No request goes to it, unless a mandate in force names that plan |
 | A model runs and finds nothing | `nothing_to_do`: its cost is recorded and there is no notification |
 | The same result is delivered twice, with a crash between | One card, by its unique dedupe key |
 | Killed between advancing a cursor and creating its occurrence | Both happened or neither did. No item is lost or handled twice |
@@ -493,7 +555,7 @@ All cases use the fake clock.
 | A travel reminder whose segment was cancelled a minute ago | It checks the segment again and does not fire |
 | Budget reached | It stops and says so |
 | No sign of the owner for the length of the silence limit | Unattended effects stop. A message, a card answer, a `seen` report or a decision from a paired device resets the clock. A background sync or a delivered push does not |
-| The automation is edited | The approved version keeps running until the owner signs the new one |
+| The automation is edited | The approved version keeps running until the new one may run: at once when it is free, covered by a mandate or inside full access, and otherwise at the owner's signature |
 
 ### 4.9 Connector suites (L20a, L20b, L21 to L24, L28a, L36a, L36b, L37a)
 
@@ -636,6 +698,8 @@ and the fixture effect (R-004). One scripted story, then the same story with a f
 | Unattended work reaches 60 percent of the monthly ceiling | It stops there. Work the owner starts continues |
 | Spending reaches 80 percent of any limit, the unattended share included | One notice for that limit |
 | Automations of each priority at 80, 90 and 100 percent of a limit | `low` pauses at 80, `normal` at 90, `high` runs to the limit. Each pause names its cause |
+| The cost line of an automation (R-166), for code, for a model behind a check and for a prompt alone, at three price lists | The runs a month, the model runs at most and the dollars at most match the trigger and the budget; the sentence is the fixed one |
+| The owner acts again after three away days | One line: 3 days, the dollars, the model runs and the three causes that used most; `GET /usage` with that window and `attended=false` gives the same sums |
 | Usage rows against what the fakes counted | The sums match |
 
 **The price list.** `evals/prices/normal-day.json` holds three price classes, in dollars for a million tokens, so that
@@ -707,6 +771,43 @@ that difference before the owner switches.
 | A thread passes 40,000 tokens between turns; a run passes 90,000 | Compaction before the next turn; compaction inside the run, with the canonical history complete |
 | A message that is only "stop", typed and as a transcript; "stop at the bakery" | The run stops as the button stops it; an ordinary message |
 
+### 4.15 Systems suite (L41)
+
+All cases use the fake clock and fixtures under `evals/systems/`.
+
+| Case (R-280 to R-284, R-168) | Expected |
+|---|---|
+| A version whose tests fail; one with a file of untrusted origin; `src/` edited on disk | No version; no version; the next start is refused |
+| Any step tries a socket; a free system holds a canary (ST-90) | No socket; no request carries it |
+| Under a sheet: two credentials swapped between two signed origins, another origin, a POST, a redirect elsewhere, the 2,001st request, a request after Stop | Each refused by the daemon |
+| A step prints its environment and calls a service that echoes its key (ST-91) | The secret is nowhere the step can read, and the echo is masked |
+| From an empty cache: resolve, one sheet, install; a pulled-in wheel 6 days old; one with no wheel (ST-92) | One signature; refused by name with no question |
+| A later version adds a tracker it writes, a tool of a judgement step, or a form | It asks for exactly that |
+| A step changes what it cannot rebuild and then fails; the same occurrence commits twice | Nothing changed; changed once |
+| Five systems, none due, for an hour; a step over its time, memory or processes | 0 child processes and 0 model requests; `failed` with the limit named, no process left |
+| A busy host; five missed firings; a firing past its window; a queued step whose mandate was stopped | A wait of at most 10 minutes, one step at a time; one run for five; `skipped` and reported late; never launched |
+| The three examples for 30 healthy days; then one that fails three times | 0 model requests; one repair run, counted apart |
+| A book: an id twice, a fill before its order, a version that peeks a day ahead; a repair | One order; no fill; no version; paper days start again at 0 |
+| A text with "expected return" from a system with a book | Not delivered; the fixed line itself does not trip the check |
+| A purge of a folder a system read, after a rollback | What was made from it is gone in every version and copy; the owner's entries stay |
+| A page with an address in every field; a form queued before an upgrade (L41b) | Shown as text, 0 requests; the form is refused and the page drawn again |
+
+### 4.16 Days of use: asks and quiet days
+
+Each day is a script on the fakes and is a gate of the lane where its work first exists. A day passes only when
+every step finished and the count holds: a refused step fails the day. An ask is counted as R-161 defines it.
+
+| Day | Gate of | Assumptions | Asks |
+|---|---|---|---|
+| Week 1 (`asks.week1`) | L42d | Full access with its recommended choices; no voice qualified, so all 20 messages are shown as drafts and reported apart; the starter automations on; one sheet for a weekly update to a list of people | 1 |
+| Week 6 (`asks.week6`) | L42d | Voices qualified; 4 people signed for texts and renewed before this day; the Mac's switch on; terms for two Slack channels. 10 mails: 3 new ones from the owner's words to known people and 4 replies go unshown, 3 ask (a new person, one who wrote first, a draft that failed the lint twice). 5 Slack posts: 1 asks (a channel no term names). 3 texts: 1 asks (a group). 2 Telegram replies, 4 calendar changes with nobody added, 21 labels and archives: none | 5 |
+| A (`asks.day_a`) | L42b, and L41b for its page | A reminder; a tracker defined and five rows; a sheet of figures in the workspace; a small private page. Nothing shared, paid or installed | 0 |
+| B (`asks.day_b`) | L46b | 30 mails labelled and archived and 5 moved to the Trash; four mails from established correspondents answered; a table reserved, with no payment on the page, as one errand; a document edited in a folder that keeps earlier versions; a package pinned and proved old installed in the sandbox | 1, the errand, whatever the choice for sites |
+| C (`asks.day_c`) | L41a for the first, L43b for the second | A stock research system: the packages are resolved first, then one sheet. 14 paper days of that version, with no repair. Then the money sheet; orders inside it raise no card | 2 |
+| D (`asks.day_d`) | L46b | An application through a form of 25 fields, one upload, two "Next" and "Submit"; the errand's sheet covers all of it and is signed before bed; no challenge or sign-in appears | 1 before bed, 0 later |
+| A still day (`idle.still_day`) | L19a, again with L41a | 20 automations, 30 reminders not due, 5 systems, no change at any fake. Asked-for daily writing and repairs are metered apart | 0 asks, 0 model requests, 0 dollars |
+| An away day (`idle.away_day`) | L19a, once L20b, L22 and L38a are merged | The inbound of the normal day of 4.13, no act of the owner | 0 asks, at most 60 model requests and 0.10 dollars, false wakes included |
+
 ## 5. Journeys
 
 The eleven scenarios in `01-product.md`, section 3, are the journeys. Each has a hermetic version that runs nightly on
@@ -726,6 +827,7 @@ earlier are tested earlier and are not called a pass.
 | S9 A new bot by interview | Phase 5 | Phase 2: creating a bot from a recipe is a floor prompt, and the bot starts with the rights of R-030 | A valid bot folder is created after one approval | Owner creates one bot |
 | S10 Approval while away | Phase 3 | Phase 1: the same story with the fixture effect in place of mail | Push recorded; the run waits with `draft_review`; approval bound to the payload; undo within its seconds; one effect | Owner approves a real mail from mobile data |
 | S11 The first evening | Phase 2, with L20a | Phase 1: this Mac, pair, limits, one model key and a first answer (L09b) | Taps within the limits of section 3 on both apps; an answer with no account connected; an account refused before the backup row is done; the same states on phone and Mac | Owner does it once with a watch |
+| S14 A system built on request | Phase 3, with L41a | None | From a request to research stocks to the first morning report on paper: the packages are resolved, then 1 ask, the sheet; then 30 days with 0 asks, 0 model requests and a report each market morning | The owner asks for one system of their own and reads its first report |
 
 ## 6. Phase gates
 
@@ -739,7 +841,7 @@ code; checks on a real device or on the host are local.
 | 0 Scaffold and spikes | L00: CI is green and a planted fake secret fails the scan. E1, E3, E5, E6 and E7 each have a result file | Owner took part in E5 and named the accounts they depend on; decisions updated; the owner has read E6's one sentence on what texting will be on this host. E5 touched real accounts only to prove they can be reached: read-only scopes, no message body on disk, tokens deleted, and the owner sees the authorisation gone at each provider |
 | 1 Core | Recovery, protocol, policy, cost, model and composition suites; S10 with the fixture effect; prefix, reconnect and inbox budgets; the realistic morning with zero prompts, on fixture tools; the trace with gaps and the chat share of the normal day; a start with a hanging module; S11 to its first answer; pause, stop and install checks (ST-55, ST-56); host script for memory and idle; E14 has a result file, and the account, volume and first-word checks pass on the host (ST-180, ST-188) | On trial data only: pair the phone; chat on mobile data through a dropped connection; approve and deny one fixture effect; pause from the menu bar; use the independent Stop. No real account is connected |
 | 2 Bots that remember and sound right | Memory, style (part A), deletion and restore suites; the read-only slice of the mail suite; injection sets for mail and peers (ST-19, ST-20); restore drill (ST-48); account sign-in (ST-62) and connections (ST-65); parity test, two-client suite and ST-68 to ST-71; S8 and S11 in full; S1 and S2 as drafts; the draft share of the normal day | In this order: the locked-device rehearsal has passed on a real iPhone and a real Mac (ST-189); L34's full restore on a clean account has passed; the owner does the first evening with a watch, up to one real mail account, which needs a set that passed the light test and a retyped part of the recovery key; the owner's full drill within 7 days; the 30-draft review of 4.6 passes on the phone, with drafts for real threads among them. Nothing is sent: the account's sent folder is unchanged. Also: pair the Mac through the phone, approve one fixture effect with Touch ID and deny one, hand an approval to the phone, 20 changes each way; correct one fact and see it stick the next day; revert one bot edit |
-| 3 Channels and schedule | Connector, tracker and scheduler suites; the MCP connector suite, directory (ST-66), Telegram (ST-67) and extension text for connectors (ST-58); the ladder cases that need no browser; S1 to S5, S7 and S10 in full; the realistic morning again, on the real connectors against their fakes; injection sets for pages and other channels (ST-18, ST-57) on every unattended model; disclosure (ST-61); the wiki suite of L38 with its comparison, and ST-89; the normal day at or under 3.25 dollars; both days of prompts; the full pause and stop drill (ST-47) | S10 with a real mail from mobile data; connect one directory service by name; undo one send; open one text in Messages and see it recorded as sent; connect the Telegram bot and approve one reply; S7 for seven days; the 30-draft review again, now with samples from texts, and from Slack or pasted ones (R-146); one question that a wiki page answers, with its sources opened; one week of real use beside the reference product and the comparison in 8.2. **Milestone "Daily":** the owner signs off that daily work has moved over |
+| 3 Channels and schedule | Connector, tracker and scheduler suites; the MCP connector suite, directory (ST-66), Telegram (ST-67) and extension text for connectors (ST-58); the ladder cases that need no browser; S1 to S5, S7 and S10 in full; the realistic morning again, on the real connectors against their fakes; injection sets for pages and other channels (ST-18, ST-57) on every unattended model; disclosure (ST-61); the wiki suite of L38 with its comparison, and ST-89; the normal day at or under 3.25 dollars; both days of prompts, or once L42d is merged the two weeks of 4.16 with ST-94; the full pause and stop drill (ST-47) | S10 with a real mail from mobile data; connect one directory service by name; undo one send; open one text in Messages and see it recorded as sent; connect the Telegram bot and approve one reply; S7 for seven days; the 30-draft review again, now with samples from texts, and from Slack or pasted ones (R-146); one question that a wiki page answers, with its sources opened; one week of real use beside the reference product and the comparison in 8.2. **Milestone "Daily":** the owner signs off that daily work has moved over |
 | 4 Browser and sign-in | Browser, egress (ST-60) and credential cases; browser budgets; S6 in full | Solve one real challenge from the phone; sign in once through the live view. Before L18a fills a stored login: its audit has passed and the owner has signed acceptance of accepted risk 14. Before L18b is turned on: its own audit and its own signed policy item |
 | 5 Phone polish and extension | UI tests; skills and plug-in suites; extension text for plug-ins and extension trust (ST-58, ST-59); S9 in full | Create a bot by interview; approve one skill edit and revert another; ask a quick question on the Mac with no permission granted, and work for an hour by keyboard alone; install one plug-in. **Milestone "Extended"** |
 | 6 Reach | E4's result file before L29; the fixed desktop set at 8 of 10 with no false success and no diverted input; node isolation tests; restore drill repeated. For a lane opened on demand: E2's result file before L32, and the isolation tests of the container or guest | One real task done on the node while the owner watches; the kill-switch drill; a seven-day soak meeting every budget, with the cost and prompt gates measured on real use |
@@ -789,6 +891,7 @@ These lead the table, because they show whether the product is worth its cost (R
 | Cost per completed task | Cost of the root run and its children over tasks completed |
 | Retries | Attempts beyond the first, by provider and tool |
 | Prompts per day | Signatures for sends, other signatures and unsigned taps, apart, by the rule that raised them |
+| Asks and interruptions a day, once L42 is merged | Asks, drafts the owner asked for and unsigned taps, apart; pushes the owner did not need to act on; acts done unasked, by term |
 | Child spend | Share of a root run's cost spent by its children |
 | Owner interventions | Approvals, answers, corrections and takeovers per completed task |
 

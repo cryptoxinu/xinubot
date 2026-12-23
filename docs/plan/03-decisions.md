@@ -1,7 +1,7 @@
 # Decisions
 
-Status: version 4 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146). Each decision is fixed for the
-build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
+Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146, R-153 to R-169 and R-280 to R-284). Each decision
+is fixed for the build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
 `docs/plan/CHANGES.md`, and the designer rules on it.
 
 Two independent research tracks fed this record. **Track F** was a set of research lanes run by Claude Fable sub-agents.
@@ -59,6 +59,9 @@ no automatic login and other workloads under another account. Where an entry say
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
 | D42 | A wiki the bots keep, beside facts and messages | new |
+| D45 | Freedom inside a balance: full access, the mandate and a short list that nothing covers | owner's instruction |
+| D46 | Real money through a connected account, on paper first, inside a signed money balance | owner's instruction |
+| D47 | A system a bot builds is sandboxed code with a supplied Python, as jobs that sleep | owner's instruction |
 
 ---
 
@@ -635,6 +638,12 @@ percent of a limit, `normal` at 90, and `high` runs to the limit. Each attempt r
 ratio of tokens to bytes seen for its model (R-117). If the daemon crashes after a request may have gone out, the
 reservation is settled at the reserved amount at restart and marked as an estimate; nothing is left pending.
 
+**Code first (amended, R-165 to R-168).** The principle is now held by code. A reminder is a job that only code runs.
+A prompt with no check in front of it needs a stated reason and fires at most once a day. Every job says in one
+sentence what it can cost a month. A still day makes no model request, an away day at most 60, and both are gates.
+Rejected: leaving the order to a skill text that a model may or may not follow, which is what the plan had; and
+forbidding prompts on a schedule, which would lose the daily piece of writing that needs one.
+
 **Why.** Both tracks. Heartbeats are the largest idle cost in the open assistants studied (W1, W2), and idle cost is
 usage the owner pays for and does not see.
 
@@ -932,8 +941,8 @@ with a narrow subject and the floor give the owner the same control and can be t
 **Rejected.** A bounded call without tools whose answers are cached. It was designed and then cut: no owner journey
 needed it.
 
-**Revisit when.** The usage screen shows many prompts that the owner always answers in the same way and that no grant
-can express.
+**Revisit when.** The usage screen shows many prompts that the owner always answers in the same way and that no term
+of a mandate can express (D45).
 
 ## D41. What was signed is what goes out
 
@@ -998,6 +1007,109 @@ outlives a purge of its page, since code cannot tell which correction rests on t
 pages as files, which would be a copy that forget and purge cannot reach.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
+
+## D45. Freedom inside a balance
+
+D43 and D44 are kept free for a lane that is designed on another branch.
+
+**Decision.** The owner decides once how much a bot may do, and the bot then works without asking. There are three
+levels, each one deliberate act (R-153 to R-164), built by lane L42 after the lanes of Phase 1 are merged:
+
+1. **Day one.** With nothing signed a bot does everyday harmless work: it reads, writes in its workspace, sets
+   reminders, keeps trackers, labels and archives, and makes jobs that cost nothing, only tell the owner and have no
+   network.
+2. **Full access.** One signed choice at set-up, recommended for a single owner. Nothing in the owner's own things is
+   asked about. For what reaches other people the owner chooses once, for each of six kinds of recipient, between
+   "show me first" and "send". A reply inside its own thread goes out unshown where code fixes who gets it and what
+   it drew on.
+3. **A mandate.** One sheet for one piece of work: what the bot will do, where it may act, what it may spend, how it
+   reports and when it ends. One gesture. Inside it the bot builds, schedules, repairs and acts, and asks only to go
+   beyond it.
+
+One short list is covered only by a signature on the exact action (R-154). Set-up, "From now on" and renewal are one
+thing: a selection the owner signs with one gesture.
+
+**Why.** The earlier design asked for a signature for every new automation, script, package, first contact and text,
+for good reasons one at a time. Together they made a product that asks all day, and an owner who is asked all day
+stops reading. Four things make freedom safe without questions. Content from outside gives no orders and can never
+make or widen a permission. A script without a sheet has no network, so it cannot carry text out. Every limit is
+counted in the transaction that dispatches the act. And what is done is listed in one place. Undo is a convenience
+and not a protection: what has left cannot be taken back.
+
+**Rejected.**
+
+- **A model that reviews each action** (D40): a call, a delay, and the text it judges can talk it round.
+- **A signature for each new thing**, as before: safe on paper, unused in practice.
+- **`run_everything` alone, with no sheet and no balance,** as open agents do: a loop or an injected page can spend
+  without bound.
+- **Changing the lanes of Phase 1 while they are built.** The first form of this design did. It would have moved
+  eight open lanes at once; a lane of its own, with one migration, changes them after they are merged.
+- **A mandate that can renew or widen itself.**
+
+**Consequence.** The policy engine keeps its eight steps. Step 4 gets two lists, and step 5 reads the reach of an
+effect. The gates on "too many questions" become asks: two scripted days and four days of use (R-161). Accepted risks
+23, 25 and 26 say what full access gives up.
+
+**Revisit when.** The audit log shows an action inside a mandate that the owner regretted more than once a month, or
+the owner answers the same ask the same way three times in a week: then a term is too wide, or missing.
+
+## D46. Real money through a connected account, in a lane of its own
+
+**Decision.** Buying, paid booking and trading are no longer excluded, and they are no part of the base design. Until
+lane L43 they are hard blocks. L43 brings them in three slices: views that only read; orders of a trading system,
+after 14 days on its paper book, inside a money sheet; purchases of a named item at a named merchant up to a signed
+maximum (R-169). Paying a
+person, transfers, withdrawals, margin, options, short selling and leverage stay out.
+
+**Why.** The owner asked for an assistant that can pick stocks, act as a quant, buy and book. A system that stops at a
+report is half of that. Money that is gone does not come back, so the bound is a number the owner signs, reserved in
+code before anything is sent, and set again at the instrument where the provider offers it. Keeping money out of the
+base design keeps that design small and lets this one be audited alone.
+
+**Rejected.**
+
+- **Keeping the hard block for ever:** it leaves the owner's largest ask unmet.
+- **The owner's own card or broker password in a browser:** no limit the provider enforces, and a secret in a page.
+- **Real orders from the first day with a small limit:** paper finds a new system's faults for nothing.
+- **Fourteen paper days before a purchase too:** a purchase has nothing to rehearse; a merchant and a maximum bound it.
+- **A model deciding each order,** and **a card for each order inside the limits:** the first is not code at a signed
+  version, and the second protects nothing that the limits do not.
+- **Transfers and withdrawals with a limit:** money that leaves the account to someone else cannot be recovered.
+
+**Revisit when.** A provider enforces limits for an API key: then that is the outer bound. Or 90 days of real use
+show no difference at the daily comparison: then the paper period may be shortened for a new version of a system that
+already trades.
+
+## D47. A system a bot builds is sandboxed code that sleeps
+
+**Decision.** A request to research stocks, or to do anything else that must keep working, is answered with a
+system: code the bot writes, with tests, its own data and steps
+on the scheduler (R-280 to R-284, lane L41). It runs in the command sandbox of the host with a Python the daemon
+supplies and pins, as jobs that start, run and end. It calls no model unless a step is marked as a judgement.
+
+**Why.** The owner's asks were a quant, reminders that work, and bots that lean to work without a model. A report a
+model writes each morning is none of these: it costs every day and cannot be tested. Code can be tested, costs nothing
+while it runs, and is honest about what it knows. The host also runs heavy builds and at times has no idle core and
+little free memory, so nothing of a system may stay resident, and a step waits for the host and catches up once.
+
+**Rejected.**
+
+- **The Linux container of L31 as the place for systems.** It needs a virtual machine with memory of its own on a host
+  that is short of it, it is opened only on demand (R-126), and its purpose is code from outside. The sandbox exists
+  from Phase 1, starts in milliseconds and holds nothing at rest. The price is weaker isolation than a machine of its
+  own, which accepted risk 25 states; pinned wheels, no network without a sheet and the limits bound it.
+- **The Python that happens to be on the host,** or a package manager of the host: not there on a clean Mac, not
+  pinned, and a host detail in every system.
+- **Building packages from source:** it runs code nobody reviewed, at install time, outside any test.
+- **A long-running process for each system,** as a server for its page: memory and a port on a busy shared host, for
+  something a file and a form can do.
+- **A page as HTML in a web view:** a steered bot could make it load an address with private text in it.
+- **A model for each report:** a daily cost, and wording nobody can check against the data.
+- **Giving the code its key, or a socket:** then the key is in a file a later version or a package can read, and a
+  tunnel hides which request carries what. The daemon makes each request on a signed line instead.
+
+**Revisit when.** A system the owner asks for fails twice to build on the native loop: then the runtime lane (L32) is
+opened for building. Or a system needs a package with no wheel: then the container builds it.
 
 ## D90. An account and an encrypted volume of its own for each installation
 
