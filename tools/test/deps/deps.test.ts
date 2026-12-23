@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { checkDeps } from '../../src/deps.ts';
+import { type PinnedTool, fetchTool, pinnedTools, toolPath } from '../../src/fetch-tools.ts';
+import { ROOT } from '../../src/lib.ts';
+import { checkAudit } from '../../src/vulns.ts';
+import { type Run, cleanEnv, runAsync, scratchDir } from '../helpers.ts';
+
+const DAY = 86_400_000;
+
+interface Fixture {
+  name: string;
+  ageDays: number;
+  scripts?: Record<string, string>;
+}
+
+/** A package registry on this machine that serves these packages, each at version 1.0.0. */
+async function registry(t: TestContext, dir: string, list: readonly Fixture[]): Promise<string> {
+  const files = new Map<string, Buffer>();
+  const server = createServer((request, response) => {
+    const found = files.get(request.url ?? '');
+    response.writeHead(found === undefined ? 404 : 200).end(found ?? '{}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  for (const { name, ageDays, scripts } of list) {
+    const source = join(dir, 'packages', name);
+    mkdirSync(join(source, 'package'), { recursive: true });
+    const manifest = {
+      name,
+      version: '1.0.0',
+      license: 'MIT',
+      ...(scripts === undefined ? {} : { scripts }),
+    };
+    writeFileSync(join(source, 'package/package.json'), JSON.stringify(manifest));
+    const archive = execFileSync('tar', ['-czf', '-', '-C', source, 'package'], {
+      env: { ...process.env, COPYFILE_DISABLE: '1' },
+    });
+    const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+    const time = new Date(Date.now() - ageDays * DAY).toISOString();
+    files.set(`/${name}/-/${name}-1.0.0.tgz`, archive);
+    files.set(
+      `/${name}`,
+      Buffer.from(
+        JSON.stringify({
+          name,
+          'dist-tags': { latest: '1.0.0' },
+          time: { created: time, modified: time, '1.0.0': time },
+          versions: {
+            '1.0.0': {
+              ...manifest,
+              hasInstallScript: scripts !== undefined,
+              dist: { tarball: `${url}/${name}/-/${name}-1.0.0.tgz`, integrity },
+            },
+          },
+        }),
+      ),
+    );
+  }
+  return url;
+}
+
+/** Installs one package under the settings of this repository, with a home, a store and a cache of its own. */
+async function install(
+  t: TestContext,
+  fixture: Fixture,
+  engines = {},
+  wanted = '1.0.0',
+): Promise<Run & { project: string }> {
+  const dir = scratchDir(t);
+  const url = await registry(t, dir, [fixture]);
+  const project = join(dir, 'project');
+  mkdirSync(project);
+  const settings = readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8').replace(
+    /^packages:\n( {2}- .*\n)+/m,
+    '',
+  );
+  assert.match(settings, /^minimumReleaseAge: 10080$/m);
+  writeFileSync(join(project, 'pnpm-workspace.yaml'), settings);
+  writeFileSync(
+    join(project, 'package.json'),
+    JSON.stringify({ name: 'project', version: '1.0.0', engines, dependencies: { [fixture.name]: wanted } }),
+  );
+  const home = join(dir, 'home');
+  mkdirSync(home);
+  const env = cleanEnv({
+    HOME: home,
+    XDG_CACHE_HOME: home,
+    XDG_DATA_HOME: home,
+    XDG_STATE_HOME: home,
+    CI: 'true',
+  });
+  for (const key of Object.keys(env)) if (/^(npm_|pnpm_)/i.test(key)) delete env[key];
+  const args = ['install', '--no-frozen-lockfile', `--registry=${url}`, `--store-dir=${join(dir, 'store')}`];
+  return { ...(await runAsync('pnpm', args, project, env)), project };
+}
+
+test('deps.policy: an old package without an install script installs', async (t) => {
+  const run = await install(t, { name: 'plain', ageDays: 30 });
+  assert.equal(run.status, 0, run.output);
+});
+
+test('deps.policy: an install script does not run, and its package is named', async (t) => {
+  const run = await install(t, {
+    name: 'scripted',
+    ageDays: 30,
+    scripts: { postinstall: 'echo x > ran.txt' },
+  });
+  assert.notEqual(run.status, 0);
+  assert.match(run.output, /scripted/);
+  assert.match(run.output, /IGNORED_BUILDS|build scripts/i);
+  assert.ok(!existsSync(join(run.project, 'node_modules/scripted/ran.txt')));
+});
+
+test('deps.policy: a version that is one day old does not resolve', async (t) => {
+  const run = await install(t, { name: 'young', ageDays: 1 });
+  assert.notEqual(run.status, 0);
+  assert.match(run.output, /young/);
+  assert.match(run.output, /minimumReleaseAge|release age|MATURE/i);
+});
+
+test('deps.policy: another Node version stops the install and names the expected one', async (t) => {
+  const run = await install(t, { name: 'plain', ageDays: 30 }, { node: '26.0.1' });
+  assert.notEqual(run.status, 0);
+  assert.match(run.output, /26\.0\.1/);
+});
+
+test('deps.policy: a range is refused although it installs', async (t) => {
+  for (const [wanted, rules] of [
+    ['1.0.0', []],
+    ['^1.0.0', ['version-range']],
+  ] as const) {
+    const run = await install(t, { name: 'plain', ageDays: 30 }, { node: '26.15.0' }, wanted);
+    assert.equal(run.status, 0, run.output);
+    writeFileSync(join(run.project, '.node-version'), '26.15.0\n');
+    writeFileSync(join(run.project, 'pnpm-workspace.yaml'), 'packages: []\n');
+    assert.deepEqual(
+      checkDeps(run.project, `| \`plain\` | ${wanted} |`).map((f) => f.rule),
+      rules,
+    );
+  }
+});
+
+test('deps.policy: this repository has exact versions, all recorded', () => {
+  assert.deepEqual(checkDeps(ROOT, readFileSync(join(ROOT, 'docs/plan/dependencies.md'), 'utf8')), []);
+});
+
+test('deps.policy: a range, an unrecorded package and a Node pin that differs are refused', (t) => {
+  const dir = scratchDir(t);
+  const put = (engines: string, version: string): void => {
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ engines: { node: engines }, dependencies: { a: version } }),
+    );
+  };
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages: []\n');
+  writeFileSync(join(dir, '.node-version'), '26.15.0\n');
+  const rules = (record: string): string[] => checkDeps(dir, record).map((f) => f.rule);
+  put('26.15.0', '1.2.3');
+  assert.deepEqual(rules('| `a` | 1.2.3 |'), []);
+  assert.deepEqual(rules('| `a` | 1.2.4 |'), ['not-recorded']);
+  put('26.x', '1.2.3');
+  assert.deepEqual(rules('| `a` | 1.2.3 |'), ['node-pin']);
+  for (const range of [
+    '^1.2.3',
+    '~1.2.3',
+    '1.x',
+    '*',
+    'latest',
+    '>=1.2.3',
+    'github:a/b',
+    'https://example.com/a.tgz',
+  ]) {
+    put('26.15.0', range);
+    assert.ok(rules(`| \`a\` | ${range} |`).includes('version-range'), range);
+  }
+});
+
+/** A pinned program for this machine whose archive a local server gives out. */
+async function fakeTool(t: TestContext, dir: string): Promise<{ tool: PinnedTool; change: () => void }> {
+  const source = join(dir, 'source');
+  mkdirSync(source);
+  writeFileSync(join(source, 'gitleaks'), '#!/bin/sh\necho ran\n');
+  chmodSync(join(source, 'gitleaks'), 0o755);
+  let archive = execFileSync('tar', ['-czf', '-', '-C', source, 'gitleaks']);
+  const sha256 = createHash('sha256').update(archive).digest('hex');
+  const server = createServer((_, response) => response.end(archive));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/gitleaks.tar.gz`;
+  const platform = `${process.platform}-${process.arch}`;
+  return {
+    tool: { name: 'gitleaks', version: '0.0.1', platform, url, sha256 },
+    change: () => (archive = Buffer.concat([archive, Buffer.from('x')])),
+  };
+}
+
+test('deps.policy: a pinned program with a wrong digest is neither kept nor run', async (t) => {
+  const dir = scratchDir(t);
+  const cache = join(dir, 'cache');
+  const { tool, change } = await fakeTool(t, dir);
+  const options = { tools: [tool], cache };
+  assert.throws(() => toolPath('gitleaks', options), /missing/);
+  await fetchTool(tool, cache);
+  assert.equal(execFileSync(toolPath('gitleaks', options), { encoding: 'utf8' }), 'ran\n');
+
+  const archive = join(cache, `gitleaks-0.0.1-${tool.platform}.archive`);
+  writeFileSync(archive, 'changed');
+  assert.throws(() => toolPath('gitleaks', options), /wrong SHA-256, not run/);
+  change();
+  await assert.rejects(fetchTool(tool, cache), /wrong SHA-256, not kept/);
+  assert.equal(readFileSync(archive, 'utf8'), 'changed');
+});
+
+test('deps.policy: every pinned program has an https address and a digest for each platform', () => {
+  for (const tool of pinnedTools()) {
+    assert.match(tool.url, /^https:\/\/github\.com\//);
+    assert.match(tool.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(tool.url.includes(tool.version));
+  }
+});
+
+test('deps.vulns: high and critical count, a live exception lifts one version, a broken answer is no pass', () => {
+  const advisory = (severity: string) => ({ module_name: 'a', severity, findings: [{ version: '1.0.0' }] });
+  const audit = JSON.stringify({
+    advisories: { 1: advisory('high'), 2: advisory('moderate'), 3: advisory('critical') },
+  });
+  const exception = { package: 'a', version: '1.0.0', reason: 'not reachable', expires: '2026-12-31' };
+  assert.equal(checkAudit(audit, [], '2026-12-23').length, 2);
+  assert.equal(checkAudit(audit, [exception], '2026-12-23').length, 0);
+  assert.equal(checkAudit(audit, [exception], '2027-01-01').length, 2);
+  assert.equal(checkAudit(audit, [{ ...exception, version: '1.0.1' }], '2026-12-23').length, 2);
+  assert.throws(() => checkAudit('{"error":{"code":"x"}}', [], '2026-12-23'));
+});

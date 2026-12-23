@@ -1,0 +1,40 @@
+{
+  "name": "xinubot",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": "26.15.0"
+  },
+  "scripts": {
+    "postinstall": "node tools/src/fetch-tools.ts",
+    "lint": "eslint . && prettier --check \"**/*.{ts,js}\"",
+    "format": "prettier --write \"**/*.{ts,js}\"",
+    "typecheck": "pnpm -r typecheck",
+    "test": "node tools/src/run-tests.ts",
+    "test:area": "node tools/src/run-tests.ts --area",
+    "build": "node tools/src/build.ts",
+    "codegen": "pnpm --filter @xinu/proto codegen",
+    "codegen:check": "pnpm --filter @xinu/proto codegen:check",
+    "check:licences": "node tools/src/licences.ts",
+    "check:secrets": "node tools/src/secrets.ts",
+    "check:leaks": "node tools/src/leaks.ts",
+    "check:workflows": "node tools/src/workflows.ts",
+    "check:seams": "node tools/check-seams.ts",
+    "check:parity": "node tools/check-parity.ts",
+    "check:vulns": "node tools/src/vulns.ts",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:vulns",
+    "hooks:install": "node tools/src/install-hook.ts",
+    "xcode:generate": "node tools/src/xcode-generate.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

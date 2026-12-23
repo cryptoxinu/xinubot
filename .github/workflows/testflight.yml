@@ -1,0 +1,22 @@
+name: testflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sentinel:
+    if: github.ref == 'refs/heads/main'
+    environment: testflight
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - env:
+          XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
+        run: node tools/src/guard.ts sentinel

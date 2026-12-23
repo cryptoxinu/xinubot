@@ -20,3 +20,18 @@ dist/
 .build/
 DerivedData/
 *.xcresult
+apps/*/*.xcodeproj/
+xcuserdata/
+.swiftpm/
+
+# Programs fetched by `pnpm install`
+/tools/.cache/
+
+# Data, logs and keys never belong in the repository
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+*.pem
+*.key

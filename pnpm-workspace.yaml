@@ -1,0 +1,21 @@
+packages:
+  - proto
+  - daemon
+  - cli
+  - evals
+  - tools
+
+# Exact versions only, and nothing younger than seven days (SEC-137).
+saveExact: true
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+blockExoticSubdeps: true
+
+# A wrong Node version stops the install.
+engineStrict: true
+
+# Install scripts are off. An unlisted one fails the install and is named. Nothing is set to `true`.
+strictDepBuilds: true
+allowBuilds:
+  # Its script only swaps a launcher for the binary that the platform package already brings.
+  esbuild: false

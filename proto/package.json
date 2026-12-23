@@ -1,0 +1,16 @@
+{
+  "name": "@xinu/proto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node ../tools/src/run-tests.ts --package proto",
+    "codegen": "echo \"nothing to generate yet\"",
+    "codegen:check": "echo \"nothing to check yet\""
+  }
+}

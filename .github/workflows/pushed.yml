@@ -1,0 +1,25 @@
+# Whatever is pushed here is public at once, so every branch and tag is looked at, with or without a pull request. This
+# is the second net behind the hook of `pnpm hooks:install`. The job has a name of its own: a run of this file must
+# never stand in for the required check `ci`.
+name: pushed
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  pushed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: pnpm check:secrets
+      - run: pnpm check:leaks

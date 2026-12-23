@@ -1,0 +1,54 @@
+name: release-mac
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sentinel:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    environment: release
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - env:
+          XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
+        run: node tools/src/guard.ts sentinel
+
+  host_app_build:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - run: echo "nothing to build yet"
+
+  host_app:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: host_app_build
+    environment: release
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - run: echo "nothing to build yet"
+
+  mac_client_build:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - run: echo "nothing to build yet"
+
+  mac_client:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: mac_client_build
+    environment: release
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - run: echo "nothing to build yet"

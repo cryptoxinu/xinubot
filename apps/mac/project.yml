@@ -1,0 +1,42 @@
+# Xinu Host: the app on the server Mac that starts the daemon and lends it the rights macOS gives to apps.
+name: XinuHost
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget:
+    macOS: '27.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  XinuHost:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.host
+        PRODUCT_NAME: Xinu Host
+        PRODUCT_MODULE_NAME: XinuHost
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        ENABLE_HARDENED_RUNTIME: YES
+  XinuHostTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies: [target: XinuHost]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.host.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Host.app/Contents/MacOS/Xinu Host
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  XinuHost:
+    build:
+      targets:
+        XinuHost: all
+    test:
+      targets: [XinuHostTests]

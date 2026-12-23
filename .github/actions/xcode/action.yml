@@ -1,0 +1,25 @@
+name: Xcode
+description: Prints the toolchain, stops when the pinned one is missing, checks the Swift format and writes the projects
+runs:
+  using: composite
+  steps:
+    - name: Toolchain
+      shell: bash
+      run: |
+        echo "image ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+        if [ ! -d "$DEVELOPER_DIR" ]; then
+          echo "The pinned Xcode is not on this image. Installed:"
+          ls -d /Applications/Xcode*.app
+          exit 1
+        fi
+        xcodebuild -version
+        xcodebuild -showsdks
+        if ! xcrun simctl list devices available "iOS $SIM_OS" | grep -qF "$SIM_DEVICE ("; then
+          echo "The pinned simulator is not on this image. Installed:"
+          xcrun simctl list devices available
+          exit 1
+        fi
+    - run: xcrun swift-format lint --strict --recursive apps
+      shell: bash
+    - run: pnpm xcode:generate
+      shell: bash

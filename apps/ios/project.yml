@@ -1,0 +1,46 @@
+# Xinu Bot for the iPhone.
+name: XinuPhone
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget:
+    iOS: '27.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  XinuPhone:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies: [package: XinuProtocol]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.phone
+        PRODUCT_NAME: Xinu Bot
+        PRODUCT_MODULE_NAME: XinuPhone
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  XinuPhoneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [target: XinuPhone]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.phone.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Xinu Bot
+        BUNDLE_LOADER: $(TEST_HOST)
+packages:
+  XinuProtocol:
+    path: ../shared/Packages/XinuProtocol
+schemes:
+  XinuPhone:
+    build:
+      targets:
+        XinuPhone: all
+    test:
+      targets: [XinuPhoneTests]

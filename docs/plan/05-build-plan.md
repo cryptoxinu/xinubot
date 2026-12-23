@@ -162,8 +162,8 @@ Package manager: pnpm workspaces. Xcode projects are generated from a checked-in
 
 | Workflow | Runner | When | Does | Completed by |
 |---|---|---|---|---|
-| `ci.yml` | hosted Linux | every push and pull request | lint, typecheck, daemon unit and integration tests, protocol codegen is up to date, `proto/INVENTORY.md` matches the schema and the lists in `07-contracts.md`, licence check, secret scan, private-path leak check | L00; L01 adds the codegen and inventory checks |
-| `mac.yml` | hosted macOS | every push and pull request touching `apps/`, `proto/` or `daemon/` | build and test Xinu Host, the shared packages for iOS and macOS, the phone app in a simulator and the Mac app; the parity and seam checks; daemon tests that need macOS | L00, L08, L09a, L35a |
+| `ci.yml` | hosted Linux | every pull request and every push to `main` | lint, typecheck, daemon unit and integration tests, protocol codegen is up to date, `proto/INVENTORY.md` matches the schema and the lists in `07-contracts.md`, licence check, secret scan, private-path leak check | L00; L01 adds the codegen and inventory checks |
+| `mac.yml` | hosted macOS | every pull request and every push to `main` that touches `apps/`, `proto/`, `daemon/`, `tools/`, `.github/` or the workspace files | build and test Xinu Host, the shared packages for iOS and macOS, the phone app in a simulator and the Mac app; the parity and seam checks; daemon tests that need macOS | L00, L08, L09a, L35a |
 | `evals.yml` | hosted Linux | nightly on `main` | the hermetic eval suites; publishes the metrics table as an artefact | L10 |
 | `live.yml` | hosted Linux | manual only | real-provider evals on synthetic prompts only, with a spending cap; uses secrets | L10 |
 | `testflight.yml` | hosted macOS | manual only, on `main` | archive, sign, upload a beta build to TestFlight; uses secrets | L09b |
