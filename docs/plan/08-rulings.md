@@ -1318,7 +1318,7 @@ spike E5 until the owner has it.
 
 **R-147. Claude on the owner's subscription (L39).** A bot may run attended, owner-initiated turns on Anthropic's own
 unmodified Claude Code, signed in with the owner's own Claude plan, driven through the official Claude Agent SDK (or
-`claude -p`) behind the `AgentRuntime`/`ModelClient` interfaces. Anthropic documents this path for its own tool
+`claude -p`) behind the `AgentRuntime` interface, as the run's `runtime` lane. Anthropic documents this path for its own tool
 (`support.claude.com/en/articles/15036540`, read 2026-12-23: the SDK and `claude -p` on a plan "draw from your
 subscription limits"); it is the Consumer Terms' "where we otherwise explicitly permit it" carve-out. The fixed limits
 of D07 hold: no proxy that imitates the API, no rewriting of billing, client-identity or user-agent headers, no reading,
@@ -1328,7 +1328,7 @@ Code is off (`settingSources: []`, `strictMcpConfig`, the gate below); Xinu's 18
 reach it through one in-process MCP server; a `canUseTool` gate denies every other tool and routes each Xinu call
 through the one tool executor, so policy, labels, step limits and audit are the native lane's; a tool-list check on
 `initialize` and on every reported change stops the session when any non-Xinu tool appears (flags alone do not remove
-Claude Code's built-ins — measured). The child env carries no `ANTHROPIC_API_KEY`, so the turn draws from the plan; a
+Claude Code's built-ins - measured). The child env carries no `ANTHROPIC_API_KEY`, so the turn draws from the plan; a
 reported `apiKeySource` other than "none" is refused, and a paid-credit continuation is declined, so there is no surprise
 bill. The price row is 0, source `owner`, booking `plan_turn` units, not dollars (R-117e). **Unattended work is not on
 this lane**: automations, watchers, digests, children and unattended sends stay native-only (D24, R-126); the terms read
@@ -1340,12 +1340,12 @@ on-demand ACP runtime lane (which keeps Codex and Antigravity). Where parity nee
 optional loopback endpoint on top of the runtime, daemon-only with a per-start token, off by default, provides it.
 
 **R-148. Model control: profiles, one resolver, switching the owner's own sign-ins (L40).** Model access is organised as
-**profiles**: a profile is one way in to a provider — an API key, an official plan sign-in, or a custom
-OpenAI-compatible address — stored as an `accounts` row of kind `provider`, with a name, the spaces it may serve, on/off,
+**profiles**: a profile is one way in to a provider - an API key, an official plan sign-in, or a custom
+OpenAI-compatible address - stored as an `accounts` row of kind `provider`, with a name, the spaces it may serve, on/off,
 limits and health. Several profiles per provider. The shared reference is `ModelRef { provider; model; profile? }`
 (L04 owns `daemon/src/models/` and makes cooling, quota, keys and usage per profile; a missing `profile` means the
-provider's first enabled one). Choice is resolved in **one place** from narrow to wide — message/thread, automation,
-bot, space, everyone — for the roles **talking, writing to other people, background, vision**; every bot and thread can
+provider's first enabled one). Choice is resolved in **one place** from narrow to wide - message/thread, automation,
+bot, space, everyone - for the roles **talking, writing to other people, background, vision**; every bot and thread can
 answer "which model, through which profile, and why". "Change for everyone" previews the bots it changes, keeps or
 clears per-bot choices as the owner says, and has undo. **Switching** is an ordered list per role, editable for everyone
 and per bot, in two modes kept from the owner's earlier server: **Fixed** (stay, move only on failure) and **Balanced**
@@ -1359,18 +1359,18 @@ context size are read per model from L04 and honoured (no effort a model lacks; 
 right context size per model; an answer empty because reasoning spent the budget is not a success; a health check must
 not itself spend quota; a second hop on the same exhausted account is useless and refused).
 
-**Switching between the owner's own sign-ins is allowed, in an order the owner sets — but automatic only where the
+**Switching between the owner's own sign-ins is allowed, in an order the owner sets - but automatic only where the
 vendor's terms allow it** (read 2026-12-23; replaces the earlier "no automatic rotation between accounts" limit for the
 cases below). Where a vendor clearly forbids it, that step is a one-tap owner card, not automatic:
 
 | Profile kind | Automatic switch between the owner's own sign-ins? | Basis (read 2026-12-23) |
 |---|---|---|
 | Any **API key** (Claude, OpenAI, Gemini, Ambient) | **Automatic** (failover and Balanced) | API is the authorized automated channel; OpenAI ToU bars deliberate rate-limit circumvention, so Balanced balances load, it does not multiply a single limit |
-| **Claude plan** (L39) ↔ another Claude plan | **One-tap card** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others — conservative for own-account rotation |
+| **Claude plan** (L39) ↔ another Claude plan | **One-tap card** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others - conservative for own-account rotation |
 | Claude plan → Claude API, or plan → another provider | **Automatic** | moving to a different authorized channel is not account rotation |
 | **OpenAI "Sign in with ChatGPT"** ↔ another ChatGPT plan | **One-tap card** (clearly forbidden to automate) | SIWC Terms (`openai.com/policies/sign-in-with-chatgpt-terms`, eff. 2026-11-04) §3.1: must not enable "Creating multiple accounts, splitting usage, rotating accounts, or otherwise bypassing usage limits"; also "Obtain express consent before background use" and "Use the user's plan only for the application they connected" |
-| **Gemini** API key | **Automatic** | no clause against it found; but the Gemini API Additional Terms (eff. 2026-03-23) say the API is "for developers … for professional or business purposes, not for consumer use" — surfaced to the owner, whose call it is |
-| **Antigravity** plan | **Not a profile here; runtime-only, one-tap** | its terms (clause 6) permit driving the unmodified harness via its own CLI/ACP but forbid using its OAuth tokens "directly within third-party software … outside the official Antigravity runtime" — so it is reachable only through L32, never as a key/token this lane holds |
+| **Gemini** API key | **Automatic** | no clause against it found; but the Gemini API Additional Terms (eff. 2026-03-23) say the API is "for developers … for professional or business purposes, not for consumer use" - surfaced to the owner, whose call it is |
+| **Antigravity** plan | **Not a profile here; runtime-only, one-tap** | its terms (clause 6) permit driving the unmodified harness via its own CLI/ACP but forbid using its OAuth tokens "directly within third-party software … outside the official Antigravity runtime" - so it is reachable only through L32, never as a key/token this lane holds |
 | **Ambient** (key + custom OpenAI-compatible address) | **Automatic** | the owner's own endpoint and key |
 
 OpenAI SIWC is used only for the app the owner connected, from the owner's local runtime, with express consent before any

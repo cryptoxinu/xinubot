@@ -21,7 +21,7 @@ Terms: **ACP** (Agent Client Protocol) is JSON-RPC between a client and an agent
 
 **Narrowed by L39 for Claude (2026-12-23, R-147).** Attended, owner-initiated Claude turns on the owner's plan are now
 served by lane **L39** in Phase 1, which drives Anthropic's own unmodified Claude Code through the official Claude Agent
-SDK behind `AgentRuntime`/`ModelClient` — the path Anthropic documents for its own tool
+SDK behind `AgentRuntime`/`ModelClient` - the path Anthropic documents for its own tool
 (`support.claude.com/en/articles/15036540`). So L32's Claude Code adapter is **not needed for ordinary attended use**; it
 stays in this brief only for the ACP route and is built only if the owner later names a real task that L39's SDK path
 cannot serve and E2 proves it for Claude. Codex and Antigravity are unchanged here. Everything L32 says about lockdown,

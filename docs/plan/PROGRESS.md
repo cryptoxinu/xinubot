@@ -51,7 +51,7 @@ Trial data only. No real account is connected.
 | L04 | Model layer | todo | | | | | | | | |
 | L05 | Native agent loop | todo | | | | | | | | |
 | L06 | Policy engine | todo | | | | | | | | |
-| L39 | Claude on the owner's subscription | todo | | | | | Needs L03–L06; terms read 2026-12-23; parity proven by ≤15 real calls | | | Attended owner turns only on the plan; unattended stays native-only; drives unmodified Claude Code via the Agent SDK behind AgentRuntime |
+| L39 | Claude on the owner's subscription | todo | | | | | Needs L03-L06; terms read 2026-12-23; parity proven by ≤15 real calls | | | Attended owner turns only on the plan; unattended stays native-only; drives unmodified Claude Code via the Agent SDK behind AgentRuntime |
 | L07 | Core tools | todo | | | | | | | | |
 | L08 | Mac app shell | todo | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | todo | | | | | | | | |

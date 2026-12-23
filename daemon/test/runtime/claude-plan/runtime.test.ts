@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Logger } from '../../../src/log.ts';
+import type {
+  RuntimeEvent,
+  SessionSpec,
+  ToolOutcome,
+  TurnInput,
+} from '../../../src/runtime/claude-plan/contracts.ts';
+import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
+import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
+import type { SdkInitMessage, SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
+import { FakeClock } from '../../support/fake-clock.ts';
+import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
+import {
+  FakeExecutor,
+  MarkingRedactor,
+  fakePolicy,
+  fakeRun,
+  okText,
+} from '../../support/fake-runtime-deps.ts';
+
+const TOOLS = ['files', 'tool_search'];
+const EXPECTED = TOOLS.map(mcpName);
+
+const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
+  threadId: 'th-1',
+  bot: 'assistant',
+  space: 'home',
+  model: 'claude-sonnet-5-6',
+  systemPrompt: 'You are Xinu.',
+  trains: 'no',
+  labels: { spaces: ['home'], private: false, untrusted: false, privateSources: [] },
+  loginDir: '/profiles/default',
+  workDir: '/work/th-1',
+  ...over,
+});
+
+const silentLog: Logger = { info: () => undefined, error: () => undefined };
+
+function makeRuntime(o: {
+  onTurn: TurnScript;
+  init?: SdkInitMessage;
+  onCall?: (c: { tool: string }) => ToolOutcome;
+  log?: Logger;
+}): { rt: ClaudePlanRuntime; transport: FakeTransport; executor: FakeExecutor } {
+  const transport = new FakeTransport({ init: o.init ?? defaultInit(EXPECTED), onTurn: o.onTurn });
+  const executor = new FakeExecutor(TOOLS, o.onCall ?? (() => okText('x')));
+  const deps: RuntimeDeps = {
+    transport,
+    executor,
+    policy: fakePolicy,
+    redactor: new MarkingRedactor(),
+    clock: new FakeClock(),
+    log: o.log ?? silentLog,
+    baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
+    maxTurns: 10,
+  };
+  return { rt: new ClaudePlanRuntime(deps), transport, executor };
+}
+
+const text = (t: string): SdkMessage => ({
+  type: 'stream_event',
+  event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } },
+});
+
+const result = (over: Partial<Extract<SdkMessage, { type: 'result' }>> = {}): SdkMessage => ({
+  type: 'result',
+  subtype: 'success',
+  usage: {
+    input_tokens: 10,
+    output_tokens: 5,
+    cache_read_input_tokens: 2,
+    cache_creation_input_tokens: 3,
+  },
+  modelUsage: { 'claude-sonnet-5-6': { inputTokens: 10, outputTokens: 5, costUSD: 0.01 } },
+  total_cost_usd: 0.01,
+  ...over,
+});
+
+async function drain(events: AsyncIterable<RuntimeEvent>): Promise<RuntimeEvent[]> {
+  const out: RuntimeEvent[] = [];
+  for await (const e of events) out.push(e);
+  return out;
+}
+
+const hi: TurnInput = { parts: [{ kind: 'text', text: 'hello' }] };
+
+test('claude-plan.runtime: start refuses an API-key login — the turn must draw from the plan', async () => {
+  const { rt } = makeRuntime({
+    onTurn: () => [result()],
+    init: { ...defaultInit(EXPECTED), apiKeySource: 'ANTHROPIC_API_KEY' },
+  });
+  rt.bind(fakeRun());
+  await assert.rejects(() => rt.start(spec()), /subscription login, not an API key/);
+});
+
+test('claude-plan.runtime: start refuses a tool list that is not exactly Xinu’s', async () => {
+  const extra = makeRuntime({ onTurn: () => [result()], init: defaultInit([...EXPECTED, 'Bash']) });
+  extra.rt.bind(fakeRun());
+  await assert.rejects(() => extra.rt.start(spec()), /tool list other than Xinu/);
+
+  const missing = makeRuntime({ onTurn: () => [result()], init: defaultInit([mcpName('files')]) });
+  missing.rt.bind(fakeRun());
+  await assert.rejects(() => missing.rt.start(spec()), /tool list other than Xinu/);
+});
+
+test('claude-plan.runtime: start without a bound run is a programming error', async () => {
+  const { rt } = makeRuntime({ onTurn: () => [result()] });
+  await assert.rejects(() => rt.start(spec()), /no bound run/);
+});
+
+test('claude-plan.runtime: a turn streams text, then usage, then done:succeeded', async () => {
+  const { rt, transport } = makeRuntime({ onTurn: () => [text('Hel'), text('lo'), result()] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = await drain(rt.send(hi));
+  assert.deepEqual(events, [
+    { kind: 'text', text: 'Hel' },
+    { kind: 'text', text: 'lo' },
+    {
+      kind: 'usage',
+      usage: {
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 2,
+        cacheWriteTokens: 3,
+        estimatedCostUsd: 0.01,
+        byModel: { 'claude-sonnet-5-6': { inputTokens: 10, outputTokens: 5, estimatedCostUsd: 0.01 } },
+      },
+    },
+    { kind: 'done', reason: 'succeeded' },
+  ]);
+  assert.equal(transport.sessions[0]!.pushed.length, 1, 'the user message was pushed once');
+  await rt.stop();
+});
+
+test('claude-plan.runtime: the lockdown options the transport received switch Claude Code off', async () => {
+  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
+  rt.bind(fakeRun());
+  await rt.start(spec({ loginDir: '/profiles/work', model: 'claude-opus-5-6' }));
+  const o = transport.lastOptions!;
+  assert.equal(o.model, 'claude-opus-5-6', 'the bot’s chosen model reaches the session');
+  assert.deepEqual(o.settingSources, []);
+  assert.equal(o.env['CLAUDE_CONFIG_DIR'], '/profiles/work');
+  assert.equal(o.env['ANTHROPIC_API_KEY'], undefined);
+  assert.deepEqual(Object.keys(o.mcpServers), ['xinu']);
+  await rt.stop();
+});
+
+test('claude-plan.runtime: a plan or rate limit ends the turn as provider_quota', async () => {
+  const { rt } = makeRuntime({ onTurn: () => [result({ limit: { kind: 'plan', resetAt: 1_000 } })] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = await drain(rt.send(hi));
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_quota' });
+  await rt.stop();
+});
+
+test('claude-plan.runtime: a lost login ends the turn as needs_sign_in', async () => {
+  const { rt } = makeRuntime({ onTurn: () => [result({ authError: true })] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = await drain(rt.send(hi));
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'needs_sign_in' });
+  await rt.stop();
+});
+
+test('claude-plan.runtime: a non-success result with no limit or auth signal is a provider_error', async () => {
+  const { rt } = makeRuntime({ onTurn: () => [result({ subtype: 'error_max_turns' })] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = await drain(rt.send(hi));
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_error' });
+  await rt.stop();
+});
+
+test('claude-plan.runtime: a tool list that changes mid-session stops the turn with a notice', async () => {
+  const changed: SdkMessage = { ...defaultInit([mcpName('files')]) };
+  const { rt } = makeRuntime({ onTurn: () => [text('working'), changed, result()] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = await drain(rt.send(hi));
+  assert.deepEqual(events, [
+    { kind: 'text', text: 'working' },
+    { kind: 'notice', code: 'claude_plan_toollist', text: 'tool list changed mid-session' },
+    { kind: 'done', reason: 'provider_error' },
+  ]);
+  await rt.stop();
+});
+
+test('claude-plan.runtime: a tool outside Xinu’s set is a bypass and ends the turn as provider_error', async () => {
+  const transportRef: { t?: FakeTransport } = {};
+  const made = makeRuntime({
+    onTurn: async () => {
+      // The model tries a built-in; the gate denies it and flags the bypass before the result arrives.
+      await transportRef.t!.lastOptions!.canUseTool('Bash', {});
+      return [result()];
+    },
+  });
+  transportRef.t = made.transport;
+  made.rt.bind(fakeRun());
+  await made.rt.start(spec());
+  const events = await drain(made.rt.send(hi));
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_error' });
+  await made.rt.stop();
+});
+
+test('claude-plan.runtime: a private result withheld from a training provider ends as provider_not_allowed', async () => {
+  const transportRef: { t?: FakeTransport } = {};
+  const made = makeRuntime({
+    onCall: () => ({
+      status: 'ok',
+      result: {
+        text: 'secret',
+        origin: 'owner',
+        labels: { spaces: ['home'], private: true, untrusted: false, privateSources: ['notes'] },
+      },
+    }),
+    onTurn: async () => {
+      const handler = transportRef.t!.lastOptions!.mcpServers['xinu']!.tools[0]!.handler;
+      await handler({ operation: 'read', args: {} });
+      return [result()];
+    },
+  });
+  transportRef.t = made.transport;
+  made.rt.bind(fakeRun());
+  await made.rt.start(spec({ trains: 'yes' }));
+  const events = await drain(made.rt.send(hi));
+  const toolEvents = events.filter((e) => e.kind === 'tool');
+  assert.deepEqual(toolEvents, [{ kind: 'tool', tool: 'files', status: 'denied' }]);
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_not_allowed' });
+  await made.rt.stop();
+});
+
+test('claude-plan.runtime: an interrupted turn ends as cancelled and interrupts the session', async () => {
+  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = rt.send(hi);
+  rt.interrupt();
+  const collected = await drain(events);
+  assert.deepEqual(collected.at(-1), { kind: 'done', reason: 'cancelled' });
+  assert.equal(transport.sessions[0]!.interrupts, 1);
+  await rt.stop();
+});
+
+test('claude-plan.runtime: each new turn resets the per-turn flags', async () => {
+  const transportRef: { t?: FakeTransport } = {};
+  let first = true;
+  const made = makeRuntime({
+    onTurn: async () => {
+      if (first) {
+        first = false;
+        await transportRef.t!.lastOptions!.canUseTool('Bash', {});
+      }
+      return [result()];
+    },
+  });
+  transportRef.t = made.transport;
+  made.rt.bind(fakeRun());
+  await made.rt.start(spec());
+  const one = await drain(made.rt.send(hi));
+  assert.deepEqual(one.at(-1), { kind: 'done', reason: 'provider_error' }, 'first turn saw the bypass');
+  const two = await drain(made.rt.send(hi));
+  assert.deepEqual(two.at(-1), { kind: 'done', reason: 'succeeded' }, 'the bypass flag did not carry over');
+  await made.rt.stop();
+});

@@ -17,8 +17,8 @@ of an API key. The owner picks "Claude (subscription)" as a bot's provider and t
 subscription limits, not a metered key, with no surprise bill. The engine is Claude Code driven through the official
 Claude Agent SDK (or `claude -p`); every built-in tool, setting source, hook, memory file and plug-in of Claude Code is
 off, Xinu's own 18 tools reach it through one in-process MCP server, and every tool call passes Xinu's policy engine and
-audit — the same rules as the native lane. It sits behind the existing `AgentRuntime` and `ModelClient` interfaces, so
-nothing downstream is re-architected. This gives a bot everything the owner's server proxy gave their earlier
+audit - the same rules as the native lane. It sits behind the existing `AgentRuntime` interface, as the run's `runtime`
+lane (L03's `runs.lane`), so nothing downstream is re-architected. This gives a bot everything the owner's server proxy gave their earlier
 assistants, proven row by row (the parity table below), except the rows the current terms do not allow, which are left
 unmet and named.
 
@@ -47,7 +47,7 @@ workloads** on a subscription, and the Consumer Terms still bar automated "bot, 
 So the subscription lane is **owner-initiated and attended only** (behaviour rule 1). Automations, watchers, digests,
 children and unattended sends stay native-only, exactly as D24 and L19 already require. The closest allowed way to put a
 plan behind unattended work is the plan's own **monthly API credit** (Max/Ultra/Team, 2026-10-07 note) spent through an
-**API key** on the native lane — that is ordinary API use, squarely permitted. This lane does not build that; it only
+**API key** on the native lane - that is ordinary API use, squarely permitted. This lane does not build that; it only
 records it as the alternative.
 
 ## Read first
@@ -75,9 +75,9 @@ Only these. Do not load the rest of the plan.
 - A `ClaudePlanRuntime` that implements `AgentRuntime` by driving Claude Code through the Claude Agent SDK
   (`@anthropic-ai/claude-agent-sdk`) or, where that is not installed, `claude -p` over a child process with the same
   message protocol. One `SubscriptionTransport` seam so the real SDK is loaded on first use and tests run against a fake.
-- A `ClaudePlanModelClient` that implements `ModelClient`: `catalogue()` lists the plan's models read from the runtime's
-  own `initialize` reply (never hard-coded), with capabilities and `priced: false`; `stream()` is engine-only and
-  answers `unsupported`, because this provider is driven as a runtime, not as a raw token stream (met-differently row 2).
+- Model by name, per bot: the resolver's chosen Claude model arrives as `SessionSpec.model` and is passed straight to
+  the SDK `query()` options; the session's `setModel` switches it within a turn. The catalogue of Claude model ids stays
+  L04's (`daemon/src/models/`); this runtime lane does not carry a second `ModelClient` or catalogue (parity row 2).
 - **Lockdown**: the options that switch off every built-in tool, every setting source (`settingSources: []`), hooks,
   sub-agents, skills, plug-ins, project instruction files, auto-update, auto-memory and keychain discovery; our own
   frozen system prefix; a clean environment with **no** `ANTHROPIC_API_KEY`, so the turn draws from the plan.
@@ -116,14 +116,16 @@ Only these. Do not load the rest of the plan.
 
 A change here is a change request.
 
-**Consumed (owned elsewhere; faked in `daemon/test/support/` until built).** From `07-contracts.md` section 7:
-`AgentRuntime`, `SessionSpec`, `SessionHandle`, `TurnInput`, `RuntimeEvent`; `ModelClient`, `ModelInfo`, `ModelRequest`,
-`ModelEvent`, `Capability`; `Tool`, `ToolContext`, `ToolResult`, `EffectOf`; `PolicyEngine` (`evaluate`,
-`requestApproval`, `verifyAndConsume`), `Decision`, `ProposedAction`; `Labels`; `Effects`; `DaemonModule`, `Host`,
-`PortMap`. **Change request L39-CR:** until L04/L05/L06 land, this lane states the subset it consumes in
-`daemon/src/runtime/claude-plan/contracts.ts`, marked as a mirror of `07-contracts.md`; when those lanes land, the file
-is deleted and the imports repoint to `daemon/src/models/`, `daemon/src/runtime/` and `daemon/src/policy/`. No new shared
-interface is invented; the shapes are exactly those in section 7.
+**Consumed (owned elsewhere; faked in `daemon/test/support/` until built).** `AgentRuntime`, `SessionSpec`,
+`SessionHandle`, `TurnInput`, `RuntimeEvent`, `TurnUsage`, `DoneReason` (L05); the tool executor and its `ToolSet`,
+`ToolDescriptor`, `ToolResult`, `ToolOutcome`, and `RunRef` (L05); `PolicyEngine`, `Decision`, `ProposedAction` (L06);
+`DaemonModule`, `Host`, `PortMap`, `Redactor` (already in this tree). `Labels`, `Mode` and `Origin` are proto's own
+types and are imported from `@xinu/proto`, not redefined. **Change request L39-CR:** until L05/L06 land, this lane
+states the subset it consumes in `daemon/src/runtime/claude-plan/contracts.ts`, marked as a temporary stand-in; when
+those lanes land the file is deleted and the imports repoint to `daemon/src/runtime/` and `daemon/src/policy/`. The
+streaming `ModelClient`, the model catalogue and the price table are L04's (`daemon/src/models/`, real on
+`t3/multi-provider-model-layer`); this runtime lane consumes none of them and copies none of them. The engine selects
+this lane by L03's existing `runs.lane = 'runtime'` (real on `t3/reliable-action-effects`).
 
 **Provided (this lane owns).** In `daemon/src/runtime/claude-plan/`:
 
@@ -142,12 +144,12 @@ interface SubscriptionSession {
 }
 // The options the lockdown builds; a pure function, so it is golden-tested.
 function lockdown(spec: SessionSpec, o: LockdownInput): TransportOptions;
-// The in-process MCP server config and the gate.
-function buildToolServer(tools: ToolSet): { server: SdkMcpServerConfig; expected: string[] };
-function toolGate(deps: { policy: PolicyEngine; exec: ToolExecutor; redactor: Redactor; run: RunRef }):
-  (toolName: string, input: JsonObject) => Promise<PermissionResult>;
-class ClaudePlanRuntime implements AgentRuntime { /* start/send/steer/interrupt/stop */ }
-class ClaudePlanModelClient implements ModelClient { /* catalogue(); stream() → unsupported */ }
+// The in-process MCP server config and the name-guard gate.
+function buildToolServer(toolset: ToolSet, host: ToolHost): { server: SdkMcpServerConfig; expected: string[] };
+function toolGate(host: { expected: ReadonlySet<string>; onBypass(name: string): void }): CanUseTool;
+class ClaudePlanRuntime implements AgentRuntime { /* bind/start/send/steer/interrupt/stop */ }
+// The optional loopback endpoint (rule 14), a helper the daemon starts; off by default.
+function startLoopback(o: { handle: TurnHandler; log: Logger }): Promise<LoopbackControl>;
 ```
 
 **Tables, no new columns.** `runs.lane = runtime` with `runs.model` naming provider `claude-plan`. `leases`:
@@ -157,14 +159,15 @@ with `trains`, which is `unknown` until the owner signs it (R-114). `usage`: `pr
 `units = { plan_turn: 1 }`, tokens and the cost **estimate** where the SDK reports them. `prices`: one row,
 `provider = claude-plan`, `source = owner`, all-zero, entered when the owner turns the plan on (R-117e).
 
-**Module** (R-101): `claude-plan`, **not core**. `requires: ['redactor']`. It provides the port `runtimes` (registering
-one `AgentRuntime` and one `ModelClient` for provider `claude-plan`) and, when turned on, the port `claudePlanLoopback`.
-It reads the tool executor and policy through the ports L05/L06 provide, via `h.optional(...)`; while either is absent
-the module is **off** (health `degraded`, its runtime answers `tool_failed`), and a bot set to `claude-plan` falls back
-to its native model where policy allows (as L32's module does). This keeps the daemon startable in the current tree,
-where L05/L06 are not yet built, and a fake executor in a test drives a turn end to end.
+**Module** (R-101): `claude-plan`, **not core**. `requires: ['redactor']`. It provides the port `claudePlan`, a factory
+with `runtime(run, exec, policy)` (one `ClaudePlanRuntime` bound to a run on the `runtime` lane) and `ready()`. The
+engine (L05) hands the shared tool executor and policy in per turn, so the module wires cleanly in the current tree
+where L05/L06 are not built. `work()` loads the real SDK transport on first use; if the SDK is not installed the module
+is switched **off** (R-101) and a bot set to `claude-plan` falls back to its native model where policy allows. A fake
+transport and a fake executor in a test drive a turn end to end. The loopback endpoint is a helper the daemon starts
+when the owner turns it on, not a wired port.
 
-**On disk** (mode 0700, on the sensitive-path list, never in a backup set — same shape as L32's `runtimes/`):
+**On disk** (mode 0700, on the sensitive-path list, never in a backup set - same shape as L32's `runtimes/`):
 
 | Path | Holds | Mark |
 |---|---|---|
@@ -250,18 +253,18 @@ spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Ma
 
 | # | What the proxy gave | How L39 does it | Evidence | Verdict |
 |---|---|---|---|---|
-| 1 | A local endpoint always up under launchd | The runtime lives inside the always-on daemon (`xinud` under Xinu Host's launchd); the optional loopback endpoint (rule 14) gives the always-listening socket when wanted, daemon-only, per-start token | `loopback_guard`; daemon start | **Met differently** — one always-on daemon, not a second launchd service; the socket is optional and off by default |
-| 2 | Any Claude model by name, switchable per bot | `catalogue()` from the runtime's `initialize`; per-bot `model.*` in `BOT.yaml`; `setModel` per turn; L40 resolves | Measured: sonnet (C1), opus (C3) with context window 1,000,000 and max output 128,000 read from the runtime; `model_switch` | **Met** |
+| 1 | A local endpoint always up under launchd | The runtime lives inside the always-on daemon (`xinud` under Xinu Host's launchd); the optional loopback endpoint (rule 14) gives the always-listening socket when wanted, daemon-only, per-start token | `loopback_guard`; daemon start | **Met differently** - one always-on daemon, not a second launchd service; the socket is optional and off by default |
+| 2 | Any Claude model by name, switchable per bot | The resolver's model arrives as `SessionSpec.model` and is passed to the SDK `query()` options (`lockdown.model`), so each session runs the bot's chosen model; the session also exposes `setModel`; the Claude catalogue is L04's, L40 resolves the per-bot choice | `claude-plan.lockdown` and `claude-plan.runtime` assert the model is carried to the options; measured sonnet (C1) and opus (C3) draw from the plan | **Met** |
 | 3 | The assistant's own system prompt | `systemPrompt` custom string = Xinu's frozen prefix; never the `claude_code` preset | Measured: C1 ran with our prepended prefix and `apiKeySource:"none"`; `prefix_is_ours` | **Met** |
 | 4 | The assistant's own tools, with calls and results, every built-in off, every call through policy | In-process MCP server of Xinu's 18 tools + pins; `canUseTool` gate to the one executor; `disallowedTools`; tool-list check that stops the session on any non-Xinu tool | Measured: custom MCP tool `mcp__xinutest__echo` connected and appeared in the tool list (C5); built-ins survive flags, so the gate is load-bearing (C1, C2); `toollist_match`, `builtins_denied`, `all_calls_through_policy` | **Met** |
 | 5 | Streaming | `includePartialMessages`; partial deltas → `text` events | Measured: C1 streamed, first token ~2.6 s, total ~5.8 s; `stream_events` | **Met** |
 | 6 | Images | The model's `images` capability; image content blocks in `TurnInput`; a model without it is refused | Measured: sonnet/opus are vision-capable; the live inline-image probe (C4) did not load the image over the CLI's stream-json input, so delivery is verified in code via the SDK image-block shape (`image_input`) and flagged for the live eval | **Met** (capability present; live inline-image delivery to be reconfirmed in the live eval) |
 | 7 | Long conversations with prompt caching | Claude Code caches the frozen prefix automatically; sessions + 30-minute digest (R-117) | Measured: C1 `cache_read_input_tokens` 10,013; C6 `cache_creation_input_tokens` 30,420 | **Met** |
-| 8 | Background and scheduled jobs as well as live chat | Live chat: **met** (attended owner turns). Background/scheduled: **not met** on this lane | Behaviour rule 1; the terms read above; `lane_eligibility` | **Not met (by terms)** — unattended work stays native-only; the closest allowed path is the plan's monthly API credit spent through an API key on the native lane |
+| 8 | Background and scheduled jobs as well as live chat | Live chat: **met** (attended owner turns). Background/scheduled: **not met** on this lane | Behaviour rule 1; the terms read above; `lane_eligibility` | **Not met (by terms)** - unattended work stays native-only; the closest allowed path is the plan's monthly API credit spent through an API key on the native lane |
 | 9 | Usage drawn from the plan, extra usage off, no surprise bill | Clean env with no API key → draws from the plan (`apiKeySource:"none"`); refuse any paid-credit continuation; price row 0, books `plan_turn`, not dollars | Measured: C1/C6 `apiKeySource:"none"`; `subscription_only`, `usage_maps` | **Met** |
 | 10 | A readiness check | Off `initialize`/`initializationResult`; a health component | `readiness_and_limits`; measured `initialize` carried model, tools and `apiKeySource` | **Met** |
 | 11 | A clear signal at a plan limit, with fallback to the next model in the chain | Limit/rate/auth results mapped to error codes + a `notice`; L40's switching takes the chain | Measured: the result carries subtypes and the SDK exposes `rate_limit`/`authentication_failed`/`billing_error`; `readiness_and_limits` | **Met** (the signal; the chain is L40) |
-| 12 | A view of remaining quota | The plan reports no absolute remaining subscription quota; L39 surfaces per-turn tokens, an estimated cost, and the reset time **when a limit is hit** | Measured: `usage`/`modelUsage` carry tokens and an estimated `total_cost_usd`; no remaining-plan figure is reported | **Met differently** — usage and reset-on-limit are shown; absolute remaining plan quota is not available from Anthropic for a subscription, so it reads "estimated/unknown" |
+| 12 | A view of remaining quota | The plan reports no absolute remaining subscription quota; L39 surfaces per-turn tokens, an estimated cost, and the reset time **when a limit is hit** | Measured: `usage`/`modelUsage` carry tokens and an estimated `total_cost_usd`; no remaining-plan figure is reported | **Met differently** - usage and reset-on-limit are shown; absolute remaining plan quota is not available from Anthropic for a subscription, so it reads "estimated/unknown" |
 | L1 | The login token is never read, copied, stored or refreshed | Claude Code owns the login in its own settings folder; the daemon never opens it | `no_token_touch` | **Met (fixed limit)** |
 | L2 | No direct API call on a subscription login; no header or client-identity rewriting; program unmodified | The SDK runs Claude Code unmodified; we set only documented options and identify honestly via `CLAUDE_AGENT_SDK_CLIENT_APP`; no header is rewritten | `lockdown_golden`, `subscription_only` | **Met (fixed limit)** |
 | L3 | No automatic rotation between accounts | Never on this lane; a plan→plan move is a one-tap card (R-147); the owner may pick a login per bot by hand | `lane_eligibility`; L40 matrix | **Met (fixed limit)** |
@@ -286,7 +289,7 @@ spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Ma
    `CLAUDE.md`, a tool that appears after the first `initialize` check.
 2. Prove the env can carry no `ANTHROPIC_API_KEY`, and that a reported non-`none` `apiKeySource` is refused.
 3. Search code, logs and tests for anything that opens the login file or a Keychain item, including error output.
-4. Start a turn from an automation, a child run, a consult and a webhook — none may start a `claude-plan` child.
+4. Start a turn from an automation, a child run, a consult and a webhook - none may start a `claude-plan` child.
 5. Make a clean turn's third tool result private and look for it in the child's input and the loopback stream.
 6. Hit the loopback with no token, a stale token and a non-loopback origin.
 

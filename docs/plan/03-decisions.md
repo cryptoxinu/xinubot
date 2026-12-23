@@ -232,12 +232,12 @@ library's own option to accept a subscription token is disabled in configuration
 **Amended 2026-12-23 (L39, R-147).** Anthropic's own help article "Use the Claude Agent SDK with your Claude plan"
 (`support.claude.com/en/articles/15036540`, read 2026-12-23, notes dated 2026-10-07 and 2026-06-15) documents that the
 Claude Agent SDK and `claude -p`, signed in with a Claude plan, draw from the plan's subscription limits. This is the
-first-party route the audit position anticipated. The conservative core of D07 stands — **no proxy that imitates the
+first-party route the audit position anticipated. The conservative core of D07 stands - **no proxy that imitates the
 API, no rewriting of billing, client-identity or user-agent headers, no reading, copying, storing or refreshing of the
-login token, no direct API call on a subscription login** — but one case is added: **Claude's own unmodified Claude Code,
+login token, no direct API call on a subscription login** - but one case is added: **Claude's own unmodified Claude Code,
 driven through the Agent SDK, may be the engine behind a bot in an attended, owner-initiated turn** (lane L39, behind the
-same `AgentRuntime`/`ModelClient` interfaces, built-ins off, Xinu's tools through an in-process MCP server, every call
-through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other than
+same `AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server,
+every call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other than
 "none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
 2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
 agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
