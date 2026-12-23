@@ -3,64 +3,104 @@ import { test } from 'node:test';
 import type { ContextPolicy, ModelRef } from '../../src/model-control/contracts.ts';
 import { resolve } from '../../src/model-control/resolver.ts';
 import { InMemorySelectionStore } from '../../src/model-control/store.ts';
-import { allowProviders, allowUnlessRestricted } from '../support/fake-model-control.ts';
+import {
+  FakeModelControl,
+  allowProviders,
+  allowUnlessRestricted,
+  modelInfo,
+  profileState,
+} from '../support/fake-model-control.ts';
 
 const policy: ContextPolicy = { spaces: ['home'], dataClass: 'personal', private: false };
-const sonnet: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
-const gpt: ModelRef = { provider: 'openai', model: 'gpt-6-3' };
+const sonnet: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'plan' };
+const gpt: ModelRef = { provider: 'openai', model: 'gpt-6-3', profile: 'o1' };
 
-test('model-control.resolve.scope: the narrowest scope with a choice wins, and the reason names it', () => {
+const okControl = (over: Parameters<typeof profileState>[0][] = []) =>
+  new FakeModelControl(
+    over.length > 0
+      ? over.map(profileState)
+      : [profileState({ provider: 'anthropic', profile: 'plan' }), profileState({ provider: 'openai', profile: 'o1' })],
+    { models: { plan: [modelInfo('anthropic', 'claude-sonnet-5-6', ['images'])] } },
+  );
+
+test('model-control.resolve.scope: the narrowest scope with a choice wins, regardless of caller input', () => {
   const store = new InMemorySelectionStore([
     { key: { kind: 'everyone', role: 'talk' }, choice: { refs: [gpt], mode: 'fixed' } },
     { key: { kind: 'bot', id: 'assistant', role: 'talk' }, choice: { refs: [sonnet], mode: 'fixed' } },
   ]);
   const r = resolve(
-    { role: 'talk', scopes: [{ kind: 'bot', id: 'assistant' }, { kind: 'everyone' }], policy },
-    { store, allowed: allowProviders(['anthropic', 'openai']) },
+    { role: 'talk', scopeIds: { bot: 'assistant' }, policy },
+    { store, allowed: allowProviders(['anthropic', 'openai']), control: okControl() },
   );
+  assert.equal(r.outcome, 'ok');
   assert.equal(r.from, 'bot');
   assert.deepEqual(r.chain, [sonnet]);
   assert.match(r.why, /this bot/);
 });
 
-test('model-control.resolve.scope: with no narrow choice it falls back to everyone, then to none', () => {
+test('model-control.resolve.scope: a space pin beats everyone even though everyone is passed too (one fixed order)', () => {
   const store = new InMemorySelectionStore([
-    { key: { kind: 'everyone', role: 'talk' }, choice: { refs: [gpt], mode: 'balanced' } },
+    { key: { kind: 'everyone', role: 'talk' }, choice: { refs: [gpt], mode: 'fixed' } },
+    { key: { kind: 'space', id: 'home', role: 'talk' }, choice: { refs: [sonnet], mode: 'fixed' } },
   ]);
   const r = resolve(
-    { role: 'talk', scopes: [{ kind: 'bot', id: 'assistant' }, { kind: 'everyone' }], policy },
-    { store, allowed: allowProviders(['openai']) },
+    { role: 'talk', scopeIds: { space: 'home' }, policy },
+    { store, allowed: allowProviders(['anthropic', 'openai']), control: okControl() },
   );
-  assert.equal(r.from, 'everyone');
-  assert.equal(r.mode, 'balanced');
-  assert.deepEqual(r.chain, [gpt]);
-
-  const empty = resolve(
-    { role: 'vision', scopes: [{ kind: 'bot', id: 'assistant' }, { kind: 'everyone' }], policy },
-    { store, allowed: allowProviders(['openai']) },
-  );
-  assert.deepEqual(empty.chain, []);
-  assert.match(empty.why, /no model choice is set/);
+  assert.equal(r.from, 'space', 'space is narrower than everyone in the one fixed order');
+  assert.deepEqual(r.chain, [sonnet]);
 });
 
-test('model-control.resolve.policy: the policy filter runs first; a forbidden provider is never offered', () => {
+test('model-control.resolve.outcome: none, not_allowed and exhausted are told apart', () => {
+  const store = new InMemorySelectionStore([
+    { key: { kind: 'bot', id: 'assistant', role: 'talk' }, choice: { refs: [sonnet], mode: 'fixed' } },
+  ]);
+  const none = resolve(
+    { role: 'talk', scopeIds: { bot: 'other' }, policy },
+    { store, allowed: allowProviders(['anthropic']), control: okControl() },
+  );
+  assert.equal(none.outcome, 'none');
+
+  const notAllowed = resolve(
+    { role: 'talk', scopeIds: { bot: 'assistant' }, policy: { ...policy, dataClass: 'restricted' } },
+    { store, allowed: allowUnlessRestricted, control: okControl() },
+  );
+  assert.equal(notAllowed.outcome, 'not_allowed');
+  assert.match(notAllowed.why, /no provider .* may see restricted/);
+
+  const exhausted = resolve(
+    { role: 'talk', scopeIds: { bot: 'assistant' }, policy },
+    {
+      store,
+      allowed: allowProviders(['anthropic']),
+      control: okControl([{ provider: 'anthropic', profile: 'plan', state: 'cooling' }]),
+    },
+  );
+  assert.equal(exhausted.outcome, 'exhausted');
+  assert.ok((exhausted.skipped ?? []).some((s) => s.why === 'cooling'));
+});
+
+test('model-control.resolve.vision: with no vision choice it falls back to the talk choice, models that can see', () => {
   const store = new InMemorySelectionStore([
     { key: { kind: 'bot', id: 'assistant', role: 'talk' }, choice: { refs: [sonnet, gpt], mode: 'fixed' } },
   ]);
-  const only = resolve(
-    { role: 'talk', scopes: [{ kind: 'bot', id: 'assistant' }], policy },
-    { store, allowed: allowProviders(['openai']) },
+  const r = resolve(
+    { role: 'vision', scopeIds: { bot: 'assistant' }, policy },
+    { store, allowed: allowProviders(['anthropic', 'openai']), control: okControl() },
   );
-  assert.deepEqual(only.chain, [gpt], 'anthropic is filtered out, openai remains');
+  assert.equal(r.outcome, 'ok');
+  assert.deepEqual(r.chain, [sonnet], 'only the image-capable talk model is kept for vision');
+  assert.match(r.why, /from the talking choice/);
 
-  const restricted = resolve(
+  const blind = resolve(
+    { role: 'vision', scopeIds: { bot: 'assistant' }, policy },
     {
-      role: 'talk',
-      scopes: [{ kind: 'bot', id: 'assistant' }],
-      policy: { ...policy, dataClass: 'restricted' },
+      store,
+      allowed: allowProviders(['openai']),
+      control: new FakeModelControl([profileState({ provider: 'openai', profile: 'o1' })], {
+        models: { o1: [modelInfo('openai', 'gpt-6-3', [])] },
+      }),
     },
-    { store, allowed: allowUnlessRestricted },
   );
-  assert.deepEqual(restricted.chain, []);
-  assert.match(restricted.why, /no provider .* may see restricted/);
+  assert.equal(blind.outcome, 'none');
 });

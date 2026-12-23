@@ -6,12 +6,39 @@
  * none of them. See `contracts.ts` for the stand-in that is deleted when L04/L05/L06/L11 merge.
  */
 export * from './contracts.ts';
-export { resolve, type ResolveInput } from './resolver.ts';
-export { fixedOrder, balancedOrder, switchReason, type BalancedDeps } from './switching.ts';
-export { previewEveryone, applyEveryone, type EveryonePlan, type BotChange, type Undo } from './everyone.ts';
-export { switchPolicy, type ProfileKind, type SwitchEnd, type SwitchPolicy } from './matrix.ts';
+export { resolve, selectionAt, type ResolveInput, type ResolveDeps } from './resolver.ts';
+export {
+  fixedOrder,
+  balancedOrder,
+  switchReason,
+  type SwitchDeps,
+  type BalancedDeps,
+} from './switching.ts';
+export {
+  previewEveryone,
+  applyEveryone,
+  type EveryonePlan,
+  type BotChange,
+  type PreviewDeps,
+  type Undo,
+} from './everyone.ts';
+export {
+  switchPolicy,
+  type ProfileKind,
+  type SwitchEnd,
+  type SwitchReason,
+  type SwitchPolicy,
+  type SwitchDecision,
+} from './matrix.ts';
 export { usageView, type ProfileUsage } from './usage-view.ts';
-export { InMemorySelectionStore, type SelectionStore, type ScopeKey } from './store.ts';
+export {
+  InMemorySelectionStore,
+  StaleRevision,
+  type SelectionStore,
+  type ScopeKey,
+  type SelectionWrite,
+  type Applied,
+} from './store.ts';
 export { refLabel, roleLabel, scopeLabel } from './labels.ts';
 export { formatMicro, renderProfiles, renderResolved, renderUsage } from './cli.ts';
 export { modelPickerCard, type ModelPickerCard, type PickerOption } from './model-command.ts';

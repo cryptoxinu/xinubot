@@ -26,7 +26,10 @@ export function renderProfiles(profiles: ProfileState[]): string[] {
 }
 
 export function renderResolved(r: Resolved): string[] {
-  if (r.chain.length === 0) return [r.why];
+  if (r.outcome !== 'ok') {
+    const skips = (r.skipped ?? []).map((s) => `  - ${refLabel(s.ref)}: ${s.why} (${s.detail})`);
+    return [r.why, ...skips];
+  }
   const order = r.chain.map(refLabel).join(' -> ');
   return [r.why, `mode: ${r.mode}`, `chain: ${order}`];
 }
@@ -40,7 +43,11 @@ export function renderUsage(view: ProfileUsage[]): string[] {
         : u.creditLeftMicro !== undefined
           ? `${formatMicro(u.creditLeftMicro)} credit left`
           : 'no limit reported';
+    const shared =
+      u.sharedCreditLeftMicro !== undefined
+        ? `, ${formatMicro(u.sharedCreditLeftMicro)} shared across the provider`
+        : '';
     const provider = `provider today ${formatMicro(u.providerCostTodayMicro)}, month ${formatMicro(u.providerCostMonthMicro)}`;
-    return `${u.provider}/${u.profile}  [${u.state}]  ${left}  (${provider}; per-profile cost not available)`;
+    return `${u.provider}/${u.profile}  [${u.state}]  ${left}${shared}  (${provider}; per-profile cost not available)`;
   });
 }
