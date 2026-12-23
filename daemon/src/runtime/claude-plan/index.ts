@@ -8,6 +8,15 @@ export { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 export { lockdown, BUILTIN_TOOLS, FORBIDDEN_ENV, type LockdownInput } from './lockdown.ts';
 export { buildToolServer, mcpName, type ToolHost } from './tool-server.ts';
 export { toolGate, type GateHost } from './gate.ts';
+export {
+  admit,
+  type AdmitDeps,
+  type AdmitResult,
+  type AdmitCode,
+  type BillingStatus,
+  type TurnFacts,
+} from './admission.ts';
+export { TurnSpend, type CumulativeUsage, type TurnBill } from './spend.ts';
 export { createSdkTransport } from './sdk-transport.ts';
 export type {
   SubscriptionTransport,
