@@ -277,13 +277,25 @@ export interface NewUsage {
   requestBytes: number;
   costMicro: number;
   estimated: boolean;
+  /**
+   * What a request that was refused before any answer would have cost. It is taken as free, so `costMicro` is 0 and no
+   * limit counts it; the report names the sum.
+   */
+  assumedFreeMicro?: number;
 }
 export interface Reservation {
   runId: string;
   stepId: string;
   attempt: number;
   amountMicro: number;
+  /** With provider and model it names the price that was quoted. */
   priceVersion: number;
+  /** Whom the request asks, as `usage` names it. A hold that a crash leaves over is counted there. */
+  provider?: string;
+  model?: string;
+  /** The sign-in it goes through, an id of `accounts`. Its usage row names it too. */
+  profile?: string;
+  requestBytes?: number;
 }
 export interface Refusal {
   ok: false;
@@ -295,11 +307,18 @@ export interface Refusal {
 }
 export interface Budget {
   reserve(r: Reservation): { ok: true; id: string } | Refusal;
-  /** `null`: nothing was sent, so the reservation is released. */
+  /**
+   * `null`: nothing was sent, so the reservation is released. That is taken also from a worker whose run went on or ended
+   * without it, and it takes back what the engine had to count in full by then.
+   */
   settle(id: string, usage: NewUsage | null): void;
   /** The highest number of input tokens for each byte of a request seen for this model; null with no history. */
   ratio(provider: string, model: string): number | null;
-  report(): UsageReport;
+  /**
+   * What `GET /usage` answers. For a device, the lines by bot, automation and provider leave out the threads that are
+   * private to another one (R-127); the days, the limits and the credits stay the owner's whole spending.
+   */
+  report(deviceId?: string): UsageReport;
 }
 
 export interface UsageReport {
@@ -323,8 +342,26 @@ export interface UsageReport {
     reachedOn?: string;
   }[];
   credits: { provider: string; loadedMicro: number; leftMicro: number }[];
+  /** Of the present month: requests that were refused before any answer and are taken as free. */
+  assumedFree: { count: number; wouldCostMicro: number };
   /** By how much the calls in flight can pass their reservations. */
   possibleOverrunMicro: number;
+}
+
+/**
+ * Pause and resume in parts, for a caller whose own rows must commit with the switch. `EngineControl.pause` and `resume`
+ * are the sum of the three.
+ */
+export interface PauseSwitch {
+  /** Before the transaction of a pause: from here on nothing goes out. A resume has no need of it. */
+  begin(): void;
+  /**
+   * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. It does nothing when
+   * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
+   */
+  write(t: Tx, on: boolean, by: string): void;
+  /** After the commit, also of a repeated operation: ends what runs, within two seconds of `begin`. */
+  after(on: boolean): Promise<void>;
 }
 
 export type LeaseKind = LeaseRecord['kind'];

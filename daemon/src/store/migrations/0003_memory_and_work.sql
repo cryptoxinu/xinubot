@@ -71,7 +71,6 @@ CREATE TABLE wiki_pages (
   closed_by TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
   written_at INTEGER,
-  read_at INTEGER,
   created_at INTEGER NOT NULL,
   UNIQUE (space, anchor)
 ) STRICT;

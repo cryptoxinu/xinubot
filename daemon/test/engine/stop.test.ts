@@ -114,6 +114,133 @@ test('pause.barrier', async (t) => {
   });
 });
 
+test('pause.one_transaction', async (t) => {
+  const op = (clientOpId: string) =>
+    ({ deviceId: 'dev', clientOpId, route: 'POST /pause', bodyDigest: 'd' }) as const;
+  /** As the gateway does it: the switch and the answer of the operation in one transaction. */
+  const turn = (x: EngineTest, on: boolean, id: string, fails = false): { repeated: boolean } =>
+    x.store.runOp(op(id), (tx) => {
+      x.e.pauseSwitch.write(tx, on, 'dev');
+      if (fails) throw new Error('on purpose');
+      return { status: 200, response: { paused: on } };
+    });
+  const stands = (x: EngineTest): unknown[] => [
+    x.store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value']),
+    x.e.barrier,
+    ...[x.events('system.paused').length, x.events('system.resumed').length],
+  ];
+
+  await t.test('a throw between the switch and the operation', async (t) => {
+    const x = await engineStart(t);
+    setPolicy(x, 'undo_seconds', 30);
+    const w = await atWork(x);
+    const { action } = await draftSend(x, w.ctx);
+    x.approve(action.id);
+    const until = x.action(action.id).undoUntil;
+    x.e.pauseSwitch.begin();
+    assert.equal(x.e.barrier, true);
+    assert.throws(() => turn(x, true, 'one', true), /on purpose/);
+    assert.deepEqual(stands(x), ['0', false, 0, 0]);
+    assert.equal(x.action(action.id).undoUntil, until, 'nothing is held');
+    assert.equal(x.run(w.run.id).state, 'running');
+    // The same operation again does it, once.
+    x.e.pauseSwitch.begin();
+    assert.equal(turn(x, true, 'one').repeated, false);
+    const ending = x.e.pauseSwitch.after(true);
+    await w.end();
+    await ending;
+    assert.equal(turn(x, true, 'one').repeated, true);
+    await x.e.pauseSwitch.after(true);
+    assert.deepEqual(stands(x), ['1', true, 1, 0]);
+    assert.equal(x.action(action.id).undoUntil, undefined);
+    assert.equal(x.run(w.run.id).state, 'cancelled');
+    // A resume that fails leaves the barrier up.
+    assert.throws(() => turn(x, false, 'two', true), /on purpose/);
+    assert.deepEqual(stands(x), ['1', true, 1, 0]);
+  });
+  await t.test('a kill after the commit and before `after`', async (t) => {
+    const x = await engineStart(t);
+    const w = await atWork(x);
+    x.e.pauseSwitch.begin();
+    turn(x, true, 'one');
+    await x.crash();
+    assert.deepEqual(stands(x), ['1', true, 1, 0]);
+    assert.equal(x.run(w.run.id).state, 'cancelled');
+    // The device asks again: it gets its answer, and `after` finds nothing to end.
+    x.e.pauseSwitch.begin();
+    assert.equal(turn(x, true, 'one').repeated, true);
+    await x.e.pauseSwitch.after(true);
+    assert.deepEqual(stands(x), ['1', true, 1, 0]);
+
+    turn(x, false, 'two');
+    await x.crash();
+    assert.deepEqual(stands(x), ['0', false, 1, 1]);
+    // An old pause that is asked for again stops nothing now.
+    const again = await atWork(x);
+    x.e.pauseSwitch.begin();
+    assert.equal(turn(x, true, 'one').repeated, true);
+    const ended = x.e.pauseSwitch.after(true);
+    await x.clock.advance(2000);
+    await ended;
+    assert.deepEqual(stands(x), ['0', false, 1, 1]);
+    assert.equal((await again.end()).state, 'succeeded');
+  });
+  await t.test('the barrier falls only after the commit of a resume', async (t) => {
+    const x = await engineStart(t);
+    await pause(x);
+    const seen: boolean[] = [];
+    x.store.onCommit((events) => {
+      if (events.some((e) => e.type === 'system.resumed')) seen.push(x.e.barrier);
+    });
+    x.tx((tx) => {
+      x.e.pauseSwitch.write(tx, false, 'dev');
+      seen.push(x.e.barrier);
+    });
+    assert.deepEqual(seen, [true, false]);
+    // It stands so already: nothing is written.
+    x.tx((tx) => x.e.pauseSwitch.write(tx, false, 'dev'));
+    assert.deepEqual(stands(x), ['0', false, 1, 1]);
+  });
+  await t.test('a part of a transaction that is taken back', async (t) => {
+    const x = await engineStart(t);
+    x.tx((tx) => {
+      assert.throws(() =>
+        tx.savepoint(() => {
+          x.e.pauseSwitch.write(tx, true, 'dev');
+          throw new Error('on purpose');
+        }),
+      );
+    });
+    assert.deepEqual(stands(x), ['0', false, 0, 0]);
+  });
+  await t.test('`begin`, and then nobody writes', async (t) => {
+    const x = await engineStart(t);
+    x.e.pauseSwitch.begin();
+    const run = x.say(x.thread(), 'Hello');
+    await rest();
+    assert.equal(x.run(run).state, 'queued');
+    await x.clock.advance(10_000);
+    assert.equal(x.e.barrier, false);
+    assert.equal(x.run(run).state, 'succeeded');
+  });
+  await t.test('two at once, and an effect of the engine that hangs', async (t) => {
+    const x = await engineStart(t);
+    setPolicy(x, 'undo_seconds', 0);
+    const w = await atWork(x);
+    const { action } = await draftSend(x, w.ctx);
+    x.service.gate = new Promise(() => undefined);
+    x.approve(action.id);
+    x.e.signals.decided(action.id);
+    await x.clock.advance(10);
+    await until('it is out', () => x.service.done.length === 1);
+    const both = Promise.all([x.e.pause('dev'), x.e.pause('dev')]);
+    await x.clock.advance(2000);
+    await both;
+    assert.equal(x.state(action.id), 'unconfirmed');
+    assert.deepEqual(stands(x), ['1', true, 1, 0]);
+  });
+});
+
 test('race.cancel_dispatch', async (t) => {
   const cases = [
     { point: 'before_dispatch_commit', state: 'superseded', effects: 0 },

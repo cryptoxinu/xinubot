@@ -100,7 +100,9 @@ interface SampleItem { text: string; at: number; conversation: string; recipient
 interface MailQuery { text?: string; from?: string; to?: string; subject?: string; after?: string; before?: string;
   hasAttachment?: boolean; label?: string }                                // dates are YYYY-MM-DD
 interface MailSummary { ref: Extract<ThreadRef, { channel: 'mail' }>;      // a MailRef with its channel: L13's `thread`
-  from: string; to: string[]; date: number; subject: string; snippet: string; hasAttachment: boolean }
+  from: string; to: string[]; date: number; subject: string; snippet: string; hasAttachment: boolean;
+  sent: boolean }      // the provider holds it as sent from this account (its Sent label, folder or mailbox), whatever
+                       // the From line says; L38 takes the owner's own mail by this alone
 interface MailMessage extends MailSummary { cc: string[]; replyTo?: string; text: string; quoted: string | null;
   attachments: { id: string; name: string; mediaType: string; size: number }[];      // listed as "not read", rule 17
   notes: { hiddenTextRemoved: number; remoteImages: number; masked: number; authenticated: 'pass' | 'fail' | 'none' } }

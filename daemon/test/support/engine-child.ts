@@ -30,11 +30,13 @@ import { bytes, fixtureEffects } from './engine-start.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
+import { endWithParent } from './orphan.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
 
 // What a killed process has written stays with the system, so waiting for the disk itself would test nothing here.
 fs.fsyncSync = () => undefined;
 syncBuiltinESMExports();
+endWithParent();
 
 const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
 /** Its clock runs faster than time, so that nobody waits for an undo time or a look-up. It goes on over a restart. */

@@ -18,6 +18,11 @@ export const ofAutomation = (bot: string, slug: string): Scope => ({
   where: 'a.bot = ? AND a.automation = ?',
   params: [bot, slug],
 });
+/** Without the threads that are private to another device. */
+export const shownTo = (deviceId: string): Scope => ({
+  where: 'r.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)',
+  params: [deviceId],
+});
 /** A run with everything below it. */
 export const ofTree = (runId: string): Scope => ({
   where: `r.id IN (WITH RECURSIVE below (id) AS (
@@ -48,6 +53,17 @@ export function held(r: Reader, s: Scope): number {
 }
 export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
 
+/** Requests that were refused before any answer: how many, and what they would have cost. */
+export function assumedFree(r: Reader, s: Scope): { count: number; wouldCostMicro: number } {
+  const row = r
+    .prepare(
+      `SELECT count(*) AS n, ifnull(sum(u.assumed_free_micro), 0) AS cost FROM usage u ${FROM}
+       WHERE u.assumed_free_micro IS NOT NULL AND ${s.where}${during(s.period)}`,
+    )
+    .get([...s.params, ...times(s.period)]);
+  return { count: Number(row?.['n']), wouldCostMicro: Number(row?.['cost']) };
+}
+
 /** Settled cost by the value of an expression, dearest first. */
 export function costBy(r: Reader, columns: string, s: Scope): Record<string, string | number>[] {
   return r
@@ -58,12 +74,13 @@ export function costBy(r: Reader, columns: string, s: Scope): Record<string, str
     .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];
 }
 
-/** The highest number of input tokens for each byte of a request, over what this model really counted. */
+/** The highest number of input tokens for each byte of a request, over the requests whose tokens were counted. */
 export function ratioOf(r: Reader, provider: string, model: string): number | null {
   const row = r
     .prepare(
       `SELECT max(CAST(input + cached_read + cache_write AS REAL) / request_bytes) AS n FROM usage
-       WHERE provider = ? AND model = ? AND estimated = 0 AND request_bytes > 0`,
+       WHERE provider = ? AND model = ? AND request_bytes > 0
+         AND input + cached_read + cache_write > 0`,
     )
     .get([provider, model]);
   return typeof row?.['n'] === 'number' ? row['n'] : null;
