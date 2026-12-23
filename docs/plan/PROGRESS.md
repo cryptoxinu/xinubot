@@ -22,7 +22,7 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Gate evidence | Command, commit, pass or fail. For a spike, its file in `docs/plan/spike-results/`. Aggregates only: no owner data. |
 | Audit | Verdict and round. Findings stay in `docs/build/audits/`. Spikes are not audited. |
 
-**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 5 (2026-12-23), rules R-001 to R-146, R-153 to R-169 and R-180 to R-184. R-170 to R-179 are another design's. R-147 to R-152 are kept for a lane that is
+**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 5 (2026-12-23), rules R-001 to R-146, R-153 to R-169 and R-280 to R-284. Other designs hold the numbers between. R-147 to R-152 are kept for a lane that is
 designed apart.
 **Build authorised by the owner:** yes, 2026-12-23.
 **E5 condition:** not known yet.
@@ -175,7 +175,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
 | 16 | The other Mac that desktop control runs on, and one real task for it | E4, L29, L30 |
 | 17 | The choice on the screen "Set up": "Full access" (recommended for a single owner) or "Ask first", and for each of six kinds of recipient "show me first" or "send". One signature | L42b, in Phase 2; every later lane is judged through it |
-| 18 | For real money, when the owner wants it: a broker account with a paper environment and a key limited to trading, a payment instrument with its own limit, and the numbers of a money sheet. For trading, not before a system has run on paper for 14 days | L43 |
+| 18 | For real money, when the owner wants it: a broker account with a test environment and a key limited to trading, a payment instrument with its own limit, and the numbers of a money sheet. For trading, not before a system has run on its paper book for 14 days | L43 |
 | 19 | Whether the owner's X account is connected for posting, and on which access of the service | L44 |
 
 ## Notes for the next session

@@ -101,11 +101,11 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 an
 | 14 | A public repository so that checks run on hosted runners and not on this Mac | Public code, private research, hosted runners only | none (process) | iOS and daemon checks run on hosted runners; a scan finds no secret or personal data in the repository |
 | 15 | Assume the host is always on; be light and reliable; stop endless tabs; handle CAPTCHAs and blocks; search the web and X with a browser fallback; set allow, always ask or block per thing | On-demand Chrome with a tab governor, owner challenge cards, a ladder of ways to reach the web, and the policy engine | 3.1, 3.3, 8, 10, 13 | S6 and S10 pass; a test that asks for 20 tabs never holds more than 3 for one run or 8 in total, pop-ups included; each of the three rule settings is enforced on one read and one write tool |
 | 16 | Serve the real work and personal uses, write in the right voice for each, and improve by measuring | Spaces, voices, audiences, trackers, the outbound pipeline, and budgets used as gates | 7.1, 7.4, 7.6, 11, 13 | S1 to S5 pass; the voice target in 1.3 is met; each Arch 13 budget has a scripted check, in CI or on the host |
-| 17 | Do what is asked and work freely inside a balance the owner sets; do not ask all day; turn every tool on for a single owner | Full access as one signed choice at set-up, a mandate for each larger piece of work, limits counted in code, and one short list that only a signature covers (D45, R-153 to R-164; lane L42) | 8, 11, 13, 14 | The two scripted days and the four days of R-161 stay inside their asks; ST-94 to ST-97 and ST-99 pass; the usage screen names what each mandate used while the owner was away |
-| 18 | Buy, book and trade for the owner, with real money only where the owner signed for it | A form on a site, a booking without payment included, under one sheet signed before the run (lane L46). Orders at a connected broker and purchases at listed merchants inside a signed money sheet; views of broker and bank accounts that only read (D46, R-169; lane L43) | 8, 14 | The 25-field form: 1 decision before, 0 after, 1 submission. ST-98 until L43; then 14 days on paper before a real sheet, and 100 forced stops mid-order give no order placed twice |
+| 17 | Do what is asked and work freely inside a balance the owner sets; do not ask all day; turn every tool on for a single owner | Full access as one signed choice at set-up, a mandate for each larger piece of work, limits counted in code, and one short list that only a signature covers (D45, R-153 to R-164; lane L42) | 8, 11, 13, 14 | The days of `06-verification.md`, section 4.16, hold their asks and finish their work; ST-94 to ST-97 and ST-99 pass |
+| 18 | Buy, book and trade for the owner, with real money only where the owner signed for it | A form on a site, a booking without payment included, as an errand under one sheet signed before the run (lane L46). Orders at a connected broker and purchases at listed merchants inside a signed money sheet; views of broker and bank accounts that only read (D46, R-169; lane L43) | 8, 14 | Day D: 1 decision before, 0 after, 1 submission. ST-98 until L43; then day C with 2 asks, and 100 forced stops mid-order give no order placed twice |
 | 19 | Reminders, scheduled tasks and repeating jobs must simply work | A reminder is made from the owner's words or in the app, needs no approval and fires with no model call; a job that costs nothing and only tells the owner is free; missed ones arrive once (R-165, R-168) | 11 | 200 reminders fire with 0 model requests and 0 signatures; each late or travelling reminder arrives exactly once |
 | 20 | Bots should lean to work that needs no model call; an assistant that idles must not use up what the owner pays for | The order code, check, model is held by code; every job states its cost a month; a still day costs nothing and an away day at most 0.10 dollars; unattended work never draws on a subscription plan unless the owner named the plan for that work (R-166, R-167) | 11, 13 | `idle.still_day`, `idle.away_day`, `forms.order`, `plan.unattended` and `brief.quiet_morning` pass |
-| 21 | A bot asked to pick and research stocks, or for anything else that must keep working, builds a system that works | A system is code with tests, its own data and steps on the scheduler, built by the bot under one sheet, in a sandbox with a supplied Python; on paper first; pages and small apps in both apps (D47, R-180 to R-184; lane L41) | 11, 12 | S14 passes; the three example systems run 30 days with 0 model requests; ST-90 to ST-92 pass |
+| 21 | A bot asked to pick and research stocks, or for anything else that must keep working, builds a system that works | A system is code with tests, its own data and steps on the scheduler, built by the bot under one sheet, in a sandbox with a supplied Python; on paper first; pages and small apps in both apps (D47, R-280 to R-284; lane L41) | 11, 12 | S14 passes; the three example systems run 30 days with 0 model requests; ST-90 to ST-92 pass |
 
 ## 3. Day-in-the-life scenarios
 
@@ -441,13 +441,13 @@ opening the other app shows the same rows and states. The minutes are taken with
 
 S12 and S13 are scenarios of other lanes. Setup: full access is on; the owner has a key for a market-data service.
 
-1. The owner asks the bot to research stocks and keep a portfolio. The bot answers with one sheet: what the system
-   will do, the two sites it
-   calls, the two secrets it needs, the packages by name, 2 GB of disk, a balance for repairs, a weekly report, 90
-   days. It says that the system runs as code, costs nothing a month in model money, and trades on paper.
-2. The owner signs once and enters the key in the secure form. The bot writes the code and its tests in its
-   workspace, resolves the packages, and proposes the first version; code runs the tests and the three checks of a
-   paper book, and the version is in force. Each step's first run is shown.
+1. The owner asks the bot to research stocks and keep a portfolio. The bot writes the code and its tests in its
+   workspace and has the packages resolved. Then it answers with one sheet: what the system will do, the two
+   origins it calls and what it may read there, the two secrets, the packages by name, 2 GB of disk, a balance for
+   repairs, a weekly report, 90 days. It says that the system runs as code, costs nothing a month in model money,
+   and trades on paper.
+2. The owner signs once and enters the key in the secure form. Code runs the tests and the three checks of a paper
+   book, and the version is in force. Each step's first run is shown.
 3. Each evening code fetches the day's prices. Each week it reads new filings, by the date they were filed, and runs
    its research on past data with costs. Each month it places paper orders, filled from the next day's prices.
 4. Each market morning the morning card has a section: the paper book's value, what entered and what left, and the
@@ -460,9 +460,10 @@ S12 and S13 are scenarios of other lanes. Setup: full access is on; the owner ha
 8. The owner asks for a system that watches what the household spends, from statement files in a folder, and for a
    running log with a form. Neither needs a sheet: the first cannot call out, the second reads nothing.
 
-**Acceptance check:** one ask in step 1 and none afterwards for 30 days on the fake clock; no model request after
-the build except the one repair; no request carries the key or a canary; steps 7 and 8 as written; with the daemon
-idle and three systems installed, no process and no model request.
+**Acceptance check:** one ask in step 1 and none afterwards for 30 days on the fake clock, with every report
+delivered; no model request after the build except the one repair, which is counted apart and starts the paper days
+again; no step opens a socket and no request carries a canary; steps 7 and 8 as written; with the daemon idle and
+three systems installed, no process and no model request.
 
 ## 4. Feature matrix
 
@@ -655,7 +656,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
 | X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap; lane L42, Phase 2 (D45) |
-| X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and four figures; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
+| X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and one limit on loss; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
 | X33 | Systems a bot builds | Must | The owner asks for things that must keep working; a model call each day is neither cheap nor testable | Code with tests and its own data, as jobs that sleep; health in one line; repair inside the sheet; lane L41a in Phase 3, pages and forms in L41b (D47) |
 
 ### 4.9 What each milestone holds
@@ -786,7 +787,7 @@ table shows the answers.
 | 21 | How many seconds Send can be undone | 10. The owner can set 0 to 30. |
 | 22 | Whether the owner chooses "Full access" at set-up, and which kinds of recipient get "send" | **Full access**, as the owner said: every tool on, nothing asked inside the owner's own accounts and machines. "Send" for people the owner has written to; "show me first" for people who wrote first, new people, groups, the public and sites. Each can be moved later. |
 | 23 | Whether Work and Personal are joined | Kept apart. The setting `spaces.joined` exists for the owner to sign; an employer's rules may speak against it for Work. |
-| 24 | Which broker account and which payment instrument real money would use, and the numbers of the sheet | None until lane L43. For trading, a broker account with a paper environment and a key limited to trading, after a system has run on paper for 14 days. For a purchase, a card with its own limit, a merchant and a maximum. The lane picks providers by a spike. |
+| 24 | Which broker account and which payment instrument real money would use, and the numbers of the sheet | None until lane L43. For trading, a broker account and a key limited to trading, after a system has run on its paper book for 14 days. For a purchase, a card with its own limit, a merchant and a maximum. The lane picks providers by a spike. |
 | 25 | Whether the owner's X account is connected for posting | Read and search first. Posting through the service's own API on the owner's own developer access, with "show me first" for the public. |
 
 ### 7.1 What the owner commits to

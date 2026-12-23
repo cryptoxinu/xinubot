@@ -741,9 +741,10 @@ owner sets, each once:
 
 Only a signature on the exact action covers the owner's own "always ask", a crossing between spaces, a send that may
 repeat an earlier one, a draft that failed the lint twice, a permanent delete, a credential at Tier 1, an extension or
-a new connection, and more mandate, limit or balance. Real money stays a hard block until lane L43. Three things hold
-throughout: content from outside gives no orders and can never make or widen a permission; a script without a sheet
-has no network, so it cannot carry text out; and every limit is counted in the transaction that dispatches the act.
+a new connection, and more mandate or limit. Real money stays a hard block until lane L43. Four things hold
+throughout: content from outside gives no orders and can never make or widen a permission; no question does not mean
+no check, so every write is judged again when it is dispatched; code a bot writes has no socket; and every limit is
+counted in the transaction that dispatches the act.
 
 ## 9. Credentials
 
@@ -852,10 +853,10 @@ tier exists.
 - **Code first.** A job takes the first form that can do it: a source or job that ships, a script, a script that
   checks with a model behind it, a prompt alone. Code classes each job, lets a prompt alone fire at most once a day
   and only with a reason, and writes on every card what the job costs a month (R-166).
-- **A system** is what a bot builds when something must keep working: code with tests, its own data and steps on the
-  scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. Without a sheet it
-  has no network; with one it reaches the sites the sheet names, and its key stays with the helper. It shows itself
-  through cards, and through pages and forms that the apps draw from data (R-180 to R-184).
+- **A system** is what a bot builds when something must keep working: code with tests, its own data and steps that
+  are jobs of the scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. A
+  step has no socket and no key: the daemon makes each request, for fixed addresses or on one signed line for each
+  use. It shows itself through cards, and through pages and forms that the apps draw from data (R-280 to R-284).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.

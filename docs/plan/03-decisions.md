@@ -1,6 +1,6 @@
 # Decisions
 
-Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146, R-153 to R-169 and R-180 to R-184). Each decision
+Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146, R-153 to R-169 and R-280 to R-284). Each decision
 is fixed for the build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
 `docs/plan/CHANGES.md`, and the designer rules on it.
 
@@ -1026,8 +1026,8 @@ levels, each one deliberate act (R-153 to R-164), built by lane L42 after the la
    reports and when it ends. One gesture. Inside it the bot builds, schedules, repairs and acts, and asks only to go
    beyond it.
 
-One short list is covered only by a signature on the exact action, each item for a harm that a number cannot bound or
-that cannot be taken back (R-154).
+One short list is covered only by a signature on the exact action (R-154). Set-up, "From now on" and renewal are one
+thing: a selection the owner signs with one gesture.
 
 **Why.** The earlier design asked for a signature for every new automation, script, package, first contact and text,
 for good reasons one at a time. Together they made a product that asks all day, and an owner who is asked all day
@@ -1057,7 +1057,8 @@ the owner answers the same ask the same way three times in a week: then a term i
 
 **Decision.** Buying, paid booking and trading are no longer excluded, and they are no part of the base design. Until
 lane L43 they are hard blocks. L43 brings them in three slices: views that only read; orders of a trading system,
-after 14 days on paper, inside a money sheet; purchases at a named merchant up to a signed maximum (R-169). Paying a
+after 14 days on its paper book, inside a money sheet; purchases of a named item at a named merchant up to a signed
+maximum (R-169). Paying a
 person, transfers, withdrawals, margin, options, short selling and leverage stay out.
 
 **Why.** The owner asked for an assistant that can pick stocks, act as a quant, buy and book. A system that stops at a
@@ -1072,7 +1073,7 @@ base design keeps that design small and lets this one be audited alone.
 - **Real orders from the first day with a small limit:** paper finds a new system's faults for nothing.
 - **Fourteen paper days before a purchase too:** a purchase has nothing to rehearse; a merchant and a maximum bound it.
 - **A model deciding each order,** and **a card for each order inside the limits:** the first is not code at a signed
-  version, and the second protects nothing that the four figures do not.
+  version, and the second protects nothing that the limits do not.
 - **Transfers and withdrawals with a limit:** money that leaves the account to someone else cannot be recovered.
 
 **Revisit when.** A provider enforces limits for an API key: then that is the outer bound. Or 90 days of real use
@@ -1083,7 +1084,7 @@ already trades.
 
 **Decision.** A request to research stocks, or to do anything else that must keep working, is answered with a
 system: code the bot writes, with tests, its own data and steps
-on the scheduler (R-180 to R-184, lane L41). It runs in the command sandbox of the host with a Python the daemon
+on the scheduler (R-280 to R-284, lane L41). It runs in the command sandbox of the host with a Python the daemon
 supplies and pins, as jobs that start, run and end. It calls no model unless a step is marked as a judgement.
 
 **Why.** The owner's asks were a quant, reminders that work, and bots that lean to work without a model. A report a
@@ -1104,7 +1105,8 @@ little free memory, so nothing of a system may stay resident, and a step waits f
   something a file and a form can do.
 - **A page as HTML in a web view:** a steered bot could make it load an address with private text in it.
 - **A model for each report:** a daily cost, and wording nobody can check against the data.
-- **Giving the code its key:** then the key is in a file a later version, or a package, can read.
+- **Giving the code its key, or a socket:** then the key is in a file a later version or a package can read, and a
+  tunnel hides which request carries what. The daemon makes each request on a signed line instead.
 
 **Revisit when.** A system the owner asks for fails twice to build on the native loop: then the runtime lane (L32) is
 opened for building. Or a system needs a package with no wheel: then the container builds it.
