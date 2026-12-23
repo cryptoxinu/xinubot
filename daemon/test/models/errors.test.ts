@@ -134,6 +134,16 @@ test('errors.table: the documented answers of the vendors, with their stated tim
   assert.ok(!quoting.detail.includes('secret'));
 });
 
+test('errors.stated_time: a stated time keeps its seconds, and no time is earlier than the one stated', () => {
+  const said = (message: string, headers = {}) =>
+    classify({ status: 429, headers: new Headers(headers), body: JSON.stringify({ message }) }, NOW).until;
+  const day = '2027-01-15';
+  assert.equal(said(`usage limits, back at ${day}T08:02:59Z`), at(`${day}T08:02:59Z`));
+  assert.equal(said(`usage limits, back at ${day} 08:02:59.250 UTC`), at(`${day}T08:02:59.250Z`));
+  assert.equal(said(`usage limits, back on ${day} at 08:02 UTC`), at(`${day}T08:02:00Z`));
+  assert.equal(said('busy', { 'retry-after': '1.0005' }), NOW + 1_001);
+});
+
 test('errors.quota: what is left is read from the headers of both kinds', () => {
   const openai = new Headers({
     'x-ratelimit-remaining-requests': '9',
@@ -142,9 +152,8 @@ test('errors.quota: what is left is read from the headers of both kinds', () => 
     'x-ratelimit-reset-requests': '1s',
   });
   assert.deepEqual(quotaIn(openai, NOW), {
-    requestsLeft: 9,
-    tokensLeft: 100,
-    resetsAt: NOW + 360_000,
+    requests: { left: 9, resetsAt: NOW + 1_000 },
+    tokens: { left: 100, resetsAt: NOW + 360_000 },
     seenAt: NOW,
   });
   assert.equal(quotaIn(new Headers({ 'content-type': 'x' }), NOW), null);

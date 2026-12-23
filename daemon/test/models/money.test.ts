@@ -241,7 +241,89 @@ test('usage.interim: counts of an answer that did not end are no bill, at a clea
   }
 });
 
-const refusal = (category: string | null): Turn => ({
+/** Each answer is paid as it was held, or by the counts given beside it. */
+async function bills(
+  t: TestContext,
+  wire: Wire,
+  cases: [string, Json[], { input: number; output: number } | null][],
+): Promise<void> {
+  const lab = await vendor(
+    t,
+    wire,
+    cases.map(([, raw]) => ({ events: [{ raw }] })),
+  );
+  for (const [i, [name, , counts]] of cases.entries()) {
+    const [bill] = usageOf(await lab.ask({ chain: MAIN }));
+    const held = lab.gate.before_[i]?.worstCaseMicro;
+    if (counts === null) assert.deepEqual([bill?.estimated, bill?.costMicro], [true, held], name);
+    else assert.deepEqual([bill?.usage.input, bill?.usage.output], [counts.input, counts.output], name);
+    if (counts !== null) assert.ok(bill !== undefined && bill.costMicro < (held ?? 0), name);
+  }
+}
+
+test('usage.final: only counts that come with the end and agree with each other are a bill', async (t) => {
+  const text = (content: string, usage?: JsonObject): Json => ({
+    ...(chunk({ role: 'assistant', content }) as JsonObject),
+    ...(usage === undefined ? {} : { usage }),
+  });
+  const stop = chunk({}, 'stop');
+  const tokens = (prompt_tokens: number, completion_tokens: number): JsonObject => ({
+    ...{ prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens },
+  });
+  const early = tokens(60, 1);
+  await bills(t, 'openai_compatible', [
+    ['a count on the first piece', [text('a', early), text('b'), stop], null],
+    ['a total below its part', [text('a'), stop, compatUsage({ prompt_tokens: 60, total_tokens: 55 })], null],
+    ['a total that is not the sum', [text('a'), stop, compatUsage({ ...early, total_tokens: 90 })], null],
+    [
+      'an older count that comes again',
+      [text('a'), stop, compatUsage(tokens(60, 18)), compatUsage(early)],
+      null,
+    ],
+    ['words that cost nothing', [text('a'), stop, compatUsage(tokens(60, 0))], null],
+    ['words after the counts', [stop, compatUsage(tokens(60, 18)), text('a')], null],
+    [
+      'a count that grows with the answer',
+      [text('a', early), text('b', tokens(60, 9)), stop, compatUsage(tokens(60, 18))],
+      { input: 60, output: 18 },
+    ],
+  ]);
+  const part = (words: string, output: number | null, finishReason?: string): Json => ({
+    candidates: [
+      {
+        content: { role: 'model', parts: words === '' ? [] : [{ text: words }] },
+        ...{ index: 0, ...(finishReason === undefined ? {} : { finishReason }) },
+      },
+    ],
+    ...(output === null
+      ? {}
+      : {
+          usageMetadata: {
+            ...{ promptTokenCount: 50, candidatesTokenCount: output, totalTokenCount: 50 + output },
+          },
+        }),
+  });
+  await bills(t, 'google', [
+    ['an end without counts', [part('a', 1), part('b', null), part('', null, 'STOP')], null],
+    ['an end with them', [part('a', 1), part('b', 7, 'STOP')], { input: 50, output: 7 }],
+  ]);
+  const block = (words: string): Json[] => [
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: words } },
+    { type: 'content_block_stop', index: 0 },
+  ];
+  const end = (usage: JsonObject, stop_reason: string | null = 'end_turn'): Json => ({
+    ...{ type: 'message_delta', delta: { stop_reason, stop_sequence: null }, usage },
+  });
+  const over = { type: 'message_stop' };
+  await bills(t, 'anthropic', [
+    // The input was stated at the start and the output at the end, as documented.
+    ['two halves', [...block('hello'), end({ output_tokens: 6 }), over], { input: 1, output: 6 }],
+    ['a count without an end', [...block('hello'), end({ output_tokens: 6 }, null), over], null],
+  ]);
+});
+
+const refusal = (category: string | null, output = 0): Turn => ({
   events: [
     {
       raw: [
@@ -252,7 +334,7 @@ const refusal = (category: string | null): Turn => ({
             stop_details: { type: 'refusal', category, explanation: null },
           },
           usage: {
-            ...{ input_tokens: 143, output_tokens: 0, cache_read_input_tokens: 0 },
+            ...{ input_tokens: 143, output_tokens: output, cache_read_input_tokens: 0 },
             cache_creation_input_tokens: 0,
           },
         },
@@ -264,7 +346,7 @@ const refusal = (category: string | null): Turn => ({
 
 test('refusal.billing: equal counts cost nothing or the full price, as the vendor documents it', async (t) => {
   const unbilled = { early: ['cyber', null] };
-  const said = refusal(null).events[0] as { raw: Json[] };
+  const said = refusal(null, 3).events[0] as { raw: Json[] };
   const late: Turn = {
     events: [
       {
@@ -292,7 +374,7 @@ test('refusal.billing: equal counts cost nothing or the full price, as the vendo
     [0, false],
     [0, false],
     [286, false],
-    [286, false],
+    [286 + 30, false],
   ]);
 });
 
@@ -498,6 +580,60 @@ test('structured.schema: a schema that cannot be checked costs nothing, and one 
     assert.equal(textOf(await lab.ask({ chain: MAIN, output })), '{"a":"x"}');
     assert.equal(lab.script.seen.at(-1)?.schema !== null, native, JSON.stringify(output));
   }
+});
+
+test('structured.async: a schema whose check gives no answer at once is refused before anything is held', async (t) => {
+  const lab = await vendor(t, 'openai', []);
+  const e = errorOf(await lab.ask({ chain: MAIN, output: { $async: true, type: 'integer' } }));
+  assert.equal(e?.code, 'invalid_argument');
+  assert.deepEqual([lab.server.calls().length, lab.gate.before_.length], [0, 0]);
+});
+
+test('cache.life_sent: a longer life of the cache is held and paid only where the request asks for one', async (t) => {
+  const usage = { input: 1_000, cacheWrite: 100, output: 2 };
+  const answer: Turn = { events: [{ text: 'a' }, { usage }, { stop: 'end' }] };
+  const prices = () => [{ input: 4, cachedRead: 0.2, cacheWrite: 5, cacheWriteLong: 8, output: 20 }];
+  const plain = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'hello' }] }];
+  const marked = plain.map((m) => ({ ...m, cacheMark: true as const }));
+  for (const [wire, messages, dearer] of [
+    ['google', marked, false],
+    ['openai_compatible', marked, false],
+    ['anthropic', plain, false],
+    ['anthropic', marked, true],
+    ['openai', plain, true],
+  ] as const) {
+    const lab = await vendor(t, wire, [answer, answer], { prices });
+    const bodies: string[] = [];
+    const costs: (number | undefined)[] = [];
+    for (const cacheTtl of ['short', 'long'] as const) {
+      const [bill] = usageOf(await lab.ask({ chain: MAIN, messages, cacheTtl }));
+      costs.push(bill?.costMicro);
+      bodies.push(lab.server.calls().at(-1)?.body ?? '');
+    }
+    const [short, long] = lab.gate.before_;
+    assert.equal(bodies[0] !== bodies[1], dearer, wire);
+    assert.equal((long?.worstCaseMicro ?? 0) > (short?.worstCaseMicro ?? 0), dearer, wire);
+    assert.equal((costs[1] ?? 0) > (costs[0] ?? 0), dearer, wire);
+  }
+});
+
+test('window.fallback: a request that does not fit into the window of the next model is not sent there', async (t) => {
+  const lab = await twoProviders(t, [fails({ code: 'provider_capacity' })]);
+  const small = lab.profile('two', 'openai_compatible', {
+    models: [{ ...settings('main'), contextTokens: 128, maxOutputTokens: 25 }],
+  });
+  await lab.ready();
+  const messages = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'x'.repeat(8_000) }] }];
+  const e = errorOf(await lab.ask({ chain: [ONE, { ...TWO, profile: small }], messages }));
+  assert.deepEqual(
+    [e?.code, e?.skipped?.map((s) => s.why)], // While the large one rests, a shorter request is what helps.
+    ['context_too_long', ['cooling', 'too_long']],
+  );
+  assert.equal(e?.ref?.profile, small);
+  assert.deepEqual([lab.server.calls().length, lab.gate.before_.length], [1, 1]);
+  lab.script.add(says('two', 'main'));
+  assert.equal(textOf(await lab.ask({ chain: [{ ...TWO, profile: small }] })), 'two');
+  lab.gate.check();
 });
 
 test('cache.write_uncounted: from the day a write costs more, input that may have been written pays for it', async (t) => {

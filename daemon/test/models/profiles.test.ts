@@ -83,7 +83,9 @@ test('profiles.state: quota left, reset, credit and a lost sign-in are told for 
   await lab.ask({ chain: [ONE] });
   const s = stateOf(lab, lab.first);
   const now = lab.clock.now();
-  assert.deepEqual(s?.quota, { requestsLeft: 7, tokensLeft: 1200, resetsAt: now + 90_000, seenAt: now });
+  assert.deepEqual(s?.quota, {
+    ...{ requests: { left: 7, snapshot: true }, tokens: { left: 1200, resetsAt: now + 90_000 }, seenAt: now },
+  });
   assert.equal(s?.creditLeftMicro, 5_000_000);
   await lab.ask({ chain: [ONE] });
   assert.equal(stateOf(lab, lab.first)?.state, 'sign_in_lost');

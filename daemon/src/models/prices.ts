@@ -76,6 +76,8 @@ export interface Quote {
   /** Whether it is still the price in force. */
   stands(): boolean;
 }
+/** A price put together from two rows is named by both: the owner's version times this, and the catalogue's. */
+export const JOINED = 1_000_000;
 const priceOf = (r: PriceRow): string =>
   JSON.stringify([r.input, r.cached, r.write, r.writeLong, r.output, r.units, r.steps, r.upTo]);
 
@@ -140,7 +142,7 @@ export class PriceBook implements Prices {
     if (own === null || listed === null) return own ?? listed;
     return {
       ...(own.input === null ? listed : own),
-      ...{ source: 'owner', version: Math.max(own.version, listed.version) },
+      ...{ source: 'owner', version: own.version * JOINED + listed.version },
       ...{ units: { ...listed.units, ...own.units }, upTo: [...new Set([...listed.upTo, ...own.upTo])] },
     };
   }

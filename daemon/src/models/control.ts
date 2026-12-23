@@ -6,7 +6,17 @@ import type { Clock } from '../ports.ts';
 import type { Health } from './health.ts';
 import type { PriceBook } from './prices.ts';
 import type { Profile, Profiles } from './profiles.ts';
-import type { ModelControl, ProfileState } from './types.ts';
+import type { ModelControl, ProfileState, QuotaSeen } from './types.ts';
+
+/** What was seen, without the counts whose own time of reset has passed. */
+function inForce(q: QuotaSeen | undefined, now: number): QuotaSeen | null {
+  if (q === undefined) return null;
+  const counts = (['requests', 'tokens'] as const).flatMap((kind) => {
+    const c = q[kind];
+    return c === undefined || (c.resetsAt !== undefined && c.resetsAt <= now) ? [] : [[kind, c] as const];
+  });
+  return counts.length === 0 ? null : { ...Object.fromEntries(counts), seenAt: q.seenAt };
+}
 
 /** What the part that chooses between profiles needs to know, and its way to order a chain. */
 export function control(o: {
@@ -23,10 +33,12 @@ export function control(o: {
   const stateOf = (p: Profile): Pick<ProfileState, 'state' | 'until' | 'usable'> => {
     if (p.paused) return { state: 'paused', usable: false };
     if (p.signInLost) return { state: 'sign_in_lost', usable: false };
-    if (breakers.signInLost(p)) return { state: 'sign_in_lost', usable: breakers.hold(p) === null };
     const hold = breakers.hold(p);
-    if (hold === null) return { state: 'ok', usable: true };
-    return { state: hold.state === 'quota' ? 'quota' : 'cooling', until: hold.until, usable: false };
+    const usable = hold === null;
+    const until = hold === null ? {} : { until: hold.until };
+    if (breakers.signInLost(p)) return { state: 'sign_in_lost', ...until, usable };
+    if (hold === null) return { state: 'ok', usable };
+    return { state: hold.cause === 'quota' ? 'quota' : 'cooling', ...until, usable };
   };
   return {
     profiles() {
@@ -35,11 +47,10 @@ export function control(o: {
         const credit = (profile: string | null): number | undefined =>
           credits.find((c) => c.provider === p.provider && c.profile === profile)?.leftMicro;
         const [own, shared] = [credit(p.profile), credit(null)];
-        const quota = client.quota.get(profileKey(p));
-        const fresh = quota?.resetsAt === undefined || quota.resetsAt > o.clock.now();
+        const quota = inForce(client.quota.get(profileKey(p)), o.clock.now());
         return {
           ...{ provider: p.provider, profile: p.profile, ...stateOf(p) },
-          ...(quota === undefined || !fresh ? {} : { quota }),
+          ...(quota === null ? {} : { quota }),
           ...(own === undefined ? {} : { creditLeftMicro: own }),
           ...(shared === undefined ? {} : { sharedCreditLeftMicro: shared }),
         };

@@ -210,20 +210,26 @@ export type AllowedChain = (chain: ModelRef[], p: ContextPolicy) => ModelRef[];
 
 /** What the provider last said about its limits, where it says anything. */
 export interface QuotaSeen {
-  requestsLeft?: number;
-  tokensLeft?: number;
-  resetsAt?: number;
+  requests?: QuotaCount;
+  tokens?: QuotaCount;
   seenAt: number;
+}
+export interface QuotaCount {
+  left: number;
+  resetsAt?: number;
+  /** Set when the provider named no time of reset: it was so at `seenAt`, and nothing says until when. */
+  snapshot?: true;
 }
 export interface ProfileState {
   provider: string;
   profile: string;
   /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
+  /** When the last hold ends, whatever the state. */
   until?: number;
-  /** Whether a request would be sent there now. True for a sign-in that was refused once: the next good answer ends that. */
+  /** Whether a request would be sent there now. True for a sign-in that was refused once, unless something else holds it back: the next good answer ends that. */
   usable: boolean;
-  /** Gone once its time of reset has passed. What a provider said, and no budget. */
+  /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */
   quota?: QuotaSeen;
   /** What is left of the credit that the owner entered for this profile. */
   creditLeftMicro?: number;

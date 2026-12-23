@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { FIRST_RATIO, IMAGE_TOKENS, NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
+import {
+  FIRST_RATIO,
+  IMAGE_TOKENS,
+  JOINED,
+  NO_PRICE,
+  PriceBook,
+  type PriceSet,
+} from '../../src/models/prices.ts';
 import { SHIPPED, publishedPrices } from '../../src/models/vendor-list.ts';
 import type { ModelRef, TokenUsage } from '../../src/models/types.ts';
 import { type Lab, dayPrice, errorOf, modelLab, textOf } from '../support/model-lab.ts';
@@ -57,6 +64,25 @@ test('cost.table: cached, written, long-lived, tiered and free answers cost what
   assert.equal(cost(tiered, { input: 100_000, output: 10 }), 100_000 + 20);
   assert.equal(cost(tiered, { input: 1, cachedRead: 100_000, output: 10 }), 5 + 50_000 + 90);
   assert.equal(cost(book(t, { input: 0, output: 0 }), { input: 5_000, output: 900 }), 0);
+});
+
+test('cost.version: a price put together from two rows names both of them', async (t) => {
+  const s = tempStore(t);
+  const b = new PriceBook(() => s.store, s.clock);
+  const put = (set: Partial<typeof NO_PRICE>, source: 'owner' | 'catalogue', validFrom: number): void =>
+    s.store.tx((tx) => b.put(tx, { ...NO_PRICE, ...set, ...REF, source, validFrom }));
+  const now = s.clock.now();
+  put({ input: 2_000_000, output: 1 }, 'catalogue', now);
+  put({ input: 7_000_000, output: 1 }, 'catalogue', now + 1_000);
+  assert.equal(b.quote(REF).worst({ requestBytes: 0, ratio: 1, maxOutputTokens: 1 }).priceVersion, 1);
+  put({ units: { image: 9 } }, 'owner', now);
+  const seen = (): number[] => {
+    const c = b.exact(REF, used({ input: 100 }));
+    return [c.micro, Math.floor(c.priceVersion / JOINED), c.priceVersion % JOINED];
+  };
+  assert.deepEqual(seen(), [200, 3, 1]);
+  await s.clock.advance(1_000);
+  assert.deepEqual(seen(), [700, 3, 2]);
 });
 
 test('cost.units: a search, a post, a picture and a second have prices of their own', (t) => {

@@ -3,8 +3,8 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, RedactHit, Redactor } from '../ports.ts';
 import type { BlobStore } from '../store/index.ts';
-import { type Breakers, profileKey, vendorKey } from './breakers.ts';
-import type { Catalogue } from './catalogue.ts';
+import { type Breakers, profileKey } from './breakers.ts';
+import type { Catalogue, Denial } from './catalogue.ts';
 import { type Chain, type Target, effortFor } from './chain.ts';
 import { type Failure, classify, movesOn, retryable } from './errors.ts';
 import type { Health } from './health.ts';
@@ -325,11 +325,11 @@ export class FallbackClient implements ModelClient {
 
   /** One request to one model. Whatever happens, its ticket is settled once and its connection is closed. */
   async *#attempt(t: Target, job: Job, attempt: number): AsyncGenerator<ModelEvent, Outcome> {
-    const { clock, breakers } = this.#o;
+    const { clock, breakers, catalogue } = this.#o;
     const { req, check, signal } = job;
     const { ref, profile, entry } = t;
     const began = clock.now();
-    const heard = breakers.heard(profile);
+    const before = { heard: breakers.heard(profile), denial: catalogue.denial(profile, ref.model) };
     let call: WireCall | null = null;
     let ticket: Ticket | null = null;
     let finish: Finish | null = null;
@@ -420,7 +420,7 @@ export class FallbackClient implements ModelClient {
         hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
       });
       // What was learned is written down before the reader gets a word of it: it may never read on.
-      if (failure === null) this.#recovered(profile, heard);
+      if (failure === null) this.#recovered(profile, ref.model, before);
       else this.#note(profile, ref, failure);
       if (!(await settle())) return { kind: 'unsettled', hadOutput };
       if (signal.aborted) return { kind: 'gone' };
@@ -456,10 +456,15 @@ export class FallbackClient implements ModelClient {
     });
   }
 
-  /** A good answer ends what stood against the profile when its request began. */
-  #recovered(p: Profile, heard: ReturnType<Breakers['heard']>): void {
-    const { newer } = this.#o.breakers.clear(heard);
-    if (!newer.includes(profileKey(p))) this.#o.health.set(profileKey(p), 'ok', '');
+  /** A good answer ends what stood against the profile and the model when its request began. */
+  #recovered(
+    p: Profile,
+    model: string,
+    before: { heard: ReturnType<Breakers['heard']>; denial: Denial | null },
+  ) {
+    const { breakers, catalogue, health } = this.#o;
+    if (breakers.clear(p, before.heard)) health.set(profileKey(p), 'ok', '');
+    catalogue.confirm(p, model, before.denial);
   }
 
   #failureOf(transport: Transport, e: unknown, p: Profile): Failure {
@@ -491,10 +496,10 @@ export class FallbackClient implements ModelClient {
     const { breakers, health, catalogue, chain } = this.#o;
     if (f.code === 'provider_auth') chain.signInLost(p, f.detail);
     if (f.code === 'provider_quota') {
-      breakers.trip(profileKey(p), 'quota', 'quota', f.until);
+      breakers.trip(p, 'quota', 'quota', f.until);
       health.set(profileKey(p), 'quota', `The credit or quota of this profile is used up (${f.detail}).`);
     } else if (f.cools !== null) {
-      breakers.trip(f.cools === 'vendor' ? vendorKey(p) : profileKey(p), 'cooling', f.code, f.until);
+      breakers.trip(p, f.cools === 'vendor' ? 'vendor' : 'limit', f.code, f.until);
     }
     if (f.modelMissing === true) catalogue.deny(p, ref.model);
     if (f.nothingThere === true)

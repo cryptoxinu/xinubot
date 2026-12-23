@@ -13,6 +13,9 @@ export function shapeCheck(schema: JSONSchema): ShapeCheck {
   } catch {
     throw new XinuError('invalid_argument', 'the schema of the answer is not valid');
   }
+  // Such a check gives a promise, which is no yes, and its no would be caught by nobody.
+  if ('$async' in check && check.$async === true)
+    throw new XinuError('invalid_argument', 'the schema of the answer must not be asynchronous');
   return (text) => {
     let value: unknown;
     try {

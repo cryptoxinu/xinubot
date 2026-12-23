@@ -32,25 +32,17 @@ function durationMs(text: string): number | null {
 
 /** What the headers say about the limits of this key. Null when they say nothing. */
 export function quotaIn(h: Headers, now: number): QuotaSeen | null {
-  const pick = (kind: 'requests' | 'tokens'): { left?: number; reset?: number } => {
+  const pick = (kind: 'requests' | 'tokens'): QuotaSeen => {
     const left = h.get(`anthropic-ratelimit-${kind}-remaining`) ?? h.get(`x-ratelimit-remaining-${kind}`);
+    if (left === null || !/^\d+$/.test(left)) return { seenAt: now };
     const date = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) ?? '');
     const wait = durationMs(h.get(`x-ratelimit-reset-${kind}`) ?? '');
-    const reset = Number.isFinite(date) ? date : wait === null ? undefined : now + wait;
-    return {
-      ...(left !== null && /^\d+$/.test(left) ? { left: Number(left) } : {}),
-      ...(reset === undefined ? {} : { reset }),
-    };
+    const resetsAt = Number.isFinite(date) ? date : wait === null ? null : now + wait;
+    const count = { left: Number(left), ...(resetsAt === null ? { snapshot: true as const } : { resetsAt }) };
+    return { [kind]: count, seenAt: now };
   };
-  const [requests, tokens] = [pick('requests'), pick('tokens')];
-  if (requests.left === undefined && tokens.left === undefined) return null;
-  const resets = [requests.reset, tokens.reset].filter((r) => r !== undefined);
-  return {
-    ...(requests.left === undefined ? {} : { requestsLeft: requests.left }),
-    ...(tokens.left === undefined ? {} : { tokensLeft: tokens.left }),
-    ...(resets.length === 0 ? {} : { resetsAt: Math.max(...resets) }),
-    seenAt: now,
-  };
+  const seen = { ...pick('requests'), ...pick('tokens') };
+  return seen.requests === undefined && seen.tokens === undefined ? null : seen;
 }
 
 interface TransportOptions {

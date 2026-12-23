@@ -38,17 +38,20 @@ const BUSY = /rate_limit|too many requests|resource_exhausted|quota/i;
 const BAD_KEY = /API_KEY_INVALID|API key not valid|invalid_api_key/i;
 const SIGN_IN = /authentication_error|invalid_api_key|permission_error|unauthenticated/i;
 
+/** In ms, of a text like `:59.25`; a time without seconds is that of the full minute. */
+const secondsOf = (text: string | undefined): number => Number(text?.slice(1) ?? 0) * 1000;
+
 /** When the provider will answer again: its header, the delay in its body, or the date in its sentence. */
 export function statedTime(f: HttpFailure, now: number): number | undefined {
   const header = f.headers?.get('retry-after')?.trim();
   if (header !== undefined && header !== '') {
     const at = /^\d+(\.\d+)?$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
-    if (Number.isFinite(at)) return Math.max(now, at);
+    if (Number.isFinite(at)) return Math.max(now, Math.ceil(at));
   }
   const delay = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(f.body)?.[1];
-  if (delay !== undefined) return now + Number(delay) * 1000;
-  const date = /(\d{4}-\d\d-\d\d)(?: at |T| )(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?\s?(?:UTC|Z)/.exec(f.body);
-  const at = date === null ? NaN : Date.parse(`${date[1]}T${date[2]}:00Z`);
+  if (delay !== undefined) return Math.ceil(now + Number(delay) * 1000);
+  const date = /(\d{4}-\d\d-\d\d)(?: at |T| )(\d\d:\d\d)(:\d\d(?:\.\d+)?)?\s?(?:UTC|Z)/.exec(f.body);
+  const at = date === null ? NaN : Math.ceil(secondsOf(date[3]) + Date.parse(`${date[1]}T${date[2]}:00Z`));
   return at > now ? at : undefined;
 }
 
