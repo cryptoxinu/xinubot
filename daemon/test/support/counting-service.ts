@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { createInterface } from 'node:readline';
 import type { TestContext } from 'node:test';
 import type { LookedUp, Receipt } from '../../src/engine/types.ts';
+import { endWithParent } from './orphan.ts';
 
 /**
  * The outside, as a process of its own, so that its count outlives a daemon that is killed. Each client has its own
@@ -50,7 +51,10 @@ function serve(): void {
   });
   server.listen(0, '127.0.0.1', () => console.log((server.address() as AddressInfo).port));
 }
-if (import.meta.main) serve();
+if (import.meta.main) {
+  endWithParent();
+  serve();
+}
 
 export interface CountingService {
   effect(key: string, text: string, at: number): Promise<Receipt>;
@@ -84,7 +88,7 @@ export async function startService(t: TestContext): Promise<string> {
   delete env['NODE_TEST_CONTEXT'];
   const p: ChildProcess = spawn(process.execPath, [import.meta.filename], {
     env,
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['pipe', 'pipe', 'inherit'],
   });
   t.after(() => p.kill('SIGKILL'));
   if (p.stdout === null) throw new Error('no output');
