@@ -309,7 +309,7 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 | L28a | Connectors (MCP) | M | L05, L06, L07, L16, L36a | The MCP client, connector set-up and secrets, sign-in on L36a's flow, sandboxed local servers behind the egress proxy, deferred tool loading, per-tool rules, result caps, local summaries for the prefix, schemas pinned by digest (R-115). | A local server cannot reach the network or files outside its policy and receives only its own secrets; a changed schema or description disables the tool; no vendor prose is in the prefix; tool text from a server is labelled untrusted. |
 | L36b | Connections: directory | S | L28a, L36a | `directory.json` with the few services the owner names, each proven by a real sign-in (R-124), the probe and record tools, search by name, one-tap connect with one signed sheet, the project's client metadata document, the weekly probe as a job of `evals.yml` without secrets. | Every entry passes the probe of its kind; before the signature a pending connection does only discovery, consent, identity and the list of tools; a changed tool is off; a dead entry creates nothing; a changed published document is not used (ST-66). |
 | L37a | Telegram: the connected bot | M | L13b, L16, L19b, L20a, L36a | Telegram through the owner's own bot connected to their account: the set-up guide with its one-use link, the Bot API client with long polling and no public address, the store of received text with retention and purge, the `telegram` tool, the `message` trigger source, `send` and `readBack` as channel `text`, and the back-end seam for L37b. | Against a fake Bot API: no read mark, chat action or webhook in 1,000 operations; store and position move together across 100 kills; no duplicate send; another user's connection stores nothing; history from before a gap is withheld until the chat delivers again or the owner says "Keep"; every send asks; a deleted or 91-day-old message is gone (ST-67). |
-| L38 | The wiki | M | L07, L12, L16, L19a, L20b, L21, L24 | Pages per space about people, companies, projects, trips and topics, written at night from conversations, mail, calendar, trackers and added files, each line checked by code against its source; the `wiki` tool; a weekly check; pages in recall, forget and purge; the "Wiki" part of the memory sheet; an export (R-145). | Questions that need several sources are answered better than without it, at half the tokens read; no line from an untrusted source in automatic recall; no bank detail on a page; an idle night costs nothing (ST-89). |
+| L38 | The wiki | M | L12, L19a, L20a, L21 | Pages per space about people, companies, projects and trips, kept as rows and written at night from the mail of that space once the owner has switched it on, each line checked by code against its sources; the `wiki` tool, which only reads; forget and purge by source through L12; one allowance a night; the "Wiki" part of the memory sheet; an export (R-145). | Questions that need several sources are answered better than without it, at half the tokens read; no line of a page in automatic recall; no bank detail on a page; a purged mail leaves no line and does not come back; a night with nothing new costs nothing (ST-89). |
 
 ### Phase 4: browser and sign-in
 
@@ -377,7 +377,7 @@ One lane owns each shared piece. The others use it through its interface and do 
 | Executable plug-in parts | L31 (turns them on, with the test) | L28b keeps them off until then |
 | Voice samplers | L20a (mail), L22 (Slack), L23 (texts) | L13a owns the resolver, the list of 30 people and the count of exemplars |
 | Tasks | L14 | L07 has no task code |
-| Wiki pages | L38 | L12 owns facts, recall, forget and purge; L24 owns rows |
+| Wiki pages | L38 | L12 owns facts, recall, forget and purge, and calls the wiki's `PurgePlace`; L20a owns reading mail |
 | Importers | L15 (the earlier assistant, exported bot folders, another product's bot template), L11 (recipes), L28b (extensions) | Imports are data. Imported code never runs outside the container tier |
 | Egress proxy | L16 | L17, L28a, L31 and L32 route through it |
 | Backup, restore, revocation ledger, loss checklist | L34 | L12 supplies purges and forgets, L02 device revocations; L33 repeats the drill, and Xinu Host prints the list |
@@ -411,7 +411,7 @@ Phase 3   L13b first: L20b, L22 and L23 need it
                           \-> L22
           L16 -> L28a -> L36b
           L20a -> L37a (L13b, L16 and L19b too)
-          L24 -> L38 (L16, L19a, L20b and L21 too)
+          L21 -> L38 (L12, L19a and L20a too)
           L17 comes here, before L22 to L24, if the E5 condition holds
           Milestone "Daily"
 Phase 4   L17 (E3) -> L18a -> L18b

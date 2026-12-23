@@ -954,23 +954,40 @@ direct submission for each provider.
 
 ## D42. A wiki the bots keep, beside facts and messages
 
-**Decision.** Each space gets a small wiki in plain Markdown: pages about people, companies, projects, trips and topics
-that a model writes and code checks (R-145, lane L38). It follows the "LLM wiki" note by Andrej Karpathy
+**Decision.** Each space gets a small wiki: pages about people, companies, projects and trips that a model writes from
+the mail of that space and code checks (R-145, lane L38). It follows the "LLM wiki" note by Andrej Karpathy
 (`gist.github.com/karpathy/442a6bf555914893e9891c11519de94f`), which the owner named: sources that never change, pages
-the model maintains, a file of conventions, an index, a log, and the steps ingest, query and lint.
+the model maintains, a file of conventions, an index, and the steps ingest and query.
 
 **Why.** Stored messages and dated facts answer "what did they say" and "what is their title". They do not answer
 "where do we stand with them", which today would be worked out anew from many messages at each question. A page is
 worked out once, at night on the cheap model, and then read.
 
 **What is different here.** The note is written for one person who reads along. This system reads mail from strangers
-and acts, so four things are added: every line names its source and code checks it; facts stay in the ledger and are
-drawn into the page; lines that rest on other people's text stay out of automatic recall; forget and purge reach every
-page.
+and acts, so these things differ:
+
+- Every line names its sources and code checks it. Facts stay in the ledger and are drawn into the page when it is read.
+- Pages are rows in the database, shown as Markdown and exported as Markdown on request. They are not files in `home/`.
+  A page is derived text, and a row can be deleted for good; a file in git would have to be cut out of every earlier
+  version, in words that no search can find.
+- A page is read on request and brings the labels of its mail. No line enters automatic recall.
+- A purge goes by source and empties every page the source was worked into; the page is then written again from the
+  other sources. This is blunt and it is provable.
+- The tool only reads, and the owner switches the wiki on for each space.
 
 **Rejected.**
 - **Let the pages replace the fact ledger.** A model would then be able to rewrite what the owner said.
 - **Show the wiki's index in every prompt.** It would change often, break the cache and carry other people's words.
-- **Build it in Phase 2 with memory.** Its best sources are mail, calendar and trackers, which arrive in Phase 3.
+- **Build it in Phase 2 with memory.** Its sources are mail, which is fully there in Phase 3.
+- **Pages as Markdown files in `home/`, with history and undo.** The first brief did this. Its audit showed that purge,
+  restore, an owner edit and a crash each needed machinery of their own in L11 and L12.
+- **Lines that rest on nothing `untrusted` in automatic recall.** All mail is `untrusted`, so only what the owner said
+  in a thread would qualify, and L12 recalls that already. Which lines are clean would rest on what a model cites.
+- **Let a bot add a file or an address, or file an answer as a page.** Each is a write that SEC-027 does not list, and
+  the second lets a model write a page that no source ties down.
+
+**Left for later**, each by a change request once the lane is used: conversations, calendar, trackers, files and web
+pages as sources; pages on topics; an owner edit of a line and undo; a weekly check by a model; mail older than 30 days.
+The brief of L38 gives the reason for each.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
