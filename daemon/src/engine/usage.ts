@@ -1,0 +1,70 @@
+import type { Tx } from '../store/index.ts';
+import type { Period } from './zone.ts';
+
+type Reader = Pick<Tx, 'prepare'>;
+
+/** Which money: of whom, and in which time. A held reservation counts at the time of its request. */
+export interface Scope {
+  /** Beside `u`, the usage or the reservation, stands `r`, its run, and `a`, the root of that run. */
+  where: string;
+  params: readonly (string | number)[];
+  period?: Period;
+}
+
+export const ALL: Scope = { where: '1', params: [] };
+export const UNATTENDED: Scope = { where: 'r.attended = 0', params: [] };
+export const ofBot = (bot: string): Scope => ({ where: 'r.bot = ?', params: [bot] });
+export const ofAutomation = (bot: string, slug: string): Scope => ({
+  where: 'a.bot = ? AND a.automation = ?',
+  params: [bot, slug],
+});
+/** A run with everything below it. */
+export const ofTree = (runId: string): Scope => ({
+  where: `r.id IN (WITH RECURSIVE below (id) AS (
+      VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id) SELECT id FROM below)`,
+  params: [runId],
+});
+
+const FROM = 'JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id';
+const during = (p?: Period): string => (p === undefined ? '' : ' AND u.created_at >= ? AND u.created_at < ?');
+const times = (p?: Period): number[] => (p === undefined ? [] : [p.from, p.to]);
+
+export function settled(r: Reader, s: Scope): number {
+  const row = r
+    .prepare(
+      `SELECT ifnull(sum(u.cost_micro), 0) AS n FROM usage u ${FROM} WHERE ${s.where}${during(s.period)}`,
+    )
+    .get([...s.params, ...times(s.period)]);
+  return Number(row?.['n']);
+}
+export function held(r: Reader, s: Scope): number {
+  const row = r
+    .prepare(
+      `SELECT ifnull(sum(u.amount_micro), 0) AS n FROM reservations u ${FROM}
+       WHERE u.state = 'held' AND ${s.where}${during(s.period)}`,
+    )
+    .get([...s.params, ...times(s.period)]);
+  return Number(row?.['n']);
+}
+export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
+
+/** Settled cost by the value of an expression, dearest first. */
+export function costBy(r: Reader, columns: string, s: Scope): Record<string, string | number>[] {
+  return r
+    .prepare(
+      `SELECT ${columns}, sum(u.cost_micro) AS cost FROM usage u ${FROM}
+       WHERE ${s.where}${during(s.period)} GROUP BY ${columns.replaceAll(/ AS \w+/g, '')} ORDER BY cost DESC`,
+    )
+    .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];
+}
+
+/** The highest number of input tokens for each byte of a request, over what this model really counted. */
+export function ratioOf(r: Reader, provider: string, model: string): number | null {
+  const row = r
+    .prepare(
+      `SELECT max(CAST(input + cached_read + cache_write AS REAL) / request_bytes) AS n FROM usage
+       WHERE provider = ? AND model = ? AND estimated = 0 AND request_bytes > 0`,
+    )
+    .get([provider, model]);
+  return typeof row?.['n'] === 'number' ? row['n'] : null;
+}

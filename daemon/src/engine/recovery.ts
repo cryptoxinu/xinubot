@@ -1,0 +1,112 @@
+import type { Tx } from '../store/index.ts';
+import type { Engine } from './engine.ts';
+import { cancelledBy } from './fence.ts';
+import { LEASE_MS } from './lease.ts';
+import { holdAll } from './owner-dispatch.ts';
+import { sentByEngine } from './registry.ts';
+import { actionsWhere, isPaused, runsWhere } from './rows.ts';
+import { byPolicy, endRun } from './run-end.ts';
+import { moveRun } from './run-states.ts';
+import type { Action, Run } from './types.ts';
+import { wasToldToStop } from './stop-words.ts';
+
+/** Found at work this often, a run is what brings the daemon down. */
+const MAX_RECOVERIES = 3;
+
+export interface Recovered {
+  /** Runs that go on, each already under a new generation of this process. */
+  runs: Run[];
+  unconfirmed: number;
+}
+
+/**
+ * Puts right what the last process left, from local rows alone and in one transaction (rule 19): it calls nobody,
+ * starts nothing and sends nothing. What was in flight is fenced off, and `work` does the rest.
+ */
+export function recover(e: Engine, t: Tx): Recovered {
+  // The process that held these is gone.
+  t.prepare("DELETE FROM leases WHERE kind = 'action'").run();
+  const inFlight = actionsWhere(t, "state = 'dispatched'");
+  for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
+  e.budget.settleLeft(t);
+  holdAll(e, t);
+
+  const paused = isPaused(t);
+  const runs: Run[] = [];
+  for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')")) {
+    const by = cancelledBy(run);
+    if (by !== null || wasToldToStop(t, run.id, run.threadId))
+      endRun(e, t, run, { state: 'cancelled', reason: by ?? 'stop_word', readAll: true });
+    else if (run.state === 'queued') continue;
+    else if (paused) endRun(e, t, run, { state: 'cancelled', reason: 'pause' });
+    else if (run.state === 'needs_owner') dropOrphans(e, t, run);
+    else {
+      const next = takeOver(e, t, run);
+      if (next !== null) runs.push(next);
+    }
+  }
+  return { runs, unconfirmed: inFlight.length };
+}
+
+function takeOver(e: Engine, t: Tx, run: Run): Run | null {
+  const now = e.clock.now();
+  if (run.recoveries >= MAX_RECOVERIES) {
+    endRun(e, t, run, { state: 'failed', reason: 'crash_loop' });
+    return null;
+  }
+  // The time the daemon was down does not count: the lease was renewed until shortly before.
+  const until = t.prepare('SELECT lease_until FROM runs WHERE id = ?').get([run.id])?.['lease_until'];
+  const down = typeof until === 'number' ? Math.max(0, now - (until - LEASE_MS)) : 0;
+  const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
+  if (deadline !== null && deadline <= now) {
+    endRun(e, t, run, { state: 'failed', reason: 'timeout' });
+    return null;
+  }
+  t.prepare(
+    "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
+  ).run([...[now, run.id]]);
+  for (const a of actionsWhere(t, "run_id = ? AND state = 'approved'", [run.id]))
+    if (byPolicy(a)) e.states.supersede(t, a.id, 'run_ended');
+  dropOrphans(e, t, run);
+  return moveRun(t, run, 'running', {
+    set: {
+      ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
+      ...{ recoveries: run.recoveries + 1, deadline_at: deadline },
+    },
+  });
+}
+
+/** An action that nobody can answer: the process died between its row and its card. */
+function dropOrphans(e: Engine, t: Tx, run: Run): void {
+  for (const a of actionsWhere(t, "run_id = ? AND state = 'proposed'", [run.id]))
+    if (!hasSurface(t, a)) e.states.supersede(t, a.id, 'no_card');
+}
+function hasSurface(t: Tx, a: Action): boolean {
+  const card = t.prepare("SELECT 1 AS n FROM cards WHERE action_id = ? AND state = 'open'").get([a.id]);
+  if (card !== undefined) return true;
+  const draft = t.prepare('SELECT 1 AS n FROM drafts WHERE action_id = ?').get([a.id]);
+  return draft !== undefined || (a.decision.answer !== 'allow' && isHeldBack(t, a) && !sentByEngine(a));
+}
+/** One of those that L06 lets wait behind its summary: the notice of that run or of this hour is open. */
+function isHeldBack(t: Tx, a: Action): boolean {
+  const notice = t
+    .prepare(
+      `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'
+         AND json_extract(body, '$.code') = 'approval_flood' AND (run_id = ? OR run_id IS NULL)`,
+    )
+    .get([a.runId]);
+  return notice !== undefined;
+}
+
+/** What a restore does to runs and actions, inside its own transaction (R-044). */
+export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: string[] } {
+  const waiting = actionsWhere(t, "state IN ('proposed', 'approved')");
+  for (const a of waiting) e.states.expire(t, a.id);
+  const inFlight = actionsWhere(t, "state = 'dispatched'");
+  for (const a of inFlight) e.states.unconfirm(t, a.id, 'restore', null);
+  e.budget.settleLeft(t);
+  t.prepare('DELETE FROM leases').run();
+  for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')"))
+    endRun(e, t, run, { state: 'failed', reason: 'restore', readAll: true });
+  return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };
+}

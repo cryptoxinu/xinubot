@@ -1,0 +1,118 @@
+import type { ActionState } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { AccountKind } from '../policy/types.ts';
+import { Registry } from '../registry.ts';
+import type { Tx } from '../store/index.ts';
+import type { Action, DesktopTarget, EffectSpec, Run } from './types.ts';
+
+/** What other modules hand the engine in `wire`. Every one of these lists closes with it. */
+const specs = new Registry<string, EffectSpec>('effect');
+const hooks = new Registry<string, Hook>('action hook');
+const sweepers = new Registry<string, (runId: string) => Promise<void>>('archive hook');
+const gates = new Registry<'automation', { fn: AutomationGate; accounts?: (run: Run) => string[] }>('gate');
+const desktopTargets = new Registry<AccountKind, DesktopTarget>('desktop target');
+export const jobs = new Registry<string, Job>('job');
+
+export type TransitionHook = (t: Tx, a: Action, from: ActionState | null) => void;
+interface Hook {
+  tool: string;
+  operation: string;
+  fn: TransitionHook;
+}
+export type AutomationGate = (t: Tx, run: Run) => string | null;
+export interface Job {
+  schedule: string;
+  fn: () => Promise<void>;
+}
+
+/** How well a pattern fits a name: the length of what it states, one more when it states all, -1 when it does not. */
+const fit = (pattern: string, name: string): number =>
+  pattern.endsWith('*')
+    ? name.startsWith(pattern.slice(0, -1))
+      ? pattern.length - 1
+      : -1
+    : pattern === name
+      ? name.length + 1
+      : -1;
+
+export function registerEffect(spec: EffectSpec): void {
+  if (spec.by === 'engine' && spec.run === undefined)
+    throw new XinuError(
+      'invalid_argument',
+      `${spec.tool}.${spec.operation} is sent by the engine and has no run`,
+    );
+  specs.add(`${spec.tool} ${spec.operation}`, spec);
+}
+
+/** Undefined when nobody has registered it, as for the old action of a part that is gone. */
+export function findSpec(tool: string, operation: string): EffectSpec | undefined {
+  let best: { spec: EffectSpec; tool: number; operation: number } | null = null;
+  for (const key of specs.keys()) {
+    const spec = specs.get(key);
+    if (spec === undefined) continue;
+    const found = { spec, tool: fit(spec.tool, tool), operation: fit(spec.operation, operation) };
+    if (found.tool < 0 || found.operation < 0) continue;
+    if (
+      best === null ||
+      found.tool > best.tool ||
+      (found.tool === best.tool && found.operation > best.operation)
+    )
+      best = found;
+  }
+  return best?.spec;
+}
+
+export function specOf(tool: string, operation: string): EffectSpec {
+  const spec = findSpec(tool, operation);
+  if (spec === undefined)
+    throw new XinuError('unsupported', `nobody has registered the effect ${tool}.${operation}`);
+  return spec;
+}
+/** Whether the owner's card, and not a run, sends it. */
+export const sentByEngine = (a: { tool: string; operation: string }): boolean =>
+  findSpec(a.tool, a.operation)?.by === 'engine';
+
+/** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
+export function onActionState(tool: string, operation: string, fn: TransitionHook): void {
+  hooks.add(`${tool} ${operation} ${hooks.keys().length}`, { tool, operation, fn });
+}
+export const hooksOf = (tool: string, operation: string): { name: string; fn: TransitionHook }[] =>
+  hooks.keys().flatMap((name) => {
+    const h = hooks.get(name);
+    return h !== undefined && fit(h.tool, tool) >= 0 && fit(h.operation, operation) >= 0
+      ? [{ name, fn: h.fn }]
+      : [];
+  });
+
+/** Told once of each run that ended longer ago than the workspace sweep age. */
+export function onArchive(fn: (runId: string) => Promise<void>): void {
+  sweepers.add(`${sweepers.keys().length}`, fn);
+}
+export const archiveHooks = (): ((runId: string) => Promise<void>)[] =>
+  sweepers.keys().flatMap((k) => sweepers.get(k) ?? []);
+
+/** Answers null, or why a run of this automation may not start. */
+export function setAutomationGate(fn: AutomationGate, accounts?: (run: Run) => string[]): void {
+  gates.add('automation', { fn, ...(accounts === undefined ? {} : { accounts }) });
+}
+export const automationGate = (): AutomationGate | undefined => gates.get('automation')?.fn;
+/** The accounts that an automation names: its runs wait for the first try of their modules. */
+export const automationAccounts = (): ((run: Run) => string[]) | undefined =>
+  gates.get('automation')?.accounts;
+export const automationGateOwner = (): string | null => gates.moduleOf('automation');
+
+/** The one destination that these recipients have at an account of this kind; null when none or several fit. */
+export function registerDesktopTarget(kind: AccountKind, fn: DesktopTarget): void {
+  desktopTargets.add(kind, fn);
+}
+export const desktopTargetOf = (kind: AccountKind): DesktopTarget | undefined => desktopTargets.get(kind);
+
+/** `every@<n>m`, `daily@HH:MM` or `weekly@<day>@HH:MM`, in the owner's zone. */
+export function registerSystemJob(name: string, schedule: string, fn: () => Promise<void>): void {
+  if (!SCHEDULE.test(schedule)) throw new XinuError('invalid_argument', `no such schedule: ${schedule}`);
+  jobs.add(name, { schedule, fn });
+}
+const TIME = '([01]\\d|2[0-3]):([0-5]\\d)';
+export const SCHEDULE = new RegExp(
+  `^(?:every@([1-9]\\d{0,4})m|daily@${TIME}|weekly@(mon|tue|wed|thu|fri|sat|sun)@${TIME})$`,
+);
