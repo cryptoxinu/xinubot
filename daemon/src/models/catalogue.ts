@@ -7,11 +7,11 @@ import type { Store } from '../store/index.ts';
 import { type Breakers, profileKey } from './breakers.ts';
 import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
-import { NO_PRICE, type PriceBook, type PriceSet } from './prices.ts';
+import { NO_PRICE, OLD_MS, type PriceBook, type PriceSet } from './prices.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { Profile, Profiles } from './profiles.ts';
 import type { ModelEntry, ModelInfo } from './types.ts';
-import { type VendorList, agesOf, knownModels, publishedPrices } from './vendor-list.ts';
+import { type VendorList, ageOfLimits, knownModels, publishedPrices } from './vendor-list.ts';
 
 const FETCH_MS = 10_000;
 /** After a failure; the last wait repeats. */
@@ -149,7 +149,6 @@ export class Catalogue {
     const began = clock.now();
     this.#timers.get(key)?.cancel();
     this.#publish(p);
-    this.#review(p);
     const abort = new AbortController();
     const stop = (): void => abort.abort();
     this.#signal.addEventListener('abort', stop, { once: true });
@@ -173,6 +172,7 @@ export class Catalogue {
         if (this.#lists(p, model) === true) health.set(`${key}/${model}`, 'ok', '');
       }
       this.#state(p, found);
+      this.#review(p);
       // A list that can be read ends no limit and no refused sign-in of the requests.
       if (breakers.clean(p)) health.set(key, 'ok', '');
       health.set(listOf(p), 'ok', '');
@@ -180,6 +180,7 @@ export class Catalogue {
     } catch (e) {
       const n = this.#failures.get(key) ?? 0;
       this.#failures.set(key, n + 1);
+      if (!this.#signal.aborted) this.#review(p);
       if (!this.#signal.aborted) {
         const lost = e instanceof XinuError && e.code === 'provider_auth';
         const [component, state] = lost
@@ -206,9 +207,8 @@ export class Catalogue {
     const { clock, health, list, filter } = this.#o;
     const tell = (component: string, words: string | null): void =>
       health.set(component, words === null ? 'ok' : 'outdated', words ?? '');
-    const { limits, prices } = agesOf(list, p, clock.now());
-    tell(`${p.provider}#limits`, limits);
-    tell(`${p.provider}#prices`, prices);
+    tell(`${p.provider}#limits`, ageOfLimits(list, p, clock.now()));
+    tell(`${p.provider}#prices`, this.#ageOfPrices(p.provider));
     for (const { key, old } of filter.outdated(clock.now()))
       tell(
         `${key}#entry`,
@@ -216,6 +216,38 @@ export class Catalogue {
           ? 'This provider was allowed more than a year ago. See whether its terms still say the same.'
           : null,
       );
+  }
+
+  /** Which prices of a provider's models nobody has seen for long, wherever they came from. */
+  #ageOfPrices(provider: string): string | null {
+    const { clock, prices, profiles } = this.#o;
+    const own = profiles.read().profiles.filter((p) => p.provider === provider);
+    const ids = own.flatMap((p) => [
+      ...p.models.map((m) => m.id),
+      ...(this.#listed.get(profileKey(p))?.models.keys() ?? []),
+    ]);
+    const old = [...new Set(ids)].flatMap((model) => {
+      const seen = prices.lastSeen({ provider, model });
+      return seen === null || clock.now() - seen.at <= OLD_MS ? [] : [{ model, ...seen }];
+    });
+    const words = (list: typeof old, more: string): string[] => {
+      if (list.length === 0) return [];
+      const named = list.slice(0, 3).map((x) => x.model);
+      const names = list.length > 3 ? `${named.join(', ')} and ${list.length - 3} more` : named.join(', ');
+      const day = new Date(Math.min(...list.map((x) => x.at))).toISOString().slice(0, 10);
+      return [`The price of ${names} was last seen on ${day}${more}.`];
+    };
+    const said = [
+      ...words(
+        old.filter((x) => !x.expired),
+        '',
+      ),
+      ...words(
+        old.filter((x) => x.expired),
+        ' and is not used any more. Confirm it or enter your own',
+      ),
+    ];
+    return said.length === 0 ? null : said.join(' ');
   }
 
   /** The published prices of the vendor's own address. */

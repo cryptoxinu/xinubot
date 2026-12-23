@@ -1,5 +1,5 @@
 import shipped from '../../data/vendor-models.json' with { type: 'json' };
-import { EXPIRED_MS, NO_PRICE, type PriceSet } from './prices.ts';
+import { EXPIRED_MS, NO_PRICE, OLD_MS, type PriceSet } from './prices.ts';
 import type { Profile } from './profiles.ts';
 import type { Early } from './wire.ts';
 import type { Capability, Effort, Wire } from './types.ts';
@@ -60,9 +60,6 @@ type Place = Pick<Profile, 'wire' | 'baseUrl'>;
 const vendorOf = (l: VendorList, p: Place): Vendor | undefined =>
   l.vendors.find((v) => v.wire === p.wire && v.hosts.includes(new URL(p.baseUrl).host));
 
-const DAY_MS = 24 * 60 * 60_000;
-/** From this age on the owner is told, and the figures are still used. */
-const OLD_MS = 90 * DAY_MS;
 const expired = (checkedAt: number, now: number): boolean => now - checkedAt > EXPIRED_MS;
 
 /** The models of the vendor itself, unless its limits were read too long ago. */
@@ -71,22 +68,13 @@ export function knownModels(l: VendorList, p: Place, now: number): KnownModel[] 
   return v === undefined || expired(Date.parse(v.limitsFrom.on), now) ? [] : v.models;
 }
 
-/** What the owner should know about the age of the figures for this address; null for those that are new enough. */
-export function agesOf(
-  l: VendorList,
-  p: Place,
-  now: number,
-): { limits: string | null; prices: string | null } {
-  const v = vendorOf(l, p);
-  const words = (what: string, from: Checked | undefined, then: string): string | null => {
-    if (from === undefined || now - Date.parse(from.on) <= OLD_MS) return null;
-    const read = `The published ${what} of this vendor were last read on ${from.on.slice(0, 10)}`;
-    return expired(Date.parse(from.on), now) ? `${read} and are not used any more. ${then}` : `${read}.`;
-  };
-  return {
-    limits: words('limits', v?.limitsFrom, 'Its catalogue or your settings have to give them.'),
-    prices: words('prices', v?.pricesFrom, 'Confirm them or enter your own.'),
-  };
+/** What the owner should know about the age of the limits for this address; null when they are new enough. */
+export function ageOfLimits(l: VendorList, p: Place, now: number): string | null {
+  const on = vendorOf(l, p)?.limitsFrom.on;
+  if (on === undefined || now - Date.parse(on) <= OLD_MS) return null;
+  const read = `The published limits of this vendor were last read on ${on.slice(0, 10)}`;
+  if (!expired(Date.parse(on), now)) return `${read}.`;
+  return `${read} and are not used any more. Its catalogue or your settings have to give them.`;
 }
 
 /** Whether the vendor says that such an end costs nothing. Of a server that is not the vendor's own nothing is known. */
