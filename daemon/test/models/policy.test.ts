@@ -61,7 +61,7 @@ test('policy.changed_midway: a change counts from the next attempt, and also whi
   lab.gate.check();
 });
 
-test('policy.trains: only a signed "no" lets a private context through, first, on fail-over and after a change', async (t) => {
+test('policy.trains: only a signed "no" lets anything but public data through, first, on fail-over and after a change', async (t) => {
   const lab = await twoProviders(t, []);
   await lab.ready();
   lab.allow('personal', 'two', { trains: 'no' });
@@ -74,8 +74,15 @@ test('policy.trains: only a signed "no" lets a private context through, first, o
     assert.equal(refOf(await lab.ask({ chain: [ONE, TWO], policy: secret }))?.provider, 'two');
     lab.script.add(fails({ code: 'provider_error' }));
     assert.equal(errorOf(await lab.ask({ chain: [TWO, ONE], policy: secret }))?.code, 'provider_error');
+    // Whether somebody marked it as private or not; public data that is marked asks for the same.
+    for (const policy of [
+      { ...secret, private: false },
+      { ...secret, dataClass: 'public' as const },
+    ])
+      assert.equal(errorOf(await lab.ask({ chain: [ONE], policy }))?.code, 'provider_not_allowed');
     lab.script.add(says('one', 'strong'));
-    assert.equal(textOf(await lab.ask({ chain: [ONE], policy: { ...secret, private: false } })), 'one');
+    const open = { ...secret, dataClass: 'public' as const, private: false };
+    assert.equal(textOf(await lab.ask({ chain: [ONE], policy: open })), 'one');
   }
   lab.allow('personal', 'one', { trains: 'no' });
   lab.script.add(says('one', 'strong'));
@@ -140,4 +147,30 @@ test('policy.profile: a space says which profiles it may use, and the next allow
   );
   assert.equal(lab.server.calls().length, 1);
   lab.gate.check();
+});
+
+test('policy.no_profile: an entry that means no profile in use goes nowhere, whoever asks', async (t) => {
+  const lab = await twoProviders(t, []);
+  await lab.ready();
+  lab.f.store?.tx((tx) => tx.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([lab.first]));
+  const policy: ContextPolicy = { ...secret, private: false };
+  const allowed = lab.host.port('allowedChain');
+  assert.deepEqual(allowed([ONE, { ...ONE, profile: 'acc_nobody' }, TWO], policy), [TWO]);
+  // The caller of the model still hears which of the two it is.
+  assert.equal(errorOf(await lab.ask({ chain: [ONE], policy }))?.code, 'provider_auth');
+});
+
+test('policy.outdated: an entry of more than a year ago is told, and goes on working', async (t) => {
+  const lab = await twoProviders(t, [says('one', 'strong')]);
+  const YEAR = 365 * 24 * 60 * 60_000;
+  lab.allow('personal', 'one', { at: lab.clock.now() - YEAR - 1 });
+  lab.allow('work', 'one', { at: lab.clock.now() - YEAR });
+  await lab.ready();
+  const told = lab.host.port('modelControl').health();
+  assert.deepEqual(
+    told.map((h) => [h.component, h.state]),
+    [['personal/one#entry', 'outdated']],
+  );
+  const policy: ContextPolicy = { ...secret, private: false };
+  assert.equal(textOf(await lab.ask({ chain: [ONE], policy })), 'one');
 });

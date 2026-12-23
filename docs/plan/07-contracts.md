@@ -87,7 +87,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
 | `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `profile?` (the sign-in, an id of `accounts`), `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`, `assumed_free_micro?` (what a request refused before any answer would have cost; its `cost_micro` is 0). The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
 | `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `provider?`, `model?`, `profile?`, `request_bytes?`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` and the hold's own provider, model and profile (R-070) |
-| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`, `endpoint?` (the base address a catalogue price was stated for: it counts only while the slug has that address). A price of zero exists only with source `owner` (R-117) |
+| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`, `endpoint?` (the base address a catalogue price was stated for: it counts only while the slug has that address), `checked_at?` (when a catalogue price was last read at its source; one older than 180 days counts no more).  The price version told with a cost is the owner's row and the catalogue's together, since a price can take its parts from both. A price of zero exists only with source `owner` (R-117) |
 | `credits` | `provider`, `profile?`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance, for one profile or for the provider as a whole. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
@@ -119,7 +119,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
-| `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor and `<slug>/<account id>` for a limit, an empty account or a lost sign-in of one profile; for a search provider it is the slug |
+| `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
 
 **Action states** (R-012). Any other transition answers `conflict`.
 
@@ -546,7 +546,7 @@ interface ModelClient {
 }
 interface Skipped { ref: ModelRef; detail: string; until?: number;           // until: when it may be asked again
   why: 'policy' | 'paused' | 'auth' | 'cooling' | 'quota' | 'limit' | 'left_out' | 'price' | 'unsupported' | 'model' |
-    'failed' }                                          // limit and left_out are for the part that orders the chain
+    'too_long' | 'failed' }                             // limit and left_out are for the part that orders the chain
 interface ModelControl {                                // the port `modelControl`, for `daemon/src/model-control/`
   profiles(): ProfileState[];                           // state, `usable`, until, quota seen, own and shared credit
   models(profile: string): ModelInfo[];                 // what this one profile offers
@@ -803,7 +803,8 @@ An edit made on disk outside the app is a proposal of kind `home_edit` and takes
 `unknown`; `unknown` when not stated), `billing?` (`cap: enforced`, or `acceptedMicro`, the "up to about X" the owner
 accepted) and `models[]` of `model` and `role?` (`primary`, `writing`, `background`, as in `BOT.yaml`), `spaces[]`, and
 `retention` and `region` as text for the owner (SEC-110). A model or embedding provider whose `trains` is not `no`
-receives no context labelled `private`, on any path; search providers and readers follow R-023. Only the owner's
+receives no context labelled `private` and no data of a class other than `public`, on any path; search providers and
+readers follow R-023. An entry older than twelve months is told in `health` and stays in force. Only the owner's
 signature sets `no` (R-114, R-117). `profiles?` says for each sign-in (the id of its `accounts` row) `true` or `false`:
 whether this space may use it. A sign-in of a provider belongs to the installation and to no space, whatever
 `accounts.space` holds. Where nothing is said of a profile, the Personal space may use it, and any other space only

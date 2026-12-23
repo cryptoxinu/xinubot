@@ -27,7 +27,7 @@ import { type WireServer, wireServer } from './scripted-provider/wire-server.ts'
 import { fake } from './temp-store.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
-const NO_VENDORS: VendorList = { checkedOn: '2026-12-23', vendors: [] };
+const NO_VENDORS: VendorList = { vendors: [] };
 const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false };
 
 /** Waits for work that crosses a real socket; the fake clock does not move. */

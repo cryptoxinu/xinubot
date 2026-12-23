@@ -238,7 +238,9 @@ export interface ProfileState {
 }
 export interface ModelHealth {
   component: string;
-  state: 'ok' | 'retired' | 'unverified' | 'unpriced' | 'quota' | 'sign_in_lost' | 'misconfigured';
+  /** `outdated`: figures or an entry of the policy that somebody should look at again. */
+  state:
+    'ok' | 'retired' | 'unverified' | 'outdated' | 'unpriced' | 'quota' | 'sign_in_lost' | 'misconfigured';
   detail: string;
 }
 /**

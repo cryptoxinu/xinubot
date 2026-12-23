@@ -132,6 +132,12 @@ test('errors.table: the documented answers of the vendors, with their stated tim
     NOW,
   );
   assert.ok(!quoting.detail.includes('secret'));
+  // A word in the place of a code can be a piece of the request too.
+  const shaped = classify(
+    { status: 400, headers: null, body: '{"code":"my-secret-word","type":"api_error"}' },
+    NOW,
+  );
+  assert.equal(shaped.detail, 'status 400, api_error');
 });
 
 test('errors.stated_time: a stated time keeps its seconds, and no time is earlier than the one stated', () => {

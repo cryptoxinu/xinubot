@@ -55,13 +55,39 @@ export function statedTime(f: HttpFailure, now: number): number | undefined {
   return at > now ? at : undefined;
 }
 
-/** The provider's own short code, when it is one. */
-function tag(body: string): string {
-  const found = [...body.matchAll(/"(?:error_code|code|type|status)"\s*:\s*"([a-zA-Z][\w.-]{2,50})"/g)]
-    .map((m) => m[1])
-    .filter((t) => t !== 'error');
-  return found[0] === undefined ? '' : `, ${found[0]}`;
-}
+/** Codes from the vendors' public references. Any other word in that place could be a piece of the request. */
+const KNOWN_CODES = new Set([
+  ...[
+    'invalid_request_error',
+    'authentication_error',
+    'billing_error',
+    'permission_error',
+    'not_found_error',
+  ],
+  ...['request_too_large', 'rate_limit_error', 'timeout_error', 'api_error', 'overloaded_error'],
+  ...[
+    'enforced_spend_limit_reached',
+    'insufficient_quota',
+    'credit_balance_exhausted',
+    'rate_limit_exceeded',
+  ],
+  ...['organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded'],
+  ...['organization_usage_limit_exceeded', 'project_usage_limit_exceeded', 'api_key_usage_limit_exceeded'],
+  ...['billing_hard_limit_reached', 'invalid_api_key', 'model_not_found', 'context_length_exceeded'],
+  ...['server_error', 'unsupported_parameter', 'unsupported_value', 'invalid_value', 'unknown_parameter'],
+  ...['missing_required_parameter', 'invalid_type', 'invalid_json_schema'],
+  ...['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'PERMISSION_DENIED', 'UNAUTHENTICATED', 'NOT_FOUND'],
+  ...['RESOURCE_EXHAUSTED', 'INTERNAL', 'UNAVAILABLE', 'DEADLINE_EXCEEDED', 'CANCELLED'],
+]);
+/** The provider's own short code, when it is a known one. */
+export const knownCode = (body: string): string | null =>
+  [...body.matchAll(/"(?:error_code|code|type|status)"\s*:\s*"([a-zA-Z][\w.-]{2,50})"/g)]
+    .map((m) => m[1] ?? '')
+    .find((c) => KNOWN_CODES.has(c)) ?? null;
+const tag = (body: string): string => {
+  const code = knownCode(body);
+  return code === null ? '' : `, ${code}`;
+};
 
 export function classify(f: HttpFailure, now: number): Failure {
   const { status, body } = f;

@@ -23,6 +23,7 @@ const MAIN = [{ provider: 'fake', model: 'main' }];
 const usageOf = (events: ModelEvent[]) => events.filter((e) => e.type === 'usage');
 const stopOf = (events: ModelEvent[]) => events.find((e) => e.type === 'stop')?.reason;
 
+const READ = { on: '2027-01-01', sources: ['a page'] };
 /** One provider with the model `main`. The vendor list names its loopback address as the vendor's own. */
 async function vendor(
   t: TestContext,
@@ -36,8 +37,16 @@ async function vendor(
   } & Parameters<typeof MakeLab>[2] = {},
 ): Promise<Lab> {
   const list: VendorList = {
-    checkedOn: '2020-01-01',
-    vendors: [{ wire, hosts: [], models: [], ...(o.unbilled === undefined ? {} : { unbilled: o.unbilled }) }],
+    vendors: [
+      {
+        wire,
+        hosts: [],
+        models: [],
+        limitsFrom: READ,
+        pricesFrom: READ,
+        ...(o.unbilled === undefined ? {} : { unbilled: o.unbilled }),
+      },
+    ],
   };
   const lab = await modelLab(
     t,
@@ -587,6 +596,67 @@ test('structured.async: a schema whose check gives no answer at once is refused 
   const e = errorOf(await lab.ask({ chain: MAIN, output: { $async: true, type: 'integer' } }));
   assert.equal(e?.code, 'invalid_argument');
   assert.deepEqual([lab.server.calls().length, lab.gate.before_.length], [0, 0]);
+});
+
+test('cache.stated: each format states its cached and written tokens where its reference says, or they are unreported', async (t) => {
+  const block = [
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'a' } },
+    { type: 'content_block_stop', index: 0 },
+  ];
+  const answers: Record<Wire, (counts: JsonObject) => Json[]> = {
+    anthropic: (usage) => [
+      ...block,
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage },
+      { type: 'message_stop' },
+    ],
+    openai: (usage) => [
+      { type: 'response.completed', sequence_number: 9, response: { incomplete_details: null, usage } },
+    ],
+    google: (usageMetadata) => [
+      {
+        candidates: [{ content: { role: 'model', parts: [{ text: 'a' }] }, index: 0, finishReason: 'STOP' }],
+        usageMetadata,
+      },
+    ],
+    openai_compatible: (usage) => [chunk({ content: 'a' }), chunk({}, 'stop'), compatUsage(usage)],
+  };
+  const io = { input_tokens: 100, output_tokens: 2 };
+  const chat = { prompt_tokens: 100, completion_tokens: 2, total_tokens: 102 };
+  const gemini = { promptTokenCount: 100, candidatesTokenCount: 2, totalTokenCount: 102 };
+  // Anthropic counts the cached and the written tokens beside the fresh ones, the others within the input.
+  const table: [Wire, JsonObject, number[], string[]][] = [
+    [
+      'anthropic',
+      { ...io, input_tokens: 60, cache_read_input_tokens: 30, cache_creation_input_tokens: 10 },
+      ...([[60, 30, 10], []] as [number[], string[]]),
+    ],
+    ['anthropic', io, [100, 0, 0], ['cachedRead', 'cacheWrite']],
+    [
+      'openai',
+      { ...io, total_tokens: 102, input_tokens_details: { cached_tokens: 30, cache_write_tokens: 10 } },
+      ...([[60, 30, 10], []] as [number[], string[]]),
+    ],
+    ['openai', { ...io, total_tokens: 102 }, [100, 0, 0], ['cachedRead', 'cacheWrite']],
+    ['google', { ...gemini, cachedContentTokenCount: 30 }, [70, 30, 0], ['cacheWrite']],
+    ['google', gemini, [100, 0, 0], ['cachedRead', 'cacheWrite']],
+    [
+      'openai_compatible',
+      { ...chat, prompt_tokens_details: { cached_tokens: 30, cache_write_tokens: 10 } },
+      ...([[60, 30, 10], []] as [number[], string[]]),
+    ],
+    ['openai_compatible', chat, [100, 0, 0], ['cachedRead', 'cacheWrite']],
+  ];
+  for (const [wire, counts, [input, cachedRead, cacheWrite], unreported] of table) {
+    const lab = await vendor(t, wire, [{ events: [{ raw: answers[wire](counts) }] }]);
+    const [bill] = usageOf(await lab.ask({ chain: MAIN }));
+    const u = bill?.usage;
+    assert.deepEqual(
+      [u?.input, u?.cachedRead, u?.cacheWrite, u?.unreported ?? []],
+      [input, cachedRead, cacheWrite, unreported],
+      wire,
+    );
+  }
 });
 
 test('cache.life_sent: a longer life of the cache is held and paid only where the request asks for one', async (t) => {
