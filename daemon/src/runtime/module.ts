@@ -35,7 +35,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       h.provide('promptSources', builtInSources({ tools, store, log, texts, isOn }));
       const sources = (): PromptSources => h.port('promptSources');
       const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
-      const contexts = new Contexts(store, blobs);
+      const contexts = new Contexts(clock, store, blobs);
       const resolveModels = modelResolver({ store, sources, control: () => h.optional('modelControl') });
       const common = { clock, log, store, blobs, redactor, labels, sessions, contexts, sources, executor };
 

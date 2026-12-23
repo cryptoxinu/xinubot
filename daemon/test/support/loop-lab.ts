@@ -291,7 +291,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     const parts = { clock: y.clock, log: () => y.f.log, store, blobs, sources: nobody, harness: '' };
     const session = await new Sessions(parts).current(threadId);
     if (session === null) throw new Error('no session yet');
-    return { session, history: await new Contexts(store, blobs).load(session, '') };
+    return { session, history: await new Contexts(y.clock, store, blobs).load(session, '') };
   };
   y.route = async (id, params, body = {}) => {
     const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;

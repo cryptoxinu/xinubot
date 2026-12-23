@@ -4,7 +4,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import type { CanonicalMessage, ContentBlock, ModelInfo, ModelRef } from '../models/types.ts';
 import { messageTokens, textTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
-import { volatileTokens, withVolatile } from '../prompt/volatile.ts';
+import { hasVolatile, volatileTokens, withVolatile } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
 import { type Answer, ask } from './answer.ts';
@@ -271,6 +271,7 @@ export class NativeRuntime implements AgentRuntime {
         const added = joined(turn.next, this.#steered.splice(0).map(text));
         for (const told of turn.told.splice(0)) told(t);
         keepWhole(t, this.#p.blobs(), turn.wholes.splice(0), this.#p.labels.read(spec.threadId).labels);
+        const alone = volatile !== '' && !this.#history.some(hasVolatile);
         const sent = [...this.#history, ...withVolatile(added, volatile)];
         const newest = sent.length - 1;
         // The next request finds in the cache what this one has written up to its last message.
@@ -282,7 +283,10 @@ export class NativeRuntime implements AgentRuntime {
         turn.first = false;
         const marked = sent.map((m, i) => (i === newest ? { ...m, cacheMark: true as const } : m));
         return {
-          step: { v: 1, sessionId: session.id, ref: null, input: added, volatile, output: null },
+          step: {
+            ...{ v: 1, sessionId: session.id, ref: null, input: added, volatile, output: null },
+            ...(alone ? { alone: true } : {}),
+          },
           messages: o.sees ? marked : withoutPictures(marked),
         };
       },

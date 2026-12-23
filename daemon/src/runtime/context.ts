@@ -1,6 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import type { CanonicalMessage, ContentBlock, ModelRef } from '../models/types.ts';
 import { NOTES, withVolatile } from '../prompt/volatile.ts';
+import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
 import type { Session } from './session.ts';
@@ -14,6 +15,8 @@ export interface StoredStep {
   /** What this step added to the conversation. */
   input: CanonicalMessage[];
   volatile: string;
+  /** No message before this step had a volatile text any more when it was sent. */
+  alone?: true;
   /** Null: no answer came, or none that counts. */
   output: CanonicalMessage | null;
   /** No part of the conversation: a turn that saves notes, or one that writes the log of a compaction. */
@@ -34,6 +37,11 @@ export interface Tail {
   tools: ToolStep[];
 }
 
+/**
+ * Longer than a provider keeps a cache. After such a pause the whole context is written anew in any case, so the
+ * volatile texts of the runs before, which stay in their places until then, are left out from there on.
+ */
+const COLD_MS = 10 * 60_000;
 /** More steps than one run can have. */
 const TAIL_ROWS = 100;
 
@@ -67,10 +75,12 @@ export function openingMessages(s: Pick<Session, 'opening'>): CanonicalMessage[]
 
 /** Reads the conversation of a session back from its steps, in their order. */
 export class Contexts {
+  readonly #clock: Clock;
   readonly #store: () => Store;
   readonly #blobs: () => BlobStore;
 
-  constructor(store: () => Store, blobs: () => BlobStore) {
+  constructor(clock: Clock, store: () => Store, blobs: () => BlobStore) {
+    this.#clock = clock;
     this.#store = store;
     this.#blobs = blobs;
   }
@@ -106,10 +116,13 @@ export class Contexts {
         break;
       kept -= 1;
     }
+    const begun = last?.runId === runId;
+    const cold = last !== undefined && !begun && this.#clock.now() - last.at > COLD_MS;
+    const alone = cold ? steps.length : steps.findLastIndex(({ step }) => step.alone === true);
     let mark = -1;
     let changed = false;
     steps.forEach(({ runId: of, step }, i) => {
-      history.push(...withVolatile(step.input, step.volatile).map(bare));
+      history.push(...withVolatile(step.input, i < alone ? '' : step.volatile).map(bare));
       if (of === last?.runId && !changed) mark = history.length - 1;
       if (step.output === null) return;
       history.push(i >= kept ? step.output : withoutState(step.output));
@@ -154,12 +167,12 @@ export class Contexts {
     return null;
   }
 
-  async #steps(session: Session): Promise<{ runId: string; step: StoredStep }[]> {
-    const steps: { runId: string; step: StoredStep }[] = [];
-    for (const { kind, runId, blob } of this.#rows(session, 'ASC')) {
+  async #steps(session: Session): Promise<{ runId: string; at: number; step: StoredStep }[]> {
+    const steps: { runId: string; at: number; step: StoredStep }[] = [];
+    for (const { kind, runId, at, blob } of this.#rows(session, 'ASC')) {
       if (kind !== 'model' || blob === null) continue;
       const step = await readJson<StoredStep>(this.#blobs(), blob);
-      if (step.sessionId === session.id && step.aside === undefined) steps.push({ runId, step });
+      if (step.sessionId === session.id && step.aside === undefined) steps.push({ runId, at, step });
     }
     return steps;
   }
@@ -167,17 +180,17 @@ export class Contexts {
   #rows(
     s: Pick<Session, 'threadId' | 'startedAt'>,
     order: 'ASC' | 'DESC',
-  ): { id: string; runId: string; kind: string; blob: string | null }[] {
+  ): { id: string; runId: string; kind: string; at: number; blob: string | null }[] {
     return this.#store().readTx((r) =>
       r
         .prepare(
-          `SELECT s.id, s.run_id, s.kind, s.result_blob FROM steps s JOIN runs r ON r.id = s.run_id
+          `SELECT s.id, s.run_id, s.kind, s.result_blob, ifnull(s.ended_at, s.started_at) AS at FROM steps s JOIN runs r ON r.id = s.run_id
            WHERE r.thread_id = ? AND s.created_at >= ? ORDER BY s.id ${order === 'ASC' ? '' : `DESC LIMIT ${TAIL_ROWS}`}`,
         )
         .all([s.threadId, s.startedAt])
         .map((x) => ({
           ...{ id: String(x['id']), runId: String(x['run_id']), kind: String(x['kind']) },
-          blob: x['result_blob'] as string | null,
+          ...{ at: Number(x['at']), blob: x['result_blob'] as string | null },
         })),
     );
   }
