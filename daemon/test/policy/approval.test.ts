@@ -194,8 +194,10 @@ test('approval.replay', async (t) => {
   await t.test('after an epoch change', async (t) => {
     const x = await asked(t);
     x.p.decide(x.id, 'once');
-    x.p.tx((t) => t.prepare("UPDATE meta SET value = value + 1 WHERE key = 'epoch'").run([]));
-    assert.equal(await refused(x), 'stale_epoch');
+    x.p.f.store?.bumpEpoch('restore', 0);
+    // A restore also pauses, which the engine sees first. The signature is dead without that too.
+    assert.throws(() => x.p.tx((t) => x.p.port('gate').verifyAndConsume(t, x.id)), { code: 'stale_epoch' });
+    assert.equal(await refused(x), 'paused');
     assert.deepEqual(x.p.service.done, []);
   });
   await t.test('by a key that does not count', async (t) => {

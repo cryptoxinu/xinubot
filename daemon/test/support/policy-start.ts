@@ -148,7 +148,12 @@ const ACCOUNTS = [
   ['server', 'mcp'],
   ['texts', 'apple_messages'],
 ] as const;
-export const accountId = (name: string): string => `acc_${name.toUpperCase().padStart(26, '0')}`;
+/** An id in the alphabet of ids, which has no I, L, O and U. */
+export const accountId = (name: string): string =>
+  `acc_${name
+    .toUpperCase()
+    .replaceAll(/[ILOU]/g, 'X')
+    .padStart(26, '0')}`;
 const jsonOf = (v: unknown): JsonObject => JSON.parse(String(v)) as JsonObject;
 
 /**

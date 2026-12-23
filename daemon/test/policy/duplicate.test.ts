@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
+import type { RunContext } from '../../src/engine/types.ts';
 import { cardAnswers } from '../../src/policy/gateway-ports.ts';
 import { type Call, post, reply, send } from '../fakes/fixture-tools.ts';
-import { rest } from '../support/engine-start.ts';
+import { rest, until } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { race, reasonOf, settled } from '../support/race.ts';
@@ -165,17 +166,28 @@ function putHandoff(
   t.prepare(`INSERT INTO handoffs (${names.join()}) VALUES (${names.map((n) => `:${n}`).join()})`).run(row);
 }
 
+/** Sends it so that its result is lost, and lets the time of the look-ups pass. That ends its run. */
+async function lose(p: PolicyTest, ctx: RunContext, id: string): Promise<void> {
+  p.service.mode = 'lose';
+  p.service.canLook = false;
+  const sent = p.send(ctx, id);
+  await until('the result is lost', () => p.action(id).state === 'unconfirmed');
+  for (const ms of [5000, 25_000]) {
+    await rest();
+    await p.clock.advance(ms);
+  }
+  assert.equal((await sent).state, 'unconfirmed');
+  p.service.mode = 'ok';
+}
+
 /** A send whose result nobody knows, and the next one of the same, on its card. */
 async function second(t: TestContext) {
   const p = await start(t);
-  p.service.mode = 'lose';
-  p.service.canLook = false;
-  const w = await p.atWork();
-  const one = await p.propose(w.ctx, first(p));
-  const lost = one.action?.id ?? '';
+  const { ctx } = await p.atWork();
+  const lost = (await p.propose(ctx, first(p))).action?.id ?? '';
   p.decide(lost, 'once');
-  assert.equal((await p.send(w.ctx, lost)).state, 'unconfirmed');
-  p.service.mode = 'ok';
+  await lose(p, ctx, lost);
+  const w = await p.atWork();
   const next = await p.propose(w.ctx, first(p, { intentId: 'i2' }));
   const id = next.action?.id ?? '';
   return { p, w, lost, id };
@@ -196,10 +208,10 @@ test('race.despite', async (t) => {
 
   await t.test('a copy that turns up before the signature is on the card', async (t) => {
     const { p, w, lost, id } = await second(t);
-    const third = await p.propose(w.ctx, first(p, { intentId: 'i3' }));
+    const { ctx } = await p.atWork();
+    const third = await p.propose(ctx, first(p, { intentId: 'i3' }));
     p.decide(third.action?.id ?? '', 'once');
-    p.service.mode = 'lose';
-    await p.send(w.ctx, third.action?.id ?? '');
+    await lose(p, ctx, third.action?.id ?? '');
     // The card names one of the two, so that a signature on it is one for less than there is.
     p.decide(id, 'once');
     const r = await settled(() => p.send(w.ctx, id));
@@ -301,7 +313,7 @@ test('race.fifth_text', async (t) => {
   assert.deepEqual(all.map(reasonOf).sort(), ['needs_approval', null, null, null, null].sort());
   assert.equal(p.service.done.length, 4);
   const [card] = p.cards('approval');
-  assert.match(String(card?.body['rule'] as string), /fifth person/);
+  assert.match(JSON.stringify(card?.body['rule']), /fifth person/);
 });
 
 test('race.two_decisions', async (t) => {
