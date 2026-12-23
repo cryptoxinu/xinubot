@@ -35,8 +35,10 @@ async function daemon(
       return link;
     },
     shutdown: () => (shutdowns += 1),
+    parts: () => running?.health() ?? [],
   });
-  const running: Running = await start({
+  let running: Running | null = null;
+  running = await start({
     ...{ clock: s.clock, log: s.log },
     entries: [
       { module: helperPart, whenPaused: true },
@@ -54,6 +56,7 @@ async function daemon(
   });
   await settle();
   assert.ok(host !== null);
+  assert.ok(running !== null);
   return { ...s, helper, host: host as Host, running, shutdowns: () => shutdowns };
 }
 
@@ -231,6 +234,10 @@ void test('the status says what is served, whether it is paused, and what waits'
   const d = await daemon(t);
   assert.deepEqual(await d.helper.call('daemon.status', {}), {
     ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {} },
+    components: [
+      { component: 'module.helper', state: 'ok' },
+      { component: 'module.probe', state: 'starting' },
+    ],
   });
   d.host.port('hostStatus').serving(47615);
   d.store.tx((tx) => tx.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run([]));

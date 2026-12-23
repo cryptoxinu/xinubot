@@ -927,7 +927,8 @@
         "port": { "type": "integer", "minimum": 0 },
         "paused": { "type": "boolean" },
         "epoch": { "type": "integer", "minimum": 0 },
-        "counts": { "$ref": "common.json#/$defs/JsonObject" }
+        "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "components": { "type": "array", "items": { "$ref": "routes.json#/$defs/HealthComponent" } }
       }
     },
     "DeviceParams": {

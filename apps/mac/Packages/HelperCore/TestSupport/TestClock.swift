@@ -6,7 +6,8 @@ import Synchronization
 public final class TestClock: HostClock {
   private struct Now {
     var time = Date(timeIntervalSince1970: 1_800_000_000)
-    var waiting: [UUID: (until: Date, seconds: Double, one: CheckedContinuation<Void, any Error>)] = [:]
+    var waiting: [UUID: (until: Date, seconds: Double, one: CheckedContinuation<Void, any Error>)] =
+      [:]
   }
   private let state = Mutex(Now())
   public init() {}

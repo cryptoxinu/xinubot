@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
+import type { Health } from '../works.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
 import { identityFrom, keyIdOf } from './identity.ts';
@@ -91,7 +92,12 @@ function carried(name: string, value: string): Json {
 }
 
 /** The part of the daemon that talks to Xinu Host. */
-export function helperModule(o: { link: () => HelperLink; shutdown: () => void }): DaemonModule {
+export function helperModule(o: {
+  link: () => HelperLink;
+  shutdown: () => void;
+  /** Every part of the daemon and how it is, for the health window of Xinu Host. */
+  parts: () => Health[];
+}): DaemonModule {
   let dates: DateList;
   let health: HealthResult | null = null;
   let port: number | null = null;
@@ -141,7 +147,7 @@ export function helperModule(o: { link: () => HelperLink; shutdown: () => void }
       h.provide('hostProbe', hostProbe);
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
-      answer(h, client, { port: () => port, shutdown: o.shutdown });
+      answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
     },
     async work(h) {
       dates.close();
@@ -169,7 +175,11 @@ export function helperModule(o: { link: () => HelperLink; shutdown: () => void }
 }
 
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */
-function answer(h: Host, client: HelperClient, o: { port: () => number | null; shutdown: () => void }): void {
+function answer(
+  h: Host,
+  client: HelperClient,
+  o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
+): void {
   const by = 'host';
   const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
     let port;
@@ -189,7 +199,12 @@ function answer(h: Host, client: HelperClient, o: { port: () => number | null; s
       cards: r.prepare("SELECT kind, count(*) AS n FROM cards WHERE state = 'open' GROUP BY kind").all(),
     }));
     const counts = Object.fromEntries(read.cards.map((c) => [String(c['kind']), Number(c['n'])]));
-    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts };
+    const components = o.parts().map(({ module, state, reason }) => ({
+      component: `module.${module}`,
+      state: state === 'ready' ? 'ok' : state,
+      ...(reason === undefined ? {} : { detail: reason }),
+    }));
+    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
   client.handle('daemon.pairing_begin', () => need('pairing').begin());
   client.handle('daemon.pairing_cancel', ({ deviceId }) => {

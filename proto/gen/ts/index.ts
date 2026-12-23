@@ -2455,6 +2455,7 @@ export interface DaemonStatus {
   paused: boolean;
   epoch: number;
   counts: JsonObject;
+  components?: HealthComponent[];
 }
 
 export interface DeviceParams {

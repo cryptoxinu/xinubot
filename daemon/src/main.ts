@@ -61,6 +61,7 @@ async function run(data: string | undefined): Promise<void> {
         return link;
       },
       shutdown: () => stop(0),
+      parts: () => daemon?.health() ?? [],
     }),
     steps: {
       guard: () => {
