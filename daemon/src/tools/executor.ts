@@ -118,10 +118,13 @@ export class Executor implements ToolExecutor {
     if (lane === undefined) this.#lanes.set(ctx, (lane = new Lane()));
     const next = await lane.enter();
     try {
-      const at = this.#begin(c, ctx);
-      if (lane.waiting)
-        return this.#steps.close(at, null, said('not started: an earlier call waits for the owner'));
-      if (ctx.signal.aborted) return this.#steps.close(at, null, stopped());
+      const idle = lane.waiting
+        ? said('not started: an earlier call waits for the owner')
+        : ctx.signal.aborted
+          ? stopped()
+          : null;
+      const at = this.#begin(c, ctx, idle === null);
+      if (idle !== null) return this.#steps.close(at, null, idle);
       const ready = await this.#prepare(at, c);
       if (!('tool' in ready)) return this.#steps.close(at, null, ready);
       // What is no read is judged by the labels of everything before it.
@@ -149,7 +152,7 @@ export class Executor implements ToolExecutor {
 
   // -- A call, step by step
 
-  #begin(c: ToolCall, ctx: RunContext): At {
+  #begin(c: ToolCall, ctx: RunContext, starts: boolean): At {
     const { name, operation, args } = targetOf(c.name, c.args);
     // A copy, so that what is judged is what runs.
     const kept = structuredClone(args);
@@ -158,7 +161,8 @@ export class Executor implements ToolExecutor {
       // A model can write anything in place of a name.
       tool: SAFE_NAME.test(name) ? name : 'unknown',
       operation: SAFE_NAME.test(operation) ? operation : 'unknown',
-      argsDigest: sha256Hex(argsText(kept)),
+      // The engine counts equal calls in a row by it, and one that never starts is none of them.
+      ...(starts ? { argsDigest: sha256Hex(argsText(kept)) } : {}),
     });
     return {
       ...{ ctx, callId: c.id, stepId: step.id, name, operation, args: kept },

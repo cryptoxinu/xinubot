@@ -147,6 +147,24 @@ test('approval.park_and_resume: calls before the one that waits are finished, an
   for (const late of got.slice(2)) assert.match(late, /not started/);
 });
 
+test('approval.park_and_resume: a call that never started is none of the equal calls that end a run', async (t) => {
+  const tool = fakeTool('desk', { ask: { effect: 'external_effect' }, send: { effect: 'external_effect' } });
+  const send = { name: 'desk', args: { op: 'send', text: 'hello' } };
+  const ask = (n: number) => ({ name: 'desk', args: { op: 'ask', n } });
+  const x = await loopLab(t, [calls(ask(1), send, send, send)], { tools: [tool] });
+  x.policy.allow('desk.send');
+  const thread = x.thread();
+  const run = await x.ask(thread, 'both, please');
+  x.script.add(calls(send), says('done'));
+  x.approve(newest(x));
+  await goesOn({ x, tool, thread, run });
+  assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-6).join(''));
+  assert.deepEqual(
+    tool.ran.map((r) => r.op),
+    ['ask', 'send'],
+  );
+});
+
 test('executor.effects: an answer that turned stricter before the dispatch asks once, and nothing goes before the signature', async (t) => {
   const tool = fakeTool('desk', { send: { effect: 'external_effect' } });
   const x = await loopLab(t, [calls({ name: 'desk', args: { op: 'send' } })], { tools: [tool] });

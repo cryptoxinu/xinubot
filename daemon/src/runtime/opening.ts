@@ -9,7 +9,7 @@ import type { PromptSources } from '../prompt/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { earlierNotes } from './compaction.ts';
+import { earlierNotes } from './log-writer.ts';
 import { ownerContent, plainText } from './input.ts';
 import { clipped, plainNotes } from './notes.ts';
 import type { Opening, Session, Sessions } from './session.ts';
