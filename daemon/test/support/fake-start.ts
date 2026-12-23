@@ -36,6 +36,8 @@ export interface FakeStart {
   serving: boolean;
   host: Host | null;
   store: OpenedStore | null;
+  /** The last daemon is gone as after a kill: its database is closed, its lock is free and nobody stops it. */
+  abandon(): void;
   start(
     modules: readonly (DaemonModule | ModuleEntry)[],
     o?: { steps?: Partial<Steps>; buildKind?: StartOptions['buildKind']; clock?: Clock },
@@ -49,8 +51,14 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
   const lines: string[] = [];
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const running: Running[] = [];
+  let unlock = (): void => undefined;
   const f: FakeStart = {
     ...{ dir, clock, log, lines, told: [], serving: false, host: null, store: null },
+    abandon() {
+      f.store?.close();
+      unlock();
+      running.pop();
+    },
     async start(modules, o = {}) {
       const steps: Steps = {
         guard: () => {
@@ -61,7 +69,8 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
         restore: () => {
           f.told.push('restore');
           const lock = takeWriterLock(dir);
-          return () => lock.release();
+          unlock = () => lock.release();
+          return unlock;
         },
         store: () => {
           f.told.push('store');
