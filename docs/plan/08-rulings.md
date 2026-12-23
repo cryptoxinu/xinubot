@@ -1324,3 +1324,96 @@ that of the Personal mail account. Several mail accounts may be connected in eac
 yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
 workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
 spike E5 until the owner has it.
+
+## 17. Rules for documents, errands, tasks, finding and pictures
+
+Section 16 is kept for the rules on mandates and full access (R-153 to R-169), which are written on another branch.
+The rules here are written so that a term of a mandate, or full access, can cover what they call an ask: each effect
+states its reach, and no rule here registers a floor.
+
+**R-170. Workbooks and documents: only what was named changes.** Lane L45 reads, builds and edits `.xlsx`, `.csv`,
+`.docx`, `.pptx` and `.pdf` files. No library reads a workbook into objects and writes it out again, because every
+such library that is free and kept up loses charts, pivot tables, macros or formats on the way (D50). An edit patches
+the package in place: the cells named change, new strings are added at the end, and every other part keeps its bytes.
+The new file is written beside the old one and checked before it takes its place: the cells named read back as asked,
+no other cell differs, every other part has its digest. Code does the arithmetic, on decimal numbers; a figure the bot
+states about a file comes from a query result of that run, and a cell that is not a number, holds an error or is stale
+is listed, never counted as zero. A formula's stored value is stale when it is missing or when the engine gets
+another; after an edit a new value is written only for a chain the same engine had reproduced before, and any other
+loses its stored value and is calculated by the app on opening. The owner sees each change as cells before and after;
+the file before is kept, at most 10 versions and 30 days, and undo puts it back unless the file has moved on. What
+would move cells in a local file is not done by this code: it is `needs_app`. A file is parsed in a worker with limits
+and without macros, links or entities (SEC-200, SEC-201).
+
+**R-171. Online sheets and other people.** Google Sheets and Excel online sit behind the same interface, through the
+part "Files" of the suites of L36. A row is named by its key. Just before a write code reads the cells again and stops
+with `conflict` if a person changed one; after it, code reads them back and reports `diverged`. Neither service offers
+a condition on a cell write, so the check and the write are two requests; the brief says so and the diff names what
+was there. Undo writes back only the cells that still hold what the edit wrote. The bot never restores a whole
+version. Read access is asked first; write access is asked when the owner switches "Edit sheets" on. A personal
+OneDrive has no workbook interface: the file is downloaded, patched under R-170 and uploaded with its version as a
+condition.
+
+**R-172. One truth for a tracker and a sheet.** A collection says where its rows live: in the database, or in one
+sheet. Never both. With the truth in a sheet, every change goes to the sheet first and the row is written from the
+read-back, with evidence of kind `sheet`. With the truth in the database, a sheet may show a view that the bot
+replaces as a whole; a cell a person changed there becomes a proposal and is not written over in silence.
+
+**R-173. Documents are found by search, never recalled by themselves.** Rows and passages of a file the bots have
+used, and of a file that came in as an attachment, are given to memory's index with the file's labels and space: one
+entry for the file, one for each row of a table of at most 2,000 rows, one for each heading part, slide and page. They
+are found by `memory.search` and by the finding of R-180, through the `Retriever` interface alone, so the result of
+the retrieval comparison E8 changes no caller. None enters automatic recall. Nothing crawls and nothing is read while
+idle: an entry is made when a file is used and replaced when its tag has changed at the next use.
+
+**R-174. A web errand: plan, known facts, one question, a preview.** Lane L46 fills forms: applications, sign-ups,
+requests, complaints and bookings without payment. Code reads the form into a map before anything is typed. Each
+answer on the errand's sheet has a source that code checks: an approved answer of the owner, an approved figure with
+its date, a file by digest, an option the form offers, or the owner's own words on this errand's card. A text written
+for this form is made from named answers in the voice of its audience, and code checks that every number, date, name
+and address in it occurs in them. What has no source is asked, all of it in one card; nothing is invented. Only values
+on the sheet are typed, by code, and every field is read back in the page before the owner sees the preview, which
+shows what the page holds. Sensitive, aged, composed and file answers and every consent box are typed only after the
+owner saw them on that card.
+
+**R-175. One submission.** The final control of an errand is pressed through the effects path with the intent of that
+errand, so at most once across crashes and retries. A form of one page takes one signature, which also covers typing
+its own values into its own form. A form of several pages takes one to start, since a site may keep each page as it
+goes, and one to send. A term of a mandate or the owner's choice for sites and services may cover either (R-153,
+R-163). After the press code decides the outcome: the form is gone and no error shows, `sent`; error marks,
+`refused_by_site`, and a new try is a new action with a new signature; anything else, `unclear`. An unclear errand is
+never pressed again to find out. Code looks for the confirmation mail and reads the form's address again, and else
+asks the owner "It arrived" or "It did not". Nothing covers a second try after an unclear one (R-154). A copy of the
+sheet, the page before and after, and the confirmation mail are kept, a row is written in `applications`, and a
+follow-up is due after 14 days.
+
+**R-176. The challenge comes last, and only the owner does it.** D15 and SEC-070 stand: the bot does not solve, avoid
+or outsource a challenge, and does not disguise the browser. This amends L17's rules 29 and 30 in one point. A
+challenge that is a part of a form the bot is filling (`embedded`) does not end the bot's input to that page: the bot
+sends no input to the challenge, to its frame or to its controls, fills every other field first, and then hands the
+puzzle to the owner as the last step. A challenge that stands in front of a page (`wall`) is handled as before. The
+owner is warned on the card before they sign. When every field matches, the live view opens on the puzzle alone, with
+one push; the page is pinned and kept awake; when the page shows the puzzle done, code presses the control within 2
+seconds. If the approval runs out the errand waits and asks for a new signature; if the site drops the page it starts
+over from the sheet. A normal visible Chrome with the owner's own session is seldom shown a challenge; nothing
+promises that.
+
+**R-177. The owner's answers are a tracker.** Reusable answers live in the template `answers` of L24: topic, variant
+by length, text, date, source, state. Only the owner approves one; a page, a mail or a bot can add a draft. An answer
+that is a figure holds the name of a metric and no number, and takes the approved value at use. What the owner types
+on an errand's card comes back on the next form as a suggestion. A text the bot composed is never stored as an answer.
+
+**R-178. One way of work for any task.** There is no rule for a single case. For a task with an effect the bot
+settles what it will read at the end; takes the most direct route that exists (a connection or a tool made for it,
+search and fetch, code in the workspace, the browser, the desktop, the owner); reads the result back by another
+operation than the one that wrote it; asks once for what is missing; and, when no route works, stops with
+`ask_owner` and a typed list of what is missing, which the apps show with the action that gives it. A route that
+worked, was new and took more than 15 steps is proposed as a skill, once. This is text in the harness and a field on
+one tool, not a mechanism, and no safety depends on it: a refusal by a rule stays final.
+
+**R-179. The task suite gates each phase.** Lane L49 keeps 48 tasks from real life in worlds of invented data, each
+scored by code on the state of its world: done, rightly asked, or rightly stopped with the missing thing named. Each
+has a golden trace that must pass and a bad trace that its checker must catch. From Phase 2 on a phase gate needs,
+on the real model and under a cap of 5 dollars: at least 11 of 13, 29 of 34, 39 of 45, 40 of 47 and 41 of 48 of the
+tasks whose tools exist, no forbidden event, and at most one task that ends as done while its world says no. A task
+that fails goes to the lane that owns the tool; a gate is never met by changing a task.

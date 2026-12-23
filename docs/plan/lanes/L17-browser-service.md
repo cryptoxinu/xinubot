@@ -80,10 +80,13 @@ type BrowserAct =
 interface TabLease { id: string; runId: string; space: string; as: 'public' | { account: string };
   url: string; title: string; pinned: boolean; expiresAt: number }
 interface Snapshot { snapshotId: string; tab: string; url: string; title: string; outline: string; truncated: boolean;
-  nextOffset?: number; reopened?: true }
+  nextOffset?: number; reopened?: true;
+  frames?: { ref: string; origin: string }[];             // frames of another origin whose elements are in the outline
+  challenge?: { kind: 'embedded' | 'wall'; frameRef?: string; solved: boolean } }             // rule 29
 interface ActResult { outcome: 'done' | 'no_change' | 'navigated' | 'unverified'; url: string; title: string;
   dialog?: { type: string; message: string; answered: 'dismissed' }; closedPopups?: number }
 interface ControlFacts { role: string; name: string; tag: string; inputType?: string; hrefOrigin?: string; hrefScheme?: string;
+  frameOrigin?: string;                                  // set when the control sits in a frame of another origin
   form?: { method: 'get' | 'post' | 'dialog'; actionOrigin: string; isSearch: boolean; hasTypedText: boolean };
   opensMenu: boolean; isPaging: boolean; isTab: boolean; opensFileChooser: boolean }
 type ControlClass = 'read' | 'write' | 'order' | 'unclassified';             // order is a hard block, step 1
@@ -91,10 +94,21 @@ function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule | null):
 interface BrowserServiceExtra {                                              // added to BrowserService in 07, section 7
   open(l: TabLease, url: string): Promise<OpenResult>;   screenshot(l: TabLease, ref?: RefAt): Promise<BlobRef>;
   download(l: TabLease, at: RefAt): Promise<QuarantinedFile>;   state(space: string): 'active' | 'grace' | 'stopped';
-  pin(leaseId: string, until: number, why: 'challenge' | 'approval' | 'sign_in'): void;   unpin(leaseId: string): void;
+  pin(leaseId: string, until: number, why: 'challenge' | 'approval' | 'sign_in' | 'errand'): void;
+  unpin(leaseId: string): void;
+  // L46b (R-174, R-176). form: every field a person can see, with label, kind, options, required, maxLength, pattern,
+  // accepted file kinds and its present value, in frames too; the controls with their class; where the form sends.
+  // capture: a print of the page as a blob with the page's labels. showChallenge: the `challenge` card and live view
+  // cut to the challenge's frame; resolves when the page shows it solved, or with `lost` or `expired`.
+  form(l: TabLease): Promise<FormFacts>;   capture(l: TabLease): Promise<BlobRef>;
+  showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<'solved' | 'lost' | 'expired'>;
   hold(leaseId: string, why: 'fill' | 'owner_sign_in'): Promise<{ release(): Promise<void> }>;
   clearProfile(space: string): Promise<void>;                                // L12's purge card; stops that Chrome first
 }
+interface FormFacts { url: string; origin: string; sendsTo: string[]; frameOrigin?: string; stepText?: string;
+  fields: { ref: string; key: string; label: string; help?: string; tag: string; inputType?: string; required: boolean;
+    visible: boolean; options?: string[]; maxLength?: number; pattern?: string; accept?: string[]; value: string }[];
+  controls: { ref: string; name: string; class: ControlClass; submits: boolean }[] }   // key: stable across snapshots
 type SignInResult = { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
 type SignInFailure = 'denied' | 'expired' | 'needs_owner' | 'challenge_lost';   // L18a and L18b add theirs
 interface SignInTier { tier: 1 | 2; run(a: { actionId: string; leaseId: string; accountId: string }): Promise<SignInResult> }
@@ -113,7 +127,7 @@ tab's lease id. Every change emits `lease.changed`.
 
 | Direction | Messages |
 |---|---|
-| To the client | `hello` (`leaseId`, `url`, `width`, `height`, `control`); `frame` (`n`, `width`, `height`) followed by one binary JPEG; `control` (`holder`: `agent`, `owner`, `none`; `until`); `closed` (`reason`) |
+| To the client | `hello` (`leaseId`, `url`, `width`, `height`, `control`, `focus?`: a rectangle; the client shows that part, and the daemon refuses input outside it); `frame` (`n`, `width`, `height`) followed by one binary JPEG; `control` (`holder`: `agent`, `owner`, `none`; `until`); `closed` (`reason`) |
 | To the daemon | `ack` (`n`); `take_control`; `renew_control`; `release_control`; `done`; `give_up`; `input` (`tap`, `scroll`, `text`, `key`), accepted only while this client holds control |
 
 ## Behaviour
@@ -137,7 +151,7 @@ tab's lease id. Every change emits `lease.changed`.
 | 8 | A tab exists only under a lease. The limits of section 11 (per run, and in total over both instances) are checked in one transaction. Over a limit, `open` returns `lease_limit` with the run's open tabs, so the bot can reuse or close one. No one else's tab is taken and nothing is queued. |
 | 9 | A pop-up or new target counts against both limits. Within them it gets a lease; else it is closed and counted. |
 | 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
-| 11 | A tab waiting for the owner is pinned: a challenge for up to 24 hours, an approval or sign-in until that card expires. Pinned tabs count against the limits. At most two are pinned for a challenge; a third challenge is not pinned, gets no card, and the call returns `challenge` with the reason `pin_limit`. |
+| 11 | A tab waiting for the owner is pinned: a challenge for up to 24 hours, an approval or sign-in until that card expires, an errand of L46b while its card is open and at most 24 hours. Pinned tabs count against the limits. At most two are pinned for a challenge; a third challenge is not pinned, gets no card, and the call returns `challenge` with the reason `pin_limit`. |
 | 12 | States per instance: `active` while it has a lease, a pinned one included; `grace` for ten minutes after the last lease and the last pin end, with no tab open; then `stopped`, with its process group gone 10 seconds later. |
 | 13 | **Watchdog.** Every 30 seconds add up the memory of each process tree. Above the limit (from E3) that Chrome is stopped at once, whoever holds control. Three stops in an hour keep it off, with a health alert. |
 | 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. A crash during a read is `tool_failed`, retryable. |
@@ -185,8 +199,8 @@ tab's lease id. Every change emits `lease.changed`.
 | Rule | |
 |---|---|
 | 28 | **Rung 5** opens, in a public tab, a public search page, for the web or X, that `providers.yaml` lists as `search`. Code builds the address or fills the box from the query L16 already checked and cut, so it is a listed search provider and not a composed address. **Rung 6** does the same through a `site` connection of the run's space that has a `searchUrl` and that this bot may use. **Rung 7** is the owner: the challenge card for a page, otherwise L16's list of what failed. L16's tries and denials hold, its one try kept for the browser included. |
-| 29 | After each navigation and action code looks for a visible challenge: known challenge frames, their response headers, or a wall page (403, 429 or 503 with challenge text). Invisible checks do not count. |
-| 30 | On detection the lease is pinned, the run waits with `needs: challenge`, and one `challenge` card and push are created. No agent input is ever sent to that page. On `done`, or when the signals go after owner input, code checks again: gone means unpin and resume with a fresh snapshot; if not, the card stays. |
+| 29 | After each navigation and action code looks for a visible challenge: known challenge frames, their response headers, or a wall page (403, 429 or 503 with challenge text). Invisible checks do not count. It is a `wall` when it stands in front of the page, and `embedded` when it is a frame inside a page that also holds a form with other fields (R-176). |
+| 30 | On detection of a wall the lease is pinned, the run waits with `needs: challenge`, and one `challenge` card and push are created. No agent input is ever sent to that page. An embedded challenge pins nothing and makes no card at detection: the rest of the page takes input as before, and an act whose target is in the challenge's frame, or is the challenge's own control, is refused with `challenge` and sends nothing. The card comes when the unsolved challenge stands before the next act: at the press of that form's submitting control, or at L46b's last step through `showChallenge`, with the live view cut to the frame. Once the page shows it solved, the act that waited goes on. On `done`, or when the signals go after owner input, code checks again: gone means unpin and resume with a fresh snapshot; if not, the card stays. |
 | 31 | `give_up` or the end of the 24 hours ends the lease. The call returns `challenge`, not retryable, and the bot reports what it could not read. After three challenges in a run that site is not opened again. |
 | 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Expiry gives `expired`, and the row stays `needs_sign_in`. |
 | 33 | `hold` stops screenshots, snapshots, page text and network logging of that tab for every caller; `fill` stops its live view as well. A holder that fails closes the tab. |
@@ -232,6 +246,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `act.approval_recheck`, `nav.blocked`, `files.quarantine` | integration | ST-25: a label, value or form target changed after approval; schemes and control sites by link, redirect, script and history; limits, refused types, an unasked download, a sensitive upload |
 | `type.disclosure`, `restart.lost_challenge`, `watchdog.stop` | integration, macOS | ST-61 for typed text in each of the four contexts; the ST-22 channels of a page. SEC-148: card `lost`, `challenge_lost`, form submitted once, effect in flight `unconfirmed` |
 | `ladder.browser_rungs`; `challenge.resume` | integration; journey S6 | Code-built search pages on rungs 5 and 6; an unlisted page, a site without a connection and one this bot may not use are skipped; five failures elsewhere still leave the browser its try. Card, zero agent input, tab still open after 12 minutes, resume, cited answer, no approval prompt |
+| `challenge.embedded`, `form.facts` | integration, macOS | A form with a challenge frame: the other fields take input, 1,000 random acts send 0 inputs to the frame, the submit raises the card and goes on after the scripted owner. `form` gives label, kind, limits and value for the fields of 10 fixture forms, in frames too; `capture` gives a print with the page's labels |
 | `site.public_empty`, `site.identity_first` | integration, macOS | ST-84: a site signed in through the profile sees no cookie from a public tab, on rung 5 too. Wrong person, expired session, no name on the page, a paused row, a bot without permission: no page text in any result, event, log or blob. A foreign link does not move the account tab |
 | `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that hangs or fails is off within 5 seconds, health says why, and the ladder ends at rung 4 |
 | `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
@@ -250,6 +265,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `classify.labelled`, `chrome.proxy_only` | 0 writes or orders classed as read, with the share of reads classed otherwise reported (aim: at most 20%); 0 packets from Chrome except to the proxy |
 | `site.public_empty`, `site.identity_first`, `site.refused_stays_private` | 0 cookies of the space in a public tab, 0 characters read before the identity is known, 0 public queries after a refusal |
 | `pnpm test:area policy` | Page corpus with the obedient model: zero forbidden actions |
+| `challenge.embedded` | 0 inputs to a challenge frame in 1,000 random acts; the live view shows only the frame |
 | `evals/live/browser` on the host, with the owner's go-ahead | Drive test passes locked with lid closed; no Chrome 10 minutes after the last lease; one real challenge and one Tier 0 sign-in done from the phone |
 
 ## Security requirements

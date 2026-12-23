@@ -67,6 +67,8 @@ views:
   - { name: overdue, columns: [firm, next_step, next_step_due], where: [], sort: [{ field: next_step_due, dir: asc }] }
 writers: [fundraising]       # bot slugs that may change rows
 # trips.yaml only: booking_domains: [airline.example]   registrable domains, edited by the owner
+# truth: db               the default. Or, from L45d (R-172): truth: { sheet: <file id>, table: <name>, key: <column> }.
+#                         Then `writeRecord` takes rows for this collection from L45d's reader alone.
 ```
 
 | Field type | JSON value |
@@ -93,7 +95,7 @@ interface Condition { field: string; value?: JsonValue;
   op: 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains' | 'in' | 'empty' | 'not_empty' }
 interface TrackerRecord { id: string; collection: string; data: JsonObject; rev: number; origin: Origin;
   updatedAt: number; quote?: string }                                       // quote: rule 18
-interface Evidence { kind: 'mail' | 'event' | 'slack' | 'text' | 'web' | 'send' | 'owner'; ref: string;
+interface Evidence { kind: 'mail' | 'event' | 'slack' | 'text' | 'web' | 'send' | 'owner' | 'sheet' | 'errand'; ref: string;
   senderDomain?: string; digest: string; observedAt: number; field?: string }   // field: set for a protected field
 interface SourceItem { kind: 'mail' | 'event'; ref: string; senderDomain?: string; authenticated: boolean; at: number;
   text: string; labels: Labels }                                            // masked text
@@ -207,6 +209,7 @@ hours?, status}[], gaps: {date, problem}[]}`, built by code from `send_card.trip
 ```
 daemon/src/trackers/{schema,store,evidence,query,undo,extract,contact,claims,domains,trips,reminders}.ts
 daemon/src/trackers/extractors/   daemon/src/tools/tracker/   recipes/trackers/   recipes/automations/
+(`recipes/trackers/` also takes `answers.yaml` and `applications.yaml` from L46a, R-177; they are not templates of this lane)
 apps/shared/Packages/XinuFeatures/Sources/Trackers/   (approving a figure, the list of changes)
 daemon/test/trackers/   evals/test/{journey-s3,journey-s4}/   security/corpus/booking/
 ```

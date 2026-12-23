@@ -15,7 +15,7 @@ and this file is brought into line when that lane merges.
 - **Ids.** `<prefix>_<ULID>`: `thr` thread, `msg` message, `run` run, `stp` step, `act` action, `apr` approval, `crd`
   card, `drf` draft, `dev` device, `occ` occurrence, `fct` fact, `chk` chunk, `ent` entity, `prp` proposal, `tmb`
   tombstone, `sty` style event, `tsk` task, `rec` tracker record, `wks` wiki source, `wkp` wiki page, `wkl` wiki line,
-  `lse` lease, `grt` grant, `acc` account, `fld` folder. Bots, spaces, voices, automations, skills and trackers use
+  `lse` lease, `grt` grant, `acc` account, `fld` folder, `dfl` document file, `dce` document edit, `ern` errand. Bots, spaces, voices, automations, skills and trackers use
   slugs (`^[a-z0-9][a-z0-9-]{0,63}$`). Blobs are named by SHA-256. The primary bot has the slug `primary`.
 - **Time.** UTC milliseconds in the database. Schedules store the IANA zone beside the expression.
 - **Money.** Cost is integer micro-dollars. A tracker field of type `money` is an integer in minor units plus an ISO
@@ -120,6 +120,10 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason` |
+| `doc_files` | `id`, `space`, `kind`, `place` (a real path, or account and file id), `name`, `tag` (digest or the service's version), `labels` (json), `indexed_tag?`, `truth_of?` (a tracker slug) (L45) |
+| `doc_edits` | `id`, `file_id`, `rev`, `run_id`, `action_id?`, `before_tag`, `after_tag`, `diff` (blob), `state`, `undone_by?` (L45) |
+| `errands` | `id`, `space`, `bot`, `run_id`, `thread_id`, `form_key` (a digest of origin, path and `for`), `url`, `purpose`, `for?`, `state`, `lease_id?`, `sheet_rev`, `fill_action?`, `submit_action?`, `pressed_at?`, `outcome?`, `proof` (json of blobs), `record_id?` (L46b) |
+| `errand_answers` | `errand_id`, `rev`, `field`, `page`, `label`, `value`, `from` (json: the source of the line), `state`, `labels` (json) (L46b) |
 
 **Action states** (R-012). Any other transition answers `conflict`.
 
@@ -344,7 +348,7 @@ of its draft (R-144).
 | Kind | Body | Created by | Owner actions |
 |---|---|---|---|
 | `text` | markdown | bot | none |
-| `question` | prompt, options?, allowFreeText | bot | answer |
+| `question` | prompt, options?, allowFreeText, `missing?` (at most 4 of `{kind, name}`: what the bot lacks to go on, each shown with the action that gives it, R-178) | bot | answer; the action of a missing item |
 | `draft` | draft id, `rev`, `state`, `actionId?` (the action now linked), `target` (`SendTarget`), resolved recipient names, text, `withSignature`, voice, voice version, voice reason, `language`, `flags` (below), claims with their dates, lint result, whether a grant may send it, `undoUntil?`, `held?` (approved, and waiting for "Send now"), `handoff?`, `settles?` (`{ handoffId }` or `{ actionId }`: this card has no editor and only settles a send whose outcome is unknown, R-144), `canSend?` (a `CanSend`, only when it is not `ok`, so the card can lead with "Open in Messages" or "Copy text"), `earlier[]` (copies that may have gone) | engine, from `draft_message` | send (signed). Without a signature: `edit`, `signature` (on, off), `discard`, `audience` (for the person or `thread` only), `join` ("Same person"), `undo`, `send_now` and `check_again` with the `actionId` on the card, `reopen`, `handoff` (`apple_messages` only), `reported_sent`, `not_sent` |
 | `approval` | action id, summary, target, account, machine, full payload or diff, `digestInput` (the canonical `ActionContent` that is hashed), `expiresAt`, `epoch` and `policyVersion` (both signed in `ApprovalBody`), rule that asked, `floor`, taint source, disclosure (what would go where), `earlier[]` (copies that may have gone or were sent), choices offered and, for `task` or `always`, the whole `GrantBody` on the same sheet, with one switch and sentence for `coversTainted` and one for `coversDisclosure`; both start off (R-106) | engine only | once, task, always, never (signed); deny; `check_again`; `ask_again` after expiry |
 | `file` | blob, name, preview? | bot | open, save |
@@ -357,6 +361,7 @@ of its draft (R-144).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
+| `errand` | errand id, `step` (`gaps`, `start`, `preview`, `working`, `challenge`, `account`, `code`, `sent`, `unclear`, `refused`, `interrupted`, `handed_over`), site, `sendsTo[]`, purpose, the lines of the answer sheet each with its source and date, gaps, files, the challenge state, `actionId?` with `digestInput` and `expiresAt`, outcome, proof, `earlier[]` (L46b) | engine | answer (gaps, held lines, a code or a link); start and send (each a signed approval of the action on the card); edit, not now, open live view, keep an answer, start over, close; "It arrived" and "It did not" (a signed `resolve`) |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -413,6 +418,9 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
 | `skill_admin` | deferred | read: `list`. internal_write: `propose` | none | L27 |
 | `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
+| `sheet` | deferred | read: `describe`, `sample`, `query`, `find`. by zone, and external_effect for an online sheet: `edit`, `create`, `undo` | per_result: the labels of the file | L45 |
+| `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` | per_result: the labels of the file | L45 |
+| `errand` | deferred | read: `open`, `read`, `status`. internal_write: `answer`, `ask`, `close`. external_effect: `fill`, `operate`, `step` (action `errand.fill`), `submit` (action `errand.submit`, one for an errand's intent). No operation takes text to type: only lines of the answer sheet are typed (R-174) | untrusted; private | L46b |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (the engine sends
@@ -452,6 +460,14 @@ the destination conversation (R-023).
 - A search refused for a site account is reported and never repeated in public. The last search try is kept for
   `browser` (R-121).
 - `calendar` answers `unsupported` for attendees and `respond` on the Mac calendar store (R-066).
+- `ask_owner.ask` takes `missing[]` (R-178). It is how a bot stops when no route works; it is never an approval.
+- `sheet.edit` and `doc.edit` take `baseTag`; another tag at the edit or at the swap answers `conflict`. A figure the
+  bot states about a file comes from a `sheet` result of that run (R-170).
+- `errand.fill` and `errand.submit` have the subject `{kind: 'site', origin}` of the origin that receives the data, state
+  the reach `others`, and register no floor. `errand.submit` offers `once` only. A signed `errand.submit` on a form of
+  one page also covers typing its own lines into its own form; nothing else types a `private` value into a page
+  without the disclosure check of R-023 (R-175).
+- An act of `browser` or `errand` whose target is in a challenge's frame is refused with `challenge` (R-176).
 
 ## 7. Interfaces (TypeScript, in `daemon/src`)
 
@@ -668,6 +684,11 @@ interface DaemonModule { name: string; core: boolean; requires: (keyof PortMap)[
 // helper client
 interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Result<M>>; }
 ```
+
+Added by L45, L46 and L12 (their briefs have the full types): `Workbook` (`map`, `cells`, `apply`, `readBack`), one
+driver for a file and one for each service, behind `workbooks.open`; `FormulaEngine`; `Indexer` (`put`, `drop`), by
+which a lane gives text to memory's index, read only through `Retriever` as kind `document` (R-173); `Answers`
+(`find`, `value`, `learn`, `used`); `BrowserService` gains `form`, `capture` and `showChallenge`.
 
 Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
 -> ActResult; func stop() async }`.
@@ -899,6 +920,11 @@ default that one lane alone uses is stated in that lane's brief.
 | Free disk floor; workspace sweep | 5 GB, except that a question of the owner is answered while 500 MB are free, without new files or browser; 7 days after the run ends |
 | Backup retention | 14 daily and 8 weekly sets; sets older than a purge go within 7 days unless the owner keeps them |
 | Restore drill | within 7 days of the first real account, then every 90 days; from day 8 no further account until one drill has passed |
+| Documents (R-170) | a file at most 100 MB, 2,000 parts, 1 GB unpacked; a parse at most 20 seconds and 512 MB in a worker; a result at most 4,000 tokens; an edit at most 2,000 cells or 500 rows; 10 versions of a file for 30 days |
+| Online sheets (R-171) | at most 60 requests a minute for an account; a table above 200,000 cells is read in parts |
+| Document entries in the index (R-173) | a table of at most 2,000 rows by row, a larger one by headers and keys; at most 200,000 entries |
+| Errands (R-174 to R-176) | at most 3 open for a run, 60 tool steps and 20 pages each; the answer card waits 24 hours; an answer older than 180 days is shown again; the outcome is read within 60 seconds of the press; the press follows a solved puzzle within 2 seconds; follow-up after 14 days |
+| Task suite (R-179) | live at a gate: 5 dollars for the suite, 0.10 for a task; at most 1 false done and 2 not measured |
 
 ## 12. The data folder
 
@@ -923,6 +949,7 @@ touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_adm
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
 | `logs/` | Egress log and readable automation run logs | content | no |
+| `docs/versions/<dfl id>/<rev>` | A file as it was before an edit by a bot, for undo (L45) | content | no |
 
 A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
 digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
