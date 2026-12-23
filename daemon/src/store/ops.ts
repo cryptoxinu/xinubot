@@ -72,6 +72,8 @@ export function setOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>, patch: Partial<
   // A state is one of the caller's own words. Anything longer could carry what this table must never hold.
   if (patch.status !== undefined && !/^[a-z_]{1,40}$/.test(patch.status))
     fail('invalid_argument', 'not a state');
+  if (patch.accountId !== undefined && !/^acc_[0-9A-Z]{26}$/.test(patch.accountId))
+    fail('invalid_argument', 'not the id of an account');
   const done = o.db
     .prepare(
       'UPDATE client_ops SET status = ifnull(?, status), account_id = ifnull(?, account_id), generation = ifnull(?, generation) WHERE device_id = ? AND client_op_id = ? AND route = ?',

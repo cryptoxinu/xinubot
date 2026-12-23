@@ -104,21 +104,33 @@ const readMeta = (db: SqlDriver, key: string): string | undefined => {
   return row === undefined ? undefined : text(row, 'value');
 };
 
+/**
+ * After an unclean stop. It only reads: closing a connection that may write folds the log into the database and removes
+ * it, and the next start would take the damaged file for a clean one.
+ */
+function checkWhole(open: typeof openDatabase, path: string): void {
+  const db = open(path, { waitMs: BUSY_MS, readOnly: true });
+  try {
+    const found = db.prepare('PRAGMA quick_check(1)').get();
+    if (found?.['quick_check'] !== 'ok') {
+      fail('tool_failed', 'the database is damaged. Nothing was changed; restore a backup');
+    }
+  } finally {
+    db.close();
+  }
+}
+
 /** Opens, checks and migrates the database, once in a start. The caller holds the writer's lock. */
 export function openStore(o: StoreOptions): OpenedStore {
   // An orderly stop leaves no log file behind.
   const wal = `${o.dir.database}-wal`;
   const unclean = existsSync(wal) && statSync(wal).size > 0;
   touchPrivate(o.dir.database);
-  const db = (o.openDriver ?? openDatabase)(o.dir.database, { waitMs: BUSY_MS });
+  const open = o.openDriver ?? openDatabase;
+  if (unclean) checkWhole(open, o.dir.database);
+  const db = open(o.dir.database, { waitMs: BUSY_MS });
   try {
     applySettings(db);
-    if (unclean) {
-      const found = db.prepare('PRAGMA quick_check(1)').get();
-      if (found?.['quick_check'] !== 'ok') {
-        fail('tool_failed', 'the database is damaged. Nothing was changed; restore a backup');
-      }
-    }
     const { from, to } = migrate(db, o.migrations ?? shippedMigrations(), o.clock.now());
     db.transaction(() => {
       const first = db.prepare(

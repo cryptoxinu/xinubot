@@ -42,11 +42,12 @@ const HARMLESS: ReadonlySet<number> = new Set([
   constants.SQLITE_RECURSIVE,
 ]);
 
-export function openDatabase(path: string, o: { waitMs: number }): SqlDriver {
+export function openDatabase(path: string, o: { waitMs: number; readOnly?: boolean }): SqlDriver {
   const db = guarded(
     () =>
       new DatabaseSync(path, {
         timeout: o.waitMs,
+        readOnly: o.readOnly ?? false,
         enableForeignKeyConstraints: true,
         enableDoubleQuotedStringLiterals: false,
         allowExtension: false,

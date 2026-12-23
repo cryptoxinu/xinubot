@@ -33,6 +33,8 @@ export function append(o: Open, e: NewEvent): EventRow {
     )
     .run([seq, row.threadId ?? null, row.tseq ?? null, row.type, JSON.stringify(payload), at, at]);
   o.events.push(row);
+  // A thread that is archived or comes back changes what the inbox counts.
+  if (e.type === 'thread.updated') o.inboxTouched = true;
   return row;
 }
 
