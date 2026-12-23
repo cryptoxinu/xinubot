@@ -201,13 +201,15 @@ final class SpawnedDaemon: RunningDaemon {
     let lines = LineReader(output, log) { [weak self] line in self?.read(line) }
     let process = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
     process.setEventHandler { [self] in
+      // macOS may say so a moment before the process can be collected, and says it once. So this waits.
       var status: Int32 = 0
-      guard waitpid(pid, &status, WNOHANG) == pid else { return }
+      var collected = waitpid(pid, &status, 0)
+      while collected < 0 && errno == EINTR { collected = waitpid(pid, &status, 0) }
       process.cancel()
       // What it wrote last says why. A child that still holds the pipe does not keep us.
       lines.finish()
       channel.close(.exit)
-      finish(status)
+      finish(collected == pid ? status : nil)
     }
     lines.start(on: queue)
     process.activate()
@@ -230,10 +232,11 @@ final class SpawnedDaemon: RunningDaemon {
     }
   }
 
-  private func finish(_ status: Int32) {
-    let isExit = status & 0x7F == 0
+  /// Nil when it ended and nobody can say how.
+  private func finish(_ status: Int32?) {
+    let code = status.flatMap { $0 & 0x7F == 0 ? ($0 >> 8) & 0xFF : nil }
     let (exit, waiting) = state.withLock { state in
-      let exit = DaemonExit(code: isExit ? (status >> 8) & 0xFF : nil, failure: state.failure)
+      let exit = DaemonExit(code: code, failure: state.failure)
       state.exit = exit
       defer { state.waiting = [] }
       return (exit, state.waiting)
@@ -253,7 +256,8 @@ final class SpawnedDaemon: RunningDaemon {
       line.event == "start.failed"
     else { return }
     state.withLock {
-      $0.failure = .init(step: line.step, message: String(line.message.prefix(300)), reason: line.reason)
+      $0.failure = .init(
+        step: line.step, message: String(line.message.prefix(300)), reason: line.reason)
     }
   }
 }

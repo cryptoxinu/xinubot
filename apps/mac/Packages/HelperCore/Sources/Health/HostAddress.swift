@@ -14,8 +14,10 @@ public struct HostAddress: Sendable, Equatable {
   }
   public var port: Int
   public var route: Route
-  /// The port of the private network that is still free. One Mac has one such client, whoever uses it.
-  var webPort = 443
+  /// The port of the private network that is still free, or nil. One Mac has one such client, whoever uses it.
+  var webPort: Int? = 443
+  /// The only ones the client publishes to the web with a certificate.
+  static let webPorts = [443, 8443, 10000]
 
   public init(port: Int = usualPort, route: Route = .notKnown) {
     self.port = port
@@ -29,8 +31,9 @@ public struct HostAddress: Sendable, Equatable {
     }
   }
 
-  /// What the owner runs once. The app shows it and never runs it.
-  public var command: String {
+  /// What the owner runs once. The app shows it and never runs it. Nil when it would replace what another program has.
+  public var command: String? {
+    guard let webPort else { return nil }
     // Without the port named, the client would replace what another program or account published there.
     let own = webPort == 443 ? "" : "--https=\(webPort) "
     return "\(Posture.network) serve --bg \(own)\(port)"
@@ -50,9 +53,7 @@ public struct HostAddress: Sendable, Equatable {
       let name = entered.flatMap { isName($0) ? $0 : nil }
       return Self(port: port, route: name.map(Route.entered) ?? .notKnown)
     }
-    guard case .object(let sites)? = fields["Web"] else {
-      return Self(port: port, route: .notPublished)
-    }
+    let sites = fields.object("Web")
     let ours = ["http://127.0.0.1:\(port)", "http://localhost:\(port)"]
     let name = sites.keys.sorted().first { site in
       guard case .object(let site)? = sites[site], case .object(let paths)? = site["Handlers"],
@@ -62,8 +63,11 @@ public struct HostAddress: Sendable, Equatable {
     }
     guard let name, name.wholeMatch(of: /[A-Za-z0-9.-]+:[0-9]{1,5}/) != nil else {
       var address = Self(port: port, route: .notPublished)
-      let used = Set(sites.keys.compactMap { $0.split(separator: ":").last.flatMap { Int($0) } })
-      address.webPort = [443, 8443, 10000].first { !used.contains($0) } ?? 443
+      let used = Set(
+        (Array(sites.keys) + Array(fields.object("TCP").keys)).compactMap {
+          $0.split(separator: ":").last.flatMap { Int($0) }
+        })
+      address.webPort = webPorts.first { !used.contains($0) }
       return address
     }
     let isUsual = name.hasSuffix(":443")

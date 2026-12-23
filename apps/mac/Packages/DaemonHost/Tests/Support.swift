@@ -92,6 +92,8 @@ final class StubLauncher: DaemonLaunching {
   let obeys: Set<Int32>
   /// Where its daemons stand for as long as they live.
   let table = StubTable()
+  /// Its daemons end like this before anybody can look at them.
+  let endsAtOnce = Mutex<DaemonExit?>(nil)
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) { self.obeys = obeys }
   var count: Int { made.withLock { $0.count } }
   var last: StubDaemon { made.withLock { $0.last! } }
@@ -101,6 +103,7 @@ final class StubLauncher: DaemonLaunching {
       table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: []) }
       let one = StubDaemon(pid: pid, obeys: obeys) { table.rows.withLock { $0[pid] = nil } }
       all.append(one)
+      if let exit = endsAtOnce.withLock({ $0 }) { one.end(exit) }
       return one
     }
   }

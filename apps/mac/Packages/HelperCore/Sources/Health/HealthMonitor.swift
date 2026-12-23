@@ -48,10 +48,9 @@ public final class HealthMonitor: Sendable {
   public func check() async { await checks.run { await self.readAll() } }
 
   private func readAll() async {
-    let findings = await posture.read()
+    let reading = await posture.read()
     let network = await commands.run(Posture.network, ["status", "--json"])
     let served = await commands.run(Posture.network, ["serve", "status", "--json"])
-    let administrators = await posture.administratorNames()
     let now = state.now
     let dates = HostDates.read(
       profile: profile(), network: network, membershipEnds: now.membershipEnds)
@@ -61,8 +60,8 @@ public final class HealthMonitor: Sendable {
     try? AuthorityVerifier(state: state).prune(now: clock.now())
     last.withLock { last in
       last.isChecked = true
-      last.posture = findings
-      last.administrators = administrators
+      last.posture = reading.findings
+      last.administrators = reading.administrators
       last.dates = dates
       last.address = HostAddress.read(served, port: port, entered: enteredName())
     }

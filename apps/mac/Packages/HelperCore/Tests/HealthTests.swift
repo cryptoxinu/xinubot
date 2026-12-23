@@ -18,9 +18,18 @@ final class FakeCommands: CommandRunner {
       "autoLoginUser": .init(status: 1, output: "Could not find key 'autoLoginUser'"),
       "launchctl": .init(status: 113, output: "Could not find service"),
       // The server as it is: two people, an account of macOS, and root. Xinu Bot has an account of its own.
-      "/Groups/admin": .init(status: 0, output: "GroupMembership: root one two _mbsetupuser\n"),
+      "/Groups/admin": .init(
+        status: 0, output: "GroupMembership: root one two _mbsetupuser\nNo such key: NestedGroups\n"
+      ),
+      "/Users": .init(
+        status: 0, output: "_www 70\nroot 0\nnobody -2\none 501\ntwo 502\nbot 503\nguest 504\n"),
       "checkmembership": .init(status: 0, output: "user is not a member of the group\n"),
-      "/Groups/com.apple.access_ssh": .init(status: 0, output: "GroupMembership: one two\n"),
+      "checkmembership -U one -G admin": .init(
+        status: 0, output: "user is a member of the group\n"),
+      "checkmembership -U two -G admin": .init(
+        status: 0, output: "user is a member of the group\n"),
+      "/Groups/com.apple.access_ssh": .init(
+        status: 0, output: "GroupMembership: one two\nNo such key: NestedGroups\n"),
       "funnel": .init(status: 0, output: "{}"),
       "AutomaticallyInstallMacOSUpdates": .init(status: 0, output: "0\n"),
       "--json": .init(status: 0, output: #"{"Self":{"HostName":"a"}}"#),
@@ -34,11 +43,14 @@ final class FakeCommands: CommandRunner {
     #expect(path.hasPrefix("/"))
     let words = [String(path.split(separator: "/").last ?? "")] + arguments
     let all = answers.withLock { $0 }
-    return words.lazy.compactMap { all[$0] }.first ?? nil
+    // All the words together first, so a test can answer one question alone.
+    return ([arguments.joined(separator: " ")] + words).lazy.compactMap { all[$0] }.first ?? nil
   }
 }
 
 private let folder = "/data"
+/// It is there, and this account may not look at it.
+private let unreadable = "/unreadable/B.app"
 private let goodFiles: [String: FileFacts] = [
   "/data": .init(mode: 0o700, owner: 503), "/Applications/X.app": .init(mode: 0o755, owner: 0),
   "/Applications": .init(mode: 0o775, owner: 0), "/home": .init(mode: 0o700, owner: 503),
@@ -47,14 +59,16 @@ private let goodFiles: [String: FileFacts] = [
 
 private func findings(
   _ commands: FakeCommands, _ files: [String: FileFacts] = goodFiles,
-  administrators: Set<String>? = ["one", "two"]
+  administrators: Set<String>? = ["one", "two"],
+  browsers: [String] = ["/home/B.app", "/Applications/B.app"]
 ) async -> [String: PostureFinding] {
   let posture = Posture(
-    commands: commands, files: { files[$0] }, home: "/home", privateFolders: [folder],
+    commands: commands, files: { files[$0] }, isAbsent: { files[$0] == nil && $0 != unreadable },
+    home: "/home", privateFolders: [folder],
     programs: ["/Applications/X.app", "/Applications"],
-    browsers: ["/home/B.app", "/Applications/B.app"], user: 503, userName: "bot",
+    browsers: browsers, user: 503, userName: "bot",
     administrators: { administrators })
-  return Dictionary(uniqueKeysWithValues: await posture.read().map { ($0.check, $0) })
+  return Dictionary(uniqueKeysWithValues: await posture.read().findings.map { ($0.check, $0) })
 }
 
 @Suite("posture") struct PostureTests {
@@ -70,8 +84,10 @@ private func findings(
     ("firewall", "socketfilterfw", 0, "Firewall is disabled. (State = 0)"),
     ("screen_lock", "sysadminctl", 0, "screenLock is off"),
     ("auto_login", "autoLoginUser", 0, "someone"),
-    ("admins", "/Groups/admin", 0, "GroupMembership: root one two three"),
-    ("own_account", "checkmembership", 0, "user is a member of the group"),
+    (
+      "admins", "/Groups/admin", 0, "GroupMembership: root one two three\nNo such key: NestedGroups"
+    ),
+    ("own_account", "checkmembership -U bot -G admin", 0, "user is a member of the group"),
     ("public_route", "funnel", 0, #"{"Foreground":{"a":{"AllowFunnel":{"a:443":true}}}}"#),
   ])
   func eachProtectionThatIsOffIsNamed(check: String, tool: String, status: Int32, output: String)
@@ -95,10 +111,15 @@ private func findings(
     let commands = FakeCommands()
     commands.set("launchctl", 0, "running")
     #expect(await findings(commands)["remote_login"]?.state == .unknown)
-    commands.set("/Groups/com.apple.access_ssh", 0, "GroupMembership: one two bot three")
+    commands.set(
+      "/Groups/com.apple.access_ssh", 0,
+      "GroupMembership: one two bot three\nNo such key: NestedGroups")
     #expect(await findings(commands)["remote_login"]?.state == .fault)
-    commands.set("/Groups/com.apple.access_ssh", 56, "not found")
+    commands.set("/Groups/com.apple.access_ssh", 56, "DS Error: -14136 (eDSRecordNotFound)")
     #expect(await findings(commands)["remote_login"]?.state == .fault)
+    // Not known who may, so it is neither fine nor open to everybody.
+    commands.set("/Groups/com.apple.access_ssh", 70, "DS Error: -14002")
+    #expect(await findings(commands)["remote_login"]?.state == .unknown)
   }
 
   @Test func automaticRestartsAreNeverCritical() async {
@@ -139,6 +160,85 @@ private func findings(
     // One less is no fault.
     #expect(
       await findings(FakeCommands(), administrators: ["one", "two", "x"])["admins"]?.state == .ok)
+  }
+
+  private static let id = "0A1B2C3D-0000-4000-8000-0123456789AB"
+
+  @Test func administratorsInsideAnotherGroupAreFound() async {
+    let commands = FakeCommands()
+    let direct = "GroupMembership: root one two\n"
+    commands.set("/Groups/admin", 0, direct + "NestedGroups: \(Self.id)\n")
+    commands.set(Self.id, 0, "helpers\t\tGeneratedUID = (\n    \"\(Self.id)\"\n)\n")
+    // The inner group leads back, which must not go on for ever.
+    commands.set("/Groups/helpers", 0, "GroupMembership: three\nNestedGroups: \(Self.id)\n")
+    let found = await findings(commands)["admins"]
+    #expect(found?.state == .fault)
+    #expect(found?.sentence.contains("three") == true)
+    // One link that cannot be followed makes the whole list unknown.
+    commands.set("/Groups/helpers", 70, "")
+    #expect(await findings(commands)["admins"]?.state == .unknown)
+    commands.set(Self.id, 0, "")
+    #expect(await findings(commands)["admins"]?.state == .unknown)
+  }
+
+  @Test func anAdministratorWhomNoListNamesIsFound() async {
+    let commands = FakeCommands()
+    commands.set("checkmembership -U guest -G admin", 0, "user is a member of the group")
+    let found = await findings(commands)["admins"]
+    #expect(found?.state == .fault && found?.sentence.contains("guest") == true)
+    commands.fail("checkmembership -U guest -G admin")
+    #expect(await findings(commands)["admins"]?.state == .unknown)
+  }
+
+  @Test func aListThatWasNotReadInFullIsUnknown() async {
+    let bad: [(String, Int32, String)] = [
+      ("/Groups/admin", 0, "GroupMembership: root one two\n"),
+      ("/Groups/admin", 0, "No such key: GroupMembership\nNo such key: NestedGroups\n"),
+      ("/Groups/admin", 1, "GroupMembership: root one two\nNo such key: NestedGroups\n"),
+      ("/Groups/admin", 0, ""), ("/Users", 0, ""), ("/Users", 0, "one\n"),
+      ("/Users", 1, "one 501\n"),
+    ]
+    for (question, status, output) in bad {
+      let commands = FakeCommands()
+      commands.set(question, status, output)
+      if output.hasPrefix("No such key: G") {
+        for name in ["one", "two"] {
+          commands.set(
+            "checkmembership -U \(name) -G admin", 0, "user is not a member of the group")
+        }
+      }
+      #expect(await findings(commands)["admins"]?.state == .unknown, "\(question): \(output)")
+    }
+  }
+
+  @Test func aToolThatFailedSaysNothingGood() async {
+    for (check, tool, good) in [
+      ("filevault", "fdesetup", "FileVault is On."), ("sip", "csrutil", "status: enabled"),
+      ("firewall", "socketfilterfw", "Firewall is enabled."),
+      ("screen_lock", "sysadminctl", "delay is 0"),
+      ("own_account", "checkmembership -U bot -G admin", "is not a member"),
+    ] {
+      let commands = FakeCommands()
+      commands.set(tool, 1, good)
+      #expect(await findings(commands)[check]?.state == .unknown, "\(check)")
+    }
+  }
+
+  @Test func anAccessListOnAProgramOrChromeIsNamed() async {
+    for (path, check) in [
+      ("/Applications/X.app", "group_write"), ("/Applications/B.app", "browser"),
+    ] {
+      let open = FileFacts(mode: 0o755, owner: 0, group: 80, hasExtraAccess: true)
+      let files = goodFiles.merging([path: open]) { $1 }
+      #expect(await findings(FakeCommands(), files)[check]?.state == .fault)
+    }
+  }
+
+  @Test func aChromeThatCannotBeReadIsNotPassedOver() async {
+    let row = await findings(FakeCommands(), browsers: [unreadable, "/Applications/B.app"])[
+      "browser"]
+    #expect(row?.state == .unknown)
+    #expect(row?.sentence.contains("not installed") == false)
   }
 
   @Test func theBrowserBelongsToRootOrToThisAccount() async {
@@ -193,6 +293,7 @@ private func findings(
     try #require(chmod(path, "+a", "everyone allow list") == 0)
     #expect(fileFacts(path.path())?.hasExtraAccess == true)
     #expect(fileFacts("/no/such/path") == nil)
+    #expect(fileIsAbsent("/no/such/path") && !fileIsAbsent(path.path()))
   }
 
   private func chmod(_ path: URL, _ words: String...) -> Int32 {
@@ -267,7 +368,17 @@ private func findings(
   @Test func theCommandReplacesNobodysRoute() {
     let other = site("mac.example.net:443", "/", "http://127.0.0.1:80")
     let address = HostAddress.read(.init(status: 0, output: other), port: 47616)
-    #expect(address.command.hasSuffix("serve --bg --https=8443 47616"))
+    #expect(address.command?.hasSuffix("serve --bg --https=8443 47616") == true)
+    // A port taken without a website is taken as well.
+    let plain = #"{"TCP":{"443":{"TCPForward":"127.0.0.1:22"},"8443":{"HTTPS":true}}}"#
+    let third = HostAddress.read(.init(status: 0, output: plain), port: 47616)
+    #expect(third.command?.contains("--https=10000 ") == true)
+    let all = #"{"TCP":{"443":{},"8443":{},"10000":{}}}"#
+    var inputs = HealthInputs()
+    inputs.address = HostAddress.read(.init(status: 0, output: all), port: 47616)
+    #expect(inputs.address.command == nil)
+    let row = healthRows(inputs).first { $0.component == "address" }
+    #expect(row?.state == "no_port" && row?.sentence.contains("serve") == false)
   }
 
   @Test func aNameTheOwnerEnteredServesWhereTheClientBelongsToAnotherAccount() {
@@ -314,7 +425,7 @@ private func findings(
 
   @Test func eachStateHasItsRow() {
     #expect(row("host") { $0.restarted = true }?.state == "restarted")
-    #expect(row("daemon") { _ in }?.state == "ok")
+    #expect(row("daemon") { _ in }?.state == "starting")
     #expect(row("daemon") { $0.daemon = .down("It failed.") }?.sentence == "It failed.")
     #expect(row("daemon") { $0.daemon = .stopped }?.state == "stopped")
     #expect(row("session") { $0.locked = true }?.state == "locked")
@@ -354,11 +465,24 @@ private func findings(
     #expect(far == nil)
   }
 
+  @Test func eachDateIsARowOfItsOwn() {
+    var inputs = HealthInputs()
+    inputs.dates.rows = ["One key", "Another key"].map {
+      .init(kind: "k", name: $0, at: inputs.now.millis + 86_400_000, action: "Do.")
+    }
+    let ids = healthRows(inputs).filter { $0.component == "dates" }.map(\.id)
+    #expect(ids.count == 2 && Set(ids).count == 2)
+    inputs.dates.rows.reverse()
+    #expect(Set(healthRows(inputs).filter { $0.component == "dates" }.map(\.id)) == Set(ids))
+  }
+
   @Test func textingShowsTheCarefulForm() {
     let row = row("permission.apple.messages") {
       $0.permissions = [namespace(.ok, name: "apple.messages")]
     }
-    #expect(row?.sentence == Texting.sentence)
+    #expect(row?.sentence == Texting.row)
+    // Rule 22: it names the button that the owner will press.
+    #expect(row?.sentence.contains("Copy and open Messages") == true)
   }
 
   @Test func theCheckAsksNoPermission() async throws {

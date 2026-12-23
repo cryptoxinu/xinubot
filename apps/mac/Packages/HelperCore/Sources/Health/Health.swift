@@ -8,8 +8,12 @@ public struct HealthRow: Sendable, Equatable, Identifiable {
   public let state: String
   public let sentence: String
   public let weight: Weight
-  public var id: String { component }
-  public init(_ component: String, _ state: String, _ sentence: String, _ weight: Weight) {
+  public let id: String
+  /// `key` tells apart rows of one component.
+  public init(
+    _ component: String, _ state: String, _ sentence: String, _ weight: Weight, key: String = ""
+  ) {
+    id = key.isEmpty ? component : "\(component) \(key)"
     self.component = component
     self.state = state
     self.sentence = sentence
@@ -35,13 +39,15 @@ public enum Texting {
   public static let sentence =
     "Whether texts can be sent from this Mac has not been measured. Until then you send them yourself."
   public static let button = "Copy and open Messages"
+  /// What it is on this Mac, and the button that the chat app here shows for it.
+  public static let row = "\(sentence) The button for it here is “\(button)”."
 }
 
 /// Everything the rows are made of, read before with status calls only.
 public struct HealthInputs: Sendable {
   /// False until the Mac was looked at once.
   public var isChecked = false
-  public var daemon: DaemonCondition = .running
+  public var daemon: DaemonCondition = .starting
   public var restarted = false
   public var locked = false
   /// False while another account of this Mac is at the screen.
@@ -74,28 +80,7 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
         "helper_signature", "mismatch",
         "A part of Xinu Bot does not match its signature. Actions on your Mac are off.", .critical))
   }
-  switch i.daemon {
-  case .running: rows.append(.init("daemon", "ok", "Xinu Bot is running.", .fine))
-  case .starting: rows.append(.init("daemon", "starting", "Xinu Bot is starting.", .notice))
-  case .retrying:
-    rows.append(.init("daemon", "retrying", "Xinu Bot ended and starts again soon.", .fault))
-  case .silent:
-    rows.append(
-      .init(
-        "daemon", "silent",
-        "Xinu Bot runs but does not answer. Choose Stop Everything if it must not go on.", .critical))
-  case .stopping: rows.append(.init("daemon", "stopping", "Xinu Bot is stopping.", .notice))
-  case .stopIncomplete:
-    rows.append(
-      .init(
-        "daemon", "stop_incomplete",
-        "Stop is incomplete: something of Xinu Bot may still run. Restart the Mac and keep this "
-          + "account logged out until you know why.", .critical))
-  case .stopped:
-    rows.append(
-      .init("daemon", "stopped", "You stopped Xinu Bot. Start it from the menu.", .notice))
-  case .down(let why): rows.append(.init("daemon", "down", why, .critical))
-  }
+  rows.append(daemonRow(i.daemon))
   if let daemon = i.daemonEpoch, let own = i.epoch, daemon != own {
     rows.append(
       .init(
@@ -124,18 +109,43 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
     let when = Date(timeIntervalSince1970: Double(row.at) / 1000)
       .formatted(date: .abbreviated, time: .omitted)
     let verb = row.at <= i.now.millis ? "ended on" : "ends on"
-    rows.append(.init("dates", "near", "\(row.name) \(verb) \(when). \(row.action)", .fault))
+    rows.append(
+      .init(
+        "dates", "near", "\(row.name) \(verb) \(when). \(row.action)", .fault,
+        key: "\(row.kind) \(row.name)"))
   }
   rows += i.dates.notKnown.map { .init("dates.\($0)", "not_known", "\($0): not known.", .notice) }
   rows += i.reported.map(reportedRow)
   return rows
 }
 
+func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
+  switch daemon {
+  case .running: return .init("daemon", "ok", "Xinu Bot is running.", .fine)
+  case .starting: return .init("daemon", "starting", "Xinu Bot is starting.", .notice)
+  case .retrying:
+    return .init("daemon", "retrying", "Xinu Bot ended and starts again soon.", .fault)
+  case .silent:
+    return .init(
+      "daemon", "silent",
+      "Xinu Bot runs but does not answer. Choose Stop Everything if it must not go on.", .critical)
+  case .stopping: return .init("daemon", "stopping", "Xinu Bot is stopping.", .notice)
+  case .stopIncomplete:
+    return .init(
+      "daemon", "stop_incomplete",
+      "Stop is incomplete: something of Xinu Bot may still run. Restart the Mac and keep this "
+        + "account logged out until you know why.", .critical)
+  case .stopped:
+    return .init("daemon", "stopped", "You stopped Xinu Bot. Start it from the menu.", .notice)
+  case .down(let why): return .init("daemon", "down", why, .critical)
+  }
+}
+
 private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthRow? {
   let component = "permission.\(row.name)"
   let name = namespaceTitle(row.name)
   if row.name == "apple.messages" && row.switchOn && row.permission == .ok {
-    return .init(component, "ok", Texting.sentence, .fine)
+    return .init(component, "ok", Texting.row, .fine)
   }
   // Nothing is missing for a feature that the owner has not turned on.
   guard row.switchOn else { return nil }
@@ -161,16 +171,28 @@ func addressRow(_ i: HealthInputs) -> HealthRow {
   }
   switch i.address.route {
   case .published:
-    return .init("address", "ok", "Your devices reach this Mac over your private network.", .fine)
+    return .init(
+      "address", "ok",
+      "Your private network leads to this Mac. That a phone gets through shows once one is paired.",
+      .fine)
   case .notPublished:
+    guard let command = i.address.command else {
+      let all = HostAddress.webPorts.map(String.init).formatted(
+        .list(type: .and).locale(.init(identifier: "en_GB")))
+      return .init(
+        "address", "no_port",
+        "Your phone cannot reach this Mac yet. The ports of your private network that could lead here, "
+          + "\(all), are all used by other programs. Free one of them, then check again.", .fault)
+    }
     return .init(
       "address", "not_published",
       "Your phone cannot reach this Mac yet. Run this in Terminal, in the account that runs the "
-        + "private network: \(i.address.command)", .fault)
+        + "private network: \(command)", .fault)
   case .entered(let name):
     return .init(
       "address", "entered",
-      "Your devices use \(name). Whether it leads to this Mac cannot be checked from this account.",
+      "Name saved, connection unverified. Your devices use \(name). Whether it leads to this Mac cannot "
+        + "be checked from this account.",
       .notice)
   case .notKnown:
     return .init(

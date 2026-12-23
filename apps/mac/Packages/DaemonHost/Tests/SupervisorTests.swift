@@ -119,6 +119,15 @@ private final class Bench: Sendable {
     await b.supervisor.stop()
   }
 
+  @Test func aDaemonThatEndsBeforeItIsSeenStillSaysWhy() async throws {
+    let b = try Bench(greets: false)
+    let failure = DaemonExit.Failure(step: "a", message: "b", reason: "port_taken")
+    b.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 75, failure: failure) }
+    await b.supervisor.start()
+    await b.reaches(.busy(.port))
+    await b.supervisor.stop()
+  }
+
   @Test func onlyATakenPortAsksForAnotherOne() {
     #expect(HeldBy.port.sentence.contains("Port -int"))
     #expect(HeldBy.data.sentence == "Another Xinu Bot is using this data folder.")

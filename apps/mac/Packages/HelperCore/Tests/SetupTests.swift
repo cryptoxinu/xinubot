@@ -11,12 +11,13 @@ import Testing
     inputs.posture = ["own_account", "home_folder", "admins", "group_write", "browser"]
       .map { finding($0, .ok) }
     inputs.address.route = .published("mac.example.net")
+    inputs.daemon = .running
     return inputs
   }
 
   @Test func aFinishedSetupHasNothingLeft() {
     let steps = setupSteps(good, startsAtLogin: true)
-    #expect(steps.count == 7)
+    #expect(steps.count == 8)
     #expect(steps.allSatisfy { $0.isDone })
   }
 
@@ -40,5 +41,40 @@ import Testing
 
   @Test func whatWasNotLookedAtIsNotDone() {
     #expect(setupSteps(HealthInputs(), startsAtLogin: true).filter(\.isDone).map(\.id) == ["login"])
+  }
+
+  @Test func aServiceThatDoesNotServeIsNeverAllSet() {
+    #expect(setupHeadline(setupSteps(good, startsAtLogin: true)) == "All Set")
+    #expect(setupHeadline(nil) == "Checking…")
+    for daemon in [
+      DaemonCondition.starting, .silent, .retrying, .stopping, .stopped, .stopIncomplete,
+      .down("It failed."),
+    ] {
+      var inputs = good
+      inputs.daemon = daemon
+      let steps = setupSteps(inputs, startsAtLogin: true)
+      #expect(steps.filter { !$0.isDone }.map(\.id) == ["running"])
+      #expect(steps.last?.sentence.isEmpty == false)
+      #expect(setupHeadline(steps) == "1 Left")
+    }
+  }
+
+  @Test func aNameTheOwnerTypedIsSavedAndNotVerified() {
+    var inputs = good
+    inputs.address.route = .entered("mac.example.net")
+    let steps = setupSteps(inputs, startsAtLogin: true)
+    let address = steps.first { $0.id == "address" }
+    #expect(address?.state == .unverified)
+    #expect(address?.sentence.contains("Name saved, connection unverified") == true)
+    #expect(setupHeadline(steps).contains("Unverified"))
+  }
+
+  @Test func anAddressThatChangedStillAsksForTheRestart() {
+    var inputs = good
+    inputs.startedWith = inputs.address
+    inputs.address.route = .published("other.example.net")
+    let step = setupSteps(inputs, startsAtLogin: true).first { $0.id == "address" }
+    #expect(step?.state == .open)
+    #expect(step?.sentence.isEmpty == false)
   }
 }

@@ -123,7 +123,8 @@ public final class HostCore: Sendable {
   private static func writeDown(_ parts: Parts) -> Bool {
     let pid = getpid()
     guard case .there(let facts) = parts.table.look(pid) else { return false }
-    let record = ProcessRecord(pid: pid, facts, role: "host", group: false, boot: parts.table.boot())
+    let record = ProcessRecord(
+      pid: pid, facts, role: "host", group: false, boot: parts.table.boot())
     return (try? parts.run.add(record)) != nil
   }
 

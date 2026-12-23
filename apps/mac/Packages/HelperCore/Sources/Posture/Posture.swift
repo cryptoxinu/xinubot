@@ -29,12 +29,21 @@ public struct FileFacts: Sendable, Equatable {
   }
 }
 
+/// One look at the Mac. The lists are read once, so that Setup and Health speak of the same one.
+public struct PostureReading: Sendable, Equatable {
+  public var findings: [PostureFinding]
+  /// Who may administer this Mac, beside the account of Xinu Bot itself. Nil when it could not be read in full.
+  public var administrators: Set<String>?
+}
+
 /// Reads the protections with status calls only (rule 23). What it may not read is `unknown`, never `ok`.
 public struct Posture: Sendable {
   public static let network = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 
   let commands: any CommandRunner
   let files: @Sendable (String) -> FileFacts?
+  /// Certainly not there, which is more than that it could not be read.
+  let isAbsent: @Sendable (String) -> Bool
   let home: String
   /// Private folders: the data folder and those that hold a socket.
   let privateFolders: [String]
@@ -49,12 +58,14 @@ public struct Posture: Sendable {
 
   public init(
     commands: any CommandRunner, files: @escaping @Sendable (String) -> FileFacts? = fileFacts,
-    home: String, privateFolders: [String], programs: [String], browsers: [String],
+    isAbsent: @escaping @Sendable (String) -> Bool = fileIsAbsent, home: String,
+    privateFolders: [String], programs: [String], browsers: [String],
     user: UInt32 = getuid(), userName: String = NSUserName(),
     administrators: @escaping @Sendable () -> Set<String>?
   ) {
     self.commands = commands
     self.files = files
+    self.isAbsent = isAbsent
     self.home = home
     self.privateFolders = privateFolders
     self.programs = programs
@@ -64,7 +75,9 @@ public struct Posture: Sendable {
     confirmed = administrators
   }
 
-  public func read() async -> [PostureFinding] {
+  public func read() async -> PostureReading {
+    let groups = Membership(commands: commands)
+    async let listed = groups.members(of: "admin")
     async let vault = says(
       "filevault", "/usr/bin/fdesetup", ["status"], good: "FileVault is On",
       bad: "FileVault is Off",
@@ -79,25 +92,41 @@ public struct Posture: Sendable {
     async let lock = says(
       "screen_lock", "/usr/sbin/sysadminctl", ["-screenLock", "status"], good: "delay is",
       bad: "is off", "The screen does not lock. Ask for the password after the screen turns off.")
-    async let account = says(
-      "own_account", "/usr/bin/dsmemberutil", ["checkmembership", "-U", userName, "-G", "admin"],
-      good: "is not a member", bad: "is a member",
-      "This account is an administrator. Xinu Bot needs a standard account with nothing else in it. "
-        + "Add one in System Settings, Users & Groups, and open Xinu Host there.")
+    async let ownMembership = groups.isMember(userName, "admin")
     async let login = autoLogin()
-    async let remote = remoteLogin()
-    async let admins = administrators()
     async let route = publicRoute()
     async let restarts = automaticRestarts()
-    return await [vault, integrity, firewall, lock, account, login, remote, admins, route]
+    var names: Set<String>?
+    // An empty list is no list: a Mac has an administrator.
+    if case .names(let all) = await listed, !all.isEmpty { names = all.subtracting([userName]) }
+    let account = ownAccount(await ownMembership)
+    let remote = await remoteLogin(names, groups)
+    let findings =
+      await [
+        vault, integrity, firewall, lock, account, login, remote, administrators(names), route,
+      ]
       + [groupWrite(), browser(), dataFolder(), homeFolder(), restarts]
+    return PostureReading(findings: findings, administrators: names)
+  }
+
+  private func ownAccount(_ isAdministrator: Bool?) -> PostureFinding {
+    guard let isAdministrator else { return unknown("own_account") }
+    guard isAdministrator else { return ok("own_account") }
+    return fault(
+      "own_account",
+      "This account is an administrator. Xinu Bot needs a standard account with nothing else in it. "
+        + "Add one in System Settings, Users & Groups, and open Xinu Host there.")
   }
 
   private func says(
     _ check: String, _ path: String, _ arguments: [String], good: String, bad: String,
     _ sentence: String
   ) async -> PostureFinding {
-    let text = await commands.run(path, arguments)?.output ?? ""
+    // Each of these tools ends with 0 when it knows the answer.
+    guard let answer = await commands.run(path, arguments), answer.status == 0 else {
+      return unknown(check)
+    }
+    let text = answer.output
     if text.contains(bad) { return fault(check, sentence) }
     return text.contains(good) ? ok(check) : unknown(check)
   }
@@ -109,55 +138,44 @@ public struct Posture: Sendable {
     if answer.status == 0 {
       return fault("auto_login", "This Mac logs in by itself after a start. Turn that off.")
     }
-    return isAbsent(answer) ? ok("auto_login") : unknown("auto_login")
+    return hasNoKey(answer) ? ok("auto_login") : unknown("auto_login")
   }
 
-  private func isAbsent(_ answer: CommandResult) -> Bool {
-    answer.output.contains("does not exist") || answer.output.contains("Could not find key")
+  private func hasNoKey(_ answer: CommandResult) -> Bool {
+    answer.status == 1 && answer.output.contains(/does not exist|Could not find key/)
   }
 
   /// Off is fine. On, it must be open to this account and the administrators only; whether it takes keys only cannot be read from here.
-  private func remoteLogin() async -> PostureFinding {
+  private func remoteLogin(_ administrators: Set<String>?, _ groups: Membership) async
+    -> PostureFinding
+  {
     let job = await commands.run("/bin/launchctl", ["print", "system/com.openssh.sshd"])
     guard let job else { return unknown("remote_login") }
     if job.status == 113 { return ok("remote_login") }
     guard job.status == 0 else { return unknown("remote_login") }
-    let group = await commands.run(
-      "/usr/bin/dscl", [".", "-read", "/Groups/com.apple.access_ssh", "GroupMembership"])
-    guard let group else { return unknown("remote_login") }
-    var known = confirmed()
-    if known == nil { known = await administratorNames() }
-    let others = members(group.output).subtracting(known ?? []).subtracting([userName])
-    if group.status != 0 || !others.isEmpty {
-      return fault(
-        "remote_login", "Remote Login is open to more than this account and the administrators.")
+    let open = fault(
+      "remote_login", "Remote Login is open to more than this account and the administrators.")
+    switch await groups.members(of: "com.apple.access_ssh") {
+    // Without the group it is open to everybody.
+    case .noGroup: return open
+    case .unknown: return unknown("remote_login")
+    case .names(let names):
+      guard let known = confirmed() ?? administrators else { return unknown("remote_login") }
+      if !names.subtracting(known).subtracting([userName]).isEmpty { return open }
     }
     return unknown(
       "remote_login",
       "Remote Login is on. Check that it takes keys only, and only over the private network.")
   }
 
-  /// Without the accounts of macOS itself, whose names begin with `_`.
-  private func members(_ output: String) -> Set<String> {
-    guard
-      let line = output.split(separator: "\n").first(where: { $0.hasPrefix("GroupMembership:") })
-    else { return [] }
-    return Set(
-      line.split(separator: " ").dropFirst().filter { $0 != "root" && !$0.hasPrefix("_") }
-        .map(String.init))
-  }
-
-  /// Who may administer this Mac, or nil when it cannot be read.
-  public func administratorNames() async -> Set<String>? {
-    let group = await commands.run(
-      "/usr/bin/dscl", [".", "-read", "/Groups/admin", "GroupMembership"])
-    guard let group, group.status == 0 else { return nil }
-    return members(group.output)
-  }
-
   /// The owner confirms the list once. From then on only a new name is a fault.
-  private func administrators() async -> PostureFinding {
-    guard let names = await administratorNames() else { return unknown("admins") }
+  private func administrators(_ names: Set<String>?) -> PostureFinding {
+    guard let names else {
+      return unknown(
+        "admins",
+        "Who may administer this Mac could not be read in full. An administrator can look in System "
+          + "Settings, Users & Groups.")
+    }
     guard let confirmed = confirmed() else {
       return unknown(
         "admins", "\(listed(names)) may administer this Mac. Confirm in Setup that this is right.")
@@ -200,7 +218,7 @@ public struct Posture: Sendable {
       "/usr/bin/defaults",
       ["read", "/Library/Preferences/com.apple.SoftwareUpdate", "AutomaticallyInstallMacOSUpdates"])
     let on = answer?.output.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let answer, on == "1" || on == "0" || isAbsent(answer) else {
+    guard let answer, on == "1" || on == "0" || hasNoKey(answer) else {
       return unknown("automatic_restarts", critical: false)
     }
     return on == "1"
@@ -220,7 +238,7 @@ public struct Posture: Sendable {
         missing = true
         continue
       }
-      if facts.mode & 0o022 != 0 || ![0, user].contains(facts.owner) {
+      if facts.mode & 0o022 != 0 || ![0, user].contains(facts.owner) || facts.hasExtraAccess {
         return fault(
           "group_write",
           "Another account can change Xinu Host. Let an administrator install it again.")
@@ -231,13 +249,17 @@ public struct Posture: Sendable {
 
   /// The administrators may write to it as well, as they may to the Applications folder itself.
   private func browser() -> PostureFinding {
-    guard let facts = browsers.lazy.compactMap({ files($0) }).first else {
+    // The first one that is there is the one that is started, so one that cannot be read is not passed over.
+    guard let path = browsers.first(where: { !isAbsent($0) }) else {
       return unknown(
         "browser", "Google Chrome is not installed. Xinu Bot needs it for websites.",
         critical: false)
     }
+    guard let facts = files(path) else { return unknown("browser") }
     let openToGroup = facts.mode & 0o020 != 0 && facts.group != Self.adminGroup
-    if facts.mode & 0o002 != 0 || openToGroup || ![0, user].contains(facts.owner) {
+    if facts.mode & 0o002 != 0 || openToGroup || ![0, user].contains(facts.owner)
+      || facts.hasExtraAccess
+    {
       return fault(
         "browser",
         "Google Chrome belongs to another account, which can change it. Put a copy of your own into "
@@ -285,6 +307,7 @@ public struct Posture: Sendable {
     "own_account": "Whether this account is a standard one",
     "admins": "Who may administer this Mac",
     "public_route": "Whether this Mac is open to the internet",
+    "browser": "Who can change Google Chrome",
     "group_write": "The access to the programs of Xinu Bot",
     "home_folder": "The access to the home folder of this account",
     "data_folder": "The access to the data of Xinu Bot",
@@ -313,13 +336,19 @@ public func listed(_ names: Set<String>) -> String {
     : names.sorted().map(shownName).formatted(.list(type: .and).locale(.init(identifier: "en_GB")))
 }
 
-/// Mode, owner, group and access-control list. Nil when it is not there; a link is not followed.
+/// Mode, owner, group and access-control list. Nil when they could not be read; a link is not followed.
 @Sendable public func fileFacts(_ path: String) -> FileFacts? {
   var info = stat()
   guard lstat(path, &info) == 0 else { return nil }
   return FileFacts(
     mode: info.st_mode & 0o7777, owner: info.st_uid, group: info.st_gid,
     hasExtraAccess: letsSomebodyIn(path))
+}
+
+/// True only when macOS says that nothing is there.
+@Sendable public func fileIsAbsent(_ path: String) -> Bool {
+  var info = stat()
+  return lstat(path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
 }
 
 private func letsSomebodyIn(_ path: String) -> Bool {

@@ -43,7 +43,8 @@ public struct StopCommand: Sendable {
     if let programs, !others.isEmpty, await !isHere(programs) {
       return Answer(
         code: 1,
-        warning: "Nothing was stopped. Xinu Bot runs in the account \(elsewhere) of this Mac, not in "
+        warning:
+          "Nothing was stopped. Xinu Bot runs in the account \(elsewhere) of this Mac, not in "
           + "\(name(getuid())). Run this command there.")
     }
     let outcome = await StopCore(

@@ -23,7 +23,8 @@ struct HostMenu: View {
       Button("Allow at Login…") { SMAppService.openSystemSettingsLoginItems() }
     }
     Divider()
-    Button((model.stepsLeft ?? 0) == 0 ? "Setup…" : "Finish Setup (\(model.stepsLeft ?? 0) left)…") {
+    Button((model.stepsLeft ?? 0) == 0 ? "Setup…" : "Finish Setup (\(model.stepsLeft ?? 0) left)…")
+    {
       open(.setup)
     }
     Button("Pair a Device…") { open(.pairing) }.disabled(model.state != .serving)

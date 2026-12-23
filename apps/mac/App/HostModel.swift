@@ -19,7 +19,7 @@ final class HostModel {
   private(set) var needsLoginApproval = false
   /// Nil until the Mac was looked at once.
   private(set) var setup: [SetupStep]?
-  var stepsLeft: Int? { setup.map { $0.count { !$0.isDone } } }
+  var stepsLeft: Int? { setup.map { $0.count { $0.state == .open } } }
   var isStopped: Bool { state == .stopped || state == .stopIncomplete }
   /// One sentence when something the owner asked for did not work. The app shows it, whether a window is open or not.
   var fault: String? { didSet { if let fault { tell(fault) } } }
@@ -33,7 +33,8 @@ final class HostModel {
   init(core: HostCore, available: Set<String> = []) {
     self.core = core
     self.available = available
-    state = core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
+    state =
+      core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
 
   /// Follows the daemon until the app ends.

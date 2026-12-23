@@ -59,7 +59,8 @@ private struct Bench {
   let run: RunFolder
 
   init(
-    _ launcher: any DaemonLaunching, says yes: Bool = true, table: any ProcessTable = SystemProcesses()
+    _ launcher: any DaemonLaunching, says yes: Bool = true,
+    table: any ProcessTable = SystemProcesses()
   ) throws {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)

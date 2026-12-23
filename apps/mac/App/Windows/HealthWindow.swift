@@ -40,7 +40,10 @@ struct HealthWindow: View {
       Section("Developer Membership") {
         DatePicker("Ends on", selection: $membership, displayedComponents: .date)
         Button("Remember This Date") {
-          Task { await model.attempt { try model.core.service.setMembershipEnd(membership) } }
+          Task {
+            await model.attempt { try model.core.service.setMembershipEnd(membership) }
+            await check()
+          }
         }
       }
       Section {

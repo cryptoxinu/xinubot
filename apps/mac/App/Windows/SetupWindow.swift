@@ -16,11 +16,7 @@ struct SetupWindow: View {
           if !step.isDone || step.id == "address" { action(step.id) }
         }
       } header: {
-        switch model.stepsLeft {
-        case nil: Text("Checking…")
-        case 0: Text("All Set")
-        case let left?: Text("\(left) Left")
-        }
+        Text(setupHeadline(model.setup))
       } footer: {
         Text(
           "Use this account for Xinu Bot only, and leave it logged in behind the lock. It does not have to be the one "
@@ -91,9 +87,23 @@ struct SetupLine: View {
       // Selectable, as some of them hold a command to copy.
       if !step.isDone { Text(step.sentence).foregroundStyle(.secondary).textSelection(.enabled) }
     } icon: {
-      Image(systemName: step.isDone ? "checkmark.circle" : "circle")
-        .foregroundStyle(step.isDone ? .green : .orange)
-        .accessibilityLabel(step.isDone ? "Done" : "To do")
+      Image(systemName: symbol).foregroundStyle(step.isDone ? .green : .orange)
+        .accessibilityLabel(word)
+    }
+  }
+
+  private var symbol: String {
+    switch step.state {
+    case .done: "checkmark.circle"
+    case .unverified: "questionmark.circle"
+    case .open: "circle"
+    }
+  }
+  private var word: String {
+    switch step.state {
+    case .done: "Done"
+    case .unverified: "Unverified"
+    case .open: "To do"
     }
   }
 }

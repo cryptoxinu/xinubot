@@ -191,7 +191,8 @@ public actor Supervisor {
 
   private func runOnce() async -> Run {
     // Without its record Stop would not find a process, so then it does not run.
-    let unrecorded = "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
+    let unrecorded =
+      "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
     guard parts.isRecorded() else { return .refused(unrecorded) }
     guard let daemon = try? parts.launcher.launch() else {
       return .refused("Xinu Bot could not be started.")
@@ -213,7 +214,12 @@ public actor Supervisor {
     let exit = await daemon.ended()
     self.daemon = nil
     await served.value
-    guard let record else { return .refused(unrecorded) }
+    guard let record else {
+      // It can end before it was looked at. Then how it ended counts, if nothing of it is left.
+      let isOver = parts.table.look(daemon.pid) == .gone
+      return isOver && parts.table.members(of: daemon.pid)?.isEmpty == true
+        ? .ended(exit) : .refused(unrecorded)
+    }
     // A child of it may live on, and Stop finds it only through this record.
     parts.run.settle(record, parts.table)
     return .ended(exit)
