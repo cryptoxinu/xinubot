@@ -43,7 +43,7 @@ menu-bar item, a quick question from anywhere, several windows, the keyboard, dr
 - Apple's documentation for each system call this brief names. Check names and availability there before writing code.
 
 Two later lanes add parts to this app through the shared packages and change no rule here: L47b (the switch "Let my
-bots find files on this Mac" and the socket that answers a search, R-181) and L48a (pickers, paste, drop and the
+bots find files on this Mac" and the answer to a search, R-181) and L48a (pickers, paste, drop and the
 viewer for what a bot sends, R-182).
 
 ## In scope

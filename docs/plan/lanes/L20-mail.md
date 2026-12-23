@@ -239,6 +239,7 @@ b  apps/shared/Packages/ (digest card)   daemon/test/mail-send/   evals/test/{jo
 | `digest.mail`, `digest.asks_owner`, `DigestCardTests` | integration, UI (Swift, iPhone and Mac) | An invented link removed; a dropped item added; attachments named as not read; a sign-in gap named on the card. A marked item is first, and the mark is gone once the owner has answered. Each action on one item, a repeat, large type |
 | `mail.latest_code` | integration | `null` with the switch off, without authority, for a wrong or forged sender, an old code, two codes, a second call |
 | `journey.S1`, `journey.S10` | journey | The mail steps of S1 (6 to 12) and S10 whole |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K09 and K12 (L20a); K22, K28 and K31 (L20b). The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 **L20a**

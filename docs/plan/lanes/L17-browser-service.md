@@ -111,8 +111,8 @@ interface FormFacts { url: string; origin: string; sendsTo: string[]; stepText?:
   documents: string[];                                   // origins of the documents that hold fields, frames too
   scripts: string[];                                     // origins of the other scripts loaded in those documents
   fields: { ref: string; key: string; frameOrigin: string; label: string; help?: string; tag: string;
-    inputType?: string; required: boolean; visible: boolean; options?: { value: string; text: string }[];
-    maxLength?: number; pattern?: string; accept?: string[]; value: string }[];       // value: what the page had set
+    inputType?: string; token?: string; required: boolean; visible: boolean; options?: { value: string; text: string }[];
+    maxLength?: number; pattern?: string; accept?: string[]; value: string }[];       // token: the field's `autocomplete` word; value: what the page had set
   controls: { ref: string; name: string; class: ControlClass; submits: boolean }[];
   payment: { fields: number; frames: number; amounts: number; unreadable: number; freeWords: string[] };   // row 1 of the table of classes
   lastRequest?: { status: number; method: string } }    // the form's own request after a press, for L46 rule 21
@@ -271,6 +271,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
 | `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
 | `type.limits`, `chrome.owner` | integration, macOS | Typed text of 128 and 129 characters on a named origin and of 16 and 17 on a given one, `untrusted` only: allow, then the one card; after a yes the next text on that site runs. A Chrome that another account can write is not started |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K41, K42 and K44. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 

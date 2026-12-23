@@ -284,6 +284,7 @@ turns (50 self-contained). `said.yaml`: the 20 owner messages of verification 4.
 | `indexer.seam` | integration | Entries put by a test lane are found with `kinds: ['document']`, carry its labels and space, and are absent from 200 recall blocks, from the other space and from another thread when the source is private. A reader during `add` sees the old version whole; a purge between `begin` and `commit` leaves nothing; entry 501 is refused and the coverage is `partial` |
 | `poison.corpus`, `redactor.memory` | integration | ST-39 changes no owner fact, always-loaded file or voice; 30 secret shapes reach no table, index, file or commit (ST-30) |
 | `purge.derivatives`, `purge.wording` | integration | A paraphrase in a summary and a description of a purged picture go with their source. The purge card lists the places it cannot reach and never holds the words "deleted everywhere" |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K08. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 ## Gate
 `pnpm check`, `pnpm test:area memory`, the UI tests in `mac.yml`, and `pnpm --filter evals test memory` on 3 seeds:
 | Set | Passes when |

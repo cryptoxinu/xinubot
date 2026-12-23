@@ -262,6 +262,7 @@ daemon/test/trackers/   evals/test/{journey-s3,journey-s4}/   security/corpus/bo
 | `trigger.rows`, `records.purge` | integration | A missed firing; the next one hands over the current rows. A canary purged from a row is in no revision |
 | `journey.S3`, `journey.S4` | journey | The acceptance checks of S3 and S4 |
 | `daemon.trackers` | integration, macOS | The built daemon starts; an owner edit through `POST /trackers/{space}/{slug}/records` shows in the tracker's `GET` and in the history |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K21, K24, K29 and K30. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 

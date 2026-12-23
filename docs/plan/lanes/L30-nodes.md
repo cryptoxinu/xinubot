@@ -209,6 +209,7 @@ also writes `devices.namespaces`.
 | `never_offered` | integration | Every operation in the "Never" column is refused even if a hostile daemon or node offers it |
 | `host_watch` | unit, fake clock | One notice after the limit, none while asleep or off the network, a different one for a failed identity check |
 | `daemon.nodes` | integration | The built daemon starts, a fake node pairs, connects and answers `computer.apps`; with the module off the socket is refused and the daemon serves |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K48. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command or step | Where | Passes when |

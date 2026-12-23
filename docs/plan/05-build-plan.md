@@ -404,7 +404,7 @@ One lane owns each shared piece. The others use it through its interface and do 
 | Admission control, storage quotas | L03 | L08 reports load and disk; L09b runs the host-absent timer; L10 keeps the baseline |
 | Shared connector modules | L20a | L20b, L21, L22, L23 |
 | Connections registry, `oauth`, the connect flow, the Connections screen, set-up guides | L36a | L20a, L21, L22, L23, L28a, L36b and L37a register a descriptor and add no screen of their own |
-| Reading and editing files of documents; the change manifest | L45 | L36c reads cloud files; L07 keeps the earlier version of a file that is written over; the apps design calls `Formats` |
+| Reading and editing files of documents; the change manifest | L45 | L36c reads cloud files; the earlier version of a file that is written over is kept once, by L42 rule 7; the apps design calls `Formats` |
 | The errand record, its card, releases and outcome | L46 | L42c signs a term that names the record by digest; L17 reads forms and classes controls; L24 holds the owner's answers; L43 takes over where money is due |
 | Finding a file, and the pick | L47 | Sources come from L12, L20a, L23, L36c and the Mac app; L46 and L13a take a file only through a pick |
 | Attachments, the model copy and the note of a picture | L48 | L09a owns the outbox; L05 projects a picture into one request; L04 says which model sees |

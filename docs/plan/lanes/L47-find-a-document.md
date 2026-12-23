@@ -29,10 +29,10 @@ and where it could not.
 ## Read first
 
 - `08-rulings.md` R-022, R-025, R-040, R-067, R-101, R-173, R-178, R-180, R-181
-- `03-decisions.md` D52; `04-security.md` SEC-204, ST-105; SEC-024, SEC-025, SEC-078 to SEC-082
+- `03-decisions.md` D52; `04-security.md` SEC-205, ST-105; SEC-024, SEC-025, SEC-078 to SEC-082
 - `07-contracts.md` section 1; section 2 (`find_picks`, `find_pending`, `folders`, `blobs`, `devices`); section 5
   (`files`); section 6 (`find_file`); section 8 (`files.find`); sections 9, 11 and 13
-- `06-verification.md` section 4.18
+- `06-verification.md` section 4.20
 - "Interfaces" of L07 (`PathGuard`, `Folders`, the sensitive list, `Workspace.place`), L12 (`Retriever`, `Purger`), L20
   (`MailConnector.attachments`, `read` with `saveAttachments`), L23 (helper `files`, folders with `opened_by:
   helper`), L36 (the part "Files": search and download), L02 (`onCardAnswer`, `POST /blobs`), L09a (card framework),
@@ -194,7 +194,8 @@ the registries of L20 and L36 where they are on. A source whose module is off is
 
 ## Tasks this lane brings
 
-L47a: K32. L47b: K33, which until then ends with `missing: machine`. Mutants in `06-verification.md` section 4.19.
+L47a: K32. L47b: K33. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
+`06-verification.md`, section 4.19.
 
 ## Files
 
@@ -241,7 +242,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request.
 | The owner's Mac | `MacFilesNeverRead`, `find.mac.*` | 0 files of the never-read list in any result or upload, over 200 planted files |
 | The owner's Mac | E21 | Passed; else this slice is not built and nothing in Phase 3 waits for it |
 | The owner's Mac | Live, with the owner | Five real requests on the owner's own Mac: the owner counts how many showed the right file among 3 (aim 4 of 5); the app's energy impact stays "low" in the system's monitor over a day with the switch on |
-| Both | `cost.day` with two searches in the scripted day | At most 0.02 dollars added for a search, in at most 3 model calls (06, section 4.13) |
+| Both | `cost.day_plus` with two searches in the scripted day | At most 0.02 dollars added for a search, in at most 3 model calls (06, section 4.13) |
 
 ## Security requirements
 

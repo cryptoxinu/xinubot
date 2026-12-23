@@ -130,7 +130,8 @@ answers with a new file.
 **Tables.** `doc_files` (id `dfl_`): `space`, `kind`, `place` (content), `name` (content), `tag`, `labels`,
 `indexed_tag`. `doc_edits` (id `dce_`): `file_id`, `rev`, `run_id`, `action_id?`, `before_tag`, `after_tag`, `diff`
 (a blob; content), `state` (`staged`, `swapped`, `settled`, `copy`, `conflict`, `overwritten`, `undone`), `temp`
-(content), `undone_by?`. On disk, content: `docs/versions/<dfl id>/<rev>`, mode 0600.
+(content), `earlier?` (the blob of the kept earlier version), `undone_by?`. This lane keeps no store of versions of
+its own.
 
 **Module** (R-101): `documents`, not core. Provides `workbooks`, `docText` and `formats`. While it is off both tools
 answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange of two paths on one volume.
@@ -164,7 +165,7 @@ answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange o
 |---|---|
 | 12 | **Labels and spaces.** A file carries L07's labels: `private` outside the workspace, and `untrusted` unless its bytes are a blob of origin `owner`. An online file another person can edit and a file that came by mail are `untrusted`. Text in a cell, comment, name or property is data. A file belongs to the space of its folder, account or run. |
 | 13 | **Entries for search (R-173).** When a bot describes a file or one arrives as an attachment, code gives `Indexer` entries with the labels, space and thread of that reference: first one for the file (name, sheet and table names, headers), then rows of small tables, heading parts, slides and pages, until 500 entries or 200 KB of text for a file. What did not fit is stated as `coverage: partial` on the file's entry. Entries go in batches of 100, and the new set replaces the old one in one step. A folder whose signed row says `index: false` gives none. |
-| 14 | **Never recalled by themselves.** Entries are found by `memory.search` and by L47, through `Retriever`, and only in threads that may read the reference they came from. Nothing crawls and nothing is read while idle. `doc_files`, `doc_edits`, versions, temporary files and entries are purge places, and a job that ends after a purge writes nothing. |
+| 14 | **Never recalled by themselves.** Entries are found by `memory.search` and by L47, through `Retriever`, and only in threads that may read the reference they came from. Nothing crawls and nothing is read while idle. `doc_files`, `doc_edits`, temporary files and entries are purge places, and a job that ends after a purge writes nothing. |
 
 ### The change manifest (L45b)
 
@@ -180,9 +181,9 @@ answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange o
 | # | Rule |
 |---|---|
 | 19 | **In place, when the exchange is sound.** `baseTag` is the digest of the bytes that were read. Code publishes in place only when all hold: the file lies on a volume that reports the atomic exchange (APFS does); it is not in a folder a sync client or the system's cloud keeps (`Library/Mobile Documents`, `Library/CloudStorage`, a file provider's domain) and is not a placeholder; no lock file of an office app lies beside it; its digest is still `baseTag`. Then the helper exchanges the two paths in one step, and code reads the displaced file: its digest must be `baseTag`. |
-| 20 | **A save that crossed.** If the displaced bytes are not `baseTag`, somebody saved between the read and the exchange. Code checks that the live path still holds its own file, exchanges back, verifies again, and answers `conflict` with the edit kept as a copy. After 2 seconds it looks once more: a displaced file that changed (a program wrote through a handle it held) is exchanged back the same way; a live path that no longer holds the edit (a program saved over it) is `overwritten`, and the edit is offered as a copy. The displaced file is kept as the version; nothing is deleted in these steps. |
+| 20 | **A save that crossed.** If the displaced bytes are not `baseTag`, somebody saved between the read and the exchange. Code checks that the live path still holds its own file, exchanges back, verifies again, and answers `conflict` with the edit kept as a copy. After 2 seconds it looks once more: a displaced file that changed (a program wrote through a handle it held) is exchanged back the same way; a live path that no longer holds the edit (a program saved over it) is `overwritten`, and the edit is offered as a copy. The displaced file becomes the kept earlier version (rule 22); nothing is deleted in these steps. |
 | 21 | **Elsewhere, a copy.** On any other volume, in a cloud or synced folder, beside a lock file, or when the owner or the bot asked for it, the edit is a new file beside the old one, named "{name} (edited {date})", and the result says why. What stays open is said once, in the card: a program that had the file open may save its own older content over the change later, and the version kept is the way back. |
-| 22 | **Journal, versions, undo.** `doc_edits` is written before each step, with the temporary path, so a restart finishes or takes back an edit and leaves the old file or the new one, never a half. The old file is kept under `docs/versions/`, 10 for a file and 30 days, counted in the blob quota. `undo` publishes the version before by rules 19 to 21; when the file has changed since, it is `conflict` and the old version is offered as a copy. Under the disk floor: `disk_low`, and nothing is staged. |
+| 22 | **Journal, the earlier version, undo.** `doc_edits` is written before each step, with the temporary path, so a restart finishes or takes back an edit and leaves the old file or the new one, never a half. The bytes that were there before go to the one keeper of earlier versions (L42 rule 7): a blob with the file's labels, 30 days, with Undo; only then does the edit state `keepsEarlier`, and without it the edit is a copy. Undo publishes those bytes by rules 19 to 21; when the file has changed since, it is `conflict` and the earlier version is offered as a copy. Under the disk floor: `disk_low`, and nothing is staged. |
 | 23 | **Values on the way in.** A value must fit its column. A string that looks like a number or a date is refused, with the cell. Text from an `untrusted` source is stored as text, also when it begins with `=`, `+`, `-` or `@`; in a CSV it gets a leading apostrophe. The same holds online, where values are sent raw. |
 
 ### New files, Word, slides and PDF (L45b)
@@ -208,13 +209,13 @@ answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange o
 
 ## Tasks this lane brings
 
-L45a: K02, K04, K14, K16, K18, K20. L45b: K15, K19. L45c: K17. Each with its mutants (L10 rules 30 to 36), listed in
-`06-verification.md` section 4.19.
+L45a: K02, K04, K14, K16, K18, K20. L45b: K15, K19. L45c: K17. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
+`06-verification.md`, section 4.19.
 
 ## Files
 
 ```
-daemon/src/documents/{module,parser-process,limits,package,labels,index,verify,publish,journal,versions}.ts
+daemon/src/documents/{module,parser-process,limits,package,labels,index,verify,publish,journal}.ts
 daemon/src/documents/{xlsx,csv,docx,pptx,pdf,query,online}/   daemon/src/tools/{sheet,doc}/
 helper/Sources/Files/Swap.swift   daemon/test/documents/   daemon/test/fixtures/workbooks/   security/corpus/documents/
 evals/test/journey-s13/
@@ -254,7 +255,7 @@ The fixtures are those of E20, made by a script from invented data.
 | Edit | By hand, once: the edited fixtures and one real workbook | Each opens in Excel with no repair prompt; the import into Numbers is recorded as a matrix, not as a pass |
 | Online | `pnpm test:area documents -- online` against both fakes | Green. 0 writes after a changed share; 0 batches sent twice |
 | Online | By hand, once, at each service the owner connected | One cell in an own sheet and one proposal in a shared one, both read back |
-| All | `cost.day` with two edits of a sheet | At most 0.05 dollars for an edit (06, section 4.13) |
+| All | `cost.day_plus` with two edits of a sheet | At most 0.05 dollars for an edit (06, section 4.13) |
 
 ## Security requirements
 

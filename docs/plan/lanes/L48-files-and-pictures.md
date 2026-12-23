@@ -28,7 +28,7 @@ is in it. What a bot sends back, a picture, a chart, a PDF, is shown properly, f
 ## Read first
 
 - `08-rulings.md` R-022, R-025, R-029, R-095, R-114, R-173, R-182, R-183
-- `03-decisions.md` D53; `04-security.md` SEC-205, ST-106; SEC-024, SEC-025, SEC-110 to SEC-112
+- `03-decisions.md` D53; `04-security.md` SEC-206, ST-106; SEC-024, SEC-025, SEC-110 to SEC-112
 - `07-contracts.md` section 2 (`blobs`, `blob_notes`); section 4 (`POST /blobs`, `POST /threads/{id}/messages`); section
   5 (`file`); section 6 (`look`, `send_card`); section 7 (`ContentPart`, `ModelClient`); section 8 (`media`); section 11
 - `06-verification.md` sections 4.13 and 4.21
@@ -161,7 +161,8 @@ gives blobs, never paths.
 
 ## Tasks this lane brings
 
-L48b: K13, K34. Mutants in `06-verification.md` section 4.19.
+L48b: K13, K34. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
+`06-verification.md`, section 4.19.
 
 ## Files
 
@@ -206,7 +207,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 | Reading | `pictures.policy`, `AttachPrepare`, `pictures.copy` | 0 bytes of a picture to a provider the space does not allow; 0 pictures with a location and 0 originals in any request |
 | Reading | `pictures.requests`; `cost.picture` on the scripted prices | Exactly 1 request with pixels for a picture; a picture adds at most 0.03 dollars to its turn, twelve in one message at most 0.10 |
 | Reading | `pnpm evals:live --suite pictures --cap 1` | On each provider of the catalogue that lists `images`: the receipt's total and the whiteboard's three words are read right from the model copy |
-| Both | `cost.day` with three pictures | As 06, section 4.13 |
+| Both | `cost.day_plus` with three pictures | As 06, section 4.13 |
 
 ## Security requirements
 
