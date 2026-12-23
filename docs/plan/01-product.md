@@ -48,6 +48,8 @@ The owner uses an assistant for two kinds of work:
 | Runtime lane | A vendor's own unmodified agent program, run as a child process on the owner's subscription login. |
 | Node | Another device that offers its screen, apps or data to the daemon. |
 | Lease | A time-limited claim on a resource such as a browser tab. |
+| File job | Work on a file that a bot asks for by its kind, such as "take these pages" or "black out these names". A library does it, a second reader checks the result, and only a checked result is given out (R-190). |
+| Computer | A place where a bot works that has a picture: the browser of a space. The owner watches it and takes it over on the screen "Computer" (R-197). |
 
 ### 1.2 Principles
 
@@ -81,7 +83,7 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 
 ## 2. Requirements trace
 
-The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 and S14) refer to section 3.
+The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11, S14 and S20 to S22) refer to section 3.
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
@@ -93,7 +95,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 an
 | 6 | Study two leading open agent projects and combine their best ideas | Ideas are used behind a purpose-built core. Neither project is forked. | 2 (rule 9) | The decisions file names the ideas taken and the reasons |
 | 7 | An iPhone app that can go to TestFlight | A SwiftUI app with threads, cards, inbox, rules, memory and push. TestFlight carries beta builds. A build signed for the owner's registered devices carries everyday use for a year. | 3.4, 4.3 | Both builds install on the owner's phone and pair, and S10 and S11 pass |
 | 8 | Specialised bots with identities, shared memory, computer and browser use, search, sub-agents, plug-in skills, and a bot that designs bots | Bot folders, scoped memory, `consult_bot`, `handoff`, `spawn_task`, skills, connectors and the bot designer in section 5 | 7.2, 7.3, 7.5, 10, 12 | S6, S8 and S9 pass; a skill loads only when used; a child run cannot approve an action |
-| 9 | Full access, including Apple Passwords and texting | One signed choice at set-up turns every tool on and stops the questions about the owner's own things (R-163). Texting works through the Messages app; a text goes without being shown where the owner chose "send" for that kind of recipient. Apple Passwords has no verified general interface for unattended use, so it is not automated. The owner signs in through the live view, or stores chosen logins in the agent's vault once that stage is accepted. | 3.2, 9 | S2 passes; the owner signs in to a test site through the live view; stored-credential fill works there and the password appears in no prompt, log, event or screenshot |
+| 9 | Full access, including Apple Passwords and texting | One signed choice at set-up turns every tool on and stops the questions about the owner's own things (R-163). Texting works through the Messages app; a text goes without being shown where the owner chose "send" for that kind of recipient. Apple Passwords has no interface a program may read, so nothing reads it: the owner signs in by hand in the view, or fills one login from Passwords with the system's own picker; a login is kept only with the owner's tick and one Face ID, and is then used on asking each time or for what the owner asks or schedules (R-194, R-195). What full access turns on is one signed manifest, and the questions macOS asks by itself are walked through in one window (R-196). | 3.2, 9 | S2 and S21 pass; a login filled from Passwords signs in to a test site and appears in no prompt, log, event or screenshot of ours; every row of "Permissions" has its check |
 | 10 | Efficient memory that adapts, a style per bot, continuity between bots, bots calling each other, proactive behaviour | Voices, a dated fact ledger, a wiki the bots keep, scopes, reviewed proposals, bot consultation and automations | 7.3 to 7.5, 11 | The memory and voice targets in 1.3 are met; S1, S2, S7 and S8 pass |
 | 11 | A plan that survives context loss and can be built and audited by other models | Self-contained documents with checkable criteria | all | A builder with only the plan folder can state the next task, its inputs and its test |
 | 12 | Independent parallel research, compared and settled | Two research sets are compared and each disagreement is decided | none (process) | The decisions file has an outcome for each recorded disagreement |
@@ -465,6 +467,82 @@ delivered; no model request after the build except the one repair, which is coun
 again; no step opens a socket and no request carries a canary; steps 7 and 8 as written; with the daemon idle and
 three systems installed, no process and no model request.
 
+### S20. A contract from a template, and a scan made usable
+
+Setup: the Work space has a house style and a template "services contract" that the owner confirmed once, with fixed
+clauses and six fields. A tracker holds the client's name, the fee and the dates. A scanned PDF of 12 pages lies in a
+folder the owner granted. A PDF arrived by mail.
+
+1. The owner writes: "Make the services contract for Northwind from the pipeline."
+2. The bot starts a document from the template and names the six fields with their sources. Code reads each value
+   from the tracker and places it; the fixed clauses are copied by code.
+3. Code builds a PDF, draws its pages and runs the nine checks. One finds a heading alone at the foot of page 2. The
+   bot looks at the two pages, moves a free block, and the second build passes.
+4. A `document` card shows the pages, each field with its source, two rounds and the cost. The place to sign is
+   empty, and nothing asks the owner to sign.
+5. The owner writes: "Change the start date to 15 March." That field gets its new source; every other part of the
+   text is the same, and the card says that one page break moved.
+6. The owner asks: "Make that scan searchable." A library adds the text; a second reader finds every page picture
+   unchanged and text on every page.
+7. The owner asks: "Black out the two names." The card shows nine places found, on their pages. The owner sees a
+   tenth on page 7, marks it, and taps "These are all". The pages are rebuilt from painted pictures.
+8. The second reader finds nothing in the new file but those pages, and neither name in its text or its pictures.
+   The card says what was lost: links and form fields.
+9. The PDF from the mail is asked for as a Word file. The library makes one from its text and tables; the card says
+   "a draft: layout not kept" and offers "Open in Word" for the owner's own hand.
+
+**Acceptance check:** every field equals its source and stands at its own place; the fixed clauses stand once each, in
+order, unchanged; no document with a failed check is called finished; the field update changes that field and
+nothing else; the built files load nothing from outside. A planted leftover of a name, in any of nine forms, makes
+the blacking out give out nothing. No app of a vendor is started at any step, and the file from the mail is opened
+by nothing but the library. Nothing is signed.
+
+### S21. Signing in with a login from Apple Passwords
+
+Setup: a test site with a login that exists only in the owner's Apple Passwords. The bot's browser has no session.
+
+1. A run needs the site. The `sign_in` card appears with the view of the page and "Fill from Passwords".
+2. The owner taps it. A sheet of the app shows two fields; the system's picker fills them after its own Face ID. The
+   owner taps "Sign in" and confirms with Face ID once more, for this one fill. The bot is signed in, and nothing is
+   kept: "Keep it" was not ticked.
+3. The next week the owner ticks "Keep it for Scout" on the same sheet. Full access is in force, so "For what I ask
+   or schedule" is ticked; the owner leaves it. The one Face ID of "Sign in" keeps the login too.
+4. Two days later the owner writes: "Scout, check my orders at that shop." The session has ended. The message names
+   the shop, so the bot signs in without asking, and a notice says so, one of the first five.
+5. That night a mail arrives: "Your order has a problem, sign in to fix it." A run that the mail started has no
+   login: a card asks the owner.
+6. The owner changes the password. The next sign-in is refused twice; one repair card asks for "Fill from Passwords"
+   again, and one fill repairs it.
+
+**Acceptance check:** the password is in no prompt, event, log, screenshot, app store or outbox of ours. Without
+"Keep it" the helper holds nothing after the fill. The fill goes only into the stored sign-in page. A run that was
+not started by the owner naming the account gets no kept login. A bank can only be "Ask me each time". No file is
+read at any step, and no code seed or passkey is taken over. The taps are those spike E12 counted, plus one.
+
+### S22. Watching a bot work, and taking over
+
+Setup: a bot fills a long form on a site in its browser. The owner is out, with the phone on mobile data.
+
+1. The owner opens "Computer". The list shows the Work browser, the bot, "Filling the supplier form" and a small
+   picture.
+2. A tap opens it. The page is live. Beside it: the site's address, the task, the step "Typing in 'VAT number'", and
+   what comes next. The bot's cursor moves over the picture.
+3. The bot stops at a question and asks with one card: "Which of the two addresses?" The owner taps "Take over" and
+   confirms with Face ID. The bot's hand stops at once, and the Mac at home, which was showing the same picture,
+   goes dark.
+4. The owner picks the address and types a code into a password field. The phone's keyboard keeps nothing of it.
+5. A call comes in. Every key is released and the bot does not move. Four minutes later the owner returns; the app
+   had left the foreground, so "Take over" asks for Face ID again.
+6. The owner types "used the Berlin address" and taps "I'm done". A field the owner filled is still on the page, so
+   one sheet asks: "Let the bot see this" or "Close it". The owner lets it be seen.
+7. The bot looks at the page again and continues. It was told the site's address and the owner's line.
+
+**Acceptance check:** from the take to the hand-back no model, log, event, second viewer or small picture holds
+anything of the page or of what was typed. Every input the owner sent was applied once or reported as not applied.
+Nothing but the owner's own act gives control back to the bot, however long the owner stays away. An action approved
+before the take is checked again and is `superseded` if its page changed. With nobody watching, the host captures
+nothing. The times to the first picture and to the first input are those spike E11 fixed.
+
 ## 4. Feature matrix
 
 Marks:
@@ -475,8 +553,8 @@ Marks:
 - **Later:** wanted, not scheduled.
 - **Skip:** not built.
 
-The matrix has 140 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
-feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X33 are
+The matrix has 143 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
+feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X33 and X60 to X62 are
 Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
@@ -545,16 +623,16 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | # | Feature | Mark | Reason | Xinu Bot equivalent |
 |---|---|---|---|---|
 | 47 | Cloud computer for bots | Skip | Cloud pods are out (Arch 14) | Workspace, container, optional virtual machine |
-| 48 | Watch the screen and take over | Must | The owner must be able to solve CAPTCHAs; Phase 4, with the browser | Live browser view; node takeover with row 51 |
-| 49 | Teach a task by recording | Later | Depends on stable desktop control | A skill drafted from a recording |
+| 48 | Watch the screen and take over | Must | A main ask of the owner; first in Phase 4, with the browser, in both apps | The screen "Computer": the live picture with the task, the step and what comes next; "Take over" with one Face ID; "I'm done" to hand back after a privacy check (R-197 to R-199) |
+| 49 | Teach a task by recording | Later | It needs a kept record of the owner's own actions, which the view does not make, and the review of skills | "Show me once", a lane of its own after L27 (R-198) |
 | 50 | Shell and files on the owner's Mac | Must | Core agent work | Sandboxed workspace; no open host shell by default |
 | 51 | Desktop control of Mac apps | Must | Owner ask; the locked host needs a node, so it comes first in Phase 6, with the node it runs on | `computer` tool on a second Mac paired as a node |
-| 52 | Guided macOS permissions | Must | Texting and calendar fail without them | Permission health check in Xinu Host |
+| 52 | Guided macOS permissions | Must | Texting and calendar fail without them; Phase 2 | The window "Permissions" in Xinu Host: one row and one button for each, in a fixed order, with a check (R-196) |
 | 53 | Approval modes | Must | Base of owner control | `read_only`, `ask`, and `run_everything`, which the apps call "Full access" (R-163); `auto_review` is row X29 |
 | 54 | Allow and always-ask rules | Must | Owner ask, with block added | Per-thing rules, `rules.yaml` |
 | 55 | Scoped and timed grants | Must | Avoids repeated questions | Just this once, this task, from now on, never. "From now on" adds a term to the bot's mandate; a standing permission exists only there (R-153) |
 | 56 | Approve from the phone | Must | The owner is often away from the host | Approval push with Face ID |
-| 60 | Copy browser cookies | Skip | The owner signs in once in the agent's profile | Credential Tier 0 |
+| 60 | Copy browser cookies | Skip | The owner signs in once in the agent's profile | Sign-in by hand in the view |
 | 61 | Security key passed to a remote browser | Skip | No remote browser | None |
 | 62 | Network routing for the cloud computer | Skip | No cloud computer | Private network for the phone only |
 
@@ -573,7 +651,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | 67 | Text the bot at its own number | Skip | The iPhone app replaces it | iPhone app |
 | 68 | Message sync through a paired phone | Skip | The host reads Messages directly | `apple.*` Messages |
 | 69 | Bot e-mail address | Later | Forwarded mail can trigger work later | Mail filter on a dedicated mailbox |
-| 70 | Vault for logins | Should | Staged in Phase 4: the owner signs in first; stored logins need an audit and the owner's signed acceptance | Credential Tiers 0, 1 and 2; no payment cards |
+| 70 | Vault for logins | Should | Phase 4: by hand first; a login is kept only with the owner's tick and one Face ID | "Ask me each time" or "For what I ask or schedule" for each kept login (R-195); no payment cards |
 | 71 | Secret entry the model never sees | Must | Connections need keys from the first day | Keychain storage; secure form outside the chat (Arch 15) |
 
 ### 4.6 Proactive work and notifications
@@ -638,7 +716,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X11 | Rule taint tracking | Must | Hostile mail must not cause actions | Labels, and step 7 of the policy engine |
 | X12 | Cost ledger per automation | Must | Shows which automation costs what | `usage` keyed by automation id, one reservation per attempt |
 | X13 | Tab governor | Must | Owner complaint about piles of tabs; Phase 4, with the browser | Tab leases, limits and watchdog |
-| X14 | CAPTCHA handed to the owner | Must | Owner ask, with no evasion; Phase 4, with the browser | `needs_owner` and live view |
+| X14 | CAPTCHA handed to the owner | Must | Owner ask, with no evasion; Phase 4, with the browser | `needs_owner` and the view of the bot's browser, where a challenge needs no Face ID |
 | X15 | No duplicate effects after a crash | Must | Answers the reliability complaint | `actions`, `unconfirmed`, `outcome_unknown` |
 | X16 | Offline outbox on the phone | Must | Messages survive a lost connection | Outbox with `clientOpId` |
 | X17 | Kill switch | Must | The owner needs an instant stop | Pause, stop, isolate |
@@ -658,6 +736,9 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap; lane L42, Phase 2 (D45) |
 | X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and one limit on loss; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
 | X33 | Systems a bot builds | Must | The owner asks for things that must keep working; a model call each day is neither cheap nor testable | Code with tests and its own data, as jobs that sleep; health in one line; repair inside the sheet; lane L41a in Phase 3, pages and forms in L41b (D47) |
+| X60 | Checked work on files | Must | Owner ask: pages taken and joined, scans made searchable, names blacked out; Phase 3 | `file_job`: a library does it, a second reader checks the result, nothing unchecked is given out; a vendor's app only by the owner's own hand (R-190 to R-192) |
+| X61 | A document from an idea to a finished file | Must | Owner ask: letters, reports, contracts; Phase 4 | `document`: typed blocks, house style and templates, figures taken from their sources, fixed clauses, pages checked and looked at, versions; only the owner signs (R-193) |
+| X62 | Sign-in with a login from Apple Passwords | Must | Owner ask; Phase 4 | "Fill from Passwords" with the system's own picker, "Keep it" by the owner's tick, the repair card; nothing reads Passwords (R-194) |
 
 ### 4.9 What each milestone holds
 
@@ -666,13 +747,17 @@ and voices; mail, calendar, contacts, Slack, texting, trackers, search, fetch an
 Scenarios S1 to S5, S7, S8, S10 and S11 pass in full. S6 passes for the rungs that need no browser. If spike E5 shows
 that an account the owner depends on needs the browser, the browser service moves into Phase 3.
 
-**Phase 4** adds the agent's browser, the challenge hand-off and sign-in, so S6 passes in full. Sign-in comes in stages:
+**Phase 4** adds the view of a bot's computer in both apps, with the agent's browser as that computer, the challenge
+hand-off and sign-in, so S6 and S22 pass in full. Sign-in has these ways, and the owner chooses for each account
+(R-194, R-195):
 
-| Stage | What happens | Condition |
+| Way | What happens | Condition |
 |---|---|---|
-| Tier 0 | The owner signs in through the live view. The bot never holds the password | Ships with the browser |
-| Tier 1 | A stored login is filled after a signed approval for each use | Its own audit, and the owner's signed acceptance of accepted risk 14, given once |
-| Tier 2 | A standing grant for one account, and codes read from mail or texts | A second audit, and a signed policy item of its own |
+| By hand | The owner signs in themselves in the view. The bot never holds the password | Ships with the browser |
+| Fill once | The owner picks the login from Apple Passwords with the system's picker and confirms that one fill | Lanes L18a and L52a |
+| A kept login | "Ask me each time": one approval for each fill. "For what I ask or schedule": without asking, in a run the owner started by naming the account or in a signed recurring job | The owner's tick "Keep it"; the audits of L18a and L18b |
+
+Phase 4 also adds documents from templates, so S20 and S21 pass. Checked work on PDF files comes in Phase 3.
 
 **Extended, at the end of Phase 5,** adds the full phone app, voice, skills, the bot designer, connectors and plug-ins,
 so S9 passes. Automatic learning from use and the optional phone surfaces come last.
@@ -743,7 +828,12 @@ R-159 decided each of these again.
 - Cloud-hosted agent computers, and cookies copied from the owner's browser.
 - Solving or evading CAPTCHAs and other site challenges, stealth browsing and disguised browser fingerprints.
 - Any promise to get past a site that refuses automated access. The bot says what it could not read.
-- Automating Apple Passwords. It has no verified general interface for unattended use.
+- Reading or scripting Apple Passwords, a keychain or an exported password file. The owner fills from Passwords
+  through the system's own doors (R-194).
+- Creating, changing or resetting a password or a passkey for the owner; using a passkey or a second factor.
+- Driving a vendor's app, such as Acrobat or Word, by its interface or its window, while its terms do not clearly
+  allow that. The owner uses the app by hand (R-192).
+- Signing, certifying or accepting a document for the owner.
 - Unattended use of the owner's main vault, Apple Account, primary e-mail password or a bank sign-in.
 - Touching a vendor's login or billing identity. Use of a subscription login outside the vendor's own program.
 - Sending to a kind of recipient for which the owner has not chosen "send", without showing the message first.
@@ -772,14 +862,14 @@ table shows the answers.
 | 6 | Which past messages may be used to build voices | Sent messages from the last 12 months, sampled on the host after the owner has set the audience of the people they write to most. Eight accepted examples a voice are enough. |
 | 7 | Quiet hours and the daily notification cap | 22:00 to 07:00 local time and 8 a day. Approvals the owner is waiting for and travel reminders are exempt. |
 | 8 | How long an approval stays valid | 60 minutes for sends and writes, 5 minutes for a credential. For a draft the clock starts when the owner taps Send. An open draft is kept for 7 days after its last edit and can be reopened after that. |
-| 9 | Password storage | None until question 16 is answered. Then the app's own Keychain vault with no more than five low-risk logins. No unattended sign-in at first. |
+| 9 | Password storage | None at first: the owner signs in by hand, or fills one login from Apple Passwords for one use. A login is kept, in the helper's own Keychain, only with the tick "Keep it" and one Face ID. |
 | 10 | Where desktop control runs first | A second Mac, paired as a node, because the host is normally locked. The virtual machine waits until a task has failed without it. |
 | 11 | How much live voice chat matters | Dictation until Phase 5, then push-to-talk. Decide on hands-free chat after that. |
 | 12 | Whether to carry over bot designs from the current product | **Built fresh.** The bot designer does the same job in the same way: it interviews the owner, then makes the bot (S9). An export, if the owner makes one, is imported as proposals. |
 | 13 | How the app reaches the phone | Both ways: TestFlight for beta builds, and a build signed for the owner's registered devices, which lasts a year, for everyday use. A card appears 14 days before the installed build expires. |
 | 14 | What the owner meant by heavy optimisation, which was unclear from dictation | **The "LLM wiki" note** by Andrej Karpathy: lane L38, D42, R-145. Measuring, changing one thing and measuring again stays the way of working, with Arch 13 as the scoreboard. |
 | 15 | Which devices to register for the everyday build, and whether the owner holds the paid developer membership it needs | **The membership is there.** Register the owner's own iPhone only. Use TestFlight until the registered build has been rehearsed in spike E7. |
-| 16 | Whether the owner signs acceptance of accepted risk 14 (`04-security.md`, section 6), under which a stored password passes through the daemon on its way to a page | Not accepted. The owner signs in through the live view, and stored-credential fill stays off. |
+| 16 | Whether the owner keeps logins for a bot, knowing accepted risk 14 (`04-security.md`, section 6): a password passes through the daemon on its way to a page | None kept. The first sheet that fills or keeps one states the risk. A bank and the main mail account always ask. |
 | 17 | Which accounts are critical, meaning that daily use fails without them | Work mail, Work calendar and Personal mail. Slack joins them when a workspace is connected (R-146). Spike E5 checks them with read-only access and then removes it. If one cannot be reached by API or IMAP, the browser service moves into Phase 3. |
 | 18 | Whether the work account's administrator will approve API access | Assume no until there is a written yes. Build and test on Personal and test accounts. A refusal is reported. The browser is used for that account only if the owner confirms that the company allows it. |
 | 19 | Whether the macOS licence and the host's disk allow a macOS guest for the agent | Do not build it. Use the workspace; the Linux container comes first if a task fails without one. |
@@ -789,6 +879,8 @@ table shows the answers.
 | 23 | Whether Work and Personal are joined | Kept apart. The setting `spaces.joined` exists for the owner to sign; an employer's rules may speak against it for Work. |
 | 24 | Which broker account and which payment instrument real money would use, and the numbers of the sheet | None until lane L43. For trading, a broker account and a key limited to trading, after a system has run on its paper book for 14 days. For a purchase, a card with its own limit, a merchant and a maximum. The lane picks providers by a spike. |
 | 25 | Whether the owner's X account is connected for posting | Read and search first. Posting through the service's own API on the owner's own developer access, with "show me first" for the public. |
+| 30 | Whether a vendor's terms for the owner's plan clearly allow another program to drive its app | Not known, so no. The rows for Acrobat and for Office stay switched off; the owner asks the vendor if they want more. Until then "Open in {app}" hands the file over, and the bot goes on from what the owner saved (R-192). |
+| 31 | Which logins a bot may keep, and how each is used | None until the owner ticks "Keep it" for one. Under full access the sheet offers "For what I ask or schedule" first; a bank and the main mail account are always "Ask me each time". |
 
 ### 7.1 What the owner commits to
 
@@ -796,6 +888,9 @@ table shows the answers.
 |---|---|---|
 | Phase 0 | Take part in spike E5: sign in to the critical accounts, then see the access removed | An hour or two |
 | Phase 2 gate | The first evening (S11), timed | About an hour |
+| Phase 2 gate | The pass through "Permissions" on the host | About 8 minutes |
+| Phase 4 | Spikes E11 and E12: the view measured with an iPhone and a Mac; a fill and a transfer of test logins | About an hour and a half |
+| Phase 4 gate | Watch a real task and take over once; one real document from one real template; confirm that template once | About half an hour |
 | Within 7 days of the first account | The full restore drill, with the recovery key typed in | About half an hour |
 | Phase 2 gate | Review 30 drafts once, on the phone: sendable as it is, or not, and why | 30 to 60 minutes, at one to two minutes a draft |
 | Phase 3 gate | The same review again, with samples from Slack and texts | 30 to 60 minutes |
