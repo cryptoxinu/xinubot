@@ -948,43 +948,40 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
-| L42a | fact | `ActionFacts.reach`, `.undoable`, `.ownStore` | `own`, `others` or `money`, none meaning `others`; whether the effect can be taken back; for a store, what its connector read about who has access (`only_owner`, `shared`, `unknown`), read again at dispatch (R-155, R-163) |
-| L42a | type | `Condition` | `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. `registerFloor` takes which list a condition is on: one a term may cover, or one only a signature meets |
-| L42a | internal write | the free list | the operations of R-155; the count of free reminders, automations and systems, 20 for each bot in the owner's day |
-| L42a | script | `Script.reads` | whole addresses a script without a sheet may name; the daemon fetches them and hands it the bodies. `Script.hosts` needs a sheet (R-155) |
-| L42b | policy item | `full_access` | `on`, signed, or `ask_first`, recorded from the device. With `send.<kind>` for the six kinds (`show`, `send`), a bot's mode and `spaces.joined` it is checked against its signature at every use. `text_grants` goes |
+| L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read in precheck: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` (R-269) |
+| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_tier1`, `install`, `more_authority`, `money`. `registerFloor` returns every one that applies |
+| L42a | internal write | the free list | The operations of R-155; the count of free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
+| L42b | policy items | `full_access`, `send.<kind>` | `on`, signed, or `ask_first`, from the device; `show` or `send` for each of the six kinds. Settings of R-265. `text_grants` goes |
 | L42b | type | `RecipientKind` | `known`, `wrote_first`, `new`, `group`, `public`, `site` |
-| L42b | column | `contacts_sent.origin` | `sent_import`, `owner_send`, `owner_confirmed`, `bot_send`; only the first three prove that the owner wrote to someone |
-| L42b | route | `GET /setup` | the row `access`, after `ask`: done when `full_access` has either value |
+| L42b | columns | `contacts_sent` | Its key gains the account's `binding`. `sent_import_at?`, `owner_send_at?`, `owner_confirmed_at?`, `bot_send_at?`: one proof never removes another |
+| L42b | route | `GET /setup` | The row `access`, after `ask`: done when `full_access` has either value |
 | L42c | table | `mandates` | `id` (prefix `mnd`), `version`, `revision`, `bot`, `space`, `everyday`, `purpose`, `purpose_by`, `source?`, `reach`, `balance`, `report`, `away_days`, `state` (in_force, stopped, ended, suspended), `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `stopped_at?`. `purpose`, `source`, `reach`, `balance` and `body` are `content` |
-| L42c | columns | `grants`, `runs`, `automations`, `usage` | `grants.mandate_id?`, `.covers`, `.per_day?`, `.same_text?`, `.errand?`; `runs.mandate?`; `automations.mandate_id?` and the hold cause `mandate`; `usage.mandate?` and `usage.attended` (`yes`, `no`, `unknown` for rows from before) |
-| L42c | limits | `mandate_day:<id>`, `mandate_month:<id>` | `LimitName` gains `mandate_day` and `mandate_month` |
-| L42c | event, card | `mandate.changed`; `mandate` | The card is the sheet, drawn by code, with `baseRevision` and `changes[]`; its renewal form lists up to 40 mandates. It takes the place of `grant_renewal`, which stays readable in history |
-| L42c | routes | `/mandates` | `GET /mandates`; `POST /mandates/pending`; `POST /mandates/confirm` **K**; `POST /mandates/renew` **K**; `POST /mandates/{id}/shrink` and `POST /mandates/{id}/stop`, device only. `POST /actions/{id}/decision` may carry one term and, the first time, the everyday sheet. `GET /usage` takes `from`, `to` (a stretch `[from, to)`) and `attended`. The grant made in Settings through `/policy/pending` goes |
-| L42c | tool | `mandate` | deferred; read: `status` (the mandates of this bot in this space, and what is left). internal_write: `propose`, which only stages a sheet. Lane L42 |
-| L42d | policy item, route | `send.replies_per_day`; `GET /activity` | The count of R-164, 0 to 200, 20 by default. The list "Done for you": each act done unasked, by mandate and term, with its text or target, its state and Undo while it lasts |
+| L42c | columns | `grants`, `runs`, `automations`, `usage` | `grants.mandate_id?`, `.covers`, `.per_day?`, `.same_text?`, `.errand?` (a digest; content); `runs.mandate?`; `automations.mandate_id?` and the hold cause `mandate`; `usage.mandate?`, `usage.attended` (`yes`, `no`, `unknown`) and the time and period of the request |
+| L42c | limits | `mandate_day:<id>`, `mandate_month:<id>` | `LimitName` gains `mandate_day` and `mandate_month`. The generic raise of a limit does not reach them |
+| L42c | event, card | `mandate.changed`; `mandate` | The card is a selection drawn by code, with `baseRevision` and `changes[]`. It takes the place of `grant_renewal`, which stays readable in history |
+| L42c | routes | `/mandates` | `GET /mandates`; `POST /mandates/pending`; `POST /mandates/confirm` **K**, which takes a `Selection`; `POST /mandates/{id}/shrink` and `/stop`, device only. `POST /actions/{id}/decision` may carry a `Selection`. `POST /grants/{id}/revoke` of a term raises the mandate's revision. `GET /usage` takes `from`, `to` (a stretch `[from, to)`), `attended` and `mandate`, and reports held amounts. The grant made in Settings through `/policy/pending` goes |
+| L42c | tool | `mandate` | deferred; read: `status`. internal_write: `propose`, which only stages a selection. Lane L42 |
+| L42d | policy item, route | `send.replies_per_day`; `GET /activity` | The count of R-164, 0 to 200, 20 by default. The list "Done for you" |
 
 ```ts
 type Subject = /* as in section 7, and */ { kind: 'job'; bot: string; name: string }          // an automation or a system
   | { kind: 'packages'; digest: string } | { kind: 'recipients'; account: string; handles: string[] }   // the exact set
-  | { kind: 'errand'; errandId: string; origin: string };
+  | { kind: 'errand'; digest: string };                                                        // one errand record
 type SubjectClass = { kind: 'people'; account: string; handles: string[] }                     // at most 200
   | { kind: 'domain'; account: string; domain: string } | { kind: 'contacts_group'; account: string; group: string }
   | { kind: 'wrote_first'; account: string };
 // GrantBody gains optional fields only, so a body signed before keeps its bytes:
-//   subject: Subject | SubjectClass; mandateId; covers: Condition[]; perDay (1 to 1,000, counts recipients);
-//   sameText (5 to 200); errand: { sources: ErrandSource[]; files: string[]; submit: boolean }
+//   subject: Subject | SubjectClass; mandateId; covers: Condition[]; perDay (1 to 1,000); sameText (5 to 200);
+//   errand: { digest: string; notAfter: number; submits: 0 | 1 }
 type MandateBody = { kind: 'mandate'; mandateId: string; version: number; baseRevision: number; bot: string;
   space: string; everyday: boolean; purpose: string; purposeBy: 'owner' | 'bot'; source?: string;
-  grants: string[];                                   // the digests of its terms, in order: 0 to 40
-  reach: { sites: string[]; packages?: string; secrets: string[]; reads: string[]; diskMb: number };  // 64 a list
+  grants: string[];                                   // the digests of all terms of the resulting sheet, in order: 1 to 40
+  reach: { uses: Use[]; packages?: string; reads: string[]; writes: string[]; tools: string[]; forms: string[];
+    diskMb: number };                                 // Use: section 13.4; 64 entries a list
   balance: { modelDayMicro: number; modelMonthMicro: number };
   report: 'each' | 'brief' | 'weekly' | 'failures'; awayDays: number; notAfter: number };
-type RenewalBody = { kind: 'renewal'; items: { mandateId: string; revision: number; notAfter: number }[] };  // 1 to 40
+type Selection = { pendingId: string; sheet: OwnerSigned; terms: SignedAuthority[]; access?: OwnerSigned };
 type Change = { field: string; from: JsonValue; to: JsonValue };          // derived by code from the two typed sheets
-// POST /mandates/pending -> { pendingId, baseRevision, sheet, terms: GrantBody drafts, changes?: Change[] }
-// POST /mandates/confirm -> { pendingId, mandate: OwnerSigned, terms: SignedAuthority[] }    all rows or none
-// POST /mandates/{id}/shrink -> { baseRevision, removeTerms?, lower?: Partial<balance and counts>, notAfter? }
 ```
 
 ### 13.2 L19a, reminders and code first (R-165 to R-168)
@@ -994,7 +991,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | card | `reminder` | text, `dueAt`, `late?`, `every?`, `source?`; created by `engine`; owner actions done, snooze, edit |
 | routes | `/reminders` | `POST /reminders` `{bot, text, at?, every?, tz?, until?}`; `POST /reminders/{bot}/{slug}/state` with `done`, `snooze`, `edit`, `remove`, `undo`. Device only |
 | tool | `schedule` | read: `guide`. internal_write: `remind`. `create`, `update` and `enable` are internal writes for an automation that is free |
-| file | `automation.json` | exactly one of `prompt`, `script` and `job` (`runner`, `params`); `why?`; `provenance` gains `system` |
+| file | `automation.json` | exactly one of `prompt`, `script` and `job` (`runner`, `params`); `why?`; `script.reads?`, whole addresses the daemon fetches; `provenance` gains `system` |
 | policy item | `reminders.store` | `xinu` or `apple` |
 | route | `GET /automations` | each row gains its form (`code`, `check`, `model`) and its cost line |
 
@@ -1002,25 +999,26 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 
 | Default | Value | From |
 |---|---|---|
-| A mandate | ends after 90 days, 365 at most; renewal card 7 days before; `awayDays` 3, from 1 to 365; 1 to 40 terms; purpose 200 characters; 64 entries in a list of reach; 200 people in a list; a renewal names 1 to 40 | L42c. It replaces "Length of a standing grant" |
-| Free things a bot may make | 20 new reminders, automations and systems for each bot in the owner's day | L42a |
-| Full access | recommended at set-up; "send" for people the owner has written to, "show me first" for the other five kinds; a package pinned by digest and proved 7 days old; Sent history read for 12 months and 2,000 addresses an account | L42b |
-| Replies inside their thread | `send.replies_per_day` 20; the undo time of every send, 10 seconds | L42d |
-| Ask gates | `asks.week1` 2, `asks.week6` 6, and the four days of R-161: 0, 1, 1 and 1, 1 and 0 | L42b. They replace "Signature gates" |
+| A mandate | ends after 90 days, 365 at most; a term the helper checks, 30 days; renewal card 7 days before; `awayDays` 3, from 1 to 365; 1 to 40 terms; purpose 200 characters; 64 entries in a list of reach; 200 people in a list | L42c. It replaces "Length of a standing grant" |
+| Free things a bot may make by itself | 20 new reminders, automations and systems for each bot in the owner's day | L42a |
+| Full access | recommended at set-up; "send" for people the owner has written to, "show me first" for the other five kinds; a package pinned by digest and proved 7 days old; Sent history read for 12 months and 2,000 addresses an account; a move to the Trash of at most 20 items, 100 in the owner's day; an earlier version of a changed file kept 30 days | L42a, L42b |
+| Replies inside their thread | `send.replies_per_day` 20, for the owner; the undo time of every send, 10 seconds | L42d |
+| Ask gates | the days of `06-verification.md`, section 4.16 | L42. They replace "Signature gates" |
 | Shortest interval of an automation | 5 minutes for code and for a model behind a check; once in 24 hours for a prompt alone | L19a |
 | Reminders | text 500 characters; 200 not done for each bot; a single one is delivered up to 30 days late; snooze 10 minutes, 1 hour, tomorrow at 09:00 | L19a |
 | Quiet days | a still day: 0 model requests and 0 dollars; an away day: at most 60 and 0.10 dollars | L19a |
-| Jobs on a busy host | background priority, 2 worker threads; wait for the host at most 10 minutes (a step of a system 30, at most 240); 2 gates or scripts and 1 step of a system at once; catch-up 2 minutes after a start, once, one at a time | L19a, L41a |
+| Jobs on a busy host | background priority, 2 worker threads; wait for the host at most 10 minutes; 2 gates or scripts and 1 step of a system at once; catch-up 2 minutes after a start, once, one at a time | L19a |
+| A step of a system | 300 seconds and 1,024 MB, at most 1,800 and 4,096; 2,000 requests and 200 MB a run; a system's folder 500 MB, at most 5,000; all systems 10 GB | L41a |
 
-### 13.4 L41, systems, pages and small apps (R-180 to R-184)
+### 13.4 L41, systems, pages and small apps (R-280 to R-284)
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
 | L41a | tables | `systems`, `system_orders`, `system_marks` | As the L41 brief lists them. The orders and marks are `content` |
 | L41a | routes | `/systems` | `GET /systems`; `GET /systems/{bot}/{slug}`; `POST /systems/{bot}/{slug}/state` (`pause`, `resume`, `stop`, `rollback`, `remove`, `restore`; device only); `POST /systems/{bot}/{slug}/steps/{step}/run` |
-| L41a | event | `system.changed` | bot, slug, version, state, health |
-| L41a | tool | `system` | deferred. read: `list`, `status`, `logs`, `try`. internal_write: `checkout`, `run_step`, `pause`, `rollback`, `remove`, and `propose` for a system that is free. external_effect: `lock` (condition `package`), `propose` otherwise (condition `automation`). Labels: `logs` and `try` return untrusted. Lane L41 |
-| L41a | files | `bots/<bot>/systems/<slug>/` | `system.json`, `src/`, `tests/`, `pyproject.toml`, `packages.json`; content |
-| L41a | paths | `systems/<bot>/<slug>/`, `toolchains/` | A system's `store/`, `keep/`, `out/`, `env/` and `runs/`: content, written only by that system's steps, no tool. The pinned resolver and Python: metadata |
-| L41a | job | `system` | The runner of a step: `automation.json` with `job: { runner: 'system', params: { slug, step } }`, written by code |
-| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{step, form}` |
+| L41a | event | `system.changed` | bot, slug, version, digest, state, health |
+| L41a | tool | `system` | deferred. read: `list`, `status`, `logs`, `resolve`, `try`. internal_write: `checkout`, `run_step`, `pause`, `rollback`, `remove`, and `propose` for a system that is free. external_effect with the condition `automation`: `propose` otherwise. Lane L41 |
+| L41a | type | `Use` | `{ name; origin; operation: { method: 'GET'; pathPrefix }; credential?: { secret; place } }`: one signed line of a sheet's reach |
+| L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
+| L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
+| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}` |
