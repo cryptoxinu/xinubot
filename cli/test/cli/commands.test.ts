@@ -347,12 +347,18 @@ test('cli.commands: chat ends when there is nothing to say, and at once when it 
 test('cli.commands: chat prints a finished answer once, also when the connection was lost in it', async (t) => {
   const { g, xinu } = await started(t, { address: { port: await freePort() } });
   await xinu.pair(qr(g));
+  // A device of its own for each program, so that it shows when both are there.
+  const other = new Xinu(t, { now: g.clock.now() });
+  await other.pair(qr(g));
   const thread = g.thread();
   const chat = xinu.start('chat', thread);
-  const json = xinu.start('chat', thread, '--json');
-  const linked = (): boolean => g.host.port('devices').list()[0]?.presence !== 'offline';
-  await until(linked, 'the stream');
-  // Both programs share one device, so what both have printed shows that both are there.
+  const json = other.start('chat', thread, '--json');
+  const linked = (): boolean =>
+    g.host
+      .port('devices')
+      .list()
+      .every((d) => d.presence !== 'offline');
+  await until(linked, 'both streams');
   g.host.store.tx((x) =>
     x.putMessage({
       ...{ threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
