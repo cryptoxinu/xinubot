@@ -23,6 +23,7 @@ with the manifests. A version must be at least seven days old; an exception name
 |---|---|---|---|---|---|---|
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
+| `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/` | no | L01 | 2026-12-23 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |

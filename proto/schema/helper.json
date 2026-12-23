@@ -1,0 +1,1306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "helper.json",
+  "$defs": {
+    "Nothing": { "type": "object", "additionalProperties": false, "properties": {} },
+    "Done": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": { "ok": { "type": "boolean" } }
+    },
+    "HelperNamespace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "switchOn", "permission"],
+      "properties": {
+        "name": { "type": "string" },
+        "switchOn": { "type": "boolean" },
+        "permission": { "type": "string", "enum": ["ok", "missing", "not_asked", "not_needed"] }
+      }
+    },
+    "PostureCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "state", "critical"],
+      "properties": {
+        "check": { "type": "string" },
+        "state": { "type": "string", "enum": ["ok", "fault", "unknown"] },
+        "critical": { "type": "boolean" }
+      }
+    },
+    "HealthParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion"],
+      "properties": { "schemaVersion": { "type": "integer", "minimum": 0 } }
+    },
+    "HealthResult": {
+      "description": "loadPerCore is a fraction, which the subset has no type for.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "appVersion",
+        "macosBuild",
+        "bootTime",
+        "epoch",
+        "namespaces",
+        "posture",
+        "dates",
+        "loadPerCore",
+        "freeDiskBytes"
+      ],
+      "properties": {
+        "schemaVersion": { "type": "integer", "minimum": 0 },
+        "appVersion": { "type": "string" },
+        "macosBuild": { "type": "string" },
+        "bootTime": { "$ref": "common.json#/$defs/Millis" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "namespaces": { "type": "array", "items": { "$ref": "#/$defs/HelperNamespace" } },
+        "posture": { "type": "array", "items": { "$ref": "#/$defs/PostureCheck" } },
+        "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } },
+        "loadPerCore": { "x-json": true },
+        "freeDiskBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SessionState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["loggedIn", "onConsole", "locked", "displayOn"],
+      "properties": {
+        "loggedIn": { "type": "boolean" },
+        "onConsole": { "type": "boolean" },
+        "locked": { "type": "boolean" },
+        "displayOn": { "type": "boolean" },
+        "lidClosed": { "type": "boolean" }
+      }
+    },
+    "KeepAwakeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "reason", "ttlSeconds"],
+      "properties": {
+        "on": { "type": "boolean" },
+        "reason": { "type": "string", "enum": ["service", "run"] },
+        "ttlSeconds": { "type": "integer", "minimum": 0, "maximum": 3600 }
+      }
+    },
+    "KeepAwakeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
+    "NotifyParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "text"],
+      "properties": { "code": { "type": "string", "maxLength": 64 }, "text": { "type": "string", "maxLength": 200 } }
+    },
+    "NotifyResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shown"],
+      "properties": { "shown": { "type": "boolean" } }
+    },
+    "SecretName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "maxLength": 200 } }
+    },
+    "SecretValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": { "value": { "type": "string" } }
+    },
+    "SecretPutParams": {
+      "description": "For connector.<account id> the value is {entry, value}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": { "name": { "type": "string", "maxLength": 200 }, "value": { "x-json": true } }
+    },
+    "SecretStoreParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 200 },
+        "value": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    "StoredResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stored"],
+      "properties": { "stored": { "type": "boolean" } }
+    },
+    "DeletedResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted"],
+      "properties": { "deleted": { "type": "boolean" } }
+    },
+    "PairPurpose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "request", "deviceId", "daemonPub"],
+      "properties": {
+        "kind": { "const": "pair" },
+        "request": { "$ref": "routes.json#/$defs/SignedPairing" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "daemonPub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ResumePurpose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "resume" } }
+    },
+    "StartPurpose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "start" } }
+    },
+    "RestorePurpose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "set"],
+      "properties": { "kind": { "const": "restore" }, "set": { "type": "string", "maxLength": 200 } }
+    },
+    "BackupKeepPurpose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "set"],
+      "properties": { "kind": { "const": "backup_keep" }, "set": { "type": "string", "maxLength": 200 } }
+    },
+    "LocalAuthPurpose": {
+      "oneOf": [
+        { "$ref": "#/$defs/PairPurpose" },
+        { "$ref": "#/$defs/ResumePurpose" },
+        { "$ref": "#/$defs/StartPurpose" },
+        { "$ref": "#/$defs/RestorePurpose" },
+        { "$ref": "#/$defs/BackupKeepPurpose" }
+      ]
+    },
+    "LocalAuthParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["purpose"],
+      "properties": { "purpose": { "$ref": "#/$defs/LocalAuthPurpose" } }
+    },
+    "DeviceRevokedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "keyIds"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "keyIds": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 1000 }
+      }
+    },
+    "DeviceRevokedResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["removed"],
+      "properties": { "removed": { "type": "boolean" } }
+    },
+    "KeyRetiredParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keyId"],
+      "properties": {
+        "keyId": { "type": "string", "maxLength": 128 },
+        "activates": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "KeyRetiredResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["retired"],
+      "properties": { "retired": { "type": "boolean" } }
+    },
+    "GrantRevokedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grantId"],
+      "properties": { "grantId": { "$ref": "common.json#/$defs/GrantId" } }
+    },
+    "GrantRevokedResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recorded"],
+      "properties": { "recorded": { "type": "boolean" } }
+    },
+    "DeviceEnrolParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "keyId", "owner", "offer"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "offer": { "$ref": "signing.json#/$defs/PairingOffer" }
+      }
+    },
+    "CredentialEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "fields"],
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "fields": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CredentialList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accounts"],
+      "properties": { "accounts": { "type": "array", "items": { "$ref": "#/$defs/CredentialEntry" } } }
+    },
+    "SignedParams": {
+      "description": "payload is base64 of the bytes that content.payloadSha256 covers (R-016).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "payload", "authority"],
+      "properties": {
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 1500000 },
+        "authority": { "$ref": "signing.json#/$defs/SignedAuthority" }
+      }
+    },
+    "FillResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "secret", "origin"],
+      "properties": {
+        "username": { "type": "string" },
+        "secret": { "type": "string" },
+        "origin": { "type": "string" }
+      }
+    },
+    "CodeMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "account", "source", "sender", "notBefore"],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "account": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "maxLength": 512 },
+        "notBefore": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "CodeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["match", "content", "payload", "authority"],
+      "properties": {
+        "match": { "$ref": "#/$defs/CodeMatch" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 1500000 },
+        "authority": { "$ref": "signing.json#/$defs/SignedAuthority" }
+      }
+    },
+    "CodeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": { "code": { "type": "string" } }
+    },
+    "TextSearchParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "limit"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1000 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "after": { "$ref": "common.json#/$defs/Millis" },
+        "before": { "$ref": "common.json#/$defs/Millis" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+      }
+    },
+    "TextHistoryParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat", "limit"],
+      "properties": {
+        "chat": { "type": "string", "maxLength": 512 },
+        "before": { "$ref": "common.json#/$defs/Millis" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "CursorParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cursor"],
+      "properties": { "cursor": { "type": "string", "maxLength": 8192, "x-nullable": true } }
+    },
+    "TextNewParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cursor", "limit"],
+      "properties": {
+        "cursor": { "type": "string", "maxLength": 8192, "x-nullable": true },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+      }
+    },
+    "NotRead": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["voice_note", "image", "video", "file"] },
+        "name": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "TextMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "chat", "group", "members", "sender", "text", "at", "service", "notRead"],
+      "properties": {
+        "id": { "type": "string" },
+        "chat": { "type": "string" },
+        "group": { "type": "boolean" },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "sender": { "type": "string" },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "service": { "type": "string", "enum": ["imessage", "sms", "rcs", "other"] },
+        "notRead": { "type": "array", "items": { "$ref": "#/$defs/NotRead" } }
+      }
+    },
+    "TextMessages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messages"],
+      "properties": { "messages": { "type": "array", "items": { "$ref": "#/$defs/TextMessage" } } }
+    },
+    "TextNewResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "cursor", "reset"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/TextMessage" } },
+        "cursor": { "type": "string" },
+        "reset": { "type": "boolean" }
+      }
+    },
+    "TimedEvent": {
+      "description": "local is a date and time without a zone; timeZone is an IANA name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "local", "timeZone"],
+      "properties": {
+        "kind": { "const": "timed" },
+        "local": { "type": "string", "maxLength": 32 },
+        "timeZone": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "AllDayEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "date"],
+      "properties": { "kind": { "const": "all_day" }, "date": { "type": "string", "maxLength": 10 } }
+    },
+    "EventTime": { "oneOf": [{ "$ref": "#/$defs/TimedEvent" }, { "$ref": "#/$defs/AllDayEvent" }] },
+    "CalendarListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "$ref": "common.json#/$defs/Millis" },
+        "end": { "$ref": "common.json#/$defs/Millis" },
+        "calendarIds": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 }
+      }
+    },
+    "CalendarGetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "occurrenceStart": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "CalendarCreateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["calendarId", "title", "start", "end"],
+      "properties": {
+        "calendarId": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 1000 },
+        "start": { "$ref": "#/$defs/EventTime" },
+        "end": { "$ref": "#/$defs/EventTime" },
+        "location": { "type": "string", "maxLength": 1000 },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "recurrence": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "CalendarUpdateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "scope", "changes"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "version": { "type": "string", "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["this", "all"] },
+        "changes": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "CalendarDeleteParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "scope"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "version": { "type": "string", "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["this", "all"] }
+      }
+    },
+    "EventsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["events"],
+      "properties": { "events": { "type": "array", "items": { "x-json": true } } }
+    },
+    "ChangesResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changed", "removedIds", "cursor"],
+      "properties": {
+        "changed": { "type": "array", "items": { "x-json": true } },
+        "removedIds": { "type": "array", "items": { "type": "string" } },
+        "cursor": { "type": "string" }
+      }
+    },
+    "IdParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": { "id": { "type": "string", "maxLength": 512 } }
+    },
+    "ReminderListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "list": { "type": "string", "maxLength": 512 },
+        "dueBefore": { "type": "string", "maxLength": 64 },
+        "completed": { "type": "boolean" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "ReminderCreateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "list": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 1000 },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "due": { "$ref": "#/$defs/EventTime" }
+      }
+    },
+    "ReminderUpdateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "changes"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "version": { "type": "string", "maxLength": 128 },
+        "changes": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "RemindersResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reminders"],
+      "properties": { "reminders": { "type": "array", "items": { "x-json": true } } }
+    },
+    "ContactSearchParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query", "limit"],
+      "properties": {
+        "query": { "type": "string", "maxLength": 300 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+      }
+    },
+    "ContactCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "emails", "phones"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "organisation": { "type": "string" },
+        "emails": { "type": "array", "items": { "type": "string" } },
+        "phones": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ContactsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contacts"],
+      "properties": { "contacts": { "type": "array", "items": { "$ref": "#/$defs/ContactCard" } } }
+    },
+    "NoteListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "folder": { "type": "string", "maxLength": 512 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "NoteCreateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "text"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 1000 },
+        "text": { "type": "string", "maxLength": 100000 }
+      }
+    },
+    "NoteAppendParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "text": { "type": "string", "maxLength": 100000 }
+      }
+    },
+    "NotesResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notes"],
+      "properties": { "notes": { "type": "array", "items": { "x-json": true } } }
+    },
+    "Place": {
+      "description": "relPath uses / and has no empty, . or .. part.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folderId", "relPath"],
+      "properties": {
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "relPath": { "type": "string", "maxLength": 4096 }
+      }
+    },
+    "FileStatParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place"],
+      "properties": { "place": { "$ref": "#/$defs/Place" } }
+    },
+    "FileStat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "size", "modifiedAt"],
+      "properties": {
+        "kind": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "FileListParams": {
+      "description": "Without a place the answer lists the folders.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "place": { "$ref": "#/$defs/Place" },
+        "depth": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+      }
+    },
+    "FolderInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folderId", "path", "access"],
+      "properties": {
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "path": { "type": "string" },
+        "access": { "type": "string", "enum": ["read", "write"] }
+      }
+    },
+    "FileListResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entries": { "type": "array", "items": { "x-json": true } },
+        "truncated": { "type": "boolean" },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/FolderInfo" } }
+      }
+    },
+    "FileReadParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place", "offset", "length"],
+      "properties": {
+        "place": { "$ref": "#/$defs/Place" },
+        "offset": { "type": "integer", "minimum": 0 },
+        "length": { "type": "integer", "minimum": 1, "maximum": 2097152 }
+      }
+    },
+    "FileReadResult": {
+      "description": "data is base64.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data", "size", "sha256"],
+      "properties": {
+        "data": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "FileWriteParams": {
+      "description": "data is base64 of at most 1 MB.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place", "data", "expectedSha256"],
+      "properties": {
+        "place": { "$ref": "#/$defs/Place" },
+        "data": { "type": "string", "maxLength": 1398104 },
+        "expectedSha256": { "$ref": "common.json#/$defs/Sha256", "x-nullable": true }
+      }
+    },
+    "FileWriteResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "created"],
+      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "created": { "type": "boolean" } }
+    },
+    "FileMoveParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": { "from": { "$ref": "#/$defs/Place" }, "to": { "$ref": "#/$defs/Place" } }
+    },
+    "DesktopObserveParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "content", "payload", "authority"],
+      "properties": {
+        "leaseId": { "$ref": "common.json#/$defs/LeaseId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 1500000 },
+        "authority": { "$ref": "signing.json#/$defs/SignedAuthority" }
+      }
+    },
+    "DesktopActParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "actionId", "content", "payload", "authority", "lookupOnly"],
+      "properties": {
+        "leaseId": { "$ref": "common.json#/$defs/LeaseId" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 1500000 },
+        "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
+        "lookupOnly": { "type": "boolean" }
+      }
+    },
+    "DesktopWindowsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundleId"],
+      "properties": { "bundleId": { "type": "string", "maxLength": 255 } }
+    },
+    "DesktopCursorParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "visible", "label"],
+      "properties": {
+        "leaseId": { "$ref": "common.json#/$defs/LeaseId" },
+        "visible": { "type": "boolean" },
+        "label": { "type": "string", "maxLength": 100 }
+      }
+    },
+    "DesktopCursorResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["visible"],
+      "properties": { "visible": { "type": "boolean" } }
+    },
+    "LeaseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId"],
+      "properties": { "leaseId": { "$ref": "common.json#/$defs/LeaseId" } }
+    },
+    "TakeoverState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "since"],
+      "properties": {
+        "state": { "type": "string", "enum": ["agent", "paused", "stopped"] },
+        "since": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "DesktopStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "leaseId": { "$ref": "common.json#/$defs/LeaseId" } }
+    },
+    "DesktopStopResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dropped"],
+      "properties": { "dropped": { "type": "integer", "minimum": 0 } }
+    },
+    "BackupName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "maxLength": 512 } }
+    },
+    "BackupListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefix"],
+      "properties": { "prefix": { "type": "string", "maxLength": 512 } }
+    },
+    "BackupStat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "freeBytes", "sameVolumeAsData"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "freeBytes": { "type": "integer", "minimum": 0, "x-nullable": true },
+        "sameVolumeAsData": { "type": "boolean" }
+      }
+    },
+    "BackupFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "size"],
+      "properties": { "name": { "type": "string" }, "size": { "type": "integer", "minimum": 0 } }
+    },
+    "BackupFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": { "files": { "type": "array", "items": { "$ref": "#/$defs/BackupFile" } } }
+    },
+    "BackupStored": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size"],
+      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
+    },
+    "NodeHelloParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "appVersion", "osVersion", "platform"],
+      "properties": {
+        "protocolVersion": { "type": "integer", "minimum": 0 },
+        "appVersion": { "type": "string", "maxLength": 64 },
+        "osVersion": { "type": "string", "maxLength": 64 },
+        "platform": { "const": "mac" }
+      }
+    },
+    "NodeApprover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "name", "keyId", "approvePub"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string" },
+        "keyId": { "type": "string" },
+        "approvePub": { "type": "string" }
+      }
+    },
+    "NodeHelloResult": {
+      "description": "approved holds read and write settings by namespace.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "approved", "approvers"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "approved": { "$ref": "common.json#/$defs/JsonObject" },
+        "approvers": { "type": "array", "items": { "$ref": "#/$defs/NodeApprover" } }
+      }
+    },
+    "NodeNamespace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "operations", "switchOn", "permission"],
+      "properties": {
+        "name": { "type": "string" },
+        "operations": { "type": "array", "items": { "type": "string" } },
+        "switchOn": { "type": "boolean" },
+        "permission": { "type": "string", "enum": ["ok", "missing", "not_needed"] }
+      }
+    },
+    "NodeCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespaces"],
+      "properties": { "namespaces": { "type": "array", "items": { "$ref": "#/$defs/NodeNamespace" } } }
+    },
+    "PairingBegun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "qr", "expiresAt"],
+      "properties": {
+        "code": { "type": "string" },
+        "qr": { "type": "string" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "PairingCancelParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
+    "PairingConfirmParams": {
+      "description": "For an offer, no hostTag means that the owner declined.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "hostTag": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PairingConfirmed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": { "state": { "type": "string", "enum": ["active", "declined"] } }
+    },
+    "PairingOfferParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offer"],
+      "properties": { "offer": { "$ref": "signing.json#/$defs/PairingOffer" } }
+    },
+    "PairingOpened": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "daemonPub", "sixDigits", "expiresAt"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "daemonPub": { "type": "string" },
+        "sixDigits": { "type": "string" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HostOAuthStartParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "redirect"],
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "redirect": { "$ref": "routes.json#/$defs/Redirect" },
+        "use": { "type": "string", "enum": ["read", "read_write"] }
+      }
+    },
+    "HostOAuthFinishParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId"],
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "state": { "type": "string", "maxLength": 2048 },
+        "code": { "type": "string", "maxLength": 8192 },
+        "iss": { "type": "string", "maxLength": 2048 },
+        "error": { "type": "string", "maxLength": 2048 },
+        "choiceId": { "type": "string", "maxLength": 64 },
+        "choice": { "$ref": "routes.json#/$defs/SignInChoice" }
+      }
+    },
+    "DaemonStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serving", "port", "paused", "epoch", "counts"],
+      "properties": {
+        "serving": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 0 },
+        "paused": { "type": "boolean" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "counts": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "DeviceParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId"],
+      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
+    "LossItem": {
+      "description": "A name and where to end it, never a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step", "kind", "name", "where"],
+      "properties": {
+        "step": { "type": "integer", "minimum": 0 },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "where": { "type": "string" }
+      }
+    },
+    "LossList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/LossItem" } } }
+    },
+    "BackupConfigureParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "fingerprint"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 200 },
+        "fingerprint": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "BackupKeepParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["set", "keep"],
+      "properties": { "set": { "type": "string", "maxLength": 200 }, "keep": { "type": "boolean" } }
+    }
+  },
+  "methods": {
+    "system.health": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/HealthParams" },
+      "result": { "$ref": "#/$defs/HealthResult" }
+    },
+    "system.session_state": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/SessionState" }
+    },
+    "system.keep_awake": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/KeepAwakeParams" },
+      "result": { "$ref": "#/$defs/KeepAwakeResult" }
+    },
+    "system.notify": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/NotifyParams" },
+      "result": { "$ref": "#/$defs/NotifyResult" }
+    },
+    "system.secret_get": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/SecretName" },
+      "result": { "$ref": "#/$defs/SecretValue" }
+    },
+    "system.secret_put": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/SecretPutParams" },
+      "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "system.secret_store": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/SecretStoreParams" },
+      "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "system.secret_delete": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/SecretName" },
+      "result": { "$ref": "#/$defs/DeletedResult" }
+    },
+    "system.local_auth": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/LocalAuthParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.device_revoked": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/DeviceRevokedParams" },
+      "result": { "$ref": "#/$defs/DeviceRevokedResult" }
+    },
+    "system.key_retired": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/KeyRetiredParams" },
+      "result": { "$ref": "#/$defs/KeyRetiredResult" }
+    },
+    "system.grant_revoked": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/GrantRevokedParams" },
+      "result": { "$ref": "#/$defs/GrantRevokedResult" }
+    },
+    "system.device_enrol": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/DeviceEnrolParams" },
+      "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "cred.account_list": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/CredentialList" }
+    },
+    "cred.release_for_fill": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/SignedParams" },
+      "result": { "$ref": "#/$defs/FillResult" }
+    },
+    "cred.otp_latest": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CodeParams" },
+      "result": { "$ref": "#/$defs/CodeResult" }
+    },
+    "cred.vault_sync": { "from": "daemon", "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "apple.messages.search": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/TextSearchParams" },
+      "result": { "$ref": "#/$defs/TextMessages" }
+    },
+    "apple.messages.history": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/TextHistoryParams" },
+      "result": { "$ref": "#/$defs/TextMessages" }
+    },
+    "apple.messages.new_since": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/TextNewParams" },
+      "result": { "$ref": "#/$defs/TextNewResult" }
+    },
+    "apple.messages.send": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/SignedParams" },
+      "result": { "$ref": "entities.json#/$defs/Receipt" }
+    },
+    "apple.calendar.list": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CalendarListParams" },
+      "result": { "$ref": "#/$defs/EventsResult" }
+    },
+    "apple.calendar.get": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CalendarGetParams" },
+      "result": { "x-json": true }
+    },
+    "apple.calendar.create": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CalendarCreateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.calendar.update": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CalendarUpdateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.calendar.delete": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CalendarDeleteParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "apple.calendar.changes_since": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CursorParams" },
+      "result": { "$ref": "#/$defs/ChangesResult" }
+    },
+    "apple.reminders.list": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/ReminderListParams" },
+      "result": { "$ref": "#/$defs/RemindersResult" }
+    },
+    "apple.reminders.get": { "from": "daemon", "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.reminders.create": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/ReminderCreateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.reminders.update": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/ReminderUpdateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.reminders.changes_since": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/CursorParams" },
+      "result": { "$ref": "#/$defs/ChangesResult" }
+    },
+    "apple.contacts.search": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/ContactSearchParams" },
+      "result": { "$ref": "#/$defs/ContactsResult" }
+    },
+    "apple.contacts.get": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "$ref": "#/$defs/ContactCard" }
+    },
+    "apple.notes.list": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/NoteListParams" },
+      "result": { "$ref": "#/$defs/NotesResult" }
+    },
+    "apple.notes.get": { "from": "daemon", "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.notes.create": { "from": "daemon", "params": { "$ref": "#/$defs/NoteCreateParams" }, "result": { "x-json": true } },
+    "apple.notes.append": { "from": "daemon", "params": { "$ref": "#/$defs/NoteAppendParams" }, "result": { "x-json": true } },
+    "files.stat": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/FileStatParams" },
+      "result": { "$ref": "#/$defs/FileStat" }
+    },
+    "files.list": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/FileListParams" },
+      "result": { "$ref": "#/$defs/FileListResult" }
+    },
+    "files.read": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/FileReadParams" },
+      "result": { "$ref": "#/$defs/FileReadResult" }
+    },
+    "files.write": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/FileWriteParams" },
+      "result": { "$ref": "#/$defs/FileWriteResult" }
+    },
+    "files.move": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/FileMoveParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "files.trash": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/FileStatParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "desktop.observe": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/DesktopObserveParams" },
+      "result": { "x-json": true }
+    },
+    "desktop.act": { "from": "daemon", "params": { "$ref": "#/$defs/DesktopActParams" }, "result": { "x-json": true } },
+    "desktop.apps": { "from": "daemon", "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "desktop.windows": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/DesktopWindowsParams" },
+      "result": { "x-json": true }
+    },
+    "desktop.cursor": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/DesktopCursorParams" },
+      "result": { "$ref": "#/$defs/DesktopCursorResult" }
+    },
+    "desktop.takeover_state": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/LeaseParams" },
+      "result": { "$ref": "#/$defs/TakeoverState" }
+    },
+    "desktop.stop": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/DesktopStopParams" },
+      "result": { "$ref": "#/$defs/DesktopStopResult" }
+    },
+    "backup.stat": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/BackupStat" }
+    },
+    "backup.list": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/BackupListParams" },
+      "result": { "$ref": "#/$defs/BackupFiles" }
+    },
+    "backup.put": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/BackupName" },
+      "result": { "$ref": "#/$defs/BackupStored" }
+    },
+    "backup.get": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/BackupName" },
+      "result": { "$ref": "#/$defs/BackupStored" }
+    },
+    "backup.remove": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/BackupName" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.hello": {
+      "from": "node",
+      "params": { "$ref": "#/$defs/NodeHelloParams" },
+      "result": { "$ref": "#/$defs/NodeHelloResult" }
+    },
+    "node.capabilities": {
+      "from": "daemon",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/NodeCapabilities" }
+    },
+    "daemon.status": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/DaemonStatus" }
+    },
+    "daemon.pairing_begin": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/PairingBegun" }
+    },
+    "daemon.pairing_cancel": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/PairingCancelParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.pairing_confirm": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/PairingConfirmParams" },
+      "result": { "$ref": "#/$defs/PairingConfirmed" }
+    },
+    "daemon.pairing_offer": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/PairingOfferParams" },
+      "result": { "$ref": "#/$defs/PairingOpened" }
+    },
+    "daemon.oauth_start": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/HostOAuthStartParams" },
+      "result": { "$ref": "routes.json#/$defs/OAuthStart" }
+    },
+    "daemon.oauth_finish": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/HostOAuthFinishParams" },
+      "result": { "$ref": "routes.json#/$defs/SignInAnswer" }
+    },
+    "daemon.pause": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.resume": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.device_list": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "routes.json#/$defs/DevicesAnswer" }
+    },
+    "daemon.device_revoke": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/DeviceParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.loss_list": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/LossList" }
+    },
+    "daemon.backup_configure": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/BackupConfigureParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.backup_status": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "routes.json#/$defs/BackupStatus" }
+    },
+    "daemon.backup_keep": {
+      "from": "helper",
+      "params": { "$ref": "#/$defs/BackupKeepParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.restore_status": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "daemon.shutdown": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
+  }
+}

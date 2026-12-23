@@ -1,0 +1,1738 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "routes.json",
+  "$defs": {
+    "Operation": {
+      "description": "A mutation that needs no more than its id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" } }
+    },
+    "SignedOperation": {
+      "description": "A mutation whose content is the signed OwnerBody.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "authority"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
+      }
+    },
+    "SignedPairing": {
+      "description": "body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "signature"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 4096 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PairCompleteAnswer": {
+      "description": "Filled for a claim, empty for the answer to the six digits.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "sixDigits": { "type": "string" },
+        "daemonPub": { "type": "string" }
+      }
+    },
+    "PairStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "epoch", "daemonPub"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "daemonPub": { "type": "string" },
+        "hostTag": { "type": "string" }
+      }
+    },
+    "HelloRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nonce"],
+      "properties": { "nonce": { "type": "string", "maxLength": 64 } }
+    },
+    "HelloAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["daemonPub", "signature"],
+      "properties": { "daemonPub": { "type": "string" }, "signature": { "type": "string" } }
+    },
+    "MissedEntry": {
+      "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "refs", "proof", "n"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["purge", "device", "key"] },
+        "id": { "type": "string" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "proof": { "$ref": "signing.json#/$defs/Proof" },
+        "n": { "type": "integer", "minimum": 0 },
+        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "SnapshotQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "ledger": { "type": "integer", "minimum": 0 } }
+    },
+    "Snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch",
+        "seq",
+        "stateSeq",
+        "ledgerN",
+        "missed",
+        "nextExpectedAt",
+        "threads",
+        "messages",
+        "bots",
+        "inbox",
+        "cards",
+        "state"
+      ],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "seq": { "type": "integer", "minimum": 0 },
+        "stateSeq": { "type": "integer", "minimum": 0 },
+        "ledgerN": { "type": "integer", "minimum": 0 },
+        "missed": { "type": "array", "items": { "$ref": "#/$defs/MissedEntry" } },
+        "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true },
+        "threads": { "type": "array", "items": { "$ref": "entities.json#/$defs/ThreadRecord" } },
+        "messages": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageRecord" } },
+        "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
+        "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
+        "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+      }
+    },
+    "SyncQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["after", "epoch"],
+      "properties": { "after": { "type": "integer", "minimum": 0 }, "epoch": { "type": "integer", "minimum": 0 } }
+    },
+    "SyncPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "events", "next", "more", "nextExpectedAt"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "events": { "type": "array", "items": { "$ref": "events.json#/$defs/EventFrame" } },
+        "next": { "type": "integer", "minimum": 0 },
+        "more": { "type": "boolean" },
+        "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true }
+      }
+    },
+    "LedgerRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries"],
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "signing.json#/$defs/ClientEntry" }, "maxItems": 10000 }
+      }
+    },
+    "LedgerAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applied", "open"],
+      "properties": {
+        "applied": { "type": "array", "items": { "type": "string" } },
+        "open": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "StateQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["after"],
+      "properties": { "after": { "type": "integer", "minimum": 0 } }
+    },
+    "StatePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stateSeq", "entries"],
+      "properties": {
+        "stateSeq": { "type": "integer", "minimum": 0 },
+        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+      }
+    },
+    "StatePut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseRev", "value"],
+      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true } }
+    },
+    "StatePutAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "stateSeq", "value"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "stateSeq": { "type": "integer", "minimum": 0 },
+        "value": { "x-json": true }
+      }
+    },
+    "BackupSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "at", "kept", "stale"],
+      "properties": {
+        "name": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "kept": { "type": "boolean" },
+        "stale": { "type": "boolean" }
+      }
+    },
+    "BackupStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "sets", "destination", "ledger"],
+      "properties": {
+        "state": { "type": "string" },
+        "lastGoodAt": { "$ref": "common.json#/$defs/Millis" },
+        "lastTestAt": { "$ref": "common.json#/$defs/Millis" },
+        "lastDrillAt": { "$ref": "common.json#/$defs/Millis" },
+        "drillDueAt": { "$ref": "common.json#/$defs/Millis" },
+        "sets": { "type": "array", "items": { "$ref": "#/$defs/BackupSet" } },
+        "destination": { "type": "string" },
+        "ledger": { "type": "string" }
+      }
+    },
+    "BackupTestRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "mode"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "mode": { "type": "string", "enum": ["verify", "light"] },
+        "set": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "StreamChallenge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["challenge"],
+      "properties": { "challenge": { "type": "string" } }
+    },
+    "StreamHello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "after", "signature"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "after": { "type": "integer", "minimum": 0 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "StreamPresence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["presence", "timeZone"],
+      "properties": {
+        "presence": { "type": "string", "enum": ["active", "idle"] },
+        "timeZone": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "StreamPing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "at"],
+      "properties": { "type": { "const": "ping" }, "at": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "ThreadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "bot", "space"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "ThreadAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["thread"],
+      "properties": { "thread": { "$ref": "entities.json#/$defs/ThreadRecord" } }
+    },
+    "ThreadEventsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+      }
+    },
+    "ThreadEventsPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["events", "more"],
+      "properties": {
+        "events": { "type": "array", "items": { "$ref": "events.json#/$defs/EventFrame" } },
+        "more": { "type": "boolean" }
+      }
+    },
+    "ThreadModelRequest": {
+      "description": "null goes back to the ordinary model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "choice"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "choice": { "const": "writing", "x-nullable": true }
+      }
+    },
+    "MessageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "blocks"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 },
+        "composerRev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MessageAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "runId", "seq"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "seq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SteerRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "blocks"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+      }
+    },
+    "CardAnswerRequest": {
+      "description": "The lane that owns the card kind fixes the form of answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "answer"],
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true } }
+    },
+    "DeviceTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "at"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "CardNotifyAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sent"],
+      "properties": { "sent": { "type": "array", "items": { "$ref": "#/$defs/DeviceTime" } } }
+    },
+    "PrepareRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "rev", "text", "target"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string", "maxLength": 100000 },
+        "subject": { "type": "string", "maxLength": 2000 },
+        "target": { "$ref": "signing.json#/$defs/SendTarget" }
+      }
+    },
+    "PrepareAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionId",
+        "content",
+        "digest",
+        "expiresAt",
+        "epoch",
+        "policyVersion",
+        "floor",
+        "rules",
+        "choices",
+        "covers",
+        "earlier",
+        "flags"
+      ],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "digest": { "type": "string" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "floor": { "type": "boolean" },
+        "rules": { "x-json": true },
+        "choices": { "type": "array", "items": { "$ref": "entities.json#/$defs/ApprovalDecision" } },
+        "covers": { "type": "array", "items": { "$ref": "cards.json#/$defs/GrantSwitch" } },
+        "earlier": { "type": "array", "items": { "$ref": "cards.json#/$defs/EarlierCopy" } },
+        "flags": { "type": "array", "items": { "$ref": "cards.json#/$defs/DraftFlag" } },
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" }
+      }
+    },
+    "DecisionRequest": {
+      "description": "deny carries no signature; task and always carry the grant too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "decision"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "decision": { "$ref": "entities.json#/$defs/ApprovalDecision" },
+        "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
+        "grant": { "$ref": "signing.json#/$defs/SignedAuthority" }
+      }
+    },
+    "DecisionAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "undoUntil": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "AuditQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "after": { "type": "integer", "minimum": 0 }, "q": { "type": "string", "maxLength": 300 } }
+    },
+    "AuditEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "prevHash", "hash", "kind", "body", "bodyDigest", "at"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "prevHash": { "type": "string" },
+        "hash": { "type": "string" },
+        "kind": { "type": "string" },
+        "body": { "x-json": true },
+        "bodyDigest": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "AuditPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries", "more"],
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/AuditEntry" } },
+        "more": { "type": "boolean" }
+      }
+    },
+    "AuditHead": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "hash"],
+      "properties": { "n": { "type": "integer", "minimum": 0 }, "hash": { "type": "string" } }
+    },
+    "Inbox": {
+      "description": "items holds what waits and is no card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["counts", "badge", "cards", "items"],
+      "properties": {
+        "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "badge": { "type": "integer", "minimum": 0 },
+        "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
+        "items": { "type": "array", "items": { "x-json": true } }
+      }
+    },
+    "SetupRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "state"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": ["pair", "limits", "model_key", "ask", "backup", "accounts", "voices"]
+        },
+        "state": { "type": "string", "enum": ["done", "next", "later"] },
+        "reason": { "type": "string" }
+      }
+    },
+    "SetupAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": { "rows": { "type": "array", "items": { "$ref": "#/$defs/SetupRow" } } }
+    },
+    "TasksQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": { "$ref": "entities.json#/$defs/TaskState" },
+        "after": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TasksPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tasks"],
+      "properties": {
+        "tasks": { "type": "array", "items": { "$ref": "entities.json#/$defs/TaskRecord" } },
+        "next": { "type": "string" }
+      }
+    },
+    "TaskAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task"],
+      "properties": { "task": { "$ref": "entities.json#/$defs/TaskRecord" } }
+    },
+    "BotsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bots"],
+      "properties": { "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } } }
+    },
+    "FileEditRequest": {
+      "description": "A text of null removes the file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "path", "text", "baseCommit"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "path": { "type": "string", "maxLength": 1024 },
+        "text": { "type": "string", "maxLength": 500000, "x-nullable": true },
+        "baseCommit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "FileEditAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commit": { "type": "string" },
+        "changeId": { "type": "string" },
+        "pendingId": { "type": "string" }
+      }
+    },
+    "ArchiveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "archived"],
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "archived": { "type": "boolean" } }
+    },
+    "ArchiveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "changeId"],
+      "properties": { "commit": { "type": "string" }, "changeId": { "type": "string" } }
+    },
+    "BotRemoveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "keepKnowledge"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "keepKnowledge": { "type": "boolean" }
+      }
+    },
+    "BotRemoveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "changeId", "shared", "proposed"],
+      "properties": {
+        "commit": { "type": "string" },
+        "changeId": { "type": "string" },
+        "shared": { "type": "integer", "minimum": 0 },
+        "proposed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HomeFileQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": { "path": { "type": "string", "maxLength": 1024 } }
+    },
+    "HomeFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "text", "commit"],
+      "properties": { "path": { "type": "string" }, "text": { "type": "string" }, "commit": { "type": "string" } }
+    },
+    "HomeHistoryQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 1024 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+      }
+    },
+    "HomeHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commits"],
+      "properties": { "commits": { "type": "array", "items": { "x-json": true } } }
+    },
+    "HomeRevertRequest": {
+      "description": "commit is a commit or a change id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "commit"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "commit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ImportKind": { "type": "string", "enum": ["recipe", "folder", "extension", "samples", "people"] },
+    "ImportRequest": {
+      "description": "input holds the fields of that kind; the lane that owns the kind fixes them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "kind", "input"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "kind": { "$ref": "#/$defs/ImportKind" },
+        "input": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "ImportStarted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["importId"],
+      "properties": { "importId": { "type": "string" } }
+    },
+    "ImportAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "state", "report"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "$ref": "#/$defs/ImportKind" },
+        "state": { "type": "string", "enum": ["reading", "ready", "failed"] },
+        "report": { "x-json": true }
+      }
+    },
+    "ExtensionsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["extensions"],
+      "properties": { "extensions": { "type": "array", "items": { "x-json": true } } }
+    },
+    "ProposalsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": { "type": "string", "maxLength": 32 },
+        "kind": { "$ref": "entities.json#/$defs/ProposalKind" },
+        "after": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ProposalsPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposals"],
+      "properties": {
+        "proposals": { "type": "array", "items": { "$ref": "entities.json#/$defs/ProposalRecord" } },
+        "next": { "type": "string" }
+      }
+    },
+    "ProposalResolveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "decision"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "decision": { "type": "string", "enum": ["accept", "reject"] },
+        "editedText": { "type": "string", "maxLength": 100000 },
+        "scope": { "type": "string", "maxLength": 200 },
+        "confirmReplace": { "type": "boolean" },
+        "drop": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
+      }
+    },
+    "ProposalResolveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal"],
+      "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }, "commit": { "type": "string" } }
+    },
+    "PolicyPendingRequest": {
+      "description": "All items are of one kind and count as one change (R-143).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "items"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "items": { "type": "array", "items": { "x-json": true }, "maxItems": 20 }
+      }
+    },
+    "PolicyPendingAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pendingId", "diff", "diffDigest", "policyVersion"],
+      "properties": {
+        "pendingId": { "type": "string" },
+        "diff": { "type": "string" },
+        "diffDigest": { "type": "string" },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
+      }
+    },
+    "PolicyConfirmRequest": {
+      "description": "authority is of kind policy or folder; grants hold the signed bodies of grants.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 100 }
+      }
+    },
+    "MemorySearchQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "q": { "type": "string", "maxLength": 300 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "places": { "type": "integer", "minimum": 1, "maximum": 1 },
+        "refs": { "type": "string", "maxLength": 8192 }
+      }
+    },
+    "ForgetRequest": {
+      "description": "Either refs with a reason, or undo with a tombstone id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "undo": { "$ref": "common.json#/$defs/TombstoneId" }
+      }
+    },
+    "PurgeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "refs", "authority"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
+        "keepOldSets": { "type": "boolean" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
+      }
+    },
+    "TombstoneAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId"],
+      "properties": { "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" } }
+    },
+    "EntitiesQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": { "space": { "$ref": "common.json#/$defs/Slug" }, "q": { "type": "string", "maxLength": 300 } }
+    },
+    "EntityMergeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "from"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "from": { "$ref": "common.json#/$defs/EntityId" }
+      }
+    },
+    "EntitySplitRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "handles"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 }
+      }
+    },
+    "EntityVoiceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "voice"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "voice": { "$ref": "common.json#/$defs/Slug", "x-nullable": true }
+      }
+    },
+    "TrackerQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "view": { "type": "string", "maxLength": 64 }, "after": { "type": "string", "maxLength": 128 } }
+    },
+    "RecordUpsert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "values"],
+      "properties": {
+        "type": { "const": "upsert" },
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "values": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "RecordRemove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "recordId", "rev"],
+      "properties": {
+        "type": { "const": "remove" },
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RecordEdit": { "oneOf": [{ "$ref": "#/$defs/RecordUpsert" }, { "$ref": "#/$defs/RecordRemove" }] },
+    "TrackerEditRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "op"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "op": { "$ref": "#/$defs/RecordEdit" }
+      }
+    },
+    "WikiQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "kind": { "type": "string", "maxLength": 32 }, "q": { "type": "string", "maxLength": 300 } }
+    },
+    "WikiSourceRequest": {
+      "description": "Either blob or url.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "title"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "url": { "type": "string", "maxLength": 2048 },
+        "title": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "WikiSourceAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceId"],
+      "properties": { "sourceId": { "$ref": "common.json#/$defs/WikiSourceId" } }
+    },
+    "WikiEditRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "base", "text"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "base": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 20000 }
+      }
+    },
+    "WikiUndoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "commit"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "commit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "CommitAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit"],
+      "properties": { "commit": { "type": "string" } }
+    },
+    "RecordUndoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "rev"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RecordHistoryQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "after": { "type": "integer", "minimum": 0 } }
+    },
+    "AutomationPutRequest": {
+      "description": "automation is the automation.json of lane L19.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "automation"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "automation": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "AutomationStateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": { "type": "string", "enum": ["pause", "disable"] }
+      }
+    },
+    "AccountsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "choices": { "$ref": "common.json#/$defs/AccountId" } }
+    },
+    "ConnectionStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["guide", "n", "of"],
+      "properties": {
+        "guide": { "type": "string" },
+        "n": { "type": "integer", "minimum": 0 },
+        "of": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ConnectionDeadline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "at"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["choice", "consent", "code", "sign_in", "grant"] },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ConnectionCan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reads", "asks"],
+      "properties": {
+        "reads": { "type": "array", "items": { "type": "string" } },
+        "asks": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ConnectionPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "service", "name", "words", "paused"],
+      "properties": {
+        "id": { "type": "string" },
+        "service": { "type": "string" },
+        "name": { "type": "string" },
+        "words": { "type": "string" },
+        "paused": { "type": "boolean" },
+        "reason": { "type": "string" }
+      }
+    },
+    "ConnectionView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "service", "space", "label", "rev", "words", "paused", "deadlines", "bots", "can"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/AccountId" },
+        "service": { "type": "string" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "label": { "type": "string" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "words": { "type": "string", "enum": ["working", "needs_you", "paused", "not_finished", "removing"] },
+        "reason": { "type": "string" },
+        "paused": { "type": "boolean" },
+        "step": { "$ref": "#/$defs/ConnectionStep" },
+        "next": {
+          "type": "string",
+          "enum": ["guide", "sign_in", "key", "code", "mac", "live_view", "signature", "choose", "resume"]
+        },
+        "deadlines": { "type": "array", "items": { "$ref": "#/$defs/ConnectionDeadline" } },
+        "lastSync": { "$ref": "common.json#/$defs/Millis" },
+        "bots": { "type": "array", "items": { "type": "string" } },
+        "can": { "$ref": "#/$defs/ConnectionCan" },
+        "canAdd": { "type": "array", "items": { "type": "string" } },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionPart" } }
+      }
+    },
+    "ServiceView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "aliases", "group", "route", "setup", "available"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "group": { "type": "string" },
+        "route": { "type": "string" },
+        "setup": { "type": "string", "enum": ["none", "once", "done"] },
+        "minutes": { "type": "integer", "minimum": 0 },
+        "place": { "type": "string" },
+        "signInLasts": { "type": "integer", "minimum": 0 },
+        "available": { "type": "boolean" },
+        "note": { "type": "string" }
+      }
+    },
+    "ConnectionChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "kind"],
+      "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" } }
+    },
+    "AccountsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accounts", "services"],
+      "properties": {
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionView" } },
+        "services": { "type": "array", "items": { "$ref": "#/$defs/ServiceView" } },
+        "choices": { "type": "array", "items": { "$ref": "#/$defs/ConnectionChoice" } }
+      }
+    },
+    "AccountRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "service", "space"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "service": { "type": "string", "maxLength": 128 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "label": { "type": "string", "maxLength": 200 },
+        "parts": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 20 },
+        "suite": { "$ref": "common.json#/$defs/AccountId" },
+        "definition": { "x-json": true }
+      }
+    },
+    "AccountAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accounts"],
+      "properties": { "accounts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionView" } } }
+    },
+    "AppSchemeRedirect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "app_scheme" } }
+    },
+    "LoopbackRedirect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "port"],
+      "properties": { "kind": { "const": "loopback" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+    },
+    "Redirect": { "oneOf": [{ "$ref": "#/$defs/AppSchemeRedirect" }, { "$ref": "#/$defs/LoopbackRedirect" }] },
+    "OAuthStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "redirect"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "redirect": { "$ref": "#/$defs/Redirect" },
+        "use": { "type": "string", "enum": ["read", "read_write"] }
+      }
+    },
+    "OAuthStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "state", "expiresAt", "show"],
+      "properties": {
+        "url": { "type": "string" },
+        "state": { "type": "string" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "show": { "type": "string", "enum": ["open", "code"] }
+      }
+    },
+    "OAuthFinishRequest": {
+      "description": "state with code or with error, or choiceId with choice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": { "type": "string", "maxLength": 2048 },
+        "code": { "type": "string", "maxLength": 8192 },
+        "iss": { "type": "string", "maxLength": 2048 },
+        "error": { "type": "string", "maxLength": 2048 },
+        "choiceId": { "type": "string", "maxLength": 64 },
+        "choice": { "$ref": "#/$defs/SignInChoice" }
+      }
+    },
+    "SignInChoice": { "type": "string", "enum": ["move", "keep", "cancel"] },
+    "SignInProof": {
+      "description": "Plain text for the owner; never stored.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "item"],
+      "properties": { "account": { "type": "string" }, "item": { "type": "string" } }
+    },
+    "SignInAnswer": {
+      "description": "proof comes with connected, the rest with pending_identity.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["connected", "pending_identity"] },
+        "proof": { "$ref": "#/$defs/SignInProof" },
+        "choiceId": { "type": "string" },
+        "why": { "type": "string", "enum": ["space", "other_account"] },
+        "shown": { "type": "string" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "choices": { "type": "array", "items": { "$ref": "#/$defs/SignInChoice" } }
+      }
+    },
+    "ReauthRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "mode"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "mode": { "type": "string", "enum": ["check", "sign_in"] },
+        "use": { "type": "string", "enum": ["read", "read_write"] },
+        "redirect": { "$ref": "#/$defs/Redirect" }
+      }
+    },
+    "ModelsQuery": {
+      "description": "spaces is a list with commas, one space at least.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "spaces"],
+      "properties": {
+        "provider": { "$ref": "common.json#/$defs/Slug" },
+        "spaces": { "type": "string", "maxLength": 2048 }
+      }
+    },
+    "ModelInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model", "contextTokens", "maxOutputTokens", "capabilities", "priced"],
+      "properties": {
+        "provider": { "type": "string" },
+        "model": { "type": "string" },
+        "contextTokens": { "type": "integer", "minimum": 0 },
+        "maxOutputTokens": { "type": "integer", "minimum": 0 },
+        "capabilities": { "type": "array", "items": { "type": "string" } },
+        "priced": { "type": "boolean" }
+      }
+    },
+    "SuggestedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "entry"],
+      "properties": { "space": { "$ref": "common.json#/$defs/Slug" }, "entry": { "x-json": true } }
+    },
+    "ModelsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["models", "suggested"],
+      "properties": {
+        "models": { "type": "array", "items": { "$ref": "#/$defs/ModelInfo" } },
+        "suggested": { "type": "array", "items": { "$ref": "#/$defs/SuggestedEntry" } }
+      }
+    },
+    "PriceRequest": {
+      "description": "A price, an accepted \"up to about X\" or a loaded credit; lane L04 fixes the form of entry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "entry"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "entry": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "HealthComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component", "state"],
+      "properties": {
+        "component": { "type": "string" },
+        "state": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    },
+    "HealthAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["components", "dates"],
+      "properties": {
+        "components": { "type": "array", "items": { "$ref": "#/$defs/HealthComponent" } },
+        "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
+      }
+    },
+    "BlobAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size"],
+      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
+    },
+    "PushRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "kind", "token", "environment", "topic", "pushKey"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "kind": { "type": "string", "enum": ["alert", "live_activity"] },
+        "token": { "type": "string", "maxLength": 1024 },
+        "environment": { "type": "string", "maxLength": 32 },
+        "topic": { "type": "string", "maxLength": 255 },
+        "pushKey": { "type": "string", "maxLength": 128 },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "SecretRequest": {
+      "description": "entry names one value inside a bundle.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "entry": { "type": "string", "maxLength": 128 },
+        "value": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    "DevicesAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["devices"],
+      "properties": { "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } } }
+    },
+    "EnrolRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "owner", "hostTag", "proof"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "hostTag": { "type": "string", "maxLength": 128 },
+        "proof": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "EnrolAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId"],
+      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
+    "DropApprovalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "keyId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "hostInstalled": { "type": "boolean" }
+      }
+    }
+  },
+  "routes": {
+    "POST /pair/complete": {
+      "auth": "none",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/SignedPairing" },
+      "response": { "$ref": "#/$defs/PairCompleteAnswer" }
+    },
+    "GET /pair/status": { "auth": "none", "mutation": false, "response": { "$ref": "#/$defs/PairStatus" } },
+    "POST /hello": {
+      "auth": "none",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/HelloRequest" },
+      "response": { "$ref": "#/$defs/HelloAnswer" }
+    },
+    "POST /hooks/{hook}": { "auth": "none", "mutation": false, "request": { "x-json": true }, "response": { "x-json": true } },
+    "GET /snapshot": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/SnapshotQuery" },
+      "response": { "$ref": "#/$defs/Snapshot" }
+    },
+    "GET /sync": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/SyncQuery" },
+      "response": { "$ref": "#/$defs/SyncPage" }
+    },
+    "POST /sync/ledger": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/LedgerRequest" },
+      "response": { "$ref": "#/$defs/LedgerAnswer" }
+    },
+    "GET /state": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/StateQuery" },
+      "response": { "$ref": "#/$defs/StatePage" }
+    },
+    "PUT /state/{key}": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/StatePut" },
+      "response": { "$ref": "#/$defs/StatePutAnswer" }
+    },
+    "GET /backup": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/BackupStatus" } },
+    "POST /backup/run": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /backup/test": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/BackupTestRequest" },
+      "response": { "x-json": true }
+    },
+    "WS /stream": {
+      "auth": "device",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/StreamPresence" }],
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "events.json#/$defs/EventFrame" },
+        { "$ref": "events.json#/$defs/LiveFrame" },
+        { "$ref": "#/$defs/StreamPing" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
+    },
+    "WS /node": {
+      "auth": "node",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }],
+      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }]
+    },
+    "POST /threads": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ThreadRequest" },
+      "response": { "$ref": "#/$defs/ThreadAnswer" }
+    },
+    "GET /threads/{id}/events": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ThreadEventsQuery" },
+      "response": { "$ref": "#/$defs/ThreadEventsPage" }
+    },
+    "POST /threads/{id}/reset": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "PUT /threads/{id}/model": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ThreadModelRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /threads/{id}/messages": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MessageRequest" },
+      "response": { "$ref": "#/$defs/MessageAccepted" }
+    },
+    "POST /runs/{id}/steer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SteerRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /runs/{id}/cancel": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /cards/{id}/answer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/CardAnswerRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /cards/{id}/notify": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/CardNotifyAnswer" }
+    },
+    "POST /cards/{id}/seen": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /drafts/{id}/prepare": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PrepareRequest" },
+      "response": { "$ref": "#/$defs/PrepareAnswer" }
+    },
+    "POST /actions/{id}/decision": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["approval", "grant"],
+      "approvalKeyWhen": "any decision but deny",
+      "request": { "$ref": "#/$defs/DecisionRequest" },
+      "response": { "$ref": "#/$defs/DecisionAnswer" }
+    },
+    "POST /actions/{id}/resolve": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["resolve"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /grants/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /limits/raise": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["limit"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "GET /audit": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/AuditQuery" },
+      "response": { "$ref": "#/$defs/AuditPage" }
+    },
+    "GET /audit/head": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/AuditHead" } },
+    "GET /inbox": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/Inbox" } },
+    "GET /setup": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/SetupAnswer" } },
+    "GET /tasks": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/TasksQuery" },
+      "response": { "$ref": "#/$defs/TasksPage" }
+    },
+    "POST /tasks/{id}/cancel": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TaskAnswer" }
+    },
+    "GET /bots": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/BotsAnswer" } },
+    "GET /bots/{slug}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /bots/{slug}/files": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/FileEditRequest" },
+      "response": { "$ref": "#/$defs/FileEditAnswer" }
+    },
+    "POST /bots/{slug}/archive": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ArchiveRequest" },
+      "response": { "$ref": "#/$defs/ArchiveAnswer" }
+    },
+    "DELETE /bots/{slug}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/BotRemoveRequest" },
+      "response": { "$ref": "#/$defs/BotRemoveAnswer" }
+    },
+    "GET /home/file": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HomeFileQuery" },
+      "response": { "$ref": "#/$defs/HomeFile" }
+    },
+    "POST /home/file": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/FileEditRequest" },
+      "response": { "$ref": "#/$defs/FileEditAnswer" }
+    },
+    "GET /home/history": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HomeHistoryQuery" },
+      "response": { "$ref": "#/$defs/HomeHistory" }
+    },
+    "POST /home/revert": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HomeRevertRequest" },
+      "response": { "$ref": "#/$defs/FileEditAnswer" }
+    },
+    "POST /imports": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ImportRequest" },
+      "response": { "$ref": "#/$defs/ImportStarted" }
+    },
+    "GET /imports/{id}": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/ImportAnswer" } },
+    "GET /extensions": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/ExtensionsAnswer" } },
+    "DELETE /extensions/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "GET /proposals": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ProposalsQuery" },
+      "response": { "$ref": "#/$defs/ProposalsPage" }
+    },
+    "POST /proposals/{id}/resolve": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["proposal"],
+      "approvalKeyWhen": "accepting a rule, automation, bot, recipe or extension, or a skill or home_edit that holds a script or changes one of these",
+      "request": { "$ref": "#/$defs/ProposalResolveRequest" },
+      "response": { "$ref": "#/$defs/ProposalResolveAnswer" }
+    },
+    "GET /policy": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /policy/pending": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PolicyPendingRequest" },
+      "response": { "$ref": "#/$defs/PolicyPendingAnswer" }
+    },
+    "POST /policy/confirm": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["policy", "grant", "folder"],
+      "request": { "$ref": "#/$defs/PolicyConfirmRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /memory/search": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/MemorySearchQuery" },
+      "response": { "x-json": true }
+    },
+    "POST /memory/forget": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ForgetRequest" },
+      "response": { "$ref": "#/$defs/TombstoneAnswer" }
+    },
+    "POST /memory/purge": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["purge"],
+      "request": { "$ref": "#/$defs/PurgeRequest" },
+      "response": { "$ref": "#/$defs/TombstoneAnswer" }
+    },
+    "GET /entities": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/EntitiesQuery" },
+      "response": { "x-json": true }
+    },
+    "POST /entities/{id}/merge": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EntityMergeRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /entities/{id}/split": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EntitySplitRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /entities/{id}/voice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EntityVoiceRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /trackers/{space}/{slug}": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/TrackerQuery" },
+      "response": { "x-json": true }
+    },
+    "POST /trackers/{space}/{slug}/records": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/TrackerEditRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /wiki/{space}": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/WikiQuery" },
+      "response": { "x-json": true }
+    },
+    "GET /wiki/{space}/{kind}/{slug}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /wiki/{space}/sources": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WikiSourceRequest" },
+      "response": { "$ref": "#/$defs/WikiSourceAnswer" }
+    },
+    "PUT /wiki/{space}/{kind}/{slug}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WikiEditRequest" },
+      "response": { "$ref": "#/$defs/CommitAnswer" }
+    },
+    "POST /wiki/{space}/{kind}/{slug}/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WikiUndoRequest" },
+      "response": { "$ref": "#/$defs/CommitAnswer" }
+    },
+    "POST /records/{id}/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RecordUndoRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /records/{id}/history": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/RecordHistoryQuery" },
+      "response": { "x-json": true }
+    },
+    "GET /automations": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "PUT /automations/{bot}/{slug}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AutomationPutRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /automations/{bot}/{slug}/state": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AutomationStateRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /automations/enable": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["automation"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /automations/{bot}/{slug}/run": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "GET /accounts": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/AccountsQuery" },
+      "response": { "$ref": "#/$defs/AccountsAnswer" }
+    },
+    "POST /accounts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AccountRequest" },
+      "response": { "$ref": "#/$defs/AccountAnswer" }
+    },
+    "DELETE /accounts/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/oauth/start": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/OAuthStartRequest" },
+      "response": { "$ref": "#/$defs/OAuthStart" }
+    },
+    "POST /accounts/{id}/oauth/finish": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/OAuthFinishRequest" },
+      "response": { "$ref": "#/$defs/SignInAnswer" }
+    },
+    "POST /accounts/{id}/reauth": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/ReauthRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/pause": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "GET /usage": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /models": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ModelsQuery" },
+      "response": { "$ref": "#/$defs/ModelsAnswer" }
+    },
+    "GET /prices": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /prices": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PriceRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
+    "POST /pause": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /resume": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["resume"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /blobs": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/BlobAnswer" }
+    },
+    "GET /blobs/{sha}": { "auth": "device", "mutation": false, "response": { "x-bytes": true } },
+    "POST /push/register": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PushRequest" },
+      "response": { "x-json": true }
+    },
+    "WS /live/{leaseId}": { "auth": "device", "mutation": false },
+    "POST /secrets/{name}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SecretRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
+    "POST /devices/enrol": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["device"],
+      "request": { "$ref": "#/$defs/EnrolRequest" },
+      "response": { "$ref": "#/$defs/EnrolAnswer" }
+    },
+    "POST /devices/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /devices/{id}/drop-approval": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/DropApprovalRequest" },
+      "response": { "x-json": true }
+    }
+  }
+}

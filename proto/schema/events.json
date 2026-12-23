@@ -1,0 +1,337 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "events.json",
+  "$defs": {
+    "EventFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "at"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "tseq": { "type": "integer", "minimum": 0 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "LiveFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ThreadChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["thread"],
+      "properties": { "thread": { "$ref": "entities.json#/$defs/ThreadRecord" } }
+    },
+    "MessageCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": { "message": { "$ref": "entities.json#/$defs/MessageRecord" } }
+    },
+    "MessageDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "blockIndex", "text"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "blockIndex": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" }
+      }
+    },
+    "MessageBlockDone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "blockIndex", "block"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "blockIndex": { "type": "integer", "minimum": 0 },
+        "block": { "$ref": "entities.json#/$defs/MessageBlock" }
+      }
+    },
+    "RunStateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "state"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "state": { "$ref": "entities.json#/$defs/RunState" },
+        "reason": { "type": "string" },
+        "needs": { "$ref": "entities.json#/$defs/Needs" }
+      }
+    },
+    "StepProgress": {
+      "description": "summary is written by code, never by a model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "tool", "summary"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "tool": { "type": "string" },
+        "summary": { "type": "string" }
+      }
+    },
+    "CardChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["card"],
+      "properties": { "card": { "$ref": "cards.json#/$defs/CardRecord" } }
+    },
+    "CardSeen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["card", "deviceId"],
+      "properties": {
+        "card": { "$ref": "cards.json#/$defs/CardRecord" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "DraftChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draftId", "cardId", "rev", "state", "editedAt"],
+      "properties": {
+        "draftId": { "$ref": "common.json#/$defs/DraftId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/DraftState" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" },
+        "handoff": { "$ref": "entities.json#/$defs/Handoff" },
+        "editedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ActionStateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "state"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "state": { "$ref": "entities.json#/$defs/ActionState" },
+        "receipt": { "$ref": "entities.json#/$defs/Receipt" },
+        "receiptLevel": { "$ref": "entities.json#/$defs/ReceiptLevel" }
+      }
+    },
+    "ApprovalRequested": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "card"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "card": { "$ref": "cards.json#/$defs/CardRecord" }
+      }
+    },
+    "ApprovalResolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "decision", "deviceId"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "decision": { "$ref": "entities.json#/$defs/ApprovalDecision" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "GrantChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grantId", "state", "uses", "notAfter"],
+      "properties": {
+        "grantId": { "$ref": "common.json#/$defs/GrantId" },
+        "state": { "$ref": "entities.json#/$defs/GrantState" },
+        "uses": { "type": "integer", "minimum": 0 },
+        "notAfter": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TaskChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task"],
+      "properties": { "task": { "$ref": "entities.json#/$defs/TaskRecord" } }
+    },
+    "UsageTotals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runMicro", "botDayMicro", "dayMicro", "monthMicro"],
+      "properties": {
+        "runMicro": { "type": "integer", "minimum": 0 },
+        "botDayMicro": { "type": "integer", "minimum": 0 },
+        "dayMicro": { "type": "integer", "minimum": 0 },
+        "monthMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "UsageRecorded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "costMicro", "totals"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "costMicro": { "type": "integer", "minimum": 0 },
+        "totals": { "$ref": "#/$defs/UsageTotals" }
+      }
+    },
+    "BudgetNotice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "scope", "spent", "ceiling"],
+      "properties": {
+        "limit": { "type": "string" },
+        "scope": { "type": "string" },
+        "spent": { "type": "integer", "minimum": 0 },
+        "ceiling": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "InboxChanged": {
+      "description": "counts holds one number for each kind of item that waits.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["counts", "badge"],
+      "properties": {
+        "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "badge": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HomeChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "commit"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "path": { "type": "string" },
+        "commit": { "type": "string" }
+      }
+    },
+    "ProposalChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal"],
+      "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" } }
+    },
+    "PurgeApplied": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "tombstoneId", "refs", "seqs"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "proof": { "$ref": "signing.json#/$defs/Proof" }
+      }
+    },
+    "LeaseChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lease"],
+      "properties": { "lease": { "$ref": "entities.json#/$defs/LeaseRecord" } }
+    },
+    "HealthChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component", "state"],
+      "properties": {
+        "component": { "type": "string" },
+        "state": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    },
+    "DeviceChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "change"],
+      "properties": {
+        "device": { "$ref": "entities.json#/$defs/DeviceRecord" },
+        "change": {
+          "type": "string",
+          "enum": ["paired", "revoked", "renamed", "approval_key_replaced", "approval_key_dropped"]
+        },
+        "proof": { "$ref": "signing.json#/$defs/Proof" }
+      }
+    },
+    "ConnectionChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "rev"],
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "AutomationChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "version", "enabled", "holds"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "approvedVersion": { "type": "integer", "minimum": 0 },
+        "enabled": { "type": "boolean" },
+        "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
+      }
+    },
+    "RecordChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "collection", "recordId", "rev"],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "collection": { "$ref": "common.json#/$defs/Slug" },
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PausedOrResumed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by"],
+      "properties": { "by": { "type": "string" } }
+    },
+    "Withheld": {
+      "description": "What a device gets in place of an event of a thread that is private to another device (R-127).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  },
+  "events": {
+    "thread.created": { "payload": { "$ref": "#/$defs/ThreadChanged" } },
+    "thread.updated": { "payload": { "$ref": "#/$defs/ThreadChanged" } },
+    "message.created": { "payload": { "$ref": "#/$defs/MessageCreated" } },
+    "message.delta": { "payload": { "$ref": "#/$defs/MessageDelta" }, "live": true },
+    "message.block": { "payload": { "$ref": "#/$defs/MessageBlockDone" } },
+    "run.state": { "payload": { "$ref": "#/$defs/RunStateChanged" } },
+    "step.progress": { "payload": { "$ref": "#/$defs/StepProgress" } },
+    "card.created": { "payload": { "$ref": "#/$defs/CardChanged" } },
+    "card.updated": { "payload": { "$ref": "#/$defs/CardChanged" } },
+    "card.seen": { "payload": { "$ref": "#/$defs/CardSeen" } },
+    "draft.changed": { "payload": { "$ref": "#/$defs/DraftChanged" } },
+    "action.state": { "payload": { "$ref": "#/$defs/ActionStateChanged" } },
+    "approval.requested": { "payload": { "$ref": "#/$defs/ApprovalRequested" } },
+    "approval.resolved": { "payload": { "$ref": "#/$defs/ApprovalResolved" } },
+    "grant.changed": { "payload": { "$ref": "#/$defs/GrantChanged" } },
+    "task.changed": { "payload": { "$ref": "#/$defs/TaskChanged" } },
+    "usage.recorded": { "payload": { "$ref": "#/$defs/UsageRecorded" } },
+    "budget.warning": { "payload": { "$ref": "#/$defs/BudgetNotice" } },
+    "budget.reached": { "payload": { "$ref": "#/$defs/BudgetNotice" } },
+    "inbox.changed": { "payload": { "$ref": "#/$defs/InboxChanged" } },
+    "state.changed": { "payload": { "$ref": "entities.json#/$defs/OwnerStateEntry" }, "live": true },
+    "bot.changed": { "payload": { "$ref": "#/$defs/HomeChanged" } },
+    "home.changed": { "payload": { "$ref": "#/$defs/HomeChanged" } },
+    "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
+    "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
+    "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
+    "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
+    "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
+    "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
+    "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
+    "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
+    "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } }
+  }
+}

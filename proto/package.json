@@ -5,12 +5,21 @@
   "type": "module",
   "license": "MIT",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./gen/ts/index.ts",
+    "./received": "./gen/ts/received.ts",
+    "./validators": "./gen/ts/validators.ts",
+    "./signing": "./src/signing.ts",
+    "./decode": "./src/decode.ts",
+    "./store.json": "./schema/store.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node ../tools/src/run-tests.ts --package proto",
-    "codegen": "echo \"nothing to generate yet\"",
-    "codegen:check": "echo \"nothing to check yet\""
+    "codegen": "node src/codegen.ts",
+    "codegen:check": "node src/codegen.ts --check",
+    "vectors": "node src/make-vectors.ts"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0"
   }
 }
