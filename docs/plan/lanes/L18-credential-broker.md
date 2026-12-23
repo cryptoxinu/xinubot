@@ -12,20 +12,76 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 ## Amended by R-194 and R-195
 
-The three tiers and their two signed switches are replaced by two settings for each account, "Ask me" and "By itself",
-chosen with the one signature that saves the login. The fill, the dark hold, the origin and field checks and the
-helper's release stand as written. The table of what changes, rule by rule, is in `L52-owner-passwords.md`, under
-"Interfaces"; in short:
+The three tiers and their two signed switches are replaced. The text below stands except where this section says
+otherwise; where they differ, this section and the rulings win. The brief is revised as a whole before L18a opens.
 
 | In this brief | Becomes |
 |---|---|
-| `cred.tier1`, `cred.tier2`, rules 1 and 27, "each slice ships switched off" | Gone. The audits of L18a and L18b gate the code. A login is served once its signed `site_login` body exists |
-| `accounts.tier` | `accounts.config.signIn`: `hand`, `ask`, `self`; `config.category`: `ordinary`, `bank`, `primary_mail` |
-| Tier 1; Tier 2 | "Ask me": rule 2 holds. "By itself": a term of a mandate (R-153) with its count a day and its own sentence on outside content |
-| Rule 5 and the banned kinds | The Apple Account and a password manager's own login are never stored. A bank and the main mail account are "Ask me" only, each on a sheet of its own |
-| The signed acceptance of accepted risk 14; rules 28 to 31 | One sentence on the first save sheet. A notice for each of the first five uses of a login under "By itself" |
-| Where a login comes from | The secure form, as before, and the sheet of L52: the system's AutoFill into the app's own fields. A code seed is never taken from a transfer (R-194) |
+| `cred.tier1`, `cred.tier2`, rules 1 and 27, "each slice ships switched off" | Gone. The audits of L18a and L18b gate the code |
+| `accounts.tier` | `accounts.config.use`: `hand`, `ask` or `self`; `config.category`: `ordinary`, `bank`, `primary_mail`, and `unknown`, which is treated as `bank`; `config.loginUrl`; `config.flow` (the address and field names of the sign-in that worked) |
+| Tier 1 | **L18a.** A fill once, and a kept login on "Ask me each time": rule 2 holds |
+| Tier 2 | **L18b.** "For what I ask or schedule", below. Rules 29 to 31, the helper's own checks and the count a day that survives a crash, stand |
+| Rule 5 | The Apple Account and a password manager's own login are never kept. A bank, the main mail account and an unknown kind are `ask` only |
+| The signed acceptance of risk 14; rules 28 to 31's sheet in Settings | One sentence on the first sheet that fills or keeps. A notice for each of the first five releases under `self` |
+| A stored code seed | Only one the owner typed into the secure form. None is taken from a transfer |
+| `cred.account_list` | Names only: no digest of a field leaves the helper |
 
+**Staging (L18a).** A login reaches the helper only through a stage, never through `system.secret_put`:
+
+| Operation | Does |
+|---|---|
+| `cred.stage_begin` (`deviceId`, `account`, `space`, `binding`, `origin`, `attempt`) | Opens a stage in memory, for 120 seconds; answers `stageId`. Refused unless the tab of that attempt is held (`hold fill`) |
+| `cred.stage_put` (`stageId`, `field`, `value`) | Takes one field, from the secure entry path only (`POST /secrets/stage/{stageId}/{field}`) |
+| `cred.stage_seal` (`stageId`) | Answers a token bound to this helper, this stage and its fields. It cannot be used to test a guess of a value |
+| `cred.release_for_fill` (`content`, `payload`, `authority`) | As before, and for a stage: `authority` is the owner's signature over a `site_fill` body. Used once |
+
+```ts
+// OwnerBody kinds, with their cases in the signing vectors
+{ kind: 'site_fill'; account: string; origin: string; attempt: string; token: string;
+  keep?: { use: 'ask' | 'self'; bot: string; category: 'ordinary' | 'bank' | 'primary_mail' } }
+{ kind: 'site_keep'; items: { account: string; origin: string; token: string; use: 'ask'; bot: string;
+  category: 'ordinary' }[] }                                             // 1 to 20, from L52b's list
+```
+
+Routes: `POST /accounts/{id}/fill` **K** (`site_fill`); `POST /accounts/keep` **K** (`site_keep`).
+
+**Rules added to L18a.**
+
+1. The helper types a staged login only against a `site_fill` signature whose account, address, attempt and token
+   are those of the stage. Without one the stage ends unused.
+2. `keep` moves the whole stage into the Keychain only after the sign-in worked. Every other end drops the stage: a
+   cancel, 120 seconds, a crash of either process, a field that failed, a token that does not match. An older kept
+   login is replaced only by a stage that was promoted whole.
+3. **Where a fill goes.** Only into the sign-in page stored with the account (`loginUrl`): valid HTTPS, the top
+   document, a visible field, a form that sends to the same address. Any other address a form would send to is
+   refused. A page of the right site that code does not know as its sign-in page gets no fill.
+4. A form in two steps is filled one step at a time, each under rule 3. A step that asks only for a code takes a
+   code and never a password.
+5. A kept login is filled without the owner present only through the flow recorded when it was kept (`config.flow`).
+   A different address or field names ask.
+6. **After a fill** the tab stays covered for every model, viewer and picture until it shows a new document at an
+   address of the same site that code has checked, with no password field holding a value; otherwise the tab is
+   closed and the site's known address is opened again. A site that shows the password back on its own page can
+   still show it there; that is accepted risk 14.
+7. An account's permission for a bot holds for a session that is still signed in, as it does for a sign-in.
+
+**"For what I ask or schedule" (L18b).**
+
+8. A release under `self` needs a term the owner signed: the account, the bot, the space, the count a day, an end,
+   and one of two scopes: `owner_named`, or `job` with the job's name, version and digest.
+9. `owner_named`: at the start of a run code reads the owner's own message that started it and lists the kept logins
+   it names, by the account's label, its other names or the site's own name. Words inside a quoted, forwarded or
+   attached part do not count. The list is stored with the run before any tool result exists, and nothing later
+   adds to it. A run from a `cli` device, from an incoming message, a watcher, another bot or a page has an empty
+   list.
+10. `job`: the term names one recurring job at one version. A changed job needs a new term. This holds under full
+    access too.
+11. The helper checks the term, the account, the address, the flow and the count; that a run was started by the
+    owner and names the account is decided by the daemon and written into the action's facts, which the audit log
+    keeps.
+12. The count is kept by the helper, for the owner's day, over renewals of the term and over restarts. The fifth
+    release of a day is refused. Revoking a term needs only the device and holds at the next release.
+13. Until L18b has passed its audit, `self` is refused everywhere, whatever a sheet says.
 
 ## Goal
 

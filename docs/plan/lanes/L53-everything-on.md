@@ -1,148 +1,125 @@
-# L53. Everything on: the list and the "Permissions" guide
+# L53. Everything on: the manifest and the "Permissions" guide
 
 | | |
 |---|---|
-| Phase | 2 |
+| Phase | 1, before the choice "Full access" can be made |
 | Size | M |
 | Needs | L06, L08, L09b |
-| Unblocks | nothing; every later lane adds its rows here |
+| Unblocks | the choice "Full access" of L42b; every later lane adds its rows here |
 | Branch | `lane/L53-everything-on` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
 ## Goal
 
-The owner's one choice "Full access" (R-163) really turns everything on. Code keeps the list of what "everything" is,
-so that the sheet can say it in words and no tool is forgotten; and one screen in Xinu Host walks the owner through
-what macOS insists on asking itself, in a fixed order, with a check beside each row. There is no second switch.
+The owner's one choice "Full access" (R-163) turns on exactly what its sheet showed, and stays that even when a later
+version brings more. One window in Xinu Host walks the owner through what macOS insists on asking itself, in a fixed
+order, with a check beside each row. There is no second switch.
 
 ## Read first
 
 Only these. Do not load the rest of the plan.
 
-- `08-rulings.md` R-118, R-122, R-153, R-154, R-163, R-195, R-196
-- `04-security.md` SEC-059, SEC-060, SEC-195, SEC-244 to SEC-246; ST-99, ST-127
-- `07-contracts.md` sections 2 (`policy_items`, the key `full_access`), 4 (`GET /setup`, `GET /policy`,
-  `POST /policy/pending`, `POST /policy/confirm`), 8 (`system.permissions`, `system.permission_request`), 11 (the rows
-  on "Permissions")
-- `06-verification.md` section 3 (the rows on set-up)
-- "Interfaces" of L06 (the sheet of full access, `policy_items`), L08 (the switches, permission health, the list
-  "Dates", the supervisor's restart), L09b (the screen "Set up")
+- `08-rulings.md` R-118, R-122, R-153, R-154, R-163, R-196
+- `04-security.md` SEC-059, SEC-195, SEC-244 to SEC-246; ST-99, ST-127
+- `07-contracts.md` sections 2 (`policy_items`), 4 (`GET /setup`), 8 (`system.health`), and section 13 (the names of
+  this lane and of L42)
+- `06-verification.md` section 3 (the row on "Permissions")
+- "Interfaces" of L06 (`policy_items`, signed settings checked at every use), L08 (the switches, `system.health` with
+  `namespaces[]`, the list "Dates", the supervisor's restart, the local Stop), L09b (the screen "Set up"), L42b (the
+  item `full_access` and its sheet)
 
 ## In scope
 
-- `everything.json`, its two lists, its build check and the port that gives the sheet its rows.
-- The screen "Permissions" in Xinu Host: rows, order, buttons, checks, the one restart.
-- The row `permissions` of "Set up" in both apps, and the notice "New since you chose full access".
-- The order in which the iPhone app asks for its own permissions.
+- The manifest of what full access turns on, its build check, the kept old manifests, and the port the sheet reads.
+- The check at every use that an operation is in the signed manifest.
+- The window "Permissions" in Xinu Host, the row `permissions` of "Set up", the notice for a newer manifest.
 
 ## Out of scope
 
 | Do not add | Owner |
 |---|---|
-| The choice "Full access" or "Ask first", its sheet, its signature, reach, the kinds of recipient | L06, L09a, L09b (R-163) |
-| A namespace's own code and its own check function | The lane of that namespace; it registers both here |
-| The "Apps" screen, an app's home, Acrobat's script file | L50a |
-| Any way to give a system permission without the system's dialog; a profile; a change to the system's privacy store | nobody |
+| The choice "Full access" or "Ask first", its sheet, its signature, reach, the kinds of recipient | L42b (R-163) |
+| A namespace's own code and probe | The lane of that namespace; it registers both here |
+| Any way to give a system permission without the system's dialog; a request for one from the daemon | nobody |
 
 ## Interfaces
 
-**File** `daemon/src/access/everything.json` (in the signed build; never edited at run time):
+**Files** `daemon/src/access/manifests/<digest>.json`, in the signed build, never edited: the present manifest and
+every one a release has shipped before.
 
 ```ts
-interface EverythingList {
-  version: number;                                   // rises with every change of `on`
-  on: OnRow[];                                       // what full access turns on
-  never: { what: string; rule: string }[];           // what it does not, with the rule that says so
-}
-type OnRow =
-  | { kind: 'tool'; tool: string; operations: string[]; reach: 'own' | 'others'; lane: string }
-  | { kind: 'namespace'; namespace: string; machines: 'host' | 'node' | 'both'; permissions: PermissionId[]; lane: string }
-  | { kind: 'app'; bundleId: string; lane: string }
-  | { kind: 'default'; key: string; value: JsonValue; lane: string };    // such as the first choice "By itself"
-
-type PermissionId = 'notifications' | 'login_item' | 'accessibility' | 'screen_recording' | 'input_monitoring'
-  | `automation:${string}` | 'folders' | 'calendars' | 'reminders' | 'contacts' | 'full_disk'
-  | `app_step:${string}`;
-
-interface AccessList {                               // port, provided by this lane
-  list(): EverythingList;
-  wordsFor(row: OnRow): string;                      // fixed text from the build, never a model's
-  newSince(version: number): OnRow[];
-}
+interface Manifest { id: number;                       // rises by one; never used again
+  on: OnRow[]; never: { what: string; rule: string }[] }
+type OnRow =                                           // rowId is fixed for good; a row that changes gets a new one
+  | { rowId: string; kind: 'operation'; tool: string; operation: string; reach: 'own' | 'others'; effect: string; lane: string }
+  | { rowId: string; kind: 'namespace'; namespace: string; machines: 'host' | 'node' | 'both'; lane: string }
+  | { rowId: string; kind: 'default'; key: string; value: JsonValue; lane: string };
+interface AccessManifest {                             // port
+  current(): { digest: string; manifest: Manifest };
+  byDigest(d: string): Manifest | undefined;
+  covers(signedDigest: string, tool: string, operation: string, reach: string): boolean;   // called at every use
+  wordsFor(row: OnRow): string;                        // fixed text of the build
+  added(fromDigest: string): OnRow[] }                 // what the present manifest has that the signed one has not
 ```
 
-The item `full_access` of L06 gains `listVersion`. A row of `on` takes effect only through L06's ordinary evaluation:
-this lane decides nothing about an action.
+The item `full_access` of L42b carries `manifest`, the digest the owner saw. This lane decides nothing about an
+action: `covers` is one more condition in L06's evaluation of full access.
 
-**Helper, Swift** (in `apps/mac/Packages/Permissions`):
+**Helper, Swift** (`apps/mac/Packages/Permissions`): `PermissionRow` (`id`, `title`, `why`, `order`, `needsRestart`,
+`manual`), `PermissionProbe`, `PermissionRegistry.register(row, probe, request)`. A request is a call inside Xinu
+Host from its own window. It is not an operation of the helper channel, so nothing outside the app can make one. The
+daemon reads states from `system.health`, as it does today.
 
-```swift
-struct PermissionRow { let id: String; let title: String; let why: String; let order: Int
-  let needsRestart: Bool; let manual: Bool }                       // manual: set by hand in System Settings
-protocol PermissionProbe { func state() async -> PermissionState }   // granted, denied, notAsked, needsRestart, unknown
-enum PermissionRegistry { static func register(_ row: PermissionRow, probe: PermissionProbe, request: @escaping () async -> Void) }
-```
+**Route** `GET /setup` gains the row `permissions`: `done` when every row that a namespace in force needs is granted
+on the host; otherwise `next` with the count.
 
-`system.permissions` returns every row with its state; `system.permission_request` (`id`) is accepted only from the
-"Permissions" window of Xinu Host on that Mac, never from the daemon.
+**Notice** of the kind `access_new`: the added rows in words, "Turn on" (one signature of the same choice, for the
+present digest) and "Not now".
 
-**Route** `GET /setup` gains the row `permissions` after `access`: `done` when every row a namespace in force needs is
-`granted` on the host; `next` otherwise, with the count that is missing. A paired Mac shows its own count on the
-"Apps" screen and in its own Xinu Host.
-
-**Card** `notice` of the kind `access_new`: the new rows in words, "Turn on" (one signature for the new `listVersion`)
-and "Not now".
-
-**Module** `access`: provides `AccessList`; requires `policy`, `toolRegistry`, the helper client.
+**Module** `access`: provides `AccessManifest`; requires `policy`, `toolRegistry`.
 
 ## Behaviour
 
-### The list
-1. `pnpm check` fails when a registered tool operation, a helper namespace or an app of the route table is in neither
-   `on` nor `never`, and when a row names something that does not exist.
-2. The sheet of full access shows "What this turns on", grouped as tools, this Mac, your other Macs and apps, from
-   `wordsFor`; and "What stays off" from `never`. The text is fixed in the build.
-3. The signature covers `listVersion`. With a lower version in force, rows that came later behave as under "Ask
-   first", and one `access_new` notice is raised for each new version, never one for each row.
-4. Under "Ask first" the list changes nothing; each thing keeps its own switch.
-5. A `default` row sets only the first choice a sheet offers. It changes no stored setting.
+### The manifest
+1. `pnpm check` fails when a registered tool operation or helper namespace is in neither `on` nor `never`; when a
+   row names something that does not exist; when two rows cover the same operation; when a manifest that was shipped
+   differs from its file; and when an `id` is used twice.
+2. A row is one operation with its reach and effect as registered. If either changes, or the operation takes on a
+   new target, the row gets a new `rowId`: it is then a new row.
+3. The sheet of full access shows "What this turns on" and "What stays off" from the present manifest, in words
+   fixed in the build. The signature names its digest.
+4. At every use under full access, `covers` looks the operation up in the manifest of the signed digest. What is not
+   there behaves as under "Ask first". A digest the build does not hold covers nothing.
+5. A newer manifest raises one `access_new` notice with only the added rows. Signing it replaces the digest. Going
+   back to an older build keeps what that build's manifest and the signature both hold.
+6. A `default` row sets only the first choice a sheet offers.
+7. A switch that is off at the Mac, a revoked device or node, a setting "always ask" or "block", and a hard block
+   hold whatever the manifest says.
 
-### The "Permissions" screen
-6. It is one window of Xinu Host on each Mac, opened from "Set up", from the menu-bar item and by the row of a
-   failed permission health check.
-7. Rows stand in the order of R-196, point 5. Only rows that a namespace installed on this Mac needs are shown.
-8. Each row has a title, one sentence on what it is for, a state and one button. The button raises the system's own
-   dialog or opens the right pane of System Settings, and nothing else does (SEC-059).
-9. After the button the row polls its probe once a second for at most 60 seconds, then on the window's return to the
-   front. No probe runs while the window is closed, except the daily health check of L08.
-10. Accessibility and Screen Recording come before one restart of the helper, which the screen offers once, after
-    both. The supervisor of L08 restarts it; runs wait and resume.
-11. **Automation.** For each app on the "Apps" list the row starts that app hidden, sends one harmless Apple event
-    so that the system asks, and quits the app if the guide started it. An app that is not installed has no row.
-12. **Folders.** The row opens the system's panel; the owner picks. Nothing is asked for a folder the owner did not
-    pick.
-13. **Full Disk Access** is last, is marked as set by hand, and shows where to click. It is asked for only when a
-    namespace that needs it (L23) is installed.
-14. A row that the system reports as denied says how to change it in System Settings. It is never asked twice by
-    our own code.
-15. Where the system asks again from time to time, as it does for screen recording, the row shows the next date
-    from the list "Dates" (R-122).
-16. A row whose state cannot be read says "unknown" and counts as missing.
-17. The screen holds no "grant all" button: the system would stack its dialogs and the owner could not tell them
-    apart.
-18. The pass is measured: taps on our own controls and time from the first button to the last check.
-
-### The iPhone
-19. The app asks for notifications when the first card could be pushed, for Face ID at the first signature, for the
-    camera at pairing, for the local network at the first connection, and for the microphone and speech at the first
-    use of voice. It asks for nothing at launch.
+### The "Permissions" window
+8. One window of Xinu Host on each Mac, opened from "Set up", from the menu-bar item and from a failed health check.
+9. Rows stand in the order of R-196, point 5. Only rows that an installed namespace needs are shown.
+10. Each row has a title, one sentence on what it is for, a state and one button. Only the button raises the
+    system's dialog or opens the right pane of System Settings (SEC-059).
+11. After a button the row reads its probe once a second for at most 60 seconds, and again when the window comes to
+    the front. No probe raises a dialog. With the window closed only L08's health check reads states.
+12. A restart of the helper is offered once after the rows that need one, and the screen says how many it took. The
+    supervisor of L08 restarts it; runs wait and resume.
+13. Full Disk Access is last, is marked as set by hand, and is shown only when an installed namespace needs it.
+14. A row the system reports as denied says where to change it and is not asked again by our code. A state that
+    cannot be read is "unknown" and counts as missing.
+15. There is no "grant all" button.
+16. **Stop.** The local Stop of Xinu Host works while the window is open and during an offered restart, without the
+    daemon. It ends all work, a restart included, and nothing starts again by itself. It takes no permission back.
+    The window names the three stops apart: of a run, of a job, of everything.
+17. The iPhone app asks for each of its own permissions at first use and for none at launch.
 
 ## Files
 
 ```
-daemon/src/access/{index,list,words}.ts   daemon/src/access/everything.json   daemon/test/access/
-tools/src/everything-check.ts
+daemon/src/access/{index,manifest,covers,words}.ts   daemon/src/access/manifests/   daemon/test/access/
+tools/src/manifest-check.ts
 apps/mac/Packages/Permissions/Sources/{Registry,Rows,Probes,GuideModel}.swift   apps/mac/XinuHost/PermissionsWindow.swift
 apps/shared/Packages/XinuFeatures/Sources/Setup/PermissionsRow.swift
 ```
@@ -151,49 +128,48 @@ apps/shared/Packages/XinuFeatures/Sources/Setup/PermissionsRow.swift
 
 | Test | Level | Proves |
 |---|---|---|
-| `everything.complete` | unit, in `pnpm check` | A fixture tool, namespace and app missing from both lists each fail the check; an unknown row fails |
-| `everything.words_fixed` | unit | Every row has words from the build; a row name with markup is shown as text |
-| `access.version` | integration | With `listVersion` 3 signed and the list at 4: the new rows ask as under "Ask first"; one notice; one signature turns them on (ST-127) |
-| `access.never` | integration | Each row of `never` under full access: still asked, blocked or the owner's own act, as its rule says |
+| `manifest.complete` | unit, in `pnpm check` | A missing operation, an unknown row, an overlap, a changed shipped manifest and a reused `id` each fail |
+| `manifest.snapshot` | integration | Signed at manifest n; in n+1 an operation became wider, one is new and one changed its reach: each asks as under "Ask first" until n+1 is signed; one notice with only the difference (ST-127) |
+| `manifest.rollback` | integration | An older build with a newer signed digest covers nothing it does not hold |
+| `manifest.local_wins` | integration | Each case of rule 7 holds under full access |
+| `manifest.never` | integration | Each row of `never` under full access is still asked, blocked or the owner's own act |
 | `guide.order` | unit, Swift | Rows in the order of R-196 for five sets of installed namespaces |
-| `guide.no_prompt_before_button` | UI, Mac | Opening the window and every probe raise no system dialog; only a button does |
-| `guide.restart_once` | UI, Mac | One restart is offered after Accessibility and Screen Recording, and a run in progress resumes |
-| `guide.denied`, `guide.unknown` | unit | A denied row explains and does not ask again; an unreadable state counts as missing |
+| `guide.only_the_button` | UI, Mac | Opening the window and every probe raise no dialog; nothing on the helper channel can raise one |
+| `guide.denied`, `guide.unknown` | unit | A denied row is not asked again; an unreadable state counts as missing |
+| `guide.stop_in_restart` | UI, Mac | Stop during the offered restart leaves everything stopped, a node job included |
 | `setup.row` | integration | `GET /setup` shows `permissions` as `next` with the count, then `done` |
-| `phone.asks_at_use` | UI, iPhone | No system dialog at first launch; each appears at its first use |
 
 ## Gate
 
 | Command or step | Where | Passes when |
 |---|---|---|
 | `pnpm test:area access`, `swift test` for `Permissions`, UI tests | Local and pull request | All green |
-| `pnpm check` | Pull request | Green, with `everything.complete` in it |
-| With the owner, on the host, a fresh user account | Local | At most 8 minutes and 14 taps on our own controls; every row's check true; no dialog before its button |
-| The same on a second Mac | Local | At most 5 minutes and 9 taps |
-| Idle cost | Local | With the window closed: 0 probes beside L08's daily health check |
+| `pnpm check` | Pull request | Green, with `manifest.complete` in it |
+| With the owner, on the host: the rows of Phase 1 (notifications, start at login, the folders, Full Disk Access only if installed) | Local | At most 8 minutes and 14 taps on our own controls; every check true; no dialog before its button. System dialogs, rows of later lanes and restarts are counted and reported apart |
+| Idle cost | Local | With the window closed: 0 probes beside L08's health check |
 | `pnpm test:area policy` with ST-99 and ST-127 | Pull request | Green |
 
 ## Security requirements
 
 | Id | How |
 |---|---|
-| SEC-059 | Rule 8, rule 17, `guide.no_prompt_before_button`; `system.permission_request` is taken only from the local window. |
-| SEC-195 | This lane changes no evaluation: a row is on only through L06. |
-| SEC-244 | Rule 1: nothing is on that the list does not name, and nothing is left out of both lists. |
-| SEC-245 | Rules 2 and 3: fixed words; the signature names the list's version; later rows wait for a new signature. |
-| SEC-246 | `never` is tested row by row under full access (`access.never`). |
+| SEC-059 | Rules 10, 11 and 15; a request is no operation of the channel; `guide.only_the_button`. |
+| SEC-195 | This lane adds one condition to L06's evaluation and removes none. |
+| SEC-244 | Rules 1 and 2; `manifest.complete`. |
+| SEC-245 | Rules 3 to 5; `manifest.snapshot`, `manifest.rollback`. |
+| SEC-246 | Rules 7 and 16; `manifest.local_wins`, `manifest.never`, `guide.stop_in_restart`. |
 
 ## Audit notes
 
-1. Add a tool in a branch and try to have it on under an older signed version.
-2. Call `system.permission_request` from the daemon, from a node and from a second local process.
-3. Look for a row whose words come from anything but the build.
-4. Deny a permission, grant it by hand, revoke it while a run uses it.
+1. Widen an operation without a new `rowId` and see whether the check or the snapshot test catches it.
+2. Raise a system dialog from the daemon, a node, a second local process, a probe.
+3. Sign n, install n+1, go back to n, forward to n+2.
+4. Deny a permission, grant it by hand, take it away while a run uses it.
 
 ## Defaults for open points
 
 | Point | Default |
 |---|---|
-| A permission the system removed after an update | The row returns to "missing" and the health check raises one notice |
-| Input Monitoring | A row only if E4's engine needs it |
-| An app installed after the pass | Its Automation row appears; the menu-bar item shows the count |
+| A permission the system took away after an update | The row returns to "missing" and the health check raises one notice |
+| Input Monitoring | A row, in the order after Screen Recording, only if the desktop engine of E4 needs it |
+| Rows of a namespace that a later lane installs | They appear with that lane; its gate counts their taps |

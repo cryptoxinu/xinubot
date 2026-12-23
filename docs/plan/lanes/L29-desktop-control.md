@@ -2,23 +2,26 @@
 
 | | |
 |---|---|
-| Phase | 5, after E4. If E4 picks no engine, 6 |
+| Phase | 6 |
 | Size | L |
-| Needs | E4, L06, L08, L54a |
-| Unblocks | L30b, L50c, the macOS guest tier of L31, L33 |
+| Needs | E4, L06, L08 |
+| Unblocks | L30, the macOS guest tier of L31, L33 |
 | Branch | `lane/L29-desktop-control` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
-## Amended by R-190 to R-199
+## To settle when this lane is opened (R-190, R-197, R-199)
 
-| In this brief | Becomes |
-|---|---|
-| Phase 6 | Phase 5. The screen is the last route of an app job (R-190): a job comes here only when no library and no interface of the app can do it |
-| The view of the screen | This lane registers a Mac's screen with `Computers` as the source `desktop` (R-197) and builds no view. `signedIn` is always true, so a take from a device needs the owner's signature (R-199, point 2). Windows of an app marked "window not shown" are left out of the frames for the view (R-192) |
-| Takeover detection, the 200 ms and Resume | The owner's own mouse or keyboard at the Mac is a take by that machine through `ControlGate`; Resume is the hand-back. Observations and acts name the `gen` they saw |
-| The classifier of commits | Gains the hard blocks `hard.sign` and `hard.password_change`, as in L17 |
-| The nodes it plugs into | L30a brings the node; L30b puts the `desktop` namespace and the screen grant on it |
+This lane stays in Phase 6 and is not changed now. Its brief is revised before it opens, on these points:
+
+- A Mac's screen is shown to the owner only through the view of L54: it registers as a `ComputerSource` and builds no
+  view of its own. The owner's mouse or keyboard at the Mac is a take by that machine (R-199, point 9).
+- Its classifier gains the hard blocks `hard.sign` and `hard.password_change` (R-193, R-194).
+- One rule for a commit: the exact approval of this brief, the narrower ask of the security review for a click, and a
+  signed term must give one answer for every case; an app that can share or send, and any context with outside
+  content, count as the careful case, and a commit that code cannot read stays the owner's.
+- The screen grant also covers the stream and the small pictures. A hidden window is in no picture and takes no input.
+- A file job that needs an app's window is opened one task at a time, with a check of the real result (R-190, point 8).
 
 
 ## Goal

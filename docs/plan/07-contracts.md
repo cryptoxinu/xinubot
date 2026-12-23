@@ -77,12 +77,12 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs` |
 | `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?`, `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015) |
 | `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `started_at`, `ended_at?` |
-| `leases` | `id`, `kind` (tab, desktop, app, runtime_session, container, vm, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
+| `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
 | `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
 | `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?` |
 | `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
-| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `app:<bundle id>:home` (a machine id), `app:<bundle id>:front`, `app:<bundle id>:terms_read` (a date), `app:<bundle id>:window_shown` and `shortcut:<name>` (R-190 to R-192), `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
 | `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
@@ -114,10 +114,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `collections` | `space`, `slug`, `schema` (json: fields, `key[]`, `protected[]`, writers), `views` (json) |
 | `records` | `id`, `space`, `collection`, `data` (json), `rev`, `origin`, `labels` (json), `updated_by_run?`, `deleted_at?` |
 | `record_history` | `id`, `record_id`, `rev`, `before` (json), `after` (json), `evidence` (json: source kind, reference, sender domain for mail, digest, time observed; one record for the revision and one for each protected field changed), `undone_by?`, `run_id?`, `origin`, `at` |
-| `accounts` | `id`, `space`, `kind` (suite, mail, calendar, contacts, slack, telegram, site, mcp, provider, apple_messages, apple_contacts, apple_calendar, apple_reminders, apple_notes), `label`, `origin_url?`, `state` (ok, needs_sign_in, removing), `paused`, `identity_key?` (unique over all rows; an HMAC under `digest_key` over service, tenant and principal, or server and login), `binding`, `generation`, `rev`, `config` (json, no secrets; `config.connection` holds the connection's state, and on a part's row `config.connection.suite` is the id of its `suite` row, which owns the bundle and the identity key, R-098). `paused` is set by the owner, or by code on a changed issuer, on a suite or on one part, and only its own signed resume clears it. `binding` rises when a sign-in cannot be shown to be the same principal. `generation` rises at pause, resume, removal, restore and when a new bundle comes into force (R-105, R-110); for `site`, unique (`space`, `origin_url`) (R-061) |
-| `app_jobs` | `id` (`apj_`), `run_id`, `bot`, `space`, `kind`, `route` (library, script, screen, owner), `app?`, `machine`, `state` (queued, running, done, failed, cancelled, expired), `wait?`, `receipt?` (read_back, unverified), `action_id?`, `args` (json; content), `outputs` (json; content), `created_at`, `ended_at?`, `deadline_at` (R-190, lane L50) |
-| `documents` | `id` (`doc_`), `space`, `bot`, `kind` (letter, report, deck, one_pager, contract, form), `template?`, `current` (a version number), `state` (draft, finished, delivered), `title` (content), `created_at` (R-193, lane L51) |
-| `doc_versions` | `doc_id`, `n`, `parent?`, `made_by` (a run id or `owner`), `rounds`, `spent`, `tree` (json; content), `fields` (json; content), `file` (a blob), `findings` (json; content), `note?` (content), `created_at`. Never updated |
+| `accounts` | `id`, `space`, `kind` (suite, mail, calendar, contacts, slack, telegram, site, mcp, provider, apple_messages, apple_contacts, apple_calendar, apple_reminders, apple_notes), `label`, `origin_url?`, `tier?` (0, 1, 2), `state` (ok, needs_sign_in, removing), `paused`, `identity_key?` (unique over all rows; an HMAC under `digest_key` over service, tenant and principal, or server and login), `binding`, `generation`, `rev`, `config` (json, no secrets; `config.connection` holds the connection's state, and on a part's row `config.connection.suite` is the id of its `suite` row, which owns the bundle and the identity key, R-098). `paused` is set by the owner, or by code on a changed issuer, on a suite or on one part, and only its own signed resume clears it. `binding` rises when a sign-in cannot be shown to be the same principal. `generation` rises at pause, resume, removal, restore and when a new bundle comes into force (R-105, R-110); for `site`, unique (`space`, `origin_url`) (R-061) |
 | `telegram_messages` | `seq`, `account_id`, `chat_id`, `message_id`, `at`, `sender`, `chat_title`, `text`, `edited_at?`, `attachment?` (json), `labels` (json), `withheld` (after a gap or a change of rights, until that chat delivers again or the owner says "Keep"; no read, search or recall returns it, R-114); unique (`account_id`, `chat_id`, `message_id`). Kept `keepDays` (90); a row is deleted when the message is deleted at the service (L37a) |
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
@@ -223,10 +220,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `bot.changed`, `home.changed` | `bot?`, `path`, `commit` |
 | `proposal.created`, `proposal.resolved` | proposal |
 | `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
-| `lease.changed` | lease (the phone shows open tabs) |
-| `computer.changed` | `id`, `state`, `holder`, `gen`, `deviceId?`: a computer woke, slept or changed hands. It holds no address and no title (R-199) |
-| `app_job.changed` | `jobId`, `state`, `wait?`, `route?`, `machine?` |
-| `document.changed` | `docId`, `version`, `state` |
+| `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
 | `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key |
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
@@ -297,7 +291,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
 | `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
 | `GET /inbox` | Everything waiting on the owner |
-| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `permissions`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `permissions` is done when every system permission that a namespace in force needs is granted on the host; it stands after the choice of full access once R-163 is merged (R-196) |
+| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118) |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
@@ -329,13 +323,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
-| `GET /computers`, `POST /computers/{id}/start`, `POST /computers/{id}/stop` | The computers of every source as `ComputerInfo` (section 7), with `thumb=1` a small picture of each that is awake; wake one or let it sleep. Ordinary device requests (R-197) |
-| `WS /computer/{id}` | The picture of one computer and the owner's control of it (R-198, R-199); it replaces `WS /live/{leaseId}`. To the client: `hello`, `frame` followed by one binary message, `status`, `control`, `replay`, `replay_frame` followed by one binary message, `input_ack`, `mode`, `closed`. To the daemon: `ack`, `want`, `take` (with `owner?: OwnerSigned`, a body of kind `takeover`, where the computer is `signedIn`), `input`, `beat`, `background`, `hand_back`, `pause`, `resume`, `stop`, `replay_get`. Never stored. Lane L54 fixes the fields |
+| `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
-| `POST /accounts/{id}/login` **K** | Save a login for a site account: `{owner: OwnerSigned}`, the body an `OwnerBody` of kind `site_login`. The fields themselves went to the helper through `POST /secrets/site.<account id>.<field>`; the helper stores them only if the signed `fieldsDigest` matches (R-195, lane L52) |
-| `GET /apps` | The apps of the route table on each Mac as last reported: version, running, in front, home, window shown, and for Acrobat the script file's state and the date of the owner's reading of its terms (lane L50) |
-| `GET /app-jobs`, `POST /app-jobs/{id}/run-now`, `POST /app-jobs/{id}/stop` | List app jobs with their state and what each waits for; "Run now" for one that waits for the owner's Mac; Stop. Ordinary device requests |
-| `GET /documents`, `GET /documents/{id}`, `POST /documents/{id}/restore` | Documents and their versions; make an earlier version the current one (lane L51) |
 | `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
@@ -363,12 +352,8 @@ of its draft (R-144).
 | `table` | columns, rows, source tracker? | bot | open |
 | `trip` | trip name, segments with their record ids | bot | open |
 | `digest` | title, `range` (from, to, gaps), `leftOut` (a count), items; each item has an id, a title, a summary, a source reference, `section?` (its heading on the card), `asksOwner` and its own actions. It never claims completeness after a gap (R-123) | bot | per item: draft a reply, open, dismiss |
-| `challenge` | lease id, site, reason, pinned until | engine | open the view of that computer, give up |
-| `sign_in` | account, reason (a `ConnectionReason`, L36) | engine | open form, consent screen or the view; "Fill from Passwords" for a site (R-194); done at the Mac. At most one open for each account |
-| `login_repair` | account, origin | engine | "Fill from Passwords"; dismiss. One for each account whose stored password was refused twice (R-194) |
-| `screen_help` | computer, run id, the bot's question (plain text, at most 200 characters) | bot, through `ask_owner` | open that computer; dismiss. At most 3 for a run (R-198) |
-| `document` | title, page pictures, the findings left, the fields with their sources, rounds and cost | bot | open, compare with the version before, restore, "Give me the file" (R-193) |
-| `sign_request` | the file, the pages with a place to sign | bot | "Open on my Mac", "Sign on this iPhone", "I signed it". Only the owner signs (R-193) |
+| `challenge` | lease id, site, reason, pinned until | engine | open live view, give up |
+| `sign_in` | account, reason (a `ConnectionReason`, L36) | engine | open form, consent screen or live view; done at the Mac. At most one open for each account |
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
@@ -405,7 +390,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, checked for contact details and long numbers (R-023) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
 | `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
-| `sign_in` | A | external_effect: `sign_in(account)`, where `account` is an id listed for the run's bot. Floor when a stored login is released under "Ask me"; under "By itself" a term of a mandate covers it (R-195). With nothing stored it is internal_write: it only raises the `sign_in` card, and the owner signs in by hand or with "Fill from Passwords". `accounts.config.signIn` is `hand`, `ask` or `self`, and `config.category` is `ordinary`, `bank` or `primary_mail` | none | L17 (by hand), L18, L52 |
+| `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
 | `memory` | A | read: `search`. internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
@@ -428,8 +413,6 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
 | `skill_admin` | deferred | read: `list`. internal_write: `propose` | none | L27 |
 | `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
-| `app_job` | deferred | read: `plan`, `status`. internal_write: `run` while every output stays in the workspace or the blob store, `cancel`. external_effect: `run` with `saveTo`, a Shortcut enrolled as `external`, a row marked `disclosure` | private; untrusted when an input is | L50 |
-| `document` | deferred | read: `render`, `versions`, `compare`. internal_write: `start`, `write`, `edit`, `restore`. by zone: `deliver` | per_result: the labels of every source and input | L51 |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (the engine sends
@@ -529,10 +512,6 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
-  | { kind: 'site_login'; logins: { account: string; origin: string; category: 'ordinary' | 'bank' | 'primary_mail';
-      signIn: 'ask' | 'self'; bot: string; codeSource?: string; codeSender?: string; coversTainted: boolean;
-      usesPerDay: number; fieldsDigest: string }[] }                         // 1 to 20; R-195, lane L52
-  | { kind: 'takeover'; computer: string; takeId: string; gen: number }      // R-199, point 2; lane L54
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
@@ -690,77 +669,6 @@ interface DaemonModule { name: string; core: boolean; requires: (keyof PortMap)[
 interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Result<M>>; }
 ```
 
-**A bot's computer, as the view sees it** (R-197). Any computer a bot works on fills this one interface; the "Computer"
-screen of both apps, the stream and the hand-over of control are written against it and against nothing else. The first
-source is the browser of L17: one computer for each space, whose picture is that space's Chrome. What other computers
-exist, how they start and sleep, and where their picture and input come from is decided under R-220 onward; each of them
-registers a source here and changes nothing in the view.
-
-```ts
-// daemon/src/computers/source.ts
-type ComputerId = `cmp_${string}`;                        // stable for as long as the computer exists
-type Holder = 'agent' | 'owner' | 'none';
-interface ControlState { holder: Holder; gen: number; deviceId?: string; since: number;    // gen rises at every change
-  scope?: 'full' | 'limited' }                            // owner only; limited: public pages and a waiting challenge
-interface ComputerInfo { id: ComputerId; source: string;  // 'browser' for L17; a later source names itself
-  space: string; name: string; machine: Machine;          // name: at most 40 characters, shown on every card
-  state: 'awake' | 'asleep' | 'starting' | 'unavailable'; reason?: ErrorCode;   // host_locked, node_offline, paused
-  size?: { width: number; height: number; scale: number };                      // frame pixels; absent while asleep
-  signedIn: boolean;                                      // set by code: it holds a sign-in of the owner (R-199, point 2)
-  control: ControlState; work?: { bot: string; runId: string } }                // work: the run that holds a lease on it
-interface StreamWant { maxEdge: number; fps: number; kbps: number; codecs: ('jpeg' | 'h264')[] }
-interface FrameMeta { n: number; t: number;               // n rises by one; t: milliseconds on the source's own clock
-  width: number; height: number; codec: 'jpeg' | 'h264'; key: boolean;
-  cursor?: { x: number; y: number } }                     // the agent's cursor, drawn by the client, never in the pixels
-type InputEvent =                                         // x and y in the pixels of the frame the sender names
-  | { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
-  | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
-  | { kind: 'key'; code: string; down: boolean }          // the `code` names of the UI Events standard
-  | { kind: 'text'; text: string };                       // composed text of a soft keyboard, or a paste; at most 4,000
-interface InputBatch { gen: number; seq: number; frame: number; events: InputEvent[] }   // seq rises by one in a gen
-interface ChangeNote { fromGen: number; toGen: number;    // what code read at both ends; never what the owner typed
-  before: string[]; after: string[];                      // origins or app names only, at most 20 each; no path or title
-  secureFieldOpen: boolean }                              // a password field still holds a value (SEC-054)
-interface ComputerSource {
-  readonly source: string;
-  list(): ComputerInfo[];
-  start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;   // wakes it; a second call is the same
-  stop(id: ComputerId, o?: { force: boolean }): Promise<void>;   // sleeps it; refused while a lease or a holder is there
-  // Frames exist only between frames() and close(): with no open stream the source captures and encodes nothing.
-  frames(id: ComputerId, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
-    { want(w: StreamWant): void; keyframe(): void; close(): void };
-  thumbnail(id: ComputerId): Promise<Uint8Array | null>;  // JPEG, long edge 320, at most 30 KB; null while asleep
-  // The place that delivers input is the only judge of control. It applies an agent act or an owner batch only when
-  // the holder and gen it names are the current ones, and answers `stale_control` otherwise.
-  // A take of a computer with signedIn gets the scope 'full' only with `signed`, a body of kind `takeover` that the
-  // judge checks itself. From a take to the hand-back the source gives frames to the holding device alone.
-  setHolder(id: ComputerId, to: Holder, deviceId: string | null, expectGen: number, signed?: OwnerSigned):
-    Promise<ControlState>;
-  input(id: ComputerId, b: InputBatch): Promise<{ applied: number }>;   // the last seq applied; a repeat applies nothing
-  releaseAll(id: ComputerId, gen: number): Promise<void>;               // every held key and button goes up
-  changedSince(id: ComputerId, gen: number): Promise<ChangeNote>;
-  onChange(fn: (c: ComputerInfo) => void): void;          // state, size, control or work changed
-}
-interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; source(id: ComputerId): ComputerSource }
-```
-
-A source owes the view six things and no more: the list, start and stop, frames with their size and time, input, who
-holds control, and what changed since a hand-over. The agent's own acts keep their tools (`browser`, `computer`); each
-names the `gen` it last saw, and the source refuses it with `owner_in_control` while the holder is not `agent`.
-
-The seam between the documents a bot makes (lane L51), app jobs (lane L50) and the file formats (lane L45, R-170):
-
-```ts
-interface Formats {                                       // provided by L45; L50 and L51 implement none of it
-  build(kind: DocKind, tree: Block[], style: HouseStyle, template: Blob | null, to: 'docx' | 'pptx' | 'pdf'): Promise<Blob>;
-  read(file: Blob): Promise<{ blocks: Block[]; parts: { name: string; sha256: string }[] }>;
-  patch(file: Blob, targets: Anchor[], change: Change, o: { tracked: boolean }): Promise<Blob>;
-}
-```
-
-`DocKind`, `Block`, `Anchor` and `Change` are stated in the brief of L51; `JobKind`, `JobArgs`, `JobResult` and
-`RouteRow` in the brief of L50.
-
 Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
 -> ActResult; func stop() async }`.
 
@@ -776,8 +684,8 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 
 | Namespace | Operations |
 |---|---|
-| `system` | `health`, `session_state`, `permissions` (every row of the "Permissions" screen with its state), `permission_request(id)` (taken only from that window on the same Mac, never from the daemon; lane L53), `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
-| `cred` | `account_list` (names and the digest of the fields held for each, no value), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
+| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
+| `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
 | `apple.reminders` | `list`, `get`, `create`, `update`, `changes_since` |
@@ -785,8 +693,6 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `apple.notes` | `list`, `get`, `create`, `append` (no other change to a note) |
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
-| `docs` | `pdf(jobId, kind, options)`, `render(jobId, file, pages, maxEdge)`, `read(jobId, file)`: PDFKit, Vision and `qpdf` on files of one job's folder, in a worker without network. Built in lane L50 |
-| `apps` | `list`, `state(bundleId)`, `run(jobId, recipe, leaseId, content, payload, authority)`, `cancel(jobId?)`, `put`, `get` (the job folder's files, in parts of at most 3 MB). A recipe is fixed source in the signed helper, named from a closed list; its arguments are typed data. Built in lane L50 |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
 
@@ -835,8 +741,7 @@ components and states.
 `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`, `context_too_long`,
 `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`, `owner_in_control`, `stale_control`, `app_busy`,
-`route_unavailable`, `edit_spill`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
 `stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,
@@ -845,11 +750,7 @@ action replaced it; `price_unknown`, paid work with no known price; `duplicate_u
 send may have gone; `use_search`, that the model composed the address and must take one from a search result or ask the
 owner (R-121). `voice_not_qualified` answers a `send_if_allowed` whose draft did not pass the lint the first time or
 whose voice has fewer accepted exemplars than section 11 asks: the card is still made and opens in the editor (R-051,
-R-119). `owner_in_control` answers a bot's act or
-observation while the owner or nobody holds a computer, `stale_control` one that names an old `gen` (R-199).
-`route_unavailable` means that no route of the table can do an app job now, with the reason of each row; `app_busy`,
-that the app is in the owner's hands; `edit_spill`, that an edit changed something outside its targets and was
-discarded (R-193). `needs_owner` steps on a machine carry `details.reason`; `owner_clicks` says that code could not read the window
+R-119). `needs_owner` steps on a machine carry `details.reason`; `owner_clicks` says that code could not read the window
 and the owner makes the click (R-105).
 
 ## 10. Files in `home/`
@@ -865,8 +766,6 @@ and the owner makes the click (R-105).
 | `spaces/<space>/SPACE.md`, `accounts.yaml`, `providers.yaml` | Markdown; YAML | accounts by id; `providers[]`, see below. A provider not listed is not used |
 | `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
 | `spaces/<space>/wiki/WIKI.md` | Markdown, owner text | the conventions of that space's wiki, at most 2,000 characters. The pages are rows in the database and no files (R-145) |
-| `spaces/<space>/style/house.yaml` | YAML | The house style of that space: fonts with a fallback each, sizes, colours, margins, the logo (a blob), the sender block, date and number forms, language (R-193) |
-| `spaces/<space>/templates/<slug>/template.yaml` and the template file | YAML and a file | `kind`, `file`, `fields[]` with types, the ids of the blocks that are fixed text |
 | `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]` |
 | `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
 | `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
@@ -937,14 +836,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 8 |
 | Tab idle expiry; browser exit after the last lease | 5 minutes; 10 minutes |
 | Pinned challenge tabs; lifetime | 2; up to 24 hours |
-| Control of a computer by the owner | no time limit; a beat every 5 seconds; keys released after 2 missed beats; holder `none` and one push after 10 minutes without a beat (R-199) |
-| The view: frames; rates | 15 a second, 30 while the owner holds control, 5 to 10 on mobile data; at most 4,000 kbit/s at home and 800 on mobile data; still pictures below 200 kbit/s or over 800 ms round trip for 3 seconds |
-| The view: viewers; small pictures; last steps; a recording | 3; every 10 seconds while the list is on screen; 20, in memory; off, and 7 days when the owner switched it on |
-| `screen_help` cards for a run | 3 |
-| App job: time; size; jobs on a Mac; wait for the owner's Mac | 180 seconds, 900 at most; 200 MB; 1; 30 minutes attended, 24 hours unattended |
-| App job: the owner's hands; no progress; quitting an app the bot started | 60 seconds since the owner's last input; 20 seconds; 60 seconds after its last job |
-| A document: rounds; cost; page pictures a look | 3; 0.30 dollars; 6 |
-| Logins saved under one signature; the list of "Bring them over" | 20; closed after 10 minutes |
+| Live-view control session | 15 minutes, renewable |
 | Accounts per site per space | 1 |
 | Browser memory limit before a watchdog restart | from spike E3; 3 GB until then |
 | Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
@@ -962,7 +854,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Slack `delete_own` | a message Xinu Bot posted within the last hour |
 | Same text to several people | the fifth recipient within 24 hours is a floor prompt |
 | Length of a standing grant | 30 days when the helper checks it, 90 days otherwise; one renewal card for all of them comes 7 days before |
-| Sends under a grant; sign-ins "By itself" for one account | 5 a recipient an hour and 30 a day; 4 a day |
+| Sends under a grant; Tier 2 credential uses | 5 a recipient an hour and 30 a day; 4 a day |
 | Approvals before a run pauses with one summary | 10 a run, 30 an hour |
 | Bulk delete | above 20 items |
 | Shell job | 120 seconds, 10 MB of output, 1 GB of memory, 64 processes, 1 GB written |
@@ -1036,3 +928,107 @@ A backup set is the database snapshot, `home/` at the commit recorded in it, the
 digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
 verified set is never deleted without the owner's word. A set the owner keeps past a purge is marked; restoring it
 applies the ledger again by id and warns that copies deleted before the purge can return.
+
+## 13. Names that wait for their lane
+
+Sections 1 to 12 are what `proto/` holds today, and `pnpm codegen:check` compares them with it. A lane named here adds
+its rows to those sections, with its migration and its vectors, as the first step of its slice, so the check is clean
+before and after. Nobody adds them earlier. From the day the slice is merged, the ruling named wins over what sections
+1 to 12 said before.
+
+### 13.10 L50, file jobs (R-190 to R-192)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L50a | tool | `file_job` | deferred. read: `status`. internal_write: `start` while the result stays a blob, `cancel`. By zone: `start` with `saveTo`. Labels: `private`, and those of every input |
+| L50a | table | `file_jobs` | `id` (prefix `fjb`), `run_id`, `bot`, `space`, `kind`, `route` (library, owner), `state` (queued, running, review, stopping, done, declined, failed, cancelled, unknown), `draft`, `action_id?`, `args`, `checks`, `outputs`, `created_at`, `ended_at?`. `args`, `checks` and `outputs` are `content` |
+| L50a | event | `file_job.changed` | `jobId`, `state` |
+| L50a | helper | `docs.start`, `docs.status`, `docs.cancel` | Work on the files of one job's folder in a worker without network: `render`, `read`, `ocr`, `rebuild`, `print`. `start` answers at once; `status` is kept for 24 hours |
+| L50a | folder | `work/file-jobs/<job id>/` | In the data folder, mode 0700, removed when the job ends; `content` |
+| L50a | error | `route_unavailable` | No row of the table can do this kind now; the hand-off is offered |
+| L50b | cards | `redact_review`; `file_handoff` | Each place found, with "These are all" and "One is missing". The file, what is wanted, "Open in {app}", "Give back the file" |
+
+### 13.11 L51, documents (R-193)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L51a | tool | `document` | deferred. read: `render`, `versions`, `compare`. internal_write: `start`, `write`, `set_field`, `restore`. By zone: `deliver`. Labels: those of every source and input |
+| L51a | tables | `documents`; `doc_versions` | `id` (prefix `doc`), `space`, `bot`, `kind`, `template?`, `template_digest?`, `style_digest`, `current`, `state` (draft, finished, delivered), `rounds`, `spent`, `title` (content), `created_at`. `doc_id`, `n`, `parent?`, `made_by`, `sha256`, `tree`, `fields`, `file`, `findings` (the last four content), `created_at`; never updated |
+| L51a | event, card | `document.changed`; `document` | `docId`, `version`, `state`. The card: title, version and digest, page pictures, findings, fields with their sources, rounds and cost |
+| L51a | files in `home/` | `spaces/<space>/style/house.yaml`; `spaces/<space>/templates/<slug>/template.yaml` | The house style with its fonts beside it. A template: kind, fields with types, blocks, which are fixed |
+| L51a | error | `edit_spill` | A change of one field changed something else, and the version was discarded |
+| L51b | card | `sign_request` | A returned file compared with what was delivered: "nothing else changed", or each other change. No word on the mark |
+
+### 13.12 L18 and L52, the owner's logins (R-194, R-195)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L18a | column | `accounts.tier` goes | `accounts.config` holds `use` (hand, ask, self), `category` (ordinary, bank, primary_mail, unknown), `loginUrl` and `flow` |
+| L18a | policy items | `cred.tier1`, `cred.tier2` go | Nothing takes their place |
+| L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
+| L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K**; `POST /accounts/keep` **K** | Secure entry into a stage, never stored. One signed fill, with or without keeping. Up to 20 logins kept under one signature |
+| L18a | signed bodies | `site_fill`; `site_keep` | As in the brief of L18, with their cases in the signing vectors |
+| L18b | grant | a `sign_in` term | Subject the account; `scope`: `owner_named`, or `job` with the job's name, version and digest; a count a day |
+| L18b | fact | `runs.sign_in_accounts` | The kept logins the owner's own starting message names, fixed before any tool result |
+| L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
+| L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
+
+### 13.13 L53, everything on (R-196)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L53 | files | `daemon/src/access/manifests/<digest>.json` | Every manifest a release shipped, unchanged |
+| L53 | policy item | `full_access.manifest` | The digest the owner saw; checked at every use |
+| L53 | route | `GET /setup` | The row `permissions`, after `access`: done when every row that a namespace in force needs is granted on the host |
+| L53 | notice | `access_new` | The rows a newer manifest adds, with "Turn on" |
+
+### 13.14 L54, the view of a bot's computer (R-197 to R-199)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L54 | routes | `GET /computers`; `POST /computers/{id}/start`, `/stop`; `WS /computer/{id}` | The list; wake and sleep; the picture and the owner's control. The socket takes a paired phone or Mac only and stores nothing. `WS /live/{leaseId}` goes |
+| L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: computer, run, the bot's question, "Open" |
+| L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`; used once |
+| L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
+| L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
+| L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
+
+What any computer fills, so that the view is the same for each:
+
+```ts
+type ComputerId = `cmp_${string}`;
+type Holder = 'agent' | 'owner' | 'none';
+interface ControlState { holder: Holder; gen: number; since: number;          // gen rises at every change
+  deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }
+interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: Machine;
+  state: 'awake' | 'asleep' | 'starting' | 'unavailable'; reason?: ErrorCode;
+  size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
+interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
+interface StreamWant { maxEdge: number; fps: number; kbps: number }
+interface FrameMeta { n: number; t: number; gen: number; width: number; height: number; key: boolean;
+  origin?: string;                                        // read by code from the source, drawn by the app
+  sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }
+type InputEvent = { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
+  | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'key'; code: string; down: boolean } | { kind: 'text'; text: string };    // text at most 4,000
+interface InputBatch { gen: number; takeId: string; seq: number; frame: number; events: InputEvent[] }
+interface InputAnswer { applied: number; refused: number[] }                // every seq is in one of the two
+interface LookCheck { ok: boolean; why: ('filled_field' | 'password_field' | 'owner_tab')[] }
+interface ChangeNote { fromGen: number; toGen: number; before: string[]; after: string[] }  // origins or app names only
+interface ComputerSource {
+  readonly source: string;
+  list(): ComputerInfo[];
+  start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
+  stop(id: ComputerId): Promise<void>;                    // refused while a lease or a holder is there
+  subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
+    { want(w: StreamWant): void; close(): void };         // capture runs only while a subscription is open
+  freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
+  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent): boolean;   // asked before every event
+  input(id: ComputerId, e: InputEvent): Promise<void>;
+  releaseAll(id: ComputerId): Promise<void>;              // every held key and button goes up
+  lookCheck(id: ComputerId): Promise<LookCheck>;
+  closeOwnerItems(id: ComputerId): Promise<void>;         // only after the owner chose "Close it"
+  note(id: ComputerId, fromGen: number): Promise<ChangeNote>;
+  onChange(fn: (c: ComputerInfo) => void): void }
+interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
+```

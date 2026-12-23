@@ -12,9 +12,9 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 ## Goal
 
-Show on the owner's iPhone and Mac, with one login made for the test, what the two documented ways really give a
-build signed for the owner's devices: AutoFill into fields of our own, and Apple's transfer of selected entries to
-another app. An exported password file is not tried: it holds every login and is not used (R-194).
+Show on a real iPhone and Mac, with logins made for the test, what the two documented ways really give a build signed
+for registered devices: first the system's picker filling fields of our own, on each system; then, apart from that,
+Apple's transfer of chosen entries to another app. An exported password file is not tried and not used (R-194).
 Nothing reads Passwords: every step is the owner's own act in the system's own windows.
 
 ## What needs the owner
@@ -29,10 +29,10 @@ Nothing reads Passwords: every step is the owner's own act in the system's own w
 
 | # | Question | Settled by |
 |---|---|---|
-| Q1 | Does a field of our own app offer the system's picker, on both systems, and in how many taps? | The fill steps |
+| Q1 | Does a field of our own app offer the system's picker, on the iPhone and on the Mac, each alone? Counted apart: search, the system's own authentication, picking, and our own taps | The fill steps |
 | Q2 | Is the test build offered by Passwords in "Export Data to Another App", on each system? | The exchange steps |
 | Q3 | What does the exchange hand over for the test login: password, code seed, a passkey flag? | The received structure, values hidden |
-| Q4 | Does the transfer let the owner select single entries, and does only that selection arrive? | Two test logins, one selected |
+| Q4 | Can the owner choose single entries before anything is sent, and does only that choice arrive? | Two test logins, one chosen, in a store that holds nothing else |
 | Q5 | Does the extension have to be switched on in the system's settings, and does it then appear as a place to save or fill? | The settings check |
 
 ## Read first
@@ -50,7 +50,7 @@ Nothing reads Passwords: every step is the owner's own act in the system's own w
 
 ## Out of scope
 
-- Any login but the two test ones. Any exported file. Any call that reads a keychain or Passwords. A helper, a daemon or a network call.
+- Any login but the two test ones. Any transfer from a store that holds real logins. Any exported file. Any call that reads a keychain or Passwords. A helper, a daemon or a network call.
 - Distribution through TestFlight, unless Q2 fails for the device build; then it is tried once and recorded.
 
 ## Interfaces
@@ -87,9 +87,9 @@ the system version. It holds no site, user name, value or screenshot.
 
 | Step | Passes when |
 |---|---|
-| Q1 | Both systems fill both fields. If one does not, L52's sheet on that system keeps the view of the page as its only way, and the result says so |
-| Q2 | Recorded as yes or no for each system. "No" is a valid answer: L52 then builds "Add logins", one AutoFill pick for each login, and no transfer |
-| Q3, Q4 | The field names are recorded. If more than the selected entry arrives, the transfer counts as "no" |
+| Q1 | A yes or no for each system, with the four counts. Where the picker fails, sign-in on that system stays by hand, and the result says so |
+| Q2 | A yes or no for each system. "No" with a working picker is a valid answer: L52 then keeps logins one at a time, and builds no transfer |
+| Q3, Q4 | The field names are recorded. If the choice cannot be made before sending, or more than the chosen entry arrives, the transfer counts as "no" |
 | Rule 6 | Nothing of the spike is left on either device |
 
 ## Security requirements
@@ -108,5 +108,5 @@ Spikes are not audited. The designer checks that L52 claims nothing the result d
 
 | Point | Default |
 |---|---|
-| Q2 yes on one system only | The transfer is built for that system, "Add logins" for the other |
-| The picker needs more than 6 taps | L52 keeps the sheet and adds nothing; the count is reported to the owner |
+| Q2 yes on one system only | The transfer is built for that system only |
+| The counts of Q1 | They become the numbers in L52's gate; this brief sets none |
