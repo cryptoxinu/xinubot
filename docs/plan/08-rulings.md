@@ -1302,12 +1302,17 @@ touches the draft only when the draft has not changed since.
 ## 15. Rules from the owner's answers
 
 **R-145. A wiki the bots keep.** Beside facts and stored messages each space has pages that a model writes and keeps
-current from sources that never change, after the public "LLM wiki" note (lane L38). Code decides what deserves a page
-and checks each line: it names a source that was read, and its numbers, dates and addresses stand there. A page is never
-a fact, a rule, a voice or part of the prefix, and the owner's facts win over it. Automatic recall uses only lines that
-rest on nothing `untrusted`; the others are read on request and bring the labels of their sources. Sensitive items and
-payment details are never on a page. Forget and purge cover pages. The lane merges only when questions that need several
-sources are answered better with the wiki, at half the tokens read.
+current from sources that never change, after the public "LLM wiki" note (lane L38). The sources are the mail of that
+space, and only once the owner has switched the wiki of that space on. Code decides what deserves a page and checks each
+line: it names sources that were sent to the call that wrote it, and each holds the line's numbers, dates and addresses.
+A page is derived text in table rows. It is never a fact, a rule, a voice or part of the prefix, no line of it enters
+automatic recall, and the owner's facts are shown first and win over it. Reading a page is a tool call that brings the
+labels of every source worked into it. The `wiki` tool only reads: it takes no file and no address, and the four
+internal writes of SEC-027 stay four. Sensitive items and payment details are never on a page. Forget hides a line or
+closes a page. Purge goes by source: every page the source was worked into is emptied and written again from the others,
+and the message is never taken again. One allowance for each owner-local date, 20 model calls and 0.10 dollars, covers
+both spaces, retries and rebuilt pages. The lane merges only when questions that need several sources are answered
+better with the wiki, at half the tokens read. (Amended after the audit of the brief, CHANGES 4.)
 
 **R-146. Both suites, and Slack when it is there.** The owner has accounts at Google and at Microsoft 365, so L36a,
 L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected first is
