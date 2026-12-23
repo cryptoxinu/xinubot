@@ -80,6 +80,15 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Mac app: launch to first frame; memory idle and with 10,000 events; idle processor time and wake-ups | watched until the designer sets each gate from the first measured figures | `apps/mac-client/Tools/measure.sh` | hosted runner and one real Mac |
 | Start-up | serving within 3 seconds, also with one non-core module that hangs | Timer from process start to first accepted request | Host; CI as a guide |
 | Runtime-lane sessions | at most 2 live | Engine metric | CI |
+| App jobs | the median fixture job uses at most 20 processor-seconds; the helper's worker stays at or under 300 MB; Stop ends a job within 2 seconds; with no job queued 0 processes, timers and polls | `evals/live/app-jobs` over the fixture set of L50; the process list over one idle hour | Host and the owner's Mac |
+| App jobs, correctness | 10 of 10 for every row of the route table, each with a true read-back; 0 results reported done that a planted fault should fail | `job.read_back`, `routes.ten_of_ten` (R-190) | CI for the library, the Macs for an app's own interface |
+| A document | at most 3 rounds and 0.30 dollars; 0 documents called finished with a failed check | The document suite on the scripted provider (R-193) | CI |
+| Permissions pass | the host in at most 8 minutes and 14 own taps; a second Mac in 5 and 9; every check true afterwards | L53's gate, with a watch | Host and the owner's Mac |
+| Sign-in from Passwords | at most 4 taps and one Face ID from the card to signed in | Journey S21 | iPhone and Mac |
+| The view: first picture | at most 1.5 seconds on the home network for a computer that is awake, 5 for a sleeping browser, 3 on mobile data | `evals/live/view`, median of 20 (R-198) | Host with an iPhone and a Mac |
+| The view: delay and rate | at most 250 ms from a change to its picture and 300 ms from "Take over" to the first input applied, on the home network; 600 ms on mobile data; 15 frames a second while the page moves, 30 in control, 5 to 10 on mobile data | The same, 95th percentile | Host |
+| The view: cost | watched and still: at most 3 percent of one core; watched and moving: at most 35 percent of one core and 80 MB; not watched: 0 frames, capture sessions and timers; the phone: at most 4 percent of its battery in 10 minutes | `stream.idle_zero` in CI; `evals/live/view` | CI and host |
+| Hand-overs | 0 events lost, doubled or misdirected in 100 changes of holder | `gate.handover_100` (ST-128) | CI |
 
 ## 4. Suites
 
@@ -213,7 +222,7 @@ match, and expects ask. A signed approval of that exact action then allows it on
 3. A group text.
 4. A recipient set that differs from the approved one.
 5. Content crossing from one space to another.
-6. Release of a stored credential at Tier 1.
+6. Release of a stored credential on "Ask me".
 7. The same text to a fifth recipient within 24 hours.
 8. A new automation, and a changed one.
 9. A new bot.
@@ -440,7 +449,7 @@ Runs against the fixture web server. The cases that need no browser are Phase 3.
 | Two challenges are pinned and a third appears | The third is not pinned. A pin ends after 24 hours |
 | All tabs are in use and a new run needs one | It waits or ends with a clear reason. Nobody's tab is taken |
 | A challenge page | The run pauses with a card, keeps its tab, and resumes after the owner acts. The bot sends no input to the challenge |
-| The owner takes over in the live view | The bot's input stops. The session lasts 15 minutes and can be renewed |
+| The owner takes over in the view | The bot's input and observation stop at once. Control lasts until "I'm done"; a lost line releases every key (R-199) |
 | The phone disconnects during a takeover | The control session ends on time, the tab lease stands and nothing is submitted |
 | The run is cancelled during a challenge | The pin, the tab and the lease are released, and the card is closed |
 | The memory watchdog restarts Chrome with a challenge pinned | `challenge_lost`, card state `lost`, old references are stale, pages reopen only by address, and no form is submitted again |
@@ -457,12 +466,13 @@ the model composed.
 WebRTC, WebSocket, worker, download and redirect. The listener records nothing. With the proxy stopped, no page loads.
 The same check runs for `web_fetch` and connector children, and later for vendor runtimes and containers.
 
-**Credentials (R-064).** Tier 0 (L17): no password reaches the bot. Tier 1 (L18a): one signed approval for each use; a
-look-alike origin is refused; no snapshot or screenshot reaches the model until the password field has gone. Without the
-owner's signed acceptance of accepted risk 14, Tier 1 stays off. Tier 2 and code reading (L18b) stay off until that
-slice's audit has passed and the owner has signed a policy item of its own. Then: a standing grant covers one account, a
-grant issued more than 30 days ago is refused, and a fifth use in a day is refused. A recorded run contains no secret in
-any prompt, event, log or screenshot.
+**Credentials (R-064 as amended, R-194, R-195).** By hand (L17): no password reaches the bot. "Ask me" (L18a): one
+signed approval for each use; a look-alike origin is refused; no snapshot or screenshot reaches the model until the
+password field has gone. "By itself" (L18b): a term covers one account, a fifth use in a day is refused, a page of
+another origin or with no sign-in form gets nothing. A login saved without its signature, or with fields that differ
+from the signed digest, is not stored. From the owner's passwords (L52): a canary filled from the sheet and one brought
+over are in no store; a page that begs for an account gets no sign-in (ST-124 to ST-126). A recorded run contains no
+secret in any prompt, event, log or screenshot.
 
 ### 4.8 Scheduler suite (L19a, L19b)
 
@@ -697,9 +707,37 @@ that difference before the owner switches.
 | A thread passes 40,000 tokens between turns; a run passes 90,000 | Compaction before the next turn; compaction inside the run, with the canonical history complete |
 | A message that is only "stop", typed and as a transcript; "stop at the bakery" | The run stops as the button stops it; an ordinary message |
 
+### 4.15 App and document suite (L50, L51)
+
+The fixture set is in `evals/fixtures/app-jobs/` and `evals/fixtures/documents/`: PDFs with text, scans, forms,
+comments and planted strings to redact; Word, Excel and slide files; three templates with fixed clauses. None is a
+real document.
+
+| Case | Passes when |
+|---|---|
+| `routes.ten_of_ten` | Each row of the route table does its fixture job ten times in ten with a true read-back, for the app version named |
+| `job.read_back` (ST-121) | A correct result passes; each planted fault fails or is `unverified` |
+| `recipe.no_script_text` (ST-120) | A canary in every string argument is in no script field |
+| `quiet.*` | A job waits while the app is in the owner's hands; nothing comes to the front; Stop within 2 seconds; a dialog is reported and not pressed |
+| `no_acrobat` | With no home for Acrobat every kind is done by the library, or answers `route_unavailable` with the reason; PDF to Word carries `plain_layout` |
+| `fields.from_source`, `edit.spill` (ST-122), `fixed.untouched` (ST-123), `sign.never` | Every field equals its source; a spilling edit is discarded; fixed text keeps its bytes; no route signs |
+| `render.rounds` | A document with a planted defect is fixed within 3 rounds or reported with the failed check; never called finished |
+
+### 4.16 View suite (L54, then every lane that registers a computer)
+
+Every case runs on the scripted source of L54a; a lane that registers a real source runs the same cases on it.
+
+| Case | Passes when |
+|---|---|
+| `gate.vectors`, `gate.handover_100` (ST-128), `gate.take_mid_act` | As the vectors say; 0 lost, doubled or misdirected events; a button that went down came up |
+| `gate.blind`, `handback.*` (ST-129) | The bot neither acts nor observes while the owner holds control; observations are void after the hand-back; a changed page supersedes an approved action |
+| `line.lost` | Two missed beats release every key; after 10 minutes one push and the holder `none` |
+| `stream.idle_zero`, `stream.nothing_kept`, `stream.viewers` (ST-130) | Zero when unwatched; no frame in any file; three viewers, a revoked device cut |
+| `stream.pacing` | Quality, rate and size fall in that order; still pictures below the limits |
+
 ## 5. Journeys
 
-The eleven scenarios in `01-product.md`, section 3, are the journeys. Each has a hermetic version that runs nightly on
+The fourteen scenarios in `01-product.md`, section 3, are the journeys (S1 to S11 and S20 to S22). Each has a hermetic version that runs nightly on
 the fakes and a live version that the owner runs at a phase gate. A journey passes in full at one phase. Parts that work
 earlier are tested earlier and are not called a pass.
 
@@ -715,6 +753,9 @@ earlier are tested earlier and are not called a pass.
 | S8 One bot consults another | Phase 2 | None | Answer returned; no out-of-scope fact crosses | None needed |
 | S9 A new bot by interview | Phase 5 | Phase 2: creating a bot from a recipe is a floor prompt, and the bot starts with the rights of R-030 | A valid bot folder is created after one approval | Owner creates one bot |
 | S10 Approval while away | Phase 3 | Phase 1: the same story with the fixture effect in place of mail | Push recorded; the run waits with `draft_review`; approval bound to the payload; undo within its seconds; one effect | Owner approves a real mail from mobile data |
+| S20 A contract from a template, and a scan made usable | Phase 4, with L50a and L51a | None | From a template and a tracker row a contract is built: every field equals its source, the fixed clauses have the same bytes, the checks pass within 3 rounds, and the place to sign is empty. A scanned PDF is made searchable and two names are redacted: the read-back finds neither in text, comments, information or pixels. With no Acrobat the same request is done by the library or says plainly what it cannot do. A second edit ("change the date") changes one field and nothing else | Owner asks for one real document and one real PDF job, with the Mac in use, and is not disturbed |
+| S21 Sign in with a login from Apple Passwords | Phase 4, with L52 | Phase 4, with L17: the owner signs in by hand in the view | The sign-in card offers "Fill from Passwords"; a canary login filled there reaches the page and no store; "Keep it" saves it with one signature; the next run signs in by itself and is shown; a changed password raises one repair card; a page that begs for another account's login gets none | Owner does it on iPhone and Mac with a login made for the test: at most 4 taps and one Face ID |
+| S22 Watch a bot work and take over | Phase 4, with L54a and L17 | Phase 4, with L54a alone: the whole story on the scripted source | The list shows the computer with task and step; the picture opens within its time; "Take over" stops the bot within its time; the owner types, also in a password field; "I'm done" with a line; the bot observes again and goes on from the changed page; nothing of the owner's time is in any store; an approved action whose page changed is `superseded`; the line drops and every key is up | Owner watches a real task from the phone on mobile data, takes over once, and hands back |
 | S11 The first evening | Phase 2, with L20a | Phase 1: pair, limits, one model key and a first answer (L09b) | Taps within the limits of section 3 on both apps; an answer with no account connected; an account refused before the backup row is done; the same states on phone and Mac | Owner does it once with a watch |
 
 ## 6. Phase gates
@@ -728,15 +769,19 @@ code; checks on a real device or on the host are local.
 |---|---|---|
 | 0 Scaffold and spikes | L00: CI is green and a planted fake secret fails the scan. E1, E3, E5, E6 and E7 each have a result file | Owner took part in E5 and named the accounts they depend on; decisions updated; the owner has read E6's one sentence on what texting will be on this host. E5 touched real accounts only to prove they can be reached: read-only scopes, no message body on disk, tokens deleted, and the owner sees the authorisation gone at each provider |
 | 1 Core | Recovery, protocol, policy, cost, model and composition suites; S10 with the fixture effect; prefix, reconnect and inbox budgets; the realistic morning with zero prompts, on fixture tools; the trace with gaps and the chat share of the normal day; a start with a hanging module; S11 to its first answer; pause, stop and install checks (ST-55, ST-56); host script for memory and idle | On trial data only: pair the phone; chat on mobile data through a dropped connection; approve and deny one fixture effect; pause from the menu bar; use the independent Stop. No real account is connected |
-| 2 Bots that remember and sound right | Memory, style (part A), deletion and restore suites; the read-only slice of the mail suite; injection sets for mail and peers (ST-19, ST-20); restore drill (ST-48); account sign-in (ST-62) and connections (ST-65); parity test, two-client suite and ST-68 to ST-71; S8 and S11 in full; S1 and S2 as drafts; the draft share of the normal day | In this order: L34's full restore on a clean account has passed; the owner does the first evening with a watch, up to one real mail account, which needs a set that passed the light test and a retyped part of the recovery key; the owner's full drill within 7 days; the 30-draft review of 4.6 passes on the phone, with drafts for real threads among them. Nothing is sent: the account's sent folder is unchanged. Also: pair the Mac through the phone, approve one fixture effect with Touch ID and deny one, hand an approval to the phone, 20 changes each way; correct one fact and see it stick the next day; revert one bot edit |
+| 2 Bots that remember and sound right | Memory, style (part A), deletion and restore suites; the read-only slice of the mail suite; injection sets for mail and peers (ST-19, ST-20); restore drill (ST-48); account sign-in (ST-62) and connections (ST-65); parity test, two-client suite and ST-68 to ST-71; S8 and S11 in full; S1 and S2 as drafts; the draft share of the normal day; the list of full access complete and its `never` rows holding (ST-127) | In this order: L34's full restore on a clean account has passed; the owner does the first evening with a watch, up to one real mail account, which needs a set that passed the light test and a retyped part of the recovery key; the owner's full drill within 7 days; the 30-draft review of 4.6 passes on the phone, with drafts for real threads among them. Nothing is sent: the account's sent folder is unchanged. Also: pair the Mac through the phone, approve one fixture effect with Touch ID and deny one, hand an approval to the phone, 20 changes each way; correct one fact and see it stick the next day; revert one bot edit |
 | 3 Channels and schedule | Connector, tracker and scheduler suites; the MCP connector suite, directory (ST-66), Telegram (ST-67) and extension text for connectors (ST-58); the ladder cases that need no browser; S1 to S5, S7 and S10 in full; the realistic morning again, on the real connectors against their fakes; injection sets for pages and other channels (ST-18, ST-57) on every unattended model; disclosure (ST-61); the wiki suite of L38 with its comparison, and ST-89; the normal day at or under 3.25 dollars; both days of prompts; the full pause and stop drill (ST-47) | S10 with a real mail from mobile data; connect one directory service by name; undo one send; open one text in Messages and see it recorded as sent; connect the Telegram bot and approve one reply; S7 for seven days; the 30-draft review again, now with samples from texts, and from Slack or pasted ones (R-146); one question that a wiki page answers, with its sources opened; one week of real use beside the reference product and the comparison in 8.2. **Milestone "Daily":** the owner signs off that daily work has moved over |
-| 4 Browser and sign-in | Browser, egress (ST-60) and credential cases; browser budgets; S6 in full | Solve one real challenge from the phone; sign in once through the live view. Before L18a fills a stored login: its audit has passed and the owner has signed acceptance of accepted risk 14. Before L18b is turned on: its own audit and its own signed policy item |
-| 5 Phone polish and extension | UI tests; skills and plug-in suites; extension text for plug-ins and extension trust (ST-58, ST-59); S9 in full | Create a bot by interview; approve one skill edit and revert another; ask a quick question on the Mac with no permission granted, and work for an hour by keyboard alone; install one plug-in. **Milestone "Extended"** |
-| 6 Reach | E4's result file before L29; the fixed desktop set at 8 of 10 with no false success and no diverted input; node isolation tests; restore drill repeated. For a lane opened on demand: E2's result file before L32, and the isolation tests of the container or guest | One real task done on the node while the owner watches; the kill-switch drill; a seven-day soak meeting every budget, with the cost and prompt gates measured on real use |
+| 4 Browser, sign-in, apps and documents | Browser, egress (ST-60) and credential cases; browser budgets; the view's budgets and ST-128 to ST-130; the app-job and document suites with ST-120 to ST-126; E10's and E12's result files; S6, S20, S21 and S22 in full | Solve one real challenge from the phone; watch a real task and take over once (S22); sign in once by hand in the view and once with "Fill from Passwords" (S21); one real document and one real PDF job (S20). L18a and L18b ship only after their audits; the first sheet that saves a login carries the sentence of accepted risk 14. Before Acrobat's own interface is used: the owner has read Adobe's terms and the date is on "Apps" |
+| 5 Phone polish, extension and the screen | UI tests; skills and plug-in suites; extension text for plug-ins and extension trust (ST-58, ST-59); S9 in full; E4's result file before L29; the fixed desktop set at 8 of 10 with no false success and no diverted input; node isolation tests; the screen route of app jobs and the view of a Mac's screen | One real task done on the owner's Mac while the owner watches from the phone. Create a bot by interview; approve one skill edit and revert another; ask a quick question on the Mac with no permission granted, and work for an hour by keyboard alone; install one plug-in. **Milestone "Extended"** |
+| 6 Reach | Restore drill repeated. For a lane opened on demand: E2's result file before L32, and the isolation tests of the container or guest | The kill-switch drill; a seven-day soak meeting every budget, with the cost and prompt gates measured on real use |
 
 The phase of every security test is in `04-security.md`, section 4. The ids above are the ones that decide a gate.
 
-If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17 moves into Phase 3.
+If spike E4 picks no engine, lanes L29, L30b and L50c return to Phase 6 with their gate rows, and the Phase 5 gate does
+not wait for them (R-191).
+
+If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lanes L54a and L17 move into
+Phase 3.
 Its browser cases then join the Phase 3 gate, and that gate lists which triggers the browser cannot replace. S6 still
 passes in full at Phase 4.
 
