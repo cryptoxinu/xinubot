@@ -288,7 +288,18 @@ test('workflows.table: composite actions and reusable workflows are checked too'
     writeFileSync(join(tree, path), text);
   };
   put('.github/workflows/ci.yml', flow());
+  const missing = { rule: 'history-not-scanned', file: '.github/workflows/pushed.yml' };
+  assert.deepEqual(checkAll(tree), [missing]);
+  const pushed = (on: string): string => flow({ on }).replace('  history:', '  pushed:');
+  for (const on of [MANUAL, 'push', "{ push: { branches: ['**'] } }"]) {
+    put('.github/workflows/pushed.yml', pushed(on));
+    assert.deepEqual(checkAll(tree), [missing], on);
+  }
+  put('.github/workflows/pushed.yml', pushed("{ push: { branches: ['**'], tags: ['**'] } }"));
   assert.deepEqual(checkAll(tree), []);
+  put('.github/workflows/ci.yml', flow({ on: '{ push: { branches: [main] } }' }));
+  assert.deepEqual(checkAll(tree), [{ rule: 'history-not-scanned', file: '.github/workflows/ci.yml' }]);
+  put('.github/workflows/ci.yml', flow());
   put('.github/actions/deep/er/action.yaml', 'runs:\n  using: composite\n  steps:\n    - uses: a/b@v1\n');
   put('.github/workflows/shared.yaml', flow({ on: '\n  workflow_call:', ...uses('a/b@v1') }));
   put(
