@@ -180,6 +180,15 @@ ports of L03, L06, L13a, L13b, L16, L19, L20 and L36a.
 29. If the space allows no model provider for the data class, the digest fails with `provider_not_allowed` and no text
     leaves the host.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **A workspace can read what is posted in it.** A channel, a group and a direct message are each an audience of other people and of the service. Approvals, codes, sign-in links, full digests, health and money detail and raw files stay in the paired app; a post holds what suits that audience, a generic line, or a reference that only the app resolves. |
+| S2 | **Digests follow the space (R-262).** A catch-up is made by a provider signed `no` for that space or by a local model, flagged `private` or not. |
+
 ## Files
 
 ```
@@ -212,6 +221,7 @@ daemon/test/slack/   daemon/test/support/fake-slack/   evals/test/journey-s5/   
 | `slack.sampler` | integration | Only the owner's own messages; zero provider calls; proposals only |
 | `journey.S5` | journey | The acceptance check of scenario S5 |
 | `daemon.slack` | integration, macOS | The built daemon starts with the fake Slack, and a scripted run reads one channel through `slack.history` |
+| `slack.audience_only` | integration | A digest with a code, a sign-in link and a health detail is posted nowhere; the app holds it and the workspace gets the generic line. No digest request reaches an entry that is not signed `no` |
 
 ## Gate
 

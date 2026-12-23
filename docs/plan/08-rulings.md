@@ -256,22 +256,14 @@ result is never sent again. The send action is `tool: draft_message`, `operation
 | 4 | **Floor.** Any of the conditions in R-021 | At least ask. Only a signed approval of this exact action satisfies it. No grant and no mode does |
 | 5 | Mode and the per-thing setting | Starting answer |
 | 6 | A matching grant | Turns an ordinary ask into allow. It counts under step 7 only if it covers that case |
-| 7 | Tighteners, each with its scope: (a) an `untrusted` context, for external effects only; (b) what the model itself writes to a site, as an address or as text for a field of a page, in a context that is `untrusted` and not `private`, when it is more than the limits below allow: an address is then refused with `use_search` and never asked about, and typed text asks once (with both flags an address is refused with `use_search`, R-121, and typed text is a disclosure; without `untrusted` both are allowed, and logged when the context is `private`); (c) a disclosure (R-023); (d) a browser control that code cannot classify | Turns allow into ask |
+| 7 | Tighteners, each with its scope: (a) an `untrusted` context, for external effects only; (b) an address the model composed or altered, for fetch and navigation: it never asks, runs inside the limits of R-261 and is refused with `use_search` beyond them; (c) a disclosure (R-023); (d) a browser control that code cannot classify | (a), (c) and (d) turn allow into ask. (b) allows or refuses |
 | 8 | Empty. A reviewing model may be added here later (R-126) | It could only turn allow into ask or block |
 
 An address taken unchanged from the owner, a search result, or a page, mail, message or file already read is never
 tightened, and a new site is not a case of its own. A link that was masked because it signs someone in or resets a
 password is not opened this way. A grant with `coversTainted` covers (a) for its own subject; one with
-`coversDisclosure` covers (c) for its own subject; nothing covers (b) or (d).
-
-**The limits of (b)** (amended by entry 50 of `CHANGES.md`). In a composed address the sub-domain, path, query and
-fragment count together; a host that stood in one of the sources above is not composed. On a site that the owner named,
-one address or field has at most 128 characters and the run with its children at most 512; on every other site 16, and
-512 for all of them together. Only code finds that a site was named: its origin stands in the owner's own words in the
-thread where the run or its task began (an address that was pasted alone counts, other pasted or quoted text and any
-message of a `cli` device do not), in a standing grant that is good, or in an approval of typed text in this task, whose
-card says "use this site for this task". The word of the model or of a page never names one. What goes out is logged by
-origin and number of characters, never by its text. When `task` or `always` is offered on an
+`coversDisclosure` covers (c) for its own subject; nothing covers (d), and (b) raises no question for a grant to
+answer. When `task` or `always` is offered on an
 ask raised by (a) or (c), the grant it mints covers the cases that raised it, and the confirmation says so in words. The
 two are separate sentences on the card, so the owner can grant replies without granting disclosure.
 
@@ -292,17 +284,20 @@ carries the peer's labels. Tools declare `labels: 'per_result'` where the flags 
 `reminders`, `notes`, `tracker`, `memory`, `files`). `privateSources` lists the accounts, conversations and stores that
 private content came from. `per_result` decides `untrusted`, `spaces` and `privateSources` from the rows returned;
 `private` is always set by the sources named in R-025. The owner's typed or spoken words carry no space label and no
-flags, both in a message and in an `owner`-scope fact made from them.
+flags, both in a message and in an `owner`-scope fact made from them. The flags say who may have steered a text, not how
+private it is: which provider may read it follows from the space of the thread (R-262), and what of it may go into a
+composed address or a page is limited by R-261.
 
 **R-023. Disclosure.** Text that goes outward is classed in code by where it goes. There is no matching of names or
 phrases.
 
 - **Listed search providers.** A query to a search provider on the space's provider list runs without a prompt in any
-  context. It is cut to 200 characters and recorded in redacted form in `audit_log`. In a `private` context a query that
-  holds an e-mail address, a phone number or a run of eight or more digits asks. `04-security.md` records as accepted
-  that up to 200 characters a query reach a listed provider.
+  context. It is cut to 200 characters and recorded in redacted form in `audit_log`. In a `private` context code takes
+  an e-mail address, a phone number or a run of eight or more digits out of the query, searches with the rest and says
+  in the result what it left out (R-268). `04-security.md` records as accepted that up to 200 characters a query reach a
+  listed provider.
 - **Listed page readers.** What a reader receives is an address, and the site behind it sees that address too. It is
-  treated exactly like a direct fetch: R-020, step 7 (b) and R-121 decide, and nothing is cut.
+  treated exactly like a direct fetch: R-261 decides, and nothing is cut.
 - **The space's own accounts.** The arguments of a read through an account of the same space are not a disclosure. An
   MCP server is not covered by this, because its operator is whoever wrote it: its calls, reads included, are "any other
   sink" below. One standing grant with `coversDisclosure` for that server settles it.
@@ -314,7 +309,8 @@ phrases.
   a fresh context that holds only that item's own thread, so the rest of the digest does not count.
 - **Any other sink** (text typed into a page, any argument to an MCP server or to an account of another space) is a
   disclosure when the context is both `private` and `untrusted`, and the prompt names what goes where. In a context that
-  is `private` only, it is allowed and logged. Composed addresses follow R-020, step 7 (b).
+  is `private` only, it is allowed and logged. Text typed into a page in a context that is only `untrusted` follows
+  R-261. Composed addresses follow R-261.
 
 A space's `providers.yaml` lists model, search and page-reading providers alike.
 
@@ -330,6 +326,8 @@ state `confirmed`, or one the owner resolved as sent. For Slack the handle is th
 Capture marks health, money, identity numbers, home addresses, credentials and other people's personal details as
 sensitive. Sensitive facts are never written into `MEMORY.md` or the owner profile; they are reached by recall only.
 Recall beyond the prefix, mail, messages, calendar, contacts, trackers and files outside the workspace set `private`.
+The flag marks text that an injected instruction must not carry out. It does not decide which provider may read a
+context: that follows from the space (R-262).
 
 **R-026. Operations are classed one by one.** `07-contracts.md`, section 6, lists the effect of every operation. In
 particular: `task.list` is a read; `task.handoff` is an operation of `task` and there is no separate hand-off tool;
@@ -667,7 +665,8 @@ changes with each merged lane. The auditor writes its findings to its own file t
 only in a disposable worktree. Nothing is pushed without the owner's explicit approval.
 
 **R-094. Wording.** Public files describe the deployment as a profile (a shared, always-on Mac that is normally locked,
-with disk encryption, no automatic login and other workloads under another account), not as facts about one machine. The
+with disk encryption, no automatic login, the installation in a standard account of its own and other workloads under
+other accounts, R-260), not as facts about one machine, its owner, or the accounts and plans the owner holds. The
 feature count is 136. The reviews of the reference product are described as what was observed in a client and in a
 static read of part of a repository; neither certifies safety or shows server behaviour. `02-architecture.md`, section
 1, lists every outside party that receives data: model providers, search providers, connected accounts, the push service
@@ -1096,9 +1095,9 @@ open, never as merged. Cache tables and blobs only they use are left out of a se
 `backup/`.
 
 **R-114. Providers that train get nothing private.** `trains` of a provider entry is `no`, `yes` or `unknown`. With
-`yes` or `unknown` a provider receives no context labelled `private`, on any path: turns, fail-over, compaction,
-children, the reviewer, embeddings, vendor runtimes. This is about models. What a listed search provider or page reader
-may be sent follows R-023. The owner may sign an entry as `no` when their contract says so. This replaces the special
+`yes` or `unknown` a provider receives only context of class `public`, on any path: turns, retries, fail-over,
+compaction, summaries, children, the reviewer, embeddings, the wiki, vendor runtimes (R-262). This is about models. What
+a listed search provider or page reader may be sent follows R-023. The owner may sign an entry as `no` when their contract says so. This replaces the special
 rule for Telegram. Telegram: the owner first opens the new bot through a one-use link from their own Telegram, and only
 a connection of that user counts. After a gap or a change of rights a chat's stored history is withheld until that chat
 delivers again or the owner says "Keep". A deletion seen at the service is a ledger line; one that could not be seen is
@@ -1134,11 +1133,11 @@ runs a day; an unattended request may write 2,000 tokens; a refusal before any r
 usage screen adds the date a limit is reached at this week's pace, and credit loaded with each provider, entered by the
 owner, with a notice at 20 percent.
 
-**R-118. The first evening.** Both apps have one screen, "Set up", in this order: pair; spending limits; one model key;
-"Ask something", which answers before any account is connected; backup; connect accounts; voices. The last three can
-wait. Each row shows its state and one button, and the screen is the same on phone and Mac. A real account can be
-connected when one backup set exists, the owner has retyped part of the recovery key, and L34's light test has passed on
-that set; the owner's full drill is due within 7 days. Further accounts can be added in those days; after them, none
+**R-118. The first evening.** Both apps have one screen, "Set up", in this order: this Mac (storage and posture, R-267);
+pair; spending limits; one model key; "Ask something", which answers before any account is connected; backup; connect
+accounts; voices. The last three can wait. Each row shows its state and one button, and the screen is the same on phone
+and Mac. A real account can be connected when one backup set exists, the owner has retyped part of the recovery key,
+and L34's light test has passed on that set; the owner's full drill is due within 7 days. Further accounts can be added in those days; after them, none
 until a drill has passed. A later drill that is late only reminds. The gate of L34 still holds one full restore on a
 clean account before any real data. One Google registration serves every account where E5 finds that it can. The sheet
 says before the first tap: "Google needs about 15 minutes of set-up once, in Google's developer console." Xinu Host has
@@ -1168,7 +1167,8 @@ every mode.
 
 **R-121. Browsing without questions nobody can judge.** An address the model composed in a context that is both
 `untrusted` and `private` is refused with `use_search`: the model goes through a search result, or asks the owner for
-the address. It is no longer a floor prompt. Public browsing uses an empty browser context without the space's cookies.
+the address. It is no longer a floor prompt, and R-261 gives the limits for a context that is only `untrusted`. Public
+browsing uses an empty browser context without the space's cookies.
 A site the owner is signed in to is a connection with its own descriptor, identity check and per-account permission, and
 nothing is read there before the identity is known. A search refused for an account is reported, never repeated in
 public. One of the six tries is kept for the browser. At the first launch of a new Chrome version a five-second check
@@ -1336,3 +1336,139 @@ first is that of the Personal mail account. Several mail accounts may be connect
 real Slack workspace: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits
 for a real workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the
 sense of spike E5 until a workspace is connected.
+
+## 20. Rules from the two security reviews
+
+Two reviews looked at the plan and at the code that existed: one at the host and the paths out of it, one at privacy and
+what is kept. Their findings are settled here. Each rule names what it protects, and none adds a question for the owner
+that a rule in code can answer. Where a rule changes an earlier one, the earlier text has been changed in place.
+
+**R-260. One account and one volume for each installation.** An installation runs under a standard macOS account of its
+own. That account runs nothing else, is no administrator, is signed in to no iCloud, and its home is mode 0700. This
+keeps every other program on the host, other assistants and CI jobs included, out of its files, keys and browser, which
+file modes inside one shared account cannot do. Everything the installation writes lives on one separate encrypted APFS
+volume that this account owns: the database, blobs, `home/`, workspaces, quarantine, browser profiles, runtimes, guest
+images, staging, the previous build, logs and the temporary files of content jobs. Xinu Host unlocks the volume after
+the account's sign-in with a secret held only in its own device-only Keychain item, never as an argument and never in a
+log, checks the volume's identity, encryption and owner before any writer starts, and stops the daemon when the volume
+goes. A missing or locked volume shows "Locked" and waits; no folder is ever made on the start disk in its place. The
+volume is left out of Spotlight, Time Machine, file sharing and cloud sync, and only sealed backup sets leave it. After
+a restart the host needs two sign-ins: one unlocks the disk, one starts this account, which then stays signed in behind
+the lock. Spike E14 proves the signed unlock path first. If it fails, the installation keeps its own account and
+FileVault, the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
+"the owner's account" in SEC-015 to SEC-018 (D90).
+
+The posture check follows from this. That the installation's own account is an administrator is a fault. The
+administrators of the host are a list that Xinu Host shows at the Mac before pairing and that the owner signs once,
+right after pairing, as the policy item `host_admins`; system accounts whose names begin with `_` are left out. From
+then on a new administrator is the fault, and the list itself is not. Chrome, and every program the installation starts,
+belongs to root or to this account.
+
+**R-261. Composed addresses and typed text have limits in code and raise no question nobody can judge.** An address
+taken unchanged from the owner, a search result, or a page, mail, message or file already read is opened as before. For
+an address the model composed or altered, code counts what was composed over sub-domain, path, query and fragment
+together.
+
+- **No `untrusted` flag:** it runs, and is logged when the context is `private`.
+- **Only `untrusted`:** at most 128 composed characters on an origin the owner named, and at most 512 on that origin for
+  each run; at most 16 on any other origin that a source gave; on an origin nobody gave, and beyond these limits, it is
+  refused with `use_search`. It never asks.
+- **Both flags:** refused with `use_search`, as before. In addition a run opens at most 10 unchanged addresses that it
+  learned from one origin; the eleventh is refused with `use_search`, because choosing among many links can spell a
+  text.
+- **Typed text** in a page follows the same limits in a context that is only `untrusted`, where the owner's words and
+  the always-loaded files count as personal. Beyond them one card asks "Use this site for this task", and the answer
+  makes the site a named one for that run. With both flags typed text stays a disclosure (R-023).
+- **Named by the owner** means: the origin stands in the owner's own message in this thread, in a standing grant, or is
+  a site the owner connected. A signed sheet that names a site is such a naming for its own fields. Code finds the
+  origin in the owner's message; what the bot says about who named a site is never proof.
+
+This replaces the ask of R-020, step 7 (b), and its limit of 128 characters of query, which the path walked round.
+
+**R-262. Who said it and how private it is are two things.** That the owner typed a sentence says who is behind it. It
+does not say that the sentence may go to any provider. All text of a space whose class is not `public`, flagged
+`private` or not, goes only to a model or embedding provider whose entry is signed `no` for training and allowed for
+that space, on every path: turns, retries, fail-over, compaction, session summaries, descriptions of pictures, the text
+of speech, embeddings, the wiki, children and vendor runtimes. Where no such provider is allowed the work runs on a
+local model, if the space allows one, or stops with `provider_not_allowed`. An entry records the date on which the owner
+read the terms. One older than 12 months gives one reminder and a health warning and goes on working. The signature
+records what the owner read; it is no setting at the vendor. Where a provider's terms offer its direct API for
+professional or business use, the set-up sheet says so and leaves the choice to the owner.
+
+**R-263. A release carries the owner's signature.** Xinu Host installs an update only when the release carries an
+`OwnerBody` of kind `release` with its version, commit and digest, signed by an enrolled approval key. The helper checks
+that signature itself, against the keys it enrolled, before any other check counts. So access to the repository, to the
+signing workflow or to the owner's account at the code host is not enough for a build that the Mac accepts. It costs one
+Face ID for each release. The kept previous build needs no new signature for a rollback.
+
+**R-264. The CLI is not the owner's full voice.** The key of a `cli` device is a file, and whoever reads the file can
+speak. A run started from a `cli` device therefore has the mode `ask` at most, whatever the bot's mode, and nothing it
+writes goes to another person without a card answered on a device that can approve. The gateway passes the kind of the
+device with the run and the policy engine caps it. The CLI is paired only in the installation's own account or on a Mac
+of the owner's own, never in an account that other programs share.
+
+**R-265. A setting that widens authority is checked against its signature at every use.** A bot's mode, the spaces a bot
+has joined, approving on the host's Mac, the list of administrators and every other setting that only a signature may
+widen are stored with their signed body and checked as grants are. A row without a valid signature counts as the
+narrowest value, so a write to the database switches nothing on.
+
+**R-266. "This Mac only".** Each space has one choice, "This Mac only". With it on, text of that space goes to a local
+model alone (R-273) and to no search provider and no page-reading provider; where no local model is allowed the run
+stops with `provider_not_allowed`. Switching it on needs no signature. Switching it off is a signed policy change. The
+owner sets it once and is not asked again.
+
+**R-267. Storage and posture come before the first typed word, and a restore says what it can still forget.** The first
+row of "Set up" is "This Mac": Xinu Host shows a pairing code only when the account, the volume and the posture checks
+of R-260 pass, or when the owner has read the one sentence of the fallback. So the first thing the owner types already
+lands on the encrypted volume. A restore without its deletion ledger stays paused and local: no provider, no index of
+restored text, no unattended work and no export until the surviving clients have been merged, and the screen names which
+deletions are uncertain. No screen says "deleted everywhere": a purge names what it removed here and what it cannot
+reach (`04-security.md`, section 8).
+
+**R-268. A search never asks.** The ask for a query that holds an address or a number is gone: any other private word
+passed it, and a model can spell digits. In a `private` context code removes an e-mail address, a phone number or a run
+of eight or more digits, searches with the rest and says so in the result. A query that is nothing but such a value is
+not sent.
+
+**R-269. "Own" is read, never assumed.** A calendar, a reminder list, a note, a folder or a sheet counts as the owner's
+own only when its connector reads that nobody else is a member and no link opens it. Shared or unknown counts as other
+people, of kind "group". The state is read again at dispatch. What a rule frees for the owner's own things it therefore
+never frees for something other people can read.
+
+**R-270. What a bot makes loads nothing from outside.** A file made in an `untrusted` context has every outward
+reference taken out before it is stored or shown: remote pictures, styles, scripts, fonts, frames and templates in HTML,
+SVG and office formats. A file card opens such a file as text or as a picture. So a page that steers a bot cannot have
+private text fetched from the owner's own browser when the owner opens the result.
+
+**R-271. A desktop click asks only where it can reach someone.** One operation serves every window, so code cannot know
+that a click reaches nobody. In a run the owner started in a context without `untrusted`, a click that is no commit runs
+as the mode says. In an `untrusted` context, and in an app that can share or send, it asks, or the work runs on the
+bot's own computer where no account of the owner is signed in.
+
+**R-272. A vendor's program is a child like any other.** A vendor runtime session runs in the command sandbox: it writes
+to its own two folders, reads no other home folder and reaches only its vendor's hosts through the proxy. No private
+text is ever an argument or an environment value of any child process, because every account on a Mac can read those.
+The session folder is deleted when the thread is archived and when it is purged. Until the sandbox and the proxy hold on
+the host, the lane is off for real data.
+
+**R-273. A local model is the installation's own process.** It listens on a socket inside the data folder and answers
+nobody else. A model server on a port that other accounts can reach, or that they could take over while it is down,
+counts as an open endpoint: `public` only.
+
+**R-274. Operational data expires.** Diagnostics are kept 7 days: ordinary logs, the egress log, health history and
+crash text. The detail of runs is kept 30 days: steps, tool arguments and results that are not part of a thread, usage
+rows and the bodies of audit rows about runs. After that only monthly totals remain, with the digests, times and
+counters that the audit chain, the duplicate check, quotas and a restore need. Ordinary logs hold the kind of a
+destination and an opaque id. The table in `04-security.md`, section 8, has one row for each kind of data.
+
+**R-275. One rehearsal on locked real devices, and notices that say nothing by default.** Before real data, the checks
+for private copies run once on a locked real iPhone and once on a real Mac: mirror, outbox, share and preview files, the
+app switcher, restored windows, system suggestions, delivered notices and the pasteboard. A notice shows a generic line
+unless the owner switched previews on for that device, a reminder the owner wrote included. Nothing is copied to the
+general pasteboard except by the owner's own copy.
+
+**R-276. Two pages for the owner.** `docs/operations/set-up-once.md` lists, in plain words, the steps the owner takes
+once at the Mac. `docs/operations/loss-export-retirement.md` is the one page to print: what to do when a phone, a Mac,
+the host or one provider key is lost, how to restore, how to export and how to retire an installation, and which copies
+it cannot delete. Xinu Host prints the second with the current names and no values, and it is kept apart from the
+recovery key.

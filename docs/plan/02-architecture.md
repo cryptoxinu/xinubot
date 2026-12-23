@@ -17,7 +17,7 @@ Data does leave the host. These are all the outside parties that receive some:
 
 | Party | What it receives |
 |---|---|
-| Model providers | The context of each model request, limited to the providers that every contributing space allows. One that trains on what it receives, or may, gets nothing private |
+| Model providers | The context of each model request, limited to the providers that every contributing space allows. One that trains on what it receives, or may, gets nothing of a personal or work space |
 | Search providers on the space's list | Search queries, cut to 200 characters |
 | Page-reading providers on the space's list | The addresses of the pages to read, which the sites behind them see too |
 | Connected accounts and visited sites | Mail, messages, calendar changes, form entries and connector calls made for the owner |
@@ -198,7 +198,7 @@ These are the rules every lane is judged against. They come from the failures fo
 ### 4.1 On disk (host)
 
 ```
-~/Library/Application Support/XinuBot/
+<the installation's encrypted volume>/XinuBot/      (R-260; in the installation's own account, never the start disk)
   xinu.db                 SQLite: everything in 4.2, the audit log included
   blobs/                  content-addressed attachments and artefacts
   home/                   a git repository, committed after every change
@@ -421,8 +421,9 @@ and corporate tone reaching a text to a friend. Projects (for example a fundrais
 Each space also has a **provider policy**: the list of model, search and page-reading providers allowed to see its data.
 Being allowed to read something locally is not permission to send it to a remote service. For models the policy covers
 the whole context (section 5). Each entry also says whether the provider trains on what it receives: with `yes` or
-`unknown` it gets no private context on any path, fail-over, compaction, children and vendor runtimes included. The
-owner may sign an entry as `no` when their contract says so (R-114).
+`unknown` it gets nothing of a personal or work space on any path, fail-over, compaction, children and vendor runtimes
+included, whether or not the text is flagged `private`. The owner may sign an entry as `no` when their contract says so
+(R-114, R-262). A space can also be set to "this Mac only" (R-266).
 
 A **thread belongs to one space for its whole life**. Content carried from one space to the other always asks, with the
 content shown, and no grant covers it. It keeps its labels, so afterwards both spaces' provider lists apply. One case is
@@ -638,8 +639,8 @@ session's flags. A fresh session starts from the labels of its digest and the tw
 - **Disclosure** is decided by where text goes, never by matching names or phrases in it. Research should not prompt,
   and a grant to reply in one conversation must not carry out what was read elsewhere.
   - A query to a listed search provider runs without a prompt, cut to 200 characters and logged in redacted form. In a
-    `private` context it asks if it holds an e-mail address, a phone number or a run of eight or more digits. What
-    remains is an accepted risk in `04-security.md`.
+    `private` context code removes an e-mail address, a phone number or a run of eight or more digits before it leaves
+    and says so; nothing asks (R-268). What remains is an accepted risk in `04-security.md`.
   - A read through an account of the same space is not a disclosure.
   - A send is a disclosure when the context is `untrusted` and its private sources include anything other than the
     destination conversation.
@@ -649,11 +650,11 @@ session's flags. A fresh session starts from the labels of its digest and the tw
     composed address and asks once beyond them.
 - **Addresses.** An address that came unchanged from the owner, a search result, or a page, mail, message or file
   already read is never tightened, and a new site is not a case of its own. One the model composed or altered is allowed
-  in a trusted context, and logged when the context is `private`. In an `untrusted` context it may hold 16 characters of
-  the model's own, 128 on a site that the owner named (R-020), and more is refused with `use_search`. With both flags it
-  is always refused with `use_search`: the bot goes through a search result or asks the owner for the address, because
-  nobody can judge an address on a card. A page-reading provider receives an address, so these same rules apply to it,
-  and nothing is cut.
+  in a trusted context, and logged when the context is `private`. In an `untrusted` context it never asks: it runs
+  inside the limits of R-261 (128 composed characters on an origin the owner named, 16 on another given one) and is
+  otherwise refused with `use_search`. With both flags it is refused
+  with `use_search`: the bot goes through a search result or asks the owner for the address, because nobody can judge an
+  address on a card. A page-reading provider receives an address, so these same rules apply to it, and nothing is cut.
 - **Browser actions** are classed in code as reads (follow a link, scroll, page, search by GET) or writes (submit a
   form, upload, press a control named send, delete, confirm or invite). A control named buy or pay is blocked. A control
   that code cannot classify asks.

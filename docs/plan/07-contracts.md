@@ -82,7 +82,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
 | `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?`, `state_reason?` |
 | `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
-| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?` (the signed body, its key and signature, and the diff whose digest was signed). An item that lets a bot do more than without it counts only while that signature is good (rule 35 of L06). Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?` (the signed body, its key and signature, and the diff whose digest was signed). An item that lets a bot do more than without it counts only while that signature is good (rule 35 of L06). Fixed keys that more than one lane reads: `mac_approval_on_host`, `host_admins` (the administrators of the host that the owner confirmed, SEC-016), `local_only.<space>` ("this Mac only": on without a signature, off again only with one, SEC-294), `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `outward_text` | `id`, `root_id` (the run a task began with), `step_id`, `origin`, `named`, `characters`: what a model wrote to a site by itself in an `untrusted` context, never the text. Gone when the task has ended |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
@@ -292,7 +292,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
 | `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
 | `GET /inbox` | Everything waiting on the owner |
-| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118) |
+| `GET /setup` | The rows of the screen "Set up" in order (`host`, `pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `host` is done when the helper reports account, volume and posture as good, or the owner has read the fallback sentence (R-267); until then no pairing code is shown |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
@@ -388,7 +388,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
-| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, checked for contact details and long numbers (R-023) | untrusted | L16 |
+| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, sent without contact details and long numbers (R-023, R-268) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
 | `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
 | `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
@@ -513,6 +513,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
+  | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
@@ -782,9 +783,10 @@ An edit made on disk outside the app is a proposal of kind `home_edit` and takes
 **Provider entry** (`providers.yaml`): `slug`, `kind` (model, search, reader), `dataClasses[]`, `trains` (`no`, `yes`,
 `unknown`; `unknown` when not stated), `billing?` (`cap: enforced`, or `acceptedMicro`, the "up to about X" the owner
 accepted) and `models[]` of `model` and `role?` (`primary`, `writing`, `background`, as in `BOT.yaml`), `spaces[]`, and
-`retention` and `region` as text for the owner (SEC-110). A model or embedding provider whose `trains` is not `no`
-receives no context labelled `private`, on any path; search providers and readers follow R-023. Only the owner's
-signature sets `no` (R-114, R-117).
+`retention` and `region` as text for the owner, and `checkedAt`, the date the owner read the terms (SEC-110). A model or
+embedding provider whose `trains` is not `no` lists the class `public` alone and receives no text of a personal or work
+space, labelled `private` or not, on any path; search providers and readers follow R-023. Only the owner's signature
+sets `no`. A `checkedAt` older than 12 months is a date in `GET /health` and stops nothing (R-114, R-117, R-262).
 
 **Models of a starter bot** (`BOT.yaml`, `model`), as set at install (R-117): `primary` is the provider's middle model,
 `writing` the strongest the owner has, and `background` the provider's cheapest suitable one.
@@ -869,8 +871,11 @@ default that one lane alone uses is stated in that lane's brief.
 | Unsent text | saved on the device at each change; put to the daemon 1 second after typing stops |
 | Device offline limit | 30 days without a verified contact: the mirror is dropped at the next launch; keys, outbox and ledger stay |
 | Mac client lock; pairing offer of a Mac | 5 minutes without input, screen lock, sleep or a switch of account; 120 seconds from `issuedAt`, single use |
-| Query to a listed search provider | cut to 200 characters; in a `private` context an e-mail address, a phone number or 8 or more digits in a row asks |
-| What a model may write to a site by itself, in a context that is `untrusted` only: sub-domain, path, query and fragment of a composed address together, or the text for one field | on a site the owner named: at most 128 characters each and 512 for the run with its children; on all others: at most 16 each, 512 together. Beyond it an address is refused with `use_search`, and typed text asks |
+| Query to a listed search provider | cut to 200 characters; from a `private` context an e-mail address, a phone number or 8 or more digits in a row is removed before it is sent, and the result says so; nothing asks (R-268) |
+| Composed part of an address (sub-domain, path, query and fragment together), fetched directly or through a page reader, and text typed into a page, in a context that is `untrusted` only | at most 128 characters on an origin the owner named and 512 on it for each run; 16 on any other given origin; beyond that `use_search` for an address and one card for typed text (R-261) |
+| Unchanged addresses learned from one origin, with both flags | 10 for each run, then `use_search` |
+| Operational data (R-274) | diagnostics, the egress log among them, 7 days; detail of runs 30 days; then monthly totals |
+| Age of a provider entry before a reminder | 12 months from `checkedAt`; it goes on working |
 | Third-party description; local summary in the prefix | cut to 200 characters; at most 100 characters |
 | Pairing code; request nonce; sockets of a revoked device | 5 minutes; 5 minutes; closed within 5 seconds |
 | Spending | set by the owner at first run; no paid request is made until the daily and monthly limits exist; suggested 100 dollars a month and 2 a day unattended |
@@ -903,8 +908,10 @@ default that one lane alone uses is stated in that lane's brief.
 
 ## 12. The data folder
 
-`data/` stands for `~/Library/Application Support/XinuBot/`. A run's workspace is the only path in it that tools may
-touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
+`data/` is the installation's folder on its own encrypted volume, which Xinu Host unlocks and checks before the daemon
+starts (R-260, SEC-290). The helper's `system.health` reports the component `volume` as `open`, `locked`, `missing` or
+`wrong`. Only where spike E14 has failed is `data/` the folder `~/Library/Application Support/XinuBot/` of the
+installation's account. A run's workspace is the only path in it that tools may touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
 
 | Path | Holds | Mark | Tools |
 |---|---|---|---|
@@ -923,7 +930,8 @@ touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_adm
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
-| `logs/` | Egress log and readable automation run logs | content | no |
+| `logs/` | Egress log and readable automation run logs, kept 7 days (R-274) | content | no |
+| `tmp/` | The temporary path of content jobs, so that nothing private lands in a system temporary folder; emptied at every start | content | no |
 
 A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
 digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last

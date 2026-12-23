@@ -56,6 +56,7 @@ Trial data only. No real account is connected.
 | L09a | Phone app, first version: chat and approvals | todo | | | | | | | | |
 | L09b | Phone app, first version: inbox, push and delivery | todo | | | | | | | | Holds the screen "Set up" |
 | L10 | Evals and metrics | todo | | | | | | | | Owns the Phase 1 composition suite |
+| E14 | The separate encrypted volume | todo | | | | | | n/a | | Must have a result before any real data; needs the signing identity, an administrator once and the owner's go-ahead for the host (R-260) |
 
 ## Phase 2: bots that remember and sound right
 
