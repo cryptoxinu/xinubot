@@ -45,11 +45,12 @@ const rates = (d: Dollars) => ({
 export const knownModels = (l: VendorList, p: Profile): KnownModel[] =>
   l.vendors.find((v) => v.wire === p.wire)?.models ?? [];
 
-const vendorOf = (l: VendorList, p: Profile): VendorList['vendors'][number] | undefined =>
+type Place = Pick<Profile, 'wire' | 'baseUrl'>;
+const vendorOf = (l: VendorList, p: Place): VendorList['vendors'][number] | undefined =>
   l.vendors.find((v) => v.wire === p.wire && v.hosts.includes(new URL(p.baseUrl).host));
 
 /** Whether the vendor says that such an end costs nothing. Of a server that is not the vendor's own nothing is known. */
-export function unbilled(l: VendorList, p: Profile, end: { status: number | null; early?: Early }): boolean {
+export function unbilled(l: VendorList, p: Place, end: { status: number | null; early?: Early }): boolean {
   const free = vendorOf(l, p)?.unbilled;
   if (free === undefined) return false;
   const { status, early } = end;

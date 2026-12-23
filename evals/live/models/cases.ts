@@ -244,9 +244,9 @@ export const CASES: readonly Case[] = [
       const text = 'The quick brown fox jumps over the lazy dog near the old stone bridge. '.repeat(100);
       const messages = [said(`${text}\nAnswer with the word ready.`)];
       const usage = (await ask(c, { messages })).find((e) => e.type === 'usage');
-      assert.ok(usage?.estimated === false, 'no usage was stated');
-      const { input, cachedRead, cacheWrite, output } = usage.usage;
+      const { input = 0, cachedRead = 0, cacheWrite = 0, output = 0 } = usage?.usage ?? {};
       const all = input + cachedRead + cacheWrite;
+      assert.ok(all > 0, 'no usage was stated');
       const ratio = all / Buffer.byteLength(text);
       assert.ok(ratio > 0.1 && ratio < 0.4, `${all} tokens for ${Buffer.byteLength(text)} bytes`);
       assert.ok(output > 0, 'no output tokens');

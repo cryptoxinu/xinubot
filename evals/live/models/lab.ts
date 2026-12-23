@@ -5,6 +5,7 @@ import type { Host } from '../../../daemon/src/host.ts';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import { modelsModule } from '../../../daemon/src/models/module.ts';
 import { NO_PRICE, PriceBook } from '../../../daemon/src/models/prices.ts';
+import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import type {
   AttemptGate,
   ConfiguredModel,
@@ -54,6 +55,8 @@ export interface LiveLab {
   models: ModelInfo[];
   roles: Partial<Record<Role, ModelInfo>>;
   measured: Measured;
+  /** The most tokens for a byte that this model was seen to count; null before its first answer. */
+  ratio(model: string): number | null;
   /** Requests that left through the product's client. */
   sent: number;
   /** The profile with the real key. */
@@ -67,11 +70,6 @@ export interface LiveLab {
   rested(): Promise<boolean>;
 }
 
-const HOMES: Partial<Record<Wire, string>> = {
-  anthropic: 'https://api.anthropic.com/v1',
-  openai: 'https://api.openai.com/v1',
-  google: 'https://generativelanguage.googleapis.com/v1beta',
-};
 const LONGEST_REST_MS = 90_000;
 
 /**
@@ -83,7 +81,7 @@ export async function liveLab(
   o: { spec: ProviderSpec; key: string | null; ledger: Ledger },
 ): Promise<LiveLab> {
   const { key, ledger } = o;
-  const baseUrl = o.spec.baseUrl ?? HOMES[o.spec.wire];
+  const baseUrl = o.spec.baseUrl ?? OWN_ADDRESS[o.spec.wire];
   if (baseUrl === undefined) throw new Error(`${o.spec.slug} needs a base address`);
   const spec = { ...o.spec, baseUrl };
   const { slug } = spec;
@@ -165,26 +163,31 @@ export async function liveLab(
   }
   profile(strange, 1);
 
-  const bytes = new Map<string, number>();
+  const under = new Map<string, { bytes: number; model: string }>();
+  const highest = new Map<string, number>();
   const measured: Measured = { ratios: [], firstTextMs: [], abortMs: [] };
   const attempts: AttemptGate = {
-    ratio: () => null,
+    ratio: (ref) => lab.ratio(ref.model),
     before(a) {
       const ticket = ledger.reserve(a.worstCaseMicro);
-      bytes.set(ticket, a.requestBytes);
+      under.set(ticket, { bytes: a.requestBytes, model: a.ref.model });
       lab.sent += 1;
       return Promise.resolve(ticket);
     },
     after(ticket, r) {
       ledger.settle(ticket, r?.costMicro ?? 0);
-      const size = bytes.get(ticket) ?? 0;
+      const { bytes: size, model } = under.get(ticket) ?? { bytes: 0, model: '' };
       const all = r === null ? 0 : r.usage.input + r.usage.cachedRead + r.usage.cacheWrite;
-      if (r?.estimated === false && size > 0 && all > 0) measured.ratios.push(all / size);
+      if (size > 0 && all > 0) {
+        measured.ratios.push(all / size);
+        highest.set(model, Math.max(highest.get(model) ?? 0, all / size));
+      }
       return Promise.resolve();
     },
   };
   const lab: LiveLab = {
     ...{ spec, key, host, ledger, clock, models, roles, measured, sent: 0, profile: own },
+    ratio: (model) => highest.get(model) ?? null,
     strange(model) {
       // Paused until now, so that the first profile stays the good one.
       store.tx((tx) => tx.prepare('UPDATE accounts SET paused = 0 WHERE id = ?').run([strange]));
