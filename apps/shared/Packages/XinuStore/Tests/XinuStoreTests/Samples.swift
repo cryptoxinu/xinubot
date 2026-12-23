@@ -1,0 +1,58 @@
+import Foundation
+import XinuProtocol
+
+@testable import XinuStore
+
+let thread = "thr_01JZ0000000000000000000001"
+let otherThread = "thr_01JZ0000000000000000000002"
+let proof = Proof(keyId: "key", sig: "sig")
+
+func ulid(_ prefix: String, _ n: Int) -> String {
+  let digits = String(n)
+  return "\(prefix)_01JZ" + String(repeating: "0", count: 22 - digits.count) + digits
+}
+
+func message(
+  _ n: Int, _ text: String, in id: String = thread, role: MessageRecord.Role = .bot,
+  op: String? = nil
+) -> MessageRecord {
+  MessageRecord(
+    id: ulid("msg", n), threadId: id, role: role, source: role == .owner ? .owner : .bot,
+    blocks: [.text(TextBlock(text: text))], clientOpId: op, origin: .agent, createdAt: n)
+}
+
+func event(_ seq: Int, _ payload: EventFrame.Payload, in id: String? = thread) -> EventFrame {
+  EventFrame(seq: seq, threadId: id, tseq: nil, at: seq, payload: payload)
+}
+
+func said(_ seq: Int, _ text: String = "Hello", in id: String = thread) -> EventFrame {
+  event(seq, .messageCreated(MessageCreated(message: message(seq, text, in: id))), in: id)
+}
+
+func threadRecord(_ id: String = thread, title: String = "Plans") -> ThreadRecord {
+  ThreadRecord(
+    id: id, bot: "sage", space: "personal", title: title, sessionNo: 1,
+    labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []), createdAt: 1)
+}
+
+func snapshot(
+  epoch: Int = 1, seq: Int = 0, ledgerN: Int = 0, missed: [MissedEntry] = [],
+  threads: [ThreadRecord] = [threadRecord()], messages: [MessageRecord] = [],
+  cards: [CardRecord] = [], state: [OwnerStateEntry] = []
+) -> Snapshot {
+  Snapshot(
+    epoch: epoch, seq: seq, stateSeq: 0, ledgerN: ledgerN, missed: missed, nextExpectedAt: .null,
+    threads: threads, messages: messages, bots: [], inbox: InboxChanged(counts: [:], badge: 0),
+    cards: cards, state: state)
+}
+
+func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
+
+func unsentEntry(_ text: String?, rev: Int, stateSeq: Int = 1) -> OwnerStateEntry {
+  let value: JSONValue =
+    text.map {
+      .object(["text": .string($0), "ranges": .array([]), "attachments": .array([])])
+    } ?? .null
+  return OwnerStateEntry(
+    key: "unsent:\(thread)", rev: rev, stateSeq: stateSeq, deviceId: "dev_2", at: 1, value: value)
+}

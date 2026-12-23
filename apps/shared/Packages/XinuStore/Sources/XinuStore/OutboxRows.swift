@@ -1,0 +1,163 @@
+import Foundation
+import GRDB
+import XinuProtocol
+
+public enum OutboxState: String, Codable, Sendable {
+  case queued, sending, accepted, refused, expired
+  /// Made before a restore. It goes only when the owner taps it.
+  case held
+}
+
+/// Something the owner did that the daemon has not taken yet.
+public struct Mutation: Codable, Sendable, Equatable {
+  public enum Kind: String, Codable, Sendable {
+    case message, answer, decision, denial, cancel, seen, other
+  }
+
+  public let kind: Kind
+  /// Method and path, such as `POST /threads/thr_1/messages`.
+  public let route: String
+  /// Without `clientOpId`, which the outbox adds.
+  public let body: JSONObject
+  public var expiresAt: Millis?
+  public var threadId: ThreadId?
+  public var cardId: CardId?
+
+  public init(
+    kind: Kind, route: String, body: JSONObject = [:], expiresAt: Millis? = nil,
+    threadId: ThreadId? = nil, cardId: CardId? = nil
+  ) {
+    self.kind = kind
+    self.route = route
+    self.body = body
+    self.expiresAt = expiresAt
+    self.threadId = threadId
+    self.cardId = cardId
+  }
+}
+
+public struct OutboxItem: Sendable, Equatable, Identifiable {
+  /// The `clientOpId`, the same at every try.
+  public let id: String
+  public let epoch: Int
+  public let mutation: Mutation
+  public let state: OutboxState
+  public let createdAt: Millis
+  public let lastError: ErrorCode?
+
+  init(_ row: Row) throws {
+    id = row["client_op_id"]
+    epoch = row["epoch"]
+    state = OutboxState(rawValue: row["state"]) ?? .queued
+    createdAt = row["created_at"]
+    lastError = (row["last_error"] as String?).map(ErrorCode.init(rawValue:))
+    mutation = Mutation(
+      kind: Mutation.Kind(rawValue: row["kind"]) ?? .other, route: row["route"],
+      body: try decoded(JSONObject.self, row["body"]), expiresAt: row["expires_at"],
+      threadId: row["thread_id"], cardId: row["card_id"])
+  }
+
+  /// The blocks of a message that waits.
+  public var blocks: [MessageBlock] {
+    guard let blocks = mutation.body["blocks"] else { return [] }
+    return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
+  }
+}
+
+public enum OutboxError: Error, Equatable { case full }
+
+public enum OutboxLimits {
+  public static let items = 50
+  public static let age: Millis = 48 * 60 * 60 * 1000
+}
+
+extension Store {
+  public func enqueue(_ mutation: Mutation, id: UUID, at now: Millis) async throws {
+    try await db.write { db in
+      let waiting = try Int.fetchOne(
+        db, sql: "SELECT count(*) FROM outbox WHERE state IN ('queued', 'sending', 'held')")!
+      guard waiting < OutboxLimits.items else { throw OutboxError.full }
+      let epoch = try XinuStore.link(db).epoch
+      var body = mutation.body
+      body["clientOpId"] = .string(id.uuidString.lowercased())
+      try db.execute(
+        sql: """
+          INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
+          VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
+          """,
+        arguments: [
+          id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
+          try encoded(body), now, mutation.expiresAt, mutation.threadId, mutation.cardId,
+        ])
+    }
+  }
+
+  public func outbox() async throws -> [OutboxItem] {
+    try await db.read { try XinuStore.outbox($0) }
+  }
+
+  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
+  public func nextToSend(at now: Millis) async throws -> OutboxItem? {
+    try await db.write { db in
+      try db.execute(
+        sql: """
+          UPDATE outbox SET state = 'expired'
+          WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
+          """, arguments: [now - OutboxLimits.age, now])
+      let epoch = try XinuStore.link(db).epoch
+      guard
+        let row = try Row.fetchOne(
+          db,
+          sql: """
+            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? ORDER BY n LIMIT 1
+            """, arguments: [epoch])
+      else { return nil }
+      let item = try OutboxItem(row)
+      try db.execute(
+        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?", arguments: [item.id])
+      return item
+    }
+  }
+
+  public func settle(_ id: String, _ state: OutboxState, error: ErrorCode? = nil) async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: "UPDATE outbox SET state = ?, last_error = ? WHERE client_op_id = ?",
+        arguments: [state.rawValue, error?.rawValue, id])
+      guard state == .accepted else { return }
+      // A message and a decision stay until their event is here. After a lost answer that event can be the first of
+      // the two, so a decision whose card is closed already has nothing left to wait for.
+      try db.execute(
+        sql: """
+          DELETE FROM outbox WHERE client_op_id = ? AND kind != 'message' AND (kind != 'decision'
+            OR card_id IS NULL OR EXISTS (SELECT 1 FROM cards WHERE id = outbox.card_id AND state != 'open'))
+          """, arguments: [id])
+    }
+  }
+
+  /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
+  /// again (R-044).
+  public func resend(_ id: String, at now: Millis) async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: """
+          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
+          WHERE client_op_id = ? AND kind != 'decision'
+          """, arguments: [now, id])
+    }
+  }
+
+  public func discard(_ id: String) async throws {
+    try await db.write {
+      try $0.execute(sql: "DELETE FROM outbox WHERE client_op_id = ?", arguments: [id])
+    }
+  }
+}
+
+func outbox(_ db: Database, where filter: String = "1", _ arguments: StatementArguments = [])
+  throws -> [OutboxItem]
+{
+  try Row.fetchAll(
+    db, sql: "SELECT * FROM outbox WHERE \(filter) ORDER BY n", arguments: arguments
+  ).map(OutboxItem.init)
+}
