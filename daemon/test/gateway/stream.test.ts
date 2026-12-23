@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { test } from 'node:test';
+import { idMaker } from '../../src/ids.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
@@ -103,12 +104,13 @@ test('stream.deltas: joined for 50 ms or 1 KB, never stored, and gone once the b
   delta(g, thread, 'x'.repeat(24));
   await until(() => texts().length === 2);
 
-  delta(g, thread, 'too late', 'msg_2');
+  const id = idMaker(g.clock)('msg');
+  delta(g, thread, 'too late', id);
   g.host.store.tx((tx) =>
     tx.append({
       type: 'message.block',
       threadId: thread,
-      payload: { messageId: 'msg_2', blockIndex: 0, block: { type: 'text', text: 'the whole' } },
+      payload: { messageId: id, blockIndex: 0, block: { type: 'text', text: 'the whole' } },
     }),
   );
   await g.clock.advance(100);

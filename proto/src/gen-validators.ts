@@ -27,11 +27,13 @@ function plain(schema: Schema, n: Node): Plain {
   }
   if (n.type === 'object') {
     const properties = Object.entries(n.properties ?? {}).map(([k, p]) => [k, plain(schema, p)]);
+    const choice = n['x-exactlyOne'];
     return {
       type: 'object',
       additionalProperties: false,
       required: n.required ?? [],
       properties: Object.fromEntries(properties) as Plain,
+      ...(choice === undefined ? {} : { oneOf: choice.map((name) => ({ required: [name] })) }),
     };
   }
   if (n.type === 'array') {

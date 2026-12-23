@@ -3,7 +3,7 @@ import { moveOffset } from '../redact/pattern-redactor.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
 import { fitting } from './events.ts';
-import { type Open, type OwnerStateRow, cleaned, fail, isObject, json, num, text } from './tx.ts';
+import { type Open, type OwnerStateRow, cleaned, deepFreeze, fail, isObject, json, num, text } from './tx.ts';
 
 const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
 
@@ -75,8 +75,10 @@ function checkSize({ text: words, attachments }: JsonObject): void {
 
 /** The value as it is stored: cleaned, and the ranges moved with the text they point into. */
 export function asStored(o: Open, given: Json | null): Json {
-  const value = cleaned(o, given);
-  if (!isObject(given) || !isObject(value) || typeof given['text'] !== 'string') return value;
+  if (!isObject(given) || typeof given['text'] !== 'string') return cleaned(o, given);
+  // The text is cleaned once, together with the ranges.
+  const value = cleaned(o, { ...given, text: '' });
+  if (!isObject(value)) return value;
   const ranges = (Array.isArray(given['ranges']) ? given['ranges'] : []) as unknown as Range[];
   const clean = cleanRanged(o, given['text'], ranges);
   return {
@@ -110,7 +112,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
          device_id = excluded.device_id, updated_at = excluded.updated_at`,
     )
     .run([row.key, JSON.stringify(value), row.rev, row.stateSeq, row.deviceId, row.at, row.at]);
-  o.states.push(row);
+  o.states.push(deepFreeze(row));
   if (s.key.startsWith('read:')) o.inboxTouched = true;
   return row;
 }

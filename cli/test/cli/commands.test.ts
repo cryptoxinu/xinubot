@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { idMaker } from '../../../daemon/src/ids.ts';
 import { stop } from '../../src/commands/system.ts';
 import { Output, plain } from '../../src/io.ts';
 import { digest, putAction, putCard, question } from '../../../daemon/test/support/cards.ts';
@@ -220,19 +221,20 @@ test('cli.commands: chat prints text as it comes, goes on after a lost connectio
   const thread = g.thread();
   const chat = xinu.start('chat', thread);
   await until(() => g.host.port('devices').list()[0]?.presence !== 'offline', 'the stream');
+  const [first, second] = [idMaker(g.clock)('msg'), idMaker(g.clock)('msg')];
   const say = (messageId: string, text: string): void =>
     void g.host.store.tx((tx) => {
       const payload = { messageId, blockIndex: 0, block: { type: 'text', text } } as const;
       tx.append({ type: 'message.block', threadId: thread, payload });
     });
-  g.host.port('deltas').push({ threadId: thread, messageId: 'msg_1', blockIndex: 0, text: 'papa' });
+  g.host.port('deltas').push({ threadId: thread, messageId: first, blockIndex: 0, text: 'papa' });
   await g.clock.advance(50);
   await until(() => chat.out().endsWith('papa'), 'the live text');
-  say('msg_1', 'papaya');
+  say(first, 'papaya');
   await until(() => chat.out().endsWith('papaya\n'), 'the rest of the block');
 
   await g.restart();
-  say('msg_2', 'while it was away');
+  say(second, 'while it was away');
   await until(() => chat.out().includes('while it was away'), 'what it missed');
   assert.equal(chat.out().split('papaya').length, 2, 'nothing twice');
 
@@ -358,7 +360,7 @@ test('cli.commands: chat prints a finished answer once, also when the connection
     }),
   );
   await until(() => chat.out().includes('hello') && json.out().includes('hello'));
-  const id = `msg_${'0'.repeat(25)}1`;
+  const id = idMaker(g.clock)('msg');
   const block = (blockIndex: number, text: string): void =>
     void g.host.store.tx((x) => {
       const payload = { messageId: id, blockIndex, block: { type: 'text', text } } as const;

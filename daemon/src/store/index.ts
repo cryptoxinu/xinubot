@@ -162,13 +162,6 @@ export function openStore(o: StoreOptions): OpenedStore {
   }
 }
 
-/** Every listener gets the same rows, so none may change them. */
-function deepFreeze(v: unknown): void {
-  if (typeof v !== 'object' || v === null || Object.isFrozen(v)) return;
-  Object.freeze(v);
-  for (const x of Object.values(v)) deepFreeze(x);
-}
-
 const OPEN = new WeakMap<Tx, Open>();
 
 /** For the other parts of the store: what lies behind a transaction object. */
@@ -256,7 +249,6 @@ class SqliteStore implements OpenedStore {
     o.live = false;
     this.#open = null;
     this.#epoch = epoch;
-    for (const row of [...o.events, ...o.states]) deepFreeze(row);
     this.#each(o.afterCommit, 'store.after_commit');
     this.#tell(o);
     return result;

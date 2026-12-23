@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { idMaker } from '../../src/ids.ts';
 import type { CardRecord, JsonObject, MessageRecord, ThreadRecord } from '@xinu/proto';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import { putCard, question } from '../support/cards.ts';
@@ -128,7 +129,13 @@ test('snapshot.purged_ids: what a client missed by far is in its snapshot, with 
   const key = mac.approve?.keyId ?? '';
   g.host.store.tx((tx) => {
     const proof = g.ledger.add('purge', 'fct_1', ['fct_1', 'msg_1']);
-    const payload = { n: 1, tombstoneId: 'tmb_1', refs: ['fct_1', 'msg_1'], seqs: [2, 3], proof };
+    const payload = {
+      n: 1,
+      tombstoneId: idMaker(g.clock)('tmb'),
+      refs: ['fct_1', 'msg_1'],
+      seqs: [2, 3],
+      proof,
+    };
     tx.append({ type: 'purge.applied', payload });
   });
   await mac.change('POST', `/devices/${mac.id}/drop-approval`, { keyId: key });
@@ -303,7 +310,7 @@ test('snapshot.parts: one cut in bounded parts, whatever is written meanwhile', 
   const purged = await token();
   g.host.store.tx((x) => {
     const proof = { keyId: 'k', sig: 's' };
-    const payload = { n: 1, tombstoneId: 'tmb_1', refs: ['msg_1'], seqs: [2], proof };
+    const payload = { n: 1, tombstoneId: idMaker(g.clock)('tmb'), refs: ['msg_1'], seqs: [2], proof };
     x.append({ type: 'purge.applied', payload });
   });
   await refused(purged);

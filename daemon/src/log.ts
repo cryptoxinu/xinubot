@@ -12,11 +12,11 @@ export interface Logger {
 
 /**
  * The only way to log: one JSON object a line, with named fields. Fields hold ids, names, sizes and digests, never
- * content; each text passes the redactor all the same.
+ * content; each text and number passes the redactor all the same.
  */
 export function createLogger(o: { write: (line: string) => void; clock: Clock; redactor: Redactor }): Logger {
   const clean = (name: string, v: LogFields[string]): Json | undefined => {
-    if (typeof v !== 'string') return v;
+    if (typeof v !== 'string' && typeof v !== 'number') return v;
     try {
       // With its name, which can be what tells that the value is a secret.
       const { value } = o.redactor.redactJson({ [name]: v }, 'log');
