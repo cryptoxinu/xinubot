@@ -60,7 +60,8 @@ of L54: the figure to use. It holds no picture and no host detail.
 
 ## Behaviour
 
-1. Each scene runs for 60 seconds, three times, locked, with the lid closed.
+1. Each scene runs for 60 seconds, three times, locked, with the lid closed, and once with another account at the
+   screen if spike E3 found that Chrome can be watched then (R-260).
 2. The starting targets are those of R-198, point 4. A target that is missed is reported with the figure reached and
    what would be needed to reach it; it is not lowered silently.
 3. Memory is reported both as the daemon's growth over idle and as its total.

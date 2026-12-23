@@ -142,7 +142,7 @@ tab's lease id. Every change emits `lease.changed`.
 
 | Rule | |
 |---|---|
-| 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team; if not: `tool_failed`, a health alert, no launch. |
+| 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team, and the app and its parent folders must be writable only by root or by the installation's account (SEC-017); if not: `tool_failed`, a health alert, no launch. |
 | 2 | Launch through the automation library with a pipe, a visible window and `profiles/<space>/` (mode 0700). Sync, password saving, autofill, extensions, QUIC, media routing and direct UDP are off. Chrome's own sandbox is on. |
 | 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
 | 4 | Before the first navigation, and again after 60 seconds, list the sockets of this Chrome's process tree. Any listening socket or debugging port stops Chrome and raises a health alert. |
@@ -186,7 +186,8 @@ tab's lease id. Every change emits `lease.changed`.
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
 
 21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
-    when both flags are set and names what goes where, and is allowed and logged when the context is only `private`.
+    when both flags are set and names what goes where, is allowed and logged when the context is only `private`, and
+    keeps to the limits of rule S1 below when the context is only `untrusted`.
 22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
 23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
     values must be unchanged; if not, the action is refused as `approval_mismatch`.
@@ -230,6 +231,15 @@ tab's lease id. Every change emits `lease.changed`.
 | 41 | **A refusal is reported.** When a site refuses a search or page of an account, the call says so and `reportRefusedSearch` keeps the question out of public search. The same page is not opened in a public tab for that question. |
 | 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. If it fails the browser is off: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Typed text (R-261, SEC-145).** In a context that is only `untrusted`, text typed into a page counts against the same limits as a composed address: 128 characters on an origin the owner named and 512 for each run, 16 on another given origin. Beyond them L06 raises one card, "Use this site for this task"; a yes makes the site a named one for that run. With both flags typed text stays a disclosure. The service passes the origin and the length; it never decides. |
+| S2 | **The installation's own account (R-260).** Chrome and its profiles belong to that account and live on its volume. Whether a visible Chrome renders and can be watched while another account is at the screen is question Q11 of spike E3; until it has an answer the constant `BROWSER_BEHIND_OTHER_SESSION` is `false` and the browser answers `host_locked` in that state. |
+
 ## Files
 
 ```
@@ -257,6 +267,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
 | `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
+| `type.limits`, `chrome.owner` | integration, macOS | Typed text of 128 and 129 characters on a named origin and of 16 and 17 on a given one, `untrusted` only: allow, then the one card; after a yes the next text on that site runs. A Chrome that another account can write is not started |
 
 ## Gate
 

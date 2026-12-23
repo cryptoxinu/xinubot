@@ -17,9 +17,8 @@ This lane stays in Phase 6 and is not changed now. Its brief is revised before i
 - A Mac's screen is shown to the owner only through the view of L54: it registers as a `ComputerSource` and builds no
   view of its own. The owner's mouse or keyboard at the Mac is a take by that machine (R-199, point 9).
 - Its classifier gains the hard blocks `hard.sign` and `hard.password_change` (R-193, R-194).
-- One rule for a commit: the exact approval of this brief, the narrower ask of the security review for a click, and a
-  signed term must give one answer for every case; an app that can share or send, and any context with outside
-  content, count as the careful case, and a commit that code cannot read stays the owner's.
+- One rule for a commit: the exact approval of this brief, the ask of R-271 for a click, and a signed term must give
+  one answer for every case; a commit that code cannot read stays the owner's.
 - The screen grant also covers the stream and the small pictures. A hidden window is in no picture and takes no input.
 - A file job that needs an app's window is opened one task at a time, with a check of the real result (R-190, point 8).
 
@@ -224,6 +223,14 @@ and acts only on what `content` and `payload` hold.
     control, says what could not be read, and asks the owner to check the window and press it. After the acknowledgement
     the bot observes again and reports only what it sees.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **A click asks only where it can reach someone (R-271, SEC-297).** `computer.act` is one operation for every window, so code cannot know that a click reaches nobody. A click that is no commit follows the mode in a run the owner started without `untrusted`. In an `untrusted` context, and in an app on the list `shares_or_sends` (mail, messages, browsers, file sharing, calendars, notes and any app with a share or send control found in its window), it asks, or the run is offered the bot's own computer. Commits stay a floor as before. |
+
 ## Files
 - `apps/mac/` package `Desktop`: `DesktopService`, the engine wrapper, the added classes of L08's `BlockedApps`,
   `CommitClassifier`, `CommitReader`, `Overlay`, `TakeoverMonitor`, `ActJournal`; a fixture app; tests beside
@@ -251,6 +258,7 @@ and acts only on what `content` and `payload` hold.
 | `policy_rows` | unit | Rows in the policy suite: `observe` and `act` with no grant in each mode and with the setting `allow`: ask; `act` with `coversTainted` only, with both marks, typed text, commit with every kind of grant, unattended commit |
 | `engine_coverage` | integration | ST-10 with `computer`: zero effects with a blocking and with a throwing engine, in canonical and vendor form |
 | `daemon.computer` | integration | The built daemon starts and a run observes and acts through the fake helper; with the module off, `computer` answers `tool_failed` and a question is answered |
+| `act.reach` | integration | ST-185: a plain click in a clean run follows the mode; the same click in an `untrusted` context and in an app of the list asks; an app not on the list with a share control in its window is treated as on it |
 
 ## Gate
 | Command or step | Where | Passes when |

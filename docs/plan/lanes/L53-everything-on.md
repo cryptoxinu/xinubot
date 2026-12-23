@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Phase | 1, before the choice "Full access" can be made |
+| Phase | 2, before L42b: the choice "Full access" is offered only once this lane is merged |
 | Size | M |
 | Needs | L06, L08, L09b |
-| Unblocks | the choice "Full access" of L42b; every later lane adds its rows here |
+| Unblocks | L42b; every later lane adds its rows here |
 | Branch | `lane/L53-everything-on` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -20,7 +20,7 @@ order, with a check beside each row. There is no second switch.
 
 Only these. Do not load the rest of the plan.
 
-- `08-rulings.md` R-118, R-122, R-153, R-154, R-163, R-196
+- `08-rulings.md` R-118, R-122, R-153, R-154, R-163, R-196, R-265
 - `04-security.md` SEC-059, SEC-195, SEC-244 to SEC-246; ST-99, ST-127
 - `07-contracts.md` sections 2 (`policy_items`), 4 (`GET /setup`), 8 (`system.health`), and section 13 (the names of
   this lane and of L42)
@@ -145,7 +145,7 @@ apps/shared/Packages/XinuFeatures/Sources/Setup/PermissionsRow.swift
 |---|---|---|
 | `pnpm test:area access`, `swift test` for `Permissions`, UI tests | Local and pull request | All green |
 | `pnpm check` | Pull request | Green, with `manifest.complete` in it |
-| With the owner, on the host: the rows of Phase 1 (notifications, start at login, the folders, Full Disk Access only if installed) | Local | At most 8 minutes and 14 taps on our own controls; every check true; no dialog before its button. System dialogs, rows of later lanes and restarts are counted and reported apart |
+| With the owner, on the host: the rows of Phases 1 and 2 (notifications, start at login, the folders, Full Disk Access only if installed) | Local | At most 8 minutes and 14 taps on our own controls; every check true; no dialog before its button. System dialogs, rows of later lanes and restarts are counted and reported apart |
 | Idle cost | Local | With the window closed: 0 probes beside L08's health check |
 | `pnpm test:area policy` with ST-99 and ST-127 | Pull request | Green |
 
