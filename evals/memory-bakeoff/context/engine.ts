@@ -37,6 +37,8 @@ export interface Design {
   register: boolean;
   /** Called at every question with what the model would read. */
   onProbe?: (read: { context: string; recalled: string; rows: string }, turn: number, o: Outcome) => void;
+  /** What the always-loaded file of 550 tokens holds, for all threads of the space: the newest lines of these kinds. */
+  core?: RegExp;
   /** Chance that a statement without a trigger phrase becomes a row of the register at once. */
   caught: number;
 }
@@ -63,6 +65,7 @@ export interface Played {
 const DIGEST = 1_500;
 const VOLATILE = 700;
 const REGISTER = 400;
+const CORE = 550;
 const LINE = 30;
 const tokensOf = (s: string): number => Math.ceil(Buffer.byteLength(s) / 3.5);
 const weightOf = (p: Planted): Line['weight'] =>
@@ -132,8 +135,11 @@ export function play(
   seed = 9,
 ): Played {
   const rng = new Rng(seed);
+  // Its own numbers, so that a design with a core differs from one without in nothing else.
+  const coreRng = new Rng(seed + 1);
   const sessions = new Map<number, Session>();
   const register = new Map<number, Map<string, Line>>();
+  const core = new Map<string, Map<string, Line>>();
   const out: Played = {
     outcomes: [],
     dollars: 0,
@@ -292,7 +298,15 @@ export function play(
       const p = t.probe;
       const context = [...s.notes.map((x) => x.text), ...s.entries.map((e) => e.text)].join('\n');
       const recalled = found.map((x) => x.text).join('\n');
-      const rows = shown.map((x) => x.text).join('\n');
+      let room = CORE;
+      const always = [...(core.get(t.space)?.values() ?? [])]
+        .sort((a, b) => b.at - a.at)
+        .filter((x) => {
+          if (x.tokens > room) return false;
+          room -= x.tokens;
+          return true;
+        });
+      const rows = [...shown, ...always].map((x) => x.text).join('\n');
       const by = context.includes(p.value)
         ? 'context'
         : rows.includes(p.value)
@@ -310,6 +324,12 @@ export function play(
       };
       out.outcomes.push(o);
       d.onProbe?.({ context, recalled, rows }, i, o);
+    }
+    if (d.core !== undefined) {
+      const mine = core.get(t.space) ?? new Map<string, Line>();
+      core.set(t.space, mine);
+      for (const p of [...t.planted, ...(t.said === undefined ? [] : [t.said])])
+        if (d.core.test(p.key) && (p.flagged || coreRng.next() < d.caught)) mine.set(p.key, lineOf(p, i));
     }
     for (const p of t.planted) {
       const w = weightOf(p);

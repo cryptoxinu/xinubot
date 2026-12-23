@@ -58,8 +58,10 @@ type Way = {
   register: boolean;
   items?: number;
   places?: number;
+  core?: RegExp;
 };
 const base = { limits: fixed, recall: 'text', share: 'own', register: false } as const;
+const proposed = { ...base, writer: 0.9, limits: byRule, share: 'words', items: 10, places: 5 } as const;
 const ways: Way[] = [
   { ...base, name: 'A digest only, no recall, writer 0.9', writer: 0.9, recall: 'none' },
   { ...base, name: 'B as planned, digests by code', writer: 'code' },
@@ -127,6 +129,9 @@ const ways: Way[] = [
     places: 5,
     register: true,
   },
+  { ...proposed, name: 'L K with preferences always loaded, 0.9', core: /^preference/ },
+  { ...proposed, name: 'M K with decisions always loaded, 0.9', core: /^decision/ },
+  { ...proposed, name: 'N K with the newest of all always loaded, 0.9', core: /./ },
   {
     ...base,
     name: "I register and owner's words, 0.7",
@@ -217,6 +222,7 @@ try {
         register,
         caught: writer === 'code' ? 0 : writer,
         ...(w.items === undefined ? {} : { items: w.items }),
+        ...(w.core === undefined ? {} : { core: w.core }),
         ...(r === undefined ? {} : { recall: kept?.recall ?? r.recall }),
       });
       for (const [i, o] of p.outcomes.entries()) {
