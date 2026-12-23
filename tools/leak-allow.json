@@ -8,5 +8,10 @@
     "rule": "email",
     "path": "tools/src/leaks.ts",
     "reason": "The attribution trailers that commit messages may carry"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/support/engine-start.ts",
+    "reason": "An invented 555-01xx number in two commits of the file, 103b308 and f9cdbea; the file itself has none"
   }
 ]
