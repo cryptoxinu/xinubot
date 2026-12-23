@@ -163,6 +163,15 @@ answer `tool_failed`, no text fires, and a draft for Messages can still be hande
 | 29 | **File tools.** L07's zones, asking and digests stay. For a path in such a folder the tools call the helper, whose `stat` replaces the path check on disk. Other protected folders, and the shell in all of them, stay `permission_missing`. Content search reads at most 200 files. |
 | 30 | `write` uses a temporary file and a rename. A wrong or missing hash for an existing file, or an existing `to`, is `conflict`. `trash` uses the system Trash and never deletes. After a crash, `lookup` compares the hash or both places; if that does not settle it, the answer is `unknown`. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **"Own" is read, never assumed (R-269, SEC-295).** A reminder list, a note and a folder carry `audience` as in L21: a shared list or note, and a folder inside a synced or shared place, are `others`; where the store cannot say, `unknown`. The helper reads it again at dispatch. |
+| S2 | **Texts in the installation's own account (R-260).** That account has no iCloud. Messages may be signed in there alone. Until question Q13 of spike E6 has a yes for reading and for sending behind another account's screen, `apple.messages` answers `unsupported` and a text opens on the phone for the owner to send (R-028). Apple-only calendars, contacts and notes are reached through a node. |
+
 ## Files
 ```
 apps/mac/ (AppleMessages, AppleReminders, AppleNotes, ChosenFolders packages; folder list; code extractor; tests)
@@ -188,6 +197,7 @@ daemon/test/support/fake-message-store/   evals/test/journey-s2/   security/corp
 | `apple_data.writes`, `apple_data.labels` | integration | Diff, old version, timeout, locked note, append only; labels of own and shared rows (ST-12) |
 | `files.bounds`, `files.tools` | integration (Swift, TypeScript) | Absolute path, `..`, links, a link swapped in mid-call, unknown folder id, read-only, one side only: refused (ST-32); L07's file tests pass through the helper |
 | `journey.S2` | journey | The acceptance check of S2, with two contacts of the same first name, and all three cases |
+| `apple.audience`, `messages.own_account` | integration | ST-183 for a list, a note and a folder. With the capability table's row for Messages empty, a send becomes the hand-off card and nothing is sent by the helper |
 
 ## Gate
 | Command or check | Passes when |

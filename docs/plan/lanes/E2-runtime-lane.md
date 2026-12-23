@@ -43,7 +43,7 @@ The first item comes before any code runs. Without it the spike does not start.
 | Q6 | What does a session cost in memory and time? | Measurements |
 | Q7 | Can the token of our tool server change every turn? | `token_per_turn` |
 
-The lane would let the owner's subscriptions pay for interactive turns. It is acceptable only if every tool call passes
+The lane would let a subscription pay for interactive turns. It is acceptable only if every tool call passes
 through Xinu's rules, and useful only if a shared host can afford the memory.
 
 ## Read first
