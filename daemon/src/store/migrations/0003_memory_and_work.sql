@@ -100,6 +100,8 @@ CREATE TABLE wiki_queue (
   created_at INTEGER NOT NULL,
   UNIQUE (space, source_id, slug)
 ) STRICT;
+-- A null is never equal to another, so the key above does not hold for a source whose page is not known yet.
+CREATE UNIQUE INDEX wiki_queue_by_source ON wiki_queue (space, source_id) WHERE slug IS NULL;
 
 CREATE TABLE proposals (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'prp_*' AND length(id) = 30),

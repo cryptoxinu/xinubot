@@ -17,7 +17,7 @@ import { diskError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { addRef, dropRef, putBlobRow } from './blob-rows.ts';
 import { type Store, type Tx, openOf } from './index.ts';
-import { fail, requireLabels, requireOrigin, text } from './tx.ts';
+import { type Open, fail, requireLabels, requireOrigin, text, whole } from './tx.ts';
 
 export const MAX_BLOB_BYTES = 50 * 1024 * 1024;
 export const SWEEP_AGE_MS = 24 * 60 * 60 * 1000;
@@ -97,6 +97,10 @@ export class FileBlobStore implements BlobStore {
 
   putIn(t: Tx, data: Uint8Array, o: About): { sha256: string; size: number } {
     const tx = openOf(t);
+    return whole(tx, () => this.#putIn(tx, data, o));
+  }
+
+  #putIn(tx: Open, data: Uint8Array, o: About): { sha256: string; size: number } {
     const sha256 = createHash('sha256').update(data).digest('hex');
     const size = data.byteLength;
     putBlobRow(tx, { sha256, size, ...o });

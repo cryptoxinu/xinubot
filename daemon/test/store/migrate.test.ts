@@ -129,6 +129,14 @@ test('migrate.constraints: the database itself refuses what no code may store', 
     account.run(`acc_${'B'.repeat(26)}`, null);
     account.run(`acc_${'C'.repeat(26)}`, null);
 
+    const queue = db.prepare(
+      `INSERT INTO wiki_queue (space, slug, source_id, queued_at, failures, created_at) VALUES (?, ?, 's1', 1, 0, 1)`,
+    );
+    queue.run('work', null);
+    assert.throws(() => queue.run('work', null), /UNIQUE/);
+    queue.run('home', null);
+    queue.run('work', 'a-page');
+
     const price = db.prepare(
       `INSERT INTO prices (provider, model, version, source, input_micro_per_m, unit_prices, tiers, valid_from, created_at)
        VALUES ('p', 'm', ?, ?, ?, ?, ?, 1, 1)`,

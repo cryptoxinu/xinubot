@@ -167,7 +167,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["baseRev", "value"],
-      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true } }
+      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true, "x-maxSize": 500000 } }
     },
     "StatePutAnswer": {
       "type": "object",
@@ -324,7 +324,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "answer"],
-      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true } }
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true, "x-maxSize": 200000 } }
     },
     "DeviceTime": {
       "type": "object",
@@ -597,7 +597,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "kind": { "$ref": "#/$defs/ImportKind" },
-        "input": { "$ref": "common.json#/$defs/JsonObject" }
+        "input": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 1000000 }
       }
     },
     "ImportStarted": {
@@ -668,7 +668,7 @@
       "required": ["clientOpId", "items"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "items": { "type": "array", "items": { "x-json": true }, "maxItems": 20 }
+        "items": { "type": "array", "items": { "x-json": true, "x-maxSize": 100000 }, "maxItems": 20 }
       }
     },
     "PolicyPendingAnswer": {
@@ -780,7 +780,7 @@
         "type": { "const": "upsert" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
         "rev": { "type": "integer", "minimum": 0 },
-        "values": { "$ref": "common.json#/$defs/JsonObject" }
+        "values": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
     "RecordRemove": {
@@ -872,7 +872,7 @@
       "required": ["clientOpId", "automation"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "automation": { "$ref": "common.json#/$defs/JsonObject" }
+        "automation": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
     "AutomationStateRequest": {
@@ -1001,7 +1001,7 @@
         "label": { "type": "string", "maxLength": 200 },
         "parts": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 20 },
         "suite": { "$ref": "common.json#/$defs/AccountId" },
-        "definition": { "x-json": true }
+        "definition": { "x-json": true, "x-maxSize": 1000000 }
       }
     },
     "AccountAnswer": {
@@ -1138,7 +1138,7 @@
       "required": ["clientOpId", "entry"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "entry": { "$ref": "common.json#/$defs/JsonObject" }
+        "entry": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 20000 }
       }
     },
     "HealthComponent": {
@@ -1240,7 +1240,12 @@
       "request": { "$ref": "#/$defs/HelloRequest" },
       "response": { "$ref": "#/$defs/HelloAnswer" }
     },
-    "POST /hooks/{hook}": { "auth": "none", "mutation": false, "request": { "x-json": true }, "response": { "x-json": true } },
+    "POST /hooks/{hook}": {
+      "auth": "none",
+      "mutation": false,
+      "request": { "x-json": true, "x-maxSize": 1000000 },
+      "response": { "x-json": true }
+    },
     "GET /snapshot": {
       "auth": "device",
       "mutation": false,
