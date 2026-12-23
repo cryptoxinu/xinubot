@@ -2,7 +2,7 @@
 
 import type { RouteId } from './index.ts';
 import type { Validator } from '../../src/validator.ts';
-import { validateAccountRequest, validateAccountsQuery, validateArchiveRequest, validateAuditQuery, validateAutomationPutRequest, validateAutomationStateRequest, validateBackupTestRequest, validateBotRemoveRequest, validateCardAnswerRequest, validateDecisionRequest, validateDropApprovalRequest, validateEnrolRequest, validateEntitiesQuery, validateEntityMergeRequest, validateEntitySplitRequest, validateEntityVoiceRequest, validateFileEditRequest, validateForgetRequest, validateHelloRequest, validateHomeFileQuery, validateHomeHistoryQuery, validateHomeRevertRequest, validateImportRequest, validateLedgerRequest, validateMemorySearchQuery, validateMessageRequest, validateModelsQuery, validateOAuthFinishRequest, validateOAuthStartRequest, validateOperation, validatePolicyConfirmRequest, validatePolicyPendingRequest, validatePrepareRequest, validatePriceRequest, validateProposalResolveRequest, validateProposalsQuery, validatePurgeRequest, validatePushRequest, validateReauthRequest, validateRecordHistoryQuery, validateRecordUndoRequest, validateSecretRequest, validateSignedOperation, validateSignedPairing, validateSnapshotQuery, validateStatePut, validateStateQuery, validateSteerRequest, validateSyncQuery, validateTasksQuery, validateThreadEventsQuery, validateThreadModelRequest, validateThreadRequest, validateTrackerEditRequest, validateTrackerQuery, validateWikiEditRequest, validateWikiQuery, validateWikiSourceRequest, validateWikiUndoRequest } from './validators.ts';
+import { validateAccountRequest, validateAccountsQuery, validateArchiveRequest, validateAuditQuery, validateAutomationPutRequest, validateAutomationStateRequest, validateBackupTestRequest, validateBotRemoveRequest, validateCardAnswerRequest, validateDecisionRequest, validateDropApprovalRequest, validateEnrolRequest, validateEntitiesQuery, validateEntityMergeRequest, validateEntitySplitRequest, validateEntityVoiceRequest, validateFileEditRequest, validateForgetRequest, validateHelloRequest, validateHomeFileQuery, validateHomeHistoryQuery, validateHomeRevertRequest, validateImportRequest, validateLedgerRequest, validateMemorySearchQuery, validateMessageRequest, validateModelsQuery, validateOAuthFinishRequest, validateOAuthStartRequest, validateOperation, validatePolicyConfirmRequest, validatePolicyPendingRequest, validatePrepareRequest, validatePriceRequest, validateProposalResolveRequest, validateProposalsQuery, validatePurgeRequest, validatePushRequest, validateReauthRequest, validateRecordHistoryQuery, validateRecordUndoRequest, validateSecretRequest, validateSignedOperation, validateSignedPairing, validateSnapshotQuery, validateStatePut, validateStateQuery, validateSteerRequest, validateSyncQuery, validateTasksQuery, validateThreadEventsQuery, validateThreadModelRequest, validateThreadRequest, validateTrackerEditRequest, validateTrackerQuery, validateWikiLineRequest, validateWikiPageRequest, validateWikiQuery, validateWikiSourceRequest } from './validators.ts';
 
 export interface RouteCheck {
   /** Null: no body, bytes, or JSON of any form. */
@@ -76,10 +76,11 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "GET /trackers/{space}/{slug}": { body: null, query: validateTrackerQuery, whole: [] },
   "POST /trackers/{space}/{slug}/records": { body: validateTrackerEditRequest, query: null, whole: [] },
   "GET /wiki/{space}": { body: null, query: validateWikiQuery, whole: [] },
-  "GET /wiki/{space}/{kind}/{slug}": { body: null, query: null, whole: [] },
+  "GET /wiki/{space}/pages/{id}": { body: null, query: null, whole: [] },
+  "GET /wiki/{space}/sources/{id}": { body: null, query: null, whole: [] },
+  "POST /wiki/{space}/pages": { body: validateWikiPageRequest, query: null, whole: [] },
   "POST /wiki/{space}/sources": { body: validateWikiSourceRequest, query: null, whole: [] },
-  "PUT /wiki/{space}/{kind}/{slug}": { body: validateWikiEditRequest, query: null, whole: [] },
-  "POST /wiki/{space}/{kind}/{slug}/undo": { body: validateWikiUndoRequest, query: null, whole: [] },
+  "PUT /wiki/{space}/pages/{id}/lines/{line}": { body: validateWikiLineRequest, query: null, whole: [] },
   "POST /records/{id}/undo": { body: validateRecordUndoRequest, query: null, whole: [] },
   "GET /records/{id}/history": { body: null, query: validateRecordHistoryQuery, whole: ["after"] },
   "GET /automations": { body: null, query: null, whole: [] },

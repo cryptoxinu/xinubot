@@ -46,6 +46,10 @@ export type RecordId = string;
 
 export type WikiSourceId = string;
 
+export type WikiPageId = string;
+
+export type WikiLineId = string;
+
 export type LeaseId = string;
 
 export type GrantId = string;
@@ -1606,31 +1610,42 @@ export interface WikiQuery {
   q?: string;
 }
 
-/** Either blob or url. */
+/** entityId for a person; title with domains for a company; title with aliases for a project or trip. */
+export interface WikiPageRequest {
+  clientOpId: ClientOpId;
+  kind: "person" | "company" | "project" | "trip";
+  entityId?: EntityId;
+  title?: string;
+  domains?: string[];
+  aliases?: string[];
+}
+
+export interface WikiPageAnswer {
+  pageId: WikiPageId;
+}
+
+/** One of blob, url or source. */
 export interface WikiSourceRequest {
   clientOpId: ClientOpId;
+  pages?: WikiPageId[];
   blob?: Sha256;
   url?: string;
-  title: string;
+  source?: WikiSourceId;
 }
 
 export interface WikiSourceAnswer {
   sourceId: WikiSourceId;
+  state: "present" | "gone" | "refused" | "blocked" | "fetching";
 }
 
-export interface WikiEditRequest {
+export interface WikiLineRequest {
   clientOpId: ClientOpId;
-  base: string;
+  rev: number;
   text: string;
 }
 
-export interface WikiUndoRequest {
-  clientOpId: ClientOpId;
-  commit: string;
-}
-
-export interface CommitAnswer {
-  commit: string;
+export interface WikiLineAnswer {
+  rev: number;
 }
 
 export interface RecordUndoRequest {
@@ -2697,10 +2712,11 @@ export const ROUTES = {
   "GET /trackers/{space}/{slug}": {"method":"GET","path":"/trackers/{space}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /trackers/{space}/{slug}/records": {"method":"POST","path":"/trackers/{space}/{slug}/records","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /wiki/{space}": {"method":"GET","path":"/wiki/{space}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "GET /wiki/{space}/{kind}/{slug}": {"method":"GET","path":"/wiki/{space}/{kind}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /wiki/{space}/pages/{id}": {"method":"GET","path":"/wiki/{space}/pages/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /wiki/{space}/sources/{id}": {"method":"GET","path":"/wiki/{space}/sources/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /wiki/{space}/pages": {"method":"POST","path":"/wiki/{space}/pages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /wiki/{space}/sources": {"method":"POST","path":"/wiki/{space}/sources","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "PUT /wiki/{space}/{kind}/{slug}": {"method":"PUT","path":"/wiki/{space}/{kind}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /wiki/{space}/{kind}/{slug}/undo": {"method":"POST","path":"/wiki/{space}/{kind}/{slug}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PUT /wiki/{space}/pages/{id}/lines/{line}": {"method":"PUT","path":"/wiki/{space}/pages/{id}/lines/{line}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /records/{id}/undo": {"method":"POST","path":"/records/{id}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /records/{id}/history": {"method":"GET","path":"/records/{id}/history","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

@@ -204,7 +204,7 @@ These are the rules every lane is judged against. They come from the failures fo
   home/                   a git repository, committed after every change
     owner/                PROFILE.md, STANDING.md, voices/, audiences.yaml
     spaces/<space>/       SPACE.md, accounts.yaml, providers.yaml, notes/, trackers/ (schemas only; rows live in xinu.db),
-                          wiki/ (pages the bots keep)
+                          wiki/ (WIKI.md, its conventions; the pages are rows in xinu.db)
     bots/<bot>/           BOT.yaml, SOUL.md, memory/<space>/MEMORY.md, notes/, corrections.md, journal/, skills/,
                           automations/
     skills/               shared skills (SKILL.md folders)
@@ -555,10 +555,12 @@ This is the feature the owner cares about most, so it is a system and not a prom
   the purge can return.
 - **Always-loaded files stay clean.** Only the owner's own text and proposals the owner accepted enter the profile,
   standing rules, `SOUL.md`, `MEMORY.md` and voice cards.
-- **The wiki** (Phase 3, R-145, lane L38). Each space has linked Markdown pages about people, companies, projects, trips
-  and topics. A nightly job on the background model works new sources into them; code checks that every line names a
-  source that supports it. Current facts are drawn into a page when it is read. Automatic recall uses only lines that
-  rest on nothing `untrusted`; the rest is read through the `wiki` tool and brings its labels.
+- **The wiki** (Phase 3, R-145, lane L38). Each space has linked pages about people, companies, projects and trips,
+  kept as rows and shown as Markdown. Once the owner has switched it on for a space, a nightly job on the background
+  model works that space's new mail into them; code checks that every line names sources that support it. The owner's
+  current facts are drawn into a page when it is read. No line is in automatic recall: a page is read through the
+  `wiki` tool, which only reads, and brings the labels of its mail. A purge goes by source and the page is written again
+  from the others.
 
 ### 7.6 Trackers
 

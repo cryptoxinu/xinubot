@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { type JsonObject, ROUTES, type RouteId, type RouteInfo } from '@xinu/proto';
 
 const PLACES: Record<string, string> = {
-  ...{ sha: 'ab'.repeat(32), key: 'roster', kind: 'person', name: 'a-key', hook: 'a-hook' },
-  ...{ bot: 'primary', space: 'work', slug: 'a-page', leaseId: 'lse_1' },
+  ...{ sha: 'ab'.repeat(32), key: 'roster', name: 'a-key', hook: 'a-hook' },
+  ...{ bot: 'primary', space: 'work', slug: 'a-slug', leaseId: 'lse_1' },
 };
 const QUERIES: Partial<Record<RouteId, string>> = {
   'GET /sync': '?after=0&epoch=1',
