@@ -14,6 +14,8 @@ public final class LiveText: Identifiable {
   @ObservationIgnored private var pending: [Character] = []
   @ObservationIgnored private var pacing: Task<Void, Never>?
   @ObservationIgnored private let frame: Duration
+  /// Set once the complete message is in the store: called when the last letter is on screen.
+  @ObservationIgnored private var whenShown: (() -> Void)?
 
   init(id: MessageId, threadId: ThreadId, frame: Duration) {
     self.id = id
@@ -29,7 +31,15 @@ public final class LiveText: Identifiable {
     pacing = Task { [weak self] in
       while !Task.isCancelled, let self, self.step() { try? await Task.sleep(for: self.frame) }
       self?.pacing = nil
+      self?.whenShown?()
     }
+  }
+
+  var isFinishing: Bool { whenShown != nil }
+
+  /// The words that are still to come flow out first, so the end of an answer does not jump.
+  func finish(_ done: @escaping () -> Void) {
+    if pending.isEmpty { done() } else { whenShown = done }
   }
 
   /// Text arrives in lumps. Showing a share of what waits at each frame makes it flow, and a long backlog runs faster.
@@ -41,7 +51,10 @@ public final class LiveText: Identifiable {
     return true
   }
 
-  func stop() { pacing?.cancel() }
+  func stop() {
+    whenShown = nil
+    pacing?.cancel()
+  }
 }
 
 @MainActor @Observable
@@ -62,12 +75,18 @@ public final class LiveTexts {
   /// The complete message is in the store, or its run has ended.
   func end(_ thread: ThreadId, message: MessageId? = nil) {
     guard let live = byThread[thread], message == nil || live.id == message else { return }
+    // The run ended. Words whose message is in the store already may still flow out.
+    guard message != nil else { return live.isFinishing ? () : remove(live) }
+    live.finish { [weak self] in self?.remove(live) }
+  }
+
+  private func remove(_ live: LiveText) {
     live.stop()
-    byThread[thread] = nil
+    if byThread[live.threadId] === live { byThread[live.threadId] = nil }
   }
 
   func endAll() {
-    byThread.values.forEach { $0.stop() }
+    for live in byThread.values { live.stop() }
     byThread = [:]
   }
 }

@@ -96,7 +96,7 @@ import XinuProtocol
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = try await filled()
     #expect(try await store.everyText().contains(canary))
-    let purge = PurgeApplied_(n: 4, refs: [thread], seqs: [1, 2])
+    let purge = purge(n: 4, refs: [thread], seqs: [1, 2])
     try await store.apply([event(4, .purgeApplied(purge), in: nil)])
     #expect(try await !store.everyText().contains(canary))
     #expect(try await store.thread(otherThread).messages.count == 1)
@@ -121,7 +121,7 @@ import XinuProtocol
     #expect(link.ledgerN == 9 && link.lastSeq == 90)
   }
 
-  private func PurgeApplied_(n: Int, refs: [String], seqs: [Int]) -> XinuProtocol.PurgeApplied {
+  private func purge(n: Int, refs: [String], seqs: [Int]) -> XinuProtocol.PurgeApplied {
     XinuProtocol.PurgeApplied(n: n, tombstoneId: "tmb_1", refs: refs, seqs: seqs, proof: proof)
   }
 }

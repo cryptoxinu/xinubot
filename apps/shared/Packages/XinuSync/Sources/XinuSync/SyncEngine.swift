@@ -68,7 +68,7 @@ public actor SyncEngine {
   private func set(_ state: LinkState) {
     guard state != current else { return }
     current = state
-    watchers.values.forEach { $0.yield(state) }
+    for watcher in watchers.values { watcher.yield(state) }
   }
 
   var isLive: Bool { current.isLive }

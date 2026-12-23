@@ -11,6 +11,8 @@ public enum WorkspaceError: Error, Equatable {
   case tooLarge
   /// This device has no approval key, or its key died with a change of the enrolled face.
   case cannotApprove
+  /// The owner closed Face ID. Nothing was signed.
+  case notSigned
   case wrongBytes
 }
 
@@ -83,7 +85,7 @@ public final class Workspace {
   }
 
   func close() async {
-    watching.forEach { $0.cancel() }
+    for task in watching { task.cancel() }
     await engine.stop()
     try? store.close()
   }
@@ -173,14 +175,26 @@ public final class Workspace {
     return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
   }
 
+  /// Screens know no error of the key vault, so its two that matter get a name here.
+  private func signing<T>(_ sign: (ApprovalGate) async throws -> T) async throws -> T {
+    do { return try await sign(gate()) } catch KeyVaultError.cancelled {
+      throw WorkspaceError.notSigned
+    } catch KeyVaultError.approvalKeyDead {
+      canApprove = false
+      throw WorkspaceError.cannotApprove
+    }
+  }
+
   /// One Face ID for the decision and the grant shown with it. The signed answer then waits in the outbox like any
   /// other and is never signed again.
   public func decide(
     _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch> = [],
     despite: Bool = false, reason: String, thread: ThreadId?, card: CardId?
   ) async throws {
-    let signed = try await gate().decide(
-      approval, decision, covering: covering, despite: despite, reason: reason)
+    let signed = try await signing {
+      try await $0.decide(
+        approval, decision, covering: covering, despite: despite, reason: reason)
+    }
     var body: JSONObject = [
       "decision": .string(decision.rawValue), "authority": try json(signed.authority),
     ]
@@ -205,7 +219,9 @@ public final class Workspace {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    let grants = try await gate().renew(body.grants.map(\.body), reason: reason)
+    let grants = try await signing {
+      try await $0.renew(body.grants.map(\.body), reason: reason)
+    }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
   }
@@ -215,7 +231,7 @@ public final class Workspace {
     let epoch = try await store.link().epoch
     let filled = try fill(body, epoch: epoch)
     let route = try Self.route(of: filled)
-    let signed = try await gate().sign(filled, reason: reason)
+    let signed = try await signing { try await $0.sign(filled, reason: reason) }
     var fields = route.body
     fields["authority"] = try json(signed)
     try await now(Mutation(kind: .other, route: route.path, body: fields))

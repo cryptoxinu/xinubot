@@ -193,7 +193,7 @@ private func newClient(
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     device.vault.state.withLock { $0.nextPrompt = .cancel }
-    await #expect(throws: KeyVaultError.cancelled) {
+    await #expect(throws: WorkspaceError.notSigned) {
       try await workspace.decide(verify(card), .once, reason: "", thread: nil, card: nil)
     }
     #expect(try await workspace.store.outbox().isEmpty)

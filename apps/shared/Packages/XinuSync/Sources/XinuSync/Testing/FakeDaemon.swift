@@ -106,7 +106,7 @@
     }
 
     public func cut() {
-      sockets.values.forEach { $0.end(TransportError.hostSilent) }
+      for socket in sockets.values { socket.end(TransportError.hostSilent) }
       sockets = [:]
     }
 
@@ -138,21 +138,26 @@
         seq: (log.last?.seq ?? 0) + 1, threadId: thread, tseq: nil, at: now().millis,
         payload: payload)
       log.append(event)
-      if let text = try? text(event) { sockets.values.forEach { $0.push(text) } }
+      if let text = try? text(event) { pushRaw(text) }
       return event
     }
 
     /// Sent live, never kept.
     public func say(_ frame: LiveFrame) {
-      if let text = try? text(frame) { sockets.values.forEach { $0.push(text) } }
+      if let text = try? text(frame) { pushRaw(text) }
     }
 
-    public func pushRaw(_ text: String) { sockets.values.forEach { $0.push(text) } }
+    public func pushRaw(_ text: String) {
+      for socket in sockets.values { socket.push(text) }
+    }
 
     public func add(thread: ThreadRecord) {
       threads.append(thread)
       append(.threadCreated(ThreadChanged(thread: thread)), in: thread.id)
     }
+
+    /// How many files were uploaded or kept here.
+    public var uploads: Int { blobs.count }
 
     public func add(message: MessageRecord) {
       messages.removeAll { $0.id == message.id }
@@ -165,6 +170,9 @@
       append(.cardCreated(CardChanged(card: card)), in: card.threadId)
       inboxChanged()
     }
+
+    /// A file that a card or a message names.
+    public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -216,8 +224,8 @@
           throw TransportError.hostSilent
         }
         return try signed(200, body, nonce)
-      } catch let error as ErrorBody {
-        return try signed(409, JSONEncoder().encode(error), nonce)
+      } catch let error as Refusal {
+        return try signed(409, JSONEncoder().encode(error.body), nonce)
       }
     }
 
@@ -242,8 +250,9 @@
         body: body)
     }
 
-    private func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> ErrorBody {
-      ErrorBody(code: code, message: code.rawValue, retryable: false, details: details)
+    private func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> Refusal {
+      Refusal(
+        body: ErrorBody(code: code, message: code.rawValue, retryable: false, details: details))
     }
 
     private func check(
@@ -262,7 +271,9 @@
       guard isClaim || verifySignature(text, request.headers["X-Xinu-Sig"] ?? "", pub ?? "") else {
         throw refusal(.badSignature)
       }
-      if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value { throw body }
+      if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value {
+        throw Refusal(body: body)
+      }
       if needsLedger.contains(device), path != "/sync/ledger" { throw refusal(.conflict) }
       if let given = request.headers["X-Xinu-Epoch"], Int(given) != epoch, path != "/sync/ledger" {
         throw refusal(.staleEpoch)
@@ -438,7 +449,7 @@
         throw refusal(.invalidArgument)
       }
       var content = ActionContent(
-        tool: "mail", operation: "send", bot: "sage", space: "personal", machine: "host",
+        tool: "draft_message", operation: "send", bot: "sage", space: "personal", machine: "host",
         binding: 1, target: target, payloadSha256: sha256Hex(request.text))
       alterPrepared?(&content)
       return try json(
@@ -569,7 +580,7 @@
     }
   }
 
-  extension ErrorBody: @retroactive Error {}
+  private struct Refusal: Error { let body: ErrorBody }
 
   private struct FakeTransport: Transport {
     let daemon: FakeDaemon

@@ -115,6 +115,14 @@ extension Store {
     }
   }
 
+  /// The oldest event of a thread that this device has.
+  public func firstSeq(of thread: ThreadId) async throws -> Int? {
+    try await db.read { db in
+      try Int.fetchOne(
+        db, sql: "SELECT min(seq) FROM events WHERE thread_id = ?", arguments: [thread])
+    }
+  }
+
   /// Ids whose event number a snapshot did not give.
   public func threadsWithoutSeq(limit: Int) async throws -> [ThreadId] {
     try await db.read { db in
