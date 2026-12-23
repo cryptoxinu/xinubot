@@ -11,6 +11,7 @@ import { Health } from './health.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
+import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
 import type { AllowedChain, ModelClient, ModelControl, Prices, SecretSource, Wire } from './types.ts';
 import { SHIPPED, type VendorList } from './vendor-list.ts';
@@ -41,30 +42,31 @@ export function modelsModule(
     wire(h: Host) {
       const { clock } = h;
       const store = (): Store => h.store;
+      const log = quietLog(() => h.log);
       const audit = (): AuditSink | null => h.optional('audit');
       const profiles = new Profiles(store, o.wires ?? RELEASED);
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
       const filter = new PolicyFilter(store, profiles);
-      const health = new Health(store, () => h.log);
+      const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
       const list = o.list ?? SHIPPED;
       const parts = { clock, profiles, breakers, prices, filter, health };
       catalogue = new Catalogue({
         ...parts,
         store,
-        log: () => h.log,
+        log,
         list,
         key: (p) => chain.key(p),
       });
       const chain: Chain = new Chain({ ...parts, catalogue, secrets });
       const client = new FallbackClient({
-        ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log: () => h.log },
+        ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
         redactor: () => h.port('redactor'),
         blobs: () => h.port('blobs'),
         redacted: (hits) => {
           const counts = Object.fromEntries(hits.map((r) => [r.kind, r.count]));
-          h.log.info('models.redacted', counts);
+          log().info('models.redacted', counts);
           const sink = audit();
           if (sink !== null)
             h.store.tx((t) => sink.append(t, { kind: 'redaction', body: { place: 'provider', counts } }));

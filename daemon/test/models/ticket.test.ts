@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Logger } from '../../src/log.ts';
+import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
+import { TicketDesk } from '../../src/models/ticket.ts';
 import { Transport } from '../../src/models/transport.ts';
 import type { ModelEvent } from '../../src/models/types.ts';
 import { GateLog, type Lab, dayPrice, errorOf, textOf, until } from '../support/model-lab.ts';
+import { tempStore } from '../support/temp-store.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
 const chain = [ONE, TWO];
@@ -232,4 +236,59 @@ test('attempts.priced_as_sent: each attempt asks first, at the ratio of the gate
     );
   }
   gate.check();
+});
+
+const broken = (): never => {
+  throw new Error('the log cannot be written');
+};
+
+test('ticket.log_fails: a log that cannot be written changes no bill and no answer', async (t) => {
+  const lab = await twoProviders(t, [says('fine'), fails({ code: 'provider_error' }), says('two')]);
+  await lab.ready();
+  const order: string[] = [];
+  lab.gate.onAfter = () => void order.push('after');
+  const { log } = lab.host;
+  t.mock.method(log, 'info', (event: string) => {
+    if (event === 'models.attempt') order.push('log');
+    broken();
+  });
+  t.mock.method(log, 'error', broken);
+  assert.equal(textOf(await lab.ask({ chain })), 'fine');
+  assert.equal(textOf(await lab.ask({ chain })), 'two');
+  // The bill is written down before anything is said about it.
+  assert.deepEqual(order, ['after', 'log', 'after', 'log', 'after', 'log']);
+  assert.ok((lab.gate.after_[0]?.r?.costMicro ?? 0) > 0);
+  lab.gate.check();
+  // Nor does it hide that a cost could not be written down.
+  lab.script.add(says('lost'));
+  lab.gate.onAfter = () => {
+    throw new Error('the disk is full');
+  };
+  assert.equal(errorOf(await lab.ask({ chain }))?.code, 'accounting_failed');
+  // The host writes its own lines when it stops.
+  t.mock.restoreAll();
+});
+
+test('ticket.rejected: whoever waits for a settlement hears of it, though neither it nor the log can be written', async (t) => {
+  const s = tempStore(t);
+  const prices = new PriceBook(() => s.store, s.clock);
+  s.store.tx((tx) =>
+    prices.put(tx, { ...NO_PRICE, input: 4, output: 5, ...ONE, source: 'owner', validFrom: 0 }),
+  );
+  const gate = new GateLog();
+  gate.onAfter = () => Promise.reject(new Error('the disk is full'));
+  const log = { info: broken, error: broken } as unknown as Logger;
+  const desk = new TicketDesk({ chain: { look: broken }, prices, log: () => log });
+  const ticket = await desk.take({
+    target: { ref: ONE } as never,
+    req: { attempts: gate } as never,
+    ...{ attempt: 1, size: { requestBytes: 10, images: 0, maxOutputTokens: 10 }, cacheTtl: 'short' },
+  });
+  const first = ticket.settle(() => null);
+  assert.equal(
+    ticket.settle(() => null),
+    first,
+  );
+  assert.equal(await Promise.race([first, new Promise((r) => setTimeout(r, 1_000, 'pending'))]), false);
+  assert.equal(desk.broken(gate), true);
 });
