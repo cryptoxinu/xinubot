@@ -1306,17 +1306,20 @@ current from sources that never change, after the public "LLM wiki" note (lane L
 space (L38a) and what the owner gives it (L38b): text files and web pages the owner adds by hand, each stored once, and
 the owner's own messages in chats of that space, never from a private thread or from what one bot was told alone. All of
 it only once the owner has switched the wiki of that space on. No model decides to add a source: an address is taken
-from the owner's own act alone and fetched once through L16. Code decides what deserves a page and checks each
-line: it names sources that were sent to the call that wrote it, and each holds the line's numbers, dates and addresses.
-A page is derived text in table rows. It is never a fact, a rule, a voice or part of the prefix, no line of it enters
-automatic recall, and the owner's facts are shown first and win over it. Reading a page is a tool call that brings the
-labels of every source worked into it. The `wiki` tool only reads: it takes no file and no address, and the four
-internal writes of SEC-027 stay four. Sensitive items and payment details are never on a page. The owner can correct a
-line; it then is the owner's, the nightly job keeps it, and a later source that disagrees is shown beside it. Forget
-hides a line or closes a page. Purge goes by source: every page the source was worked into is emptied and written again from the others,
-and the message is never taken again. One allowance for each owner-local date, 20 model calls and 0.10 dollars, covers
-both spaces, retries and rebuilt pages. The lane merges only when questions that need several sources are answered
-better with the wiki, at half the tokens read. (Amended after the audit of the brief, CHANGES 6 and 7.)
+from the owner's own act alone and fetched once through L16. Code decides what deserves a page and checks each line a
+model writes: it names sources that were sent to the call that wrote it, and each holds the line's numbers, dates and
+addresses. A page is derived text in table rows. It is never a fact, a rule, a voice or part of the prefix, no line of
+it enters automatic recall, and the owner's facts are shown first and win over it. Reading a page is a tool call that is
+always `private` and `untrusted` and brings the labels of every source worked into it. A page is no proof, and nothing
+checks a draft against one. The `wiki` tool only reads: it takes no file and no address, and the four internal writes of
+SEC-027 stay four. Sensitive items and payment details are never on a page. The owner can correct a line; it then is the
+owner's, the nightly job never changes it, and a later source that disagrees is shown beside it. Forget hides a line, a
+page or what was made from a chat message in place, and its undo returns all of it. Purge goes by source: every page the
+source was worked into is emptied, the owner's corrections on it too, which the card lists first, and is written again
+from the others; the message is never taken again. One allowance for each owner-local date, 20 attempts at a provider
+and 0.10 dollars, covers both spaces, fail-overs, retries and rebuilt pages. The lane merges only when questions that
+need several sources are answered better with the wiki, at half the tokens read. (Amended after the audits of the brief,
+CHANGES 6, 7, 10 and 11.)
 
 **R-146. Both suites, and Slack when it is there.** The owner has accounts at Google and at Microsoft 365, so L36a,
 L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected first is
