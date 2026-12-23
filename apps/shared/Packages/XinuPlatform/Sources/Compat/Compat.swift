@@ -121,4 +121,15 @@ extension View {
       autocorrectionDisabled()
     #endif
   }
+
+  /// Over everything on the iPhone; a sheet of its own on the Mac.
+  @ViewBuilder public func cover<Item: Identifiable, Content: View>(
+    item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content
+  ) -> some View {
+    #if os(iOS)
+      fullScreenCover(item: item, content: content)
+    #else
+      sheet(item: item) { content($0).frame(minWidth: 520, minHeight: 640) }
+    #endif
+  }
 }
