@@ -43,7 +43,7 @@ interface Format {
   catalogue(models: ScriptModel[]): JsonObject;
   /** The frames of an answer. */
   open?(seen: Seen): Json[];
-  frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'error' }>, at: State): Json[];
+  frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'error' | 'raw' }>, at: State): Json[];
   close?: string;
   failure(e: ScriptError, status: number, words: Words): JsonObject;
   failureFrame(e: ScriptError, status: number, words: Words): Json;
@@ -433,6 +433,7 @@ const FORMATS: Record<Wire, Format> = {
         ...{ context_length: m.contextTokens, max_output_length: m.maxOutputTokens ?? 8000 },
         input_modalities: ['text', ...(m.capabilities.includes('images') ? ['image'] : [])],
         supported_features: ['tools', ...(m.capabilities.includes('reasoning') ? ['reasoning'] : [])],
+        ...(m.pricing === undefined ? {} : { pricing: m.pricing }),
       })),
     }),
     frames(b, at) {
@@ -618,7 +619,10 @@ export async function wireServer(
     };
     const at: State = { n: 0, items: [], calls: 0 };
     for (const b of beats) {
-      if (b.type === 'stall') await new Promise<void>((resolve) => o.clock.setTimer(b.ms, resolve));
+      if (b.type === 'raw') {
+        begin();
+        send(b.frames);
+      } else if (b.type === 'stall') await new Promise<void>((resolve) => o.clock.setTimer(b.ms, resolve));
       else if (b.type === 'cut') {
         begin();
         return void setImmediate(() => res.destroy());

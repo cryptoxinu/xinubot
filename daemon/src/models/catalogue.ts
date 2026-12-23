@@ -4,7 +4,7 @@ import { sentence } from '../host.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
-import { profileKey } from './breakers.ts';
+import { type Breakers, profileKey } from './breakers.ts';
 import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, type PriceBook, type PriceSet } from './prices.ts';
@@ -18,14 +18,18 @@ const RETRY_MS = [1, 5, 30].map((m) => m * 60_000);
 /** A good list is read again so that a retired model is noticed without a restart. */
 const AGAIN_MS = 24 * 60 * 60_000;
 const NOT_SOONER_MS = 60_000;
+/** A model that the provider denied is asked for again after this when its catalogue cannot be read either. */
+const DENIED_MS = 15 * 60_000;
 
-export type Lookup = { state: 'ok'; entry: ModelEntry } | { state: 'retired' } | { state: 'unknown' };
+export type Lookup = { state: 'ok'; entry: ModelEntry } | { state: 'retired'; detail: string } | { state: 'unknown' };
 
 interface Listed {
   models: Map<string, FoundModel>;
   at: number;
 }
 
+const unlisted = (p: Profile, id: string): string =>
+  `${p.provider} no longer lists ${id}. Nothing was put in its place.`;
 const toSet = (p: StatedPrice): PriceSet => {
   const micro = (d: number | null): number | null => (d === null ? null : Math.round(d * 1_000_000));
   return {
@@ -44,6 +48,7 @@ interface CatalogueOptions {
   store: () => Store;
   log: () => Logger;
   profiles: Profiles;
+  breakers: Breakers;
   prices: PriceBook;
   health: Health;
   list: VendorList;
@@ -56,6 +61,8 @@ export class Catalogue {
   readonly #running = new Map<string, Promise<void>>();
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #failures = new Map<string, number>();
+  /** Models that a provider said it does not have, by profile, with the time it said so. */
+  readonly #denied = new Map<string, Map<string, number>>();
   #signal: AbortSignal = AbortSignal.abort();
 
   constructor(o: CatalogueOptions) {
@@ -69,6 +76,33 @@ export class Catalogue {
     const { profiles, faults } = this.#o.profiles.read();
     for (const f of faults) this.#o.health.set(f.profile, 'misconfigured', f.why);
     for (const p of profiles) if (!p.paused) this.soon(p);
+  }
+
+  /** The provider says it has no such model. It is passed over until a list read after this has it. */
+  deny(p: Profile, model: string): void {
+    const key = profileKey(p);
+    const { clock, health } = this.#o;
+    const denied = this.#denied.get(key) ?? new Map<string, number>();
+    this.#denied.set(key, denied.set(model, clock.now()));
+    health.set(`${key}/${model}`, 'retired', `${p.provider} says it has no model ${model}.`);
+    const age = clock.now() - (this.#listed.get(key)?.at ?? 0);
+    if (age >= NOT_SOONER_MS) this.soon(p);
+    else this.#later(p, NOT_SOONER_MS - age);
+  }
+
+  #later(p: Profile, ms: number): void {
+    const key = profileKey(p);
+    this.#timers.get(key)?.cancel();
+    if (!this.#signal.aborted)
+      this.#timers.set(
+        key,
+        this.#o.clock.setTimer(ms, () => this.#again(p)),
+      );
+  }
+
+  /** Fetches when no list was read yet. */
+  want(p: Profile): void {
+    if (!this.#listed.has(profileKey(p))) this.soon(p);
   }
 
   /** Fetches in the background; a list that is a minute old is new enough. */
@@ -90,19 +124,13 @@ export class Catalogue {
 
   async #fetch(p: Profile): Promise<void> {
     const key = profileKey(p);
-    const { clock, health } = this.#o;
+    const { clock, health, breakers } = this.#o;
+    const began = clock.now();
     this.#timers.get(key)?.cancel();
     this.#publish(p);
     const abort = new AbortController();
     const stop = (): void => abort.abort();
     this.#signal.addEventListener('abort', stop, { once: true });
-    const again = (ms: number): void => {
-      if (!this.#signal.aborted)
-        this.#timers.set(
-          key,
-          clock.setTimer(ms, () => this.#again(p)),
-        );
-    };
     try {
       const work = (async () => fetchCatalogue(p, await this.#o.key(p), abort.signal, clock.now()))();
       const found = await withDeadline(
@@ -116,9 +144,16 @@ export class Catalogue {
       this.#o
         .log()
         .info('models.catalogue', { provider: p.provider, profile: p.profile, models: found.length });
+      const denied = this.#denied.get(key) ?? new Map<string, number>();
+      for (const [model, at] of denied) {
+        if (at >= began) continue;
+        denied.delete(model);
+        if (this.#lists(p, model) === true) health.set(`${key}/${model}`, 'ok', '');
+      }
       this.#state(p, found);
-      health.set(key, 'ok', '');
-      again(AGAIN_MS);
+      // A list that can be read ends no limit and no refused sign-in of the requests.
+      if (breakers.open(key) === null && !breakers.signInLost(p)) health.set(key, 'ok', '');
+      this.#later(p, denied.size > 0 ? NOT_SOONER_MS : AGAIN_MS);
     } catch (e) {
       const n = this.#failures.get(key) ?? 0;
       this.#failures.set(key, n + 1);
@@ -126,7 +161,7 @@ export class Catalogue {
         const lost = e instanceof XinuError && e.code === 'provider_auth';
         health.set(key, lost ? 'sign_in_lost' : 'unverified', `The catalogue was not read: ${sentence(e)}.`);
       }
-      again(RETRY_MS[Math.min(n, RETRY_MS.length - 1)] ?? AGAIN_MS);
+      this.#later(p, RETRY_MS[Math.min(n, RETRY_MS.length - 1)] ?? AGAIN_MS);
       throw e;
     } finally {
       stop();
@@ -146,7 +181,10 @@ export class Catalogue {
     if (rows.length === 0) return;
     this.#o.store().tx((t) => {
       for (const { model, validFrom, set } of rows)
-        this.#o.prices.put(t, { ...set, provider: p.provider, model, source: 'catalogue', validFrom });
+        this.#o.prices.put(t, {
+          ...{ ...set, provider: p.provider, model, source: 'catalogue', validFrom },
+          endpoint: p.baseUrl,
+        });
     });
   }
 
@@ -160,18 +198,15 @@ export class Catalogue {
             this.#o.prices.put(t, {
               ...toSet(price),
               ...{ provider: p.provider, model: id, source: 'catalogue', validFrom: this.#o.clock.now() },
+              endpoint: p.baseUrl,
             });
       });
     }
     for (const { id } of p.models) {
-      if (this.#lists(p, id) === false) this.retired(p, id);
+      const { state } = this.lookup(p, id);
+      if (state === 'retired') this.#o.health.set(`${profileKey(p)}/${id}`, 'retired', unlisted(p, id));
       else this.#o.health.set(`${profileKey(p)}/${id}`, 'ok', '');
     }
-  }
-
-  retired(p: Profile, model: string): void {
-    const detail = `${p.provider} no longer lists ${model}. Nothing was put in its place.`;
-    this.#o.health.set(`${profileKey(p)}/${model}`, 'retired', detail);
   }
 
   /** Whether the fetched catalogue has the model, its dated form included; null while none was fetched. */
@@ -189,8 +224,10 @@ export class Catalogue {
 
   lookup(p: Profile, id: string): Lookup {
     const listed = this.#lists(p, id);
-    if (listed === false) return { state: 'retired' };
-    if (listed === null) this.soon(p);
+    if (listed === false) return { state: 'retired', detail: unlisted(p, id) };
+    const denied = this.#denied.get(profileKey(p))?.get(id);
+    if (denied !== undefined && this.#o.clock.now() - denied < DENIED_MS)
+      return { state: 'retired', detail: `${p.provider} says it has no model ${id}.` };
     const entry = this.#entry(p, id, listed === true);
     return entry === null ? { state: 'unknown' } : { state: 'ok', entry };
   }
@@ -222,29 +259,25 @@ export class Catalogue {
   }
 
   /** Every model that one of the profiles offers, once. */
-  models(provider?: string): ModelInfo[] {
+  models(): ModelInfo[] {
     const all = new Map<string, ModelInfo>();
-    for (const p of this.#o.profiles.read().profiles) {
-      if (p.paused || (provider !== undefined && p.provider !== provider)) continue;
-      const listed = this.#listed.get(profileKey(p))?.models;
-      const ids = new Set([...p.models.map((m) => m.id), ...(listed?.keys() ?? [])]);
-      for (const id of ids) {
-        const key = JSON.stringify([p.provider, id]);
-        if (all.has(key) || this.#lists(p, id) === false) continue;
-        const e = this.#entry(p, id, listed !== undefined);
-        if (e === null) continue;
-        const { model, contextTokens, maxOutputTokens, capabilities, priced, efforts } = e;
-        all.set(key, {
-          provider: p.provider,
-          model,
-          contextTokens,
-          maxOutputTokens,
-          capabilities,
-          priced,
-          efforts,
-        });
+    for (const p of this.#o.profiles.read().profiles)
+      for (const m of p.paused ? [] : this.modelsOf(p)) {
+        const key = JSON.stringify([m.provider, m.model]);
+        if (!all.has(key)) all.set(key, m);
       }
-    }
     return [...all.values()];
+  }
+
+  /** What one profile offers. */
+  modelsOf(p: Profile): ModelInfo[] {
+    const listed = this.#listed.get(profileKey(p))?.models;
+    const ids = new Set([...p.models.map((m) => m.id), ...(listed?.keys() ?? [])]);
+    return [...ids].flatMap((id): ModelInfo[] => {
+      const found = this.lookup(p, id);
+      if (found.state !== 'ok') return [];
+      const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts } = found.entry;
+      return [{ provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts }];
+    });
   }
 }

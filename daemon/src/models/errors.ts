@@ -14,17 +14,24 @@ export interface Failure {
   until?: number;
   /** The provider does not know the model. */
   modelMissing?: true;
+  /** There is nothing at the address that was asked. */
+  nothingThere?: true;
   /** Our words, with the status and the provider's short code. Never its message, which can quote the request. */
   detail: string;
 }
 
+/** Codes that mean an empty account or a spending limit, whatever pause is named beside them. */
+const SPENT =
+  /insufficient_quota|credit_balance_exhausted|(organization|project|api_key)_(spend|usage)_limit_exceeded|spend_limit_reached|billing_hard_limit|billing_error/i;
+/** A pause shorter than this brings no money back. */
+const SPENT_MS = 15 * 60_000;
 const QUOTA =
-  /insufficient_quota|credit_balance|credit balance|spend_limit_reached|usage_limit_exceeded|usage limits|billing_hard_limit|billing_error|billing details|insufficient[ _](funds|balance|credits?)|exceeded your current quota|out of credits/i;
+  /credit_balance|credit balance|usage_limit_exceeded|usage limits|billing details|insufficient[ _](funds|balance|credits?)|exceeded your current quota|out of credits/i;
 const PER_DAY = /per ?day/i;
 const TOO_LONG =
   /context_length|context window|context_too_long|prompt is too long|too many tokens|maximum context|input is too long|input token count[^"]*exceeds|request_too_large/i;
 const MODEL_MISSING =
-  /model_not_found|unknown model|no such model|model[^"]{0,80}(not found|does not exist|is not supported)/i;
+  /model_not_found|"model: |unknown model|no such model|model[^"]{0,80}(not found|does not exist|is not supported)/i;
 const UPSTREAM = /no workers|upstream|overloaded|over capacity|unavailable/i;
 const BUSY = /rate_limit|too many requests|resource_exhausted|quota/i;
 /** Google refuses a wrong key as a bad request. */
@@ -61,6 +68,10 @@ export function classify(f: HttpFailure, now: number): Failure {
   const inStream = status === null;
   // A limit by the minute can use the same words as an empty account; the wait tells them apart.
   const shortWait = stated !== undefined && stated - now <= 3_600_000 && !PER_DAY.test(body);
+  if (SPENT.test(body)) {
+    const long = stated !== undefined && stated - now >= SPENT_MS;
+    return { code: 'provider_quota', cools: 'profile', ...(long ? until : {}), detail };
+  }
   if (status === 402 || (QUOTA.test(body) && !(status === 429 && shortWait)))
     return { code: 'provider_quota', cools: 'profile', ...until, detail };
   if (
@@ -72,8 +83,9 @@ export function classify(f: HttpFailure, now: number): Failure {
   if ((status === 400 || status === 413 || inStream) && TOO_LONG.test(body))
     return { code: 'context_too_long', cools: null, detail };
   if (status === 413) return { code: 'context_too_long', cools: null, detail };
-  if (status === 404 || (status === 400 && MODEL_MISSING.test(body)))
+  if ((status === 404 || status === 400) && MODEL_MISSING.test(body))
     return { code: 'provider_error', cools: null, modelMissing: true, detail };
+  if (status === 404) return { code: 'provider_error', cools: null, nothingThere: true, detail };
   if (status === 503 || status === 529 || ((status === 429 || inStream) && UPSTREAM.test(body)))
     return { code: 'provider_capacity', cools: 'vendor', ...until, detail };
   if (status === 429 || (inStream && BUSY.test(body)))

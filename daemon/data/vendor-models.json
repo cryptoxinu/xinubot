@@ -5,6 +5,10 @@
     {
       "wire": "anthropic",
       "hosts": ["api.anthropic.com"],
+      "unbilled": {
+        "source": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
+        "early": ["cyber", "cryptanalysis", "general_harms", null]
+      },
       "sources": ["https://platform.claude.com/docs/en/about-claude/pricing","https://platform.claude.com/docs/en/build-with-claude/prompt-caching"],
       "models": [
         {"id":"claude-fable-5-2","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":8,"cachedRead":0.2,"output":40,"cacheWrite":10,"cacheWriteLong":16}]},
@@ -45,6 +49,11 @@
     {
       "wire": "google",
       "hosts": ["generativelanguage.googleapis.com"],
+      "unbilled": {
+        "source": "https://aistudio.google.com/docs/billing",
+        "statuses": [400, 599],
+        "early": "any"
+      },
       "sources": ["https://aistudio.google.com/docs/pricing","https://aistudio.google.com/docs/thinking"],
       "models": [
         {"id":"gemini-4-carbon","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high"],"contextTokens":1000000,"maxOutputTokens":64000,"prices":[{"input":4,"cachedRead":0.2,"output":20},{"validFrom":"2027-01-12T00:00:00Z","input":4,"cachedRead":0.2,"output":20,"cacheWrite":5}]},

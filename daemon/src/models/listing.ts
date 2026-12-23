@@ -92,7 +92,7 @@ function compatible(m: Obj): FoundModel {
         }
       : {}),
     ...(features.includes('tools') ? { usable: true as const } : {}),
-    ...(price.input === null || price.output === null ? {} : { price }),
+    ...(m['pricing'] === undefined ? {} : { price }),
   };
 }
 

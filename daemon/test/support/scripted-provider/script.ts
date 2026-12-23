@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { Clock } from '../../../src/ports.ts';
 
 export interface ScriptModel {
@@ -13,6 +13,8 @@ export interface ScriptModel {
   /** Refuses a history whose part before a piece of state was edited (rule 27, row 1). */
   bindsHistory?: boolean;
   cacheMinTokens?: number;
+  /** What a compatible catalogue says it costs. */
+  pricing?: JsonObject;
 }
 export type UsageNumbers = { input: number; cachedRead?: number; cacheWrite?: number; output: number };
 export interface ScriptError {
@@ -35,6 +37,8 @@ export type ScriptEvent =
   | { tool_call: { name: string; args: Json; noId?: boolean } }
   | { raw_tool_call: { name: string; args: string } }
   | { stall_ms: number }
+  /** Frames of the wire format, sent as they are; the answer then ends without one of ours. */
+  | { raw: Json[] }
   | { cut: true }
   | { error: ScriptError }
   | { usage: 'auto' | 'omit' | UsageNumbers }
@@ -83,6 +87,7 @@ export type Beat =
   | { type: 'think'; text: string; state: string }
   | { type: 'call'; id: string | null; name: string; args: string }
   | { type: 'stall'; ms: number }
+  | { type: 'raw'; frames: Json[] }
   | { type: 'cut' }
   | { type: 'error'; error: ScriptError; begun: boolean }
   | {
@@ -201,6 +206,7 @@ export class ScriptedProvider {
         beats.push({ type: 'call', id: noId ? null : `id_${n}_${calls++}`, name, args });
         written += Buffer.byteLength(args);
       } else if ('stall_ms' in e) beats.push({ type: 'stall', ms: e.stall_ms });
+      else if ('raw' in e) beats.push({ type: 'raw', frames: e.raw });
       else if ('cut' in e) beats.push({ type: 'cut' });
       else if ('error' in e)
         beats.push({ type: 'error', error: e.error, begun: beats.some((b) => b.type !== 'stall') });

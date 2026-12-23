@@ -16,20 +16,21 @@ export interface Profile {
   signInLost: boolean;
 }
 
-const OWN_ADDRESS: Partial<Record<Wire, string>> = {
+/** Where each vendor itself answers. */
+export const OWN_ADDRESS: Partial<Record<Wire, string>> = {
   anthropic: 'https://api.anthropic.com/v1',
   openai: 'https://api.openai.com/v1',
   google: 'https://generativelanguage.googleapis.com/v1beta',
 };
 const WIRES: readonly string[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
-const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const bad = (why: string): never => {
   throw new XinuError('invalid_argument', why);
 };
 
 /** `https`, or `http` to this machine. No user, query or fragment, so that nothing secret hides in an address. */
-export function checkedAddress(address: string): string {
+function checkedAddress(address: string): string {
   const u = URL.parse(address) ?? bad('the base address is not an address');
   const loopback = ['localhost', '[::1]'].includes(u.hostname) || /^127(\.\d+){3}$/.test(u.hostname);
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback))
@@ -51,7 +52,7 @@ function readModel(v: unknown): ConfiguredModel {
   };
 }
 
-export function readProfile(row: { id: string; config: Json; paused: boolean; state: string }): Profile {
+function readProfile(row: { id: string; config: Json; paused: boolean; state: string }): Profile {
   const c: Partial<Record<keyof ConfiguredProvider, unknown>> =
     (row.config as { provider?: object } | null)?.provider ?? {};
   const { slug, wire, baseUrl, auth = 'api_key', keyName, models = [] } = c;
@@ -71,9 +72,11 @@ export function readProfile(row: { id: string; config: Json; paused: boolean; st
 /** Reads the profiles from the database each time, so that a change counts from the next attempt. */
 export class Profiles {
   readonly #store: () => Store;
+  readonly #released: readonly Wire[];
 
-  constructor(store: () => Store) {
+  constructor(store: () => Store, released: readonly Wire[]) {
     this.#store = store;
+    this.#released = released;
   }
 
   read(): { profiles: Profile[]; faults: { profile: string; why: string }[] } {
@@ -91,13 +94,23 @@ export class Profiles {
       const id = String(row['id']);
       try {
         const config = JSON.parse(String(row['config'])) as Json;
-        profiles.push(readProfile({ id, config, paused: row['paused'] === 1, state: String(row['state']) }));
+        const p = readProfile({ id, config, paused: row['paused'] === 1, state: String(row['state']) });
+        if (!this.#released.includes(p.wire)) bad(`the adapter for ${p.wire} is not released`);
+        // One slug is one bill: prices, credit and use are kept by it.
+        const first = profiles.find((x) => x.provider === p.provider);
+        if (first !== undefined && (first.wire !== p.wire || first.baseUrl !== p.baseUrl))
+          bad(`${p.provider} already stands for another address, so this one needs a slug of its own`);
+        profiles.push(p);
       } catch (e) {
         faults.push({ profile: id, why: e instanceof XinuError ? e.message : 'the settings are not valid' });
       }
     }
     return { profiles, faults };
   }
+
+  /** The one address of a provider. */
+  endpoint = (provider: string): string | null =>
+    this.read().profiles.find((p) => p.provider === provider)?.baseUrl ?? null;
 
   /** The profile that a reference means. */
   find(ref: ModelRef): Profile | null {

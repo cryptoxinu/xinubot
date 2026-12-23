@@ -90,9 +90,15 @@ export interface TokenUsage {
   cacheWrite: number;
   output: number;
   units: Partial<Record<UnitName, number>>;
+  /** Counts that the provider did not state; they stand at 0, and the tokens are in `input`. */
+  unreported?: ('cachedRead' | 'cacheWrite')[];
 }
 
-/** L05 connects this to the budget of L03. `before` throws `out_of_budget`; `after` runs once for each ticket. */
+/**
+ * L05 connects this to the budget of L03, one object for each run. `before` throws `out_of_budget`; `after` runs once for
+ * each ticket, also for one that comes after the caller has gone. When `after` throws, the hold stays for the next start
+ * to settle, the stream ends with `accounting_failed`, and no request goes out through the same object again.
+ */
 export interface AttemptGate {
   ratio(ref: ModelRef): number | null;
   before(a: {
@@ -106,6 +112,28 @@ export interface AttemptGate {
     ticket: string,
     r: { usage: TokenUsage; costMicro: number; estimated: boolean } | null,
   ): Promise<void>;
+}
+
+/** Why an entry of a chain got no request, or no answer. */
+export interface Skipped {
+  /** With its profile, when there is one. */
+  ref: ModelRef;
+  /** `limit` and `left_out` come from the part that orders the chain; `failed` is a request that went wrong. */
+  why:
+    | 'policy'
+    | 'paused'
+    | 'auth'
+    | 'cooling'
+    | 'quota'
+    | 'limit'
+    | 'left_out'
+    | 'price'
+    | 'unsupported'
+    | 'model'
+    | 'failed';
+  detail: string;
+  /** When it may be asked again. */
+  until?: number;
 }
 
 export interface ModelRequest {
@@ -135,6 +163,8 @@ export type ModelEvent =
       retryable: boolean;
       hadOutput: boolean;
       detail: string;
+      /** When no entry of the chain answered: each of them once, in order. */
+      skipped?: Skipped[];
     };
 
 export interface ModelClient {
@@ -182,21 +212,41 @@ export interface ProfileState {
   /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
   until?: number;
+  /** Whether a request would be sent there now. True for a sign-in that was refused once: the next good answer ends that. */
+  usable: boolean;
+  /** Gone once its time of reset has passed. What a provider said, and no budget. */
   quota?: QuotaSeen;
   /** What is left of the credit that the owner entered for this profile. */
   creditLeftMicro?: number;
+  /** The same for credit entered for the provider as a whole, which all its profiles use. */
+  sharedCreditLeftMicro?: number;
 }
 export interface ModelHealth {
   component: string;
   state: 'ok' | 'retired' | 'unverified' | 'unpriced' | 'quota' | 'sign_in_lost' | 'misconfigured';
   detail: string;
 }
-/** May put the chain in another order, or leave entries out. An entry that was not in the chain is ignored. */
-export type ChainOrder = (chain: ModelRef[], req: Pick<ModelRequest, 'policy' | 'effort'>) => ModelRef[];
+/**
+ * Gives the entries to try, in order. An entry without a profile may come back as several with one. What the chain does
+ * not cover is ignored, and each model of each profile is asked once at most. What it leaves out it may explain.
+ */
+export type ChainOrder = (
+  chain: readonly ModelRef[],
+  req: Pick<ModelRequest, 'policy' | 'effort'>,
+) => readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] };
 
+/** One way to a model. `skipped` says why a request would pass it over now. */
+export interface Choice {
+  ref: ModelRef;
+  skipped?: Skipped;
+}
 /** For the part above this one that chooses between profiles (`daemon/src/model-control/`). */
 export interface ModelControl {
   profiles(): ProfileState[];
+  /** What one profile offers. Two of one provider can differ. */
+  models(profile: string): ModelInfo[];
+  /** The chain with its profiles written out: an entry without one stands for each of its provider's, in order. */
+  choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[];
   health(): ModelHealth[];
   /** Runs once for each request, before the first attempt. The policy filter runs after it, on every attempt. */
   orderChain(fn: ChainOrder): void;

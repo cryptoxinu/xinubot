@@ -18,5 +18,14 @@ const dialect: Dialect = {
     anthropic: { cacheControl: { type: 'ephemeral', ...(c.longCache ? { ttl: '1h' } : {}) } },
   }),
   vendorTool: (type) => `anthropic.${type}`,
+  counts: {
+    ...{ input: 'input_tokens', output: 'output_tokens' },
+    ...{ cachedRead: 'cache_read_input_tokens', cacheWrite: 'cache_creation_input_tokens' },
+  },
+  early({ stopDetails }) {
+    if (typeof stopDetails !== 'object' || stopDetails === null) return null;
+    const { category } = stopDetails as { category?: unknown };
+    return { category: typeof category === 'string' ? category : null };
+  },
 };
 export const adapter: Adapter = { stream: (c) => play(c, dialect) };

@@ -2,7 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Store, Tx } from '../store/index.ts';
-import type { Cost, ModelRef, Prices, TokenUsage, UnitName } from './types.ts';
+import type { Cost, ModelRef, ModelRequest, Prices, TokenUsage, UnitName } from './types.ts';
 
 /** Tokens held for one image, until E1 gives a figure for each provider. */
 export const IMAGE_TOKENS = 5_000;
@@ -35,6 +35,8 @@ export interface PriceRow extends PriceSet {
   version: number;
   source: 'catalogue' | 'owner';
   validFrom: number;
+  /** The base address that a catalogue price was stated for. */
+  endpoint?: string | null;
 }
 export const NO_PRICE: PriceSet = {
   ...{
@@ -59,11 +61,19 @@ const toRow = (r: Row): PriceRow => {
     ...{ source: r['source'] as PriceRow['source'], validFrom: Number(r['valid_from']) },
     ...{ input: n('input_micro_per_m'), cached: n('cached_micro_per_m') },
     ...{ write: n('cache_write_micro_per_m'), output: n('output_micro_per_m') },
-    writeLong: tiers.writeLong ?? null,
+    ...{ writeLong: tiers.writeLong ?? null, endpoint: r['endpoint'] as string | null },
     units: JSON.parse(String(r['unit_prices'] ?? '{}')) as PriceSet['units'],
     ...{ steps: tiers.steps ?? [], upTo: tiers.upTo ?? [] },
   };
 };
+type Ttl = ModelRequest['cacheTtl'];
+/** One price, read once: what is held for a request and what it then costs are worked out from the same one. */
+export interface Quote {
+  worst(u: Parameters<Prices['worstCase']>[1]): Cost;
+  exact(u: TokenUsage): Cost;
+  /** Whether it is still the price in force. */
+  stands(): boolean;
+}
 const priceOf = (r: PriceRow): string =>
   JSON.stringify([r.input, r.cached, r.write, r.writeLong, r.output, r.units, r.steps, r.upTo]);
 
@@ -84,14 +94,22 @@ function filled(r: Rates): {
 }
 /** Rounded up, so that a sum is never short. */
 const part = (count: number, microPerM: number): number => Math.ceil((count * microPerM) / 1_000_000);
+const checked = (c: Cost): Cost => {
+  if (Number.isSafeInteger(c.micro) && c.micro >= 0) return c;
+  throw new XinuError('price_unknown', 'the cost cannot be worked out');
+};
+const usable = (v: Micro): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
 export class PriceBook implements Prices {
   readonly #store: () => Store;
   readonly #clock: Clock;
+  readonly #endpoint: (provider: string) => string | null;
 
-  constructor(store: () => Store, clock: Clock) {
+  /** `endpoint` gives the one address of a provider. */
+  constructor(store: () => Store, clock: Clock, endpoint: (provider: string) => string | null = () => null) {
     this.#store = store;
     this.#clock = clock;
+    this.#endpoint = endpoint;
   }
 
   rows(): PriceRow[] {
@@ -100,15 +118,16 @@ export class PriceBook implements Prices {
     );
   }
 
-  /** The newest row of one source that is already valid. */
+  /** The newest row of one source that is already valid. What another address charged is no price of this one. */
   from(source: PriceRow['source'], ref: Pick<ModelRef, 'provider' | 'model'>): PriceRow | null {
+    const endpoint = source === 'owner' ? null : this.#endpoint(ref.provider);
     const r = this.#store().readTx((q) =>
       q
         .prepare(
-          `SELECT * FROM prices WHERE provider = ? AND model = ? AND source = ? AND valid_from <= ?
+          `SELECT * FROM prices WHERE provider = ? AND model = ? AND source = ? AND valid_from <= ? AND endpoint IS ?
            ORDER BY valid_from DESC, version DESC LIMIT 1`,
         )
-        .get([ref.provider, ref.model, source, this.#clock.now()]),
+        .get([ref.provider, ref.model, source, this.#clock.now(), endpoint]),
     );
     return r === undefined ? null : toRow(r);
   }
@@ -150,8 +169,21 @@ export class PriceBook implements Prices {
     return { micro, estimated };
   }
 
-  worstCase: Prices['worstCase'] = (ref, u, cacheTtl = 'short') => {
+  /** Throws `price_unknown` when there is none. */
+  quote(ref: ModelRef, ttl: Ttl = 'short'): Quote {
     const r = this.#of(ref);
+    const text = JSON.stringify(r);
+    return {
+      worst: (u) => this.#worst(r, u, ttl),
+      exact: (u) => this.#exact(r, u, ttl),
+      stands: () => JSON.stringify(this.current(ref)) === text,
+    };
+  }
+
+  worstCase: Prices['worstCase'] = (ref, u, ttl) => this.quote(ref, ttl).worst(u);
+  exact: Prices['exact'] = (ref, u, ttl) => this.quote(ref, ttl).exact(u);
+
+  #worst(r: PriceRow, u: Parameters<Prices['worstCase']>[1], ttl: Ttl): Cost {
     const tokens = Math.ceil(u.requestBytes * (u.ratio ?? FIRST_RATIO)) + (u.images ?? 0) * IMAGE_TOKENS;
     let micro = this.#units(r, u.units ?? {}).micro;
     if (tokens > 0 || u.maxOutputTokens > 0) {
@@ -159,55 +191,61 @@ export class PriceBook implements Prices {
       micro += Math.max(
         ...possible.map((rates) => {
           const f = filled(rates);
-          const dearest = Math.max(f.input, f.cached, cacheTtl === 'long' ? f.writeLong : f.write);
+          const dearest = Math.max(f.input, f.cached, ttl === 'long' ? f.writeLong : f.write);
           // Three parts of the input are rounded up one by one in the exact cost, hence the 2.
           return part(tokens, dearest) + (dearest === 0 ? 0 : 2) + part(u.maxOutputTokens, f.output);
         }),
       );
     }
-    return { micro, priceVersion: r.version, estimated: true };
-  };
+    return checked({ micro, priceVersion: r.version, estimated: true });
+  }
 
-  exact: Prices['exact'] = (ref, u, cacheTtl = 'short'): Cost => {
-    const r = this.#of(ref);
+  #exact(r: PriceRow, u: TokenUsage, ttl: Ttl): Cost {
     const units = this.#units(r, u.units);
-    let micro = units.micro;
+    let { micro, estimated } = units;
     const inputs = u.input + u.cachedRead + u.cacheWrite;
+    if ([u.input, u.cachedRead, u.cacheWrite, u.output].some((n) => !(n >= 0)))
+      throw new XinuError('price_unknown', 'the tokens were not counted rightly');
     if (inputs + u.output > 0) {
       const step = r.steps.filter((s) => inputs > s.above).sort((a, b) => b.above - a.above)[0];
-      const f = filled(step ?? r);
+      const rates = step ?? r;
+      const f = filled(rates);
+      const write = ttl === 'long' ? f.writeLong : f.write;
+      // Where writes have a price and were not counted, any of the fresh input may have been one.
+      const unseen = u.unreported?.includes('cacheWrite') === true && rates.write !== null && write > f.input;
+      estimated ||= unseen && u.input > 0;
       micro +=
-        part(u.input, f.input) +
+        part(u.input, unseen ? write : f.input) +
         part(u.cachedRead, f.cached) +
-        part(u.cacheWrite, cacheTtl === 'long' ? f.writeLong : f.write) +
+        part(u.cacheWrite, write) +
         part(u.output, f.output);
     }
-    return { micro, priceVersion: r.version, estimated: units.estimated };
-  };
+    return checked({ micro, priceVersion: r.version, estimated });
+  }
 
-  /** Adds a row when it says something new. Zero counts as "not stated" unless the owner says it. */
+  /** Adds a row when it says something new. Only the owner can say zero; what a catalogue has to say is above it. */
   put(t: Tx, p: Omit<PriceRow, 'version'>): void {
-    const set: Omit<PriceRow, 'version'> = p.source === 'owner' ? p : { ...p, ...withoutZeros(p) };
-    if (p.source === 'catalogue' && set.input === null && Object.keys(set.units).length === 0) return;
+    const set: Omit<PriceRow, 'version'> = p.source === 'owner' ? p : { ...p, ...cleaned(p) };
+    const endpoint = p.source === 'owner' ? null : (p.endpoint ?? null);
     const rows = t
       .prepare('SELECT * FROM prices WHERE provider = ? AND model = ? ORDER BY version DESC')
       .all([p.provider, p.model])
       .map(toRow);
     const version = (rows[0]?.version ?? 0) + 1;
     const same = rows
-      .filter((r) => r.source === p.source && r.validFrom <= p.validFrom)
+      .filter((r) => r.source === p.source && r.endpoint === endpoint && r.validFrom <= p.validFrom)
       .sort((a, b) => b.validFrom - a.validFrom || b.version - a.version)[0];
-    if (p.source === 'catalogue' && same !== undefined && priceOf(same) === priceOf({ ...set, version }))
+    if (p.source === 'catalogue' && priceOf(same ?? { ...set, ...NO_PRICE, version }) === priceOf({ ...set, version }))
       return;
     const { steps, upTo, writeLong } = set;
     t.prepare(
       `INSERT INTO prices (provider, model, version, source, input_micro_per_m, cached_micro_per_m,
-         cache_write_micro_per_m, output_micro_per_m, unit_prices, tiers, valid_from, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         cache_write_micro_per_m, output_micro_per_m, unit_prices, tiers, valid_from, endpoint, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[p.provider, p.model, version, p.source, set.input, set.cached, set.write, set.output],
       ...[JSON.stringify(set.units), JSON.stringify({ steps, upTo, writeLong })],
-      ...[p.validFrom, this.#clock.now()],
+      ...[p.validFrom, endpoint, this.#clock.now()],
     ]);
   }
 
@@ -234,18 +272,20 @@ export class PriceBook implements Prices {
   }
 }
 
-function withoutZeros(p: PriceSet): PriceSet {
+/** A catalogue's prices without those that cannot be one. */
+function cleaned(p: PriceSet): PriceSet {
+  const rate = (v: Micro): Micro => (usable(v) ? v : null);
   const rates = <T extends Rates>(r: T): T => ({
     ...r,
-    ...{ input: r.input || null, cached: r.cached || null, write: r.write || null },
-    ...{ writeLong: r.writeLong || null, output: r.output || null },
+    ...{ input: rate(r.input), cached: rate(r.cached), write: rate(r.write) },
+    ...{ writeLong: rate(r.writeLong), output: rate(r.output) },
   });
   const r = rates(p);
-  const units = Object.fromEntries(Object.entries(p.units).filter(([, v]) => v !== 0));
-  // Half a price is none: the missing half would be charged as nothing.
-  const whole = r.input !== null && r.output !== null;
-  const steps = whole ? p.steps.map(rates).filter((s) => s.input !== null && s.output !== null) : [];
-  return { ...(whole ? r : NO_PRICE), units, steps, upTo: p.upTo };
+  const steps = p.steps.map(rates);
+  // Half a price is none: the missing half would be charged as nothing. The same goes for a step.
+  const whole = [r, ...steps].every((x) => x.input !== null && x.output !== null);
+  const units = Object.fromEntries(Object.entries(p.units).filter(([, v]) => usable(v)));
+  return { ...(whole ? r : NO_PRICE), units, steps: whole ? steps : [], upTo: p.upTo };
 }
 
 /** What `POST /prices` takes. Prices of tokens are in micro-dollars for a million, those of units for one. */

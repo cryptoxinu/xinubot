@@ -64,7 +64,8 @@ export function inProcess(o: { script: ScriptedProvider; clock: Clock; provider?
         if (b.type === 'stall') {
           const over = new Promise<'over'>((resolve) => o.clock.setTimer(b.ms, () => resolve('over')));
           if ((await Promise.race([over, gone])) === 'gone') throw new Error('closed');
-        } else if (b.type === 'cut') throw new Error('the connection was cut');
+        } else if (b.type === 'raw') throw new Error('raw frames need the wire');
+        else if (b.type === 'cut') throw new Error('the connection was cut');
         else if (b.type === 'error') {
           const status = b.error.status ?? STATUS[b.error.code];
           const wait = b.error.retryAfterMs;

@@ -53,9 +53,11 @@ export class GateLog implements AttemptGate {
     this.before_.push(a);
     return `ticket ${this.before_.length}`;
   };
-  after = (ticket: string, r: After): Promise<void> => {
+  /** Runs inside `after`; what it throws is a settlement that failed. */
+  onAfter: (ticket: string, r: After) => void | Promise<void> = () => undefined;
+  after = async (ticket: string, r: After): Promise<void> => {
+    await this.onAfter(ticket, r);
     this.after_.push({ ticket, r });
-    return Promise.resolve();
   };
   /** Every ticket that was given out was settled once. */
   check(): void {
@@ -121,6 +123,7 @@ export async function modelLab(
   o: {
     provider?: Partial<Record<Wire, string>>;
     list?: VendorList;
+    wires?: readonly Wire[];
     load?: AdapterLoader;
     withoutAudit?: true;
     modules?: DaemonModule[];
@@ -152,6 +155,7 @@ export async function modelLab(
   const models = modelsModule({
     list: o.list ?? NO_VENDORS,
     ...(o.load === undefined ? {} : { load: o.load }),
+    ...(o.wires === undefined ? {} : { wires: o.wires }),
   });
   const daemon = await f.start([stand, models, ...(o.modules ?? [])]);
   const { host, store, clock } = f;
