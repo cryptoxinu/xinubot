@@ -10,6 +10,13 @@ ALTER TABLE runs ADD COLUMN waiting_since INTEGER;
 ALTER TABLE runs ADD COLUMN ended_at INTEGER;
 ALTER TABLE runs ADD COLUMN archived_at INTEGER;
 ALTER TABLE actions ADD COLUMN state_reason TEXT;
+-- Whom a held request asks, so that one a crash leaves over is counted there. With `price_version`: at which price.
+ALTER TABLE reservations ADD COLUMN provider TEXT;
+ALTER TABLE reservations ADD COLUMN model TEXT;
+-- An id of `accounts`: one provider can have several sign-ins.
+ALTER TABLE reservations ADD COLUMN profile TEXT;
+ALTER TABLE reservations ADD COLUMN request_bytes INTEGER;
+ALTER TABLE usage ADD COLUMN profile TEXT;
 
 CREATE INDEX runs_active ON runs (state) WHERE state IN ('queued', 'running', 'needs_owner');
 CREATE INDEX runs_by_parent ON runs (parent_id) WHERE parent_id IS NOT NULL;

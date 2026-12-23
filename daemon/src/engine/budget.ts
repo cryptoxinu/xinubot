@@ -65,6 +65,8 @@ export function systemLimits(r: Reader, day: Period, month: Period): Limit[] {
 export class Budgets implements Budget {
   readonly #e: Engine;
   readonly #ratios = new Map<string, number | null>();
+  /** Holds that this process counted in full because their run ended before anybody said what became of them. */
+  readonly #left = new Set<string>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -153,7 +155,12 @@ export class Budgets implements Budget {
         return this.#reserve(q, (t) => void this.#e.fence.run(t, runId, gen));
       },
       settle: (id, usage) =>
-        this.#settle(id, usage, (t) => void this.#e.fence.run(t, runId, gen, { ending: true })),
+        this.#settle(id, usage, (t) => {
+          const of = t.prepare('SELECT run_id FROM reservations WHERE id = ?').get([id])?.['run_id'];
+          if (of !== runId) throw new XinuError('invalid_argument', 'the reservation is of another run');
+          // That nothing was sent stays true, whoever has the run by now.
+          if (usage !== null) this.#e.fence.run(t, runId, gen, { ending: true });
+        }),
       ratio: (p, m) => this.ratio(p, m),
       report: () => this.report(),
     };
@@ -194,11 +201,13 @@ export class Budgets implements Budget {
     }
     const id = `rsv_${randomUUID()}`;
     t.prepare(
-      `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
+      `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, provider, model,
+         profile, request_bytes, state, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
     ).run([
       ...[id, q.runId, q.stepId, q.attempt, JSON.stringify(this.#limits(t, run).map((l) => l.scope))],
-      ...[q.amountMicro, q.priceVersion, this.#e.clock.now()],
+      ...[q.amountMicro, q.priceVersion, q.provider ?? null, q.model ?? null, q.profile ?? null],
+      ...[q.requestBytes ?? null, this.#e.clock.now()],
     ]);
     return { ok: true, id };
   }
@@ -219,7 +228,11 @@ export class Budgets implements Budget {
   /** Closes a reservation, once: a late or repeated result finds it closed and changes nothing. */
   settleIn(t: Tx, id: string, usage: NewUsage | null): void {
     const row = t.prepare("SELECT * FROM reservations WHERE id = ? AND state = 'held'").get([id]);
-    if (row === undefined) return this.#e.log.info('engine.late_usage', { reservation: id });
+    if (row === undefined) {
+      if (usage === null && this.#left.has(id)) return this.#takeBack(t, id);
+      return this.#e.log.info('engine.late_usage', { reservation: id });
+    }
+    this.#left.delete(id);
     t.prepare('UPDATE reservations SET state = ?, settled_at = ? WHERE id = ?').run([
       ...[usage === null ? 'released' : 'settled', this.#e.clock.now(), id],
     ]);
@@ -227,21 +240,49 @@ export class Budgets implements Budget {
     const run = readRun(t, String(row['run_id']));
     t.prepare(
       `INSERT INTO usage (id, run_id, step_id, attempt, reservation_id, bot, space, source, automation, provider, model,
-         input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         profile, input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[`use_${randomUUID()}`, run.id, String(row['step_id']), Number(row['attempt']), id],
       ...[run.bot, run.space, run.source, run.automation ?? null, usage.provider, usage.model],
-      ...[usage.input, usage.cachedRead, usage.cacheWrite, usage.output, JSON.stringify(usage.units)],
+      ...[
+        row['profile'] ?? null,
+        usage.input,
+        usage.cachedRead,
+        usage.cacheWrite,
+        usage.output,
+        JSON.stringify(usage.units),
+      ],
       ...[usage.requestBytes, usage.costMicro, usage.estimated ? 1 : 0, Number(row['created_at'])],
     ]);
     t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
     this.#ratios.delete(`${usage.provider} ${usage.model}`);
+    this.#recorded(t, run, usage.costMicro);
+    this.#warn(t, run);
+    this.#creditNotice(t, usage.provider);
+  }
+
+  /** The proof that nothing was sent came after its hold had been counted in full: it cost nothing after all. */
+  #takeBack(t: Tx, id: string): void {
+    const row = t.prepare('SELECT run_id, cost_micro FROM usage WHERE reservation_id = ?').get([id]);
+    this.#left.delete(id);
+    if (row === undefined) return;
+    const run = readRun(t, String(row['run_id']));
+    t.prepare('DELETE FROM usage WHERE reservation_id = ?').run([id]);
+    t.prepare("UPDATE reservations SET state = 'released' WHERE id = ?").run([id]);
+    t.prepare('UPDATE runs SET spent_micro = spent_micro - ? WHERE id = ?').run([
+      Number(row['cost_micro']),
+      run.id,
+    ]);
+    this.#recorded(t, run, 0);
+  }
+
+  #recorded(t: Tx, run: Run, costMicro: number): void {
     const { day, month } = this.#now(t);
     t.append({
       ...{ type: 'usage.recorded', threadId: run.threadId },
       payload: {
-        ...{ runId: run.id, costMicro: usage.costMicro },
+        ...{ runId: run.id, costMicro },
         totals: {
           runMicro: settled(t, ofTree(run.id)),
           botDayMicro: settled(t, { ...ofBot(run.bot), period: day }),
@@ -250,30 +291,25 @@ export class Budgets implements Budget {
         },
       },
     });
-    this.#warn(t, run);
-    this.#creditNotice(t, usage.provider);
   }
 
   /** What a worker that is gone has left open: its request may have gone out, so all of it counts (R-070). */
   settleLeft(t: Tx, runId?: string): number {
     const open = t
       .prepare(
-        `SELECT id, amount_micro FROM reservations WHERE state = 'held' ${runId === undefined ? '' : 'AND run_id = ?'}`,
+        `SELECT id, amount_micro, provider, model, request_bytes FROM reservations WHERE state = 'held' ${runId === undefined ? '' : 'AND run_id = ?'}`,
       )
       .all(runId === undefined ? [] : [runId]);
-    for (const r of open)
-      this.settleIn(t, String(r['id']), {
-        ...{
-          provider: 'unknown',
-          model: 'unknown',
-          input: 0,
-          cachedRead: 0,
-          cacheWrite: 0,
-          output: 0,
-          units: {},
-        },
-        ...{ requestBytes: 0, costMicro: Number(r['amount_micro']), estimated: true },
+    for (const r of open) {
+      const id = String(r['id']);
+      this.settleIn(t, id, {
+        ...{ provider: String(r['provider'] ?? 'unknown'), model: String(r['model'] ?? 'unknown') },
+        ...{ input: 0, cachedRead: 0, cacheWrite: 0, output: 0, units: {} },
+        ...{ requestBytes: Number(r['request_bytes'] ?? 0), costMicro: Number(r['amount_micro']) },
+        estimated: true,
       });
+      this.#left.add(id);
+    }
     return open.length;
   }
 

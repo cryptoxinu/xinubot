@@ -229,6 +229,7 @@ export class StoredEffects implements Effects {
     if (amountMicro === 0) return null;
     const answer = this.#e.budget.reserveIn(t, {
       ...{ runId: a.runId, stepId: a.stepId, attempt: 1, amountMicro, priceVersion: 0 },
+      ...{ provider: a.tool, model: a.operation },
     });
     if (!answer.ok) throw new OverBudget(answer);
     return answer.id;

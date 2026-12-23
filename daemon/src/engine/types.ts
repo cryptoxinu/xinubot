@@ -283,7 +283,14 @@ export interface Reservation {
   stepId: string;
   attempt: number;
   amountMicro: number;
+  /** With provider and model it names the price that was quoted. */
   priceVersion: number;
+  /** Whom the request asks, as `usage` names it. A hold that a crash leaves over is counted there. */
+  provider?: string;
+  model?: string;
+  /** The sign-in it goes through, an id of `accounts`. Its usage row names it too. */
+  profile?: string;
+  requestBytes?: number;
 }
 export interface Refusal {
   ok: false;
@@ -295,7 +302,10 @@ export interface Refusal {
 }
 export interface Budget {
   reserve(r: Reservation): { ok: true; id: string } | Refusal;
-  /** `null`: nothing was sent, so the reservation is released. */
+  /**
+   * `null`: nothing was sent, so the reservation is released. That is taken also from a worker whose run went on or ended
+   * without it, and it takes back what the engine had to count in full by then.
+   */
   settle(id: string, usage: NewUsage | null): void;
   /** The highest number of input tokens for each byte of a request seen for this model; null with no history. */
   ratio(provider: string, model: string): number | null;

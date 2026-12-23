@@ -58,12 +58,13 @@ export function costBy(r: Reader, columns: string, s: Scope): Record<string, str
     .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];
 }
 
-/** The highest number of input tokens for each byte of a request, over what this model really counted. */
+/** The highest number of input tokens for each byte of a request, over the requests whose tokens were counted. */
 export function ratioOf(r: Reader, provider: string, model: string): number | null {
   const row = r
     .prepare(
       `SELECT max(CAST(input + cached_read + cache_write AS REAL) / request_bytes) AS n FROM usage
-       WHERE provider = ? AND model = ? AND estimated = 0 AND request_bytes > 0`,
+       WHERE provider = ? AND model = ? AND request_bytes > 0
+         AND input + cached_read + cache_write > 0`,
     )
     .get([provider, model]);
   return typeof row?.['n'] === 'number' ? row['n'] : null;
