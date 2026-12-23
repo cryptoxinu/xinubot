@@ -11,7 +11,7 @@
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
 ## Goal
-The owner's other Mac is the machine on which desktop control runs, because the host is normally locked. A **node** is
+Desktop control runs on a second Mac, because the host is normally locked. A **node** is
 Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the private network and lending its screen and
 apps. The owner approves what each node offers, sees the machine's name on every approval and can revoke it at once. The
 node checks every signature itself, against keys it holds.

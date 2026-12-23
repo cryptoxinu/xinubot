@@ -24,7 +24,7 @@ Agree on these before the first host step.
   notarisation credential, the secrets kept in the Keychain.
 - Go-ahead for each host step, and granting, refusing and revoking permissions by hand when asked.
 - Their own handle for the test texts, typed into the app, and a yes for each text. At most 6 in total.
-- One planned reboot of the host, agreed with its other users and shared with E3.
+- One planned reboot of the host, agreed with anyone else who uses it and shared with E3.
 - A second standard account on the development Mac, which has Touch ID, and a finger on its sensor when asked.
 - Approval of the push.
 
