@@ -23,10 +23,12 @@ with the manifests. A version must be at least seven days old; an exception name
 |---|---|---|---|---|---|---|
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
+| `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/` | no | L01 | 2026-12-23 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `ws` | 8.23.2 | MIT | `daemon/src/gateway/upgrade.ts` and `cli/src/stream.ts`. Not 8.23.4, which is younger than seven days | yes | L02 | 2026-12-23 |
 | `yaml` | 2.9.1 | ISC | the checks in `tools/src/` | no | L00 | 2026-12-23 |

@@ -12,6 +12,10 @@
     "test": "node ../tools/src/run-tests.ts --package daemon"
   },
   "dependencies": {
-    "@xinu/proto": "workspace:*"
+    "@xinu/proto": "workspace:*",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.1"
   }
 }
