@@ -1324,3 +1324,128 @@ that of the Personal mail account. Several mail accounts may be connected in eac
 yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
 workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
 spike E5 until the owner has it.
+
+## 19. The bot's own computer
+
+The owner asked that a bot have a real computer of its own, which the owner opens at any moment, watches and takes
+over, and leaned towards a virtual Mac. Rules R-220 to R-226 say which computer that is, how it lives, where its picture
+comes from and where the owner's input goes. The screen in the apps and the rules of taking over are R-197 to R-199;
+one installation for each person is R-260. Where one of those is named here, its final text decides. The evidence is in
+D70 to D72. These rules replace the guest tier of R-126 and of D31; the container tier stays as it was.
+
+**R-220. Which computers a bot has.** A bot's computer is a source of R-197. There are two kinds, and no third is built.
+
+1. **The browser,** source `browser`: one for each space, the real Chrome of L17 on the host. It exists as soon as L17
+   does and needs nothing set up.
+2. **The bot's Mac,** source `mac`: a macOS guest on the host (R-222). It is off until the owner creates it. Where
+   no guest can be, the bot's Mac is a second Mac the owner has given to the bot entirely: a node of L30 that the
+   owner marked as the bot's own, whose screen is the source `desktop` of L29 like any Mac's.
+3. A task goes to the browser when a browser can do it. It goes to the Mac only when the tool named the Mac, or the
+   job's route is an app's window (R-190). Code decides; a prompt does not.
+4. A computer that is asleep, missing or refused is said so in plain words with its reason. A request for one kind is
+   never carried out on the other, on the host's own desktop or on the owner's Mac.
+5. The Linux container (L31) has no screen and is on no list. The owner's own Mac is a node the bot may use while the
+   owner allows it (R-191); it is not a bot's computer.
+
+**R-221. The browser is the first computer, and its picture comes from Chrome.** Lane L17 registers the source
+`browser`. This is the small interface between the computer and the view: L17 and L60 fill `ComputerSource` and open no
+socket to a client; the view (lane L54) calls `ComputerSource` and nothing else of theirs.
+
+1. The picture is Chrome's own screencast of the front tab, as JPEG, and exists only between `frames()` and `close()`.
+   A page that does not change sends no frame.
+2. Chrome is always started with the three switches that keep a window painting when nobody can see it. Measured on
+   the locked host: without them the page reports `hidden`, paints 0 frames and the stream is empty; with them, 100
+   frames a second.
+3. The owner's input goes back through Chrome's own input calls on the same pipe. The source is the judge of R-199: it
+   applies an act of the bot or a batch of the owner only for the holder and `gen` in force.
+4. The owner can wake a space's browser with no run at work. That tab is a lease of the owner's and counts under the
+   tab limits.
+5. Gate, on the host, locked: first picture within 1.5 seconds awake and 5 seconds asleep; at least 15 frames a second
+   on a changing page; at most 250 ms from a click to its picture at the 95th percentile; 0 frames and 0 capture
+   sessions with no stream open.
+
+**R-222. The bot's Mac: one guest, our own code, awake only for work.**
+
+1. The guest is run by `xinu-vm`, a program inside Xinu Host that calls Apple's Virtualization framework and nothing
+   that Apple does not document. No third-party virtual machine tool is shipped or started.
+2. **Created by the owner, at the Mac,** after local authentication: never by a bot, a schedule or a remote device.
+   Before that the owner confirms Apple's licence terms once, with the sentence of D72 shown and the date kept. Creating
+   takes one download of Apple's restore image and about ten minutes of the owner's attention for the two grants that
+   only a person may click inside the guest. It serves the one space the owner names.
+3. **Its size follows the host:** under 24 GB of memory no guest is offered; from 24 GB, 4 GB and 2 cores; from 32 GB,
+   8 GB and 4 cores. One guest may be awake at a time, two on a host of 64 GB or more. The disk is 60 GB at most and
+   grows as it fills.
+4. **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
+   host's memory pressure is normal and the memory the system reports as available is at least the guest's size plus
+   6 GB, and 30 GB of disk are free. Otherwise the answer is `host_busy` or `disk_low`, the run waits as `needs_owner`,
+   and nothing is started. There is no override.
+5. **It shuts down** 10 minutes after the last lease and the last viewer have gone, at once when the pressure leaves
+   normal while it is idle, and on pause and stop. Shut down, it holds no memory and no process. From the tap to the
+   first picture: at most 30 seconds. A guest at work is never stopped for memory; it is the new start that waits.
+6. **Saved state is not used** in this version: saving failed on the host in the one session it could be tried from, and
+   a cold start took 14 seconds. E11 tries it in the right session; if it holds, a later change may use it.
+7. **Budgets,** measured on the host by script: resident memory at most the guest's size plus 2 GB; at most 5 percent
+   of one core over an idle ten minutes; 0 guest processes one idle hour after the last use.
+8. After a restart of the host the guest stays off until someone needs it. If the host stopped while the guest worked,
+   the guest's disk is as after a power cut, an act in flight is `unconfirmed`, and nothing is repeated.
+
+**R-223. What goes into the bot's Mac and what comes out.**
+
+1. **The network.** The guest has no route to the host's services, the local network or the internet. Its programs
+   reach the web through the daemon's filtering proxy alone, with a credential made for that start (SEC-075). A program
+   in the guest that ignores the proxy reaches nothing.
+2. **Nothing shared.** No shared folder, clipboard, sound, camera, microphone or USB device. Each is checked at every
+   start, and a guest in which one is on does not start.
+3. **No key.** No provider key, connector token, stored password, approval key or session of the owner enters the
+   guest. The owner's own Apple Account is never signed in there, and the bot may not open the system's account
+   settings. Whether the bot's Mac gets an Apple Account of its own is not decided in this version: it has none.
+4. **Sign-ins** inside the guest are the owner's own hand through the view (SEC-048). They stay on the guest's disk.
+5. **Files** go in and come out through the daemon only, as blobs, into and out of one folder of the guest. A file that
+   goes in is shown by name and digest as an upload is (L17). A file that comes out is `untrusted`, lands in
+   `quarantine/`, and is opened on the host by nothing.
+6. **Its hands.** Inside the guest runs Xinu Host as a node with the role `vm`: `desktop.*`, the picture, the input and
+   the file folder, and no other namespace. It never receives the event stream. All it returns is `untrusted`. The
+   judge of control (R-199) sits in Xinu Host on the host, at the host's end of the link, never in the guest.
+7. **Sound** is not sent to any device in this version, from either kind of computer.
+
+**R-224. Count and separation.** Machines are counted for everybody on the host, and one person's computer is out of
+reach of another's.
+
+1. A computer belongs to one installation (R-260). Its profile, disk, copies and logs lie in that installation's data
+   folder, and its processes run under that installation's account.
+2. `GET /computers`, `WS /computer/{id}` and every call of a source answer only for computers of the installation that
+   is asked. An id of another installation is `not_found`, and nothing tells the two apart from outside.
+3. Each installation has its own proxy with its own credentials; a guest's link ends in its own installation's
+   `xinu-vm` and nowhere else.
+4. Only the installation of the Mac's owner may create a macOS guest. An installation hosted for another person
+   answers `unsupported` with the reason, and its computer is the browser (D72).
+5. `xinu-vm` counts the guests of its own installation before it creates one, and reports the framework's refusal of a
+   third running guest in plain words. It never stops or touches a guest it did not create.
+6. Work and Personal: each space has its own browser. The Mac serves one space; a run of another space is
+   `policy_blocked`.
+
+**R-225. Going back, clearing and keeping it current.**
+
+1. **Copies.** `xinu-vm` keeps the state at the end of set-up, a copy taken before the first act of each run in the
+   Mac, which replaces the one of the run before, and at most two that the owner named. A copy shares its unchanged
+   blocks with the disk and is taken in under 5 seconds while the guest stands still.
+2. **Going back** to a copy is the owner's act at the Mac, in Xinu Host, after local authentication, with the guest
+   off: the door through which the guest was made. The page names what is lost: everything in the guest since that
+   copy, sign-ins included. No route, tool or node can do it.
+3. **A broken guest** (it does not reach a desktop in 180 seconds, three times) is reported with "Reset", which goes
+   back to the state after set-up. Nothing resets by itself.
+4. **Purge** cannot search an image: the card offers to clear the whole Mac of that space, with every copy (R-042).
+5. **Backups** leave the guest out (SEC-122). After a restore of the host the owner creates it again.
+6. **Updates** of macOS in the guest are the owner's act, in the guest, through the view. Health says so when the
+   guest is 60 days behind, and when the host is older than the guest, which Apple does not support.
+
+**R-226. Order of building.**
+
+1. Spike E11 runs on the host, with the owner's go-ahead, before lane L60 is opened. It is not part of the Phase 0
+   gate.
+2. The `browser` source is part of L17 and ships with it in Phase 4, together with the view (L54).
+3. Lane L60 is built in Phase 5, after L29 and L30: L60a the machine, then L60b its screen and hands. It is not "on
+   demand": the owner asked for it.
+4. Lane L31 is the container tier alone and stays on demand (R-126).
+5. If E11 fails on the picture, the input or the network, L60 is `blocked` with that reason, the owner is told that a
+   second Mac is the way to a Mac of the bot's own, and nothing weaker takes the guest's place.
