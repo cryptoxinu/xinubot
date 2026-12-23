@@ -18,11 +18,14 @@ public struct LaunchPlan: Sendable, Equatable {
   public let arguments: [String]
   public let environment: [String: String]
 
-  /// `data` is for a development build only; a release has one data folder and takes no arguments.
-  public init(files: DaemonFiles, home: String, temporary: String, data: String? = nil) {
+  /// `data` is for a development build only; a release has one data folder.
+  public init(
+    files: DaemonFiles, home: String, temporary: String, address: HostAddress, data: String? = nil
+  ) {
     self.init(
       program: files.runtime,
-      arguments: Self.runtimeOptions + [files.script] + (data.map { ["--data", $0] } ?? []),
+      arguments: Self.runtimeOptions + [files.script, "--port", String(address.port)]
+        + (address.name.map { ["--name", $0] } ?? []) + (data.map { ["--data", $0] } ?? []),
       home: home, temporary: temporary)
   }
 
@@ -71,16 +74,19 @@ public protocol DaemonLaunching: Sendable {
 }
 
 public struct Launcher: DaemonLaunching {
-  private let plan: LaunchPlan
+  private let plan: @Sendable () -> LaunchPlan
   private let log: @Sendable (Data) -> Void
 
-  /// `log` gets what the daemon writes. It is free of secrets by the daemon's own rules.
-  public init(plan: LaunchPlan, log: @escaping @Sendable (Data) -> Void) {
+  /// `plan` is asked for at each start. `log` gets what the daemon writes. It is free of secrets by the daemon's own rules.
+  public init(
+    plan: @escaping @Sendable () -> LaunchPlan, log: @escaping @Sendable (Data) -> Void
+  ) {
     self.plan = plan
     self.log = log
   }
 
   public func launch() throws -> any RunningDaemon {
+    let plan = plan()
     let pair = try ChannelPair()
     var output: [Int32] = [-1, -1]
     guard pipe(&output) == 0 else {
@@ -94,7 +100,7 @@ public struct Launcher: DaemonLaunching {
       close(output[1])
     }
     do {
-      let pid = try spawn(channel: pair.theirs, output: output[1])
+      let pid = try spawn(plan, channel: pair.theirs, output: output[1])
       return SpawnedDaemon(
         pid: pid, channel: LineChannel(descriptor: pair.ours), output: output[0], log: log)
     } catch {
@@ -104,7 +110,7 @@ public struct Launcher: DaemonLaunching {
     }
   }
 
-  private func spawn(channel: Int32, output: Int32) throws -> Int32 {
+  private func spawn(_ plan: LaunchPlan, channel: Int32, output: Int32) throws -> Int32 {
     var actions: posix_spawn_file_actions_t?
     var attributes: posix_spawnattr_t?
     posix_spawn_file_actions_init(&actions)

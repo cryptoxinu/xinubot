@@ -135,6 +135,47 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
   }
 }
 
+@Suite("address") struct AddressTests {
+  private func route(_ output: String, status: Int32 = 0) -> HostAddress.Route {
+    HostAddress.read(.init(status: status, output: output), port: 47615).route
+  }
+  private func site(_ name: String, _ path: String, _ target: String) -> String {
+    #"{"Web":{"\#(name)":{"Handlers":{"\#(path)":{"Proxy":"\#(target)"}}}}}"#
+  }
+
+  @Test func onlyARouteToOurPortCounts() {
+    let ours = "http://127.0.0.1:47615"
+    #expect(route(site("mac.example.net:443", "/", ours)) == .published("mac.example.net"))
+    #expect(route(site("mac.example.net:8443", "/", ours)) == .published("mac.example.net:8443"))
+    #expect(route(site("mac.example.net:443", "/", "http://127.0.0.1:80")) == .notPublished)
+    #expect(route(site("mac.example.net:443", "/x", ours)) == .notPublished)
+    #expect(route(site("--data /tmp:443", "/", ours)) == .notPublished)
+    #expect(route("{}") == .notPublished)
+    #expect(route("no", status: 1) == .notKnown)
+    #expect(route("not json") == .notKnown)
+    #expect(HostAddress.read(nil, port: 1).route == .notKnown)
+  }
+
+  @Test func theCommandReplacesNobodysRoute() {
+    let other = site("mac.example.net:443", "/", "http://127.0.0.1:80")
+    let address = HostAddress.read(.init(status: 0, output: other), port: 47616)
+    #expect(address.command.hasSuffix("serve --bg --https=8443 47616"))
+  }
+
+  @Test func theOwnerIsShownTheCommandAndTheChange() {
+    var inputs = HealthInputs()
+    let row = { (inputs: HealthInputs) in healthRows(inputs).first { $0.component == "address" } }
+    #expect(row(inputs)?.weight == .notice)
+    inputs.address.route = .notPublished
+    #expect(row(inputs)?.sentence.hasSuffix("serve --bg 47615") == true)
+    inputs.startedWith = inputs.address
+    inputs.address.route = .published("mac.example.net")
+    #expect(row(inputs)?.state == "changed")
+    inputs.startedWith = inputs.address
+    #expect(row(inputs)?.state == "ok")
+  }
+}
+
 @Suite("health-states") struct HealthStateTests {
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
     var inputs = HealthInputs()

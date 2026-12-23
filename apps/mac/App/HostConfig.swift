@@ -1,5 +1,6 @@
 import DaemonHost
 import Foundation
+import HelperCore
 
 /// The names of this build, from the Info.plist that its signature seals.
 struct HostConfig: Sendable, Equatable {
@@ -15,6 +16,12 @@ struct HostConfig: Sendable, Equatable {
   let agentLabel: String
   let offerService: String
   let version: String
+
+  /// Another port, for a Mac on which the usual one is taken: `defaults write <id of the app> Port -int <number>`.
+  var port: Int {
+    let own = UserDefaults.standard.integer(forKey: "Port")
+    return (1024...65_535).contains(own) ? own : HostAddress.usualPort
+  }
 
   init?(_ info: [String: Any]) {
     let text = { (key: String) in info[key] as? String ?? "" }
@@ -34,10 +41,6 @@ struct HostConfig: Sendable, Equatable {
 
   static var dataFolder: URL {
     .applicationSupportDirectory.appending(path: "XinuBot", directoryHint: .isDirectory)
-  }
-  /// The helper's own folder. Another lane keeps its journal there.
-  static var ownFolder: URL {
-    .applicationSupportDirectory.appending(path: "XinuHost", directoryHint: .isDirectory)
   }
 }
 

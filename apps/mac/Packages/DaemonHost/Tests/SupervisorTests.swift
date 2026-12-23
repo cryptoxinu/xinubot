@@ -105,7 +105,7 @@ private final class Bench: Sendable {
     for n in 1...12 {
       await until { launcher.count == n }
       launcher.last.end(DaemonExit(code: 75, failure: failure))
-      await b.reaches(.portTaken("The port is taken."))
+      await b.reaches(.portTaken(Supervisor.portSentence))
       await until { clock.waits(10) }
       clock.advance(10)
     }

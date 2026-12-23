@@ -87,7 +87,15 @@ async function run(data: string | undefined): Promise<void> {
   });
 }
 
-const { values } = parseArgs({ options: { version: { type: 'boolean' }, data: { type: 'string' } } });
+const { values } = parseArgs({
+  options: {
+    version: { type: 'boolean' },
+    data: { type: 'string' },
+    // Set by Xinu Host. The gateway (L02) checks and uses them.
+    port: { type: 'string' },
+    name: { type: 'string' },
+  },
+});
 if (values.version === true) {
   console.log(versionLine('xinud'));
 } else {
@@ -96,7 +104,7 @@ if (values.version === true) {
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);
-    const guard = e instanceof XinuError && e.code === 'conflict' && e.details?.['step'] === 'guard';
-    process.exit(guard ? EXIT.portTaken : EXIT.failed);
+    const taken = e instanceof XinuError && e.details?.['reason'] === 'port_taken';
+    process.exit(taken ? EXIT.portTaken : EXIT.failed);
   }
 }

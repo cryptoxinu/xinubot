@@ -30,8 +30,10 @@ final class Lines: Sendable {
 
 func shell(_ script: String, log: Lines = Lines()) -> Launcher {
   Launcher(
-    plan: LaunchPlan(
-      program: "/bin/sh", arguments: ["-c", script], home: "/var/empty", temporary: "/tmp"),
+    plan: {
+      LaunchPlan(
+        program: "/bin/sh", arguments: ["-c", script], home: "/var/empty", temporary: "/tmp")
+    },
     log: { log.add($0) })
 }
 

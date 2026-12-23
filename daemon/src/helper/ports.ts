@@ -1,6 +1,7 @@
 import type {
   DateRow,
   DeviceRecord,
+  HealthComponent,
   HealthResult,
   OwnerSigned,
   PairingOffer,
@@ -59,6 +60,12 @@ export interface HostStatus {
   health(): HealthResult | null;
 }
 
+/** What only Xinu Host knows, for `GET /health`. */
+export interface HealthParts {
+  components(): HealthComponent[];
+  dates(): DateRow[];
+}
+
 // The gateway (L02) and the policy engine (L06) provide these. Until they do, the calls that need one answer
 // `unsupported`.
 export interface PairingService {
@@ -80,13 +87,14 @@ export interface TrustedKeys {
 declare module '../host.ts' {
   interface PortMap {
     helper: Helper;
-    identityKey: IdentityKey;
+    identity: IdentityKey;
     pairingHost: PairingHost;
     secretCarrier: SecretCarrier;
     secretSource: SecretSource;
     hostProbe: HostProbe;
     dates: Dates;
     hostStatus: HostStatus;
+    healthParts: HealthParts;
     engine: EngineControl;
     pairing: PairingService;
     devices: DeviceList;

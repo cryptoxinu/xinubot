@@ -50,9 +50,15 @@ import Testing
 
   @Test func theArgumentsAreFixed() throws {
     let files = DaemonFiles(folder: URL(filePath: "/a"))
-    let release = LaunchPlan(files: files, home: "/h", temporary: "/t")
+    let plain = LaunchPlan(files: files, home: "/h", temporary: "/t", address: HostAddress())
+    #expect(plain.arguments.suffix(2) == ["--port", "47615"])
+    let address = HostAddress(port: 1025, route: .published("mac.example.net"))
+    let release = LaunchPlan(files: files, home: "/h", temporary: "/t", address: address)
     #expect(release.program == "/a/xinud")
-    #expect(release.arguments == ["--disable-sigusr1", "/a/xinud.mjs"])
+    #expect(
+      release.arguments == [
+        "--disable-sigusr1", "/a/xinud.mjs", "--port", "1025", "--name", "mac.example.net",
+      ])
     // The daemon refuses any other option, so both sides must agree.
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
@@ -80,7 +86,7 @@ import Testing
 
   @Test func whatIsNotThereIsNotStarted() {
     let plan = LaunchPlan(program: "/no/such/program", arguments: [], home: "/", temporary: "/")
-    #expect(throws: LaunchFault.self) { try Launcher(plan: plan, log: { _ in }).launch() }
+    #expect(throws: LaunchFault.self) { try Launcher(plan: { plan }, log: { _ in }).launch() }
   }
 }
 

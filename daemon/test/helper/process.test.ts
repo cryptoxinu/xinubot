@@ -75,6 +75,8 @@ void test('clean-start: a release refuses options, arguments and an environment 
     argv: ['node', 'xinud.mjs'],
   };
   assert.doesNotThrow(() => checkRuntime(right));
+  const address = ['--port', '47615', '--name', 'mac.example.net'];
+  assert.doesNotThrow(() => checkRuntime({ ...right, argv: [...right.argv, ...address] }));
   const wrong = [
     { ...right, env: { ...right.env, NODE_OPTIONS: '--require=/tmp/x.js' } },
     { ...right, env: { ...right.env, NODE_PATH: '/tmp' } },
@@ -82,6 +84,8 @@ void test('clean-start: a release refuses options, arguments and an environment 
     { ...right, execArgv: [...RUNTIME_OPTIONS, '--inspect'] },
     { ...right, execArgv: [] },
     { ...right, argv: [...right.argv, '--data=/tmp'] },
+    { ...right, argv: [...right.argv, '--data', '/tmp'] },
+    { ...right, argv: [...right.argv, '--port'] },
   ];
   for (const w of wrong) assert.throws(() => checkRuntime(w), codeIs('policy_blocked'));
 });

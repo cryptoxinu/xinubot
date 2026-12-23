@@ -26,10 +26,12 @@ cp "${2:-"$(dirname "$1")/release.json"}" "$work/release.json" || fail "release.
 mkdir "$work/mount"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$work/image.dmg"
 if [ -d "$work/mount/Xinu Host.app" ]; then name='Xinu Host'; else name='Xinu Bot'; fi
-if pgrep -qxU "$(id -u)" "$name"; then fail "$name is open. Quit it first"; fi
+# Every account of this Mac opens the one copy in the Applications folder.
+if pgrep -qx "$name"; then fail "$name is open, here or under another account. Quit it first"; fi
 
 target="$APPLICATIONS/$name.app"
 [ ! -L "$target" ] || fail "$target is a link"
+[ ! -d "$target" ] || [ -O "$target" ] || fail "$name was installed by another account. Update it there"
 new="$APPLICATIONS/.$name.new"
 old="$APPLICATIONS/.$name.old"
 # Left by an install that was cut off: the old app is put back first.

@@ -63,7 +63,7 @@ async function daemon(
 
 void test('the identity key is read once, and what it signs checks', async (t) => {
   const { host, helper } = await daemon(t);
-  const key = host.port('identityKey');
+  const key = host.port('identity');
   const data = Buffer.from('hello');
   const point = Buffer.from(key.publicKey(), 'base64url');
   assert.equal(point.length, 65);
@@ -132,7 +132,7 @@ void test('pairing at the host: the answer is false for a decline, a refusal and
   });
   const p = {
     ...{ request: { body: '{}', signature: 's' }, deviceId: DEVICE },
-    ...{ daemonPub: d.host.port('identityKey').publicKey(), sixDigits: '123456' },
+    ...{ daemonPub: d.host.port('identity').publicKey(), sixDigits: '123456' },
   };
   const host = d.host.port('pairingHost');
   assert.equal(await host.confirm(p), true);
@@ -247,6 +247,24 @@ void test('the status says what is served, whether it is paused, and what waits'
   assert.deepEqual(await d.helper.call('daemon.shutdown', {}), { ok: true });
   await d.clock.advance(1);
   assert.equal(d.shutdowns(), 1);
+});
+
+void test('GET /health gets what only Xinu Host knows', async (t) => {
+  const d = await daemon(t, {
+    wire: (h) =>
+      h.extend('dates', (dates) => {
+        dates.register('broken', () => {
+          throw new Error('no');
+        });
+      }),
+  });
+  const parts = d.host.port('healthParts');
+  await settle();
+  assert.deepEqual(parts.components(), [
+    { component: 'host', state: 'ok' },
+    { component: 'dates.broken', state: 'not_known' },
+  ]);
+  assert.deepEqual(parts.dates(), []);
 });
 
 void test('dates: one notice 14 days ahead for each date, again when it moves, and a failing source hides no other', async (t) => {

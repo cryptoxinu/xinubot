@@ -13,12 +13,14 @@ public final class HealthMonitor: Sendable {
   private let mac: any MacFacts
   private let clock: any HostClock
   private let version: String
+  private let port: Int
   private let profile: @Sendable () -> Data?
   private let last = Mutex(HealthInputs())
 
   public init(
     state: StateBox, posture: Posture, commands: any CommandRunner, permissions: any Permissions,
     mac: any MacFacts, clock: any HostClock, version: String,
+    port: Int = HostAddress.usualPort,
     profile: @escaping @Sendable () -> Data?
   ) {
     self.state = state
@@ -28,6 +30,7 @@ public final class HealthMonitor: Sendable {
     self.mac = mac
     self.clock = clock
     self.version = version
+    self.port = port
     self.profile = profile
     // The start of the Mac is compared once, for as long as the app runs.
     let boot = mac.bootTime()
@@ -41,6 +44,7 @@ public final class HealthMonitor: Sendable {
   public func check() async {
     let findings = await posture.read()
     let network = await commands.run(Posture.network, ["status", "--json"])
+    let served = await commands.run(Posture.network, ["serve", "status", "--json"])
     let now = state.now
     let dates = HostDates.read(
       profile: profile(), network: network, membershipEnds: now.membershipEnds)
@@ -51,6 +55,7 @@ public final class HealthMonitor: Sendable {
     last.withLock { last in
       last.posture = findings
       last.dates = dates
+      last.address = HostAddress.read(served, port: port)
     }
   }
 
@@ -58,6 +63,14 @@ public final class HealthMonitor: Sendable {
     while !Task.isCancelled {
       await check()
       guard (try? await clock.sleep(seconds: Self.interval)) != nil else { return }
+    }
+  }
+
+  /// What a start of the daemon is told. It keeps this address until its next start.
+  public func addressForStart() -> HostAddress {
+    last.withLock { last in
+      last.startedWith = last.address
+      return last.address
     }
   }
 

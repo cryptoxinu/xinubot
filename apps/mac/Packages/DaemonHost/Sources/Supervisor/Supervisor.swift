@@ -23,6 +23,11 @@ public actor Supervisor {
   static let portPause: Double = 10
   /// The way the daemon ends when its port is taken.
   static let portTaken: Int32 = 75
+  /// The port belongs to the whole Mac, so another account may hold it too.
+  static let portSentence =
+    "Another program on this Mac uses the port of Xinu Bot, perhaps Xinu Bot of another account. "
+    + "To take another port, quit Xinu Host, run this in Terminal and open it again: "
+    + "defaults write \(Bundle.main.bundleIdentifier ?? "") Port -int \(HostAddress.usualPort + 1)"
   static let orderly: Double = 10
   static let afterTerminate: Double = 3
 
@@ -123,8 +128,7 @@ public actor Supervisor {
       if exit?.code == Self.portTaken {
         // Not a fall: nothing is wrong with the daemon.
         starts.removeLast()
-        condition = .portTaken(
-          exit?.failure?.message ?? "Another program uses the port of Xinu Bot.")
+        condition = .portTaken(Self.portSentence)
         guard (try? await parts.clock.sleep(seconds: Self.portPause)) != nil else { return }
         continue
       }

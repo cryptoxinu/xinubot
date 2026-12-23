@@ -1,5 +1,5 @@
 import { existsSync, rmSync } from 'node:fs';
-import type { HealthResult, Json } from '@xinu/proto';
+import type { HealthComponent, HealthResult, Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
@@ -10,6 +10,7 @@ import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
 import { identityFrom, keyIdOf } from './identity.ts';
 import type {
+  HealthParts,
   HostProbe,
   HostStatus,
   IdentityKey,
@@ -83,6 +84,21 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
   },
 });
 
+/** The switches that are on and the protections of the Mac, under the names that the health window uses. */
+function hostComponents(health: HealthResult | null): HealthComponent[] {
+  if (health === null) return [{ component: 'host', state: 'unknown' }];
+  return [
+    { component: 'host', state: 'ok' },
+    ...health.namespaces
+      .filter((n) => n.switchOn)
+      .map((n) => ({
+        component: `permission.${n.name}`,
+        state: n.permission === 'not_needed' ? 'ok' : n.permission,
+      })),
+    ...health.posture.map((p) => ({ component: `posture.${p.check}`, state: p.state })),
+  ];
+}
+
 /** A secret of `connector.` typed on another device travels as its entry; any other one is a plain text. */
 function carried(name: string, value: string): Json {
   if (!name.startsWith('connector.')) return value;
@@ -142,14 +158,22 @@ export function helperModule(o: {
         },
       };
       const hostStatus: HostStatus = { serving: (p) => (port = p), health: () => health };
+      const healthParts: HealthParts = {
+        components: () => [
+          ...hostComponents(health),
+          ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
+        ],
+        dates: () => dates.read().rows,
+      };
       h.provide('helper', client);
-      h.provide('identityKey', identity);
+      h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
       h.provide('secretCarrier', secretCarrier);
       h.provide('secretSource', secretSource);
       h.provide('hostProbe', hostProbe);
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
+      h.provide('healthParts', healthParts);
       answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
     },
     reconcile(h) {

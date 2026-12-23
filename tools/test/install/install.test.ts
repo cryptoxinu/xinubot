@@ -73,7 +73,7 @@ esac`,
       };
       writeFileSync(join(contents, 'Info.plist'), JSON.stringify(info));
       const file = at(`${kind}.dmg`);
-      execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-fs', 'HFS+', '-srcfolder', folder, file]);
+      execFileSync('/usr/bin/hdiutil', ['makehybrid', '-quiet', '-hfs', '-o', file, folder]);
       const { size } = statSync(file);
       const entry = {
         bundleId: APPS[kind].id,

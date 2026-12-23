@@ -75,7 +75,8 @@ final class HostModel {
 
   var reason: String? {
     switch condition {
-    case .portTaken(let why), .down(let why): why
+    case .portTaken: "Another program uses its port. Health says what to do."
+    case .down(let why): why
     default: isStopped ? "What may have taken effect is listed after a start." : nil
     }
   }

@@ -18,7 +18,13 @@ struct PairingWindow: View {
             .background(.white, in: .rect(cornerRadius: 12))
             .accessibilityLabel("Pairing code")
         }
-        Text("Scan this with Xinu Bot on your iPhone.").font(.headline)
+        if model.core.monitor.inputs().startedWith?.name == nil {
+          Label(
+            "A phone cannot reach this Mac yet. Health says what to do.",
+            systemImage: "exclamationmark.triangle")
+        } else {
+          Text("Scan this with Xinu Bot on your iPhone.").font(.headline)
+        }
         Text(
           "Good for \(Text(code.expiresAt.date, style: .timer)). Both screens then show six digits."
         )

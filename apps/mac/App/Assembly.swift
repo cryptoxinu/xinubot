@@ -47,7 +47,8 @@ struct Assembly {
     let profile = bundle.bundleURL.appending(path: "Contents/embedded.provisionprofile")
     let monitor = HealthMonitor(
       state: state, posture: posture, commands: commands, permissions: permissions, mac: mac,
-      clock: clock, version: config.version, profile: { try? Data(contentsOf: profile) })
+      clock: clock, version: config.version, port: config.port,
+      profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [:]
     let service = HelperService(
       .init(
@@ -56,8 +57,11 @@ struct Assembly {
         appVersion: config.version, posture: { monitor.postureRows() },
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers))
     let log = DaemonLog(folder: data.appending(path: "logs"))
-    let plan = LaunchPlan(
-      files: files, home: path(.homeDirectory), temporary: LaunchPlan.systemTemporary())
+    let plan = { @Sendable in
+      LaunchPlan(
+        files: files, home: path(.homeDirectory), temporary: LaunchPlan.systemTemporary(),
+        address: monitor.addressForStart())
+    }
     let core = HostCore(
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: RunFolder(data: data),

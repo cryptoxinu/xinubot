@@ -45,6 +45,9 @@ public struct HealthInputs: Sendable {
   public var version = ""
   public var posture: [PostureFinding] = []
   public var dates = HostDates()
+  public var address = HostAddress()
+  /// The address the running daemon was told.
+  public var startedWith: HostAddress?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -81,6 +84,7 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
     rows.append(
       .init("session", "locked", "This Mac is locked. What needs the screen waits.", .notice))
   }
+  rows.append(addressRow(i))
   rows += i.permissions.compactMap { permissionRow($0, i) }
   rows += i.posture.compactMap(postureRow)
   for row in i.dates.rows where row.at - HostDates.notice <= i.now.millis {
@@ -113,6 +117,28 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   return .init(
     component, "missing",
     "\(name) is off, because macOS does not allow it. Needs you at the Mac: click Grant.", .fault)
+}
+
+private func addressRow(_ i: HealthInputs) -> HealthRow {
+  if let name = i.address.name, let told = i.startedWith, told.name != name {
+    return .init(
+      "address", "changed",
+      "This Mac has a new address on your private network. Quit Xinu Host and open it again.",
+      .fault)
+  }
+  switch i.address.route {
+  case .published:
+    return .init("address", "ok", "Your devices reach this Mac over your private network.", .fine)
+  case .notPublished:
+    return .init(
+      "address", "not_published",
+      "Your phone cannot reach this Mac yet. Run this in Terminal: \(i.address.command)", .fault)
+  case .notKnown:
+    return .init(
+      "address", "unknown",
+      "Whether your phone can reach this Mac could not be checked. Is the private network on?",
+      .notice)
+  }
 }
 
 private func postureRow(_ finding: PostureFinding) -> HealthRow? {
