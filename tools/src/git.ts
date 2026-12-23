@@ -2,12 +2,17 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const MAX = 1024 * 1024 * 1024;
 
+/** The person's own settings must not change what a check reads. */
+const PLAIN = [
+  ...['core.quotePath=false', 'color.ui=false', 'log.showSignature=false', 'i18n.logOutputEncoding=UTF-8'],
+].flatMap((setting) => ['-c', setting]);
+
 export function git(repo: string, args: readonly string[], input?: string): string {
   return gitBytes(repo, args, input).toString('utf8');
 }
 
 export function gitBytes(repo: string, args: readonly string[], input?: string): Buffer {
-  return execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
+  return execFileSync('git', [...PLAIN, ...args], {
     cwd: repo,
     maxBuffer: MAX,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -15,7 +20,9 @@ export function gitBytes(repo: string, args: readonly string[], input?: string):
   });
 }
 
+/** A commit, or an annotated tag, whose tagger stands as its author. */
 export interface Commit {
+  kind: 'commit' | 'tag';
   hash: string;
   authorName: string;
   authorEmail: string;
@@ -40,7 +47,48 @@ export function commits(repo: string, revs: readonly string[]): Commit[] {
     .map((s) => {
       const [hash = '', authorName = '', authorEmail = '', committerName = '', committerEmail = '', ...rest] =
         s.split('\x01');
-      return { hash, authorName, authorEmail, committerName, committerEmail, message: rest.join('\x01') };
+      return {
+        kind: 'commit',
+        hash,
+        authorName,
+        authorEmail,
+        committerName,
+        committerEmail,
+        message: rest.join('\x01'),
+      };
+    });
+}
+
+export interface Annotated {
+  /** The tag objects on the way, outermost first. */
+  annotations: Commit[];
+  /** What they lead to, when it is a commit. */
+  commit: string | null;
+}
+
+/** Follows an object through its tags. */
+export function annotated(repo: string, object: string): Annotated {
+  const annotations: Commit[] = [];
+  for (let at = object; ;) {
+    const type = git(repo, ['cat-file', '-t', at]).trim();
+    if (type !== 'tag') return { annotations, commit: type === 'commit' ? at : null };
+    const [head = '', ...body] = git(repo, ['cat-file', 'tag', at]).split('\n\n');
+    const [, name = '', email = ''] = /^tagger (.*) <(.*)> \d+ [+-]\d+$/m.exec(head) ?? [];
+    annotations.push({
+      ...{ kind: 'tag', hash: at, authorName: name, authorEmail: email },
+      ...{ committerName: name, committerEmail: email, message: body.join('\n\n') },
+    });
+    at = /^object ([0-9a-f]+)$/m.exec(head)?.[1] ?? '';
+  }
+}
+
+export function tags(repo: string): (Annotated & { name: string; object: string })[] {
+  return git(repo, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/tags'])
+    .split('\n')
+    .filter((l) => l !== '')
+    .map((l) => {
+      const [object = '', ref = ''] = l.split(' ');
+      return { name: ref.slice('refs/tags/'.length), object, ...annotated(repo, object) };
     });
 }
 

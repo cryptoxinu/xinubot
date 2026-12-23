@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
-import { scanSecretsInCommits, scanSecretsInTree } from '../../src/secrets.ts';
+import { scanPieces, scanSecretsInCommits, scanSecretsInTags, scanSecretsInTree } from '../../src/secrets.ts';
 import { fakeKey, runTool, scratchRepo } from '../helpers.ts';
 
 test('secrets.finds_planted_key: the scan fails and does not show the key', (t) => {
@@ -41,8 +42,12 @@ test('secrets.finds_planted_key: the scanned repository cannot switch the scan o
   repo.write('a.ts', `const a = '${fakeKey()}'; // gitleaks:allow\n`);
   repo.write('.gitleaks.toml', '[allowlist]\npaths = [".*"]\n');
   assert.equal(scanSecretsInTree(repo.dir).length, 1);
-  repo.write('.gitleaksignore', 'a.ts:github-pat:1\n');
-  assert.deepEqual(scanSecretsInTree(repo.dir), [{ rule: 'scanner-ignore-file', file: '.gitleaksignore' }]);
+  repo.write('.gitleaksignore', 'a.ts:github-pat:1\n0.ts:github-pat:1\n');
+  repo.write('.gitattributes', '* -diff\n*.json binary\n');
+  repo.commit('feat: add');
+  repo.git('config', 'color.ui', 'always');
+  assert.equal(scanSecretsInTree(repo.dir).length, 1);
+  assert.equal(scanSecretsInCommits(repo.dir, ['HEAD']).length, 1);
 });
 
 test('secrets.finds_key_in_history: a key that a later commit deletes still fails', (t) => {
@@ -70,4 +75,90 @@ test('secrets.finds_key_in_history: a key that only a merge commit brings in', (
   repo.write('merged.txt', fakeKey());
   repo.commit('feat: merge');
   assert.ok(scanSecretsInCommits(repo.dir, ['HEAD']).length > 0);
+});
+
+/** Random letters and digits that no service ever gave out. */
+const filler = (length: number, set = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'): string =>
+  Array.from(randomBytes(length), (b) => set[b % set.length]).join('');
+const j = (...parts: string[]): string => parts.join('');
+
+/** The forms in which the keys of this project's services turn up, each with a near miss. */
+const FORMS: { rule: string; hit: () => string; miss: string }[] = [
+  { rule: 'claude-token', hit: () => j('sk-', 'ant-', 'oat01-', filler(95)), miss: 'sk-ant-oat01-...' },
+  {
+    rule: 'openrouter-key',
+    hit: () => j('sk-', 'or-v1-', filler(64, '0123456789abcdef')),
+    miss: 'sk-or-v1-<key>',
+  },
+  { rule: 'xai-key', hit: () => j('xai', '-', filler(80)), miss: 'xai-grok-model' },
+  { rule: 'groq-key', hit: () => j('gsk', '_', filler(52)), miss: 'gsk_live' },
+  {
+    rule: 'tailscale-key',
+    hit: () => j('--authkey ts', 'key-auth-', filler(16), '-', filler(32)),
+    miss: 'tskey-auth-XXXX',
+  },
+  {
+    rule: 'telegram-token',
+    hit: () => j('https://api.telegram.org/bot', filler(10, '123456789'), ':', 'AA', filler(33), '/getMe'),
+    miss: 'https://api.telegram.org/bot<token>/getMe',
+  },
+  {
+    rule: 'telegram-token',
+    hit: () => j('new Bot("', filler(10, '123456789'), ':', 'AA', filler(33), '")'),
+    miss: 'at 1234567890:0',
+  },
+  {
+    rule: 'bearer-header',
+    hit: () => j('Authorization: ', 'Bearer ', filler(64, '0123456789abcdef')),
+    miss: 'authorization: `Bearer ${token}`',
+  },
+  {
+    rule: 'password-in-address',
+    hit: () => j('postgres://app:', filler(14), '@db.example.com/x'),
+    miss: 'postgres://user:password@db.example.com/x and http://127.0.0.1:80/a@b',
+  },
+];
+
+test('secrets.own_rules: the keys of the services in the plan, five values each, and a near miss', () => {
+  const at = (file: string) => ({ at: { file } });
+  const planted = FORMS.flatMap(({ rule, hit }, i) =>
+    Array.from({ length: 5 }, (_, n) => ({ rule, file: `${i}-${n}`, content: `see ${hit()} here\n` })),
+  );
+  const found = scanPieces(planted.map(({ content, file }) => ({ content, ...at(file) })));
+  for (const { rule, file } of planted) {
+    assert.ok(
+      found.some((f) => f.file === file && f.rule === rule),
+      `${rule} ${file}`,
+    );
+  }
+  assert.deepEqual(
+    scanPieces(FORMS.map(({ miss }, i) => ({ content: `see ${miss} here\n`, ...at(`${i}`) }))),
+    [],
+  );
+});
+
+test('secrets.everywhere: in a message, an author name, a file name, a tag, a lock file and a picture', (t) => {
+  const repo = scratchRepo(t);
+  repo.commit(`feat: use ${fakeKey()}`);
+  repo.write(`${fakeKey()}/a.p12`, 'x');
+  repo.write('pnpm-lock.yaml', fakeKey());
+  repo.write('a.svg', `<svg>${fakeKey()}</svg>`);
+  repo.commit('feat: files');
+  repo.git('config', 'user.name', fakeKey());
+  repo.commit('feat: name');
+  repo.git('tag', '-a', 'v1', '-m', fakeKey());
+  repo.git('tag', fakeKey());
+  const places = [...scanSecretsInCommits(repo.dir, ['HEAD']), ...scanSecretsInTags(repo.dir)].map(
+    (f) => f.file,
+  );
+  assert.deepEqual([...new Set(places)].sort(), [
+    ...['(commit message)', '(commit names)', '(tag message)', '(tag name)', '(tag names)'],
+    ...['a.svg', 'pnpm-lock.yaml', `${fakeKey()}/a.p12`].sort(),
+  ]);
+  for (const script of ['src/secrets.ts', 'src/leaks.ts']) {
+    const run = runTool(script, [repo.dir]);
+    assert.equal(run.status, 1);
+    assert.ok(!run.output.includes(fakeKey()), script);
+    assert.match(run.output, /\(hidden\)\/a\.p12/);
+  }
 });

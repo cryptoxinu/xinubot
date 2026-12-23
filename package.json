@@ -26,7 +26,7 @@
     "check:parity": "node tools/check-parity.ts",
     "check:vulns": "node tools/src/vulns.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:vulns",
-    "hooks:install": "git config core.hooksPath tools/hooks",
+    "hooks:install": "node tools/src/install-hook.ts",
     "xcode:generate": "node tools/src/xcode-generate.ts"
   },
   "devDependencies": {

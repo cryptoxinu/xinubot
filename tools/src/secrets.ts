@@ -1,62 +1,145 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { toolPath } from './fetch-tools.ts';
+import { type Commit, commits, readBlobs, tags, treeFiles, versions } from './git.ts';
 import { ROOT, type Finding, isMain, report } from './lib.ts';
+import { scannerConfig } from './secret-rules.ts';
+import { hideNames } from './show.ts';
 
 interface GitleaksFinding {
   RuleID: string;
   File: string;
   StartLine: number;
-  Commit: string;
 }
 
-/** The scanner obeys this file in the tree it scans, whatever its options say, so the file itself is a finding. */
-const IGNORE_FILE = '.gitleaksignore';
+/** A text to scan and what to say about a find in it. */
+export interface Piece {
+  content: Buffer | string;
+  at: Omit<Finding, 'rule' | 'line'>;
+  /** Findings name the line. Not wanted where `content` was put together here. */
+  lines?: boolean;
+}
 
-/** Runs the scanner with redaction on and keeps only rule, file, line and commit. Its own output is not shown. */
-function gitleaks(repo: string, args: readonly string[]): Finding[] {
-  if (existsSync(join(repo, IGNORE_FILE))) return [{ rule: 'scanner-ignore-file', file: IGNORE_FILE }];
+/** Some of the scanner's rules look at the kind of a file. Every other name goes in as plain text. */
+const KEPT = new Set([
+  '.yaml',
+  '.yml',
+  '.tf',
+  '.hcl',
+  '.config',
+  '.json',
+  '.ts',
+  '.js',
+  '.swift',
+  '.sh',
+  '.toml',
+]);
+
+/**
+ * Scans copies under names of our own. So nothing in a repository can weaken the scan: no attribute, setting, ignore
+ * file or path that the scanner skips by itself, such as a lock file or a picture. The scanner redacts, and of its
+ * report only the rule and the place are used.
+ */
+export function scanPieces(pieces: readonly Piece[]): Finding[] {
+  if (pieces.length === 0) return [];
   const dir = mkdtempSync(join(tmpdir(), 'xinu-secrets-'));
+  const copies = mkdtempSync(join(tmpdir(), 'xinu-secrets-in-'));
   try {
+    for (const [i, { content, at }] of pieces.entries()) {
+      const kind = extname(at.file).toLowerCase();
+      writeFileSync(join(copies, `${i}${KEPT.has(kind) ? kind : '.txt'}`), content);
+    }
     const out = join(dir, 'report.json');
-    // A configuration of our own keeps one in the scanned tree from changing the rules.
     const config = join(dir, 'config.toml');
-    writeFileSync(config, '[extend]\nuseDefault = true\n');
+    writeFileSync(config, scannerConfig());
     const run = spawnSync(
       toolPath('gitleaks'),
       [
-        ...args,
-        ...['--config', config, '--gitleaks-ignore-path', dir, '--ignore-gitleaks-allow'],
+        ...['dir', '.', '--config', config, '--gitleaks-ignore-path', dir, '--ignore-gitleaks-allow'],
         ...['--redact=100', '--no-banner', '--log-level', 'error', '--max-decode-depth', '5'],
         ...['--report-format', 'json', '--report-path', out, '--exit-code', '3'],
       ],
-      { cwd: repo, encoding: 'utf8' },
+      { cwd: copies, encoding: 'utf8' },
     );
     if (run.status !== 0 && run.status !== 3) throw new Error(`the secret scanner failed with ${run.status}`);
-    const found = JSON.parse(readFileSync(out, 'utf8')) as GitleaksFinding[] | null;
-    return (found ?? []).map((f) => ({
-      rule: f.RuleID,
-      file: f.File,
-      line: f.StartLine,
-      ...(f.Commit === '' ? {} : { commit: f.Commit }),
-    }));
+    const found = (JSON.parse(readFileSync(out, 'utf8')) as GitleaksFinding[] | null) ?? [];
+    const said = new Map<string, Finding>();
+    for (const f of found) {
+      const piece = pieces[Number(basename(f.File).split('.')[0])];
+      if (piece === undefined) throw new Error('the secret scanner named an unknown file');
+      const line = piece.lines === false ? {} : { line: f.StartLine };
+      const finding: Finding = { rule: f.RuleID, ...piece.at, ...line };
+      said.set(JSON.stringify(finding), finding);
+    }
+    return [...said.values()].sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(copies, { recursive: true, force: true });
   }
 }
 
-/** Scans what these `git log` arguments select, merges included. */
+/** The names that travel with a commit or a tag. */
+const people = (c: Commit): string =>
+  [c.authorName, c.authorEmail, c.committerName, c.committerEmail].join('\n');
+
+export const messagePieces = (list: readonly Commit[]): Piece[] =>
+  list.flatMap((c) => [
+    { content: c.message, at: { file: `(${c.kind} message)`, commit: c.hash } },
+    { content: people(c), at: { file: `(${c.kind} names)`, commit: c.hash }, lines: false },
+  ]);
+
+/** A file name is scanned with the names of its folders, one a line. */
+const namePiece = (path: string, commit?: string): Piece => ({
+  content: path.replaceAll('/', '\n'),
+  at: { file: path, note: 'in the file name', ...(commit === undefined ? {} : { commit }) },
+  lines: false,
+});
+
+/** Scans every file version, name and message of these commits, merges included. */
 export function scanSecretsInCommits(repo: string, revs: readonly string[]): Finding[] {
-  return gitleaks(repo, ['git', `--log-opts=-m ${revs.join(' ')}`, '.']);
+  const list = versions(repo, revs);
+  const blobs = readBlobs(
+    repo,
+    list.map((v) => v.blob),
+  );
+  // One finding for each content; under a second name it is the same secret.
+  const first = new Map(list.toReversed().map((v) => [v.blob, v]));
+  const names = new Map(list.toReversed().map((v) => [v.path, v]));
+  return scanPieces([
+    ...[...first.values()].map((v) => ({
+      content: blobs.get(v.blob) ?? '',
+      at: { file: v.path, commit: v.commit },
+    })),
+    ...[...names.values()].map((v) => namePiece(v.path, v.commit)),
+    ...messagePieces(commits(repo, revs)),
+  ]);
 }
 
 export function scanSecretsInTree(repo: string): Finding[] {
-  return gitleaks(repo, ['dir', '.']).filter((f) => !/(^|\/)(node_modules|\.cache|\.git)\//.test(f.file));
+  const files = treeFiles(repo).filter((f) => lstatSync(join(repo, f), { throwIfNoEntry: false })?.isFile());
+  return scanPieces([
+    ...files.map((f) => ({ content: readFileSync(join(repo, f)), at: { file: f } })),
+    ...files.map((f) => namePiece(f)),
+  ]);
+}
+
+/** The names and messages of the tags a repository has. */
+export function scanSecretsInTags(repo: string): Finding[] {
+  const list = tags(repo);
+  return scanPieces([
+    ...list.map((t) => ({ content: t.name, at: { file: '(tag name)', commit: t.object }, lines: false })),
+    ...messagePieces(list.flatMap((t) => t.annotations)),
+  ]);
 }
 
 if (isMain(import.meta.url)) {
   const repo = process.argv[2] ?? ROOT;
-  report('check:secrets', [...scanSecretsInCommits(repo, ['HEAD']), ...scanSecretsInTree(repo)]);
+  const found = [
+    ...scanSecretsInCommits(repo, ['HEAD']),
+    ...scanSecretsInTree(repo),
+    ...scanSecretsInTags(repo),
+  ];
+  report('check:secrets', hideNames(found));
 }

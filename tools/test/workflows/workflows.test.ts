@@ -14,6 +14,14 @@ const CHECKOUT = `
         with:
           persist-credentials: false`;
 
+const HISTORY = `
+  history:
+    runs-on: ubuntu-24.04
+    steps:${CHECKOUT}
+          fetch-depth: 0
+      - run: pnpm check:secrets
+      - run: pnpm check:leaks`;
+
 interface Parts {
   on?: string;
   top?: string;
@@ -30,6 +38,7 @@ jobs:
     runs-on: ${p.runsOn ?? 'ubuntu-24.04'}
 ${p.job ?? ''}
     steps:${p.steps ?? CHECKOUT}
+${HISTORY}
 `;
 const MANUAL = '\n  workflow_dispatch:';
 const SECRET = '\n      - env:\n          K: ${{ secrets.KEY }}\n        run: ./go';
@@ -169,6 +178,65 @@ const bad: [string, string, Parts, string][] = [
     'checkout-keeps-credentials',
   ],
   [
+    'a pin without room for its version',
+    'ci.yml',
+    { steps: `\n      - { uses: a/b@${SHA} }` },
+    'action-not-pinned',
+  ],
+  ['checkout in capitals', 'ci.yml', uses(`Actions/Checkout@${SHA} # v7`), 'checkout-keeps-credentials'],
+  ['a container by tag', 'ci.yml', { job: '    container: node:26' }, 'image-not-pinned'],
+  ['a service by tag', 'ci.yml', { job: '    services: { db: { image: "x:1" } }' }, 'image-not-pinned'],
+  [
+    'a shell from an expression',
+    'ci.yml',
+    { steps: '\n      - run: x\n        shell: ${{ inputs.s }}' },
+    'expression-in-script',
+  ],
+  [
+    'a folder from an expression',
+    'ci.yml',
+    { steps: '\n      - run: x\n        working-directory: ${{ github.head_ref }}' },
+    'expression-in-script',
+  ],
+  [
+    'a default shell from an expression',
+    'ci.yml',
+    { job: '    defaults: { run: { shell: "${{ inputs.s }}" } }' },
+    'expression-in-script',
+  ],
+  [
+    'a title in a script action',
+    'ci.yml',
+    {
+      steps: `\n      - uses: a/b@${SHA} # v1\n        with:\n          script: say(\${{ github.event.issue.title }})`,
+    },
+    'expression-in-script',
+  ],
+  ['eval', 'ci.yml', run('eval "$TITLE"'), 'script-runs-values'],
+  [
+    'a value into the environment of later steps',
+    'ci.yml',
+    run('echo "$T" >> "$GITHUB_ENV"'),
+    'script-runs-values',
+  ],
+  ['a job that may write', 'ci.yml', { job: '    permissions: { packages: write }' }, 'write-permission'],
+  ['a job that may write everything', 'mac.yml', { job: '    permissions: write-all' }, 'write-permission'],
+  [
+    'a secret after a text with braces',
+    'ci.yml',
+    { steps: SECRET.replace('secrets.KEY', "format('}}', 1) && secrets.A") },
+    'secret-not-allowed',
+  ],
+  [
+    'the cache of the package manager in a release',
+    'release-mac.yml',
+    {
+      on: MANUAL,
+      steps: `\n      - uses: a/b@${SHA} # v5\n        with:\n          package-manager-cache: true`,
+    },
+    'cache-in-release',
+  ],
+  [
     'a cache in a release',
     'release-mac.yml',
     { on: MANUAL, steps: `\n      - uses: actions/cache@${SHA} # v5` },
@@ -235,6 +303,21 @@ test('workflows.table: composite actions and reusable workflows are checked too'
   ]);
 });
 
+test('workflows.table: the jobs that read the history stay whole', () => {
+  const changes: [string, string][] = [
+    ['  history:', '  other:'],
+    ['fetch-depth: 0', 'fetch-depth: 1'],
+    ['      - run: pnpm check:leaks', '      - run: pnpm check:leaks || true'],
+    ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        continue-on-error: true'],
+    ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        if: false'],
+  ];
+  for (const [from, to] of changes) {
+    assert.ok(flow().includes(from));
+    assert.deepEqual(rulesOf('ci.yml', flow().replace(from, to)), ['history-job-changed'], to);
+  }
+  assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
+});
+
 test('workflows.table: the real workflows pass', () => {
   assert.deepEqual(checkAll(ROOT), []);
 });
@@ -256,13 +339,14 @@ test('workflows.guard_scripts: the sentinel job needs a well formed value and ne
 
 test('workflows.guard_scripts: the guard job wants no value and a token that is refused with 403', async (t: TestContext) => {
   let answer = 403;
+  let headers: Record<string, string> = {};
   const asked: { method: string | undefined; url: string | undefined; body: string }[] = [];
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (d: Buffer) => (body += d.toString()));
     request.on('end', () => {
       asked.push({ method: request.method, url: request.url, body });
-      response.writeHead(answer).end('{}');
+      response.writeHead(answer, headers).end('{}');
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -280,6 +364,10 @@ test('workflows.guard_scripts: the guard job wants no value and a token that is 
   assert.equal((JSON.parse(asked[0]?.body ?? '{}') as { sha: string }).sha, '0'.repeat(40));
   for (answer of [200, 201, 401, 404, 422, 500]) assert.equal((await guard()).status, 1, String(answer));
   answer = 403;
+  for (headers of [{ 'x-ratelimit-remaining': '0' }, { 'retry-after': '60' }])
+    assert.equal((await guard()).status, 1);
+  headers = { 'x-ratelimit-remaining': '9' };
+  assert.equal((await guard()).status, 0);
   const leaked = await guard({ XINU_SENTINEL: VALUE });
   assert.equal(leaked.status, 1);
   assert.ok(!leaked.output.includes(VALUE) && !fine.output.includes('token-canary'));

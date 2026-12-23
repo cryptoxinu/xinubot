@@ -23,7 +23,9 @@ export async function tokenIsReadOnly(env: Env): Promise<boolean> {
     signal: AbortSignal.timeout(30_000),
   });
   await answer.body?.cancel();
-  return answer.status === 403;
+  // A used-up limit is answered with 403 too, and says nothing about the token.
+  const limited = answer.headers.get('x-ratelimit-remaining') === '0' || answer.headers.has('retry-after');
+  return answer.status === 403 && !limited;
 }
 
 if (isMain(import.meta.url)) {

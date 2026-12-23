@@ -13,6 +13,11 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref?: str
   'release-mac.yml': { environment: 'release', ref: "startsWith(github.ref, 'refs/tags/mac-v')" },
 };
 
+/** The jobs that may ask for a write permission, as `<file>/<job>`. None yet; a lane that needs one adds it here. */
+const MAY_WRITE: readonly string[] = [];
+/** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
+const HISTORY_JOBS: Readonly<Record<string, string>> = { 'ci.yml': 'history', 'pushed.yml': 'pushed' };
+
 /** An action or workflow of this repository, inside the folder that this check covers. */
 const LOCAL = /^\.\/\.github\/(?!.*\.\.)[\w./-]+$/;
 
@@ -30,7 +35,7 @@ function triggers(on: unknown): Map_ {
 /** The names of secrets in expressions. `secrets` without a plain name, such as `secrets[x]`, counts as `*`. */
 function secretsIn(value: unknown): string[] {
   const names: string[] = [];
-  for (const [, expression = ''] of text(value).matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+  for (const [, expression = ''] of text(value).matchAll(/\$\{\{((?:'(?:[^']|'')*'|[^'])*?)\}\}/g)) {
     for (const m of expression.matchAll(/(?<![\w.])secrets(?:\s*\.\s*([A-Za-z_]\w*))?/gi))
       names.push(m[1] ?? '*');
   }
@@ -54,6 +59,27 @@ function schedulesAllowed(schedule: unknown, jobs: Map_): boolean {
   );
 }
 
+/** Whether every image in this part of a workflow is named by its digest. */
+function imagesPinned(value: unknown): boolean {
+  if (Array.isArray(value)) return value.every(imagesPinned);
+  if (!isMap(value)) return true;
+  return Object.entries(value).every(([key, inner]) => {
+    if (key !== 'image' && !(key === 'container' && typeof inner === 'string')) return imagesPinned(inner);
+    return /@sha256:[0-9a-f]{64}$/.test(text(inner));
+  });
+}
+
+/** The job reads the whole history with both checks, and a failure of either fails it. */
+function historyWhole(job: Map_): boolean {
+  const steps = list(job['steps']).map(map);
+  const ran = steps.map((s) => s['run']);
+  const depth = steps.some(
+    (s) => /^actions\/checkout@/i.test(text(s['uses'])) && map(s['with'])['fetch-depth'] === 0,
+  );
+  const loose = [job, ...steps].some((s) => s['continue-on-error'] !== undefined || s['if'] !== undefined);
+  return depth && !loose && ran.includes('pnpm check:secrets') && ran.includes('pnpm check:leaks');
+}
+
 /** Rules 10 to 14 of lane L00 for one workflow or composite action. */
 export function checkWorkflow(file: string, source: string): Finding[] {
   const found: Finding[] = [];
@@ -69,9 +95,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
   if (!isMap(doc)) return [{ rule: 'unreadable', file }];
 
   // Read from the text: the version stands in a comment, which the parser drops.
+  let seen = 0;
   for (const [i, line] of source.split('\n').entries()) {
     const m = /^\s*(?:-\s*)?["']?uses["']?\s*:\s*(.*)$/.exec(line);
     if (m === null) continue;
+    seen += 1;
     const pinned = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*$/.test((m[1] ?? '').trim());
     const local = LOCAL.test((m[1] ?? '').trim());
     if (!pinned && !local) found.push({ rule: 'action-not-pinned', file, line: i + 1 });
@@ -82,16 +110,22 @@ export function checkWorkflow(file: string, source: string): Finding[] {
   const steps = Object.values(jobs).flatMap((j) => list(map(j)['steps']).map(map));
   // The same from the parsed form, so that no way of writing `uses` escapes the look at the text.
   const uses = [...steps.map((s) => s['uses']), ...Object.values(jobs).map((j) => map(j)['uses'])];
+  // One that the look at the text did not see is written in a form that has no room for the version.
+  if (uses.filter((u) => u !== undefined).length > seen)
+    add('action-not-pinned', 'write it on a line of its own');
   for (const u of uses.filter((x) => x !== undefined)) {
     if (!/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(text(u)) && !LOCAL.test(text(u))) add('action-not-pinned');
   }
   for (const s of steps) {
     // Stricter than naming the untrusted fields: an input or a variable can carry one of them too.
-    if (text(s['run']).includes('${{')) add('expression-in-script');
-    if (/^actions\/checkout@/.test(text(s['uses'])) && map(s['with'])['persist-credentials'] !== false) {
+    const scripts = [s['run'], s['shell'], s['working-directory'], map(s['with'])['script']];
+    if (scripts.some((v) => text(v).includes('${{'))) add('expression-in-script');
+    if (/\beval\b|GITHUB_ENV|GITHUB_PATH/.test(text(s['run']))) add('script-runs-values');
+    if (/^actions\/checkout@/i.test(text(s['uses'])) && map(s['with'])['persist-credentials'] !== false) {
       add('checkout-keeps-credentials');
     }
   }
+  if (!imagesPinned(doc)) add('image-not-pinned');
   if (action) {
     if (secretsIn(doc).length > 0) add('secret-not-allowed', 'composite action');
     return found;
@@ -104,6 +138,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
     add('schedule-not-allowed');
   if (JSON.stringify(doc['permissions']) !== JSON.stringify({ contents: 'read' }))
     add('permissions-not-read-only');
+  for (const part of [doc, ...Object.values(jobs).map(map)]) {
+    if (text(part['defaults']).includes('${{')) add('expression-in-script', 'defaults');
+  }
+  const history = HISTORY_JOBS[name];
+  if (history !== undefined && !historyWhole(map(jobs[history]))) add('history-job-changed', history);
   if (secretsIn({ ...doc, jobs: null }).length > 0) add('secret-not-allowed', 'outside a job');
 
   const secretRule = SECRET_WORKFLOWS[name];
@@ -118,6 +157,9 @@ export function checkWorkflow(file: string, source: string): Finding[] {
     const reusable = job['uses'] !== undefined;
     if (!reusable && (labels.length === 0 || labels.flat().some((l) => !HOSTED.includes(text(l))))) {
       add('runner-not-hosted', id);
+    }
+    if (name !== 'evals.yml' && writes(job['permissions']) && !MAY_WRITE.includes(`${name}/${id}`)) {
+      add('write-permission', id);
     }
     if (reusable && job['secrets'] !== undefined) add('secret-not-allowed', id);
     if (name === 'evals.yml') {
@@ -137,7 +179,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
     }
     if (secretRule !== undefined) {
       const cached = list(job['steps']).some(
-        (s) => /^actions\/cache/.test(text(map(s)['uses'])) || map(map(s)['with'])['cache'] !== undefined,
+        (s) =>
+          /^actions\/cache/i.test(text(map(s)['uses'])) ||
+          ['cache', 'package-manager-cache'].some(
+            (k) => ![undefined, false].includes(map(map(s)['with'])[k] as false),
+          ),
       );
       if (cached) add('cache-in-release', id);
     }

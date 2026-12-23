@@ -1,116 +1,126 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type Commit, commits, git, readBlobs, versions } from './git.ts';
-import { applyAllow, loadAllow, scanCommits } from './leaks.ts';
+import { type Commit, annotated, commits, git, readBlobs, versions } from './git.ts';
+import { applyAllow, loadAllow, scanAnnotation, scanCommits, scanText } from './leaks.ts';
 import { type Finding, formatFinding, isMain } from './lib.ts';
-import { scanSecretsInCommits } from './secrets.ts';
+import { privateWords, wordFinder } from './private-words.ts';
+import { messagePieces, scanPieces, scanSecretsInCommits } from './secrets.ts';
+import { hideNames } from './show.ts';
 
-const NOREPLY = /^([^@\s]+@users\.noreply\.github\.com|noreply@github\.com)$/i;
 const NONE = /^0+$/;
 
-/** The private words, lower case. Throws, with instructions and never a word, when there is no list. */
-export function privateWords(path: string): string[] {
-  const words = existsSync(path)
-    ? readFileSync(path, 'utf8')
-        .split('\n')
-        .map((l) => l.trim().toLowerCase())
-        .filter((l) => l !== '' && !l.startsWith('#'))
-    : [];
-  if (words.length > 0) return words;
-  throw new Error(
-    `The private word list is missing or empty: ${path}\n` +
-      'Create it with one word or phrase a line: your names, employer, addresses, host names, project names.\n' +
-      'It stays on this machine. XINU_PRIVATE_WORDS can name another file.',
-  );
+type Lines = (text: string) => number[];
+
+const wordsIn = (find: Lines, text: string, at: Omit<Finding, 'rule' | 'line'>): Finding[] =>
+  find(text).map((line) => ({ rule: 'private-word', ...at, line }));
+/** The same where a line number says nothing. */
+const wordIn = (find: Lines, text: string, at: Omit<Finding, 'rule' | 'line'>): Finding[] =>
+  find(text).length > 0 ? [{ rule: 'private-word', ...at }] : [];
+
+/** Text in another encoding than UTF-8 is read as Latin-1, so that its accents are seen. */
+function decoded(content: Buffer): string {
+  const text = content.toString('utf8');
+  return text.includes('\uFFFD') ? content.toString('latin1') : text;
 }
 
-function matcher(words: readonly string[]): (text: string) => boolean {
-  const parts = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
-  return (text) => pattern.test(text);
-}
+const wordsInAnnotation = (find: Lines, c: Commit): Finding[] => [
+  ...wordsIn(find, c.message, { file: `(${c.kind} message)`, commit: c.hash }),
+  // The names one by one, so that two of them never read as one phrase.
+  ...wordIn((t) => t.split('\n').flatMap(find), [c.authorName, c.committerName].join('\n'), {
+    file: c.kind === 'tag' ? '(tagger name)' : '(author or committer name)',
+    commit: c.hash,
+  }),
+  ...wordIn((t) => t.split('\n').flatMap(find), [c.authorEmail, c.committerEmail].join('\n'), {
+    file: `(${c.kind} address)`,
+    commit: c.hash,
+  }),
+];
 
 function wordFindings(
   repo: string,
   revs: readonly string[],
   list: readonly Commit[],
-  words: string[],
+  find: Lines,
 ): Finding[] {
-  const hit = matcher(words);
-  const found: Finding[] = [];
-  const inLines = (text: string, file: string, commit: string): void => {
-    for (const [i, line] of text.split('\n').entries()) {
-      if (hit(line)) found.push({ rule: 'private-word', file, line: i + 1, commit });
-    }
-  };
   const files = versions(repo, revs);
   const blobs = readBlobs(
     repo,
     files.map((v) => v.blob),
   );
-  for (const v of files) {
-    if (hit(v.path)) found.push({ rule: 'private-word', file: '(file name)', commit: v.commit });
-    inLines(
-      (blobs.get(v.blob) ?? Buffer.alloc(0)).toString('utf8'),
-      hit(v.path) ? '(file)' : v.path,
-      v.commit,
-    );
-  }
-  for (const c of list) {
-    inLines(c.message, '(commit message)', c.hash);
-    if (hit(c.authorName) || hit(c.committerName)) {
-      found.push({ rule: 'private-word', file: '(author or committer name)', commit: c.hash });
-    }
-  }
-  return found;
+  return [
+    ...files.flatMap((v) => [
+      ...wordIn(find, v.path, { file: v.path, commit: v.commit, note: 'in the file name' }),
+      ...wordsIn(find, decoded(blobs.get(v.blob) ?? Buffer.alloc(0)), { file: v.path, commit: v.commit }),
+    ]),
+    ...list.flatMap((c) => wordsInAnnotation(find, c)),
+  ];
 }
 
 /** Everything wrong with the commits these arguments select. */
-export function checkOutgoing(repo: string, revs: readonly string[], words: string[]): Finding[] {
+export function checkOutgoing(repo: string, revs: readonly string[], find: Lines): Finding[] {
   const list = commits(repo, revs);
   if (list.length === 0) return [];
   return [
     ...scanSecretsInCommits(repo, revs),
     ...applyAllow(scanCommits(repo, revs), loadAllow()),
-    ...wordFindings(repo, revs, list, words),
-    ...list
-      .filter((c) => !NOREPLY.test(c.authorEmail) || !NOREPLY.test(c.committerEmail))
-      .map((c): Finding => ({ rule: 'author-address', file: '(commit)', commit: c.hash })),
+    ...wordFindings(repo, revs, list, find),
   ];
 }
 
-/** The arguments that select what one pushed ref would send, given git's line for it on standard input. */
-export function outgoing(repo: string, remote: string, line: string): string[] | null {
-  const [, localSha = '', , remoteSha = ''] = line.split(' ');
-  if (localSha === '' || NONE.test(localSha)) return null;
-  const known: string[] = [];
-  if (git(repo, ['remote']).split('\n').includes(remote)) known.push(`--remotes=${remote}`);
-  if (!NONE.test(remoteSha)) {
-    try {
-      git(repo, ['cat-file', '-e', `${remoteSha}^{commit}`]);
-      known.push(remoteSha);
-    } catch {
-      // The remote is ahead of us: every commit it is not known to have counts as outgoing.
-    }
-  }
-  return known.length === 0 ? [localSha] : [localSha, '--not', ...known];
+/** The commits that a remote has and we know. Asked of the address itself: a name can point somewhere new. */
+export function knownTo(repo: string, address: string): string[] {
+  const theirs = git(repo, ['ls-remote', address])
+    .split('\n')
+    .map((l) => l.split('\t')[0] ?? '')
+    .filter((sha) => sha !== '');
+  if (theirs.length === 0) return [];
+  // Tags lead to their commit; what we do not have cannot help.
+  return git(
+    repo,
+    ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
+    [...new Set(theirs)].join('\n') + '\n',
+  )
+    .split('\n')
+    .filter((l) => l.endsWith(' commit'))
+    .map((l) => l.split(' ')[0] ?? '');
+}
+
+/** Checks one ref that git is about to send: its name, the tags on it, and the commits the remote lacks. */
+export function checkRef(repo: string, line: string, known: readonly string[], find: Lines): Finding[] {
+  const [, local = '', remoteRef = ''] = line.split(' ');
+  if (local === '' || NONE.test(local)) return [];
+  const { annotations, commit } = annotated(repo, local);
+  const name = { file: '(name of the branch or tag)' };
+  return [
+    ...scanText(remoteRef, name).map(({ rule }) => ({ rule, ...name })),
+    ...wordIn(find, remoteRef, name),
+    ...scanPieces([{ content: remoteRef, at: name, lines: false }, ...messagePieces(annotations)]),
+    ...annotations.flatMap((a) => [...scanAnnotation(a), ...wordsInAnnotation(find, a)]),
+    ...(commit === null
+      ? [{ rule: 'tag-without-commit', ...name }]
+      : checkOutgoing(repo, known.length === 0 ? [commit] : [commit, '--not', ...known], find)),
+  ];
 }
 
 if (isMain(import.meta.url)) {
   try {
     const repo = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
-    const words = privateWords(
-      process.env['XINU_PRIVATE_WORDS'] ?? join(homedir(), '.config', 'xinu', 'private-words.txt'),
+    const find = wordFinder(
+      privateWords(
+        process.env['XINU_PRIVATE_WORDS'] ?? join(homedir(), '.config', 'xinu', 'private-words.txt'),
+      ),
     );
+    const address = process.argv[3] ?? process.argv[2];
+    if (address === undefined) throw new Error('git did not say where the push goes');
+    const known = knownTo(repo, address);
     const found = readFileSync(0, 'utf8')
       .split('\n')
       .filter((l) => l.trim() !== '')
-      .map((l) => outgoing(repo, process.argv[2] ?? '', l))
-      .filter((revs) => revs !== null)
-      .flatMap((revs) => checkOutgoing(repo, revs, words));
+      .flatMap((l) => checkRef(repo, l, known, find));
     if (found.length > 0) {
-      for (const f of found) console.error(formatFinding(f));
+      const shown = hideNames(found, (text) => find(text).length > 0).map(formatFinding);
+      for (const line of new Set(shown)) console.error(line);
       console.error('Push stopped. Nothing was sent.');
       process.exitCode = 1;
     }
