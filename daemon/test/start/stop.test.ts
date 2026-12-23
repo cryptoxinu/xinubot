@@ -61,6 +61,31 @@ test('stop.deadline: a try under way is told, and none begins after it', async (
   assert.deepEqual(began, []);
 });
 
+test('stop.deadline: who waits for a module when the stop begins is told that it is off', async (t) => {
+  for (const ends of [true, false]) {
+    const f = fakeStart(t);
+    const daemon = await f.start([
+      fakeModule('working', {
+        work: (_, tried) =>
+          new Promise((resolve) => {
+            if (ends) tried.signal.addEventListener('abort', () => resolve());
+          }),
+      }),
+      fakeModule('later', { work: () => Promise.resolve() }),
+    ]);
+    await f.clock.advance(0);
+    const answers: unknown[] = [];
+    const settled = f.host?.settled(['working', 'later']).then((r) => answers.push(r));
+    const waiting = daemon.need('working').then((r) => answers.push(r));
+    const stop = daemon.stop();
+    await Promise.all([settled, waiting]);
+    assert.deepEqual(new Set(answers), new Set(['off', { working: 'off', later: 'off' }]));
+    assert.equal(await daemon.need('working'), 'off');
+    await f.clock.advance(10_000);
+    await stop;
+  }
+});
+
 test('stop.deadline: the engine is told at once and has time to write, whatever hangs before it', async (t) => {
   const f = fakeStart(t);
   const hang = (): Promise<void> => new Promise(() => undefined);

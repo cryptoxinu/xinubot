@@ -1,4 +1,5 @@
 /** A process that a test kills. It says on stdout what it has done; the test gives it the folder and the kind of work. */
+import { DEVICE } from './temp-store.ts';
 import { writeSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { systemClock } from '../../src/clock.ts';
@@ -31,7 +32,7 @@ if (what === 'accept') {
   for (let i = 0; ; i++) {
     const text = `kiwi${process.pid}x${i}`;
     const op = {
-      deviceId: 'dev',
+      deviceId: DEVICE,
       clientOpId: text,
       route: 'POST /threads/{id}/messages',
       bodyDigest: 'd',
@@ -54,7 +55,7 @@ if (what === 'accept') {
   }
 }
 if (what === 'transient') {
-  const op = { deviceId: 'dev', clientOpId: 'op-1', route: 'POST /accounts/{id}/oauth/start' } as const;
+  const op = { deviceId: DEVICE, clientOpId: 'op-1', route: 'POST /accounts/{id}/oauth/start' } as const;
   store.claimOp(op);
   if (argument === 'claimed') die();
   store.setOp(op, { status: 'waiting', accountId: argument, generation: 3 });

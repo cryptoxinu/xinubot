@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { takeWriterLock } from '../../src/store/lock.ts';
-import { type TempStore, codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
+import { DEVICE, type TempStore, codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
 
 const CHILD = join(import.meta.dirname, '..', 'support', 'child.ts');
 
@@ -40,7 +40,7 @@ const firstLine = async (c: Child): Promise<void> => {
 };
 
 /** What the child sends with each message. */
-const OP = { deviceId: 'dev', route: 'POST /threads/{id}/messages', bodyDigest: 'd' } as const;
+const OP = { deviceId: DEVICE, route: 'POST /threads/{id}/messages', bodyDigest: 'd' } as const;
 interface Created {
   message: { id: string; clientOpId: string };
 }
@@ -174,7 +174,7 @@ test('store.second_writer: a second process is refused until the first one has g
 
 test('ops.transient: a claim and its state are there after a kill, and nothing else of the operation', async (t) => {
   const s = prepared(t);
-  const op = { deviceId: 'dev', clientOpId: 'op-1', route: 'POST /accounts/{id}/oauth/start' } as const;
+  const op = { deviceId: DEVICE, clientOpId: 'op-1', route: 'POST /accounts/{id}/oauth/start' } as const;
   const accountId = s.newId('acc');
   for (const [argument, kept] of [
     ['claimed', { status: 'claimed' }],
