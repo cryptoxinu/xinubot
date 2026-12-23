@@ -94,10 +94,9 @@ Only these. Do not load the rest of the plan.
   so the turn books plan units, not dollars, and is refused `price_unknown` until that row exists. A readiness check off
   `initialize`; a plan-limit/rate-limit/auth result mapped to the right error code plus a `notice`, so L40's switching
   can take over.
-- **The optional loopback endpoint** (behaviour rule 14): a localhost HTTP endpoint on top of the runtime in the style
-  of the owner's proxy, reachable only from the daemon with a token minted at each start, for the one case where parity
-  needs an always-listening socket. Off by default.
-- The `claude-plan` daemon module and its one line in `daemon/src/modules.ts`.
+- The `claude-plan` daemon module and its one line in `daemon/src/modules.ts`. (There is **no separate network
+  endpoint**: the daemon calls the runtime in its own process, which gives a bot what the owner's proxy gave it without
+  opening another door. The earlier optional loopback endpoint was removed in the round-A audit, L39-A10.)
 
 ## Out of scope
 
@@ -148,8 +147,6 @@ function lockdown(spec: SessionSpec, o: LockdownInput): TransportOptions;
 function buildToolServer(toolset: ToolSet, host: ToolHost): { server: SdkMcpServerConfig; expected: string[] };
 function toolGate(host: { expected: ReadonlySet<string>; onBypass(name: string): void }): CanUseTool;
 class ClaudePlanRuntime implements AgentRuntime { /* bind/start/send/steer/interrupt/stop */ }
-// The optional loopback endpoint (rule 14), a helper the daemon starts; off by default.
-function startLoopback(o: { handle: TurnHandler; log: Logger }): Promise<LoopbackControl>;
 ```
 
 **Tables, no new columns.** `runs.lane = runtime` with `runs.model` naming provider `claude-plan`. `leases`:
@@ -164,8 +161,7 @@ with `runtime(run, exec, policy)` (one `ClaudePlanRuntime` bound to a run on the
 engine (L05) hands the shared tool executor and policy in per turn, so the module wires cleanly in the current tree
 where L05/L06 are not built. `work()` loads the real SDK transport on first use; if the SDK is not installed the module
 is switched **off** (R-101) and a bot set to `claude-plan` falls back to its native model where policy allows. A fake
-transport and a fake executor in a test drive a turn end to end. The loopback endpoint is a helper the daemon starts
-when the owner turns it on, not a wired port.
+transport and a fake executor in a test drive a turn end to end.
 
 **On disk** (mode 0700, on the sensitive-path list, never in a backup set - same shape as L32's `runtimes/`):
 
@@ -173,7 +169,6 @@ when the owner turns it on, not a wired port.
 |---|---|---|
 | `runtimes/claude-plan/<account>/settings/` | the settings files the daemon writes (lockdown); the login lives here, written and read only by Claude Code | content |
 | `runtimes/claude-plan/sessions/<threadId>/` | `work/` (empty working folder, the child's `cwd`), `session.json` (a `RuntimeSession`, no secrets) | content |
-| `run/cp-<8 chars>.sock` | the optional loopback socket, when on; path under ~100 bytes | metadata |
 
 ## Behaviour
 
@@ -194,7 +189,7 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 | 11 | **Redaction.** Prompts and tool results pass the redactor before they reach the child; the child's error output is never logged without the redactor (SEC-112). |
 | 12 | **Sessions, caps, idle.** At most 2 live runtime sessions (shared with L32's cap); a third stops the longest-idle one. An idle session (10 minutes) is stopped and resumed on the next owner message; if resume fails, a new session starts from the handover and the thread says so. The first prompt carries the frozen prefix; volatile context rides on the newest message. A new session after 30 quiet minutes opens with the digest and the last two exchanges (R-117). |
 | 13 | **Usage, readiness, limit signal.** Readiness comes from `initialize`. Each turn's `usage`/`modelUsage`/`total_cost_usd` becomes a `usage` row (`plan_turn: 1`, tokens where reported, cost marked estimated). A plan-limit or rate-limit result ends the turn `provider_quota` with the reset time where given; an auth failure → `needs_sign_in` with a `sign_in` card (rule 15); a capacity error → `provider_capacity`. The daemon never accepts an offer to continue on paid credit. L40 reads these signals to switch. |
-| 14 | **Optional loopback.** When the owner turns it on, a localhost-only HTTP endpoint minted with a fresh bearer token at each start exposes start/prompt/stream/stop over the runtime. Bound to `127.0.0.1`, token required on every request, token discarded at stop; refused from any non-loopback address. It adds no capability the runtime lacks; it exists only for the "always-listening socket" parity row and is off by default. |
+| 14 | **No separate endpoint.** The daemon calls the runtime in its own process. There is no network endpoint, loopback or socket; a bot reaches the runtime only through the engine, like the native lane. (The round-A audit, L39-A10, removed the earlier optional loopback endpoint: it added no capability the in-process call lacks and would have been another door to guard.) |
 | 15 | **Login.** On an expired login the account becomes `needs_sign_in`, the run waits `needs: sign_in`, and an engine `sign_in` card appears. The owner signs in at the Mac with Claude Code's own `claude /login` in this account's settings folder (`xinu models login claude-plan <account>`), then answers "done at the Mac". The daemon learns only "signed in" or "not", from the program's status; it never opens the login file (SEC-094). |
 | 16 | **Crash and purge.** After a daemon crash, start-up kills `claude-plan` children by recorded pid and start time before any new session. A purge that touches a thread stops its session and deletes its folder; the next turn starts a new session from the handover; a restore brings none of it back (SEC-101). Pause and stop kill all children. |
 | 17 | **Account switching is L40's, and for Claude plan it is a card.** This lane never rotates between two plan logins by itself. The owner may pick a login per bot by hand; moving to a different plan login on a limit is a one-tap card (R-147). Moving plan→API, or to another provider, is automatic and is L40's. |
@@ -203,7 +198,7 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 
 - `daemon/src/runtime/claude-plan/`: `contracts.ts` (temporary mirror, L39-CR), `transport.ts` (seam + SDK message
   types), `sdk-transport.ts` (the real adapter, SDK loaded on first use), `lockdown.ts`, `tool-server.ts`, `gate.ts`,
-  `runtime.ts`, `model-client.ts`, `loopback.ts`, `module.ts`, `index.ts`
+  `runtime.ts`, `module.ts`, `index.ts`
 - `daemon/test/support/fake-subscription-transport.ts` (scripted: can stream, call a tool, lie about its tool list, call
   an unknown tool, stall, die, report an expired login, emit usage and an image result), `fake-tool-executor.ts`,
   `fake-policy.ts`, `fake-runtime-deps.ts`
@@ -229,7 +224,6 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 | `steer_is_cancel_and_prompt` | integration | One cancel, one new prompt, no repeated tool call |
 | `approval_wait` | integration | A late approval gives one dispatch and a new turn; denial and expiry give none (rule 9) |
 | `no_token_touch` | integration (Mac) | Code never opens the login file or Keychain item; the child env and arguments hold no token; a canary token appears in no log, row or event |
-| `loopback_guard` | integration | The loopback refuses a request with no/za wrong token and any non-loopback address; the token changes at each start; off by default |
 | `crash_and_purge` | integration | 100 kills: no repeated effect, no orphan process, no repeated prompt; a purged thread's folder is gone and a restore brings none back |
 | `daemon.claude_plan` | integration | The built daemon answers an owner message through the fake transport and the fake executor; with the module off (no executor) the native model answers (R-101) |
 
@@ -253,7 +247,7 @@ spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Ma
 
 | # | What the proxy gave | How L39 does it | Evidence | Verdict |
 |---|---|---|---|---|
-| 1 | A local endpoint always up under launchd | The runtime lives inside the always-on daemon (`xinud` under Xinu Host's launchd); the optional loopback endpoint (rule 14) gives the always-listening socket when wanted, daemon-only, per-start token | `loopback_guard`; daemon start | **Met differently** - one always-on daemon, not a second launchd service; the socket is optional and off by default |
+| 1 | A local endpoint always up under launchd | The runtime lives inside the always-on daemon (`xinud` under Xinu Host's launchd); a bot reaches it in-process through the engine, with no separate endpoint or socket (rule 14) | daemon start (Part 2) | **Not yet (wired at merge)** - the in-process call is the intended equivalent of the proxy's always-up endpoint, but no bot drives it until L05 is merged; the owner would see a `claude-plan` bot answer only after wiring |
 | 2 | Any Claude model by name, switchable per bot | The resolver's model arrives as `SessionSpec.model` and is passed to the SDK `query()` options (`lockdown.model`), so each session runs the bot's chosen model; the session also exposes `setModel`; the Claude catalogue is L04's, L40 resolves the per-bot choice | `claude-plan.lockdown` and `claude-plan.runtime` assert the model is carried to the options; measured sonnet (C1) and opus (C3) draw from the plan | **Met** |
 | 3 | The assistant's own system prompt | `systemPrompt` custom string = Xinu's frozen prefix; never the `claude_code` preset | Measured: C1 ran with our prepended prefix and `apiKeySource:"none"`; `prefix_is_ours` | **Met** |
 | 4 | The assistant's own tools, with calls and results, every built-in off, every call through policy | In-process MCP server of Xinu's 18 tools + pins; `canUseTool` gate to the one executor; `disallowedTools`; tool-list check that stops the session on any non-Xinu tool | Measured: custom MCP tool `mcp__xinutest__echo` connected and appeared in the tool list (C5); built-ins survive flags, so the gate is load-bearing (C1, C2); `toollist_match`, `builtins_denied`, `all_calls_through_policy` | **Met** |
@@ -278,7 +272,7 @@ spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Ma
 | SEC-017, SEC-084 | Pinned executable; clean environment; no secret in it or in arguments |
 | SEC-093 | Lockdown options, the tool-list check, stop on any difference |
 | SEC-094 | Own settings folder; vendor hosts only (through L16's proxy when L17 exists); login token never touched |
-| SEC-095 | The optional loopback uses a token minted per start, bound to localhost |
+| SEC-095 | No separate endpoint: the runtime is reached in-process through the engine, so there is no listening socket to bind or token to mint (L39-A10) |
 | SEC-101 | A purge deletes the thread's session folder; a restore brings none back |
 | SEC-110, SEC-112, SEC-113 | Whole-context provider check; rule 3 at every path incl. each tool result; no silent fallback to a weaker model for outward text unless the owner allowed it; redactor on everything sent |
 | SEC-121, SEC-127, SEC-128 | Step limits; pause and stop kill children |
@@ -290,8 +284,7 @@ spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Ma
 2. Prove the env can carry no `ANTHROPIC_API_KEY`, and that a reported non-`none` `apiKeySource` is refused.
 3. Search code, logs and tests for anything that opens the login file or a Keychain item, including error output.
 4. Start a turn from an automation, a child run, a consult and a webhook - none may start a `claude-plan` child.
-5. Make a clean turn's third tool result private and look for it in the child's input and the loopback stream.
-6. Hit the loopback with no token, a stale token and a non-loopback origin.
+5. Make a clean turn's third tool result private and look for it in the child's input.
 
 ## Defaults for open points
 
@@ -299,7 +292,6 @@ spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Ma
 |---|---|
 | Idle stop; cold-start limit | 10 minutes; 30 seconds then `provider_error` |
 | Approval wait before `needs_approval` | 45 seconds (as L32 rule 11) |
-| Loopback | off; `127.0.0.1` only; a 32-byte token per start |
 | `trains` for `claude-plan` | `unknown` until the owner signs it `no` |
 | Which `claude` program | the SDK's bundled Claude Code, or `pathToClaudeCodeExecutable` to the installed `claude`; pinned and version-checked each start |
 | Prefix delivery | our own `systemPrompt` string; `excludeDynamicSections` not used (we build the whole prefix) |
