@@ -13,8 +13,23 @@ const names = new Store(':memory:', [], world.people, []);
 const llama = new Llama(18400 + MODELS.indexOf(model));
 try {
   if (!APPLE.includes(model))
-    await llama.start(join(dir, 'dl', model.file), ['--embedding', '--pooling', model.pooling, '-ngl', '99', '-c', '16384', '-np', '32', '-b', '4096', '-ub', '4096']);
-  const embed = (t: string[], batch?: number): Promise<Float32Array> => (APPLE.includes(model) ? apple(join(dir, 'run', 'apple'), model, t) : llama.embed(t, model.dim, batch));
+    await llama.start(join(dir, 'dl', model.file), [
+      '--embedding',
+      '--pooling',
+      model.pooling,
+      '-ngl',
+      '99',
+      '-c',
+      '16384',
+      '-np',
+      '32',
+      '-b',
+      '4096',
+      '-ub',
+      '4096',
+    ]);
+  const embed = (t: string[], batch?: number): Promise<Float32Array> =>
+    APPLE.includes(model) ? apple(join(dir, 'run', 'apple'), model, t) : llama.embed(t, model.dim, batch);
   const t = performance.now();
   const v = await embed(world.items.map((i) => model.text + embedText(i, how as 'plain' | 'header')));
   const seconds = (performance.now() - t) / 1000;
@@ -23,7 +38,10 @@ try {
   // The question as asked, and with the full name of a person written behind a nickname.
   const asked = world.questions.map((q) => model.query + q.text);
   const known = world.questions.map((q) => {
-    const more = names.entities(q.text).filter((p) => !q.text.includes(p.name)).map((p) => p.name);
+    const more = names
+      .entities(q.text)
+      .filter((p) => !q.text.includes(p.name))
+      .map((p) => p.name);
     return model.query + q.text + (more.length > 0 ? ` (${more.join(', ')})` : '');
   });
   writeFileSync(`${base}.q.f32`, await embed(asked, 64));

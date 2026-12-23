@@ -29,7 +29,10 @@ export const PARAPHRASE: Pair[] = [
   ['The kids call their grandfather Bobo', "What is my father's nickname in the family?"],
   ['I stopped eating meat last January', 'Can I be served a steak?'],
   ['Left the good umbrella on the 42 bus', 'How did I lose my rain cover?'],
-  ['Our anniversary dinner is always at the Greek place on Mill Lane', 'Where do we celebrate our wedding every year?'],
+  [
+    'Our anniversary dinner is always at the Greek place on Mill Lane',
+    'Where do we celebrate our wedding every year?',
+  ],
   ['Aunt Vera pays for the piano lessons', 'Who finances the music teaching?'],
   ['The hamster died while we were in Crete', 'What happened to our pet during the vacation?'],
   ['Got a parking ticket outside the opera, 60 euros', 'What fine did I receive for the car?'],
@@ -58,54 +61,171 @@ export const PARAPHRASE: Pair[] = [
 
 /** Notes as a phone heard them: no punctuation, wrong words, a second language behind the English. */
 export const DICTATED: Pair[] = [
-  ['ok so um the roofer he come monday not friday because of the reign and he want half before', 'When is the roofer coming and does he want money up front?'],
-  ['note to self the car insurance have new number its with halvard now not with the old won', 'Who is the car insurance with now?'],
-  ['i speak with the school they say leo need too bring gym shoe every wensday', 'What does Leo need to bring to school on Wednesday?'],
-  ['the medicine for papa is to time a day after eat not before eat doctor say', "How should Dad's medicine be taken?"],
-  ['we agree with martin he pay the half of the fence i pay other half he send me money in june', 'Who is paying for the fence?'],
+  [
+    'ok so um the roofer he come monday not friday because of the reign and he want half before',
+    'When is the roofer coming and does he want money up front?',
+  ],
+  [
+    'note to self the car insurance have new number its with halvard now not with the old won',
+    'Who is the car insurance with now?',
+  ],
+  [
+    'i speak with the school they say leo need too bring gym shoe every wensday',
+    'What does Leo need to bring to school on Wednesday?',
+  ],
+  [
+    'the medicine for papa is to time a day after eat not before eat doctor say',
+    "How should Dad's medicine be taken?",
+  ],
+  [
+    'we agree with martin he pay the half of the fence i pay other half he send me money in june',
+    'Who is paying for the fence?',
+  ],
   ['buy for the boat new roap and the small anker it is broke', 'What needs replacing on the boat?'],
-  ['the tax woman say keep all recete from the trip she need by the ten of april', 'By when does the tax adviser need the receipts?'],
-  ['for the party we are twenty too people and three is vegetarian no pork for the family of samir', "What can Samir's family not eat at the party?"],
+  [
+    'the tax woman say keep all recete from the trip she need by the ten of april',
+    'By when does the tax adviser need the receipts?',
+  ],
+  [
+    'for the party we are twenty too people and three is vegetarian no pork for the family of samir',
+    "What can Samir's family not eat at the party?",
+  ],
   ['the code for garage is change now is the birthday of mama back words', 'What is the garage code now?'],
-  ['tell the gardner he cut to much on the apple tree next year only little', 'What should the gardener do differently with the apple tree?'],
+  [
+    'tell the gardner he cut to much on the apple tree next year only little',
+    'What should the gardener do differently with the apple tree?',
+  ],
   ['i want sell the camera but not the lens the lens i keep for nora', 'What do I want to do with the lens?'],
-  ['electric man say the old fuse box is not legal any more must change before we sell', 'What did the electrician say about the fuse box?'],
+  [
+    'electric man say the old fuse box is not legal any more must change before we sell',
+    'What did the electrician say about the fuse box?',
+  ],
   // Held out from here.
-  ['remember the hotel in lisbon was to loud next time ask for room to the garden side', 'What should I ask for next time at the hotel in Lisbon?'],
-  ['um the bank lady her name is miss okafor she do the more gage paper direct line is on the card', 'Who handles the mortgage at the bank?'],
-  ['i pay the piano man eighty he say come again in six month for tune it', 'When does the piano need tuning again?'],
-  ['dont book with that air line again they loose the bag two time and no sorry', 'Why should I avoid that airline?'],
-  ['the new nabor is call yusuf he have the key for emergensy and he feed fish', 'Who has our emergency key?'],
-  ['so the vet say the dog she is to fat only one cup in morning no snack', 'How much should the dog be fed?'],
-  ['my shoe size for ski boot is twenty six and half not twenty seven i try in the shop', 'What is my ski boot size?'],
-  ['for the visa they want three foto and the letter from the work and it take five week', 'What do I need for the visa?'],
-  ['mister lindqvist prefer we meat in his office he dont like the video call', 'How does Mr Lindqvist like to meet?'],
-  ['the bread from the turkish baker is best but he is close on tuesday', 'When is the Turkish baker closed?'],
-  ['write down the paint for the hall it is call winter sand number four one two mat', 'Which paint did we use in the hall?'],
-  ['i tell elena she can have the old bike for free but she most fetch it herself', 'What did I promise Elena?'],
-  ['the heat pump guy he offer eleven thousand with out the tank and thirteen with tank', 'What did the heat pump cost with the tank?'],
-  ['ask the lawyer about the wall between us and the nabor who own it i think is ours', 'What did I want to ask the lawyer?'],
-  ['mama want no big party for the seventy only family and the cake from hansen', "What does Mum want for her seventieth?"],
-  ['the summer house need to be empty until the fifteen of september the renter come', 'By when does the summer house have to be empty?'],
-  ['i am aloud to work from home two day a week chef say yes but not on monday', 'On which day can I not work from home?'],
-  ['the good fish man on the market is the won with the green tent come before nine', 'Where on the market is the good fish seller?'],
+  [
+    'remember the hotel in lisbon was to loud next time ask for room to the garden side',
+    'What should I ask for next time at the hotel in Lisbon?',
+  ],
+  [
+    'um the bank lady her name is miss okafor she do the more gage paper direct line is on the card',
+    'Who handles the mortgage at the bank?',
+  ],
+  [
+    'i pay the piano man eighty he say come again in six month for tune it',
+    'When does the piano need tuning again?',
+  ],
+  [
+    'dont book with that air line again they loose the bag two time and no sorry',
+    'Why should I avoid that airline?',
+  ],
+  [
+    'the new nabor is call yusuf he have the key for emergensy and he feed fish',
+    'Who has our emergency key?',
+  ],
+  [
+    'so the vet say the dog she is to fat only one cup in morning no snack',
+    'How much should the dog be fed?',
+  ],
+  [
+    'my shoe size for ski boot is twenty six and half not twenty seven i try in the shop',
+    'What is my ski boot size?',
+  ],
+  [
+    'for the visa they want three foto and the letter from the work and it take five week',
+    'What do I need for the visa?',
+  ],
+  [
+    'mister lindqvist prefer we meat in his office he dont like the video call',
+    'How does Mr Lindqvist like to meet?',
+  ],
+  [
+    'the bread from the turkish baker is best but he is close on tuesday',
+    'When is the Turkish baker closed?',
+  ],
+  [
+    'write down the paint for the hall it is call winter sand number four one two mat',
+    'Which paint did we use in the hall?',
+  ],
+  [
+    'i tell elena she can have the old bike for free but she most fetch it herself',
+    'What did I promise Elena?',
+  ],
+  [
+    'the heat pump guy he offer eleven thousand with out the tank and thirteen with tank',
+    'What did the heat pump cost with the tank?',
+  ],
+  [
+    'ask the lawyer about the wall between us and the nabor who own it i think is ours',
+    'What did I want to ask the lawyer?',
+  ],
+  [
+    'mama want no big party for the seventy only family and the cake from hansen',
+    'What does Mum want for her seventieth?',
+  ],
+  [
+    'the summer house need to be empty until the fifteen of september the renter come',
+    'By when does the summer house have to be empty?',
+  ],
+  [
+    'i am aloud to work from home two day a week chef say yes but not on monday',
+    'On which day can I not work from home?',
+  ],
+  [
+    'the good fish man on the market is the won with the green tent come before nine',
+    'Where on the market is the good fish seller?',
+  ],
   ['samuel break his arm at foot ball six week no sport tell the coach', 'How long is Samuel out of sport?'],
-  ['the printer need the big ink number three oh four exel black not the coler', 'Which ink does the printer take?'],
-  ['we dont take the flat in the harbor to much noise and the lift is always broke', 'Why did we not take the flat by the harbour?'],
-  ['put in the calender that the chimney sweep must come every year in october it is the law', 'How often does the chimney sweep have to come?'],
-  ['on the phone with the insurance they pay only the half because the window was open', 'Why did the insurance only pay half?'],
-  ['amira is to bring the sallad and we bring the gril and the coal for saturday', 'What is Amira bringing on Saturday?'],
-  ['the doctor say my blood presure is to high no salt and come back in three month', 'What did the doctor say about my blood pressure?'],
-  ['old phone go to grandma but first delete the foto and make the letter big', 'What must be done before Grandma gets the old phone?'],
-  ['the man with the truck want two hundred for bring the sofa i say one fifty he say ok', 'What did we agree for moving the sofa?'],
-  ['i for get always the pin of the blue card it is in the cook book page of the soup', 'Where did I note the PIN of the blue card?'],
-  ['the concert is move from the nine to the sixteen same hall ticket is good still', 'What is the new date of the concert?'],
-  ['next time in the mountain take the warm sock and the small stove we was freezing', 'What should we pack next time for the mountains?'],
+  [
+    'the printer need the big ink number three oh four exel black not the coler',
+    'Which ink does the printer take?',
+  ],
+  [
+    'we dont take the flat in the harbor to much noise and the lift is always broke',
+    'Why did we not take the flat by the harbour?',
+  ],
+  [
+    'put in the calender that the chimney sweep must come every year in october it is the law',
+    'How often does the chimney sweep have to come?',
+  ],
+  [
+    'on the phone with the insurance they pay only the half because the window was open',
+    'Why did the insurance only pay half?',
+  ],
+  [
+    'amira is to bring the sallad and we bring the gril and the coal for saturday',
+    'What is Amira bringing on Saturday?',
+  ],
+  [
+    'the doctor say my blood presure is to high no salt and come back in three month',
+    'What did the doctor say about my blood pressure?',
+  ],
+  [
+    'old phone go to grandma but first delete the foto and make the letter big',
+    'What must be done before Grandma gets the old phone?',
+  ],
+  [
+    'the man with the truck want two hundred for bring the sofa i say one fifty he say ok',
+    'What did we agree for moving the sofa?',
+  ],
+  [
+    'i for get always the pin of the blue card it is in the cook book page of the soup',
+    'Where did I note the PIN of the blue card?',
+  ],
+  [
+    'the concert is move from the nine to the sixteen same hall ticket is good still',
+    'What is the new date of the concert?',
+  ],
+  [
+    'next time in the mountain take the warm sock and the small stove we was freezing',
+    'What should we pack next time for the mountains?',
+  ],
 ];
 
 /** One side is Spanish: evidence, question, or both in turn. */
 export const LANGUAGE: Pair[] = [
-  ['La profesora de Tomás se llama señora Ibarra y atiende los jueves', "What is the name of Tomás's teacher?"],
+  [
+    'La profesora de Tomás se llama señora Ibarra y atiende los jueves',
+    "What is the name of Tomás's teacher?",
+  ],
   ['The rent for the garage is paid in cash on the first', '¿Cómo se paga el alquiler del garaje?'],
   ['El fontanero cobró 120 por cambiar el grifo del baño', '¿Cuánto cobró el fontanero por el grifo?'],
   ['Mi suegra no puede comer lactosa', 'What can my mother-in-law not eat?'],
@@ -115,7 +235,10 @@ export const LANGUAGE: Pair[] = [
   ['My sister is flying to Bilbao on the 9th', '¿Cuándo vuela mi hermana a Bilbao?'],
   ['La reunión de vecinos aprobó pintar la fachada de blanco', '¿De qué color van a pintar la fachada?'],
   ['Dejé la bicicleta en casa de Marta hasta septiembre', 'Where is my bicycle?'],
-  ['The oven only works if you press the clock button first', '¿Qué hay que hacer para que funcione el horno?'],
+  [
+    'The oven only works if you press the clock button first',
+    '¿Qué hay que hacer para que funcione el horno?',
+  ],
   ['Apunté a Lucía al campamento de julio en la sierra', '¿A qué campamento va Lucía en verano?'],
   // Held out from here.
   ['El médico me recomendó andar una hora al día y dejar el azúcar', 'What did the doctor recommend to me?'],
@@ -137,11 +260,20 @@ export const LANGUAGE: Pair[] = [
   ['Our honeymoon was in Iceland and it rained every day', '¿Dónde pasamos la luna de miel?'],
   ['El vino que le gusta a mi jefe es un albariño de la bodega Roca', '¿Qué vino le gusta a mi jefe?'],
   ['La niñera cobra doce euros la hora y no trabaja los sábados', 'How much does the babysitter charge?'],
-  ['The gas meter reading goes to the city works every January', '¿Cuándo hay que enviar la lectura del contador de gas?'],
+  [
+    'The gas meter reading goes to the city works every January',
+    '¿Cuándo hay que enviar la lectura del contador de gas?',
+  ],
   ['Quedamos en repartir los gastos del viaje a partes iguales', '¿Cómo repartimos los gastos del viaje?'],
   ['Se rompió la lavadora y el técnico viene el viernes', 'When is the washing machine technician coming?'],
-  ['The dog is afraid of fireworks, keep him in the cellar', '¿Qué hacemos con el perro cuando hay fuegos artificiales?'],
-  ['Mi número de socio de la biblioteca está en la cartera marrón', '¿Dónde está mi número de socio de la biblioteca?'],
+  [
+    'The dog is afraid of fireworks, keep him in the cellar',
+    '¿Qué hacemos con el perro cuando hay fuegos artificiales?',
+  ],
+  [
+    'Mi número de socio de la biblioteca está en la cartera marrón',
+    '¿Dónde está mi número de socio de la biblioteca?',
+  ],
   ['Mi abuela guarda las joyas en una lata de galletas', "Where are my grandmother's jewels kept?"],
   ['I cancelled the newspaper because nobody reads it', '¿Por qué cancelé el periódico?'],
   ['El examen de conducir de Irene es el 4 de mayo', '¿Cuándo es el examen de conducir de Irene?'],

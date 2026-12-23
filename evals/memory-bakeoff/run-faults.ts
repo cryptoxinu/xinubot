@@ -8,14 +8,40 @@ import { recall } from './recall.ts';
 const [dir = '', name = 'granite-97m', gpu = '0'] = process.argv.slice(2);
 const model = MODELS.find((m) => m.name === name);
 if (model === undefined) throw new Error('no such model');
-const args = ['--embedding', '--pooling', model.pooling, '-ngl', gpu, '-c', '512', '-np', '1', '-b', '512', '-ub', '512', '-t', '4', ...(gpu === '0' ? ['--device', 'none'] : [])];
-const ps = (pid: number, key: string): string => execFileSync('/bin/ps', ['-o', `${key}=`, '-p', String(pid)]).toString().trim();
+const args = [
+  '--embedding',
+  '--pooling',
+  model.pooling,
+  '-ngl',
+  gpu,
+  '-c',
+  '512',
+  '-np',
+  '1',
+  '-b',
+  '512',
+  '-ub',
+  '512',
+  '-t',
+  '4',
+  ...(gpu === '0' ? ['--device', 'none'] : []),
+];
+const ps = (pid: number, key: string): string =>
+  execFileSync('/bin/ps', ['-o', `${key}=`, '-p', String(pid)])
+    .toString()
+    .trim();
 const text = [{ n: 1, score: 1 }];
 const more = [{ n: 2, score: 1 }];
 const out: Record<string, unknown> = { model: name, gpu: gpu !== '0' };
 const ask = async (label: string, l: Llama, ms = 120): Promise<void> => {
   const t = performance.now();
-  const r = await recall('when does the lease end', () => text, () => more, (q) => l.embed([q], model.dim), ms);
+  const r = await recall(
+    'when does the lease end',
+    () => text,
+    () => more,
+    (q) => l.embed([q], model.dim),
+    ms,
+  );
   out[label] = `${r.by} after ${(performance.now() - t).toFixed(0)} ms`;
 };
 const l = new Llama(18490);
@@ -51,7 +77,10 @@ try {
   await l.stop();
 }
 const missing = new Llama(18491);
-const failed = await missing.start(join(dir, 'dl', 'nothing.gguf'), args).then(() => 'started', (e: unknown) => String(e));
+const failed = await missing.start(join(dir, 'dl', 'nothing.gguf'), args).then(
+  () => 'started',
+  (e: unknown) => String(e),
+);
 out['model file missing'] = failed;
 await ask('missing', missing);
 console.log(JSON.stringify(out, null, 1));

@@ -12,12 +12,27 @@ export interface Score {
 }
 export const KS = [1, 3, 6, 10] as const;
 
-export function score(category: string, ranked: readonly string[], evidence: readonly string[], stale: readonly string[], foreign: readonly string[]): Score {
+export function score(
+  category: string,
+  ranked: readonly string[],
+  evidence: readonly string[],
+  stale: readonly string[],
+  foreign: readonly string[],
+): Score {
   const good = ranked.findIndex((id) => evidence.includes(id));
   const bad = ranked.slice(0, 6).findIndex((id) => stale.includes(id));
-  return { category, rank: good + 1, stale: bad >= 0 && (good < 0 || bad < good), staleOnly: bad >= 0 && (good < 0 || good > 5), leak: ranked.some((id) => foreign.includes(id)) };
+  return {
+    category,
+    rank: good + 1,
+    stale: bad >= 0 && (good < 0 || bad < good),
+    staleOnly: bad >= 0 && (good < 0 || good > 5),
+    leak: ranked.some((id) => foreign.includes(id)),
+  };
 }
-export const hitAt = (k: number) => (s: Score): number => (s.rank > 0 && s.rank <= k ? 1 : 0);
+export const hitAt =
+  (k: number) =>
+  (s: Score): number =>
+    s.rank > 0 && s.rank <= k ? 1 : 0;
 export const reciprocal = (s: Score): number => (s.rank > 0 && s.rank <= 10 ? 1 / s.rank : 0);
 export const mean = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
 

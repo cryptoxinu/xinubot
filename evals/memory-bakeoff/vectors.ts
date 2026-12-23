@@ -39,7 +39,13 @@ class Top {
 }
 
 /** Every vector compared. `allowed` holds the row numbers of the scopes that may be read: nothing else is touched. */
-export function scanFloat(data: Float32Array, dim: number, query: Float32Array, allowed: Uint32Array, k: number): Hit[] {
+export function scanFloat(
+  data: Float32Array,
+  dim: number,
+  query: Float32Array,
+  allowed: Uint32Array,
+  k: number,
+): Hit[] {
   const top = new Top(k);
   for (const n of allowed) {
     const o = n * dim;
@@ -58,7 +64,8 @@ export function scanFloat(data: Float32Array, dim: number, query: Float32Array, 
 export function centre(v: Float32Array, dim: number, sample = 5000): Float32Array {
   const out = new Float32Array(dim);
   const n = Math.min(sample, v.length / dim);
-  for (let i = 0; i < n; i++) for (let k = 0; k < dim; k++) out[k] = (out[k] as number) + (v[i * dim + k] as number) / n;
+  for (let i = 0; i < n; i++)
+    for (let k = 0; k < dim; k++) out[k] = (out[k] as number) + (v[i * dim + k] as number) / n;
   return out;
 }
 /** One bit for each number of a vector: above or below the centre. 48 bytes for 384 numbers. */
@@ -67,16 +74,25 @@ export function toBits(v: Float32Array, dim: number, mid = new Float32Array(dim)
   const n = v.length / dim;
   const out = new Uint32Array(n * words);
   for (let i = 0; i < n; i++)
-    for (let k = 0; k < dim; k++) if ((v[i * dim + k] as number) > (mid[k] as number)) out[i * words + (k >> 5)] = ((out[i * words + (k >> 5)] as number) | (1 << (k & 31))) >>> 0;
+    for (let k = 0; k < dim; k++)
+      if ((v[i * dim + k] as number) > (mid[k] as number))
+        out[i * words + (k >> 5)] = ((out[i * words + (k >> 5)] as number) | (1 << (k & 31))) >>> 0;
   return out;
 }
 export function toBytes(v: Float32Array): Int8Array {
   const out = new Int8Array(v.length);
-  for (let i = 0; i < v.length; i++) out[i] = Math.max(-127, Math.min(127, Math.round((v[i] as number) * 400)));
+  for (let i = 0; i < v.length; i++)
+    out[i] = Math.max(-127, Math.min(127, Math.round((v[i] as number) * 400)));
   return out;
 }
 /** The `k` rows whose signs differ least from those of the question; the score is minus the number of differences. */
-export function scanBits(bits: Uint32Array, words: number, query: Uint32Array, allowed: Uint32Array, k: number): Hit[] {
+export function scanBits(
+  bits: Uint32Array,
+  words: number,
+  query: Uint32Array,
+  allowed: Uint32Array,
+  k: number,
+): Hit[] {
   const top = new Top(k);
   for (const n of allowed) {
     const o = n * words;
@@ -92,7 +108,12 @@ export function scanBits(bits: Uint32Array, words: number, query: Uint32Array, a
   return top.done();
 }
 /** Bits first, then the exact comparison of the few that are left, which `load` brings from the disk. */
-export function rescore(first: readonly Hit[], query: Float32Array, load: (n: number) => Int8Array, k: number): Hit[] {
+export function rescore(
+  first: readonly Hit[],
+  query: Float32Array,
+  load: (n: number) => Int8Array,
+  k: number,
+): Hit[] {
   return first
     .map(({ n }) => {
       const v = load(n);
@@ -105,17 +126,45 @@ export function rescore(first: readonly Hit[], query: Float32Array, load: (n: nu
 }
 
 /** Leans a fused ranking to what is newer and closer to the owner, by a small share of the score. */
-export function lean(hits: readonly Hit[], of: (n: number) => { ageDays: number; origin: number }, recency: number, origin: number): Hit[] {
+export function lean(
+  hits: readonly Hit[],
+  of: (n: number) => { ageDays: number; origin: number },
+  recency: number,
+  origin: number,
+): Hit[] {
   return hits
     .map((h) => {
       const i = of(h.n);
-      return { n: h.n, score: h.score * (1 + recency * 0.5 ** (Math.max(0, i.ageDays) / 365)) * (1 - origin * (1 - i.origin)) };
+      return {
+        n: h.n,
+        score:
+          h.score * (1 + recency * 0.5 ** (Math.max(0, i.ageDays) / 365)) * (1 - origin * (1 - i.origin)),
+      };
     })
     .sort((a, b) => b.score - a.score || a.n - b.n);
 }
 
 export function fuse(lists: readonly { hits: readonly Hit[]; weight: number }[], k = 60): Hit[] {
   const m = new Map<number, number>();
-  for (const { hits, weight } of lists) for (const [r, h] of hits.entries()) m.set(h.n, (m.get(h.n) ?? 0) + weight / (k + r + 1));
+  for (const { hits, weight } of lists)
+    for (const [r, h] of hits.entries()) m.set(h.n, (m.get(h.n) ?? 0) + weight / (k + r + 1));
   return [...m].map(([n, score]) => ({ n, score })).sort((a, b) => b.score - a.score || a.n - b.n);
+}
+/** Whole numbers compared on the first `dim` of `stride` numbers of each vector; the rest of them stays on disk. */
+export function scanBytes(
+  data: Int8Array,
+  stride: number,
+  dim: number,
+  query: Int8Array,
+  allowed: Uint32Array,
+  k: number,
+): Hit[] {
+  const top = new Top(k);
+  for (const n of allowed) {
+    const o = n * stride;
+    let s = 0;
+    for (let i = 0; i < dim; i++) s += (data[o + i] as number) * (query[i] as number);
+    top.add(n, s);
+  }
+  return top.done();
 }

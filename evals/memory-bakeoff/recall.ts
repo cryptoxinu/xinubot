@@ -28,5 +28,11 @@ export async function recall(
   clearTimeout(timer);
   stop.abort();
   if (q === undefined) return { hits: words, by: 'text' };
-  return { hits: fuse([{ hits: words, weight: 1 }, { hits: vectors(q), weight: 1 }]), by: 'hybrid' };
+  return {
+    hits: fuse([
+      { hits: words, weight: 1 },
+      { hits: vectors(q), weight: 1 },
+    ]),
+    by: 'hybrid',
+  };
 }
