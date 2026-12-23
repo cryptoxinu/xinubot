@@ -326,10 +326,11 @@ export class StoredEffects implements Effects {
     // From here to the call without a pause. A stop that came after the commit still keeps the call from happening.
     if (e.barrier || (stopped === undefined ? 'run' in holder : stopped.aborted))
       return { notApplied: e.barrier ? 'paused_before_call' : 'stopped_before_call' };
+    const dispatched = this.#stillOut(a.id);
+    if (dispatched === null) return { notApplied: 'stopped_before_call' };
     stopped?.addEventListener('abort', pass, { once: true });
     let result: Result;
     try {
-      const dispatched = e.store.readTx((r) => readAction(r, a.id));
       const work = (async () => fn(a.id, abort.signal, dispatched, payload))();
       result = { receipt: await withDeadline(e.clock, spec.timeoutMs, work, () => late('the effect')) };
     } catch (error) {
@@ -344,6 +345,17 @@ export class StoredEffects implements Effects {
     }
     FAULT: await faultAt('after_effect_call');
     return result;
+  }
+
+  /** The row just before the call; null when somebody has given it up meanwhile, and the owner may have been told so. */
+  #stillOut(id: string): Action | null {
+    try {
+      const a = this.#e.store.readTx((r) => readAction(r, id));
+      return a.state === 'dispatched' ? a : null;
+    } catch (error) {
+      this.#e.log.error('engine.effect', error, { action: id });
+      return null;
+    }
   }
 
   /** The receipt transaction (rule 12). A disk that fails for a moment does not lose it: it is tried again. */

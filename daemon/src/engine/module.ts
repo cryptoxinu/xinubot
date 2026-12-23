@@ -93,12 +93,15 @@ const systemProbe = (folder: string): HostProbe => ({
 });
 
 export function engineModule(o: { folder: string }): DaemonModule {
+  let own: Engine | null = null;
+  const wired = (): Engine => own ?? engine();
   return {
     name: 'engine',
     core: true,
     requires: ['gate', 'audit', 'worker', 'blobs'],
     wire(h) {
       const e = new Engine(h, systemProbe(o.folder));
+      own = e;
       current = e;
       h.provide('engine', e);
       h.provide('effects', e.effects);
@@ -111,10 +114,10 @@ export function engineModule(o: { folder: string }): DaemonModule {
       registerArchive(() => e);
     },
     reconcile() {
-      engine().reconcile();
+      wired().reconcile();
       return Promise.resolve();
     },
-    work: () => engine().work(),
-    stop: () => engine().stop(),
+    work: () => wired().work(),
+    stop: () => wired().stop(),
   };
 }
