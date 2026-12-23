@@ -59,6 +59,12 @@ no automatic login and other workloads under another account. Where an entry say
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
 | D42 | A wiki the bots keep, beside facts and messages | new |
+| D80 | One owner for each installation; a second person gets an installation, never a place in a daemon | new |
+| D81 | The boundary of an installation is a standard macOS account with its own limited volume | new |
+| D82 | A hosted person reaches one port of one shared machine, from a private network of their own | new |
+| D83 | One app for everybody, paired to one bot; each installation sends its own pushes | new |
+| D84 | The operator can read a hosted installation, and the person is told so first | new |
+| D85 | Each person brings their own model accounts and registrations | new |
 
 ---
 
@@ -995,3 +1001,199 @@ PDF and office files; pages on topics; undo; a weekly check by a model; mail old
 the reason for each.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
+
+## D80. One owner for each installation; a second person gets an installation, never a place in a daemon
+
+**Decision.** The owner may host a bot for another person. That person gets a whole installation of their own on the
+host: account, helper, daemon, store, keys, browser, backups, model accounts, budget, bots and audit log (R-240). The
+plan stays a plan for one owner; it is now one owner for each installation. The person who administers the machine is
+the operator (R-241).
+
+**Why.** Every safety property of this plan rests on there being one owner: one key that approves, one policy, one
+ledger, one purge, one backup. A second person inside the daemon would put a person's name into every one of those,
+and one missed check would mix two lives. A second installation needs no change to any of them, and the operating
+system, not our code, keeps the two apart.
+
+**Rejected.**
+- **A user column.** Every table, index, cache, log, backup and model request would need it, and every lane would need
+  to be right about it for ever.
+- **A space for each person.** A space separates one owner's work from their private life. It shares the owner's
+  keys, voices, primary bot and backup, which is exactly what two people must not share.
+- **One daemon with two databases.** The process, its memory, its proxy, its browser and its keys would still be one.
+
+**Revisit when.** Never for people who are not one household. A shared bot for two people who want to share is another
+product and would need its own design.
+
+## D81. The boundary of an installation is a standard macOS account with its own limited volume
+
+**Decision.** On a shared host each installation runs in a standard macOS account of its own, with nothing else in
+it, a home folder of 0700 and an encrypted data volume with a size limit (R-243, R-246). This is the same boundary the
+owner's own installation has, so a hosted one is not a special case. A Mac of their own is the better advice for a
+third person and for anyone who must not be readable by the operator (R-251).
+
+**The comparison.** "Reaches" means: what could be read or changed of the other person's data.
+
+| | macOS account for each person | Virtual Mac for each person | Linux virtual machine for each person | A small Mac of their own, run by the operator | A rented server |
+|---|---|---|---|---|---|
+| A fault in our daemon reaches | Nothing in the other account's files, keys or screen. It can try listeners on loopback and anything a host leaves open to every account, and can list processes | Nothing on the host, once the guest's network path is filtered | The same | Nothing: the other data is not on that machine | Nothing |
+| A hostile page in the hosted bot reaches | The same, after it has broken our sandbox and proxy | The same, after it has also broken out of the guest | The same | Nothing | Nothing |
+| The hosted person reaches | Their own port. They have no login | The same | The same | The same | The same |
+| The hosted bot with full access reaches | No more than the row above: full access widens what a bot may do with its owner's things, not the rights of its account | Its whole guest | Its whole guest | Its whole machine | Its whole server |
+| The owner's bot, or a page in it, reaches of the hosted person | Nothing, by the same means in the other direction | Nothing | Nothing | Nothing | Nothing |
+| The operator reaches of the hosted person | Everything (D84) | Everything: disk image, memory, screen | Everything | Everything | The operator and the hosting company |
+| After a restart | The account is signed in once by the operator; then helper, Keychain and browser work behind the lock. The Keychain we use exists only in a user's session, so no start before sign-in | The guest signs itself in; the account that runs it is signed in once | No helper, Keychain, texts or Mac screen at all | As the owner's own | As a guest or as a Mac |
+| Apple's limits | None | Two macOS guests may run on a host, and the system enforces it. The licence names personal, non-commercial use among the purposes; a guest that another person watches and steers is a question we leave to Apple. No container machine inside a macOS guest | No fixed limit for Linux guests | None | The provider's terms |
+| Memory, disk and load on the sizing profile | 1.5 GB signed in and idle, 4 GB working, 40 GB of disk | 8 GB and 4 cores at all times, 60 to 80 GB of disk | 2 to 4 GB, 20 GB | None on the host; a machine to buy once | A fee each month |
+| What must be built | The slot and one command (L70) | That, and the image tools of the bot's own computer | A second platform: secrets, signature checks, browser | Nothing | A second platform, or nothing |
+
+**Why the account.** It is enforced by the system, it is light enough for a host whose memory is nearly all in use
+at busy times, it has no limit of two, and it needs no new platform. The shared-host security review reached the same
+boundary for the owner's own installation, so both follow one rule. A virtual Mac is the right home for a bot's
+*desktop* (R-220 onward), which runs only while a task needs it; as the home of a whole installation it would hold 8
+GB at all times and use up both guests.
+
+**What the account does not give.** Loopback, the list of processes and the load are shared by every account of a
+machine (R-243, accepted risks 12 and 21). A flaw in macOS that gives administrator rights ends all separation. The
+operator reads everything (D84).
+
+**How many fit.** The limit is memory, then disk. On the sizing profile the operator first reserves memory for Xinu
+Bot, because the other workloads take what is free: 10 GB carries the owner's installation and one hosted one, 14 GB a
+second hosted one, each counted at its working figure. Two hosted people is the ceiling of this design on one host
+(R-251). The two macOS guests of the host are a second ceiling: they are assigned in the slots, so at most two
+installations have a virtual Mac as their computer.
+
+**Sources, read 2026-12-23.** Apple's technical note on Mac keychains (the data-protection keychain exists only in a
+user's login session); the Apple developer forum thread on the macOS 27 licence and the limit of two guests, with an
+Apple engineer's answer that the framework enforces it for Mac guests and has no fixed limit for Linux guests.
+
+**Revisit when.** E13 shows that a second signed-in account costs more than 3 GB idle, or that a browser, the Keychain
+or the helper fail in a session that is not at the screen. Then the first hosted person gets a Mac of their own.
+
+## D82. A hosted person reaches one port of one shared machine, from a private network of their own
+
+**Decision.** The hosted person makes a private network of their own, which is free for personal use. The operator
+shares the host with them as one machine, and a rule in the operator's network lets that person's devices reach their
+installation's port there and nothing else (R-244).
+
+**Why.** The person's devices never become members of the operator's network: they see one machine and no other. The
+rule is the operator's and is enforced by the operator's network, not by anything the hosted installation runs. The
+client and its published ports already exist on the host.
+
+**Rejected.**
+- **Add the person to the operator's network as a user.** Their devices would be inside it, and every rule there
+  would have to be right about them.
+- **A private-network client of its own for each installation, in the person's network.** A client that runs without
+  system rights hands each incoming connection to the same port on loopback, by the vendor's own description. On a
+  shared host that opens every loopback listener of the machine to the person's network. It is the right answer for an
+  installation on a machine of its own.
+- **A public address or tunnel.** SEC-013 forbids it for every installation.
+- **A relay of ours.** The design has no server anywhere, and a relay would be the first thing two installations
+  share.
+
+**What it costs.** The shared machine's own client ends the encrypted connection, as it does for the owner. The person
+learns the host's name on the private network. The operator learns the person's sign-in address and their devices'
+connection times. A person accepts a share only as an administrator of a network, which is why they make their own.
+
+**Sources, read 2026-12-23.** The vendor's pages on sharing a machine (a shared machine is seen by its recipient
+alone, cannot start connections to them, and obeys the sharer's access rules; the rule that names invited users and
+limits their ports), on its free personal plan, on publishing a port inside the network (any port may be used), and
+its answer on the client without system rights.
+
+**Revisit when.** The vendor changes sharing or its free plan. Then E13's reach test is run again before anyone is
+added.
+
+## D83. One app for everybody, paired to one bot; each installation sends its own pushes
+
+**Decision.** There is one build of each app with nothing of any owner in it. Pairing binds an app installation to one
+installation's address and key, and to no second one while it is paired (R-245). A hosted person gets the iPhone app
+as an external tester by e-mail. Each installation sends its own pushes; hosted ones use a push key limited to this
+app's topic that the operator's own installation does not use.
+
+**Why.** The app already takes its address and the daemon's key from the QR code and holds no default. One store, one
+set of keys and one push key in the app mean that two bots cannot mix on a phone, because there is never a second.
+Sending pushes from each installation keeps the plan's rule that there is no server of ours, and keeps device
+addresses inside the installation they belong to.
+
+**Rejected.**
+- **A build for each person.** A second bundle id needs its own review, its own push topic and its own updates.
+- **Several bots in one app.** Wanted later by an operator who helps a friend. It needs a store, keys and a push key
+  for each pairing and a switch nobody can misread. Until that is designed, a second code is refused.
+- **One push sender for the whole host.** It would be a service that every installation talks to, and it would see
+  every device address.
+- **The same push key in every installation.** A fault in a hosted installation could then cost the operator's own
+  pushes when the key has to be replaced.
+- **Internal testers.** They are members of the developer's team with access to its builds.
+- **A public test link.** Anyone who has the link could install the app.
+
+**What Apple asks, read 2026-12-23.** External testers are invited by e-mail or by a public link, up to 10,000 for an
+app. The first build for a group of external testers is reviewed against the App Review Guidelines, with test
+information that names a contact; later builds of the same version usually are not. A build stops working for testers
+after 90 days. A team may have two team-wide push keys for each environment and up to 200 keys limited to named
+topics. What the push service and the developer account see is the device address, the topic, the time and sealed
+bytes (SEC-118).
+
+**What it means for the hosted person.** Their app carries the operator's developer team, it stops after 90 days
+unless a newer build is installed, and a review may ask the operator how a reviewer can try an app that needs a bot.
+The registered-device build of R-090 stays the owner's own route; for a hosted person it is "Later".
+
+**Revisit when.** The app goes to the App Store, or the operator wants two bots in one app.
+
+## D84. The operator can read a hosted installation, and the person is told so first
+
+**Decision.** The plan promises a hosted person three things and no more: the operator's command shows no content and
+has no act that reads any; every act through it is written to the person's audit log and pushed to their devices; and
+the person reads, before the first word they type, that the operator can technically read everything (R-247).
+
+**Why.** It is true. An administrator can read the files of a running installation, its memory and its unlocked
+keys, and can replace its programs. A promise that code cannot keep would be worse than none.
+
+**What encryption changes.** It keeps other accounts, a stolen disk and a copied backup out. A backup set is sealed
+for a recovery key, so a copy of the set alone tells nothing. It changes nothing against the administrator of the
+running machine, because the bot holds its keys in order to work at night.
+
+**In the other direction.** The hosted person is no administrator, has no login, does not unlock the disk and reaches
+one port. Their bot runs in an account with no rights over the owner's. What they can learn is that the owner's
+installation exists and when it is busy (accepted risk 21).
+
+**Rejected.**
+- **End-to-end encryption with the key on the person's phone.** The bot could not read mail or run a job while the
+  phone is away.
+- **A guest with a disk password only the person knows.** The person would have to be present at every restart, and
+  the administrator still reads the memory.
+- **Saying nothing.** The person would find out later.
+
+**Revisit when.** Macs offer a guest whose memory the host cannot read and whose state the person can check from their
+phone.
+
+## D85. Each person brings their own model accounts and registrations
+
+**Decision.** A hosted installation runs on its owner's own model keys or plan, and its mail, calendar, Slack and
+Telegram connections use registrations its owner makes (R-248). The operator may pay through a key of its own with a
+limit at the provider.
+
+**Why.** The providers' consumer terms forbid sharing an account or making it available to anyone else, and one
+provider's policy names routing other people's requests through a consumer plan. A registration that belongs to the
+operator would let the operator end the person's access and see how much they use it.
+
+**What a registration of the operator would mean, had we used one.**
+
+| Service | Who can register | What the registrant sees and can do | Limits without verification |
+|---|---|---|---|
+| Google | Anyone with an account, in the developer console | Counts of calls and errors, the list of test users; can end access for all. Not the mail | In testing: listed test users only, and a sign-in lasts seven days. In production without verification: a warning screen and at most 100 users for the life of the project |
+| Microsoft 365 | Anyone with a directory | The same kind of counts; can end access | Users of work accounts usually cannot consent to an unverified publisher's app without their administrator |
+| Slack | A member of the workspace, for an app inside it | The app's settings and tokens | An app passed to other workspaces outside the marketplace reads history at about one call a minute; an app made inside its own workspace keeps the normal rate |
+| Telegram | Each person makes their own bot | Nothing is shared | None |
+
+So each hosted person follows the same "set up once" guide as every owner, and the question does not arise.
+
+**Paying for a friend.** A separate key, in a workspace or project of its own, with a monthly limit at the provider:
+the provider then refuses calls over the limit, and the installation's own limits apply below it. The payer sees
+amounts, models and times in the provider's console; where the provider keeps requests for the account holder, the
+text too. The person is told which it is.
+
+**Sources, read 2026-12-23.** The consumer terms of Anthropic and OpenAI on sharing an account; Anthropic's usage
+policy and its page on plan credentials in other products; Anthropic's pages on workspaces and their spend limits;
+Google's pages on app audience, unverified apps and the user cap; Microsoft's page on publisher verification; Slack's
+notice on rate limits for apps outside its marketplace.
+
+**Revisit when.** A provider offers a plan that may be shared, or the operator's registration is verified.
