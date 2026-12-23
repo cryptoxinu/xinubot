@@ -36011,7 +36011,7 @@ return errors === 0;
 }
 
 const checkModelInfo = validate969;
-const schema331 = {"type":"object","additionalProperties":false,"required":["provider","model","contextTokens","maxOutputTokens","capabilities","priced"],"properties":{"provider":{"type":"string"},"model":{"type":"string"},"contextTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"maxOutputTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"capabilities":{"type":"array","items":{"type":"string"}},"priced":{"type":"boolean"}}};
+const schema331 = {"type":"object","additionalProperties":false,"required":["provider","model","contextTokens","maxOutputTokens","capabilities","priced"],"properties":{"provider":{"type":"string"},"model":{"type":"string"},"contextTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"maxOutputTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"capabilities":{"type":"array","items":{"type":"string"}},"priced":{"type":"boolean"},"efforts":{"type":"array","items":{"type":"string","enum":["minimal","low","medium","high","xhigh","max"]}}}};
 
 function validate969(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -36026,7 +36026,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "provider") || (key0 === "model")) || (key0 === "contextTokens")) || (key0 === "maxOutputTokens")) || (key0 === "capabilities")) || (key0 === "priced"))){
+if(!(((((((key0 === "provider") || (key0 === "model")) || (key0 === "contextTokens")) || (key0 === "maxOutputTokens")) || (key0 === "capabilities")) || (key0 === "priced")) || (key0 === "efforts"))){
 validate969.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -36151,6 +36151,42 @@ var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.efforts !== undefined){
+let data7 = data.efforts;
+const _errs16 = errors;
+if(errors === _errs16){
+if(Array.isArray(data7)){
+var valid2 = true;
+const len1 = data7.length;
+for(let i1=0; i1<len1; i1++){
+let data8 = data7[i1];
+const _errs18 = errors;
+if(typeof data8 !== "string"){
+validate969.errors = [{instancePath:instancePath+"/efforts/" + i1,schemaPath:"#/properties/efforts/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((((((data8 === "minimal") || (data8 === "low")) || (data8 === "medium")) || (data8 === "high")) || (data8 === "xhigh")) || (data8 === "max"))){
+validate969.errors = [{instancePath:instancePath+"/efforts/" + i1,schemaPath:"#/properties/efforts/items/enum",keyword:"enum",params:{allowedValues: schema331.properties.efforts.items.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid2 = _errs18 === errors;
+if(!valid2){
+break;
+}
+}
+}
+else {
+validate969.errors = [{instancePath:instancePath+"/efforts",schemaPath:"#/properties/efforts/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+return false;
+}
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

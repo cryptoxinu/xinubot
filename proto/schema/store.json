@@ -519,6 +519,7 @@
         "source": { "type": "text", "mark": "metadata" },
         "automation": { "type": "text", "optional": true, "mark": "metadata" },
         "provider": { "type": "text", "mark": "metadata" },
+        "profile": { "type": "text", "optional": true, "mark": "metadata" },
         "model": { "type": "text", "mark": "metadata" },
         "input": { "type": "integer", "mark": "metadata" },
         "cached_read": { "type": "integer", "mark": "metadata" },
@@ -566,6 +567,7 @@
     "credits": {
       "columns": {
         "provider": { "type": "text", "mark": "metadata" },
+        "profile": { "type": "text", "optional": true, "mark": "metadata" },
         "loaded_micro": { "type": "integer", "mark": "metadata" },
         "loaded_at": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }

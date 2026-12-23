@@ -85,10 +85,10 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
-| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
+| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `profile?` (the `accounts` row whose key was used), `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
 | `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` (R-070) |
 | `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`. A price of zero exists only with source `owner` (R-117) |
-| `credits` | `provider`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance. The rest is that sum less the usage since the first row |
+| `credits` | `provider`, `profile?`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance, for one profile or for the provider as a whole. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
 | `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index) |
@@ -117,7 +117,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
-| `breakers` | `provider`, `state`, `until`, `reason` |
+| `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor and `<slug>/<account id>` for a limit, an empty account or a lost sign-in of one profile; for a search provider it is the slug |
 
 **Action states** (R-012). Any other transition answers `conflict`.
 
@@ -526,7 +526,11 @@ type MissedEntry = ClientEntry & { n: number; seqs?: number[] };   // n: its led
 // models/
 type Capability = 'images' | 'cache' | 'native_search' | 'reasoning';        // R-074; one not listed is unsupported
 interface ModelInfo { provider: string; model: string; contextTokens: number; maxOutputTokens: number;
-  capabilities: Capability[]; priced: boolean }                              // every model does text, tools, streaming
+  capabilities: Capability[]; priced: boolean;                               // every model does text, tools, streaming
+  efforts?: Effort[] }                                                       // the levels it has, in rising order
+type Effort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';       // a level it lacks: the nearest below
+interface ModelRef { provider: string; model: string;
+  profile?: string }                                    // an `accounts` row of kind `provider`; missing: the first in use
 interface ToolSchema { name: string; description: string; parameters: JSONSchema;
   vendorTool?: { provider: string; type: string } }                          // vendor computer tools, desktop only
 interface ModelClient {
@@ -708,7 +712,8 @@ chat and attachments come from `content.target`. It holds the approval public ke
 `verifyAndConsume` makes the same checks first. Mail and Slack sends are verified by `xinud` only. The helper learns of
 a revocation only from the daemon.
 
-**Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>`, `hook.<hook>`, `connector.<account id>`,
+**Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>` or, for one of several profiles,
+`provider.<slug>.<account id>`, `hook.<hook>`, `connector.<account id>`,
 `mcp.<server id>`, `site.<account id>.<field>` and `backup.key` (a working key made from the recovery key, never the
 recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
 `suite` row serves every part of the suite. A bundle may hold a `registration` entry; secure-form entries arrive as

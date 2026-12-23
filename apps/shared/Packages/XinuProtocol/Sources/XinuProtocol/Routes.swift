@@ -2089,14 +2089,52 @@ public struct ModelInfo: Codable, Sendable, Equatable {
   public var maxOutputTokens: Int
   public var capabilities: [String]
   public var priced: Bool
+  public var efforts: [Efforts]?
 
-  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool) {
+  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool, efforts: [Efforts]? = nil) {
     self.provider = provider
     self.model = model
     self.contextTokens = contextTokens
     self.maxOutputTokens = maxOutputTokens
     self.capabilities = capabilities
     self.priced = priced
+    self.efforts = efforts
+  }
+
+  public enum Efforts: OpenEnum {
+    case minimal
+    case low
+    case medium
+    case high
+    case xhigh
+    case max
+    case unknown(String)
+
+    public static let known: [Self] = [.minimal, .low, .medium, .high, .xhigh, .max]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "minimal": self = .minimal
+      case "low": self = .low
+      case "medium": self = .medium
+      case "high": self = .high
+      case "xhigh": self = .xhigh
+      case "max": self = .max
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .minimal: "minimal"
+      case .low: "low"
+      case .medium: "medium"
+      case .high: "high"
+      case .xhigh: "xhigh"
+      case .max: "max"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
