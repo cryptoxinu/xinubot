@@ -78,6 +78,23 @@ const result = (over: Partial<Extract<SdkMessage, { type: 'result' }>> = {}): Sd
   ...over,
 });
 
+const rateLimit = (
+  info: Extract<SdkMessage, { type: 'rate_limit_event' }>['rate_limit_info'],
+): SdkMessage => ({ type: 'rate_limit_event', rate_limit_info: info });
+
+/** The usage event the default `result()` produces, for asserting a turn's full event list. */
+const usageEvent: RuntimeEvent = {
+  kind: 'usage',
+  usage: {
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheReadTokens: 2,
+    cacheWriteTokens: 3,
+    estimatedCostUsd: 0.01,
+    byModel: { 'claude-sonnet-5-6': { inputTokens: 10, outputTokens: 5, estimatedCostUsd: 0.01 } },
+  },
+};
+
 async function drain(events: AsyncIterable<RuntimeEvent>): Promise<RuntimeEvent[]> {
   const out: RuntimeEvent[] = [];
   for await (const e of events) out.push(e);
@@ -148,31 +165,105 @@ test('claude-plan.runtime: the lockdown options the transport received switch Cl
   await rt.stop();
 });
 
-test('claude-plan.runtime: a plan or rate limit ends the turn as provider_quota', async () => {
-  const { rt } = makeRuntime({ onTurn: () => [result({ limit: { kind: 'plan', resetAt: 1_000 } })] });
+test('claude-plan.runtime: a rejected rate-limit event ends the turn as provider_quota with a reset notice', async () => {
+  // The documented shape: a rate_limit_event (rejected, credits_required) then a result; is_error is set too.
+  const { rt } = makeRuntime({
+    onTurn: () => [
+      rateLimit({ status: 'rejected', errorCode: 'credits_required', resetsAt: 1_000 }),
+      result({ is_error: true, api_error_status: 429 }),
+    ],
+  });
   rt.bind(fakeRun());
   await rt.start(spec());
   const events = await drain(rt.send(hi));
+  assert.deepEqual(events.at(-2), {
+    kind: 'notice',
+    code: 'claude_plan_limit',
+    text: `plan limit reached; resets ${new Date(1_000).toISOString()}`,
+  });
   assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_quota' });
   await rt.stop();
 });
 
-test('claude-plan.runtime: a lost login ends the turn as needs_sign_in', async () => {
-  const { rt } = makeRuntime({ onTurn: () => [result({ authError: true })] });
+test('claude-plan.runtime: a plan-limit warning surfaces a notice but the turn still succeeds', async () => {
+  const { rt } = makeRuntime({
+    onTurn: () => [rateLimit({ status: 'allowed_warning', overageEnabled: false }), text('ok'), result()],
+  });
   rt.bind(fakeRun());
   await rt.start(spec());
   const events = await drain(rt.send(hi));
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'needs_sign_in' });
+  assert.ok(
+    events.some((e) => e.kind === 'notice' && e.code === 'claude_plan_limit_warning'),
+    'the warning is shown',
+  );
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'succeeded' });
   await rt.stop();
 });
 
-test('claude-plan.runtime: a non-success result with no limit or auth signal is a provider_error', async () => {
+test('claude-plan.runtime: an is_error result is read as its API status, not as a success (A6)', async () => {
+  // A failed API request ends the turn with subtype 'success' and is_error true; the status says which failure.
+  const cases: { status: number; reason: string }[] = [
+    { status: 401, reason: 'needs_sign_in' },
+    { status: 429, reason: 'provider_quota' },
+    { status: 529, reason: 'provider_capacity' },
+    { status: 500, reason: 'provider_error' },
+  ];
+  for (const c of cases) {
+    const { rt } = makeRuntime({
+      onTurn: () => [result({ subtype: 'success', is_error: true, api_error_status: c.status })],
+    });
+    rt.bind(fakeRun());
+    await rt.start(spec());
+    const events = await drain(rt.send(hi));
+    assert.deepEqual(events.at(-1), { kind: 'done', reason: c.reason }, `status ${c.status}`);
+    await rt.stop();
+  }
+});
+
+test('claude-plan.runtime: an error subtype with no API status is a provider_error', async () => {
   const { rt } = makeRuntime({ onTurn: () => [result({ subtype: 'error_max_turns' })] });
   rt.bind(fakeRun());
   await rt.start(spec());
   const events = await drain(rt.send(hi));
   assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_error' });
   await rt.stop();
+});
+
+test('claude-plan.runtime: a non-init system frame is not mistaken for a tool-list change (A6)', async () => {
+  const statusFrame: SdkMessage = { type: 'system', subtype: 'status', tools: [mcpName('files')] };
+  const { rt } = makeRuntime({ onTurn: () => [statusFrame, text('ok'), result()] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const events = await drain(rt.send(hi));
+  assert.ok(
+    !events.some((e) => e.kind === 'notice' && e.code === 'claude_plan_toollist'),
+    'a status frame does not look like a changed tool list',
+  );
+  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'succeeded' });
+  await rt.stop();
+});
+
+test('claude-plan.runtime: events do not leak across turns, and a stream with no frames is not stranded (A9)', async () => {
+  let turn = 0;
+  const { rt } = makeRuntime({
+    onTurn: () => {
+      turn += 1;
+      return turn === 1 ? [text('first'), result()] : []; // the second turn produces no frames at all
+    },
+  });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const one = await drain(rt.send(hi));
+  assert.deepEqual(one, [
+    { kind: 'text', text: 'first' },
+    usageEvent,
+    { kind: 'done', reason: 'succeeded' },
+  ]);
+  // The second turn never yields a terminal frame; stop() must let its drain return rather than hang.
+  const second = rt.send(hi);
+  await rt.stop();
+  const two = await drain(second);
+  assert.deepEqual(two, [], 'the stranded turn ends empty once the session stops, with no first-turn leftovers');
 });
 
 test('claude-plan.runtime: a tool list that changes mid-session stops the turn with a notice', async () => {

@@ -68,6 +68,12 @@ export interface SdkInitMessage {
   tools: string[];
   mcp_servers: { name: string; status: string }[];
 }
+/** A non-init system frame (compaction boundary, status, mcp update). It is not an authoritative tool list. */
+export interface SdkSystemFrame {
+  type: 'system';
+  subtype: 'compact_boundary' | 'status' | 'mcp_servers';
+  tools?: string[];
+}
 export type SdkContentBlock =
   | { type: 'text'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: JsonObject }
@@ -92,20 +98,51 @@ export interface SdkModelUsage {
   costUSD: number;
 }
 export type SdkResultSubtype =
-  'success' | 'error_max_turns' | 'error_during_execution' | 'error_max_budget_usd';
+  | 'success'
+  | 'error_max_turns'
+  | 'error_during_execution'
+  | 'error_max_budget_usd'
+  | 'error_max_structured_output_retries';
+/**
+ * The documented result shape (code.claude.com/docs/en/agent-sdk/typescript, read 2026-12-23). A failed API request,
+ * sign-in or rate limit ends the turn with `subtype: 'success'` **and** `is_error: true`; the HTTP status of that error
+ * is `api_error_status`. `usage` is per-turn in a streaming-input session; `modelUsage` and `total_cost_usd` are the
+ * running totals of the whole `query()` call, so a per-turn cost is their delta (A7), never the raw total.
+ */
 export interface SdkResultMessage {
   type: 'result';
   subtype: SdkResultSubtype;
+  /** True when the turn ended in an error even though the subtype is still `success`; read it before `result`. */
+  is_error?: boolean;
+  /** The HTTP status of the API error that ended the turn, else absent or null. */
+  api_error_status?: number | null;
   usage?: SdkUsage;
   modelUsage?: Record<string, SdkModelUsage>;
   total_cost_usd?: number;
   result?: string;
-  /** Set by the vendor when a plan or rate limit is hit, with a reset time where it gives one. */
-  limit?: { kind: 'plan' | 'rate'; resetAt?: number };
-  /** Set when the login has expired. */
-  authError?: boolean;
 }
-export type SdkMessage = SdkInitMessage | SdkAssistantMessage | SdkStreamEvent | SdkResultMessage;
+/** Emitted when the session meets a rate or plan limit (SDKRateLimitEvent, docs read 2026-12-23). */
+export interface SdkRateLimitEvent {
+  type: 'rate_limit_event';
+  rate_limit_info: {
+    status: 'allowed' | 'allowed_warning' | 'rejected';
+    resetsAt?: number;
+    utilization?: number;
+    /** `credits_required`: a subscription whose included usage is spent; it cannot continue without bought credits. */
+    errorCode?: 'credits_required';
+    canUserPurchaseCredits?: boolean;
+    hasChargeableSavedPaymentMethod?: boolean;
+    /** On a warning (`allowed_warning`), whether the account has usage credits (paid overage) turned on. */
+    overageEnabled?: boolean;
+  };
+}
+export type SdkMessage =
+  | SdkInitMessage
+  | SdkSystemFrame
+  | SdkAssistantMessage
+  | SdkStreamEvent
+  | SdkResultMessage
+  | SdkRateLimitEvent;
 
 export interface SdkUserMessage {
   type: 'user';

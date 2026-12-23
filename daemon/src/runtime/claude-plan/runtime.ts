@@ -24,11 +24,14 @@ import { lockdown } from './lockdown.ts';
 import { buildToolServer } from './tool-server.ts';
 import type {
   SdkMessage,
+  SdkRateLimitEvent,
   SdkResultMessage,
   SdkUserMessage,
   SubscriptionSession,
   SubscriptionTransport,
 } from './transport.ts';
+
+type LimitInfo = SdkRateLimitEvent['rate_limit_info'];
 
 export interface RuntimeDeps {
   transport: SubscriptionTransport;
@@ -42,11 +45,25 @@ export interface RuntimeDeps {
   executable?: string | undefined;
 }
 
+/**
+ * The events of ONE turn. A fresh queue is made for each `send`, so an event is never routed to a past or future turn
+ * (A9). `finish()` ends the consumer's loop even when no `done` event arrived (EOF or stop), so a reader is never
+ * stranded on a stream that stopped producing frames.
+ */
 class EventQueue {
   readonly #items: RuntimeEvent[] = [];
   #wake: (() => void) | null = null;
+  #ended = false;
   push(e: RuntimeEvent): void {
+    if (this.#ended) return;
     this.#items.push(e);
+    const wake = this.#wake;
+    this.#wake = null;
+    wake?.();
+  }
+  /** End the stream without a `done` event (EOF, stop): the consumer's loop returns once it has drained what is here. */
+  finish(): void {
+    this.#ended = true;
     const wake = this.#wake;
     this.#wake = null;
     wake?.();
@@ -59,6 +76,7 @@ class EventQueue {
         if (next.kind === 'done') return;
         continue;
       }
+      if (this.#ended) return;
       await new Promise<void>((resolve) => (this.#wake = resolve));
     }
   }
@@ -93,6 +111,14 @@ function mapUsage(r: SdkResultMessage): TurnUsage {
   };
 }
 
+/** HTTP status of a failed API request to a done reason: sign-in (401/403), quota (429), capacity (503/529). */
+function errorReason(status: number | null): DoneReason {
+  if (status === 401 || status === 403) return 'needs_sign_in';
+  if (status === 429) return 'provider_quota';
+  if (status === 503 || status === 529) return 'provider_capacity';
+  return 'provider_error';
+}
+
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
   #session: SubscriptionSession | null = null;
@@ -100,12 +126,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #queue = new EventQueue();
   #reader: Promise<void> | null = null;
   #run: RunRef | null = null;
+  #turnActive = false;
   // Per-turn flags, reset at the start of each send().
   #pendingApproval: string | null = null;
   #privateWithheld = false;
   #bypass: string | null = null;
   #toollistBroken = false;
   #cancelled = false;
+  /** The last rejected rate/plan limit of this turn, kept so its reset time reaches the terminal event (A6). */
+  #limit: LimitInfo | null = null;
 
   constructor(deps: RuntimeDeps) {
     this.#deps = deps;
@@ -181,20 +210,25 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       for (;;) {
         const step = await iterator.next();
-        if (step.done === true) return;
+        if (step.done === true) {
+          this.#queue.finish(); // EOF: never leave a drain waiting on a stream that ended
+          return;
+        }
         const msg = step.value;
         this.#onMessage(msg);
       }
     } catch (e) {
       this.#deps.log.error('claude_plan.reader', e);
       this.#queue.push({ kind: 'done', reason: 'provider_error' });
+      this.#queue.finish();
     }
   }
 
   #onMessage(msg: SdkMessage): void {
     switch (msg.type) {
       case 'system':
-        // A mid-session tool-list change stops the turn (rule 7).
+        // Only a re-announced init carries the tool list; a compaction or status frame does not (A6).
+        if (msg.subtype !== 'init') return;
         if (!this.#toollistMatches(msg.tools)) {
           this.#toollistBroken = true;
           this.#queue.push({
@@ -204,6 +238,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
           });
           this.#queue.push({ kind: 'done', reason: 'provider_error' });
         }
+        return;
+      case 'rate_limit_event':
+        this.#onRateLimit(msg.rate_limit_info);
         return;
       case 'stream_event': {
         const delta = msg.event.delta;
@@ -220,9 +257,40 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return; // Text arrives via stream_event; tool_use is handled by the gate/handler callbacks.
       case 'result':
         this.#queue.push({ kind: 'usage', usage: mapUsage(msg) });
-        this.#queue.push({ kind: 'done', reason: this.#doneReason(msg) });
+        this.#emitDone(msg);
         return;
     }
+  }
+
+  /** A rate/plan limit: a rejection is kept for the terminal event; a warning is surfaced but does not end the turn. */
+  #onRateLimit(info: LimitInfo): void {
+    if (info.status === 'rejected') {
+      this.#limit = info;
+      return;
+    }
+    if (info.status === 'allowed_warning') {
+      this.#queue.push({
+        kind: 'notice',
+        code: 'claude_plan_limit_warning',
+        text:
+          info.overageEnabled === true
+            ? 'approaching the plan limit; paid overage is on'
+            : 'approaching the plan limit',
+      });
+    }
+  }
+
+  /** Emit usage's terminal pair: a reset notice when a limit gave one, then the mapped done reason. */
+  #emitDone(r: SdkResultMessage): void {
+    const reason = this.#doneReason(r);
+    if (reason === 'provider_quota' && this.#limit?.resetsAt !== undefined) {
+      this.#queue.push({
+        kind: 'notice',
+        code: 'claude_plan_limit',
+        text: `plan limit reached; resets ${new Date(this.#limit.resetsAt).toISOString()}`,
+      });
+    }
+    this.#queue.push({ kind: 'done', reason });
   }
 
   #toollistMatches(tools: string[]): boolean {
@@ -232,27 +300,46 @@ export class ClaudePlanRuntime implements AgentRuntime {
     return true;
   }
 
+  /**
+   * Map the documented result to a done reason. A failed API request ends the turn with `subtype: 'success'` and
+   * `is_error: true`, so the error is read from `is_error`/`api_error_status`, never taken for a success (A6). A rejected
+   * rate/plan limit (its own event, or an is_error 429 result) is `provider_quota`.
+   */
   #doneReason(r: SdkResultMessage): DoneReason {
     if (this.#toollistBroken || this.#bypass !== null) return 'provider_error';
     if (this.#privateWithheld) return 'provider_not_allowed';
     if (this.#pendingApproval !== null) return 'needs_approval';
     if (this.#cancelled) return 'cancelled';
-    if (r.authError === true) return 'needs_sign_in';
-    if (r.limit !== undefined) return 'provider_quota';
+    if (this.#limit?.status === 'rejected') return 'provider_quota';
+    if (r.is_error === true) return errorReason(r.api_error_status ?? null);
     if (r.subtype === 'success') return 'succeeded';
-    return 'provider_error';
+    return 'provider_error'; // error_max_turns, error_during_execution, error_max_budget_usd, ...
   }
 
   send(input: TurnInput): AsyncIterable<RuntimeEvent> {
     const session = this.#session;
     if (session === null) throw new XinuError('conflict', 'send before start');
+    // One turn at a time: an event is never routed to a turn that has not been drained (A9).
+    if (this.#turnActive) throw new XinuError('conflict', 'a turn is already in flight');
+    this.#turnActive = true;
+    this.#queue = new EventQueue(); // a fresh queue per turn, so nothing leaks across turns
     this.#pendingApproval = null;
     this.#privateWithheld = false;
     this.#bypass = null;
     this.#toollistBroken = false;
     this.#cancelled = false;
+    this.#limit = null;
+    const queue = this.#queue;
     session.push(toUserMessage(input));
-    return this.#queue.untilDone();
+    return this.#drainTurn(queue);
+  }
+
+  async *#drainTurn(queue: EventQueue): AsyncIterable<RuntimeEvent> {
+    try {
+      for await (const e of queue.untilDone()) yield e;
+    } finally {
+      this.#turnActive = false;
+    }
   }
 
   steer(text: string): void {
@@ -270,6 +357,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   async stop(): Promise<void> {
     const session = this.#session;
     this.#session = null;
+    this.#queue.finish(); // let any in-flight drain return even if the stream never produced a terminal frame
     await session?.close();
     await this.#reader?.catch(() => undefined);
   }
