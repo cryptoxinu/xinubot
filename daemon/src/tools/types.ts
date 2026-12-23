@@ -82,6 +82,10 @@ export interface ToolResult {
   /** Required for `per_result`; otherwise they can only add. */
   labels?: Labels;
   isError?: boolean;
+  /**
+   * Of an external effect. One that ends in an error without a receipt counts as unknown and ends the run, so a tool
+   * throws `EffectNotApplied` when it is proved that nothing happened.
+   */
   receipt?: Receipt;
   wait?: ToolWait;
 }
@@ -104,6 +108,14 @@ export interface Called extends ToolResult {
   /** Set when the tool did not run or failed: `policy_blocked`, `invalid_argument`, `timeout` and so on. */
   code?: ErrorCode;
 }
+export interface Resumed {
+  callId: string;
+  result: Called;
+  /** The model has read "still waiting" as the result of this call, so it is told of the end in a message. */
+  late: boolean;
+  /** Call it in the transaction that keeps what the model is told. */
+  told(t: Tx): void;
+}
 /**
  * The only caller of `Tool.run`, for every runtime. It keeps the order itself: calls that a runtime makes at once are
  * started in the order they were made, at most four reads side by side and everything else alone. It throws only
@@ -111,6 +123,11 @@ export interface Called extends ToolResult {
  */
 export interface ToolExecutor {
   call(c: ToolCall, ctx: RunContext): Promise<Called>;
+  /**
+   * What became of the calls that this run left waiting, oldest first. A runtime asks at the start of each turn, and
+   * with `ending` before it ends one: then a call that still waits is given too, and the turn waits for it.
+   */
+  resume(ctx: RunContext, o?: { ending: true }): Promise<Resumed[]>;
   /** The progress line of a call, written by code and without any of its arguments' text. */
   describe(c: Pick<ToolCall, 'name' | 'args'>): string;
 }
