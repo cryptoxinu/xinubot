@@ -1,0 +1,21 @@
+# Local working notes: kept on the owner's machine, never published
+/STATE.md
+/docs/research/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.mobileprovision
+
+# macOS
+.DS_Store
+
+# Build output
+node_modules/
+dist/
+.build/
+DerivedData/
+*.xcresult
