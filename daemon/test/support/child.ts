@@ -6,46 +6,14 @@ import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { FileBlobStore } from '../../src/store/blobs.ts';
 import { dataDir } from '../../src/store/datadir.ts';
-import type { SqlDriver } from '../../src/store/driver.ts';
-import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { openOf, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import { Mortal, die } from './mortal.ts';
 
 const [root = '', what = '', argument = ''] = process.argv.slice(2);
 const dir = dataDir(root);
 const say = (line: string): void => void writeSync(1, `${line}\n`);
-const die = (): void => void process.kill(process.pid, 'SIGKILL');
-
-/** Counts what goes to the database from the moment `armed` is set, and dies at the chosen one. */
-let armed = false;
-let writes = 0;
-const count = <T>(fn: () => T): T => {
-  if (!armed) return fn();
-  if (`before ${++writes}` === argument) die();
-  const result = fn();
-  if (`after ${writes}` === argument) die();
-  return result;
-};
-const pass = (): void => count(() => undefined);
-const mortal: typeof openDatabase = (path, o) => {
-  const db: SqlDriver = openDatabase(path, o);
-  return {
-    ...db,
-    transaction: (fn) => {
-      const result = db.transaction(() => {
-        const inner = fn();
-        pass(); // before COMMIT
-        return inner;
-      });
-      pass(); // after it
-      return result;
-    },
-    prepare: (sql) => {
-      const s = db.prepare(sql);
-      return { ...s, run: (p) => count(() => s.run(p)) };
-    },
-  };
-};
+const mortal = new Mortal(argument);
 
 const lock = takeWriterLock(dir);
 if (what === 'hold') {
@@ -54,7 +22,7 @@ if (what === 'hold') {
 }
 const redactor = new PatternRedactor();
 const store = openStore({
-  ...{ dir, clock: systemClock, redactor, openDriver: mortal },
+  ...{ dir, clock: systemClock, redactor, openDriver: mortal.open },
   log: createLogger({ write: () => undefined, clock: systemClock, redactor }),
 });
 const threadId = store.readTx((r) => String(r.prepare('SELECT id FROM threads').get()?.['id']));
@@ -68,7 +36,7 @@ if (what === 'accept') {
       route: 'POST /threads/{id}/messages',
       bodyDigest: 'd',
     } as const;
-    armed = true;
+    mortal.armed = true;
     store.runOp(op, (t) => {
       const response = t.acceptOwnerMessage({
         ...op,
@@ -77,10 +45,10 @@ if (what === 'accept') {
       });
       return { status: 202, response: { ...response } };
     });
-    armed = false;
+    mortal.armed = false;
     say(text);
     if (argument !== '') {
-      say(`writes ${writes}`);
+      say(`writes ${mortal.writes}`);
       break;
     }
   }

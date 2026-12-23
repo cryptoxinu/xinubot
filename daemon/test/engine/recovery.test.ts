@@ -65,6 +65,44 @@ test('recovery.kill_matrix', async (t) => {
   });
 });
 
+test('recovery.accept_atomic', async (t) => {
+  const parent = dirname(tempRoot(t));
+  const port = await startService(t);
+  mkdirSync(`${parent}/first`);
+  const whole = await runDaemon({
+    ...{ root: `${parent}/first/data`, port, client: 'first', began: Date.now() },
+    fault: 'none ',
+  });
+  const writes = Number(whole.said.find((l) => l.startsWith('writes '))?.split(' ')[1]);
+  assert.ok(writes >= 7, `${writes} writes ${whole.errors}`);
+  const kept: string[] = [];
+  const cases = Array.from({ length: writes }, (_, i) => [`before ${i + 1}`, `after ${i + 1}`])
+    .flat()
+    .map((point): KillCase => ({
+      ...{ name: point, faults: [point], canLook: true },
+      left(db) {
+        const count = (sql: string): number =>
+          Number(db.prepare(`SELECT count(*) AS n FROM ${sql}`).get()?.['n']);
+        const there = [
+          count("messages WHERE role = 'owner'"),
+          count('client_ops'),
+          count("runs WHERE state = 'queued'"),
+          count("events WHERE type = 'message.created'"),
+          count("events WHERE type = 'run.state'"),
+        ];
+        assert.equal(new Set(there).size, 1, `all or nothing: ${there.join(', ')}`);
+        if (there[0] === 1) kept.push(point);
+      },
+    }));
+  // The daemon that starts then sends every message again, and `killAndCheck` finds each one there once, with one run.
+  await inLanes(LANES, cases, async (c) => {
+    const kills = await killAndCheck(parent, port, c);
+    assert.equal(kills, 1, c.name);
+  });
+  // The last one counted is the moment after the commit.
+  assert.deepEqual(kept.sort(), [`after ${writes}`, `before ${writes}`]);
+});
+
 test('recovery.receipt_lost', async (t) => {
   for (const canLook of [true, false])
     await t.test(canLook ? 'the service can be asked' : 'it cannot', async (t) => {

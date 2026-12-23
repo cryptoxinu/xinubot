@@ -17,7 +17,10 @@ export interface Ended {
   errors: string;
 }
 
-/** Runs the daemon of `engine-child.ts` until it is done or killed. `fault`: the value of `XINU_FAULT`. */
+/**
+ * Runs the daemon of `engine-child.ts` until it is done or killed. `fault`: the value of `XINU_FAULT`, or a write of the
+ * first message that it accepts, such as `before 3`.
+ */
 export async function runDaemon(o: {
   root: string;
   port: string;
@@ -29,9 +32,10 @@ export async function runDaemon(o: {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
   delete env['XINU_FAULT'];
+  delete env['XINU_CHILD_WRITE'];
   // Hundreds of starts: only the first one compiles the sources.
   env['NODE_COMPILE_CACHE'] = join(dirname(dirname(o.root)), 'compiled');
-  if (o.fault !== undefined) env['XINU_FAULT'] = o.fault;
+  if (o.fault !== undefined) env[o.fault.includes(' ') ? 'XINU_CHILD_WRITE' : 'XINU_FAULT'] = o.fault;
   const args = [CHILD, o.root, o.port, o.client, String(o.began), ...(o.list === true ? ['list'] : [])];
   const p = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const late = setTimeout(() => p.kill('SIGTERM'), LONGEST_MS);
@@ -76,6 +80,8 @@ export interface KillCase {
   /** What kills each start, one after the other. After the last one a start goes to the end. */
   faults: string[];
   canLook: boolean;
+  /** Looks at the database that the killed daemons left, before the last start. */
+  left?: (db: DatabaseSync) => void;
 }
 
 /** Kills the daemon as the case says, starts it a last time, and checks what is left. Answers how often it was killed. */
@@ -90,6 +96,7 @@ export async function killAndCheck(parent: string, port: string, c: KillCase): P
   let kills = 0;
   try {
     for (const fault of [...c.faults, undefined]) {
+      if (fault === undefined) lookAt(join(root, 'xinu.db'), c.left);
       const end = await runDaemon({ root, port, client, began, ...(fault === undefined ? {} : { fault }) });
       said.push(...end.said);
       if (end.killed) kills += 1;
@@ -104,6 +111,16 @@ export async function killAndCheck(parent: string, port: string, c: KillCase): P
     rmSync(join(parent, client), { recursive: true, force: true });
   }
   return kills;
+}
+
+function lookAt(path: string, fn: KillCase['left']): void {
+  if (fn === undefined) return;
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    fn(db);
+  } finally {
+    db.close();
+  }
 }
 
 type Row = Record<string, string | number | null>;
@@ -138,7 +155,8 @@ function check(path: string, done: { key: string; text: string }[], said: string
     // Every message that was accepted is there once, and was read by a run.
     const messages = all("SELECT client_op_id, run_id FROM messages WHERE role = 'owner'");
     assert.deepEqual(messages.map((m) => m['client_op_id']).sort(), ['four', 'one', 'three', 'two']);
-    const runs = all('SELECT id, state, needs, lease_owner FROM runs');
+    const runs = all('SELECT id, parent_id, state, needs, lease_owner FROM runs');
+    assert.equal(runs.filter((r) => r['parent_id'] === null).length, 4, 'a message sent again makes no run');
     for (const line of said.filter((l) => l.startsWith('accepted '))) {
       const [, text, run] = line.split(' ');
       assert.ok(

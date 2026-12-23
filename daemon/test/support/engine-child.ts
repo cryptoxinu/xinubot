@@ -29,6 +29,7 @@ import { DevAuditSink } from './dev-audit.ts';
 import { bytes, fixtureEffects } from './engine-start.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { fakeModule } from './fake-start.ts';
+import { Mortal } from './mortal.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
 
 // What a killed process has written stays with the system, so waiting for the disk itself would test nothing here.
@@ -57,6 +58,8 @@ const log = createLogger({
   },
 });
 const service = serviceAt(port, client);
+/** Dies at this write of its first message, such as `before 3`; `none` only counts them. */
+const mortal = new Mortal(process.env['XINU_CHILD_WRITE'] ?? 'none');
 let store!: OpenedStore;
 let host!: Host;
 
@@ -341,7 +344,12 @@ const left = (): string[] =>
   });
 
 let points = 0;
-watchFaults(() => void (points += 1));
+watchFaults((point) => {
+  points += 1;
+  // Nothing else runs between these two.
+  if (point === 'before_accept_commit') mortal.armed = mortal.writes === 0;
+  if (point === 'after_accept_commit') mortal.armed = false;
+});
 openDataDir(dir.root);
 const daemon = await start({
   ...{ clock, log },
@@ -357,7 +365,7 @@ const daemon = await start({
       const lock = takeWriterLock(dir);
       return () => lock.release();
     },
-    store: () => (store = openStore({ dir, clock, redactor, log })),
+    store: () => (store = openStore({ dir, clock, redactor, log, openDriver: mortal.open })),
     serve: () => undefined,
   },
 });
@@ -398,6 +406,7 @@ if (process.argv.includes('list')) {
     await new Promise((resolve) => setTimeout(resolve, 3));
   }
   say(`points ${points}`);
+  say(`writes ${mortal.writes}`);
 }
 await daemon.stop();
 say('done');
