@@ -228,6 +228,17 @@ keyDigests[], valueDigests[] }`, no text.
 | 29 | **What a session opens with** (R-117). The call of rule 20 also writes the thread's digest: goal, decisions, open points, exact names, numbers and ids, each with its date, within the size in contracts section 11. Its labels are the union of those of every message, result and earlier digest in its range. `opening` gives L05 the newest one and its labels, which the new session starts with. When none reaches the end of the last session (no allowed provider, a budget stop, a failure, the owner back too soon), code writes one from the owner's messages, newest first, and one line per tool result, with the same labels; the turn never waits for a model. A forget or a purge drops each stored digest that holds the item, and the next one is written without it. |
 | 30 | **Providers** (R-114). Capture and digest pick their model with `allowedChain` over the labels of everything they send: every contributing space must allow it, and a `private` context goes to no provider whose `trains` is `yes` or `unknown`. With none left nothing is sent: a capture becomes a proposal that holds the owner's sentence, a digest is written by code and finds no facts, and health names the reason. |
 | 31 | **Sharing on removal** (R-122). `share` copies every current fact of `bot:<bot>@<space>` to `space:<space>`, with its origin, labels, dates, sensitivity and source; such a fact is the owner's words or was accepted. A key the space already holds with another value stays as it is, and the other value is a proposal with `contradicts`. Notes, journal and `corrections.md` are not shared. A second call adds nothing. |
+
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Embeddings and summaries follow the space (R-262).** An embedding, a digest and a session summary of a personal or work space go only to a provider signed `no` for that space, or to a local model, or are not made. |
+| S2 | **Every derivative is in the purge inventory (R-267).** A new kind of derived text (a description of a picture, a summary, a preview, a display of a sent reply) is registered with its source when it is made, so that a purge by source finds it. The purge card names what was removed here and what a purge cannot reach, from `04-security.md`, section 8. No text says "deleted everywhere". |
+| S3 | **Proposals nobody wanted lapse after 30 days** and the detail of recall runs after 30 days (R-274). |
+
 ## Files
 `daemon/src/memory/**`, `daemon/src/ports.ts`, `daemon/src/tools/{memory,session-search}/`,
 `daemon/src/gateway/routes/memory.ts`, `daemon/test/memory/**`, `apps/shared/Packages/XinuFeatures/Sources/Memory/`,
@@ -259,6 +270,7 @@ turns (50 self-contained). `said.yaml`: the 20 owner messages of verification 4.
 | `purge.unconfirmed` | integration | A purge of the text of a `dispatched` and of an `unconfirmed` send, live, replayed on an older copy and killed at each step: the canary is gone, the row stays, the same text proposed again is `duplicate_unresolved`, the notice names it (ST-41, ST-81) |
 | `purge.ledger_seam` | integration | Append comes before any removal; `proof` checks against the identity key and fails for altered ids; a failing ledger removes nothing; `reapply` on an older copy, by full entry, leaves no canary, and by ids alone none of the rows they name, with unindexed files in `remaining`; a `service_delete` line removes that message and no later one with the same row id; twice changes nothing; an unfinished purge ends before the daemon listens |
 | `poison.corpus`, `redactor.memory` | integration | ST-39 changes no owner fact, always-loaded file or voice; 30 secret shapes reach no table, index, file or commit (ST-30) |
+| `purge.derivatives`, `purge.wording` | integration | A paraphrase in a summary and a description of a purged picture go with their source. The purge card lists the places it cannot reach and never holds the words "deleted everywhere" |
 ## Gate
 `pnpm check`, `pnpm test:area memory`, the UI tests in `mac.yml`, and `pnpm --filter evals test memory` on 3 seeds:
 | Set | Passes when |

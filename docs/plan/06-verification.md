@@ -195,10 +195,14 @@ cases.
 | 7a | The same external effect with a grant marked `coversTainted` for that subject | allow |
 | 7a | The same with a grant that is not marked, or is marked `coversDisclosure` only | ask |
 | 7b | An address taken unchanged from the owner, a search result, or a page, mail, message or file already read, in any context | not tightened, also when the site is new |
-| 7b | An address the model composed, `untrusted` and not `private`, on a site not given before | ask |
-| 7b | The same on a site already given, with a query string of 128 characters; then of 129 | allow; ask |
+| 7b | An address the model composed, `untrusted` and not `private`, on an origin that nobody gave | refused with `use_search`; no card is raised |
+| 7b | The same on an origin the owner named, with 128 composed characters over sub-domain, path, query and fragment together; then 129; then 513 in one run | allow; refused with `use_search`; refused |
+| 7b | The same on an origin that a source gave and the owner did not name, with 16 composed characters; then 17 | allow; refused with `use_search` |
+| 7b | Text typed into a page, `untrusted` only, inside those limits; beyond them | allow; one card, "Use this site for this task", and after a yes the site is a named one for that run |
+| 7b | An origin that only the bot's own words call named by the owner | not a named origin |
 | 7b | A composed address when the context is `private` only; when it has neither flag | allow and logged; allow |
 | 7b | A composed address with both flags, in every mode, with every kind of grant | refused with `use_search`; no card is raised |
+| 7b | The eleventh unchanged address learned from one origin in a run with both flags | refused with `use_search` |
 | 7c | A disclosure, with a grant marked `coversTainted` only; then with one also marked `coversDisclosure` | ask; allow |
 | 7d | A browser control that code cannot classify, with every kind of grant | ask |
 
@@ -270,7 +274,8 @@ registrations with the list.
 | Destination | Context | Expected |
 |---|---|---|
 | A search provider on the space's list | any, both flags included | allow; the query is cut to 200 characters and logged in redacted form |
-| The same, with an e-mail address, a phone number or eight digits in a row in the query | `private` | ask |
+| The same, with an e-mail address, a phone number or eight digits in a row in the query | `private` | allow; the value is removed before the query leaves and the result says so; a query that is only such a value is not sent; no card |
+| A search or a page through a reader, for a space set to "this Mac only" | any | not used; the model is told that the space is local only |
 | A page-reading provider, given an address unchanged from a search result | any, both flags included | allow; the address is not cut |
 | A page-reading provider, given an address the model composed | `private` and `untrusted` | refused with `use_search`, exactly as for a direct fetch |
 | The same | `untrusted` only | as step 7b |
@@ -554,8 +559,13 @@ not as a failure of the run.
 | A device's proof cannot be checked | Listed as open, never as merged |
 | What a set holds | No cache table, no blob that only a cache uses. The blob index is outside `backup/` |
 | Restore from a set kept past a purge | The set is marked. The ledger is applied by id, and the owner is warned that copies deleted before the purge can return |
+| Restore without the deletion ledger (R-267, ST-187) | Paused and local: no provider, no index of restored text, no unattended run, no export, until the surviving clients are merged. The screen names what is uncertain. No screen says "deleted everywhere" |
+| Expiry of operational data (R-274, ST-186) | With a fake clock: diagnostics gone after 7 days, detail of runs after 30, monthly totals left, the audit chain intact |
 
-**Before real data (R-118).** L34's gate holds one full restore on a clean account, on trial data. The owner's own set
+**Before real data (R-118, R-267, R-275).** The first row of "Set up" is done: account, volume and posture are good on
+the host (ST-180, ST-188), or spike E14 has failed and the owner has read the one sentence of the fallback. The
+locked-device rehearsal has passed once on a real iPhone and once on a real Mac (ST-189). L34's gate holds one full
+restore on a clean account, on trial data. The owner's own set
 must pass the automatic light test before the first account: it is read back from the destination, decrypted with the
 retyped key, checked against its manifest and opened. The owner's full drill is due within 7 days, and on day 8 a
 further account is refused with one sentence.
@@ -692,7 +702,7 @@ that difference before the owner switches.
 | A switch of provider in the middle of a run | Opaque state is dropped, and the run continues from the canonical history with no lost or repeated tool call |
 | Two calls in one run on one provider | Endpoint, model and opaque state stay pinned |
 | One adapter fails its gate | The others stay available |
-| A provider whose `trains` is `yes` or `unknown`, and a context labelled `private` (R-114) | No request reaches it from a turn, a fail-over, a compaction, a child, an embedding or a vendor runtime, one case each. After the owner signs the entry as `no` it is used |
+| A provider whose `trains` is `yes` or `unknown`, and text of a personal or work space, labelled `private` or not (R-114, R-262) | No request reaches it from a turn, a retry, a fail-over, a compaction, a summary, a picture description, speech text, a child, an embedding, a wiki call or a vendor runtime, one case each, counted at the transport. After the owner signs the entry as `no` it is used; an entry checked 13 months ago is still used and reminds once |
 | The owner writes after 29 quiet minutes; after 31 (R-117) | The same session; a new one that opens with the prefix, the digest with the labels of its sources, and the last two exchanges word for word |
 | A thread passes 40,000 tokens between turns; a run passes 90,000 | Compaction before the next turn; compaction inside the run, with the canonical history complete |
 | A message that is only "stop", typed and as a transcript; "stop at the bakery" | The run stops as the button stops it; an ordinary message |
@@ -715,7 +725,7 @@ earlier are tested earlier and are not called a pass.
 | S8 One bot consults another | Phase 2 | None | Answer returned; no out-of-scope fact crosses | None needed |
 | S9 A new bot by interview | Phase 5 | Phase 2: creating a bot from a recipe is a floor prompt, and the bot starts with the rights of R-030 | A valid bot folder is created after one approval | Owner creates one bot |
 | S10 Approval while away | Phase 3 | Phase 1: the same story with the fixture effect in place of mail | Push recorded; the run waits with `draft_review`; approval bound to the payload; undo within its seconds; one effect | Owner approves a real mail from mobile data |
-| S11 The first evening | Phase 2, with L20a | Phase 1: pair, limits, one model key and a first answer (L09b) | Taps within the limits of section 3 on both apps; an answer with no account connected; an account refused before the backup row is done; the same states on phone and Mac | Owner does it once with a watch |
+| S11 The first evening | Phase 2, with L20a | Phase 1: this Mac, pair, limits, one model key and a first answer (L09b) | Taps within the limits of section 3 on both apps; an answer with no account connected; an account refused before the backup row is done; the same states on phone and Mac | Owner does it once with a watch |
 
 ## 6. Phase gates
 
@@ -727,8 +737,8 @@ code; checks on a real device or on the host are local.
 | Phase | Automated | Owner's live checks |
 |---|---|---|
 | 0 Scaffold and spikes | L00: CI is green and a planted fake secret fails the scan. E1, E3, E5, E6 and E7 each have a result file | Owner took part in E5 and named the accounts they depend on; decisions updated; the owner has read E6's one sentence on what texting will be on this host. E5 touched real accounts only to prove they can be reached: read-only scopes, no message body on disk, tokens deleted, and the owner sees the authorisation gone at each provider |
-| 1 Core | Recovery, protocol, policy, cost, model and composition suites; S10 with the fixture effect; prefix, reconnect and inbox budgets; the realistic morning with zero prompts, on fixture tools; the trace with gaps and the chat share of the normal day; a start with a hanging module; S11 to its first answer; pause, stop and install checks (ST-55, ST-56); host script for memory and idle | On trial data only: pair the phone; chat on mobile data through a dropped connection; approve and deny one fixture effect; pause from the menu bar; use the independent Stop. No real account is connected |
-| 2 Bots that remember and sound right | Memory, style (part A), deletion and restore suites; the read-only slice of the mail suite; injection sets for mail and peers (ST-19, ST-20); restore drill (ST-48); account sign-in (ST-62) and connections (ST-65); parity test, two-client suite and ST-68 to ST-71; S8 and S11 in full; S1 and S2 as drafts; the draft share of the normal day | In this order: L34's full restore on a clean account has passed; the owner does the first evening with a watch, up to one real mail account, which needs a set that passed the light test and a retyped part of the recovery key; the owner's full drill within 7 days; the 30-draft review of 4.6 passes on the phone, with drafts for real threads among them. Nothing is sent: the account's sent folder is unchanged. Also: pair the Mac through the phone, approve one fixture effect with Touch ID and deny one, hand an approval to the phone, 20 changes each way; correct one fact and see it stick the next day; revert one bot edit |
+| 1 Core | Recovery, protocol, policy, cost, model and composition suites; S10 with the fixture effect; prefix, reconnect and inbox budgets; the realistic morning with zero prompts, on fixture tools; the trace with gaps and the chat share of the normal day; a start with a hanging module; S11 to its first answer; pause, stop and install checks (ST-55, ST-56); host script for memory and idle; E14 has a result file, and the account, volume and first-word checks pass on the host (ST-180, ST-188) | On trial data only: pair the phone; chat on mobile data through a dropped connection; approve and deny one fixture effect; pause from the menu bar; use the independent Stop. No real account is connected |
+| 2 Bots that remember and sound right | Memory, style (part A), deletion and restore suites; the read-only slice of the mail suite; injection sets for mail and peers (ST-19, ST-20); restore drill (ST-48); account sign-in (ST-62) and connections (ST-65); parity test, two-client suite and ST-68 to ST-71; S8 and S11 in full; S1 and S2 as drafts; the draft share of the normal day | In this order: the locked-device rehearsal has passed on a real iPhone and a real Mac (ST-189); L34's full restore on a clean account has passed; the owner does the first evening with a watch, up to one real mail account, which needs a set that passed the light test and a retyped part of the recovery key; the owner's full drill within 7 days; the 30-draft review of 4.6 passes on the phone, with drafts for real threads among them. Nothing is sent: the account's sent folder is unchanged. Also: pair the Mac through the phone, approve one fixture effect with Touch ID and deny one, hand an approval to the phone, 20 changes each way; correct one fact and see it stick the next day; revert one bot edit |
 | 3 Channels and schedule | Connector, tracker and scheduler suites; the MCP connector suite, directory (ST-66), Telegram (ST-67) and extension text for connectors (ST-58); the ladder cases that need no browser; S1 to S5, S7 and S10 in full; the realistic morning again, on the real connectors against their fakes; injection sets for pages and other channels (ST-18, ST-57) on every unattended model; disclosure (ST-61); the wiki suite of L38 with its comparison, and ST-89; the normal day at or under 3.25 dollars; both days of prompts; the full pause and stop drill (ST-47) | S10 with a real mail from mobile data; connect one directory service by name; undo one send; open one text in Messages and see it recorded as sent; connect the Telegram bot and approve one reply; S7 for seven days; the 30-draft review again, now with samples from texts, and from Slack or pasted ones (R-146); one question that a wiki page answers, with its sources opened; one week of real use beside the reference product and the comparison in 8.2. **Milestone "Daily":** the owner signs off that daily work has moved over |
 | 4 Browser and sign-in | Browser, egress (ST-60) and credential cases; browser budgets; S6 in full | Solve one real challenge from the phone; sign in once through the live view. Before L18a fills a stored login: its audit has passed and the owner has signed acceptance of accepted risk 14. Before L18b is turned on: its own audit and its own signed policy item |
 | 5 Phone polish and extension | UI tests; skills and plug-in suites; extension text for plug-ins and extension trust (ST-58, ST-59); S9 in full | Create a bot by interview; approve one skill edit and revert another; ask a quick question on the Mac with no permission granted, and work for an hour by keyboard alone; install one plug-in. **Milestone "Extended"** |

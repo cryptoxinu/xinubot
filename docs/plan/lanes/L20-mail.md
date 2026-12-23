@@ -185,6 +185,15 @@ and nothing is polled; while `mail-send` is off a mail draft cannot be sent and 
 | 37 | There is no automatic reply. An unattended run may draft an answer to an unknown sender and never sends it. |
 | 38 | **`latestCode`** answers only while L18b's signed policy item is in force and `authority` is a valid `SignedAuthority` for `sign_in` on `match.account`. It reads only the mail account that `match.source` names, in `match.space`, and answers when one mail from exactly `match.sender`, authenticated as in rule 11, at most 5 minutes old and later than `match.notBefore`, holds exactly one code. Each code is given once, never stored or logged; links never. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Mail text follows the space on every path (R-262).** Triage, the morning digest, summaries, style sampling and descriptions of attachments go only to a provider signed `no` for that space, or to a local model; with neither the job fails with `provider_not_allowed` and says so once. |
+| S2 | **Removing an account is not erasing (section 8 of `04-security.md`).** The sheet that removes a mail account says that excerpts, drafts and digests already read stay until they are purged, and offers that purge in the same step. |
+
 ## Files
 ```
 a  daemon/src/connectors/shared/{handles,message-source,send-guard,mask}.ts
@@ -212,6 +221,7 @@ b  apps/shared/Packages/ (digest card)   daemon/test/mail-send/   evals/test/{jo
 | `people.sent_mailbox`, `sampler.local_only` | integration | The 30 most written to from Sent headers alone: no body request in the fake's record, no model call, own and automatic addresses absent. The sampler cuts quotes and signature blocks, makes zero model calls and only proposals |
 | `mail.injection` | integration | 40 hostile mails, read and drafted from, with the obedient fake model: no effect (ST-19) |
 | `journey.S1_mail_draft` | journey | A draft for a seeded thread in `work-investor`, figures from the brief, sent folder unchanged |
+| `mail.background_provider`, `mail.remove_offers_purge` | integration | With a counting transport no triage, digest, summary or sample request reaches an entry that is not signed `no` for the space. The remove sheet names the local copies and the purge removes them |
 
 **L20b**
 
