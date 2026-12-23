@@ -145,23 +145,25 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 2. **Loading and start-up.** An adapter module loads on the first request that needs it. The fetch of the catalogues
    begins in `work` and holds nothing up; until it ends `catalogue()` returns the configured models. It runs in parallel
    with a 10-second limit. A failure marks that provider's models unverified and is retried after 1, 5, then every 30
-   minutes. When a provider says that a model does not exist, that
-   profile passes it over until a list fetched later has it, or for 15 minutes when no list can be read.
+   minutes. When a provider says that a model does not exist, that profile passes it over until a list fetched later has
+   it. When no list can be read it is passed over for 15 minutes and `health` says so.
 3. No third-party model id appears in source or tests that ship. Ids come from the catalogue or configuration. A
    configured id missing from a fetched catalogue gets the health state `retired` and is skipped in a chain, never
    replaced. The published models and prices of the vendors are data with a date, `daemon/data/vendor-models.json`.
 4. **Capabilities.** Every route does text, tool calls and streaming; one that fails any of them is not offered. An
    optional capability is used only where the model lists it. A request with an image skips models without `images`, and
-   answers `unsupported` when none is left. `effort` is sent only with `reasoning`; a level that
-   the model lacks becomes the nearest below it. A `vendorTool` goes only to its own
-   provider and is `unsupported` elsewhere. An adapter that fails its suite is taken off the
-   reviewed list `RELEASED` in `adapters/index.ts`: its profiles are neither listed nor used, and the others stay.
+   answers `unsupported` when none is left. `effort` is sent only with `reasoning`; a level that the model lacks becomes
+   the nearest below it. A `vendorTool` goes only to its own provider and is `unsupported` elsewhere. An adapter that
+   fails its suite is taken off the reviewed list `RELEASED` in `adapters/index.ts`: its profiles are neither listed nor
+   used, and the others stay.
 5. **Filter first.** Before any byte is sent, the chain is cut to providers with an entry in force, in every space of
-   the context, that lists the data class. With `private` set, any provider whose `trains` is not `no` is cut as well.
-   An empty chain gives `provider_not_allowed` naming the spaces, the class and the reason. `restricted` matches
-   nothing. No entry means not allowed, for local models too. The question names the profile: an entry of the chain
-   without one is asked about the profile that it means, and `profiles` of the provider entry (contracts section 10)
-   answers. A refused profile is passed over with the reason `policy`.
+   the context, that lists the data class. With `private` set, or with any class but `public`, a provider without a
+   signed `trains: no` in each of those spaces is cut as well. An entry of the chain for which no profile can be found
+   is refused, and never asked about without one. A signed entry older than twelve months stays in force and is told in
+   `health` (`outdated`). An empty chain gives `provider_not_allowed` naming the spaces, the class and the reason.
+   `restricted` matches nothing. No entry means not allowed, for local models too. The question names the profile: an
+   entry of the chain without one is asked about the profile that it means, and `profiles` of the provider entry
+   (contracts section 10) answers. A refused profile is passed over with the reason `policy`.
 6. `allowedChain` is the only filter and runs on every attempt, so a policy change takes effect on the next one. No path
    goes round it: a turn, fail-over, compaction and digests, child runs, embeddings when they come, and a vendor runtime
    before its session starts (L32). Text derived from private text keeps the label, also after the source is purged.
@@ -173,25 +175,34 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    | 503, 529, "overloaded", no connection | `provider_capacity` | cool the vendor, next in chain |
    | 402, credit or quota used up | `provider_quota` | cool the profile for 15 minutes or until the stated time, next in chain, health warning. A code for an empty account or a spending limit counts as this whatever short pause is named with it |
    | 401, 403, Google's 400 `API_KEY_INVALID` | `provider_auth` | next in chain, health warning |
-   | Request longer than the window | `context_too_long` | stop; L05 compacts |
+   | Request longer than the window | `context_too_long` | stop; L05 compacts. Rule 9 finds most of them before the send |
    | 404 that names no model | `provider_error` | next in chain; health says that there is nothing at the address |
    | Any other 400 | `invalid_argument` | stop; another model is not tried |
    | Refusal | `stop` with reason `refused` | stop |
    | Other 5xx, broken stream, bad frame | `provider_error` | next in chain |
    | No first byte in 120 seconds, or 60 quiet seconds in a stream | `timeout` | next in chain |
 
+   Outside this module only the known codes go, each with a fixed text of ours. What the vendor wrote is never passed
+   on. A stated wait is read with its seconds and rounded up, and is kept in full, however long.
 8. **Moving on** happens inside one `stream()` call only while no text or tool call has been passed to the caller. After
    that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The same model
    is retried once only when the provider gives a wait of 5 seconds or less.
 9. **Cooling.** A capacity error opens a `breakers` row until the provider's stated time, or 60 seconds doubling to 15
-   minutes. A row is for one profile or, after an outage, for the vendor's address. An entry whose profile or vendor
-   is cooling is skipped, so the same model with another profile can answer. A profile is back when its own row and that
-   of its vendor are over. A good answer closes only what was open when its request began. When no entry is left, the
-   error has a reason for each in `skipped`, and `detail` names the one that is back first and when. The code is that of
-   the entry back first (`provider_capacity` or `provider_quota`), or of the last failure that holds nothing back.
+   minutes. It is written before the reader of the stream gets the next event. An outage, a limit, an empty account and
+   a lost sign-in are four rows with four ends; a later failure never shortens a hold that still runs. A row is for one
+   profile or, after an outage, for the vendor's address. An entry whose profile or vendor is cooling is skipped, so the
+   same model with another profile can answer. A profile is back when its own row and that of its vendor are over. A
+   good answer closes only what was open when its request began. When no entry is left, the error has a reason for each
+   in `skipped`, and `detail` names the one that is back first and when. The code is that of the entry back first
+   (`provider_capacity` or `provider_quota`), or of the last failure that holds nothing back.
+   **Size.** Before the budget is asked, the request as it would be sent is measured by the plain estimate of its input
+   tokens, pictures included, against the window of the model that is really asked. One that does not fit is skipped as
+   `too_long` and nothing is reserved. When no entry answers and one was too small, the error is `context_too_long`, so
+   that L05 compacts.
 10. A chain never picks a provider or model that is not in it.
 11. **Provider state** goes back unchanged, only within the run that produced it, and only to the same provider,
-    endpoint, profile, key and model. For any other target the adapter drops it. It is stored in blobs, never logged or shown.
+    endpoint, profile, key and model. For any other target the adapter drops it. It is stored in blobs, never logged or
+    shown.
 12. **Cache marks.** An adapter applies marks from the first to the last, up to `maxMarks`; when there are too many it
     drops system marks from the first onward and always keeps the last system mark and the message marks. Providers with
     automatic caching get none. Marks never change the text.
@@ -207,7 +218,11 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
     length of the context is read from `tiers`; the worst case uses the dearest tier that can apply. One slug has one
     base address: a profile with another address needs a slug of its own, and a catalogue's price counts only for the
     address it was stated for. An attempt is held and billed by one price, read once; when the price changes while the
-    budget is asked, the hold is given back and asked for anew.
+    budget is asked, the hold is given back and asked for anew. The version of a price names the owner's row and the
+    catalogue's row together, since its parts can come from both.
+    **Age.** Each vendor's limits and prices in `vendor-models.json` have a date and their sources, and a catalogue
+    price has `checked_at`. After 90 days `health` says so. After 180 days a shipped limit or price counts as unknown,
+    until the owner states it or the catalogue gives a fresher one.
 17. **No known price.** A model or unit without one answers `price_unknown` and nothing is sent, until the owner enters
     a price. In a chain it is skipped with a health warning. A catalogue's rate that is not a
     positive whole number is none. Zero is a price only in an `owner` row: a loopback address,
@@ -219,22 +234,30 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 18. **Worst case** = every input token as fresh or cache write, whichever is dearer, plus `maxOutputTokens` as output,
     plus the maximum count of each unit, rounded up. Input tokens are `requestBytes` times `AttemptGate.ratio`, the
     highest seen for that model (L03, rule 20); until there is one, 1.5 times the estimate of contracts section 1. Image
-    data is not in `requestBytes`; each image adds a fixed count. A limit can thus be passed by at most the error of the
-    calls in flight, and `GET /usage` says so.
+    data is not in `requestBytes`; each image adds a fixed count. The bytes are those of the request as it is sent,
+    after redaction and with the tools and the schema of that vendor. The cache life that is sent is the one that is
+    held and billed: a vendor without the long one is asked for, held and billed at the short one. A limit can thus be
+    passed by at most the error of the calls in flight, and `GET /usage` says so.
 19. **Exact cost** is computed per part (fresh, cached, cache write, output, each unit) in micro-dollars, each rounded
     up. A missing cache-write price counts as twice the input price. Where writes cost more than fresh input and the
     provider does not count them (Google from 2027-01-12), all fresh input is priced as written, `estimated`.
-20. `attempts.before` runs for every attempt, after the filter and before sending. When it has answered, the policy, the
-    profile, its holds and the price are looked at again, and the ticket is given back if one of them changed. `after`
-    runs exactly once for each: with `null` when nothing was sent; with the exact cost when the final counts came; with
-    no cost only where the vendor's own pages say that such an end is free (`unbilled` in `vendor-models.json`: at
-    Google 4xx, 5xx and a blocked prompt, at Anthropic a refusal before any output in the categories it names); and else
-    with the worst case, `estimated`. One group is taken as free although no vendor says so, because nothing was
-    generated: a request refused with 401, 402, 403, 404, 413 or 429 before any part of an answer. It costs 0,
-    `estimated`, and `assumedFreeMicro` keeps what it would have cost, for the usage view and to hold against an
-    invoice. 5xx, a timeout, a broken stream and an error inside a stream are never in it. The one list is
-    `TAKEN_AS_FREE` in `vendor-list.ts`. When `after` throws, the hold stays for the next
-    start, the stream ends in `accounting_failed`, and no request goes out through the same `AttemptGate` again.
+20. `attempts.before` runs for every attempt, a repeat and a fail-over included, after the filter and before sending,
+    and `worstCaseMicro` is the price of that very request at the gate's own `ratio`, with the output limit (L05 and L38
+    rely on it). From then on one object, `ticket.ts`, owns the ticket until it is settled: by success, failure,
+    exception, abort, also when nobody reads the stream any more, or release. It holds the revision of the account, the
+    wire, the address, the key and the settings of the model that the request was made with. Right before the send it
+    looks once more whether the gate has failed, the policy, a hold or the price has changed, or one of those has; then
+    the ticket is given back and the request is made anew. `after` runs exactly once for each: with `null` when nothing
+    was sent; with the exact cost when the final counts came, whole and coherent, in the form of that wire (a count seen
+    on the way is not final; one that contradicts itself is none); with no cost only where the vendor's own pages say
+    that such an end is free (`unbilled` in `vendor-models.json`: at Google 4xx, 5xx and a blocked prompt, at Anthropic
+    a refusal before any output in the categories it names); and else with the worst case, `estimated`. One group is
+    taken as free although no vendor says so, because nothing was generated: a request refused with 401, 402, 403, 404,
+    413 or 429 before any part of an answer. It costs 0, `estimated`, and `assumedFreeMicro` keeps what it would have
+    cost, for the usage view and to hold against an invoice. 5xx, a timeout, a broken stream and an error inside a
+    stream are never in it. The one list is `TAKEN_AS_FREE` in `vendor-list.ts`. When `after` throws, the hold stays for
+    the next start, the stream ends in `accounting_failed`, and no request goes out through the same `AttemptGate`
+    again.
 21. **Redaction.** L01's redactor, place `provider`, runs over all system text, message text, tool arguments, tool
     results and tool descriptions just before sending. It is deterministic, so it does not break the cached prefix. Hits
     are counted in the audit log by kind, never with the value. If it throws, nothing is sent.
@@ -258,24 +281,26 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
     | 5 | want all results of one answer's tool calls together | sends them in one message, in call order |
     | 6 | take at most four cache marks, ignore a prefix below a minimum length, and look back about 20 blocks for an earlier entry | keeps `maxMarks` and `minTokens` for each model, and L05 leaves at most 15 blocks between two marks |
 
-28. **Structured output.** A schema that cannot be checked is `invalid_argument` before anything is reserved. With
-    `output` the adapter uses the provider's own structured output where the schema is one that all vendors take, or
-    states the schema after the last message. The answer is held back, parsed and checked by L01's validator, then
-    sent as one `text` event. One that is refused, cut or fails the schema is discarded and costed; the same model is
-    asked once more, then the next, then the stream ends in `provider_error`.
+28. **Structured output.** A schema that cannot be checked, an asynchronous one (`$async`) included, is
+    `invalid_argument` before anything is reserved. With `output` the adapter uses the provider's own structured output
+    where the schema is one that all vendors take, or states the schema after the last message. The answer is held back,
+    parsed and checked by L01's validator, then sent as one `text` event. One that is refused, cut or fails the schema
+    is discarded and costed; the same model is asked once more, then the next, then the stream ends in `provider_error`.
 29. **A provider's first entry** (R-139). `GET /models?provider=&spaces=&profile=` fetches the catalogue of one profile,
-    the one named or the first in use, at once with its stored key and answers it with `suggested[]`, `{ space, entry }` for each space asked for. Of the priced models that have
-    tool calls, the dearest by output price is `writing`, the cheapest is `background` and the middle one is `primary`;
-    with fewer than three, one model has several roles. `dataClasses` are `public` and the class of that space, never
-    `restricted`; `trains` is `unknown`. For any
-    space but Personal, `profiles` allows the profile that was asked for. Nothing is stored: the owner may change each field, and the entry counts only
-    after `/policy/pending` and a signed `/policy/confirm`. A refused key answers `provider_error` and suggests nothing.
+    the one named or the first in use, at once with its stored key and answers it with `suggested[]`, `{ space, entry }`
+    for each space asked for. Of the priced models that have tool calls, the dearest by output price is `writing`, the
+    cheapest is `background` and the middle one is `primary`; with fewer than three, one model has several roles.
+    `dataClasses` are `public` and the class of that space, never `restricted`; `trains` is `unknown`, so until the
+    owner signs `no` the provider gets public data only (rule 5), and the set-up has to say that. For any space but
+    Personal, `profiles` allows the profile that was asked for. Nothing is stored: the owner may change each field, and
+    the entry counts only after `/policy/pending` and a signed `/policy/confirm`. A refused key answers `provider_error`
+    and suggests nothing.
 
 ## Files
 ```
-daemon/src/models/{types,client,catalogue,chain,policy-filter,breakers,errors,prices,secrets}.ts
+daemon/src/models/{types,client,catalogue,chain,policy-filter,breakers,errors,prices,secrets,ticket}.ts
 daemon/src/models/{profiles,health,listing,vendor-list,transport,outbound,wire,schema,suggest,control,routes,module}.ts
-daemon/src/models/adapters/{index,library,anthropic,openai,google,openai-compatible}.ts
+daemon/src/models/adapters/{index,library,usage,anthropic,openai,google,openai-compatible}.ts
 daemon/data/vendor-models.json      daemon/src/store/migrations/0006_provider_profiles.sql
 daemon/test/models/      daemon/test/support/scripted-provider/{script,in-process,wire-server}.ts
 daemon/test/scripts/*.json
@@ -292,7 +317,7 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 | `policy.no_request_leaves`, `policy.every_space`, `policy.changed_midway` | integration | ST-42: work data with only a public-class fallback, and a request with no entry: zero requests, `provider_not_allowed`. One of two contributing spaces forbids the provider: it is skipped, on fail-over too; rule 6 |
 | `policy.profile` | integration | Rule 5: nothing said, allowed, refused, unsigned and changed while the budget is asked, for one space and for two; the next allowed profile takes over |
 | `refusal.at_the_door`, `probe.at_the_door` | integration | Rule 20: each of the six statuses; not inside a stream; 100 refusals leave the day's budget as it was; the probe counts them apart |
-| `policy.trains` | integration | ST-82, this lane's part: `yes`, `unknown`, not stated and an unsigned `no` each get no request for a `private` context, as first choice, on fail-over and with a policy change between two attempts; a signed `no` does. A public context reaches all of them |
+| `policy.trains` | integration | ST-82, this lane's part: `yes`, `unknown`, not stated and an unsigned `no` each get no request for a `private` context nor for a class other than `public`, as first choice, on fail-over and with a policy change between two attempts; a signed `no` does. A public context that is not private reaches all of them |
 | `models.suggested` | integration | Rule 29: three, two and one priced model, none priced (no role, and each model without a price is named), a refused key; nothing is in `policy_items` afterwards and `allowedChain` stays empty until the signed entry is in force |
 | `cost.price_unknown`, `prices.routes`, `prices.zero_stated` | integration | ST-46, this lane's part: no request leaves for an unpriced model, a loopback server without a key and a catalogue price of zero included, and one does after `POST /prices`, zero stated; a priced one answers `conflict`. A per-item service with neither cap nor accepted X is refused; X is reserved |
 | `cost.table`, `cost.units`, `cost.ratio`, `cost.worst_case_bounds_exact` | unit, property | Hand-computed costs for cached, written, tiered, per-unit and free cases. With no history 1.5 times the estimate is held; after a request at twice the estimate, that ratio. For any usage at or below the held ratio the exact cost never passes the worst case; above it the overrun is the difference and no more |
@@ -301,7 +326,10 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 | `prices.one_endpoint`, `prices.owner_wins`, `prices.quote`, `prices.unusable`, `cache.write_uncounted` | integration, unit | Rules 16, 17 and 19: no price of another address, one price for hold and bill, the owner's stands |
 | `settlement.*`, `usage.*`, `refusal.*`, `abort.*`, `length.empty`, `calls.ids`, `google.one_request` | integration | Rule 20 for each way an attempt can end; equal counts cost nothing or all by the vendor's rule; no event after an abort |
 | `switch.*`, `order.*`, `models.denied`, `models.per_profile`, `adapters.allowed`, `control.state` | integration | Rule 9: the next allowed profile takes over, late answers end no newer limit, the first and the next answer name the same time |
-| `probe.*`, `ledger.cap`, `cache.verdict` | integration, unit | Every case of the live suite can pass, fail and stop at the cap, on the fakes; four providers run at once; a run with a missing row, or one that was not sent, does not pass |
+| `ticket.*`, `attempts.priced_as_sent` | integration | Rule 20: one owner of each ticket; an abort that nobody reads, a gate that has failed, settings changed at every point before the send; two attempts are each priced by their own bytes |
+| `usage.final`, `cost.version`, `cache.life_sent`, `window.fallback`, `structured.async`, `errors.*` | integration, unit | Only final counts are exact; the joined version; the life that is sent; a smaller fall-back is passed over; seconds in a stated time |
+| `policy.no_profile`, `policy.outdated`, `published.*`, `prices.age` | integration | Rules 5 and 16: no profile, no request; what is told after 90 days and after a year, and what counts no more after 180 |
+| `probe.*`, `ledger.cap`, `cache.verdict` | integration, unit | Every case of the live suite can pass, fail and stop at the cap, on the fakes; four providers run at once; a run with a missing row, or one that was not sent, does not pass. An outage, a silence, a skipped case and an answer that says nothing are `incomplete`; cache counts that a wire does not state are `unknown`, never zero |
 | `subscription_token.refused`, `keys.not_in_environment` | integration | With the library's token variables set in the environment and in configuration, no request is made with them. Key canaries are absent from environment, arguments, logs and errors |
 | `adapters.lazy`, `render.stable_bytes`, `ids.none_in_source` | integration, unit | No adapter module is loaded at start; the gateway serves while every catalogue hangs. Rule 13 for each adapter, 100 repeats; no model id pattern in `daemon/src` |
 | `fake.cache_life`, `fake.binds_history`, `structured.output` | integration | An entry read at 4:59 lives on and one left for 5:01 is written again, at the three price classes. An edited history is refused with provider state and accepted without. Rule 28: a valid answer, a refusal, a cut and two bad shapes |
@@ -332,4 +360,6 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 |---|---|
 | Library | The provider packages of the Vercel AI SDK (entry 21 of `CHANGES.md`), D06; the live run of E1 is still to come |
 | Data class before L11; `cacheTtl`; `effort`; tokens held for one image | `personal` in the Personal space, `work` in the Work space, never `public`; `short`; `medium`, unless the bot's configuration states another; 5,000, until E1 gives a figure for each provider |
+| Output limit of one answer | The published one. E1 has to show for each vendor that a single answer can reach it; if not, the limit offered is capped to what one answer gives. The guard of one request for one attempt (`google.one_request`) stays |
+| A vendor's terms | Google's name professional and business use of the paid service: the set-up says so and leaves the choice to the owner |
 | Catalogue between restarts; key source in development; live cap | Not stored; a 0600 file outside the repository, and `live.yml` passes its secrets only to the live test process; a running total in the test and the limit set at each provider |
