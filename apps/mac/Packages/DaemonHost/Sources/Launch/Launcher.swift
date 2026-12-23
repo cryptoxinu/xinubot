@@ -1,0 +1,300 @@
+import Darwin
+import Foundation
+import HelperCore
+import Synchronization
+
+public enum LaunchFault: Error, Equatable {
+  case system(String, Int32)
+  /// macOS no longer offers the call that keeps our permissions from the daemon.
+  case cannotDisclaim
+}
+
+/// What is started, whole: nothing of the caller's environment, folder or descriptors is added.
+public struct LaunchPlan: Sendable, Equatable {
+  /// Kept equal to `RUNTIME_OPTIONS` of the daemon, which refuses any other. No signal opens the inspector.
+  public static let runtimeOptions = ["--disable-sigusr1"]
+
+  public let program: String
+  public let arguments: [String]
+  public let environment: [String: String]
+
+  /// `data` is for a development build only; a release has one data folder and takes no arguments.
+  public init(files: DaemonFiles, home: String, temporary: String, data: String? = nil) {
+    self.init(
+      program: files.runtime,
+      arguments: Self.runtimeOptions + [files.script] + (data.map { ["--data", $0] } ?? []),
+      home: home, temporary: temporary)
+  }
+
+  init(program: String, arguments: [String], home: String, temporary: String) {
+    self.program = program
+    self.arguments = arguments
+    environment = [
+      "HOME": home, "TMPDIR": temporary, "LANG": "en_US.UTF-8",
+      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+    ]
+  }
+
+  /// The folder for temporary files that macOS gives this user, whatever the environment says.
+  public static func systemTemporary() -> String {
+    var bytes = [UInt8](repeating: 0, count: Int(PATH_MAX))
+    let count = confstr(_CS_DARWIN_USER_TEMP_DIR, &bytes, bytes.count)
+    return count > 0 ? String(decoding: bytes.prefix(count - 1), as: UTF8.self) : "/tmp"
+  }
+}
+
+public struct DaemonExit: Sendable, Equatable {
+  /// What the daemon said when a start failed.
+  public struct Failure: Sendable, Equatable {
+    public let step: String
+    public let message: String
+  }
+  /// Nil when a signal ended it.
+  public let code: Int32?
+  public let failure: Failure?
+  public init(code: Int32?, failure: Failure? = nil) {
+    self.code = code
+    self.failure = failure
+  }
+}
+
+public protocol RunningDaemon: Sendable {
+  var pid: Int32 { get }
+  var channel: LineChannel { get }
+  /// To the daemon and what it started.
+  func signal(_ signal: Int32)
+  func ended() async -> DaemonExit
+}
+
+public protocol DaemonLaunching: Sendable {
+  func launch() throws -> any RunningDaemon
+}
+
+public struct Launcher: DaemonLaunching {
+  private let plan: LaunchPlan
+  private let log: @Sendable (Data) -> Void
+
+  /// `log` gets what the daemon writes. It is free of secrets by the daemon's own rules.
+  public init(plan: LaunchPlan, log: @escaping @Sendable (Data) -> Void) {
+    self.plan = plan
+    self.log = log
+  }
+
+  public func launch() throws -> any RunningDaemon {
+    let pair = try ChannelPair()
+    var output: [Int32] = [-1, -1]
+    guard pipe(&output) == 0 else {
+      close(pair.ours)
+      close(pair.theirs)
+      throw LaunchFault.system("pipe", errno)
+    }
+    for end in output { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+    defer {
+      close(pair.theirs)
+      close(output[1])
+    }
+    do {
+      let pid = try spawn(channel: pair.theirs, output: output[1])
+      return SpawnedDaemon(
+        pid: pid, channel: LineChannel(descriptor: pair.ours), output: output[0], log: log)
+    } catch {
+      close(pair.ours)
+      close(output[0])
+      throw error
+    }
+  }
+
+  private func spawn(channel: Int32, output: Int32) throws -> Int32 {
+    var actions: posix_spawn_file_actions_t?
+    var attributes: posix_spawnattr_t?
+    posix_spawn_file_actions_init(&actions)
+    posix_spawnattr_init(&attributes)
+    defer {
+      posix_spawn_file_actions_destroy(&actions)
+      posix_spawnattr_destroy(&attributes)
+    }
+    // Only descriptors 0 to 3 reach it; the flag below closes every other one.
+    var results = [
+      posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0),
+      posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0),
+      posix_spawn_file_actions_adddup2(&actions, output, 2),
+      posix_spawn_file_actions_adddup2(&actions, channel, 3),
+      posix_spawn_file_actions_addchdir(&actions, "/"),
+    ]
+    var all = sigset_t()
+    var none = sigset_t()
+    sigfillset(&all)
+    sigemptyset(&none)
+    results += [
+      posix_spawnattr_setsigdefault(&attributes, &all),
+      posix_spawnattr_setsigmask(&attributes, &none),
+      posix_spawnattr_setpgroup(&attributes, 0),
+      posix_spawnattr_setflags(
+        &attributes,
+        Int16(
+          POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF
+            | POSIX_SPAWN_SETSIGMASK)),
+    ]
+    if let fault = results.first(where: { $0 != 0 }) { throw LaunchFault.system("prepare", fault) }
+    try Self.disclaim(&attributes)
+
+    var pid: Int32 = 0
+    let status = withStrings([plan.program] + plan.arguments) { arguments in
+      withStrings(plan.environment.map { "\($0.key)=\($0.value)" }.sorted()) { environment in
+        posix_spawn(&pid, plan.program, &actions, &attributes, arguments, environment)
+      }
+    }
+    guard status == 0 else { throw LaunchFault.system("spawn", status) }
+    return pid
+  }
+
+  /// macOS otherwise counts what the daemon does as done by this app, and lends it our permissions (rule 25).
+  /// The call is not in the headers, so it is looked up; without it nothing is started.
+  private static func disclaim(_ attributes: inout posix_spawnattr_t?) throws {
+    typealias Call = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+    let anywhere = UnsafeMutableRawPointer(bitPattern: -2)
+    guard let symbol = dlsym(anywhere, "responsibility_spawnattrs_setdisclaim") else {
+      throw LaunchFault.cannotDisclaim
+    }
+    guard unsafeBitCast(symbol, to: Call.self)(&attributes, 1) == 0 else {
+      throw LaunchFault.cannotDisclaim
+    }
+  }
+}
+
+private func withStrings<T>(
+  _ strings: [String], _ body: ([UnsafeMutablePointer<CChar>?]) -> T
+) -> T {
+  let copies = strings.map { strdup($0) }
+  defer { for copy in copies { free(copy) } }
+  return body(copies + [nil])
+}
+
+final class SpawnedDaemon: RunningDaemon {
+  private struct Now {
+    var exit: DaemonExit?
+    var failure: DaemonExit.Failure?
+    var waiting: [CheckedContinuation<DaemonExit, Never>] = []
+  }
+
+  let pid: Int32
+  let channel: LineChannel
+  private let state = Mutex(Now())
+  private let queue = DispatchQueue(label: "xinu.daemon")
+
+  init(pid: Int32, channel: LineChannel, output: Int32, log: @escaping @Sendable (Data) -> Void) {
+    self.pid = pid
+    self.channel = channel
+    let lines = LineReader(output, log) { [weak self] line in self?.read(line) }
+    let process = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+    process.setEventHandler { [self] in
+      var status: Int32 = 0
+      guard waitpid(pid, &status, WNOHANG) == pid else { return }
+      process.cancel()
+      // What it wrote last says why. A child that still holds the pipe does not keep us.
+      lines.finish()
+      channel.close(.exit)
+      finish(status)
+    }
+    lines.start(on: queue)
+    process.activate()
+  }
+
+  func signal(_ signal: Int32) {
+    state.withLock { state in
+      // Once it was waited for, the number may belong to another process.
+      if state.exit == nil { kill(-pid, signal) }
+    }
+  }
+
+  func ended() async -> DaemonExit {
+    await withCheckedContinuation { one in
+      let exit = state.withLock { state in
+        if state.exit == nil { state.waiting.append(one) }
+        return state.exit
+      }
+      if let exit { one.resume(returning: exit) }
+    }
+  }
+
+  private func finish(_ status: Int32) {
+    let isExit = status & 0x7F == 0
+    let (exit, waiting) = state.withLock { state in
+      let exit = DaemonExit(code: isExit ? (status >> 8) & 0xFF : nil, failure: state.failure)
+      state.exit = exit
+      defer { state.waiting = [] }
+      return (exit, state.waiting)
+    }
+    for one in waiting { one.resume(returning: exit) }
+  }
+
+  private struct FailedStart: Decodable {
+    let event: String
+    let step: String
+    let message: String
+  }
+
+  private func read(_ line: Data) {
+    guard let line = try? JSONDecoder().decode(FailedStart.self, from: line),
+      line.event == "start.failed"
+    else { return }
+    state.withLock {
+      $0.failure = .init(step: line.step, message: String(line.message.prefix(300)))
+    }
+  }
+}
+
+/// Reads a pipe on one queue: everything goes to the log, and each whole line to `line`.
+private final class LineReader: @unchecked Sendable {
+  private static let longest = 64 * 1024
+  private let descriptor: Int32
+  private let log: (Data) -> Void
+  private let line: (Data) -> Void
+  // Used on the queue only.
+  private var rest = Data()
+  private var source: (any DispatchSourceRead)?
+
+  init(
+    _ descriptor: Int32, _ log: @escaping @Sendable (Data) -> Void,
+    _ line: @escaping @Sendable (Data) -> Void
+  ) {
+    self.descriptor = descriptor
+    self.log = log
+    self.line = line
+    _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
+  }
+
+  func start(on queue: DispatchQueue) {
+    let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+    source.setEventHandler { [self] in if !drain() { finish() } }
+    source.setCancelHandler { [descriptor] in close(descriptor) }
+    self.source = source
+    source.activate()
+  }
+
+  func finish() {
+    guard let source else { return }
+    _ = drain()
+    self.source = nil
+    source.cancel()
+  }
+
+  /// False at the end of the pipe.
+  private func drain() -> Bool {
+    var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let count = read(descriptor, &chunk, chunk.count)
+      if count < 0 && errno == EINTR { continue }
+      if count < 0 { return errno == EAGAIN }
+      if count == 0 { return false }
+      let data = Data(chunk[..<count])
+      log(data)
+      rest += data
+      while let end = rest.firstIndex(of: 10) {
+        line(rest[rest.startIndex..<end])
+        rest = Data(rest[(end + 1)...])
+      }
+      if rest.count > Self.longest { rest = Data() }
+    }
+  }
+}

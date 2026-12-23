@@ -1,4 +1,5 @@
 import Foundation
+import HelperTestSupport
 import Synchronization
 import Testing
 import XinuProtocol
@@ -278,7 +279,7 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     try switches.turnOff("apple.calendar")
     #expect(host.state.now.switches.isEmpty)
     #expect(host.prompts.asked.withLock { $0.isEmpty })
-    #expect(await code { try await switches.turnOn("system") } == .notFound)
+    #expect(await lateCode { try await switches.turnOn("system") } == .notFound)
   }
 
   @Test(arguments: ["cred", Switches.textGrants])

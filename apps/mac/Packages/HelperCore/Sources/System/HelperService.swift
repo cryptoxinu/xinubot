@@ -70,15 +70,15 @@ public final class HelperService: Sendable {
   }
 
   /// Serves a channel to its end, and says why it ended.
-  public func serve(_ channel: LineChannel, started: @Sendable (RpcPeer) async -> Void = { _ in })
-    async -> LineChannel.End
-  {
-    let session = HelperSession(self)
+  /// `greeted` is called once the daemon has said which version it speaks; from then on it can be asked.
+  public func serve(
+    _ channel: LineChannel, greeted: @escaping @Sendable (RpcPeer) -> Void = { _ in }
+  ) async -> LineChannel.End {
+    let session = HelperSession(self, greeted)
     let peer = RpcPeer(channel: channel, clock: parts.clock) { method, params in
       try await session.answer(method, params)
     }
     session.meet(peer)
-    await started(peer)
     let end = await peer.run()
     session.end()
     return end
@@ -96,10 +96,12 @@ final class HelperSession: Sendable {
 
   private let service: HelperService
   private let awake: KeepAwake
+  private let greeted: @Sendable (RpcPeer) -> Void
   private let now = Mutex(Now())
 
-  init(_ service: HelperService) {
+  init(_ service: HelperService, _ greeted: @escaping @Sendable (RpcPeer) -> Void) {
     self.service = service
+    self.greeted = greeted
     awake = KeepAwake(service.parts.sleep)
   }
 
@@ -111,7 +113,7 @@ final class HelperSession: Sendable {
       now.peer = nil
       return now.asking.values
     }
-    asking.forEach { $0.cancel() }
+    for one in asking { one.cancel() }
   }
 
   /// The parameters were checked against the schema before this.
@@ -142,7 +144,11 @@ final class HelperSession: Sendable {
       throw HelperFailure(
         .unsupported, "Xinu Host and the daemon are of different versions", endsChannel: true)
     }
-    now.withLock { $0.greeted = true }
+    let first = now.withLock { now in
+      defer { now.greeted = true }
+      return now.greeted ? nil : now.peer
+    }
+    if let first { greeted(first) }
     let parts = service.parts
     return try jsonValue(
       HealthResult(

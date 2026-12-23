@@ -4,7 +4,10 @@ import PackageDescription
 let package = Package(
   name: "HelperCore",
   platforms: [.macOS("27.0")],
-  products: [.library(name: "HelperCore", targets: ["HelperCore"])],
+  products: [
+    .library(name: "HelperCore", targets: ["HelperCore"]),
+    .library(name: "HelperTestSupport", targets: ["HelperTestSupport"]),
+  ],
   dependencies: [.package(path: "../../../shared/Packages/XinuProtocol")],
   targets: [
     .target(
@@ -15,6 +18,8 @@ let package = Package(
       ],
       path: "Sources"
     ),
-    .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore"], path: "Tests"),
+    .target(name: "HelperTestSupport", dependencies: ["HelperCore"], path: "TestSupport"),
+    .testTarget(
+      name: "HelperCoreTests", dependencies: ["HelperCore", "HelperTestSupport"], path: "Tests"),
   ]
 )

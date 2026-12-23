@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HelperTestSupport
 import Synchronization
 import XinuProtocol
 import XinuSigning
@@ -44,56 +45,6 @@ final class MemoryStorage: StateStorage {
     if fails.withLock({ $0 }) { throw HelperFailure(.toolFailed, "the Keychain said no") }
     data.withLock { $0 = new }
   }
-}
-
-/// It stands still until a test moves it.
-final class TestClock: HostClock {
-  private struct Now {
-    var time = Date(timeIntervalSince1970: 1_800_000_000)
-    var waiting: [UUID: (until: Date, one: CheckedContinuation<Void, any Error>)] = [:]
-  }
-  private let state = Mutex(Now())
-  func now() -> Date { state.withLock { $0.time } }
-  var sleepers: Int { state.withLock { $0.waiting.count } }
-
-  func sleep(seconds: Double) async throws {
-    let id = UUID()
-    try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { one in
-        let isOver = state.withLock { state in
-          let until = state.time + seconds
-          if until <= state.time || Task.isCancelled { return true }
-          state.waiting[id] = (until, one)
-          return false
-        }
-        if isOver {
-          if Task.isCancelled {
-            one.resume(throwing: CancellationError())
-          } else {
-            one.resume()
-          }
-        }
-      }
-    } onCancel: {
-      state.withLock { $0.waiting.removeValue(forKey: id) }?.one.resume(
-        throwing: CancellationError())
-    }
-  }
-
-  func advance(_ seconds: Double) {
-    let due = state.withLock { state in
-      state.time += seconds
-      let due = state.waiting.filter { $0.value.until <= state.time }
-      for id in due.keys { state.waiting[id] = nil }
-      return due.values.sorted { $0.until < $1.until }
-    }
-    due.forEach { $0.one.resume() }
-  }
-}
-
-/// Lets other tasks run until something holds. No time passes on the test clock.
-func until(_ holds: @Sendable () -> Bool) async {
-  while !holds() { await Task.yield() }
 }
 
 final class FakeMac: MacFacts {
@@ -239,7 +190,7 @@ func code(_ work: () throws -> some Any) -> ErrorCode? {
     return nil
   } catch { return (error as? HelperFailure)?.code }
 }
-func code(_ work: () async throws -> some Any) async -> ErrorCode? {
+func lateCode(_ work: () async throws -> some Any) async -> ErrorCode? {
   do {
     _ = try await work()
     return nil

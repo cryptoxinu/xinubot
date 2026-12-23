@@ -1,4 +1,5 @@
 import Foundation
+import HelperTestSupport
 import Testing
 import XinuProtocol
 import XinuSigning

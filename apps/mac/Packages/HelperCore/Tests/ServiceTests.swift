@@ -1,4 +1,5 @@
 import Foundation
+import HelperTestSupport
 import Synchronization
 import Testing
 import XinuProtocol
@@ -200,7 +201,7 @@ private struct Spy: NamespaceHandling {
     let theirs = LineChannel(descriptor: ends[1])
     let peer = RpcPeer(channel: ours, clock: TestClock()) { _, _ in .null }
     let run = Task { await peer.run() }
-    async let answer = code { try await peer.ask(.daemonStatus, .object([:])) }
+    async let answer = lateCode { try await peer.ask(.daemonStatus, .object([:])) }
     for await _ in theirs.lines { break }
     theirs.close(.exit)
     #expect(await answer == .toolFailed)

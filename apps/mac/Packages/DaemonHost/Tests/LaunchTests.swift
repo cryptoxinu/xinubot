@@ -1,0 +1,170 @@
+import Foundation
+import HelperCore
+import Testing
+
+@testable import DaemonHost
+
+@Suite("clean-start") struct CleanStartTests {
+  @Test func nothingOfOursReachesTheDaemon() async throws {
+    setenv("NODE_OPTIONS", "--inspect", 1)
+    setenv("DYLD_INSERT_LIBRARIES_TEST", "x", 1)
+    defer {
+      unsetenv("NODE_OPTIONS")
+      unsetenv("DYLD_INSERT_LIBRARIES_TEST")
+    }
+    // An open file of ours, without the flag that would close it by itself.
+    let open = Darwin.open("/dev/null", O_RDONLY)
+    let high = fcntl(open, F_DUPFD, 40)
+    defer {
+      close(open)
+      close(high)
+    }
+    let log = Lines()
+    let script = """
+      /usr/bin/env >&2; echo "folder=$(/bin/pwd)" >&2
+      for n in 0 1 2 3 4 5 6 7 8 9 40 41; do
+        if [ -e /dev/fd/$n ]; then echo "open=$n" >&2; fi
+      done
+      """
+    let daemon = try shell(script, log: log).launch()
+    #expect(await daemon.ended() == DaemonExit(code: 0))
+    let lines = log.text.split(separator: "\n")
+    let names = Set(
+      lines.filter { !$0.hasPrefix("open=") }.compactMap { $0.split(separator: "=").first })
+    // The shell adds the last three by itself.
+    #expect(names.isSubset(of: ["HOME", "TMPDIR", "LANG", "PATH", "folder", "PWD", "SHLVL", "_"]))
+    #expect(names.isSuperset(of: ["HOME", "TMPDIR", "LANG", "PATH"]))
+    #expect(lines.contains("folder=/"))
+    #expect(lines.contains("PATH=/usr/bin:/bin:/usr/sbin:/sbin"))
+    #expect(lines.filter { $0.hasPrefix("open=") } == ["open=0", "open=1", "open=2", "open=3"])
+  }
+
+  @Test func theChannelIsDescriptorThree() async throws {
+    let daemon = try shell("read line <&3; echo \"got $line\" >&3").launch()
+    daemon.channel.send(Data("hello".utf8))
+    var lines: [String] = []
+    for await line in daemon.channel.lines { lines.append(String(decoding: line, as: UTF8.self)) }
+    #expect(lines == ["got hello"])
+    #expect(await daemon.ended().code == 0)
+  }
+
+  @Test func theArgumentsAreFixed() throws {
+    let files = DaemonFiles(folder: URL(filePath: "/a"))
+    let release = LaunchPlan(files: files, home: "/h", temporary: "/t")
+    #expect(release.program == "/a/xinud")
+    #expect(release.arguments == ["--disable-sigusr1", "/a/main.js"])
+    // The daemon refuses any other option, so both sides must agree.
+    var root = URL(filePath: #filePath)
+    for _ in 0..<6 { root.deleteLastPathComponent() }
+    let text = try String(
+      contentsOf: root.appending(path: "daemon/src/runtime-check.ts"), encoding: .utf8)
+    #expect(text.contains("= ['\(LaunchPlan.runtimeOptions.joined(separator: "', '"))']"))
+  }
+
+  @Test func aSignalEndsTheWholeGroup() async throws {
+    let daemon = try shell("/bin/sleep 600 & echo ready >&3; wait").launch()
+    for await _ in daemon.channel.lines { break }
+    #expect(SystemProcesses().members(of: daemon.pid).count >= 2)
+    daemon.signal(SIGKILL)
+    #expect(await daemon.ended() == DaemonExit(code: nil))
+    while !SystemProcesses().members(of: daemon.pid).isEmpty { await Task.yield() }
+  }
+
+  @Test func theReasonOfAFailedStartIsRead() async throws {
+    let line = #"{"event":"start.failed","step":"guard","message":"gateway: the port is taken"}"#
+    let daemon = try shell("echo starting >&2; echo '\(line)' >&2; exit 75").launch()
+    let exit = await daemon.ended()
+    #expect(exit.code == 75)
+    #expect(exit.failure == .init(step: "guard", message: "gateway: the port is taken"))
+  }
+
+  @Test func whatIsNotThereIsNotStarted() {
+    let plan = LaunchPlan(program: "/no/such/program", arguments: [], home: "/", temporary: "/")
+    #expect(throws: LaunchFault.self) { try Launcher(plan: plan, log: { _ in }).launch() }
+  }
+}
+
+@Suite("planted-binary") struct PlantedBinaryTests {
+  private let scratch: Scratch
+  private var files: DaemonFiles { DaemonFiles(folder: scratch.url) }
+
+  init() throws {
+    scratch = try Scratch()
+    try scratch.write("xinud", "runtime")
+    try scratch.write("main.js", "script")
+    try scratch.write("native/a.node", "module")
+    try seal()
+  }
+
+  private func seal() throws {
+    var manifest = DaemonFiles.Manifest(files: [:])
+    for name in ["xinud", "main.js", "native/a.node"] {
+      manifest.files[name] = DaemonFiles.digest(of: scratch.url.appending(path: name))
+    }
+    try JSONEncoder().encode(manifest).write(
+      to: scratch.url.appending(path: DaemonFiles.manifestName))
+  }
+
+  @Test func theSealedFilesPass() { #expect(files.areIntact()) }
+
+  @Test func aChangedFileIsFound() throws {
+    try scratch.write("native/a.node", "modulf")
+    #expect(!files.areIntact())
+  }
+
+  @Test func anAddedFileIsFound() throws {
+    try scratch.write("native/b.node", "x")
+    #expect(!files.areIntact())
+  }
+
+  @Test func aMissingFileIsFound() throws {
+    try FileManager.default.removeItem(at: scratch.url.appending(path: "native/a.node"))
+    #expect(!files.areIntact())
+  }
+
+  @Test func aLinkIsFound() throws {
+    let file = scratch.url.appending(path: "main.js")
+    let other = try Scratch()
+    try other.write("main.js", "script")
+    try FileManager.default.removeItem(at: file)
+    try FileManager.default.createSymbolicLink(
+      at: file, withDestinationURL: other.url.appending(path: "main.js"))
+    #expect(!files.areIntact())
+  }
+
+  @Test func withoutAManifestNothingPasses() throws {
+    try FileManager.default.removeItem(at: scratch.url.appending(path: DaemonFiles.manifestName))
+    #expect(!files.areIntact())
+  }
+
+  @Test func programsHaveAnAbsolutePath() async throws {
+    // A fake tool in a folder that comes first is not looked at.
+    try scratch.write("csrutil", "#!/bin/sh\necho status: disabled\n")
+    let commands = SystemCommands()
+    #expect(await commands.run("csrutil", []) == nil)
+    #expect(await commands.run("/bin/echo", ["a"]) == CommandResult(status: 0, output: "a\n"))
+  }
+
+  @Test func onlyThePinnedSignerPasses() {
+    let check = SystemCodeCheck()
+    // Signed by Apple, so not by a team.
+    #expect(!check.isSigned("/bin/sh", by: .init(team: "TEAM", identifier: "com.apple.sh")))
+    #expect(!check.isSigned(files.runtime, by: .init(team: "TEAM", identifier: "a")))
+    #expect(SigningIdentity(team: "A\" or true", identifier: "a").requirement == nil)
+    #expect(SigningIdentity(team: "", identifier: "a").requirement == nil)
+  }
+}
+
+@Suite("daemon-log") struct DaemonLogTests {
+  @Test func itKeepsTheFileAndTheOneBefore() throws {
+    let scratch = try Scratch()
+    let log = DaemonLog(folder: scratch.url, largest: 10)
+    for word in ["first\n", "second\n", "third\n"] { log.write(Data(word.utf8)) }
+    let read = { (name: String) in
+      try String(contentsOf: scratch.url.appending(path: name), encoding: .utf8)
+    }
+    #expect(try read("daemon.log") == "third\n")
+    #expect(try read("daemon.1.log") == "second\n")
+    #expect(fileFacts(scratch.url.appending(path: "daemon.log").path())?.mode == 0o600)
+  }
+}

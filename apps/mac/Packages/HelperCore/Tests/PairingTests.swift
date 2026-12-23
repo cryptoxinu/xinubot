@@ -1,4 +1,5 @@
 import Foundation
+import HelperTestSupport
 import Testing
 import XinuProtocol
 import XinuSigning
@@ -95,7 +96,7 @@ struct PairingCase {
           return .null
         }
       }
-      async let answer = code { try await c.confirm() }
+      async let answer = lateCode { try await c.confirm() }
       await until { clock.sleepers == 2 }
       clock.advance(120)
       #expect(await answer == .timeout)
@@ -110,8 +111,8 @@ struct PairingCase {
       mac.lock()
       return true
     }
-    #expect(await code { try await c.confirm() } == .hostLocked)
-    #expect(await code { try await c.host.service.pairing.open(c.host.daemon) } == .hostLocked)
+    #expect(await lateCode { try await c.confirm() } == .hostLocked)
+    #expect(await lateCode { try await c.host.service.pairing.open(c.host.daemon) } == .hostLocked)
     #expect(c.isEmpty)
   }
 
@@ -133,7 +134,7 @@ struct PairingCase {
       (.badSignature, try c.body { $0["more"] = .bool(true) }, nil),
     ]
     for (expected, request, key) in cases {
-      #expect(await code { try await c.confirm(request, daemonPub: key) } == expected)
+      #expect(await lateCode { try await c.confirm(request, daemonPub: key) } == expected)
     }
     #expect(c.isEmpty)
     #expect(c.host.prompts.asked.withLock { $0.isEmpty })
@@ -146,7 +147,7 @@ struct PairingCase {
     let purpose = PairPurpose(
       request: try c.body(), deviceId: c.phone.id, daemonPub: try c.host.ownPub)
     let desk = c.host.service.pairing
-    #expect(await code { try await desk.confirm(purpose, c.host.daemon) } == .approvalMismatch)
+    #expect(await lateCode { try await desk.confirm(purpose, c.host.daemon) } == .approvalMismatch)
   }
 
   @Test func aCliBringsNoKey() async throws {
@@ -165,7 +166,7 @@ struct PairingCase {
     let c = try PairingCase()
     #expect(try await c.confirm())
     try c.host.service.enrolment.deviceRevoked(c.phone.id, keyIds: [])
-    #expect(await code { try await c.confirm() } == .deviceRevoked)
+    #expect(await lateCode { try await c.confirm() } == .deviceRevoked)
   }
 
   @Test func aPairingThatWasUnderWayEndsWithTheHelper() throws {
