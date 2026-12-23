@@ -83,7 +83,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | |
-| L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when the owner has access (R-146) |
+| L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers | todo | | | | | | | | |
 | L28a | Connectors (MCP) | todo | | | | | | | | |
@@ -149,7 +149,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 |---|---|---|
 | 1 | Go-ahead to start the build | Everything |
 | 2 | Approval of each push to the public repository, one lane, slice or spike at a time. Before the first one, the outgoing history is scanned, author names and addresses included | Every pull request |
-| 3 | Apple Developer Program membership (the owner has one), for both distribution routes (TestFlight, and a build signed for registered devices); signing identities; push key; registering the phone | E6, E7, L08, L09b |
+| 3 | Apple Developer Program membership, for both distribution routes (TestFlight, and a build signed for registered devices); signing identities; push key; registering the phone | E6, E7, L08, L09b |
 | 4 | Model API keys and a spending ceiling | E1 |
 | 5 | Presence to authorise the real work and personal mail and calendar accounts at Google and Microsoft, read-only and revoked at the end; test accounts at both, and a Slack test workspace, for sending and metadata checks | E5, L36a |
 | 6 | Which accounts are critical, that is, which ones daily use cannot do without. The list itself stays private; only the count is recorded | E5, and whether L17 moves into Phase 3 |

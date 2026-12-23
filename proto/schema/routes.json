@@ -803,23 +803,65 @@
         "op": { "$ref": "#/$defs/RecordEdit" }
       }
     },
+    "HookRequest": {
+      "description": "Whatever the sender of a hook posts.",
+      "x-json": true,
+      "x-maxSize": 1000000
+    },
     "WikiQuery": {
       "type": "object",
       "additionalProperties": false,
       "properties": { "kind": { "type": "string", "maxLength": 32 }, "q": { "type": "string", "maxLength": 300 } }
     },
     "WikiPageRequest": {
-      "description": "entityId for a person; title with domains for a company; title with aliases for a project or trip.",
+      "oneOf": [
+        { "$ref": "#/$defs/WikiPersonPage" },
+        { "$ref": "#/$defs/WikiCompanyPage" },
+        { "$ref": "#/$defs/WikiProjectPage" },
+        { "$ref": "#/$defs/WikiTripPage" }
+      ]
+    },
+    "WikiPersonPage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind"],
+      "required": ["clientOpId", "kind", "entityId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "type": "string", "enum": ["person", "company", "project", "trip"] },
-        "entityId": { "$ref": "common.json#/$defs/EntityId" },
+        "kind": { "const": "person" },
+        "entityId": { "$ref": "common.json#/$defs/EntityId" }
+      }
+    },
+    "WikiCompanyPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "kind", "title", "domains"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "kind": { "const": "company" },
         "title": { "type": "string", "maxLength": 300 },
-        "domains": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 253 } },
-        "aliases": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } }
+        "domains": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 253 } }
+      }
+    },
+    "WikiProjectPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "kind", "title"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "kind": { "const": "project" },
+        "title": { "type": "string", "maxLength": 300 },
+        "aliases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
+      }
+    },
+    "WikiTripPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "kind", "title"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "kind": { "const": "trip" },
+        "title": { "type": "string", "maxLength": 300 },
+        "aliases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
       }
     },
     "WikiPageAnswer": {
@@ -829,10 +871,10 @@
       "properties": { "pageId": { "$ref": "common.json#/$defs/WikiPageId" } }
     },
     "WikiSourceRequest": {
-      "description": "One of blob, url or source.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
+      "x-exactlyOne": ["blob", "url", "source"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "pages": { "type": "array", "maxItems": 20, "items": { "$ref": "common.json#/$defs/WikiPageId" } },
@@ -1258,7 +1300,7 @@
     "POST /hooks/{hook}": {
       "auth": "none",
       "mutation": false,
-      "request": { "x-json": true, "x-maxSize": 1000000 },
+      "request": { "$ref": "#/$defs/HookRequest" },
       "response": { "x-json": true }
     },
     "GET /snapshot": {
