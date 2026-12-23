@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import type { DeviceKind, JsonObject, RouteId } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { mount } from '../../src/routes.ts';
+import { putCard } from '../support/cards.ts';
 import { paired } from '../support/paired.ts';
-import { ALL, sampleBody } from '../support/routes.ts';
+import { ALL, sample, sampleBody } from '../support/routes.ts';
 import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
 
 /** The table of L02, written out once more: what a command line may do beside reading. */
@@ -76,14 +77,7 @@ test('permissions.table: every route against every kind of device', async (t) =>
 test('permissions.table: a command line answers questions and notices only, and hands in no ledger', async (t) => {
   const { g, add } = await paired(t, { ledger: true });
   const cli = await add('cli');
-  const threadId = g.thread();
-  const id = g.host.store.tx((tx) =>
-    tx.putCard({
-      ...{ threadId, createdBy: 'engine', kind: 'approval' },
-      labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
-      body: {} as never,
-    }),
-  );
+  const id = putCard(g, g.thread(), { kind: 'approval', body: sample('ApprovalCard') });
   await assert.rejects(cli.answer(id, { action: 'check_again' }), { code: 'policy_blocked' });
   const entry = { kind: 'purge', id: 'tmb', refs: [], proof: { keyId: '', sig: '' } };
   await assert.rejects(cli.call('POST', '/sync/ledger', { entries: [entry] }), { code: 'policy_blocked' });
