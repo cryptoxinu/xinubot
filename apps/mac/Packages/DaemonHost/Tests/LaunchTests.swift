@@ -67,21 +67,32 @@ import Testing
     #expect(text.contains("= ['\(LaunchPlan.runtimeOptions.joined(separator: "', '"))']"))
   }
 
+  @Test func allThreeProgramsUseOneDataFolder() throws {
+    #expect(DataRoot.folder.path().hasSuffix("/Library/Application%20Support/XinuBot/"))
+    var root = URL(filePath: #filePath)
+    for _ in 0..<6 { root.deleteLastPathComponent() }
+    let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
+    #expect(daemon.contains("join(homedir(), '\(DataRoot.path.joined(separator: "', '"))')"))
+    let tool = try String(
+      contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
+    #expect(tool.contains("RunFolder(data: DataRoot.folder)"))
+  }
+
   @Test func aSignalEndsTheWholeGroup() async throws {
     let daemon = try shell("/bin/sleep 600 & echo ready >&3; wait").launch()
     for await _ in daemon.channel.lines { break }
-    #expect(SystemProcesses().members(of: daemon.pid).count >= 2)
+    #expect(SystemProcesses().members(of: daemon.pid)?.count ?? 0 >= 2)
     daemon.signal(SIGKILL)
     #expect(await daemon.ended() == DaemonExit(code: nil))
-    while !SystemProcesses().members(of: daemon.pid).isEmpty { await Task.yield() }
+    while SystemProcesses().members(of: daemon.pid)?.isEmpty != true { await Task.yield() }
   }
 
   @Test func theReasonOfAFailedStartIsRead() async throws {
-    let line = #"{"event":"start.failed","step":"guard","message":"gateway: the port is taken"}"#
+    let line = #"{"event":"start.failed","step":"a","reason":"port_taken","message":"b"}"#
     let daemon = try shell("echo starting >&2; echo '\(line)' >&2; exit 75").launch()
     let exit = await daemon.ended()
     #expect(exit.code == 75)
-    #expect(exit.failure == .init(step: "guard", message: "gateway: the port is taken"))
+    #expect(exit.failure == .init(step: "a", message: "b", reason: "port_taken"))
   }
 
   @Test func whatIsNotThereIsNotStarted() {

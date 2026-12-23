@@ -27,7 +27,9 @@ function dataFolder(given: string | undefined): string {
 }
 
 /** What Xinu Host reads from the way the daemon ended. */
-const EXIT = { failed: 1, portTaken: 75 } as const;
+const EXIT = { failed: 1, busy: 75 } as const;
+/** Another program holds something, so nothing is wrong with this one and a later start can succeed. */
+const BUSY = ['port_taken', 'writer_taken'];
 
 async function run(data: string | undefined): Promise<void> {
   const redactor = new PatternRedactor();
@@ -107,7 +109,7 @@ if (values.version === true) {
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);
-    const taken = e instanceof XinuError && e.details?.['reason'] === 'port_taken';
-    process.exit(taken ? EXIT.portTaken : EXIT.failed);
+    const busy = e instanceof XinuError && BUSY.includes(String(e.details?.['reason']));
+    process.exit(busy ? EXIT.busy : EXIT.failed);
   }
 }

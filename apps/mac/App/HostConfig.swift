@@ -51,10 +51,6 @@ struct HostConfig: Sendable, Equatable {
   var host: SigningIdentity { .init(team: team, identifier: hostId) }
   var daemon: SigningIdentity { .init(team: team, identifier: daemonId) }
   var client: SigningIdentity { .init(team: team, identifier: clientId) }
-
-  static var dataFolder: URL {
-    .applicationSupportDirectory.appending(path: "XinuBot", directoryHint: .isDirectory)
-  }
 }
 
 /// The app runs from one place and only as it was signed (rule 1).
@@ -75,5 +71,31 @@ enum StartGate {
   ) -> Bool {
     code.isSigned(path, by: config.host) && code.isSigned(files.runtime, by: config.daemon)
       && files.areIntact()
+  }
+}
+
+/// What keeps the app from beginning.
+enum StartHold: Equatable {
+  /// The Mac was not unlocked since its start.
+  case locked
+  case damaged
+  case other
+
+  init(_ error: any Error) {
+    switch error {
+    case let failure as HelperFailure where failure.code == .hostLocked: self = .locked
+    case let failure as HelperFailure where failure == StateBox.damaged: self = .damaged
+    default: self = .other
+    }
+  }
+
+  var sentence: String {
+    switch self {
+    case .locked: "Xinu Host waits until this Mac is unlocked."
+    case .damaged:
+      "The list of your devices and permissions in the Keychain is damaged. Xinu Bot was not started, because an "
+        + "empty list would forget which devices you revoked."
+    case .other: "Xinu Host cannot read its Keychain. It tries again."
+    }
   }
 }

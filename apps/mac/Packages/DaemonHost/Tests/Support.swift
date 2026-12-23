@@ -49,13 +49,15 @@ final class StubDaemon: RunningDaemon {
   private let far: LineChannel
   private let obeys: Set<Int32>
   private let state = Mutex(Now())
+  private let atEnd: @Sendable () -> Void
   var signals: [Int32] { state.withLock { $0.signals } }
 
-  init(pid: Int32, obeys: Set<Int32>) {
+  init(pid: Int32, obeys: Set<Int32>, atEnd: @escaping @Sendable () -> Void = {}) {
     var ends: [Int32] = [0, 0]
     precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
     self.pid = pid
     self.obeys = obeys
+    self.atEnd = atEnd
     channel = LineChannel(descriptor: ends[0])
     far = LineChannel(descriptor: ends[1])
   }
@@ -64,6 +66,7 @@ final class StubDaemon: RunningDaemon {
     if obeys.contains(signal) { end(DaemonExit(code: nil)) }
   }
   func end(_ exit: DaemonExit) {
+    atEnd()
     channel.close(.exit)
     far.close(.exit)
     let waiting = state.withLock { state in
@@ -87,12 +90,16 @@ final class StubDaemon: RunningDaemon {
 final class StubLauncher: DaemonLaunching {
   let made = Mutex<[StubDaemon]>([])
   let obeys: Set<Int32>
+  /// Where its daemons stand for as long as they live.
+  let table = StubTable()
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) { self.obeys = obeys }
   var count: Int { made.withLock { $0.count } }
   var last: StubDaemon { made.withLock { $0.last! } }
   func launch() throws -> any RunningDaemon {
     made.withLock { all in
-      let one = StubDaemon(pid: Int32(100_000 + all.count), obeys: obeys)
+      let (pid, table) = (Int32(100_000 + all.count), table)
+      table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: []) }
+      let one = StubDaemon(pid: pid, obeys: obeys) { table.rows.withLock { $0[pid] = nil } }
       all.append(one)
       return one
     }
@@ -101,25 +108,91 @@ final class StubLauncher: DaemonLaunching {
 
 /// Processes by number. A signal it is told to obey ends one.
 final class StubTable: ProcessTable {
-  struct Row { var start: Int, group: Int32, obeys: Set<Int32> }
+  struct Row {
+    var start: Int
+    var micros = 0
+    var group: Int32
+    var obeys: Set<Int32>
+    var account = getuid()
+    var program = "/bin/x"
+  }
+  struct Blind { var pids: Set<Int32> = [], groups = false, programs = false }
   let rows: Mutex<[Int32: Row]>
   let signals = Mutex<[(pid: Int32, signal: Int32)]>([])
+  /// What the kernel does not answer.
+  let blind = Mutex(Blind())
+  let started = Mutex("boot 1")
+  /// The test itself stands for Xinu Host.
+  let hostLives = Mutex(true)
   init(_ rows: [Int32: Row] = [:]) { self.rows = Mutex(rows) }
-  func startTime(_ pid: Int32) -> Int? {
-    rows.withLock { $0[pid]?.start ?? (pid >= 100_000 ? 1 : nil) }
+
+  private func facts(_ row: Row) -> ProcessFacts {
+    .init(seconds: row.start, micros: row.micros, account: row.account)
   }
-  func members(of group: Int32) -> [Int32] {
-    rows.withLock { $0.filter { $0.value.group == group }.keys.sorted() }
+  func look(_ pid: Int32) -> Seen<ProcessFacts> {
+    if blind.withLock({ $0.pids.contains(pid) }) { return .unknown }
+    if pid == getpid(), hostLives.withLock({ $0 }) {
+      return .there(.init(seconds: 1, micros: 0, account: getuid()))
+    }
+    return rows.withLock { $0[pid] }.map { .there(facts($0)) } ?? .gone
   }
+  func members(of group: Int32) -> [Int32: ProcessFacts]? {
+    if blind.withLock({ $0.groups }) { return nil }
+    return rows.withLock { $0.filter { $0.value.group == group }.mapValues(facts) }
+  }
+  func programs(under path: String) -> [RunningProgram]? {
+    if blind.withLock({ $0.programs }) { return nil }
+    return rows.withLock { rows in
+      rows.filter { $0.value.program.hasPrefix(path + "/") }.map {
+        .init(pid: $0.key, account: $0.value.account, path: $0.value.program)
+      }
+    }
+  }
+  func boot() -> String? { started.withLock { $0 } }
   func signal(_ pid: Int32, _ signal: Int32) {
     signals.withLock { $0.append((pid, signal)) }
+    if pid == getpid() { hostLives.withLock { $0 = false } }
     rows.withLock { if $0[pid]?.obeys.contains(signal) == true { $0[pid] = nil } }
   }
 }
 
 final class StubLaunchd: Launchd {
+  struct Job { var isLoaded: Bool? = true, isDisabled: Bool? = false, obeys = true }
   let calls = Mutex<[String]>([])
-  func disable(_ label: String) { calls.withLock { $0.append("disable \(label)") } }
-  func enable(_ label: String) { calls.withLock { $0.append("enable \(label)") } }
-  func unload(_ label: String) { calls.withLock { $0.append("unload \(label)") } }
+  let job = Mutex(Job())
+  private func note(_ call: String) { calls.withLock { $0.append(call) } }
+  func disable(_ label: String) async -> Bool {
+    note("disable \(label)")
+    return job.withLock { job in
+      if job.obeys { job.isDisabled = true }
+      return job.obeys
+    }
+  }
+  func enable(_ label: String) async -> Bool {
+    note("enable \(label)")
+    return job.withLock { job in
+      if job.obeys { job.isDisabled = false }
+      return job.obeys
+    }
+  }
+  func unload(_ label: String) async {
+    note("unload \(label)")
+    job.withLock { if $0.obeys { $0.isLoaded = false } }
+  }
+  func isLoaded(_ label: String) async -> Bool? { job.withLock { $0.isLoaded } }
+  func isDisabled(_ label: String) async -> Bool? { job.withLock { $0.isDisabled } }
+}
+
+/// Moves the clock on whenever somebody waits for it, until the work is done.
+func finish<T: Sendable>(_ clock: TestClock, _ work: @escaping @Sendable () async -> T) async -> T {
+  let isDone = Mutex(false)
+  let task = Task {
+    defer { isDone.withLock { $0 = true } }
+    return await work()
+  }
+  while !isDone.withLock({ $0 }) {
+    if clock.sleepers > 0 { clock.advance(0.11) }
+    await Task.yield()
+  }
+  return await task.value
 }

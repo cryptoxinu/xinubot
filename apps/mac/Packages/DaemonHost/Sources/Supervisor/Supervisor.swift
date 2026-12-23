@@ -2,13 +2,46 @@ import Darwin
 import Foundation
 import HelperCore
 
+/// What another program has, and what the owner does about it.
+public enum HeldBy: Sendable, Equatable {
+  case port, data
+  case other(String)
+
+  init(_ failure: DaemonExit.Failure?) {
+    switch failure?.reason {
+    case "port_taken": self = .port
+    case "writer_taken": self = .data
+    default: self = .other(failure?.message ?? "Another program holds what Xinu Bot needs.")
+    }
+  }
+
+  public var sentence: String {
+    switch self {
+    // The port belongs to the whole Mac, so another account may hold it too.
+    case .port:
+      "Another program on this Mac uses the port of Xinu Bot, perhaps Xinu Bot of another account. "
+        + "To take another port, quit Xinu Host, run this in Terminal and open it again: "
+        + "defaults write \(Bundle.main.bundleIdentifier ?? "") Port -int \(HostAddress.usualPort + 1)"
+    case .data: "Another Xinu Bot is using this data folder."
+    case .other(let why): why
+    }
+  }
+  /// For the menu, which has room for one line.
+  public var short: String {
+    self == .port ? "Another program uses its port. Health says what to do." : sentence
+  }
+}
+
 public enum HostCondition: Sendable, Equatable {
   /// The owner stopped it, or nothing was started yet.
   case stopped
   case starting
-  case running
-  /// Another program holds the port. The start is tried again.
-  case portTaken(String)
+  /// It speaks the version of this helper and can be asked. Whether it serves, only its own answer says.
+  case greeted
+  /// It ended, and the next start waits a little.
+  case retrying
+  /// Another program holds what it needs. The start is tried again.
+  case busy(HeldBy)
   /// It fell too often. "Try again" starts it.
   case down(String)
   /// A file is not the one that was signed. Nothing starts it.
@@ -20,14 +53,9 @@ public actor Supervisor {
   /// Contracts, section 11: the fifth start within ten minutes is the last.
   static let mostStarts = 5
   static let window: Double = 10 * 60
-  static let portPause: Double = 10
-  /// The way the daemon ends when its port is taken.
-  static let portTaken: Int32 = 75
-  /// The port belongs to the whole Mac, so another account may hold it too.
-  static let portSentence =
-    "Another program on this Mac uses the port of Xinu Bot, perhaps Xinu Bot of another account. "
-    + "To take another port, quit Xinu Host, run this in Terminal and open it again: "
-    + "defaults write \(Bundle.main.bundleIdentifier ?? "") Port -int \(HostAddress.usualPort + 1)"
+  static let busyPause: Double = 10
+  /// The way the daemon ends when another program holds its port or its data folder.
+  static let busy: Int32 = 75
   static let orderly: Double = 10
   static let afterTerminate: Double = 3
 
@@ -40,6 +68,8 @@ public actor Supervisor {
     /// Asks the daemon for an orderly end.
     public var askToEnd: @Sendable () async -> Void
     public var notify: @Sendable (_ code: String, _ text: String) async -> Void
+    /// Writes Xinu Host itself down for Stop. False when that failed; nothing is started then.
+    public var isRecorded: @Sendable () -> Bool
     public var run: RunFolder
     public var table: any ProcessTable
     public var clock: any HostClock
@@ -48,7 +78,8 @@ public actor Supervisor {
       isOurs: @escaping @Sendable () -> Bool, launcher: any DaemonLaunching,
       serve: @escaping @Sendable (LineChannel, @escaping @Sendable () -> Void) async -> Void,
       askToEnd: @escaping @Sendable () async -> Void,
-      notify: @escaping @Sendable (String, String) async -> Void, run: RunFolder,
+      notify: @escaping @Sendable (String, String) async -> Void,
+      isRecorded: @escaping @Sendable () -> Bool, run: RunFolder,
       table: any ProcessTable, clock: any HostClock
     ) {
       self.isOurs = isOurs
@@ -56,6 +87,7 @@ public actor Supervisor {
       self.serve = serve
       self.askToEnd = askToEnd
       self.notify = notify
+      self.isRecorded = isRecorded
       self.run = run
       self.table = table
       self.clock = clock
@@ -96,15 +128,20 @@ public actor Supervisor {
     }
   }
 
-  /// An orderly end, before an update or a Stop from the menu.
+  /// An orderly end, before an update or a Stop from the menu. It returns also when the daemon will not end; its record
+  /// then stays, and nothing starts beside it.
   public func stop() async {
     isEnding = true
     guard let loop else { return }
     if let daemon {
       let parts = parts
       let asked = Task { await parts.askToEnd() }
-      await end(daemon, patience: Self.orderly)
+      let hasEnded = await end(daemon, patience: Self.orderly)
       asked.cancel()
+      guard hasEnded else {
+        condition = .down("Xinu Bot could not be ended.")
+        return
+      }
     } else {
       loop.cancel()
     }
@@ -123,40 +160,50 @@ public actor Supervisor {
       }
       let now = parts.clock.now()
       starts = starts.filter { now.timeIntervalSince($0) < Self.window } + [now]
-      let exit = await runOnce()
+      let ended = await runOnce()
       if isEnding { return }
-      if exit?.code == Self.portTaken {
+      if case .ended(let exit) = ended, exit.code == Self.busy {
         // Not a fall: nothing is wrong with the daemon.
         starts.removeLast()
-        condition = .portTaken(Self.portSentence)
-        guard (try? await parts.clock.sleep(seconds: Self.portPause)) != nil else { return }
+        condition = .busy(HeldBy(exit.failure))
+        guard (try? await parts.clock.sleep(seconds: Self.busyPause)) != nil else { return }
         continue
       }
       let end = parts.clock.now()
       starts.removeAll { end.timeIntervalSince($0) >= Self.window }
       if starts.count >= Self.mostStarts {
-        let why = Self.reason(exit)
+        let why = Self.reason(ended)
         condition = .down(why)
         await parts.notify("daemon_down", why)
         return
       }
+      condition = .retrying
       let pause = Double(1 << max(0, starts.count - 1))
       guard (try? await parts.clock.sleep(seconds: pause)) != nil else { return }
     }
   }
 
-  /// Nil when it could not even be started.
-  private func runOnce() async -> DaemonExit? {
-    guard let daemon = try? parts.launcher.launch() else { return nil }
-    self.daemon = daemon
-    let run = parts.run
-    let startedAt = parts.table.startTime(daemon.pid)
-    if let startedAt {
-      // Without the record Stop would not find it, so then it does not run.
-      let record = ProcessRecord(
-        pid: daemon.pid, startedAt: startedAt, role: "daemon", group: true)
-      do { try run.add(record) } catch { daemon.signal(SIGKILL) }
+  private enum Run {
+    /// Why nothing was started, or was not left running.
+    case refused(String)
+    case ended(DaemonExit)
+  }
+
+  private func runOnce() async -> Run {
+    // Without its record Stop would not find a process, so then it does not run.
+    let unrecorded = "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
+    guard parts.isRecorded() else { return .refused(unrecorded) }
+    guard let daemon = try? parts.launcher.launch() else {
+      return .refused("Xinu Bot could not be started.")
     }
+    self.daemon = daemon
+    var record: ProcessRecord?
+    if case .there(let facts) = parts.table.look(daemon.pid) {
+      let new = ProcessRecord(
+        pid: daemon.pid, facts, role: "daemon", group: true, boot: parts.table.boot())
+      if (try? parts.run.add(new)) != nil { record = new }
+    }
+    if record == nil { daemon.signal(SIGKILL) }
     let serve = parts.serve
     let served = Task {
       await serve(daemon.channel) { Task { await self.greeted(daemon.pid) } }
@@ -166,23 +213,27 @@ public actor Supervisor {
     let exit = await daemon.ended()
     self.daemon = nil
     await served.value
-    run.remove(pid: daemon.pid)
-    return exit
+    guard let record else { return .refused(unrecorded) }
+    // A child of it may live on, and Stop finds it only through this record.
+    parts.run.settle(record, parts.table)
+    return .ended(exit)
   }
 
   private func greeted(_ pid: Int32) {
-    if daemon?.pid == pid && condition == .starting { condition = .running }
+    if daemon?.pid == pid && condition == .starting { condition = .greeted }
   }
 
-  private func end(_ daemon: any RunningDaemon, patience: Double) async {
+  /// False when it lives on after a KILL, as one can that waits inside the kernel.
+  @discardableResult
+  private func end(_ daemon: any RunningDaemon, patience: Double) async -> Bool {
     let clock = parts.clock
-    for (signal, seconds) in [(SIGTERM, patience), (SIGKILL, Self.afterTerminate)] {
-      let ended =
-        (try? await within(seconds: seconds, clock) { await Self.exit(of: daemon) }) != nil
-      if ended { return }
-      daemon.signal(signal)
+    let steps = [(patience, SIGTERM), (Self.afterTerminate, SIGKILL), (Self.afterTerminate, nil)]
+    for (seconds, signal) in steps {
+      let exit = try? await within(seconds: seconds, clock) { await Self.exit(of: daemon) }
+      if exit != nil { return true }
+      if let signal { daemon.signal(signal) }
     }
-    _ = await daemon.ended()
+    return false
   }
 
   /// `ended()` that can be cancelled.
@@ -197,8 +248,12 @@ public actor Supervisor {
     return nil
   }
 
-  static func reason(_ exit: DaemonExit?) -> String {
-    guard let exit else { return "Xinu Bot could not be started." }
+  private static func reason(_ run: Run) -> String {
+    let exit: DaemonExit
+    switch run {
+    case .refused(let why): return why
+    case .ended(let how): exit = how
+    }
     if let failure = exit.failure {
       return "Xinu Bot stopped at the step \(failure.step). \(failure.message)"
     }

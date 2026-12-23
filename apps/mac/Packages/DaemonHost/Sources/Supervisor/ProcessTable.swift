@@ -1,148 +1,138 @@
 import Darwin
 import Foundation
 
+/// What a look at something gave. "Not known" is never taken for one of the others.
+public enum Seen<Value: Sendable>: Sendable {
+  case gone
+  case there(Value)
+  case unknown
+}
+extension Seen: Equatable where Value: Equatable {}
+
+public struct ProcessFacts: Sendable, Equatable {
+  /// When it began: Unix seconds, and the microseconds after them.
+  public var seconds: Int
+  public var micros: Int
+  public var account: UInt32
+  public init(seconds: Int, micros: Int, account: UInt32) {
+    self.seconds = seconds
+    self.micros = micros
+    self.account = account
+  }
+}
+
+public struct RunningProgram: Sendable, Equatable {
+  public let pid: Int32
+  public let account: UInt32
+  public let path: String
+  public init(pid: Int32, account: UInt32, path: String) {
+    self.pid = pid
+    self.account = account
+    self.path = path
+  }
+}
+
 public protocol ProcessTable: Sendable {
-  /// When the process began, in Unix seconds; nil when it is gone or only waits to be collected.
-  func startTime(_ pid: Int32) -> Int?
-  /// The processes of a group.
-  func members(of group: Int32) -> [Int32]
+  /// One that only waits to be collected is gone.
+  func look(_ pid: Int32) -> Seen<ProcessFacts>
+  /// The processes of a group. Nil when they could not be read.
+  func members(of group: Int32) -> [Int32: ProcessFacts]?
+  /// The programs at this path or below it, of every account and without this one. Nil when one could not be read.
+  func programs(under path: String) -> [RunningProgram]?
+  /// This start of the Mac. A process of another one is gone, whatever has its number now.
+  func boot() -> String?
   func signal(_ pid: Int32, _ signal: Int32)
 }
 
 public struct SystemProcesses: ProcessTable {
   public init() {}
 
-  public func startTime(_ pid: Int32) -> Int? {
-    guard pid > 1 else { return nil }
-    var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-    var info = kinfo_proc()
-    var size = MemoryLayout<kinfo_proc>.stride
-    guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0,
-      Int32(info.kp_proc.p_stat) != SZOMB
-    else { return nil }
-    return info.kp_proc.p_starttime.tv_sec
+  public func look(_ pid: Int32) -> Seen<ProcessFacts> {
+    guard pid > 1 else { return .gone }
+    guard let found = list(KERN_PROC_PID, pid) else { return .unknown }
+    return found.first { $0.kp_proc.p_pid == pid }.map { .there(Self.facts($0)) } ?? .gone
   }
 
-  public func members(of group: Int32) -> [Int32] {
-    guard group > 1 else { return [] }
-    let size = proc_listpids(UInt32(PROC_PGRP_ONLY), UInt32(group), nil, 0)
-    guard size > 0 else { return [] }
-    var pids = [Int32](repeating: 0, count: Int(size) / MemoryLayout<Int32>.stride + 16)
-    let got = proc_listpids(
-      UInt32(PROC_PGRP_ONLY), UInt32(group), &pids, Int32(pids.count * MemoryLayout<Int32>.stride))
-    return pids.prefix(max(0, Int(got)) / MemoryLayout<Int32>.stride).filter {
-      startTime($0) != nil
+  public func members(of group: Int32) -> [Int32: ProcessFacts]? {
+    guard group > 1 else { return [:] }
+    return list(KERN_PROC_PGRP, group).map { all in
+      Dictionary(all.map { ($0.kp_proc.p_pid, Self.facts($0)) }, uniquingKeysWith: { $1 })
     }
+  }
+
+  public func boot() -> String? {
+    var bytes = [UInt8](repeating: 0, count: 64)
+    var size = bytes.count
+    guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return nil }
+    let text = String(decoding: bytes.prefix(size).prefix { $0 != 0 }, as: UTF8.self)
+    return text.isEmpty ? nil : text
   }
 
   public func signal(_ pid: Int32, _ signal: Int32) {
     if pid > 1 { kill(pid, signal) }
   }
 
-  /// The accounts that run a program at this path or below it, ours or not.
-  public func accounts(running path: String) -> Set<UInt32> {
-    var pids = [Int32](repeating: 0, count: 16_384)
-    let size = Int32(pids.count * MemoryLayout<Int32>.stride)
-    let got = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, size)
-    let found = pids.prefix(max(0, Int(got)) / MemoryLayout<Int32>.stride).compactMap { pid in
-      program(pid).flatMap { $0 == path || $0.hasPrefix(path + "/") ? owner(pid) : nil }
-    }
-    return Set(found)
-  }
-
-  private func program(_ pid: Int32) -> String? {
-    var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-    guard proc_pidpath(pid, &bytes, UInt32(bytes.count)) > 0 else { return nil }
-    return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
-  }
-  private func owner(_ pid: Int32) -> UInt32? {
-    var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-    var info = kinfo_proc()
-    var size = MemoryLayout<kinfo_proc>.stride
-    guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
-    return info.kp_eproc.e_ucred.cr_uid
-  }
-}
-
-/// One process of ours, written down when it starts, so that Stop can find it without asking anybody.
-public struct ProcessRecord: Codable, Sendable, Equatable {
-  public var pid: Int32
-  /// Unix seconds.
-  public var startedAt: Int
-  /// `host`, `daemon`, `browser`, `container` or `job`.
-  public var role: String
-  /// It leads a group of its own, which ends with it.
-  public var group: Bool
-  public init(pid: Int32, startedAt: Int, role: String, group: Bool) {
-    self.pid = pid
-    self.startedAt = startedAt
-    self.role = role
-    self.group = group
-  }
-}
-
-/// `run/` of the data folder: the records of our processes, and the mark that the owner stopped everything.
-public struct RunFolder: Sendable {
-  public let folder: URL
-  public init(data: URL) { folder = data.appending(path: "run") }
-
-  private var processes: URL { folder.appending(path: "processes") }
-  private var mark: URL { folder.appending(path: "stopped") }
-  /// The daemon reads it before its parts begin, pauses itself, and removes it.
-  private var pause: URL { folder.appending(path: "start-paused") }
-
-  private func make(_ folder: URL) throws {
-    try FileManager.default.createDirectory(
-      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-  }
-
-  /// Whole or not at all, and for this account only: the daemon does not start beside a file that others may read.
-  private func write(_ data: Data, to file: URL) throws {
-    let new = folder.appending(path: ".\(UUID().uuidString)")
-    let path = new.path(percentEncoded: false)
-    guard
-      FileManager.default.createFile(
-        atPath: path, contents: data, attributes: [.posixPermissions: 0o600]),
-      rename(path, file.path(percentEncoded: false)) == 0
-    else {
-      try? FileManager.default.removeItem(at: new)
-      throw CocoaError(.fileWriteUnknown)
-    }
-  }
-
-  public var isStopped: Bool {
-    // A mark that cannot be read counts, so that a fault starts nothing.
-    var info = stat()
-    return lstat(mark.path(percentEncoded: false), &info) == 0 || errno != ENOENT
-  }
-  public func markStopped() throws {
-    try make(folder)
-    try write(Data(), to: mark)
-  }
-  /// The owner starts it again. It comes back paused (rule 20), so that comes first.
-  public func clearStopped() throws {
-    guard isStopped else { return }
-    try write(Data(), to: pause)
-    try FileManager.default.removeItem(at: mark)
-  }
-
-  public func add(_ record: ProcessRecord) throws {
-    try make(folder)
-    try make(processes)
-    let file = processes.appending(path: "\(record.pid).json")
-    try write(JSONEncoder().encode(record), to: file)
-  }
-  public func remove(pid: Int32) {
-    try? FileManager.default.removeItem(at: processes.appending(path: "\(pid).json"))
-  }
-  public func records() -> [ProcessRecord] {
-    let files =
-      (try? FileManager.default.contentsOfDirectory(at: processes, includingPropertiesForKeys: nil))
-      ?? []
-    return files.filter { $0.pathExtension == "json" }.compactMap { file in
-      (try? Data(contentsOf: file)).flatMap {
-        try? JSONDecoder().decode(ProcessRecord.self, from: $0)
+  public func programs(under path: String) -> [RunningProgram]? {
+    guard let all = list(KERN_PROC_ALL, 0) else { return nil }
+    var found: [RunningProgram] = []
+    for info in all where info.kp_proc.p_pid > 0 && info.kp_proc.p_pid != getpid() {
+      let pid = info.kp_proc.p_pid
+      switch program(pid) {
+      case .gone: continue
+      case .unknown:
+        // Mostly a program whose file was removed while it runs. The kernel still has its short name.
+        if Self.names.contains(Self.shortName(info)) { return nil }
+      case .there(let program):
+        if program == path || program.hasPrefix(path + "/") {
+          found.append(.init(pid: pid, account: Self.facts(info).account, path: program))
+        }
       }
     }
+    return found
+  }
+  private static let names: Set = ["Xinu Host", "xinud", "xinu-stop"]
+
+  private func program(_ pid: Int32) -> Seen<String> {
+    var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    errno = 0
+    guard proc_pidpath(pid, &bytes, UInt32(bytes.count)) > 0 else {
+      return errno == ESRCH ? .gone : .unknown
+    }
+    return .there(String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self))
+  }
+
+  private static func facts(_ info: kinfo_proc) -> ProcessFacts {
+    let start = info.kp_proc.p_starttime
+    return ProcessFacts(
+      seconds: start.tv_sec, micros: Int(start.tv_usec), account: info.kp_eproc.e_ucred.cr_uid)
+  }
+  private static func shortName(_ info: kinfo_proc) -> String {
+    withUnsafeBytes(of: info.kp_proc.p_comm) {
+      String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+    }
+  }
+
+  /// Nil when the kernel did not answer in full.
+  private func list(_ kind: Int32, _ value: Int32) -> [kinfo_proc]? {
+    var name = [CTL_KERN, KERN_PROC, kind, value]
+    let one = MemoryLayout<kinfo_proc>.stride
+    for _ in 0..<5 {
+      var size = 0
+      if kind == KERN_PROC_PID {
+        size = one
+      } else {
+        guard sysctl(&name, 4, nil, &size, nil, 0) == 0 else { return errno == ESRCH ? [] : nil }
+        // Some may begin before the next call.
+        size += 64 * one
+      }
+      var all = [kinfo_proc](repeating: kinfo_proc(), count: size / one)
+      size = all.count * one
+      if sysctl(&name, 4, &all, &size, nil, 0) == 0 {
+        return all.prefix(size / one).filter { Int32($0.kp_proc.p_stat) != SZOMB }
+      }
+      if errno == ESRCH { return [] }
+      if errno != ENOMEM { return nil }
+    }
+    return nil
   }
 }

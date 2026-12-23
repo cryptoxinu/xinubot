@@ -18,7 +18,13 @@ public struct HealthRow: Sendable, Equatable, Identifiable {
 }
 
 public enum DaemonCondition: Sendable, Equatable {
-  case running, starting, stopped
+  /// It just said that it serves.
+  case running
+  case starting, retrying, stopping, stopped
+  /// It runs and does not answer.
+  case silent
+  /// A Stop was asked for, and something may still run.
+  case stopIncomplete
   /// Why, in one sentence.
   case down(String)
 }
@@ -33,6 +39,8 @@ public enum Texting {
 
 /// Everything the rows are made of, read before with status calls only.
 public struct HealthInputs: Sendable {
+  /// False until the Mac was looked at once.
+  public var isChecked = false
   public var daemon: DaemonCondition = .running
   public var restarted = false
   public var locked = false
@@ -69,6 +77,20 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   switch i.daemon {
   case .running: rows.append(.init("daemon", "ok", "Xinu Bot is running.", .fine))
   case .starting: rows.append(.init("daemon", "starting", "Xinu Bot is starting.", .notice))
+  case .retrying:
+    rows.append(.init("daemon", "retrying", "Xinu Bot ended and starts again soon.", .fault))
+  case .silent:
+    rows.append(
+      .init(
+        "daemon", "silent",
+        "Xinu Bot runs but does not answer. Choose Stop Everything if it must not go on.", .critical))
+  case .stopping: rows.append(.init("daemon", "stopping", "Xinu Bot is stopping.", .notice))
+  case .stopIncomplete:
+    rows.append(
+      .init(
+        "daemon", "stop_incomplete",
+        "Stop is incomplete: something of Xinu Bot may still run. Restart the Mac and keep this "
+          + "account logged out until you know why.", .critical))
   case .stopped:
     rows.append(
       .init("daemon", "stopped", "You stopped Xinu Bot. Start it from the menu.", .notice))

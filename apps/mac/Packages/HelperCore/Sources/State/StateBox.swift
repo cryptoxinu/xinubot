@@ -9,6 +9,8 @@ public protocol StateStorage: Sendable {
 
 /// The one copy of the state. A change counts only once it is stored, so a crash cannot undo what was answered.
 public final class StateBox: Sendable {
+  public static let damaged = HelperFailure(.toolFailed, "the state of the helper is damaged")
+
   private let storage: any StateStorage
   private let state: Mutex<HelperState>
 
@@ -20,7 +22,7 @@ public final class StateBox: Sendable {
         state = try JSONDecoder().decode(HelperState.self, from: data)
       } catch {
         // Beginning with an empty one would forget who was revoked.
-        throw HelperFailure(.toolFailed, "the state of the helper cannot be read")
+        throw Self.damaged
       }
     }
     // A pairing that was under way when the helper ended has no owner's answer any more.

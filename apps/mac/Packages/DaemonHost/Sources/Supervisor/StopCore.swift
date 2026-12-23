@@ -2,98 +2,152 @@ import Darwin
 import Foundation
 import HelperCore
 
-public protocol Launchd: Sendable {
-  /// It is not started again, now or at login, until `enable`.
-  func disable(_ label: String)
-  func enable(_ label: String)
-  /// Ends the job and unloads it.
-  func unload(_ label: String)
-}
+/// What a Stop saw at its end.
+public struct StopOutcome: Sendable, Equatable {
+  /// Something of ours was still there.
+  public var stillRuns = false
+  /// Whether something still runs could not be found out.
+  public var isUnclear = false
+  /// Without the mark, or with the job still on, Xinu Bot may start again by itself.
+  public var mayStartAgain = false
 
-public struct SystemLaunchd: Launchd {
-  public init() {}
-  public func disable(_ label: String) { run(["disable", "gui/\(getuid())/\(label)"]) }
-  public func enable(_ label: String) { run(["enable", "gui/\(getuid())/\(label)"]) }
-  public func unload(_ label: String) { run(["bootout", "gui/\(getuid())/\(label)"]) }
+  public var isStopped: Bool { !stillRuns && !isUnclear && !mayStartAgain }
 
-  /// Starts the job now. False when launchd does not know it.
-  public func begin(_ label: String) -> Bool { run(["kickstart", "gui/\(getuid())/\(label)"]) }
-
-  @discardableResult
-  private func run(_ arguments: [String]) -> Bool {
-    let process = Process()
-    process.executableURL = URL(filePath: "/bin/launchctl")
-    process.arguments = arguments
-    process.environment = [:]
-    process.standardInput = FileHandle.nullDevice
-    process.standardOutput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
-    // A job that is not loaded is what is wanted, so its answer does not matter; the process check decides.
-    guard (try? process.run()) != nil else { return false }
-    process.waitUntilExit()
-    return process.terminationStatus == 0
+  /// For the terminal, when it is not complete.
+  public var sentence: String {
+    let what =
+      stillRuns
+      ? "Something of Xinu Bot still runs."
+      : isUnclear
+        ? "Whether something of Xinu Bot still runs could not be found out."
+        : "Nothing of Xinu Bot runs now."
+    let next =
+      mayStartAgain
+      ? "It may start again by itself. Restart the Mac and keep this account logged out."
+      : "Restart the Mac to be sure. Nothing starts by itself after that."
+    return "Stop is incomplete. \(what) \(next)"
   }
 }
 
-/// Stop, without a word to the daemon: it works when the daemon hangs (rule 19).
+/// Stop, without a word to the daemon: it works when the daemon hangs (rule 19). It says "stopped" only of what it saw.
 public struct StopCore: Sendable {
   public static let patience: Double = 3
+  private static let step = 0.1
+  /// How long an orderly end may take that the menu asked for first.
+  static let orderly: Double = 20
 
   private let run: RunFolder
   private let labels: [String]
+  private let app: String
   private let launchd: any Launchd
   private let table: any ProcessTable
   private let clock: any HostClock
 
+  /// `app` is the folder of Xinu Host. A program of this account that runs from it counts, recorded or not.
   public init(
-    run: RunFolder, labels: [String], launchd: any Launchd, table: any ProcessTable,
+    run: RunFolder, labels: [String], app: String, launchd: any Launchd, table: any ProcessTable,
     clock: any HostClock
   ) {
     self.run = run
     self.labels = labels
+    self.app = app
     self.launchd = launchd
     self.table = table
     self.clock = clock
   }
 
-  /// True when nothing of ours runs any more and nothing will start by itself.
-  public func stop() async -> Bool {
-    var marked = true
-    do { try run.markStopped() } catch { marked = false }
+  /// `orderlyEnd` is of a Stop from the menu. It is called once the records are known here, and returns when the daemon
+  /// has had its chance to end by itself. The app then stays until all others are gone, to show it when they are not.
+  public func stop(after orderlyEnd: (@Sendable () async -> Void)? = nil) async -> StopOutcome {
+    let isMarked = (try? run.markStopped(.incomplete)) != nil
     // First what would start the others again.
-    for label in labels { launchd.disable(label) }
-    let known = run.records()
-    // The helper goes first, so that it does not start the daemon again. The mark holds it back as well.
-    for pid in known.sorted(by: { $0.role == "host" && $1.role != "host" }).flatMap(processes) {
-      table.signal(pid, SIGTERM)
+    for label in labels { _ = await launchd.disable(label) }
+    var known = run.records()
+    if let orderlyEnd {
+      _ = try? await within(seconds: Self.orderly, clock) { await orderlyEnd() }
+      known = await end(merged(known, run.records()), .others)
+      let outcome = await outcome(known, .others, isMarked)
+      if outcome.stillRuns || outcome.isUnclear { return outcome }
     }
-    for label in labels { launchd.unload(label) }
-    let step = 0.1
-    for _ in 0..<Int(Self.patience / step) where !left(known).isEmpty {
-      try? await clock.sleep(seconds: step)
-    }
-    // What was recorded while we waited ends too.
-    let all = known + run.records().filter { !known.contains($0) }
-    for pid in left(all) { table.signal(pid, SIGKILL) }
-    for _ in 0..<20 where !left(all).isEmpty { try? await clock.sleep(seconds: step) }
-    guard left(all).isEmpty else { return false }
-    for record in all { run.remove(pid: record.pid) }
-    return marked
+    known = await end(known, .all)
+    var outcome = await outcome(known, .all, isMarked)
+    if outcome.isStopped && (try? run.markStopped(.stopped)) == nil { outcome.mayStartAgain = true }
+    return outcome
   }
 
-  private func left(_ records: [ProcessRecord]) -> [Int32] { records.flatMap(processes) }
+  private enum Part {
+    /// All but Xinu Host itself.
+    case others
+    case all
 
-  /// The processes of a record that are still ours.
-  private func processes(_ record: ProcessRecord) -> [Int32] {
-    let start = table.startTime(record.pid)
-    // The number went to a process that has nothing to do with us.
-    if let start, start != record.startedAt { return [] }
-    let own = start == nil ? [] : [record.pid]
-    guard record.group else { return own }
-    // Without its leader a group keeps its number, which no new process can take while a member lives.
-    return own
-      + table.members(of: record.pid).filter { pid in
-        pid != record.pid && pid != getpid() && (table.startTime(pid) ?? 0) >= record.startedAt
+    /// The helper goes first, so that it does not start the daemon again. The mark holds it back as well.
+    func of(_ known: RunFolder.Records) -> [ProcessRecord] {
+      let others = known.all.filter { $0.role != "host" }
+      return self == .others ? others : known.all.filter { $0.role == "host" } + others
+    }
+  }
+
+  private func merged(_ a: RunFolder.Records, _ b: RunFolder.Records) -> RunFolder.Records {
+    .init(all: a.all + b.all.filter { !a.all.contains($0) }, isWhole: a.isWhole && b.isWhole)
+  }
+
+  private func ours(_ known: RunFolder.Records, _ part: Part) -> [Int32] {
+    part.of(known).flatMap { table.remains(of: $0).ours }
+  }
+
+  /// Asks, waits, and ends by force what is left, also of what was recorded while it waited.
+  private func end(_ known: RunFolder.Records, _ part: Part) async -> RunFolder.Records {
+    for pid in ours(known, part) { table.signal(pid, SIGTERM) }
+    if part == .all { for label in labels { await launchd.unload(label) } }
+    for _ in 0..<Int(Self.patience / Self.step) where !ours(known, part).isEmpty {
+      try? await clock.sleep(seconds: Self.step)
+    }
+    let all = merged(known, run.records())
+    for pid in ours(all, part) { table.signal(pid, SIGKILL) }
+    for _ in 0..<20 where !ours(all, part).isEmpty { try? await clock.sleep(seconds: Self.step) }
+    return all
+  }
+
+  /// Looks at everything once more. A record stays until nothing of its process is left.
+  private func outcome(
+    _ known: RunFolder.Records, _ part: Part, _ isMarked: Bool
+  ) async -> StopOutcome {
+    let left = part.of(known).map { table.remains(of: $0) }
+    var outcome = StopOutcome(
+      stillRuns: left.contains { $0.state == .there },
+      isUnclear: !known.isWhole || left.contains { $0.isUnclear }, mayStartAgain: !isMarked)
+    for record in part.of(known) { run.settle(record, table) }
+    if let programs = table.programs(under: app) {
+      let host = part == .others ? known.all.filter { $0.role == "host" }.map(\.pid) : []
+      let mine = programs.filter { $0.account == getuid() && !$0.isStopTool }
+      if mine.contains(where: { !host.contains($0.pid) }) { outcome.stillRuns = true }
+    } else {
+      outcome.isUnclear = true
+    }
+    for label in labels {
+      if await launchd.isDisabled(label) != true { outcome.mayStartAgain = true }
+      // The job is the app itself.
+      guard part == .all else { continue }
+      switch await isUnloaded(label) {
+      case true: break
+      case false: outcome.stillRuns = true
+      case nil: outcome.isUnclear = true
       }
+    }
+    return outcome
   }
+
+  /// launchd may need a moment for it.
+  private func isUnloaded(_ label: String) async -> Bool? {
+    for _ in 0..<10 {
+      guard let isLoaded = await launchd.isLoaded(label) else { return nil }
+      if !isLoaded { return true }
+      try? await clock.sleep(seconds: Self.step)
+    }
+    return false
+  }
+}
+
+extension RunningProgram {
+  var isStopTool: Bool { path.hasSuffix("/xinu-stop") }
 }

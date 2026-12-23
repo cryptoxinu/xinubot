@@ -23,28 +23,32 @@ struct HostMenu: View {
       Button("Allow at Login…") { SMAppService.openSystemSettingsLoginItems() }
     }
     Divider()
-    Button(model.stepsLeft == 0 ? "Setup…" : "Finish Setup (\(model.stepsLeft) left)…") {
+    Button((model.stepsLeft ?? 0) == 0 ? "Setup…" : "Finish Setup (\(model.stepsLeft ?? 0) left)…") {
       open(.setup)
     }
-    Button("Pair a Device…") { open(.pairing) }.disabled(model.condition != .running)
+    Button("Pair a Device…") { open(.pairing) }.disabled(model.state != .serving)
     Button("Health…") { open(.health) }
     Button("Permissions…") { open(.permissions) }
     Button("Keys and Passwords…") { open(.secrets) }
     Divider()
-    if !model.isStopped { Button("Stop Everything…", action: stop) }
+    if model.state != .stopped && model.state != .stopping {
+      Button("Stop Everything…", action: stop)
+    }
     Button("Quit Xinu Host") { NSApp.terminate(nil) }
   }
 
   @ViewBuilder private var control: some View {
-    if model.isStopped {
+    if model.state == .stopping {
+      EmptyView()
+    } else if model.isStopped {
       Button("Start…") { Task { await model.startAgain() } }
-    } else if case .down = model.condition {
+    } else if case .down = model.state {
       Button("Try Again") { Task { await model.tryAgain() } }
     } else if model.isPaused {
       Button("Resume…") { Task { await model.resume() } }
     } else {
       if model.pauseFailed { Text("Xinu Bot did not answer. Stop it if it must not go on.") }
-      Button("Pause") { Task { await model.pause() } }.disabled(model.condition != .running)
+      Button("Pause") { Task { await model.pause() } }.disabled(model.state != .serving)
     }
   }
 

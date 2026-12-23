@@ -13,7 +13,7 @@ struct Assembly {
   struct Outside {
     var vault: any SecretVault
     var storage: any StateStorage
-    var data = HostConfig.dataFolder
+    var data = DataRoot.folder
     var commands: any CommandRunner = SystemCommands()
     var launchd: any Launchd = SystemLaunchd()
     /// Nil for a service without a name.

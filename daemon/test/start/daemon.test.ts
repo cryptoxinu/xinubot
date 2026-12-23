@@ -65,7 +65,9 @@ test('start.order: the program starts with its own list, refuses a second one, a
   const first = daemon(t, root);
   await first.reached('work');
   const second = daemon(t, root);
-  assert.equal(await second.ended, 1);
+  // Xinu Host waits after 75 and does not count it as a fall.
+  assert.equal(await second.ended, 75);
+  assert.match(second.lines.join('\n'), /"event":"start\.failed","step":"restore","reason":"writer_taken"/);
   assert.match(second.lines.join('\n'), /stopped at the step restore\. another process holds the database/);
   first.process.kill('SIGTERM');
   assert.equal(await first.ended, 0);

@@ -8,26 +8,32 @@ import XinuProtocol
 /// What the menu and the windows show.
 @MainActor @Observable
 final class HostModel {
-  private(set) var condition = HostCondition.starting
-  private(set) var isStopped = false
+  private(set) var state = HostState.starting
   private(set) var isPaused = false
   /// "Pause" had no answer, so the menu offers "Stop" first.
   private(set) var pauseFailed = false
   private(set) var waiting = 0
+  /// What the last look at the Mac and the daemon gave.
+  private(set) var inputs = HealthInputs()
   private(set) var rows: [HealthRow] = []
   private(set) var needsLoginApproval = false
-  private(set) var setup: [SetupStep] = []
-  var stepsLeft: Int { setup.count { !$0.isDone } }
-  var fault: String?
+  /// Nil until the Mac was looked at once.
+  private(set) var setup: [SetupStep]?
+  var stepsLeft: Int? { setup.map { $0.count { !$0.isDone } } }
+  var isStopped: Bool { state == .stopped || state == .stopIncomplete }
+  /// One sentence when something the owner asked for did not work. The app shows it, whether a window is open or not.
+  var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
   /// The namespaces that this build can do something with.
   @ObservationIgnored let available: Set<String>
+  @ObservationIgnored var tell: (String) -> Void = { _ in }
+  @ObservationIgnored private let looks = OneAtATime()
 
   init(core: HostCore, available: Set<String> = []) {
     self.core = core
     self.available = available
-    isStopped = core.isStopped
+    state = core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
 
   /// Follows the daemon until the app ends.
@@ -35,33 +41,40 @@ final class HostModel {
     async let _: Void = core.monitor.run()
     async let _: Void = poll()
     await core.begin()
-    for await now in await core.supervisor.conditions() {
-      condition = now
-      await refresh()
-    }
+    for await _ in await core.supervisor.conditions() { await refresh() }
   }
 
   private func poll() async {
     while !Task.isCancelled {
-      try? await Task.sleep(for: .seconds(15))
+      // It says by itself that it was greeted, and nobody says when it begins to serve.
+      try? await Task.sleep(for: .seconds(state == .starting ? 2 : 15))
       await refresh()
     }
   }
 
   func refresh() async {
-    let status = await core.status()
-    let rows = await core.rows()
-    if let status {
-      isPaused = status.paused
-      waiting = status.counts.values.reduce(0) { sum, value in
-        if case .integer(let count) = value { sum + Int(count) } else { sum }
-      }
+    await looks.run { [self] in
+      let view = await core.look()
+      let login = await Task.detached {
+        SMAppService.agent(plistName: HostConfig.agentFile).status
+      }.value
+      await show(view, login)
     }
-    if self.rows != rows { self.rows = rows }
-    isStopped = core.isStopped
-    let login = SMAppService.agent(plistName: HostConfig.agentFile).status
+  }
+
+  private func show(_ view: HostView, _ login: SMAppService.Status) {
+    state = view.state
+    // Only a fresh answer counts; the last one says nothing about now.
+    isPaused = view.state == .serving && view.status?.paused == true
+    waiting = (view.status?.counts.values ?? [:].values).reduce(0) { sum, value in
+      if case .integer(let count) = value { sum + Int(count) } else { sum }
+    }
+    if view.state != .serving && view.state != .silent { pauseFailed = false }
+    inputs = view.inputs
+    if rows != view.rows { rows = view.rows }
     needsLoginApproval = login == .requiresApproval
-    let steps = setupSteps(core.monitor.inputs(), startsAtLogin: login == .enabled)
+    let steps =
+      view.inputs.isChecked ? setupSteps(view.inputs, startsAtLogin: login == .enabled) : nil
     if setup != steps { setup = steps }
   }
 
@@ -72,52 +85,67 @@ final class HostModel {
   }
 
   var headline: String {
-    if isStopped { return "Stopped" }
-    return switch condition {
+    switch state {
+    case .stopping: "Stopping"
+    case .stopped: "Stopped"
+    case .stopIncomplete: "Stop incomplete"
     case .starting: "Starting"
-    case .running: isPaused ? "Paused" : "Running"
-    case .portTaken: "Waiting for its port"
+    case .serving: isPaused ? "Paused" : "Running"
+    case .silent: "Not answering"
+    case .retrying: "Ended, starts again soon"
+    case .busy(.port): "Waiting for its port"
+    case .busy: "Waiting"
     case .down: "Not running"
     case .notOurs: "Not started: a part does not match its signature"
-    case .stopped: "Not running"
     }
   }
 
   var reason: String? {
-    switch condition {
-    case .portTaken: "Another program uses its port. Health says what to do."
+    switch state {
+    case .busy(let what): what.short
     case .down(let why): why
-    default: isStopped ? "What may have taken effect is listed after a start." : nil
+    case .stopped: "What may have taken effect is listed after a start."
+    case .stopIncomplete: "Something may still run. Health says what to do."
+    case .silent: "Stop it if it must not go on."
+    default: nil
     }
   }
 
   var symbol: String {
-    if rows.contains(where: { $0.weight == .critical }) || condition == .notOurs {
-      return "exclamationmark.triangle.fill"
+    if rows.contains(where: { $0.weight == .critical }) { return "exclamationmark.triangle.fill" }
+    return switch state {
+    case .notOurs, .stopIncomplete, .silent: "exclamationmark.triangle.fill"
+    case .stopped: "stop.circle"
+    case .serving: isPaused ? "pause.circle" : "server.rack"
+    default: "circle.dotted"
     }
-    if isStopped { return "stop.circle" }
-    return isPaused ? "pause.circle" : condition == .running ? "server.rack" : "circle.dotted"
   }
 
   func pause() async {
     let answer = await core.pause()
-    isPaused = answer == .paused
     pauseFailed = answer != .paused
     if case .refused(let why) = answer { fault = why }
+    await refresh()
   }
 
   func resume() async {
-    await attempt {
-      if try await self.core.resume() {
-        self.isPaused = false
-        self.pauseFailed = false
-      }
-    }
+    await attempt { _ = try await self.core.resume() }
+    await refresh()
   }
 
   func startAgain() async {
     await attempt { _ = try await self.core.startAgain() }
     await refresh()
+  }
+
+  /// Comes back only when something may still run, as the app ends with everything else.
+  func stopEverything(_ tool: @escaping @Sendable () throws -> any StopTool) async {
+    state = .stopping
+    await core.stopEverything(tool)
+    await refresh()
+    if state == .stopIncomplete {
+      fault = "Stop is incomplete. Something of Xinu Bot may still run. Health says what to do."
+    }
   }
 
   func tryAgain() async { await core.supervisor.start() }

@@ -83,6 +83,10 @@ public actor RpcPeer: DaemonCalling {
     default:
       return refuse(.null, -32600, HelperFailure(.invalidArgument, "a request needs an id"))
     }
+    // A misspelt `params` would otherwise be a request without any.
+    guard fields.keys.allSatisfy(["jsonrpc", "id", "method", "params"].contains) else {
+      return refuse(id, -32600, HelperFailure(.invalidArgument, "a request has no such field"))
+    }
     guard case .string(let name) = method, let known = HelperMethod(rawValue: name) else {
       return refuse(id, -32601, HelperFailure(.unsupported, "no such operation"))
     }

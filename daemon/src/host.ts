@@ -250,7 +250,8 @@ export async function start(o: StartOptions): Promise<Running> {
       log.info('start.step', { step: name, ms: clock.now() - began });
       return result;
     } catch (e) {
-      log.error('start.failed', e, { step: name });
+      const reason = e instanceof XinuError ? e.details?.['reason'] : undefined;
+      log.error('start.failed', e, { step: name, ...(typeof reason === 'string' ? { reason } : {}) });
       for (const back of undo.reverse()) {
         try {
           await back();

@@ -17,6 +17,7 @@ public final class HealthMonitor: Sendable {
   private let enteredName: @Sendable () -> String?
   private let profile: @Sendable () -> Data?
   private let last = Mutex(HealthInputs())
+  private let checks = OneAtATime()
 
   public init(
     state: StateBox, posture: Posture, commands: any CommandRunner, permissions: any Permissions,
@@ -43,7 +44,10 @@ public final class HealthMonitor: Sendable {
     if before == nil || moved { try? state.change { $0.bootTime = boot } }
   }
 
-  public func check() async {
+  /// Checks that are asked for at the same time are one.
+  public func check() async { await checks.run { await self.readAll() } }
+
+  private func readAll() async {
     let findings = await posture.read()
     let network = await commands.run(Posture.network, ["status", "--json"])
     let served = await commands.run(Posture.network, ["serve", "status", "--json"])
@@ -56,6 +60,7 @@ public final class HealthMonitor: Sendable {
     try? state.change { state in for name in good { state.lastGood[name] = version } }
     try? AuthorityVerifier(state: state).prune(now: clock.now())
     last.withLock { last in
+      last.isChecked = true
       last.posture = findings
       last.administrators = administrators
       last.dates = dates
@@ -63,11 +68,9 @@ public final class HealthMonitor: Sendable {
     }
   }
 
+  /// Every 15 minutes. The first check is made by the start of the app, which waits for it.
   public func run() async {
-    while !Task.isCancelled {
-      await check()
-      guard (try? await clock.sleep(seconds: Self.interval)) != nil else { return }
-    }
+    while (try? await clock.sleep(seconds: Self.interval)) != nil { await check() }
   }
 
   /// What a start of the daemon is told. It keeps this address until its next start.

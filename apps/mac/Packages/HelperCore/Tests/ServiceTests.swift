@@ -112,6 +112,7 @@ private struct Spy: NamespaceHandling {
       #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"script":"x"}}"#,
       #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list ","params":{}}"#,
       #"{"jsonrpc":"2.0","id":1,"method":"daemon.pause","params":{}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","parans":{"limit":0}}"#,
       String(repeating: "[", count: 5000),
     ]
     for line in lines { wire.send(line) }

@@ -215,6 +215,34 @@ private func findings(
   }
 }
 
+@Suite("commands") struct CommandTests {
+  @Test func aToolThatWillNotEndIsUnknownInTimeAndEndedByForce() async throws {
+    let mark = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path()
+    defer { try? FileManager.default.removeItem(atPath: mark) }
+    let began = ContinuousClock.now
+    let script = "trap '' TERM; echo $$ > '\(mark)'; echo status: enabled; while :; do :; done"
+    #expect(
+      await SystemCommands(patience: 1, grace: 0.1).run("/bin/sh", ["-c", script]) == nil)
+    #expect(ContinuousClock.now - began < .seconds(4))
+    let text = try String(contentsOfFile: mark, encoding: .utf8)
+    let pid = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    // Ended and collected as well, so the number is nobody's.
+    while kill(pid, 0) == 0 { await Task.yield() }
+  }
+
+  @Test func aCancelledCheckDoesNotWait() async {
+    let check = Task { await SystemCommands().run("/bin/sleep", ["600"]) }
+    check.cancel()
+    #expect(await check.value == nil)
+  }
+
+  @Test func aChildThatKeepsThePipeDoesNotKeepUs() async {
+    let answer = await SystemCommands(patience: 5).run(
+      "/bin/sh", ["-c", "/bin/sleep 6 & echo done; exit 3"])
+    #expect(answer == CommandResult(status: 3, output: "done\n"))
+  }
+}
+
 @Suite("address") struct AddressTests {
   private func route(_ output: String, status: Int32 = 0) -> HostAddress.Route {
     HostAddress.read(.init(status: status, output: output), port: 47615).route

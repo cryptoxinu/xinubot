@@ -51,6 +51,13 @@ public struct DaemonExit: Sendable, Equatable {
   public struct Failure: Sendable, Equatable {
     public let step: String
     public let message: String
+    /// `port_taken` or `writer_taken` when another program holds something.
+    public let reason: String?
+    public init(step: String, message: String, reason: String? = nil) {
+      self.step = step
+      self.message = message
+      self.reason = reason
+    }
   }
   /// Nil when a signal ended it.
   public let code: Int32?
@@ -238,6 +245,7 @@ final class SpawnedDaemon: RunningDaemon {
     let event: String
     let step: String
     let message: String
+    let reason: String?
   }
 
   private func read(_ line: Data) {
@@ -245,7 +253,7 @@ final class SpawnedDaemon: RunningDaemon {
       line.event == "start.failed"
     else { return }
     state.withLock {
-      $0.failure = .init(step: line.step, message: String(line.message.prefix(300)))
+      $0.failure = .init(step: line.step, message: String(line.message.prefix(300)), reason: line.reason)
     }
   }
 }

@@ -11,12 +11,16 @@ struct SetupWindow: View {
   var body: some View {
     Form {
       Section {
-        ForEach(model.setup) { step in
+        ForEach(model.setup ?? []) { step in
           SetupLine(step: step)
           if !step.isDone || step.id == "address" { action(step.id) }
         }
       } header: {
-        Text(model.stepsLeft == 0 ? "All Set" : "\(model.stepsLeft) Left")
+        switch model.stepsLeft {
+        case nil: Text("Checking…")
+        case 0: Text("All Set")
+        case let left?: Text("\(left) Left")
+        }
       } footer: {
         Text(
           "Use this account for Xinu Bot only, and leave it logged in behind the lock. It does not have to be the one "
@@ -36,7 +40,7 @@ struct SetupWindow: View {
   @ViewBuilder private func action(_ step: String) -> some View {
     switch step {
     case "admins":
-      if let names = model.core.monitor.inputs().administrators {
+      if let names = model.inputs.administrators {
         Button("Confirm \(listed(names))…") {
           Task {
             await model.attempt { _ = try await model.core.service.confirmAdministrators(names) }
@@ -59,7 +63,7 @@ struct SetupWindow: View {
 
   /// Only where the private-network client does not answer this account itself.
   private var takesName: Bool {
-    switch model.core.monitor.inputs().address.route {
+    switch model.inputs.address.route {
     case .notKnown, .entered: true
     case .published, .notPublished: false
     }
