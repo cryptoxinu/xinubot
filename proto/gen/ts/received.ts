@@ -1493,6 +1493,7 @@ export interface ModelInfo {
   maxOutputTokens: number;
   capabilities: string[];
   priced: boolean;
+  efforts?: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "unknown")[];
 }
 
 export interface SuggestedEntry {

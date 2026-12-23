@@ -1,0 +1,191 @@
+import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
+import type { HttpFailure } from './errors.ts';
+import type { QuotaSeen } from './types.ts';
+
+export const FIRST_BYTE_MS = 120_000;
+export const QUIET_MS = 60_000;
+const ERROR_BODY_BYTES = 64 * 1024;
+const NEVER_ARRIVED = new Set([
+  ...['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'],
+  ...['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'CERT_HAS_EXPIRED'],
+  ...['ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'],
+]);
+
+/** The code of a failed connection, wherever `fetch` has put it. */
+export function connectionCode(e: unknown): string | null {
+  for (let at = e, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) {
+    const code = (at as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+    if (at instanceof AggregateError) return connectionCode(at.errors[0]);
+  }
+  return null;
+}
+export const neverArrived = (e: unknown): boolean => NEVER_ARRIVED.has(connectionCode(e) ?? '');
+
+function durationMs(text: string): number | null {
+  const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/g)];
+  if (parts.length === 0 || parts.map((p) => p[0]).join('') !== text) return null;
+  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+  return parts.reduce((sum, p) => sum + Number(p[1]) * unit[p[2] as keyof typeof unit], 0);
+}
+
+/** What the headers say about the limits of this key. Null when they say nothing. */
+export function quotaIn(h: Headers, now: number): QuotaSeen | null {
+  const pick = (kind: 'requests' | 'tokens'): { left?: number; reset?: number } => {
+    const left = h.get(`anthropic-ratelimit-${kind}-remaining`) ?? h.get(`x-ratelimit-remaining-${kind}`);
+    const date = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) ?? '');
+    const wait = durationMs(h.get(`x-ratelimit-reset-${kind}`) ?? '');
+    const reset = Number.isFinite(date) ? date : wait === null ? undefined : now + wait;
+    return {
+      ...(left !== null && /^\d+$/.test(left) ? { left: Number(left) } : {}),
+      ...(reset === undefined ? {} : { reset }),
+    };
+  };
+  const [requests, tokens] = [pick('requests'), pick('tokens')];
+  if (requests.left === undefined && tokens.left === undefined) return null;
+  const resets = [requests.reset, tokens.reset].filter((r) => r !== undefined);
+  return {
+    ...(requests.left === undefined ? {} : { requestsLeft: requests.left }),
+    ...(tokens.left === undefined ? {} : { tokensLeft: tokens.left }),
+    ...(resets.length === 0 ? {} : { resetsAt: Math.max(...resets) }),
+    seenAt: now,
+  };
+}
+
+interface TransportOptions {
+  clock: Clock;
+  baseUrl: string;
+  signal: AbortSignal;
+  /** Runs with the size of the request, right before it leaves; when it throws, nothing leaves. */
+  gate: (requestBytes: number) => Promise<void>;
+  onHeaders?: (h: Headers) => void;
+  firstByteMs?: number;
+  quietMs?: number;
+}
+
+/** One request of one attempt. Every byte to and from a provider passes here, so that nothing is hidden from us. */
+export class Transport {
+  readonly #o: TransportOptions;
+  readonly #abort = new AbortController();
+  #begun = false;
+  /** The request may have reached the provider. */
+  sent = false;
+  timedOut = false;
+  failure: HttpFailure | null = null;
+  refused: unknown = null;
+  unreachable = false;
+
+  constructor(o: TransportOptions) {
+    this.#o = o;
+    if (o.signal.aborted) this.#abort.abort();
+    else o.signal.addEventListener('abort', () => this.close(), { once: true, signal: this.#abort.signal });
+  }
+
+  get signal(): AbortSignal {
+    return this.#abort.signal;
+  }
+
+  /** Closes the connection. */
+  close(): void {
+    this.#abort.abort();
+  }
+
+  /** For an adapter without HTTP. */
+  async pass(requestBytes: number): Promise<void> {
+    if (this.#begun) throw new XinuError('provider_error', 'an attempt is one request');
+    this.#begun = true;
+    try {
+      await this.#o.gate(requestBytes);
+    } catch (e) {
+      this.refused = e;
+      throw e;
+    }
+    this.#abort.signal.throwIfAborted();
+    this.sent = true;
+  }
+
+  #timer(): { restart(ms: number): void; cancel(): void } {
+    let timer: { cancel(): void } | null = null;
+    const cancel = (): void => timer?.cancel();
+    const restart = (ms: number): void => {
+      cancel();
+      timer = this.#o.clock.setTimer(ms, () => {
+        this.timedOut = true;
+        this.close();
+      });
+    };
+    return { restart, cancel };
+  }
+
+  /** What the library calls in place of `fetch`. */
+  readonly fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.startsWith(`${this.#o.baseUrl}/`))
+      throw new XinuError('provider_error', 'the library asked for another address');
+    const body = typeof init?.body === 'string' ? init.body : '';
+    await this.pass(Buffer.byteLength(body));
+    const headers = new Headers(init?.headers);
+    headers.set('user-agent', 'xinud');
+    const timer = this.#timer();
+    timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
+    let res: Response;
+    try {
+      res = await globalThis.fetch(url, {
+        ...{ method: init?.method ?? 'POST', headers, body, redirect: 'manual', signal: this.#abort.signal },
+      });
+      this.#o.onHeaders?.(res.headers);
+      if (!res.ok) {
+        const text = await readText(res, ERROR_BODY_BYTES);
+        this.failure = { status: res.status, headers: res.headers, body: text };
+        timer.cancel();
+        return new Response(text, { status: res.status >= 400 ? res.status : 502, headers: res.headers });
+      }
+    } catch (e) {
+      timer.cancel();
+      if (neverArrived(e)) {
+        this.unreachable = true;
+        this.sent = false;
+      }
+      throw e;
+    }
+    return new Response(this.#watched(res, timer), { status: res.status, headers: res.headers });
+  };
+
+  #watched(res: Response, timer: { restart(ms: number): void; cancel(): void }): ReadableStream<Uint8Array> {
+    const reader = (res.body as ReadableStream<Uint8Array> | null)?.getReader();
+    const quiet = this.#o.quietMs ?? QUIET_MS;
+    return new ReadableStream<Uint8Array>({
+      async pull(c) {
+        try {
+          const next = await reader?.read();
+          if (next === undefined || next.done) {
+            timer.cancel();
+            c.close();
+          } else {
+            timer.restart(quiet);
+            c.enqueue(next.value);
+          }
+        } catch (e) {
+          timer.cancel();
+          c.error(e);
+        }
+      },
+      async cancel(why) {
+        timer.cancel();
+        await reader?.cancel(why);
+      },
+    });
+  }
+}
+
+export async function readText(res: Response, most: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size > most) break;
+  }
+  return Buffer.concat(chunks).subarray(0, most).toString('utf8');
+}

@@ -1,0 +1,252 @@
+import { createHash } from 'node:crypto';
+import type { Json } from '@xinu/proto';
+import type { Clock } from '../../../src/ports.ts';
+
+export interface ScriptModel {
+  provider: string;
+  model: string;
+  contextTokens: number;
+  maxOutputTokens?: number;
+  capabilities: ('images' | 'cache' | 'native_search' | 'reasoning')[];
+  efforts?: string[];
+  tokensPerByte?: number;
+  /** Refuses a history whose part before a piece of state was edited (rule 27, row 1). */
+  bindsHistory?: boolean;
+  cacheMinTokens?: number;
+}
+export type UsageNumbers = { input: number; cachedRead?: number; cacheWrite?: number; output: number };
+export interface ScriptError {
+  code:
+    | 'provider_capacity'
+    | 'provider_quota'
+    | 'provider_auth'
+    | 'provider_error'
+    | 'context_too_long'
+    | 'invalid_argument'
+    | 'model_missing';
+  /** In place of the usual one for the code. */
+  status?: number;
+  retryAfterMs?: number;
+}
+export type ScriptEvent =
+  | { text: string; chunks?: number }
+  /** Reasoning, with the state that binds it to what came before. */
+  | { think: string }
+  | { tool_call: { name: string; args: Json; noId?: boolean } }
+  | { raw_tool_call: { name: string; args: string } }
+  | { stall_ms: number }
+  | { cut: true }
+  | { error: ScriptError }
+  | { usage: 'auto' | 'omit' | UsageNumbers }
+  | { stop: 'end' | 'tool_calls' | 'length' | 'refused' | 'bad_shape' };
+export interface Turn {
+  expect?: {
+    provider?: string;
+    model?: string;
+    lastTextIncludes?: string;
+    tools?: string[];
+    effort?: string;
+  };
+  events: ScriptEvent[];
+}
+export interface Script {
+  models: ScriptModel[];
+  turns: Turn[];
+}
+
+/** One request, in whichever format it came. A body never holds the marks. */
+export interface Seen {
+  provider: string;
+  model: string;
+  key: string | null;
+  /** Tools, then system text. */
+  head: { body: string; mark: boolean }[];
+  blocks: {
+    role: 'user' | 'assistant';
+    type: string;
+    body: string;
+    mark: boolean;
+    text?: string;
+    state?: string;
+  }[];
+  tools: string[];
+  effort: string | null;
+  schema: Json | null;
+  maxOutput: number;
+  /** Marks decide what is cached; without them the provider caches by itself. */
+  explicit: boolean;
+  /** Tokens written to the cache are told apart from fresh ones. */
+  tellsWrites: boolean;
+}
+export type Beat =
+  | { type: 'text'; index: number; chunks: string[] }
+  | { type: 'think'; text: string; state: string }
+  | { type: 'call'; id: string | null; name: string; args: string }
+  | { type: 'stall'; ms: number }
+  | { type: 'cut' }
+  | { type: 'error'; error: ScriptError; begun: boolean }
+  | {
+      type: 'end';
+      reason: 'end' | 'tool_calls' | 'length' | 'refused' | 'bad_shape';
+      usage: Required<UsageNumbers> | null;
+    };
+
+const LIFE_MS = 5 * 60_000;
+const digest = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 24);
+
+/** Plays a script, whatever the wire: one turn for each model request. */
+export class ScriptedProvider {
+  readonly script: Script;
+  readonly seen: Seen[] = [];
+  readonly faults: string[] = [];
+  /** What each answer said it used. */
+  readonly used: Required<UsageNumbers>[] = [];
+  readonly #clock: Clock;
+  readonly #cache = new Map<string, { tokens: number; until: number }>();
+  #n = 0;
+
+  constructor(script: Script, clock: Clock) {
+    this.script = script;
+    this.#clock = clock;
+  }
+
+  add(...turns: Turn[]): void {
+    this.script.turns.push(...turns);
+  }
+
+  get left(): number {
+    return this.script.turns.length - this.#n;
+  }
+
+  /** Throws when a request did not fit its turn, or a turn was not played. */
+  check(): void {
+    if (this.faults.length > 0) throw new Error(this.faults.join('\n'));
+    if (this.left > 0) throw new Error(`${this.left} turns of the script were not played`);
+  }
+
+  #fault(what: string): never {
+    this.faults.push(what);
+    throw new Error(what);
+  }
+
+  modelOf(seen: Pick<Seen, 'provider' | 'model'>): ScriptModel | undefined {
+    return this.script.models.find((m) => m.provider === seen.provider && m.model === seen.model);
+  }
+
+  /** Takes the next turn for this request. */
+  play(seen: Seen): Beat[] {
+    this.seen.push(seen);
+    const n = ++this.#n;
+    const turn = this.script.turns[n - 1];
+    if (turn === undefined) return this.#fault(`turn ${n}: the script has no such turn`);
+    const model = this.modelOf(seen);
+    if (model === undefined) return this.#fault(`turn ${n}: no model ${seen.model} at ${seen.provider}`);
+    this.#expect(n, turn, seen);
+    if (model.bindsHistory === true && !this.#bound(seen))
+      return [{ type: 'error', error: { code: 'invalid_argument' }, begun: false }];
+    return this.#beats(n, turn, seen, model);
+  }
+
+  #expect(n: number, { expect }: Turn, seen: Seen): void {
+    if (expect === undefined) return;
+    const last = seen.blocks.findLast((b) => b.role === 'user' && b.text !== undefined)?.text ?? '';
+    const wrong = (what: string, got: string): void => {
+      this.#fault(`turn ${n}: expected ${what}, got ${got}`);
+    };
+    if (expect.provider !== undefined && expect.provider !== seen.provider)
+      wrong(expect.provider, seen.provider);
+    if (expect.model !== undefined && expect.model !== seen.model) wrong(expect.model, seen.model);
+    if (expect.effort !== undefined && expect.effort !== seen.effort)
+      wrong(expect.effort, String(seen.effort));
+    if (expect.lastTextIncludes !== undefined && !last.includes(expect.lastTextIncludes))
+      wrong(`a last text with "${expect.lastTextIncludes}"`, last);
+    if (expect.tools !== undefined && expect.tools.join() !== seen.tools.join())
+      wrong(`the tools ${expect.tools.join()}`, seen.tools.join());
+  }
+
+  #before(seen: Seen, blocks: Seen['blocks']): string {
+    return digest(
+      JSON.stringify([seen.head.map((h) => h.body), blocks.map((b) => [b.role, b.type, b.body])]),
+    );
+  }
+
+  #bound(seen: Seen): boolean {
+    return seen.blocks.every(
+      (b, i) =>
+        b.state === undefined || b.state.split('.')[1] === this.#before(seen, seen.blocks.slice(0, i)),
+    );
+  }
+
+  #beats(n: number, turn: Turn, seen: Seen, model: ScriptModel): Beat[] {
+    const beats: Beat[] = [];
+    let texts = 0;
+    let calls = 0;
+    let written = 0;
+    let usage: 'auto' | 'omit' | UsageNumbers = 'auto';
+    for (const e of turn.events) {
+      if ('text' in e) {
+        const size = Math.ceil(e.text.length / (e.chunks ?? 1)) || 1;
+        const chunks = e.text.match(new RegExp(`[^]{1,${size}}`, 'gu')) ?? [];
+        beats.push({ type: 'text', index: texts++, chunks });
+        written += Buffer.byteLength(e.text);
+      } else if ('think' in e) {
+        beats.push({ type: 'think', text: e.think, state: `state${n}.${this.#before(seen, seen.blocks)}` });
+        written += Buffer.byteLength(e.think);
+      } else if ('tool_call' in e || 'raw_tool_call' in e) {
+        const args = 'tool_call' in e ? JSON.stringify(e.tool_call.args) : e.raw_tool_call.args;
+        const { name } = 'tool_call' in e ? e.tool_call : e.raw_tool_call;
+        const noId = 'tool_call' in e && e.tool_call.noId === true;
+        beats.push({ type: 'call', id: noId ? null : `id_${n}_${calls++}`, name, args });
+        written += Buffer.byteLength(args);
+      } else if ('stall_ms' in e) beats.push({ type: 'stall', ms: e.stall_ms });
+      else if ('cut' in e) beats.push({ type: 'cut' });
+      else if ('error' in e)
+        beats.push({ type: 'error', error: e.error, begun: beats.some((b) => b.type !== 'stall') });
+      else if ('usage' in e) usage = e.usage;
+      else {
+        const output = Math.ceil(written * (model.tokensPerByte ?? 0.25));
+        const said =
+          usage === 'omit' ? null : usage === 'auto' ? this.#count(seen, model, output) : full(usage);
+        if (said !== null) this.used.push(said);
+        beats.push({ type: 'end', reason: e.stop, usage: said });
+      }
+    }
+    return beats;
+  }
+
+  /** One token for 4 bytes, with a cache that lives for five minutes and is renewed by each read. */
+  #count(seen: Seen, model: ScriptModel, output: number): Required<UsageNumbers> {
+    const now = this.#clock.now();
+    const pieces = [
+      ...seen.head,
+      ...seen.blocks.map((b) => ({ body: `${b.role}:${b.type}:${b.body}`, mark: b.mark })),
+    ];
+    const tokens = (bytes: number): number => Math.ceil(bytes * (model.tokensPerByte ?? 0.25));
+    const keys: { key: string; tokens: number }[] = [];
+    const hash = createHash('sha256').update(JSON.stringify([seen.provider, seen.model, seen.key]));
+    let bytes = 0;
+    for (const p of pieces) {
+      hash.update(JSON.stringify(p.body));
+      bytes += Buffer.byteLength(p.body);
+      if (!seen.explicit || p.mark) keys.push({ key: hash.copy().digest('hex'), tokens: tokens(bytes) });
+    }
+    const total = tokens(bytes);
+    const usable = model.capabilities.includes('cache')
+      ? keys.filter((k) => k.tokens >= (model.cacheMinTokens ?? 0))
+      : [];
+    const hit = usable.findLast((k) => (this.#cache.get(k.key)?.until ?? 0) > now);
+    const end = usable.at(-1);
+    for (const k of usable) {
+      const there = this.#cache.get(k.key);
+      if (k === end || k === hit || (there !== undefined && there.until > now))
+        this.#cache.set(k.key, { tokens: k.tokens, until: now + LIFE_MS });
+    }
+    const cachedRead = hit?.tokens ?? 0;
+    const cacheWrite = end === undefined ? 0 : end.tokens - cachedRead;
+    return seen.tellsWrites
+      ? { input: total - cachedRead - cacheWrite, cachedRead, cacheWrite, output }
+      : { input: total - cachedRead, cachedRead, cacheWrite: 0, output };
+  }
+}
+
+const full = (u: UsageNumbers): Required<UsageNumbers> => ({ cachedRead: 0, cacheWrite: 0, ...u });
