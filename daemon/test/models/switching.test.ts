@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { Breakers } from '../../src/models/breakers.ts';
+import { Profiles } from '../../src/models/profiles.ts';
 import type { ModelRef } from '../../src/models/types.ts';
 import { type Lab, dayPrice, errorOf, modelLab, refOf, textOf, until } from '../support/model-lab.ts';
 import type { ScriptError, Turn } from '../support/scripted-provider/script.ts';
@@ -146,6 +148,32 @@ test('switch.exhausted: a profile is back when its own hold and that of its vend
   );
   // The first was at a limit of its own; the time is that of the vendor, and so is the reason beside it.
   assert.match(e?.skipped?.[0]?.detail ?? '', /status 429.*, and its vendor is out of capacity$/);
+});
+
+test('switch.long_reset: a stated time holds in full, over 32 days and after a restart', async (t) => {
+  const DAYS = 24 * 60 * MINUTE;
+  const lab = await twoProviders(t, [
+    fails({ code: 'provider_quota', retryAfterMs: 39 * DAYS }),
+    fails({ code: 'provider_capacity', retryAfterMs: 400 * DAYS }),
+  ]);
+  await lab.ready();
+  const start = lab.clock.now();
+  await lab.ask({ chain: [ONE, TWO] });
+  const e = errorOf(await lab.ask({ chain: [ONE, TWO] }));
+  assert.deepEqual(
+    e?.skipped?.map((s) => s.until),
+    [start + 39 * DAYS, start + 400 * DAYS],
+  );
+  // What a daemon that starts anew reads from the same store.
+  const profile = new Profiles(() => lab.f.store as never, ['anthropic']).find(ONE);
+  assert.ok(profile !== null);
+  const later = new Breakers(() => lab.f.store as never, lab.clock);
+  assert.deepEqual(later.hold(profile), { cause: 'quota', until: start + 39 * DAYS });
+  await lab.clock.advance(38 * DAYS);
+  assert.equal(errorOf(await lab.ask({ chain: [ONE] }))?.code, 'provider_quota');
+  assert.equal(lab.server.calls().length, 2);
+  await lab.clock.advance(DAYS);
+  assert.equal(later.hold(profile), null);
 });
 
 test('switch.profiles: explicit refs in order take over from each other, and each one passed over says why', async (t) => {

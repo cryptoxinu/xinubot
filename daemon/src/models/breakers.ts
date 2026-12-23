@@ -5,8 +5,6 @@ import type { Profile } from './profiles.ts';
 const FIRST_MS = 60_000;
 const LONGEST_MS = 15 * 60_000;
 export const QUOTA_MS = 15 * 60_000;
-/** A provider can name the first day of the next month. Nothing it says holds us for longer. */
-const MOST_MS = 32 * 24 * 60 * 60_000;
 
 export type BreakerState = 'cooling' | 'quota' | 'sign_in_lost';
 /** What is held back: the address of the vendor, or one profile for its limit, its empty account or its sign-in. */
@@ -72,7 +70,7 @@ export class Breakers {
   }
 
   /**
-   * Opens it until the time the provider named, or for a minute, doubled at each failure in a row up to 15. What is
+   * Opens it until the time the provider named, however far that is, or for a minute, doubled at each failure in a row up to 15. What is
    * heard later never shortens it: that can be the answer to an older request.
    */
   trip(p: Profile, cause: Cause, reason: string, stated?: number): void {
@@ -83,7 +81,7 @@ export class Breakers {
     let wait = cause === 'quota' ? QUOTA_MS : FIRST_MS;
     if (cause !== 'quota' && before !== null)
       wait = Math.min(LONGEST_MS, Math.max(FIRST_MS, 2 * (before.until - before.opened)));
-    let until = stated === undefined ? now + wait : Math.min(stated, now + MOST_MS);
+    let until = stated === undefined ? now + wait : stated;
     if (cause === 'sign_in') until = now;
     else if (before !== null && before.until > now && before.until >= until) return;
     this.#store().tx((t) =>
