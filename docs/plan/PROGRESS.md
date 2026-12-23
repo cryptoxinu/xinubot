@@ -22,7 +22,7 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Gate evidence | Command, commit, pass or fail. For a spike, its file in `docs/plan/spike-results/`. Aggregates only: no owner data. |
 | Audit | Verdict and round. Findings stay in `docs/build/audits/`. Spikes are not audited. |
 
-**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 5 (2026-12-23), rules R-001 to R-146 and R-153 to R-169. R-147 to R-152 are kept for a lane that is
+**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 5 (2026-12-23), rules R-001 to R-146, R-153 to R-169 and R-180 to R-184. R-170 to R-179 are another design's. R-147 to R-152 are kept for a lane that is
 designed apart.
 **Build authorised by the owner:** yes, 2026-12-23.
 **E5 condition:** not known yet.
@@ -90,6 +90,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when the owner has access (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers | todo | | | | | | | | |
+| L41a | Systems a bot builds | todo | | | | | | | | After L19a and L42c. The auditor reads the brief first |
 | L28a | Connectors (MCP) | todo | | | | | | | | |
 | L36b | Connections: directory | todo | | | | | | | | |
 | L37a | Telegram: the connected bot | todo | | | | | | | | |
@@ -116,6 +117,7 @@ Ends with the milestone "Extended".
 | L25b | Phone app, full: work views | todo | | | | | | | | |
 | L26 | Voice | todo | | | | | | | | |
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
+| L41b | Pages and small apps of a system | todo | | | | | | | | |
 | L27 | Skills and self-improvement | todo | | | | | | | | The scheduled learn loop is built last in the lane |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Last in the phase. Built only if the owner asks; otherwise `dropped` |
@@ -179,5 +181,5 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 
 Plan version 5 adds freedom inside a balance (R-153 to R-169, D45, D46). No lane of Phase 1 changes for it: lane L42
 builds it after they are merged, and lane L43 holds everything about money. The names they add wait in
-`07-contracts.md`, section 13. L41 and L44 are named in `05-build-plan.md`, section 6, and get their rows here with
-their briefs.
+`07-contracts.md`, section 13. L41 builds the systems a bot makes. L44 is named in `05-build-plan.md`, section 6, and gets its row here with its
+brief.

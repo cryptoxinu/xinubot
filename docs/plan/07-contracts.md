@@ -1003,3 +1003,16 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | Reminders | text 500 characters; 200 not done for each bot; a single one is delivered up to 30 days late; snooze 10 minutes, 1 hour, tomorrow at 09:00 | L19a |
 | Quiet days | a still day: 0 model requests and 0 dollars; an away day: at most 60 and 0.10 dollars | L19a |
 | Jobs on a busy host | background priority, 2 worker threads; wait for the host at most 10 minutes (a step of a system 30, at most 240); 2 gates or scripts and 1 step of a system at once; catch-up 2 minutes after a start, once, one at a time | L19a, L41a |
+
+### 13.4 L41, systems, pages and small apps (R-180 to R-184)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L41a | tables | `systems`, `system_orders`, `system_marks` | As the L41 brief lists them. The orders and marks are `content` |
+| L41a | routes | `/systems` | `GET /systems`; `GET /systems/{bot}/{slug}`; `POST /systems/{bot}/{slug}/state` (`pause`, `resume`, `stop`, `rollback`, `remove`, `restore`; device only); `POST /systems/{bot}/{slug}/steps/{step}/run` |
+| L41a | event | `system.changed` | bot, slug, version, state, health |
+| L41a | tool | `system` | deferred. read: `list`, `status`, `logs`, `try`. internal_write: `checkout`, `run_step`, `pause`, `rollback`, `remove`, and `propose` for a system that is free. external_effect: `lock` (condition `package`), `propose` otherwise (condition `automation`). Labels: `logs` and `try` return untrusted. Lane L41 |
+| L41a | files | `bots/<bot>/systems/<slug>/` | `system.json`, `src/`, `tests/`, `pyproject.toml`, `packages.json`; content |
+| L41a | paths | `systems/<bot>/<slug>/`, `toolchains/` | A system's `store/`, `keep/`, `out/`, `env/` and `runs/`: content, written only by that system's steps, no tool. The pinned resolver and Python: metadata |
+| L41a | job | `system` | The runner of a step: `automation.json` with `job: { runner: 'system', params: { slug, step } }`, written by code |
+| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{step, form}` |

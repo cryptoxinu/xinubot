@@ -1,6 +1,6 @@
 # Decisions
 
-Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146 and R-153 to R-169). Each decision
+Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146, R-153 to R-169 and R-180 to R-184). Each decision
 is fixed for the build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
 `docs/plan/CHANGES.md`, and the designer rules on it.
 
@@ -61,6 +61,7 @@ no automatic login and other workloads under another account. Where an entry say
 | D42 | A wiki the bots keep, beside facts and messages | new |
 | D45 | Freedom inside a balance: full access, the mandate and a short list that nothing covers | owner's instruction |
 | D46 | Real money through a connected account, on paper first, inside a signed money balance | owner's instruction |
+| D47 | A system a bot builds is sandboxed code with a supplied Python, as jobs that sleep | owner's instruction |
 
 ---
 
@@ -1074,3 +1075,32 @@ base design keeps that design small and lets this one be audited alone.
 **Revisit when.** A provider enforces limits for an API key: then that is the outer bound. Or 90 days of real use
 show no difference at the daily comparison: then the paper period may be shortened for a new version of a system that
 already trades.
+
+## D47. A system a bot builds is sandboxed code that sleeps
+
+**Decision.** A request to research stocks, or to do anything else that must keep working, is answered with a system: code the bot writes, with tests, its own data and steps
+on the scheduler (R-180 to R-184, lane L41). It runs in the command sandbox of the host with a Python the daemon
+supplies and pins, as jobs that start, run and end. It calls no model unless a step is marked as a judgement.
+
+**Why.** The owner's asks were a quant, reminders that work, and bots that lean to work without a model. A report a
+model writes each morning is none of these: it costs every day and cannot be tested. Code can be tested, costs nothing
+while it runs, and is honest about what it knows. The host also runs heavy builds and at times has no idle core and
+little free memory, so nothing of a system may stay resident, and a step waits for the host and catches up once.
+
+**Rejected.**
+
+- **The Linux container of L31 as the place for systems.** It needs a virtual machine with memory of its own on a host
+  that is short of it, it is opened only on demand (R-126), and its purpose is code from outside. The sandbox exists
+  from Phase 1, starts in milliseconds and holds nothing at rest. The price is weaker isolation than a machine of its
+  own, which accepted risk 25 states; pinned wheels, no network without a sheet and the limits bound it.
+- **The Python that happens to be on the host,** or a package manager of the host: not there on a clean Mac, not
+  pinned, and a host detail in every system.
+- **Building packages from source:** it runs code nobody reviewed, at install time, outside any test.
+- **A long-running process for each system,** as a server for its page: memory and a port on a busy shared host, for
+  something a file and a form can do.
+- **A page as HTML in a web view:** a steered bot could make it load an address with private text in it.
+- **A model for each report:** a daily cost, and wording nobody can check against the data.
+- **Giving the code its key:** then the key is in a file a later version, or a package, can read.
+
+**Revisit when.** A system the owner asks for fails twice to build on the native loop: then the runtime lane (L32) is
+opened for building. Or a system needs a package with no wheel: then the container builds it.

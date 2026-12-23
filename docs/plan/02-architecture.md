@@ -850,6 +850,10 @@ tier exists.
 - **Code first.** A job takes the first form that can do it: a source or job that ships, a script, a script that
   checks with a model behind it, a prompt alone. Code classes each job, lets a prompt alone fire at most once a day
   and only with a reason, and writes on every card what the job costs a month (R-166).
+- **A system** is what a bot builds when something must keep working: code with tests, its own data and steps on the
+  scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. Without a sheet it
+  has no network; with one it reaches the sites the sheet names, and its key stays with the helper. It shows itself
+  through cards, and through pages and forms that the apps draw from data (R-180 to R-184).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.

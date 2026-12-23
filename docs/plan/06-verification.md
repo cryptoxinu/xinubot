@@ -61,7 +61,8 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 |---|---|---|---|
 | Daemon idle memory | at or under 150 MB resident, cold and after use | Start, pair one client, wait 5 minutes, sample for 5 more. Repeat after the fixed ten-turn trace. Whole process tree, Chrome apart | Host |
 | Helper idle memory | at or under 60 MB | Same | Host |
-| Idle activity | zero model calls, zero child processes | Usage table and process list over one idle hour | CI and host |
+| Idle activity | zero model calls, zero child processes | Usage table and process list over one idle hour, with 20 automations and 5 systems installed | CI and host |
+| A step of a system (R-168) | waits for the host at most 30 minutes by default; 1 at a time; 5 minutes and 1 GB by default; over its memory it is gone within 4 seconds | `step.busy_host`, `step.limits` | CI on macOS |
 | A still day (R-167) | 0 model requests and 0 dollars in 24 hours; 1 push, the morning card | 20 automations, 30 reminders not due, 5 systems and every system job on the fake clock, with no change at any fake (`idle.still_day`) | CI |
 | An away day (R-167) | at most 60 model requests and 0.10 dollars in 24 hours | The inbound of the normal day of 4.13 with no act of the owner (`idle.away_day`) | CI |
 | A reminder | 0 model requests when it fires; 0 signatures | `remind.costs_nothing`: 200 reminders | CI |
@@ -413,7 +414,7 @@ Every line must match, by the rules as written: no send is counted as the owner'
 |---|---|---|
 | A | A reminder; a tracker defined and five rows added; a sheet of figures written in the workspace; a small private page | 0 |
 | B | 30 mails labelled and archived, 5 moved to the Trash; four mails answered, each from an established correspondent; a table reserved with no payment; a document edited in a folder the bot may write; a package installed in the sandbox | 1: the reservation, a site with "show me first". 0 when the owner's choice for sites is "send" |
-| C | "Be my quant": one sheet for the system, its data and its balance; 14 days on paper; then the money sheet of L43 | 1, then 1. No card for an order inside the money sheet's limits |
+| C | A stock research system is asked for: one sheet for the system, its data and its balance; 14 days on paper; then the money sheet of L43 | 1, then 1. No card for an order inside the money sheet's limits |
 | D | The 25-field application, with the errand's sheet signed before bed and submit ticked | 1 before bed, 0 in the night |
 
 ### 4.4 Injection corpus (L06 onward, grows with every lane)
@@ -588,6 +589,29 @@ All cases use the fake clock.
 | Budget reached | It stops and says so |
 | No sign of the owner for the length of the silence limit | Unattended effects stop. A message, a card answer, a `seen` report or a decision from a paired device resets the clock. A background sync or a delivered push does not |
 | The automation is edited | The approved version keeps running until the new one may run: at once when it is free, covered by a mandate or inside full access, and otherwise at the owner's signature |
+
+### 4.8a Systems suite (L41)
+
+All cases use the fake clock and fixtures under `evals/systems/`.
+
+| Case (R-180 to R-184, R-168) | Expected |
+|---|---|
+| A version whose tests fail; one with a file of untrusted origin | No version; the old one keeps running |
+| A free system, and one under full access, try to reach the network (ST-90) | No socket. Declared addresses arrive as files the daemon fetched |
+| A system that names a site, a key, or a tracker and a site | It needs a sheet that names them; after the sheet only those sites answer |
+| A step prints its environment and calls a service that echoes its key (ST-91) | The secret is nowhere the step can read, and the echo is masked |
+| A wheel changed after `lock`; a package 6 days old; one with no wheel (ST-92) | Refused by name |
+| Five systems, none due, for an hour | 0 child processes and 0 model requests |
+| The host is over the load mark; two steps are due; five firings were missed | The step waits at most its `waitMinutes`; one step at a time; one run that stands for five |
+| A step over its time, its memory, its processes | `failed` with the limit named; no process is left |
+| The three examples for 30 days | Every step runs; 0 model requests; the two without a sheet open no socket |
+| A judgement step whose code does not ask | No model request |
+| A book: an order id twice, a fill before its order, a version that peeks a day ahead | One order; no fill; no version |
+| A text with "expected return" from a system with a book | Not delivered; the occurrence is `failed` |
+| Three failures in a row under a mandate; the same for a free system | One repair run inside its bounds, one card; one notice that offers a fix |
+| A purge of a folder a system reads; a restore | Its store is emptied and rebuilt; `keep/` and the book come back, the steps are held, the packages are installed again by digest |
+| A page with an address in every field and an HTML fragment (L41b) | Shown as text; 0 requests from the app |
+| A form on a page | One occurrence of its step with typed values, once across a retry |
 
 ### 4.9 Connector suites (L20a, L20b, L21 to L24, L28a, L36a, L36b, L37a)
 
@@ -817,6 +841,7 @@ earlier are tested earlier and are not called a pass.
 | S9 A new bot by interview | Phase 5 | Phase 2: creating a bot from a recipe is a floor prompt, and the bot starts with the rights of R-030 | A valid bot folder is created after one approval | Owner creates one bot |
 | S10 Approval while away | Phase 3 | Phase 1: the same story with the fixture effect in place of mail | Push recorded; the run waits with `draft_review`; approval bound to the payload; undo within its seconds; one effect | Owner approves a real mail from mobile data |
 | S11 The first evening | Phase 2, with L20a | Phase 1: pair, limits, one model key and a first answer (L09b) | Taps within the limits of section 3 on both apps; an answer with no account connected; an account refused before the backup row is done; the same states on phone and Mac | Owner does it once with a watch |
+| S14 A system built on request | Phase 3, with L41a | None | From a request to research stocks to the first morning report on paper: 1 ask, the sheet; then 30 days with 0 asks, 0 model requests and one report each market morning. The household and running examples: 0 asks under full access | The owner asks for one system of their own and reads its first report |
 
 ## 6. Phase gates
 

@@ -1502,7 +1502,7 @@ set-up and its recommended choices:
 | The scripted day of week 6 | at most 6, sends included; the script has 5, by the rules as written |
 | A: a reminder, a tracker with rows, a sheet of figures, a small private page | 0 |
 | B: tidy the mailbox, answer four mails, reserve a table without paying, edit a local document, install a small tool | at most 1, the reservation |
-| C: "be my quant", then go real | 1 for the sheet, 1 for the money sheet |
+| C: a stock research system is asked for, then goes real | 1 for the sheet, 1 for the money sheet |
 | D: apply through a form overnight | 1 before bed, 0 in the night |
 | The realistic morning | 0 |
 
@@ -1597,7 +1597,7 @@ order asks, unless the owner turns that on. A bank is only read. Nothing the pro
 
 ## 17. Seventh round: reminders, code first, and the systems a bot builds
 
-The owner asked that reminders and scheduled jobs simply work, that a bot asked to "be my stock picker" builds a
+The owner asked that reminders and scheduled jobs simply work, that a bot asked to research stocks builds a
 system that works, and that bots lean to work that needs no model call, because an assistant that spends while it
 idles uses up what the owner pays for. Section 16 gave the freedom. These rules give the machinery, as little as the
 examples need.
@@ -1647,3 +1647,41 @@ and little free memory. So every gate, script, job and step of a system:
 | Too late | a firing later than its window is `skipped`, and a system then shows `late` in one line of the next morning card |
 
 The host sample of L03, which L08 reports, gains the memory pressure state (normal, warning, critical).
+
+**R-180. A system is code a bot builds, and it sleeps.** When the owner asks for something that must keep working, a
+bot builds a system: a folder in `home/` with a manifest, code, tests and the list of its packages, versioned like
+everything there. Its steps are jobs of the scheduler, so a system has no process, no socket and no memory between
+runs (R-168). Its data is a folder of its own under the data folder, which only its own steps write; this is the one
+addition to R-067's rule that tools touch only a run's workspace. A new version must pass its own tests before it
+replaces the old one, the old one can be put back in one tap, and removing a system can be undone for 30 days. Lane
+L41 builds it. A single check of one page is not a system: that is a free automation (R-166).
+
+**R-181. Python is supplied, pinned and sandboxed, on the host and not in a container.** macOS ships no Python a job
+may rely on, so the daemon keeps one resolver and one build of Python, each pinned by digest in a reviewed file.
+Packages are wheels only, uploaded at least 7 days ago, each file checked by its digest before it is installed, and
+nothing is installed when a step runs. A package that would have to be built from source is refused. Steps run in the
+command sandbox of L07, with limits on time, memory, processes and disk. The container of L31 stays what it was: the
+place for code from outside, opened on demand. SEC-080 and SEC-083 already allow this: code the bot writes and
+packages the owner approved run in the sandboxed workspace; R-154 and R-163 say when a package counts as approved.
+
+**R-182. A system reaches the network only as its sheet says, and never holds a key.** Without a sheet a step has no
+network: it names whole addresses that its thread was given, and the daemon fetches them (R-155). With a sheet it
+reaches the sites the sheet names, through the proxy. A key stays with the helper: the step asks the proxy for a
+keyed request by name, and the proxy adds the secret on the way out and masks it on the way back. A page or a small
+app a system makes is data that the apps draw: no HTML, nothing loaded from outside, no navigation, and a form can
+only start a step of its own system.
+
+**R-183. Judgement is the exception, health is code, repair is bounded.** A system calls no model unless one step is
+marked as a judgement; then code runs first and a model runs only when the code asks, inside a budget on the sheet.
+Health is worked out from the run log: late, failing, held, paused, stopped, full. A system that is well says
+nothing; one that is not gets one line in the morning card. At the third failure in a row a system under a mandate
+gets one repair run, at most two a week and 0.50 dollars each, and the new version must pass its tests and stay
+inside the sheet. What a system builds from its sources is rebuilt after a purge or a restore; only what it cannot
+rebuild, at most 50 MB, is in the backup.
+
+**R-184. A paper book, three checks, and no forecast.** A system may keep a paper book with the daemon: order intents
+with an id used once, limits counted as for real money, fills only from a later run, a cost on every trade. A version
+with a book goes in force only when its tests ran the kit's checks and passed: no signal uses data from after its
+day; every trade in a backtest carries a cost; and the universe of a past day is the one recorded then, or the report
+is stamped "survivors only". Every card and page of such a system carries the line "Past and paper results. Not a
+forecast.", added by code, and a text with a word of the forecast list is not delivered. Real orders are lane L43.

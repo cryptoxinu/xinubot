@@ -81,11 +81,11 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 
 ## 2. Requirements trace
 
-The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) refer to section 3.
+The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 and S14) refer to section 3.
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
-| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 139 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
+| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 140 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
 | 2 | Check a public reconstruction of that product for malware and security flaws | Part of the repository was read twice, without running it. Nothing malicious was seen in the parts read. That does not certify it as safe and shows no server behaviour. It is not built, run or copied. | 2 (rule 10) | The project log records both readings and what they covered; no build brief sends a builder to that source |
 | 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, and desktop control on the owner's other Mac as a node | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; a desktop task passes on a node with the agent cursor visible |
 | 4 | Find open computer-control projects and give the agent its own computer | Research informs the design. The agent gets a sandboxed workspace. A Linux container and a macOS virtual machine follow only when a real task has failed without them. | 3.2, 10 | The workspace refuses a write outside its folder; a container or virtual machine that is built passes its own test |
@@ -105,6 +105,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 | 18 | Buy, book and trade for the owner, with real money only where the owner signed for it | A form on a site, a booking without payment included, under one sheet signed before the run (lane L46). Orders at a connected broker and purchases at listed merchants inside a signed money sheet; views of broker and bank accounts that only read (D46, R-169; lane L43) | 8, 14 | The 25-field form: 1 decision before, 0 after, 1 submission. ST-98 until L43; then 14 days on paper before a real sheet, and 100 forced stops mid-order give no order placed twice |
 | 19 | Reminders, scheduled tasks and repeating jobs must simply work | A reminder is made from the owner's words or in the app, needs no approval and fires with no model call; a job that costs nothing and only tells the owner is free; missed ones arrive once (R-165, R-168) | 11 | 200 reminders fire with 0 model requests and 0 signatures; each late or travelling reminder arrives exactly once |
 | 20 | Bots should lean to work that needs no model call; an assistant that idles must not use up what the owner pays for | The order code, check, model is held by code; every job states its cost a month; a still day costs nothing and an away day at most 0.10 dollars; unattended work never draws on a subscription plan unless the owner named the plan for that work (R-166, R-167) | 11, 13 | `idle.still_day`, `idle.away_day`, `forms.order`, `plan.unattended` and `brief.quiet_morning` pass |
+| 21 | A bot asked to pick and research stocks, or for anything else that must keep working, builds a system that works | A system is code with tests, its own data and steps on the scheduler, built by the bot under one sheet, in a sandbox with a supplied Python; on paper first; pages and small apps in both apps (D47, R-180 to R-184; lane L41) | 11, 12 | S14 passes; the three example systems run 30 days with 0 model requests; ST-90 to ST-92 pass |
 
 ## 3. Day-in-the-life scenarios
 
@@ -436,6 +437,32 @@ button that leads to the backup row. After step 6 a full restore drill is due wi
 added in those days; once they are over without a passed drill, a further one is refused. Stopping after any row and
 opening the other app shows the same rows and states. The minutes are taken with a watch at the Phase 2 gate.
 
+### S14. A system built on request
+
+S12 and S13 are scenarios of other lanes. Setup: full access is on; the owner has a key for a market-data service.
+
+1. The owner asks the bot to research stocks and keep a portfolio. The bot answers with one sheet: what the system will do, the two sites it
+   calls, the two secrets it needs, the packages by name, 2 GB of disk, a balance for repairs, a weekly report, 90
+   days. It says that the system runs as code, costs nothing a month in model money, and trades on paper.
+2. The owner signs once and enters the key in the secure form. The bot writes the code and its tests in its
+   workspace, resolves the packages, and proposes the first version; code runs the tests and the three checks of a
+   paper book, and the version is in force. Each step's first run is shown.
+3. Each evening code fetches the day's prices. Each week it reads new filings, by the date they were filed, and runs
+   its research on past data with costs. Each month it places paper orders, filled from the next day's prices.
+4. Each market morning the morning card has a section: the paper book's value, what entered and what left, and the
+   date of the data, above the line "Past and paper results. Not a forecast."
+5. A stop is crossed at 11:20. The next check, at most 15 minutes later, sends one push. On other days it sends none.
+6. The data service changes a field and a step fails three times. The bot repairs the code once, inside the sheet,
+   and one card says which lines changed.
+7. The host is busy with builds one evening: the fetch waits, then runs at background priority. After a night with
+   the host off, it runs once and fetches both days.
+8. The owner asks for a system that watches what the household spends, from statement files in a folder, and for a
+   running log with a form. Neither needs a sheet: the first cannot call out, the second reads nothing.
+
+**Acceptance check:** one ask in step 1 and none afterwards for 30 days on the fake clock; no model request after
+the build except the one repair; no request carries the key or a canary; steps 7 and 8 as written; with the daemon
+idle and three systems installed, no process and no model request.
+
 ## 4. Feature matrix
 
 Marks:
@@ -446,8 +473,8 @@ Marks:
 - **Later:** wanted, not scheduled.
 - **Skip:** not built.
 
-The matrix has 139 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
-feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X32 are
+The matrix has 140 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
+feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X33 are
 Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
@@ -628,6 +655,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
 | X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap; lane L42, Phase 2 (D45) |
 | X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and four figures; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
+| X33 | Systems a bot builds | Must | The owner asks for things that must keep working; a model call each day is neither cheap nor testable | Code with tests and its own data, as jobs that sleep; health in one line; repair inside the sheet; lane L41a in Phase 3, pages and forms in L41b (D47) |
 
 ### 4.9 What each milestone holds
 
