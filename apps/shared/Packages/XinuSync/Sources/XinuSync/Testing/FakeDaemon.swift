@@ -21,7 +21,7 @@
 
     public nonisolated let code: String
     public nonisolated let publicKey: String
-    private let key: P256.Signing.PrivateKey
+    private let pair: P256.Signing.PrivateKey
     private let now: @Sendable () -> Date
 
     // What a test can turn.
@@ -69,11 +69,12 @@
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
     private var runs: [RunId: ThreadId] = [:]
+    private var active: [RunId: RunState] = [:]
     private var working: [RunId: Task<Void, Never>] = [:]
 
     public init(now: @escaping @Sendable () -> Date = { Date() }) {
-      key = P256.Signing.PrivateKey()
-      publicKey = base64url(key.publicKey.x963Representation)
+      pair = P256.Signing.PrivateKey()
+      publicKey = base64url(pair.publicKey.x963Representation)
       code = Wire.nonce()
       self.now = now
     }
@@ -111,7 +112,13 @@
       cut()
     }
 
+    /// A client reads the stream.
+    public var isWatched: Bool { !sockets.isEmpty }
+    /// Streams that were ended here.
+    public private(set) var cuts = 0
+
     public func cut() {
+      cuts += sockets.count
       for socket in sockets.values { socket.end(TransportError.hostSilent) }
       sockets = [:]
     }
@@ -208,7 +215,17 @@
 
     public func run(_ id: RunId, _ state: RunState, needs: Needs? = nil, in thread: ThreadId) {
       runs[id] = thread
+      active[id] = state
       append(.runState(RunStateChanged(runId: id, state: state, needs: needs)), in: thread)
+    }
+
+    /// What the engine does with a stop word.
+    public func stopRuns(in thread: ThreadId) {
+      for (id, state) in active
+      where runs[id] == thread && [.queued, .running, .needsOwner].contains(state) {
+        working[id]?.cancel()
+        run(id, .cancelled, in: thread)
+      }
     }
 
     // MARK: Requests
@@ -245,22 +262,22 @@
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
       let nonce = try JSONDecoder().decode(HelloRequest.self, from: request.body).nonce
-      let key = impostor ? P256.Signing.PrivateKey() : key
+      let pair = impostor ? P256.Signing.PrivateKey() : pair
       let answer = HelloAnswer(
-        daemonPub: base64url(key.publicKey.x963Representation),
-        signature: try sign(Wire.hello(nonce: nonce), key))
+        daemonPub: base64url(pair.publicKey.x963Representation),
+        signature: try sign(Wire.hello(nonce: nonce), pair))
       return WireAnswer(status: 200, headers: [:], body: try JSONEncoder().encode(answer))
     }
 
-    private func sign(_ text: String, _ key: P256.Signing.PrivateKey) throws -> String {
-      base64url(try key.signature(for: Data(text.utf8)).rawRepresentation)
+    private func sign(_ text: String, _ pair: P256.Signing.PrivateKey) throws -> String {
+      base64url(try pair.signature(for: Data(text.utf8)).rawRepresentation)
     }
 
     private func signed(_ status: Int, _ body: Data, _ nonce: String) throws -> WireAnswer {
       let genuine = !impostor && (status == 200 || refusalsAreSigned)
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
-        status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, key)] : [:],
+        status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],
         body: body)
     }
 
@@ -389,6 +406,16 @@
       case ("actions", "decision"):
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
+      case ("proposals", "resolve"):
+        for card in cards where card.state == .open {
+          if case .proposal(let body) = card.body, body.proposalId == words[1] {
+            resolve(card.id, by: device)
+          }
+        }
+      case ("policy", "confirm") where fields["grants"] != nil:
+        for card in cards where card.kind == "grant_renewal" && card.state == .open {
+          resolve(card.id, by: device)
+        }
       case ("devices", "revoke"):
         guard devices.removeValue(forKey: words[1]) != nil else { throw refusal(.notFound) }
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
@@ -578,7 +605,7 @@
       let challenge = Wire.nonce()
       let proof = Wire.answer(
         nonce: request.headers["X-Xinu-Nonce"] ?? "", status: 101, bodyDigest: sha256Hex(Data()))
-      let headers = impostor || !signsStream ? [:] : ["x-xinu-daemon-sig": try sign(proof, key)]
+      let headers = impostor || !signsStream ? [:] : ["x-xinu-daemon-sig": try sign(proof, pair)]
       let socket = FakeSocket(headers) { [weak self] socket, text in
         await self?.join(socket, text, challenge, pub)
       }

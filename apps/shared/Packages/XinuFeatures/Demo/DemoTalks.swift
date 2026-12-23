@@ -130,7 +130,7 @@
         "dev_2")
     }
 
-    func show(_ kind: CardKind) async {
+    func show(_ kind: CardKind, all: Bool) async {
       await prepare()
       var samples = Samples(now: now)
       let talk = await talk("sage", "Cards", hoursAgo: 0.1)
@@ -140,7 +140,7 @@
         known
         ? samples.fixtures(kind).map(\.card)
         : [samples.card(.unknown(kind.rawValue, .object(["text": .string("Approve")])))]
-      for (index, card) in cards.enumerated() {
+      for (index, card) in cards.prefix(all ? cards.count : 1).enumerated() {
         await talk.show(Double(index) / 10, samples, card.body, state: card.state)
       }
     }

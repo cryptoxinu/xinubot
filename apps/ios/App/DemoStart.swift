@@ -12,6 +12,8 @@
     let ownerIsThere: Bool
     let showsFacts: Bool
     let pace: Duration
+    /// The waits between two connections pass this many times faster.
+    let hurry: Int
     /// Keeps the store on disk, so that the app can be ended and started again.
     let store: String?
     let isDark: Bool
@@ -24,6 +26,7 @@
         ownerIsThere: environment["XINU_OWNER"] != "no",
         showsFacts: environment["XINU_FACTS"] == "1",
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
+        hurry: environment["XINU_HURRY"].flatMap(Int.init) ?? 1,
         store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1")
     }()
   }
@@ -45,7 +48,7 @@
             ?? MemoryVault()
           demo = try? await Demo(
             start.scenario, trouble: start.trouble, session: session, mirror: mirror,
-            pace: start.pace)
+            pace: start.pace, clock: QuickClock(times: start.hurry))
         }
       }
     }

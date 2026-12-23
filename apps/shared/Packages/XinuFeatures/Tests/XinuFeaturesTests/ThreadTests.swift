@@ -112,6 +112,26 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.text == "Second")
   }
 
+  @Test func aLongRunOffersAnotherThread() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("quill", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let task = running(model)
+    defer { task.cancel() }
+    model.text = "wait"
+    await model.send()
+    try await eventually("the run goes on") { model.isRunning }
+    #expect(!model.offersNewThread(at: Date(timeIntervalSinceNow: 50)))
+    #expect(model.offersNewThread(at: Date(timeIntervalSinceNow: 70)))
+    model.text = "something else"
+    let other = try #require(await model.askInNewThread())
+    #expect(other != id)
+    #expect(model.text.isEmpty)
+    try await eventually("the words go there") {
+      await demo.daemon.messages.contains { $0.threadId == other && $0.role == .owner }
+    }
+  }
+
   @Test func aFileThatIsTooLargeUploadsNothing() async throws {
     let (demo, workspace) = try await open()
     let model = ThreadModel(

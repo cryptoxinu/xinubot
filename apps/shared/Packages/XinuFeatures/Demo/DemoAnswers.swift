@@ -45,14 +45,14 @@
         if case .text(let text) = block { text.text } else { nil }
       }
       .joined(separator: " ")
-      if words.lowercased() == "stop" { return }
+      if words.lowercased() == "stop" {
+        await daemon.stopRuns(in: thread)
+        return
+      }
       await daemon.run(run, .running, in: thread)
       if words == "wait" { return }
       if let cuts = Self.number(after: "cut ", in: words) {
-        for _ in 0..<cuts {
-          await daemon.cut()
-          try? await Task.sleep(for: pace)
-        }
+        await cut(daemon, times: cuts, seed: Self.number(after: "seed ", in: words) ?? 1)
       }
       if let trouble = Self.troubles[words] {
         await trouble(daemon)
@@ -94,8 +94,40 @@
       if !Task.isCancelled { await daemon.run(run, .succeeded, in: thread) }
     }
 
+    /// Ends a live stream at a moment that nobody chose. At times an answer gets lost with it, or the Mac is too busy
+    /// for the next connection.
+    private func cut(_ daemon: FakeDaemon, times: Int, seed: Int) async {
+      var chance = Chance(seed: UInt64(seed))
+      for _ in 0..<times {
+        while await !daemon.isWatched, !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(1))
+        }
+        try? await Task.sleep(for: pace * Double.random(in: 0...3, using: &chance))
+        let trouble = Int.random(in: 0..<4, using: &chance)
+        await daemon.turn {
+          if trouble == 0 { $0.loseAnswers = 1 }
+          if trouble == 1 { $0.busyFor = 1 }
+        }
+        await daemon.cut()
+      }
+    }
+
     private static func number(after lead: String, in words: String) -> Int? {
-      words.hasPrefix(lead) ? Int(words.dropFirst(lead.count)) : nil
+      guard let range = words.range(of: lead) else { return nil }
+      return Int(words[range.upperBound...].prefix(while: \.isNumber))
+    }
+  }
+
+  /// SplitMix64: the same seed gives the same cuts.
+  private struct Chance: RandomNumberGenerator {
+    var seed: UInt64
+
+    mutating func next() -> UInt64 {
+      seed &+= 0x9E37_79B9_7F4A_7C15
+      var mixed = seed
+      mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+      mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+      return mixed ^ (mixed >> 31)
     }
   }
 

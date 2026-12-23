@@ -68,6 +68,34 @@ class DemoCase: XCTestCase {
     XCTFail("\(name) is \(fact(name) ?? -1), not \(value)", line: line)
   }
 
+  /// Waits until the fact holds, then makes sure that nothing more comes.
+  func stays(_ name: String, _ value: Int, _ line: UInt = #line) {
+    wait(for: name, value, line)
+    let end = Date(timeIntervalSinceNow: 1)
+    while Date() < end { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+    XCTAssertEqual(fact(name), value, name, line: line)
+  }
+
+  func isGone(_ id: String, _ line: UInt = #line) {
+    XCTAssertTrue(
+      element(id).waitForNonExistence(timeout: Self.patience), "\(id) is still there", line: line)
+  }
+
+  /// Opens the signing sheet of the card in front.
+  func review() {
+    tap("action.review")
+    see("signing.sheet")
+  }
+
+  /// Approve works only after the end of the content was in view.
+  func approve(_ line: UInt = #line) {
+    let button = see("signing.approve", line)
+    if !button.isEnabled { tap("signing.scroll", line) }
+    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
+    button.tap()
+    isGone("signing.sheet", line)
+  }
+
   func picture(_ name: String) {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name

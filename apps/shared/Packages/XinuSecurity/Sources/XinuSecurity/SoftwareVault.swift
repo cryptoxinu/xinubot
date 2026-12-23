@@ -35,14 +35,14 @@
     public func makeDeviceKey() -> any DeviceSigner {
       let key = P256.Signing.PrivateKey()
       state.withLock { $0.newDevice = key }
-      return SoftwareDeviceSigner(key: key)
+      return SoftwareDeviceSigner(pair: key)
     }
 
     public func makeApprovalKey() throws -> any ApprovalSigner {
       guard biometry != .none else { throw KeyVaultError.noBiometry }
       let key = P256.Signing.PrivateKey()
       state.withLock { $0.newApproval = key }
-      return SoftwareApprovalSigner(key: key, vault: self)
+      return SoftwareApprovalSigner(pair: key, vault: self)
     }
 
     public func signers() throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?) {
@@ -50,8 +50,8 @@
         guard let device = $0.device else { throw KeyVaultError.noKeys }
         let approval = $0.facesChanged ? nil : $0.approval
         return (
-          SoftwareDeviceSigner(key: device),
-          approval.map { SoftwareApprovalSigner(key: $0, vault: self) }
+          SoftwareDeviceSigner(pair: device),
+          approval.map { SoftwareApprovalSigner(pair: $0, vault: self) }
         )
       }
     }
@@ -85,19 +85,19 @@
   }
 
   private struct SoftwareDeviceSigner: DeviceSigner {
-    let key: P256.Signing.PrivateKey
-    var publicKey: String { base64url(key.publicKey.x963Representation) }
-    var keyId: String { base64url(Data(SHA256.hash(data: key.publicKey.x963Representation))) }
+    let pair: P256.Signing.PrivateKey
+    var publicKey: String { base64url(pair.publicKey.x963Representation) }
+    var keyId: String { base64url(Data(SHA256.hash(data: pair.publicKey.x963Representation))) }
     func sign(_ bytes: Data) throws -> String {
-      base64url(try key.signature(for: bytes).rawRepresentation)
+      base64url(try pair.signature(for: bytes).rawRepresentation)
     }
   }
 
   private struct SoftwareApprovalSigner: ApprovalSigner {
-    let key: P256.Signing.PrivateKey
+    let pair: P256.Signing.PrivateKey
     let vault: SoftwareVault
-    var publicKey: String { base64url(key.publicKey.x963Representation) }
-    var keyId: String { base64url(Data(SHA256.hash(data: key.publicKey.x963Representation))) }
+    var publicKey: String { base64url(pair.publicKey.x963Representation) }
+    var keyId: String { base64url(Data(SHA256.hash(data: pair.publicKey.x963Representation))) }
 
     func sign(_ bodies: [SignedBody], reason: String) async throws -> [String] {
       try vault.state.withLock {
@@ -107,7 +107,7 @@
         if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
       }
       return try bodies.map {
-        base64url(try key.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
+        base64url(try pair.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
       }
     }
   }

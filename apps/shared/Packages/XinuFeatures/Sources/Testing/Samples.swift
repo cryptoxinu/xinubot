@@ -334,7 +334,7 @@
           Self.proposal(), Self.proposal(long), Self.proposal(""),
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
         ]
-      case .grantRenewal: return [renewal(1), renewal(20), renewal(0)]
+      case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .notice:
         return [
           Self.notice(), Self.notice(long, NoticeAction.known), Self.notice("", code: "", []),

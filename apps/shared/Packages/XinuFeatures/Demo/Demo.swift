@@ -17,7 +17,8 @@
       case talks
       case empty
       case unpaired
-      /// One thread with the cards of a kind.
+      /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
+      case card(CardKind)
       case cards(CardKind)
 
       /// Nil when nobody asked for the demo.
@@ -26,6 +27,8 @@
         case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
+        case _ where name.hasPrefix("card."):
+          self = .card(CardKind(rawValue: String(name.dropFirst(5))))
         case _ where name.hasPrefix("cards."):
           self = .cards(CardKind(rawValue: String(name.dropFirst(6))))
         default: return nil
@@ -47,10 +50,13 @@
       public static let lostAnswers = Trouble(rawValue: 16)
       /// The enrolled face changed.
       public static let otherFace = Trouble(rawValue: 32)
+      /// The code on the Mac has been used, or its time is over.
+      public static let oldCode = Trouble(rawValue: 64)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "off-network": .offNetwork, "lost-answers": .lostAnswers, "other-face": .otherFace,
+        "old-code": .oldCode,
       ]
 
       public init(_ text: String) {
@@ -71,7 +77,7 @@
       _ scenario: Scenario = .talks, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(), biometry: Biometry = .faceID,
-      pace: Duration = .milliseconds(60)
+      pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
@@ -89,11 +95,12 @@
       client = Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: notifier, links: links, session: session),
-        identities: identities, transport: { _ in daemon.transport })
+        identities: identities, transport: { _ in daemon.transport }, clock: clock)
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
-      case .cards(let kind): await DemoTalks(daemon).show(kind)
+      case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
+      case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.facesChanged = true } }
       let answers = DemoAnswers(pace: pace)
@@ -103,6 +110,10 @@
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable = trouble.contains(.offNetwork) ? .offNetwork : nil
+        if trouble.contains(.oldCode) {
+          daemon.refusals["/pair"] = ErrorBody(
+            code: .notFound, message: "no such code", retryable: false)
+        }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
     }

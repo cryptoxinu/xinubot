@@ -31,16 +31,42 @@
       let resolved = await demo.daemon.log.count {
         if case .approvalResolved = $0.payload { true } else { false }
       }
+      let decisions = seen.compactMap {
+        try? JSONDecoder().decode(DecisionRequest.self, from: $0.body)
+      }
+      let (missing, doubled) = await compare()
       let facts: [(String, Int)] = [
         ("messages", owner.count), ("different", Set(owner.compactMap(\.clientOpId)).count),
         ("decisions", resolved),
         ("tries", seen.count { $0.path.hasSuffix("/decision") }),
+        ("grants", decisions.count { $0.grant != nil }),
+        ("answers", seen.count { $0.path.hasSuffix("/answer") || $0.path.hasSuffix("/resolve") }),
+        ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
+        ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
         ("requests", seen.count), ("repeated", nonces.count - Set(nonces).count),
         ("uploads", await demo.daemon.uploads), ("links", demo.links.opened.withLock { $0.count }),
+        ("network", demo.links.networkApp.withLock { $0 }),
         ("faces", demo.vault.state.withLock { $0.prompts.count }),
         ("keys", demo.vault.state.withLock { $0.device == nil ? 0 : 1 }),
       ]
       return facts.map { "\($0)=\($1)" }.joined(separator: " ")
+    }
+
+    /// The messages of the daemon that this device lacks, and those that it shows twice.
+    private func compare() async -> (missing: Int, doubled: Int) {
+      guard case .open(let workspace) = demo.client.phase else { return (0, 0) }
+      var (missing, doubled) = (0, 0)
+      for thread in await demo.daemon.threads {
+        guard let shown = try? await workspace.store.thread(thread.id, limit: 10_000) else {
+          continue
+        }
+        let there = await demo.daemon.messages.filter { $0.threadId == thread.id }
+        missing += there.count { !shown.messages.contains($0) }
+        let sent = Set(shown.messages.compactMap(\.clientOpId))
+        doubled += shown.messages.count - Set(shown.messages.map(\.id)).count
+        doubled += shown.outbox.count { sent.contains($0.id) }
+      }
+      return (missing, doubled)
     }
   }
 
