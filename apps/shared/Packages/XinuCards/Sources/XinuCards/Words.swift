@@ -86,6 +86,8 @@ public enum Words {
     switch code {
     case .conflict, .superseded: "Something changed in the meantime, so this was not taken."
     case .approvalExpired: "The time for this ran out. Nothing was done."
+    case .needsApproval, .approvalMismatch, .badSignature:
+      "Your Mac did not accept the signature. Nothing was done."
     case .policyBlocked: "Your rules do not allow this."
     case .outOfBudget: "The spending limit is reached."
     case .paused: "Xinu Bot is paused."
@@ -107,7 +109,7 @@ public enum Words {
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
     case .held:
-      return "Your answer is from before your Mac was restored. Send it again below the thread."
+      return "Your answer is from before you paired again. Send it again below the thread."
     case .accepted where status.state == .open: return "Answer sent"
     case .expired where status.state == .open:
       return "Your answer was not sent in time. Nothing was done."

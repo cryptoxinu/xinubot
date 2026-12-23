@@ -49,6 +49,12 @@ struct Daemon: Sendable {
     let answer = try await transport.send(
       WireRequest(method: "POST", path: prefix + "/hello", headers: json, body: body))
     if (502...504).contains(answer.status) { throw DaemonError.down }
+    // Too many at once, for one. Nothing private was sent, and the next try asks again.
+    if answer.status != 200,
+      let error = try? JSONDecoder().decode(ErrorBody.self, from: answer.body)
+    {
+      throw DaemonError.unsigned(error)
+    }
     guard answer.status == 200,
       let hello = try? JSONDecoder().decode(HelloAnswer.self, from: answer.body),
       verifySignature(Wire.hello(nonce: nonce), hello.signature, hello.daemonPub)
@@ -65,7 +71,15 @@ struct Daemon: Sendable {
   func call<A: Decodable>(
     _ method: String, _ path: String, _ body: some Encodable, as type: A.Type = A.self
   ) async throws -> A {
-    try read(await send(method, path, JSONEncoder().encode(body), mutation: true))
+    try read(await send(method, path, Self.bytes(body), mutation: true))
+  }
+
+  /// The daemon keeps a digest of each operation, so a repeat has to be the same bytes, also after the app was started
+  /// again. Without sorted keys their order changes with each start.
+  static func bytes(_ body: some Encodable) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return try encoder.encode(body)
   }
 
   private func read<A: Decodable>(_ data: Data) throws -> A {
@@ -91,7 +105,8 @@ struct Daemon: Sendable {
       throw (502...504).contains(answer.status) ? DaemonError.down : DaemonError.notVerified
     }
     if genuine { throw DaemonError.refused(error) }
-    if error.code == .unauthenticated, case .integer(let time)? = error.details?["time"] {
+    // A time from before the daemon's start is refused in the same way. Then the clocks agree, and the next try is good.
+    if error.code == .unauthenticated, case .integer(let time)? = error.details?["now"] {
       let seconds = Int(time) / 1000 - now().millis / 1000
       if abs(seconds) > 60 { throw DaemonError.clock(seconds) }
     }
@@ -120,11 +135,15 @@ struct Daemon: Sendable {
 
   /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
   func stream(epoch: Int, after: Int) async throws -> any Socket {
-    let (request, _) = try signed("GET", "/stream", Data(), mutation: false)
+    let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
     let socket = try await transport.open(request)
     do {
       let frame = try JSONDecoder().decode(
         StreamChallenge.self, from: Data(try await socket.receive().utf8))
+      let proof = Wire.answer(nonce: nonce, status: 101, bodyDigest: sha256Hex(Data()))
+      guard verifySignature(proof, socket.header("x-xinu-daemon-sig") ?? "", daemonPub) else {
+        throw DaemonError.notVerified
+      }
       let text = Wire.stream(challenge: frame.challenge, epoch: epoch, after: after)
       let hello = StreamHello(
         epoch: epoch, after: after, signature: try signer.sign(Data(text.utf8)))

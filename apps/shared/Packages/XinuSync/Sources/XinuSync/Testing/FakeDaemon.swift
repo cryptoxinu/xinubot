@@ -28,6 +28,10 @@
     public var epoch = 1
     /// Every request and the stream fail so.
     public var unreachable: TransportError?
+    /// The next requests, greetings included, find a Mac that is too busy to take a connection.
+    public var busyFor = 0
+    /// Another program sits between the greeting and the stream.
+    public var signsStream = true
     /// Another program holds the port: it answers with a key of its own.
     public var impostor = false
     /// The request is carried out and its answer is lost.
@@ -49,7 +53,7 @@
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
     private var nonces: Set<String> = []
-    private var answers: [String: Data] = [:]
+    private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
     private var counter = 0
 
@@ -211,6 +215,10 @@
 
     fileprivate func take(_ request: WireRequest) async throws -> WireAnswer {
       if let unreachable { throw unreachable }
+      if busyFor > 0 {
+        busyFor -= 1
+        throw TransportError.hostSilent
+      }
       let path = request.path.replacingOccurrences(of: "/v1", with: "", options: .anchored)
       if path == "/hello" { return try hello(request) }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
@@ -266,7 +274,7 @@
     ) throws {
       let time = Int(request.headers["X-Xinu-Time"] ?? "") ?? 0
       guard abs(time - now().millis) <= 60_000, nonces.insert(nonce).inserted else {
-        throw refusal(.unauthenticated, ["time": .integer(Int64(now().millis))])
+        throw refusal(.unauthenticated, ["now": .integer(Int64(now().millis))])
       }
       let pub = devices[device] ?? (claim?.key).flatMap { Wire.keyId($0) == device ? $0 : nil }
       let text = Wire.request(
@@ -280,7 +288,9 @@
       if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value {
         throw Refusal(body: body)
       }
-      if needsLedger.contains(device), path != "/sync/ledger" { throw refusal(.conflict) }
+      if needsLedger.contains(device), path != "/sync/ledger" {
+        throw refusal(.conflict, ["reason": .string("ledger_pending")])
+      }
       if let given = request.headers["X-Xinu-Epoch"], Int(given) != epoch, path != "/sync/ledger" {
         throw refusal(.staleEpoch)
       }
@@ -340,9 +350,13 @@
     private func once(_ words: [String], _ body: Data, _ device: String) throws -> Data {
       let fields = try read(JSONObject.self, body)
       guard case .string(let op)? = fields["clientOpId"] else { throw refusal(.invalidArgument) }
-      if let stored = answers["\(device) \(op)"] { return stored }
+      let digest = sha256Hex(Data(words.joined(separator: "/").utf8) + body)
+      if let stored = answers["\(device) \(op)"] {
+        guard stored.digest == digest else { throw refusal(.conflict) }
+        return stored.data
+      }
       let answer = try act(words, fields, body, device, op)
-      answers["\(device) \(op)"] = answer
+      answers["\(device) \(op)"] = (digest, answer)
       return answer
     }
 
@@ -375,6 +389,8 @@
       case ("actions", "decision"):
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
+      case ("devices", "revoke"):
+        guard devices.removeValue(forKey: words[1]) != nil else { throw refusal(.notFound) }
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break
       }
@@ -393,6 +409,16 @@
     }
 
     private func answered(_ card: CardRecord, _ answer: JSONValue?, _ device: String) throws {
+      if case .question(let question) = card.body {
+        guard case .object(let fields)? = answer, fields.count == 1 else {
+          throw refusal(.invalidArgument)
+        }
+        switch (fields["option"], fields["text"]) {
+        case (.string(let option)?, nil) where question.options?.contains(option) == true: break
+        case (nil, .string(let text)?) where question.allowFreeText && !text.isEmpty: break
+        default: throw refusal(.invalidArgument)
+        }
+      }
       guard case .draft(var draft) = card.body, case .object(let fields)? = answer,
         case .string(let action)? = fields["action"], action != "discard"
       else {
@@ -502,12 +528,16 @@
 
     private func complete(_ body: Data) throws -> Data {
       let signed = try read(SignedPairing.self, body)
-      if let pairing = try? parseCanonical(signed.body, as: PairingBody.self, whole: true),
+      if let pairing = try? parseCanonical(signed.body, as: PairingClaim.self, whole: true),
         pairing.kind == "pairing"
       {
         guard claim == nil, pairing.code == code,
           verifySignature(signed.body, signed.signature, pairing.signPub)
         else { throw refusal(.notFound) }
+        let isRepair = pairing.rePair.map { $0.epoch < epoch } ?? false
+        guard isRepair || !devices.values.contains(pairing.signPub) else {
+          throw refusal(.conflict)
+        }
         let device = id("dev")
         claim = (pairing.signPub, pairing.approvePub, device, false)
         return try json(
@@ -520,6 +550,7 @@
       guard let waiting = claim, waiting.id == reply.deviceId,
         verifySignature(signed.body, signed.signature, waiting.key)
       else { throw refusal(.notFound) }
+      guard !waiting.said else { throw refusal(.conflict) }
       if reply.match { claim?.said = true } else { claim = nil }
       return try json(PairCompleteAnswer())
     }
@@ -545,7 +576,10 @@
       }
       guard let pub = devices[device] else { throw TransportError.closed(4401) }
       let challenge = Wire.nonce()
-      let socket = FakeSocket { [weak self] socket, text in
+      let proof = Wire.answer(
+        nonce: request.headers["X-Xinu-Nonce"] ?? "", status: 101, bodyDigest: sha256Hex(Data()))
+      let headers = impostor || !signsStream ? [:] : ["x-xinu-daemon-sig": try sign(proof, key)]
+      let socket = FakeSocket(headers) { [weak self] socket, text in
         await self?.join(socket, text, challenge, pub)
       }
       socket.push(#"{"challenge":"\#(challenge)"}"#)
@@ -560,7 +594,7 @@
         return
       }
       guard hello.epoch == epoch, hello.after + 1 >= oldest else {
-        socket.push(#"{"type":"snapshot_required"}"#)
+        if let body = try? self.text(refusal(.snapshotRequired).body) { socket.push(body) }
         socket.end(TransportError.closed(4409))
         return
       }
@@ -599,12 +633,18 @@
     private let stream: AsyncThrowingStream<String, any Error>
     private let continuation: AsyncThrowingStream<String, any Error>.Continuation
     private let onText: @Sendable (FakeSocket, String) async -> Void
+    private let headers: [String: String]
 
-    init(_ onText: @escaping @Sendable (FakeSocket, String) async -> Void) {
+    init(
+      _ headers: [String: String],
+      _ onText: @escaping @Sendable (FakeSocket, String) async -> Void
+    ) {
+      self.headers = headers
       (stream, continuation) = AsyncThrowingStream.makeStream()
       self.onText = onText
     }
 
+    func header(_ name: String) -> String? { headers[name] }
     func push(_ text: String) { continuation.yield(text) }
     func end(_ error: any Error) { continuation.finish(throwing: error) }
     func send(_ text: String) async throws { await onText(self, text) }

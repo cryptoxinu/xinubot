@@ -11,6 +11,12 @@ public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
   static let delays: [Double] = [0.5, 1, 2, 4, 8, 15]
   private static let backfilledThreads = 20
+  /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
+  /// that it connects.
+  private static let quietTries = 5
+  private static let quietTime: Duration = .seconds(10)
+  /// How long a tap waits for a connection that is just coming back.
+  private static let tapPatience: Duration = .seconds(15)
 
   let store: Store
   private(set) var daemon: Daemon
@@ -101,7 +107,9 @@ public actor SyncEngine {
 
   private func run() async {
     var failures = 0
+    var began = ContinuousClock.now
     while !Task.isCancelled {
+      if failures == 0 { began = .now }
       do {
         try await connect { failures = 0 }
       } catch is CancellationError {
@@ -117,9 +125,10 @@ public actor SyncEngine {
         failures += 1
       } catch {
         failures += 1
-        // A connection that was cut comes back at once most of the time. Only a second failure says that the Mac is away.
-        if failures == 1, Self.isCut(error) {
-          set(.connecting)
+        let isEarly = failures < Self.quietTries && began.duration(to: .now) < Self.quietTime
+        if Self.mayPass(error), isEarly, error as? TransportError != .offNetwork || failures == 1 {
+          // What was said last stays until there is something new to say.
+          if current.isLive { set(.connecting) }
         } else if await report(error) {
           break
         }
@@ -130,9 +139,10 @@ public actor SyncEngine {
     }
   }
 
-  private static func isCut(_ error: any Error) -> Bool {
+  /// Whether the next try can go well without anybody doing something.
+  private static func mayPass(_ error: any Error) -> Bool {
     switch error {
-    case TransportError.hostSilent, TransportError.closed: true
+    case is TransportError, DaemonError.down, DaemonError.unsigned: true
     default: false
     }
   }
@@ -213,9 +223,13 @@ public actor SyncEngine {
 
   private func bringLedger() async throws {
     let entries = try await store.ledger()
-    let answer: LedgerAnswer = try await daemon.call(
-      "POST", "/sync/ledger", LedgerRequest(entries: entries))
-    try await store.ledgerTaken(answer)
+    do {
+      let answer: LedgerAnswer = try await daemon.call(
+        "POST", "/sync/ledger", LedgerRequest(entries: entries))
+      try await store.ledgerTaken(answer)
+    } catch DaemonError.refused(let body) where body.code == .unsupported {
+      // A daemon without a ledger waits for none. The entries stay here for one that has it.
+    }
   }
 
   private func read(_ link: inout Link) async throws {
@@ -275,14 +289,16 @@ public actor SyncEngine {
 
   private func take(_ text: String) async throws {
     let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
-    guard case .object(let fields) = value, case .string(let type)? = fields["type"] else {
-      throw DaemonError.unreadable
+    guard case .object(let fields) = value else { throw DaemonError.unreadable }
+    guard case .string(let type)? = fields["type"] else {
+      // A refusal instead of the first event: the cursor is too old, or from before a restore.
+      guard let error: ErrorBody = Lenient.decode(value) else { throw DaemonError.unreadable }
+      guard error.code == .snapshotRequired else { throw DaemonError.unsigned(error) }
+      try await store.askForSnapshot()
+      throw DaemonError.refused(.snapshotNeeded)
     }
     switch type {
     case "ping": try await store.noteContact(at: daemon.now().millis)
-    case "snapshot_required":
-      try await store.askForSnapshot()
-      throw DaemonError.refused(.snapshotNeeded)
     case "message.delta", "state.changed":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
@@ -378,7 +394,7 @@ public actor SyncEngine {
           try await upload(filesOf: item)
           let (method, path) = Self.split(item.mutation.route)
           _ = try await daemon.send(
-            method, path, JSONEncoder().encode(item.mutation.body), mutation: true)
+            method, path, Daemon.bytes(item.mutation.body), mutation: true)
           try await store.settle(item.id, .accepted)
         } catch DaemonError.refused(let body) {
           if await refused(item, body) { return }
@@ -393,7 +409,7 @@ public actor SyncEngine {
 
   /// Returns true when sending stops for now.
   private func refused(_ item: OutboxItem, _ body: ErrorBody) async -> Bool {
-    if body.code == .staleEpoch {
+    if body.code == .staleEpoch || body.details?["reason"] == .string("ledger_pending") {
       try? await store.askForSnapshot()
       socket?.close()
       return true
@@ -422,13 +438,28 @@ public actor SyncEngine {
     return (parts[0], parts.count > 1 ? parts[1] : "/")
   }
 
-  /// For what may never wait: it goes on a live, verified link or not at all.
+  /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
+  /// way, the same operation goes again as soon as the link is back, so that it is carried out once.
   func now(_ mutation: Mutation) async throws -> Data {
     guard isLive else { throw TransportError.hostSilent }
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(UUID().uuidString.lowercased())
-    return try await daemon.send(method, path, JSONEncoder().encode(body), mutation: true)
+    let bytes = try Daemon.bytes(body)
+    let end = ContinuousClock.now + Self.tapPatience
+    while true {
+      if isLive {
+        do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          guard Self.mayPass(error), ContinuousClock.now < end else { throw error }
+          socket?.close()
+        }
+      }
+      try await clock.sleep(for: .milliseconds(200))
+      // Another state says that the link will not be back soon.
+      guard isLive || current == .connecting, ContinuousClock.now < end else {
+        throw TransportError.hostSilent
+      }
+    }
   }
 }
 

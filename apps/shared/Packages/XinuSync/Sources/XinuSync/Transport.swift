@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct WireRequest: Sendable {
   public let method: String
@@ -29,6 +30,8 @@ public enum TransportError: Error, Equatable {
 }
 
 public protocol Socket: Sendable {
+  /// A header of the answer that opened it. There is one from the first frame on.
+  func header(_ name: String) -> String?
   func send(_ text: String) async throws
   func receive() async throws -> String
   func close()
@@ -121,28 +124,74 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
   ) async -> URLRequest? { nil }
 }
 
-private struct URLSessionSocket: Socket {
-  let task: URLSessionWebSocketTask
+/// A URL session does not always answer a call on a socket that was closed meanwhile. So closing ends every call that
+/// still waits, or the engine would believe in a dead stream for good.
+private final class URLSessionSocket: Socket {
+  private struct Waiting {
+    var isClosed = false
+    var calls: [UUID: @Sendable (any Error) -> Void] = [:]
+  }
 
-  func send(_ text: String) async throws { try await mapped { try await task.send(.string(text)) } }
+  private let task: URLSessionWebSocketTask
+  private let waiting = Mutex(Waiting())
+
+  init(task: URLSessionWebSocketTask) { self.task = task }
+
+  func header(_ name: String) -> String? {
+    (task.response as? HTTPURLResponse)?.value(forHTTPHeaderField: name)
+  }
+
+  func send(_ text: String) async throws {
+    try await call { [task] done in
+      task.send(.string(text)) { error in done(error.map(Result.failure) ?? .success(())) }
+    }
+  }
 
   func receive() async throws -> String {
-    try await mapped {
-      switch try await task.receive() {
-      case .string(let text): text
-      case .data(let data): String(decoding: data, as: UTF8.self)
-      @unknown default: ""
+    try await call { [task] done in
+      task.receive { result in
+        done(
+          result.map {
+            switch $0 {
+            case .string(let text): text
+            case .data(let data): String(decoding: data, as: UTF8.self)
+            @unknown default: ""
+            }
+          })
       }
     }
   }
 
-  func close() { task.cancel(with: .goingAway, reason: nil) }
-
-  private func mapped<T>(_ work: () async throws -> T) async throws -> T {
-    do { return try await work() } catch let error as URLError {
-      throw URLSessionTransport.reason(error)
-    } catch {
-      throw TransportError.closed(task.closeCode.rawValue)
+  func close() {
+    task.cancel(with: .goingAway, reason: nil)
+    let calls = waiting.withLock {
+      defer { $0.calls = [:] }
+      $0.isClosed = true
+      return $0.calls.values
     }
+    for end in calls { end(TransportError.hostSilent) }
+  }
+
+  private func call<T: Sendable>(
+    _ start: (@escaping @Sendable (Result<T, any Error>) -> Void) -> Void
+  ) async throws -> T {
+    let id = UUID()
+    return try await withCheckedThrowingContinuation { continuation in
+      let isOpen = waiting.withLock {
+        if !$0.isClosed { $0.calls[id] = { continuation.resume(throwing: $0) } }
+        return !$0.isClosed
+      }
+      guard isOpen else { return continuation.resume(throwing: TransportError.hostSilent) }
+      start { [self] result in
+        // Whoever takes the entry out is the one that answers.
+        guard waiting.withLock({ $0.calls.removeValue(forKey: id) }) != nil else { return }
+        continuation.resume(with: result.mapError(reason))
+      }
+    }
+  }
+
+  private func reason(_ error: any Error) -> any Error {
+    if task.closeCode != .invalid { return TransportError.closed(task.closeCode.rawValue) }
+    return (error as? URLError).map(URLSessionTransport.reason) ?? TransportError.hostSilent
   }
 }

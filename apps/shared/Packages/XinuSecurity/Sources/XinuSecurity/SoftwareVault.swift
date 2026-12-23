@@ -11,6 +11,7 @@
     public struct State: Sendable {
       public var device: P256.Signing.PrivateKey?
       public var approval: P256.Signing.PrivateKey?
+      public var newDevice: P256.Signing.PrivateKey?
       public var newApproval: P256.Signing.PrivateKey?
       /// What the next Face ID prompt does.
       public var nextPrompt: Prompt = .accept
@@ -33,7 +34,7 @@
 
     public func makeDeviceKey() -> any DeviceSigner {
       let key = P256.Signing.PrivateKey()
-      state.withLock { $0.device = key }
+      state.withLock { $0.newDevice = key }
       return SoftwareDeviceSigner(key: key)
     }
 
@@ -55,21 +56,29 @@
       }
     }
 
-    public func keepNewApprovalKey() throws {
+    public func keepNewKeys() throws {
       try state.withLock {
         guard let key = $0.newApproval else { throw KeyVaultError.noKeys }
         $0.approval = key
+        $0.device = $0.newDevice ?? $0.device
         $0.newApproval = nil
+        $0.newDevice = nil
         $0.facesChanged = false
       }
     }
 
-    public func dropNewApprovalKey() { state.withLock { $0.newApproval = nil } }
+    public func dropNewKeys() {
+      state.withLock {
+        $0.newApproval = nil
+        $0.newDevice = nil
+      }
+    }
 
     public func destroy() {
       state.withLock {
         $0.device = nil
         $0.approval = nil
+        $0.newDevice = nil
         $0.newApproval = nil
       }
     }

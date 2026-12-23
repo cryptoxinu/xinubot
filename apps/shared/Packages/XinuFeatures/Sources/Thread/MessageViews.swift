@@ -225,7 +225,7 @@ struct WaitingMessage: View {
     case .queued, .sending: "Waiting to send"
     case .accepted: "Sent"
     case .expired: "Not sent in time"
-    case .held: "From before your Mac was restored"
+    case .held: "From before you paired again"
     case .refused: item.lastError.map(Words.refusal) ?? "Not taken"
     }
   }

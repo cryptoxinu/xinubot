@@ -4,7 +4,7 @@ import XinuProtocol
 
 public enum OutboxState: String, Codable, Sendable {
   case queued, sending, accepted, refused, expired
-  /// Made before a restore. It goes only when the owner taps it.
+  /// Made before this device was paired again. It goes only when the owner taps it.
   case held
 }
 
@@ -144,6 +144,18 @@ extension Store {
           UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
           WHERE client_op_id = ? AND kind != 'decision'
           """, arguments: [now, id])
+    }
+  }
+
+  /// The daemon knows a repeat by the device that sent it. Under a new device id it would take what is on its way for
+  /// something new, so the owner decides about that. What the old approval key signed is worth nothing any more.
+  public func becomeAnotherDevice() async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: """
+          UPDATE outbox SET state = 'expired' WHERE kind = 'decision' AND state IN ('queued', 'sending', 'held');
+          UPDATE outbox SET state = 'held' WHERE state = 'sending';
+          """)
     }
   }
 

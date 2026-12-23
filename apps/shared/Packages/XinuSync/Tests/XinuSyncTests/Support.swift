@@ -53,7 +53,7 @@ struct Device {
     vault = SoftwareVault()
     let signer = vault.makeDeviceKey()
     let approval = try vault.makeApprovalKey()
-    try vault.keepNewApprovalKey()
+    try vault.keepNewKeys()
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
       Identity(host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1))

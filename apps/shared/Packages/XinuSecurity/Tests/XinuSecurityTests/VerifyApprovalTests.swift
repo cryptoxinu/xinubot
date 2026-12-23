@@ -103,7 +103,7 @@ private func card(
     let signed = try await gate(at: later).decide(
       verify(card()), .always, covering: [.tainted], despite: false, reason: "Send")
     #expect(vault.state.withLock { $0.prompts } == ["Send"])
-    try vault.keepNewApprovalKey()
+    try vault.keepNewKeys()
     let key = try #require(try vault.signers().approval).publicKey
     #expect(verifySignature(signed.authority.body, signed.authority.signature, key))
     let authority = try #require(signed.grant)
@@ -144,8 +144,8 @@ private func card(
   @Test func aNewFaceEndsTheKey() throws {
     _ = vault.makeDeviceKey()
     _ = try vault.makeApprovalKey()
-    #expect(try vault.signers().approval == nil)
-    try vault.keepNewApprovalKey()
+    #expect(throws: KeyVaultError.noKeys) { try vault.signers() }
+    try vault.keepNewKeys()
     #expect(try vault.signers().approval != nil)
     vault.state.withLock { $0.facesChanged = true }
     #expect(try vault.signers().approval == nil)

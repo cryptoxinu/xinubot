@@ -80,7 +80,7 @@
       if scenario != .unpaired {
         let signer = vault.makeDeviceKey()
         let approval = try vault.makeApprovalKey()
-        try vault.keepNewApprovalKey()
+        try vault.keepNewKeys()
         await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
         identities.save(
           Identity(

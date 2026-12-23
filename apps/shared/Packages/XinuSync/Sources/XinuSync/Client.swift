@@ -138,7 +138,7 @@ public final class Client {
   public func beginPairing(_ reason: PairingReason) {
     pairing = Pairing(
       reason, vault: platform.keys, identities: identities, transport: transport, clock: clock,
-      now: now, onDone: { [weak self] in try await self?.paired($0, reason) })
+      now: now, onDone: { [weak self] in try await self?.paired($0, before: $1, reason) })
   }
 
   public func endPairing() async {
@@ -146,16 +146,27 @@ public final class Client {
     pairing = nil
   }
 
-  private func paired(_ identity: Identity, _ reason: PairingReason) async throws {
+  private func paired(
+    _ identity: Identity, before old: DeviceId?, _ reason: PairingReason
+  ) async throws {
     wasRevoked = false
     if case .open(let workspace) = phase { await workspace.close() }
-    if reason == .afterRestore {
+    if reason != .first {
       let store = try Store(platform.mirror.open())
-      try await store.setNeedsLedger(true)
+      if reason == .afterRestore {
+        try await store.setNeedsLedger(true)
+      } else {
+        try await store.becomeAnotherDevice()
+      }
       try await store.askForSnapshot()
       try store.close()
     }
     try await openWorkspace()
+    if reason == .newKeys, let old, case .open(let workspace) = phase {
+      // It ends the old approval key too. Until the Mac has taken it, it waits in the outbox.
+      try await workspace.outbox.enqueue(
+        Mutation(kind: .other, route: "POST /devices/\(old)/revoke"))
+    }
     pairing = nil
   }
 

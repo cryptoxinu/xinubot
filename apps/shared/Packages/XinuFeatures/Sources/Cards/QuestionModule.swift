@@ -15,7 +15,7 @@ public enum QuestionModule: CardModule {
     let options = (model.options ?? []).enumerated().map { index, option in
       CardAction(
         id: "choice.\(index)", title: "\(option)", style: .choice,
-        effect: .answer(CardAnswerBody(.object(["choice": .string(option)]))))
+        effect: .answer(CardAnswerBody(.object(["option": .string(option)]))))
     }
     guard model.allowFreeText, !options.isEmpty, status.state == .open else { return options }
     let own = CardAction(

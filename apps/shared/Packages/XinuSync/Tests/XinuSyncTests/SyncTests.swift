@@ -116,6 +116,78 @@ import XinuStore
     #expect(await daemon.messages.count == 1)
   }
 
+  /// A repeat with other bytes is another operation to the daemon.
+  @Test func aRepeatIsTheSameBytes() throws {
+    let names = (0..<20).map { "key\($0)" }
+    let body = JSONValue.object(
+      Dictionary(uniqueKeysWithValues: names.map { ($0, .string("a/b")) }))
+    let text = String(decoding: try Daemon.bytes(body), as: UTF8.self)
+    #expect(text == "{" + names.sorted().map { #""\#($0)":"a/b""# }.joined(separator: ",") + "}")
+  }
+
+  @Test func aTapThatLosesItsAnswerCountsOnce() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn { $0.loseAnswers = 1 }
+    let made = try await workspace.newThread(bot: "sage", space: "personal")
+    #expect(await daemon.threads.map(\.id) == [made.id])
+  }
+
+  @Test func aBusyMacIsNoNews() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let states = await workspace.engine.state
+    let told = Task {
+      var told: [LinkState] = []
+      for await state in states {
+        told.append(state)
+        if told.count > 1, state.isLive { break }
+      }
+      return told
+    }
+    await daemon.turn {
+      $0.busyFor = 3
+      $0.cut()
+    }
+    #expect(await told.value.allSatisfy { $0 == .live || $0 == .connecting })
+  }
+
+  /// The daemon refuses a time from before its own start, and says its time with it.
+  @Test func onlyARealDifferenceOfTheClocksIsTold() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    func refuse(at time: Date) async {
+      await daemon.turn {
+        $0.refusalsAreSigned = false
+        $0.refusals["/sync"] = ErrorBody(
+          code: .unauthenticated, message: "", retryable: false,
+          details: ["now": .integer(Int64(time.millis))])
+        $0.cut()
+      }
+    }
+    await refuse(at: Date())
+    try await eventually("it tries") {
+      await daemon.seen.filter { $0.path.hasPrefix("/sync") }.count > 2
+    }
+    #expect(workspace.link == .connecting || workspace.link == .live)
+    await refuse(at: Date(timeIntervalSinceNow: 300))
+    try await eventually("the clocks") {
+      if case .clock(let seconds) = workspace.link { abs(seconds - 300) < 5 } else { false }
+    }
+  }
+
+  @Test func aStreamThatNobodySignedIsNotRead() async throws {
+    let daemon = FakeDaemon()
+    await daemon.turn { $0.signsStream = false }
+    let device = try await Device(daemon, id: "dev_1")
+    await device.client.start()
+    guard case .open(let workspace) = device.client.phase else { return }
+    try await eventually("it says so") { workspace.link == .notVerified }
+  }
+
   @Test func eachStateOfTheLinkIsToldApart() async throws {
     let daemon = FakeDaemon()
     let device = try await Device(daemon, id: "dev_1")

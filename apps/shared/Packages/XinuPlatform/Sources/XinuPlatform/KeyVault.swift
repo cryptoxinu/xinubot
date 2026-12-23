@@ -34,11 +34,12 @@ public protocol KeyVault: Sendable {
   var biometry: Biometry { get }
   /// "enclave", or "software" in a test build.
   var approvalKeyKind: String { get }
+  /// A new key waits beside the present one until `keepNewKeys`, so a pairing that fails changes nothing.
   func makeDeviceKey() throws -> any DeviceSigner
-  /// The new key waits beside the present one until `keepNewApprovalKey`, so a pairing that fails changes nothing.
   func makeApprovalKey() throws -> any ApprovalSigner
-  func keepNewApprovalKey() throws
-  func dropNewApprovalKey() throws
+  /// The new approval key takes the place of the old one, and so does a new device key if one was made.
+  func keepNewKeys() throws
+  func dropNewKeys() throws
   /// `approval` is nil when there is none or when it is dead.
   func signers() throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
   func destroy() throws

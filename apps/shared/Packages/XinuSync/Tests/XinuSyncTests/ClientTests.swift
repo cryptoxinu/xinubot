@@ -82,6 +82,14 @@ private func newClient(
     #expect(await daemon.seen.isEmpty)
   }
 
+  @Test func aLostWordAboutTheDigitsIsNoFailure() async throws {
+    let (_, pairing) = try await pairing()
+    await pairing.scanned(daemon.qr, deviceName: "Test phone")
+    await daemon.turn { $0.loseAnswers = 1 }
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+  }
+
   @Test func otherTextIsNoCode() async throws {
     let (_, pairing) = try await pairing()
     await pairing.scanned("https://example.com", deviceName: "Test phone")
@@ -96,8 +104,16 @@ private func newClient(
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let first = try await device.open()
     await first.pauseSync()
-    try await first.outbox.enqueue(Mutation(kind: .other, route: "POST /pause"))
-    let oldKey = try device.vault.signers().approval?.keyId
+    // On its way when the link was cut, so nobody knows whether the Mac has it.
+    let now = Date().millis
+    try await first.store.enqueue(
+      Mutation(kind: .message, route: "POST /threads/x/messages"), id: UUID(), at: now)
+    _ = try await first.store.nextToSend(at: now)
+    try await first.store.enqueue(
+      Mutation(kind: .other, route: "POST /pause"), id: UUID(), at: now)
+    try await first.store.enqueue(
+      Mutation(kind: .decision, route: "POST /actions/x/decision"), id: UUID(), at: now)
+    let old = try device.vault.signers()
     device.vault.state.withLock { $0.facesChanged = true }
     await daemon.turn {
       $0.refusals["/pause"] = ErrorBody(
@@ -110,8 +126,14 @@ private func newClient(
     #expect(pairing.step == .done)
     guard case .open(let second) = device.client.phase else { return }
     #expect(second.canApprove && second.deviceId != "dev_1")
-    #expect(try await second.store.outbox().count == 1)
-    #expect(try device.vault.signers().approval?.keyId != oldKey)
+    let new = try device.vault.signers()
+    #expect(new.approval?.keyId != old.approval?.keyId && new.device.keyId != old.device.keyId)
+    try await eventually("the old device is revoked") {
+      await daemon.seen.contains { $0.path == "/devices/dev_1/revoke" }
+    }
+    try await eventually("the rest is as it was") {
+      try await second.store.outbox().map(\.state) == [.held, .refused, .expired]
+    }
   }
 }
 
@@ -122,6 +144,8 @@ private func newClient(
     let daemon = FakeDaemon(now: clock)
     let vault = SoftwareVault()
     await daemon.enrol("dev_1", signPub: vault.makeDeviceKey().publicKey)
+    _ = try vault.makeApprovalKey()
+    try vault.keepNewKeys()
     let session = TestSession()
     let client = newClient(
       daemon, vault: vault,

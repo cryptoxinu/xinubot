@@ -44,7 +44,13 @@ extension Store {
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
         "actions",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
-      if before.epoch != 0, before.epoch != snapshot.epoch { try endEpoch(db) }
+      if before.epoch == 0 {
+        // Made before this device had heard an epoch, so not before a restore.
+        try db.execute(
+          sql: "UPDATE outbox SET epoch = ? WHERE epoch = 0", arguments: [snapshot.epoch])
+      } else if before.epoch != snapshot.epoch {
+        try endEpoch(db)
+      }
       for thread in snapshot.threads { try put(thread, db) }
       for message in snapshot.messages { try put(message, seq: nil, db) }
       for card in snapshot.cards { try put(card, seq: nil, db) }

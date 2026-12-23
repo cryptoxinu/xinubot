@@ -10,12 +10,14 @@ public struct EnclaveVault: KeyVault {
   private let device: KeychainItem
   private let approval: KeychainItem
   private let faces: KeychainItem
+  private let newDevice: KeychainItem
   private let newApproval: KeychainItem
 
   public init(service: String, group: String? = nil) {
     device = KeychainItem(service: service, account: "device-key", group: group)
     approval = KeychainItem(service: service, account: "approval-key", group: group)
     faces = KeychainItem(service: service, account: "approval-key-faces", group: group)
+    newDevice = KeychainItem(service: service, account: "device-key-new", group: group)
     newApproval = KeychainItem(service: service, account: "approval-key-new", group: group)
   }
 
@@ -37,7 +39,7 @@ public struct EnclaveVault: KeyVault {
     let access = try accessControl(
       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage)
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-    try device.write(key.dataRepresentation)
+    try newDevice.write(key.dataRepresentation)
     return EnclaveDeviceSigner(key: key)
   }
 
@@ -68,17 +70,21 @@ public struct EnclaveVault: KeyVault {
     return EnclaveApprovalSigner(key: key, access: access)
   }
 
-  public func keepNewApprovalKey() throws {
+  public func keepNewKeys() throws {
     guard let sealed = try newApproval.read() else { throw KeyVaultError.noKeys }
     try approval.write(sealed)
     if let state = Self.enrolledState() { try faces.write(state) }
-    try newApproval.delete()
+    if let sealed = try newDevice.read() { try device.write(sealed) }
+    try dropNewKeys()
   }
 
-  public func dropNewApprovalKey() throws { try newApproval.delete() }
+  public func dropNewKeys() throws {
+    try newApproval.delete()
+    try newDevice.delete()
+  }
 
   public func destroy() throws {
-    for item in [approval, faces, newApproval, device] { try item.delete() }
+    for item in [approval, faces, newApproval, newDevice, device] { try item.delete() }
   }
 
   private static func enrolledState() -> Data? {

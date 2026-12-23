@@ -87,7 +87,7 @@ public struct PairingCode: Codable, Sendable, Equatable {
 }
 
 /// `PairingBody` of lane L02.
-public struct PairingBody: Codable, Sendable, Equatable {
+public struct PairingClaim: Codable, Sendable, Equatable {
   public struct RePair: Codable, Sendable, Equatable {
     public let deviceId: String
     public let epoch: Int
