@@ -1,0 +1,228 @@
+import SwiftUI
+import XinuProtocol
+import XinuSync
+import XinuVerify
+
+/// What every card has, whatever its kind: who made it, its state, the time left and its actions.
+public struct CardFrame: View {
+  private let card: CardRecord
+  private let status: CardStatus
+  private let bot: BotFace
+  private let stage: Stage
+  private let labels: Labels?
+  private let thisDevice: DeviceId?
+  private let fullScreen: Bool
+
+  public init(
+    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, labels: Labels? = nil,
+    thisDevice: DeviceId? = nil, fullScreen: Bool = false
+  ) {
+    self.card = card
+    self.status = status
+    self.bot = bot
+    self.stage = stage
+    self.labels = labels
+    self.thisDevice = thisDevice
+    self.fullScreen = fullScreen
+  }
+
+  public var body: some View {
+    let loaded = stage.catalog.load(card)
+    let context = CardContext(card: card, status: status, bot: bot, stage: stage)
+    VStack(alignment: .leading, spacing: Space.m) {
+      header(canOpen: loaded != nil && !fullScreen && !isSigned)
+      if let loaded {
+        if fullScreen { loaded.detail(context) } else { loaded.row(context) }
+      } else {
+        FallbackCard()
+      }
+      footer
+      ActionBar(
+        actions: stage.catalog.actions(card, status), status: status,
+        busy: stage.busy.contains(card.id)
+      ) { context.perform($0) }
+    }
+    .padding(fullScreen ? 0 : Space.l)
+    .background {
+      if !fullScreen { RoundedRectangle(cornerRadius: Corner.card).fill(Tint.card) }
+    }
+    .contain(fullScreen ? nil : Corner.card)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("card.\(card.kind)")
+  }
+
+  /// Its content belongs on the signing sheet, never on a second full screen that looks like one.
+  private var isSigned: Bool { card.kind == "approval" || card.kind == "grant_renewal" }
+
+  private func header(canOpen: Bool) -> some View {
+    HStack(spacing: Space.s) {
+      Face(bot)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(bot.name).font(.subheadline.weight(.semibold))
+        Text(Words.kind(card.kind)).font(.caption).foregroundStyle(.secondary)
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+      Spacer(minLength: 0)
+      if canOpen {
+        Button("Open full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+          stage.opened = card.id
+        }
+        .labelStyle(.iconOnly)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .frame(width: Size.touch, height: Size.touch)
+        .contentShape(.rect)
+        .buttonStyle(.plain)
+        .padding(-Space.m)
+      }
+    }
+  }
+
+  @ViewBuilder private var footer: some View {
+    let state = Words.status(card, status, thisDevice: thisDevice)
+    let left =
+      status.state == .open
+      ? expiry.flatMap { Words.timeLeft(until: $0, now: status.now) } : nil
+    let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
+    if !words.isEmpty {
+      Text(words.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private var expiry: Date? {
+    switch card.body {
+    case .approval(let body): Date(millis: body.expiresAt)
+    case .challenge(let body): Date(millis: body.pinnedUntil)
+    case .grantRenewal(let body): Date(millis: body.dueAt)
+    default: nil
+    }
+  }
+}
+
+extension View {
+  /// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
+  @ViewBuilder fileprivate func contain(_ corner: CGFloat?) -> some View {
+    if let corner { clipShape(.rect(cornerRadius: corner)) } else { self }
+  }
+}
+
+/// For a kind this version does not know, or a body it cannot read.
+struct FallbackCard: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Text("Update the app").font(.body.weight(.medium))
+      Text("This version cannot show this card.").font(.subheadline).foregroundStyle(.secondary)
+    }
+  }
+}
+
+/// The actions of a card, side by side while they fit and below each other when they do not.
+struct ActionBar: View {
+  let actions: [CardAction]
+  let status: CardStatus
+  let busy: Bool
+  let perform: (ActionEffect) -> Void
+  @State private var asking: CardAction?
+
+  /// More than three side by side cannot be told apart at a glance.
+  private static let shown = 3
+
+  var body: some View {
+    if !actions.isEmpty {
+      VStack(alignment: .leading, spacing: Space.s) {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Space.s) { buttons }
+          VStack(spacing: Space.s) { buttons }
+        }
+        if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
+          Text(reason).font(.footnote).foregroundStyle(.secondary)
+        }
+      }
+      .disabled(busy)
+      .confirmationDialog(
+        asking.flatMap(\.confirm).map { Text($0) } ?? Text(verbatim: ""),
+        isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+        titleVisibility: .visible, presenting: asking
+      ) { action in
+        Button(role: action.style == .destructive ? .destructive : nil) {
+          perform(action.effect)
+        } label: {
+          Text(action.title)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var buttons: some View {
+    let first = actions.count > Self.shown ? Array(actions.prefix(Self.shown - 1)) : actions
+    ForEach(first) { button($0) }
+    if first.count < actions.count {
+      Menu {
+        ForEach(actions.dropFirst(first.count)) { action in
+          Button(role: action.style == .destructive ? .destructive : nil) {
+            tap(action)
+          } label: {
+            Text(action.title)
+          }
+          .disabled(Words.disabled(action.effect, status) != nil)
+        }
+      } label: {
+        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly).frame(
+          minWidth: Space.xl, minHeight: Space.xl)
+      }
+      .buttonStyle(.bordered)
+      .buttonBorderShape(.capsule)
+      .accessibilityIdentifier("action.more")
+    }
+  }
+
+  private func button(_ action: CardAction) -> some View {
+    Button(role: action.style == .destructive ? .destructive : nil) {
+      tap(action)
+    } label: {
+      Text(action.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: Space.xl)
+    }
+    .modifier(MainStyle(isMain: action.style == .main))
+    .buttonBorderShape(.capsule)
+    .tint(action.style == .destructive ? Tint.bad : Tint.accent)
+    .disabled(Words.disabled(action.effect, status) != nil)
+    .accessibilityIdentifier("action.\(action.id)")
+  }
+
+  private func tap(_ action: CardAction) {
+    if action.confirm == nil { perform(action.effect) } else { asking = action }
+  }
+}
+
+private struct MainStyle: ViewModifier {
+  let isMain: Bool
+
+  func body(content: Content) -> some View {
+    if isMain {
+      content.buttonStyle(.borderedProminent)
+    } else {
+      content.buttonStyle(.bordered)
+    }
+  }
+}
+
+/// A card on its own screen.
+public struct CardScreen: View {
+  private let frame: CardFrame
+  private let title: String
+
+  public init(_ frame: CardFrame, title: String) {
+    self.frame = frame
+    self.title = title
+  }
+
+  public var body: some View {
+    ScrollView {
+      frame.padding(Space.l).frame(maxWidth: Size.reading).frame(maxWidth: .infinity)
+    }
+    .navigationTitle(title)
+  }
+}

@@ -1,0 +1,150 @@
+import Foundation
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+import XinuVerify
+
+/// What the app says in more than one place.
+public enum Words {
+  public static func kind(_ kind: String) -> String {
+    switch CardKind(rawValue: kind) {
+    case .text: "Note"
+    case .question: "Question"
+    case .draft: "Draft"
+    case .approval: "Approval"
+    case .file: "File"
+    case .progress: "Progress"
+    case .table: "Table"
+    case .trip: "Trip"
+    case .digest: "Digest"
+    case .challenge: "Check on a website"
+    case .signIn: "Sign-in"
+    case .proposal: "Suggestion"
+    case .grantRenewal: "Renewal"
+    case .notice: "Notice"
+    case .unknown:
+      kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
+    }
+  }
+
+  /// The labels of a thread that matter to a reader.
+  public static func labels(_ labels: Labels?) -> [String] {
+    guard let labels else { return [] }
+    var words = labels.spaces.map(space)
+    if labels.private { words.append("Private") }
+    if labels.untrusted { words.append("Has text from outside") }
+    return words
+  }
+
+  public static func space(_ slug: Slug) -> String {
+    slug.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }
+      .joined(separator: " ")
+  }
+
+  public static func timeLeft(until end: Date, now: Date) -> String? {
+    let left = end.timeIntervalSince(now)
+    guard left > 0 else { return nil }
+    if left < 60 { return "Less than a minute left" }
+    let time = Duration.seconds(left).formatted(
+      .units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1))
+    return "\(time) left"
+  }
+
+  /// The hour today, and the day too when it was earlier.
+  public static func moment(_ date: Date, now: Date) -> String {
+    Calendar.current.isDate(date, inSameDayAs: now)
+      ? date.formatted(date: .omitted, time: .shortened)
+      : date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+  }
+
+  // MARK: Failures
+
+  public static func problem(_ error: any Error) -> String {
+    switch error {
+    case OutboxError.full:
+      "Too many things wait to be sent. Try again when your Mac can be reached."
+    case WorkspaceError.tooLarge: "Too large for Xinu Bot (50 MB). Share a link instead."
+    case WorkspaceError.cannotApprove:
+      "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
+    case WorkspaceError.wrongBytes, is VerifyError:
+      "What came back is not what was asked for. Nothing was done."
+    case DaemonError.refused(let body): refusal(body.code)
+    case DaemonError.notVerified:
+      "This host did not prove that it is your Mac. Nothing was sent."
+    case is TransportError, is DaemonError: "Your Mac cannot be reached. Nothing was done."
+    default: "That did not work. Nothing was done."
+    }
+  }
+
+  public static func refusal(_ code: ErrorCode) -> String {
+    switch code {
+    case .conflict, .superseded: "Something changed in the meantime, so this was not taken."
+    case .approvalExpired: "The time for this ran out. Nothing was done."
+    case .policyBlocked: "Your rules do not allow this."
+    case .outOfBudget: "The spending limit is reached."
+    case .paused: "Xinu Bot is paused."
+    case .hostLocked: "This step needs your Mac unlocked."
+    case .permissionMissing: "A permission is missing. This needs you at the Mac."
+    case .needsSignIn: "This account needs a new sign-in."
+    case .duplicateUnresolved: "An earlier copy may have gone. Check that first."
+    case .unsupported: "Your Mac does not support this yet."
+    case .notFound: "This is no longer there."
+    case .diskLow: "The disk of your Mac is almost full."
+    default: "Your Mac did not take this. Nothing was done."
+    }
+  }
+
+  // MARK: Card state
+
+  /// The line under a card: what happened to it, or to the answer given here.
+  static func status(_ card: CardRecord, _ status: CardStatus, thisDevice: DeviceId?) -> String? {
+    switch status.outbox {
+    case .queued, .sending: return "Your answer is waiting to be sent"
+    case .held:
+      return "Your answer is from before your Mac was restored. Send it again below the thread."
+    case .accepted where status.state == .open: return "Answer sent"
+    case .expired where status.state == .open:
+      return "Your answer was not sent in time. Nothing was done."
+    case .refused where status.state == .open:
+      return refusal(status.refusal ?? .unknown(""))
+    default: break
+    }
+    switch status.state {
+    case .open, .unknown: return nil
+    case .expired:
+      return card.kind == "draft"
+        ? "This draft expired. Nothing was sent." : "This request expired and nothing was done."
+    case .superseded: return "Replaced by a newer one"
+    case .lost: return "This was lost when your Mac restarted"
+    case .dismissed: return who("Dismissed", card, thisDevice, status.now)
+    case .resolved: return who(done(card), card, thisDevice, status.now)
+    }
+  }
+
+  private static func done(_ card: CardRecord) -> String {
+    switch card.body {
+    case .question: "Answered"
+    case .draft(let draft): draft.state == .discarded ? "Discarded" : "Done"
+    default: "Done"
+    }
+  }
+
+  private static func who(
+    _ verb: String, _ card: CardRecord, _ thisDevice: DeviceId?, _ now: Date
+  ) -> String {
+    guard let device = card.resolvedBy else { return verb }
+    let place = device == thisDevice ? "on this \(Compat.deviceWord)" : "on another device"
+    let time = card.resolvedAt.map { ", " + moment(Date(millis: $0), now: now) } ?? ""
+    return "\(verb) \(place)\(time)"
+  }
+
+  /// Why an action is grey.
+  static func disabled(_ effect: ActionEffect, _ status: CardStatus) -> String? {
+    if effect.needsLink, !status.link.isLive { return "This needs a connection to your Mac" }
+    if effect.needsApprovalKey, !status.canApprove {
+      return "This \(Compat.deviceWord) cannot approve"
+    }
+    return nil
+  }
+}
