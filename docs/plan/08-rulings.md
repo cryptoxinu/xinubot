@@ -1341,15 +1341,22 @@ reach it through one in-process MCP server; a `canUseTool` gate denies every oth
 through the one tool executor, so policy, labels, step limits and audit are the native lane's; a tool-list check on
 `initialize` and on every reported change stops the session when any non-Xinu tool appears (flags alone do not remove
 Claude Code's built-ins - measured). The child env carries no `ANTHROPIC_API_KEY`, so the turn draws from the plan; a
-reported `apiKeySource` other than "none" is refused, and a paid-credit continuation is declined, so there is no surprise
-bill. The price row is 0, source `owner`, booking `plan_turn` units, not dollars (R-117e). **Unattended work is not on
-this lane**: automations, watchers, digests, children and unattended sends stay native-only (D24, R-126); the terms read
-do not bless unattended agent use of a subscription, and the plan's own route for unattended work is its monthly API
-credit spent through an API key on the native lane. Steering is cancel-and-prompt-again, the run token is the module's
+reported `apiKeySource` other than "none" is refused, and a paid-credit continuation is declined. But that key-source
+check alone does not certify plan-only billing with overage off, so the lane also refuses to start a billable turn
+unless plan-only use with paid overage disabled is confirmed (L39-A7); per-turn use is the delta of the cumulative
+figures, not each cumulative total. The price row is 0, source `owner`, booking `plan_turn` units, not dollars
+(R-117e). **Unattended work is not on this lane as a conservative rule of Xinu** (not a claim about the vendor's terms):
+automations, watchers, digests, children and unattended sends stay native-only (D24, R-126). Anthropic's own scheduled
+tasks do draw subscription usage the same way interactive sessions do, so this is Xinu's caution for its own external
+scheduler, pending clarification, not a prohibition the terms state; a separate API key is not universally required to
+schedule. Where the owner runs native API jobs, the plan's monthly API credit can cover them through a linked Console
+key, subject to eligibility, remaining credit and the owner's spend settings - never an inferred budget or an automatic
+paid fallback. Steering is cancel-and-prompt-again, the run token is the module's
 binding not the child's, and "nothing private to a provider that may train" (R-114) is checked before every prompt,
 resume, handover and each tool result. This is a Phase-1 native-lane provider (`claude-plan`), distinct from L32's
-on-demand ACP runtime lane (which keeps Codex and Antigravity). Where parity needs an always-listening socket, an
-optional loopback endpoint on top of the runtime, daemon-only with a per-start token, off by default, provides it.
+on-demand ACP runtime lane (which keeps Codex and Antigravity). There is no separate network endpoint: the daemon calls
+the runtime in its own process, which gives a bot what the owner's proxy gave it without another door to guard (the
+round-A audit removed the earlier optional loopback endpoint, L39-A10).
 
 **R-148. Model control: profiles, one resolver, switching the owner's own sign-ins (L40).** Model access is organised as
 **profiles**: a profile is one way in to a provider - an API key, an official plan sign-in, or a custom
@@ -1371,20 +1378,35 @@ context size are read per model from L04 and honoured (no effort a model lacks; 
 right context size per model; an answer empty because reasoning spent the budget is not a success; a health check must
 not itself spend quota; a second hop on the same exhausted account is useless and refused).
 
-**Switching between the owner's own sign-ins is allowed, in an order the owner sets - but automatic only where the
-vendor's terms allow it** (read 2026-12-23; replaces the earlier "no automatic rotation between accounts" limit for the
-cases below). Where a vendor clearly forbids it, that step is a one-tap owner card, not automatic:
+**Switching between the owner's own sign-ins is allowed, in an order the owner sets, but a reached usage limit is never
+a reason to move to another sign-in of the same vendor, nor to a profile that shares the same allowance** (read
+2026-12-23; this refines the earlier "no automatic rotation between accounts" limit). The matrix returns one of three
+results for a hop, and turns on *why* the current profile is being left:
 
-| Profile kind | Automatic switch between the owner's own sign-ins? | Basis (read 2026-12-23) |
-|---|---|---|
-| Any **API key** (Claude, OpenAI, Gemini, Ambient) | **Automatic** (failover and Balanced) | API is the authorized automated channel; OpenAI ToU bars deliberate rate-limit circumvention, so Balanced balances load, it does not multiply a single limit |
-| **Claude plan** (L39) ↔ another Claude plan | **One-tap card** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others - conservative for own-account rotation |
-| Claude plan → Claude API, or plan → another provider | **Automatic** | moving to a different authorized channel is not account rotation |
-| **OpenAI "Sign in with ChatGPT"** ↔ another ChatGPT plan | **One-tap card** (clearly forbidden to automate) | SIWC Terms (`openai.com/policies/sign-in-with-chatgpt-terms`, eff. 2026-11-04) §3.1: must not enable "Creating multiple accounts, splitting usage, rotating accounts, or otherwise bypassing usage limits"; also "Obtain express consent before background use" and "Use the user's plan only for the application they connected" |
-| **Gemini** API key | **Automatic** | no clause against it found; but the Gemini API Additional Terms (eff. 2026-03-23) say the API is "for developers … for professional or business purposes, not for consumer use" - surfaced to the owner, whose call it is |
-| **Antigravity** plan | **Not a profile here; runtime-only, one-tap** | its terms (clause 6) permit driving the unmodified harness via its own CLI/ACP but forbid using its OAuth tokens "directly within third-party software … outside the official Antigravity runtime" - so it is reachable only through L32, never as a key/token this lane holds |
-| **Ambient** (key + custom OpenAI-compatible address) | **Automatic** | the owner's own endpoint and key |
+- A **limit** (quota or spend exhausted): a hop to another subscription login of the same vendor, or to any profile
+  that shares the same allowance (two API keys of one organisation are one allowance, not extra capacity), is
+  **`not_allowed`**. The AUP and the SIWC terms forbid rotating accounts to bypass usage limits, and an owner tap
+  cannot override that. The owner is offered instead a wait with the reset time, or the next allowed entry of the
+  chain: another vendor, or an owner-approved API profile with its own budget. That next-entry switch may be automatic
+  when the owner set the order up so.
+- An **outage** (the vendor is down): ordinary availability failover, kept apart from limit avoidance. A hop to a
+  different allowance is automatic; a hop to another of the owner's subscription accounts of the same vendor is at most
+  a one-tap card, never silent.
 
-OpenAI SIWC is used only for the app the owner connected, from the owner's local runtime, with express consent before any
-background use (its Terms), so an SIWC profile is attended-only like a Claude plan profile. The one-tap cases and their
-exact clause text and address are reported to the owner on the Models screen.
+Choosing which account a bot uses is a **setting** the owner makes on the Models screen, applied at the next turn, not
+a remedy for a limit; no limit card points to it.
+
+| Profile kind | At a reached limit | For an outage, or the owner's deliberate choice | Basis (read 2026-12-23) |
+|---|---|---|---|
+| Any **API key** (Claude, OpenAI, Gemini, Ambient) | **automatic** to a different allowance; **`not_allowed`** to a key of the same organisation allowance | **automatic** | API is the authorized automated channel; OpenAI, Google and Ambient terms bar configuring around usage limits, so two keys of one organisation are load to balance, not extra capacity |
+| **Claude plan** (L39) to another Claude plan | **`not_allowed`** (wait, or the next allowed entry) | **one-tap card** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others |
+| Claude plan to Claude API, or to another provider | **automatic** (a different allowance, owner-approved budget) | **automatic** | moving to a different authorized channel is not account rotation |
+| **OpenAI "Sign in with ChatGPT"** to another ChatGPT plan | **`not_allowed`** | **one-tap card** | SIWC Terms (`openai.com/policies/sign-in-with-chatgpt-terms`, eff. 2026-11-04) §3.1: must not enable "Creating multiple accounts, splitting usage, rotating accounts, or otherwise bypassing usage limits"; express consent before background use; the user's plan only for the app connected |
+| **Gemini** API key | **automatic** to a different allowance; **`not_allowed`** if it shares the project allowance | **automatic** | per-project limits apply across keys; **the Gemini direct API is enabled only for a space the owner marks professional, and is off for Personal** (Additional Terms eff. 2026-03-23: "professional or business purposes, not for consumer use") |
+| **Antigravity** plan | **not a profile here; runtime-only, one-tap** | **one-tap** (through L32) | its terms (clause 6) permit driving the unmodified harness via its own CLI/ACP but forbid using its OAuth tokens "outside the official Antigravity runtime", so it is reachable only through L32, never as a key/token this lane holds |
+| **Ambient** (key + custom OpenAI-compatible address) | **automatic** to a different allowance; **`not_allowed`** if it shares the allowance | **automatic** | the owner's own endpoint and key; Ambient §§5 and 10 (eff. 2025-12-15) bar bypassing rate limits or access controls |
+
+OpenAI SIWC is used only for the app the owner connected, from the owner's local runtime, with express consent before
+any background use (its Terms), so an SIWC profile is attended-only like a Claude plan profile. A second hop to the same
+exhausted account, or to one that shares its allowance, is `not_allowed`, not merely useless. The `not_allowed` and
+one-tap cases, with their exact clause text and address, are reported to the owner on the Models screen.
