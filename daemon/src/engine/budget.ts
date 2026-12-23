@@ -162,7 +162,7 @@ export class Budgets implements Budget {
           if (usage !== null) this.#e.fence.run(t, runId, gen, { ending: true });
         }),
       ratio: (p, m) => this.ratio(p, m),
-      report: () => this.report(),
+      report: (deviceId) => this.report(deviceId),
     };
   }
 
@@ -240,8 +240,9 @@ export class Budgets implements Budget {
     const run = readRun(t, String(row['run_id']));
     t.prepare(
       `INSERT INTO usage (id, run_id, step_id, attempt, reservation_id, bot, space, source, automation, provider, model,
-         profile, input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         profile, input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated,
+         assumed_free_micro, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[`use_${randomUUID()}`, run.id, String(row['step_id']), Number(row['attempt']), id],
       ...[run.bot, run.space, run.source, run.automation ?? null, usage.provider, usage.model],
@@ -253,7 +254,8 @@ export class Budgets implements Budget {
         usage.output,
         JSON.stringify(usage.units),
       ],
-      ...[usage.requestBytes, usage.costMicro, usage.estimated ? 1 : 0, Number(row['created_at'])],
+      ...[usage.requestBytes, usage.costMicro, usage.estimated ? 1 : 0],
+      ...[usage.assumedFreeMicro ?? null, Number(row['created_at'])],
     ]);
     t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
     this.#ratios.delete(`${usage.provider} ${usage.model}`);
@@ -322,8 +324,8 @@ export class Budgets implements Budget {
     return found;
   }
 
-  report(): UsageReport {
-    return this.#e.store.readTx((r) => usageReport(r, this.#e.clock.now()));
+  report(deviceId?: string): UsageReport {
+    return this.#e.store.readTx((r) => usageReport(r, this.#e.clock.now(), deviceId));
   }
 
   #warn(t: Tx, run: Run): void {

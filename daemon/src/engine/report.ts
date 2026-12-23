@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
 import { policyItem } from './rows.ts';
 import type { UsageReport } from './types.ts';
-import { ALL, costBy, held, ofAutomation, ofBot, settled } from './usage.ts';
+import { ALL, assumedFree, costBy, held, ofAutomation, ofBot, settled, shownTo } from './usage.ts';
 import { dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -11,27 +11,28 @@ const PACE_DAYS = 7;
 const LEAST_OVERRUN = 0.1;
 
 /** What `GET /usage` answers from the engine. All of it comes from stored rows. */
-export function usageReport(r: Reader, now: number): UsageReport {
+export function usageReport(r: Reader, now: number, deviceId?: string): UsageReport {
   const zone = ownerZone(r);
   const month = monthOf(now, zone);
   const inMonth = { ...ALL, period: month };
+  const lines = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period: month };
   const byDay = Array.from({ length: DAYS_SHOWN }, (_, i) =>
     dayOf(dayStart(now, zone, i - DAYS_SHOWN + 1), zone),
   );
   return {
     zone,
     byDay: byDay.map((day) => ({ day: day.name, costMicro: settled(r, { ...ALL, period: day }) })),
-    byBot: costBy(r, 'r.bot AS bot', inMonth).map((c) => ({
+    byBot: costBy(r, 'r.bot AS bot', lines).map((c) => ({
       bot: String(c['bot']),
       costMicro: Number(c['cost']),
     })),
     byAutomation: costBy(r, 'a.bot AS bot, a.automation AS automation', {
-      ...inMonth,
-      where: 'a.automation IS NOT NULL',
+      ...lines,
+      where: `a.automation IS NOT NULL AND ${lines.where}`,
     }).map((c) => ({
       ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
     })),
-    byProvider: costBy(r, 'u.provider AS provider', inMonth).map((c) => ({
+    byProvider: costBy(r, 'u.provider AS provider', lines).map((c) => ({
       ...{ provider: String(c['provider']), costMicro: Number(c['cost']) },
     })),
     limits: limitsInForce(r, now, zone).map((l) => standing(r, l, now, zone)),
@@ -45,6 +46,7 @@ export function usageReport(r: Reader, now: number): UsageReport {
           ? []
           : [{ provider, loadedMicro: left.loadedMicro, leftMicro: Math.max(0, left.leftMicro) }];
       }),
+    assumedFree: assumedFree(r, inMonth),
     possibleOverrunMicro: possibleOverrun(r),
   };
 }

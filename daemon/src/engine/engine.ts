@@ -18,7 +18,7 @@ import { HealthReports } from './health.ts';
 import { SystemJobs } from './jobs.ts';
 import { Workers } from './lease.ts';
 import { OwnerDispatch } from './owner-dispatch.ts';
-import { pause, resume } from './pause.ts';
+import { PauseSwitch } from './pause.ts';
 import { Planning } from './planner.ts';
 import { Purges } from './purge.ts';
 import { Queue } from './queue.ts';
@@ -59,6 +59,7 @@ export class Engine implements EngineControl {
   readonly planner: Planning;
   readonly ownerDispatch: OwnerDispatch;
   readonly jobs: SystemJobs;
+  readonly pauseSwitch: PauseSwitch;
   readonly #ownProbe: HostProbe;
   /** Set before a pause is written, so that not even a dispatch that has just committed goes out. */
   paused = false;
@@ -87,6 +88,7 @@ export class Engine implements EngineControl {
     this.planner = new Planning(this);
     this.ownerDispatch = new OwnerDispatch(this);
     this.jobs = new SystemJobs(this);
+    this.pauseSwitch = new PauseSwitch(this);
   }
 
   /** Nothing goes out while it is up. */
@@ -150,10 +152,10 @@ export class Engine implements EngineControl {
     return this.store.readTx((r) => runStoppedBy(r, threadId, blocks));
   }
   pause(by: string): Promise<void> {
-    return pause(this, by);
+    return this.pauseSwitch.set(true, by);
   }
   resume(by: string): Promise<void> {
-    return Promise.resolve(resume(this, by));
+    return this.pauseSwitch.set(false, by);
   }
 
   /** Step `reconcile` of a start: local rows only. */

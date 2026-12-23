@@ -189,6 +189,40 @@ test('budget.cases', async (t) => {
       ],
     );
   });
+  await t.test('a refusal that is taken as free', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    const free = { input: 0, output: 0, estimated: true };
+    assert.deepEqual(x.e.budget.report().assumedFree, { count: 0, wouldCostMicro: 0 });
+    w.ctx.budget.settle(hold(w.ctx, 300), usage(0, { ...free, assumedFreeMicro: 300 }));
+    w.ctx.budget.settle(hold(w.ctx, 200), usage(0, { ...free, assumedFreeMicro: 200 }));
+    spend(w.ctx, 100);
+    assert.equal(settledSum(x), 100);
+    assert.deepEqual(x.e.budget.report().assumedFree, { count: 2, wouldCostMicro: 500 });
+    await w.end();
+  });
+  await t.test('the lines of a thread that is private to another device', async (t) => {
+    const x = await limited(t);
+    const thread = x.thread();
+    x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', thread]));
+    const secret = await atWork(x, () => x.say(thread, 'Hello'));
+    spend(secret.ctx, 30, { provider: 'other' });
+    await secret.end();
+    const open = await atWork(x);
+    spend(open.ctx, 50);
+    await open.end();
+    const seen = (device?: string): unknown[] => {
+      const { byBot, byProvider, byDay, limits } = x.e.budget.report(device);
+      return [
+        ...[byBot.map((b) => b.costMicro), byProvider.map((p) => p.provider)],
+        ...[byDay.at(-1)?.costMicro, limits.find((l) => l.limit === 'day')?.spentMicro],
+      ];
+    };
+    assert.deepEqual(seen(), [[80], ['p', 'other'], 80, 80]);
+    assert.deepEqual(seen('dev_phone'), seen());
+    // What counts against a limit is the owner's whole spending, so the sums stay as they are.
+    assert.deepEqual(seen('dev_mac'), [[50], ['p'], 80, 80]);
+  });
   await t.test('a settlement that failed ends the run, and nothing repeats it', async (t) => {
     const x = await limited(t);
     const w = await atWork(x);

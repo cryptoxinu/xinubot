@@ -17,6 +17,8 @@ ALTER TABLE reservations ADD COLUMN model TEXT;
 ALTER TABLE reservations ADD COLUMN profile TEXT;
 ALTER TABLE reservations ADD COLUMN request_bytes INTEGER;
 ALTER TABLE usage ADD COLUMN profile TEXT;
+-- What a request that was refused before any answer would have cost. It is taken as free; null for every other one.
+ALTER TABLE usage ADD COLUMN assumed_free_micro INTEGER;
 
 CREATE INDEX runs_active ON runs (state) WHERE state IN ('queued', 'running', 'needs_owner');
 CREATE INDEX runs_by_parent ON runs (parent_id) WHERE parent_id IS NOT NULL;
