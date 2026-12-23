@@ -176,6 +176,16 @@ bot set to a vendor answers with its native model where policy allows.
 31. When an entry becomes stricter, live sessions of that vendor stop at once, and folders whose labels it may no longer
     hold are deleted as in rule 23.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **The child runs in the sandbox (R-272, SEC-094).** A session starts in L07's command sandbox: it writes only to its settings folder and its workspace, reads no other home folder, and has no network but the proxy with its vendor's host list. Until the sandbox and the proxy hold on the host, the lane is off for real data and says so in health. |
+| S2 | **Nothing private in arguments (SEC-303).** The prefix, the memory files and the task reach the child through its standard input or the protocol, never as an argument or an environment value. `HOME` and `PATH` are built for the child and are not the caller's. |
+| S3 | **Transcripts go at archive and at purge.** The session folder is deleted as one unit when its thread is archived and when it is purged, and a start sweeps folders whose thread is gone. |
+
 ## Files
 - `daemon/src/runtime/acp/`: `client.ts`, `session.ts`, `supervisor.ts`, `toolcheck.ts`, `handover.ts`,
   `vendors/<id>.ts`; `daemon/src/mcp/server.ts`; `daemon/src/mcp/bridge/`
@@ -204,6 +214,7 @@ bot set to a vendor answers with its native model where policy allows.
 | `login_expired` | integration | Card, waiting run, resume after sign-in; a canary token appears in no log, row or event |
 | `purge_runtime` | integration | A canary in a purged thread is gone from its session folder and transcripts |
 | `handover_golden` | unit | Exact shape, size cap, labels carried, no opaque state |
+| `child.sandbox_args_transcripts` | integration | ST-38's new part: a canary in the prefix is in no argument or environment value of the running child; reading another home folder, writing outside its two folders and calling another host are refused; no session folder is left after archive or purge |
 
 ## Gate
 | Command or step | Where | Passes when |

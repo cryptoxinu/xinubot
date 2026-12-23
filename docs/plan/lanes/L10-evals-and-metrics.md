@@ -223,6 +223,14 @@ the end, tool calls and failures.
 | 35 | **The normal day.** The scripted provider plays the day of verification 4.13 at `evals/prices/normal-day.json`. Each part is a script file of the lane that builds it: L05 chat (share 2.00 dollars), L13a drafts (0.60), L16 research (0.45) and searches (0.10), L19a to L24 automations (0.06), L12 digests (0.04). A part that does not exist is `not_measured` and the others are held to their share. The total is a gate from Phase 3 on. Beside it stands the same day at the prices of the models the owner marked, watched. |
 | 36 | **Two days of prompts** (SEC-178, ST-88). The days of verification 4.3 run on the fakes with the starter bots in `ask` mode, through the real `PolicyEngine`. Every line of the table must match, not only the totals: one signature more or fewer, or one by another rule, fails. Unsigned taps are counted apart. A failure is met by changing a rule in the documents, never by adding a grant to the script. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Operational data expires (R-274, SEC-298).** Metrics and eval traces are detail of runs: 30 days, then monthly totals for each bot, space, provider and model. Ordinary logs and health history are diagnostics: 7 days. The Usage screen reads the monthly totals for anything older. Records hold a reason code and a length where they would hold a query. |
+
 ## Files
 `evals/src/{runner,world,metrics,gate,compare,log-check,live,tokenizer,fixture-tools}.ts`, `evals/src/collectors/*.ts`,
 `evals/test/{journey-s1 to journey-s11,composition,morning,day,runner}/`, `evals/{baseline,token-ratio}.json`,
@@ -246,6 +254,7 @@ the end, tool calls and failures.
 | `compare.table`, `log.check` | unit | Better, worse, missing, different fixtures; each kind of bad log row |
 | `host.script` | unit, macOS | Parses recorded `ps` and `top` output; refuses CI and a folder in a working tree; starts no process with extra rights |
 | `release.clean` | integration | A release build has no `startUnattended`, software approver or fixture tool |
+| `retention.clock` | integration | ST-186 with a fake clock at 8, 31 and 400 days: diagnostics gone, run detail gone, one row of totals for each month, and the cost screens still add up |
 
 ## Gate
 | Command | Passes when |
