@@ -1,12 +1,4 @@
-import type {
-  CardRecord,
-  Inbox,
-  JsonObject,
-  MessageBlock,
-  MessageRecord,
-  Snapshot,
-  ThreadEventsPage,
-} from '@xinu/proto';
+import type { Inbox, JsonObject, MessageBlock, MessageRecord, ThreadEventsPage } from '@xinu/proto';
 import type { Client } from '../client.ts';
 import { type Output, inputText, when } from '../io.ts';
 import { cardLine } from './cards.ts';
@@ -32,10 +24,13 @@ export const sendText = (client: Client, threadId: string, text: string, op?: st
   client.change<Sent>(`/threads/${encodeURIComponent(threadId)}/messages`, typed(text), op);
 
 export async function threads(client: Client, out: Output): Promise<void> {
-  const s = await client.get<Snapshot>('/snapshot');
-  for (const t of s.threads) {
-    if (t.archivedAt !== undefined && !out.json) continue;
-    out.put(t, `${t.id}  ${t.bot}/${t.space}  ${t.title}`);
+  for await (const part of client.snapshot()) {
+    for (const t of part.threads) {
+      if (t.archivedAt !== undefined && !out.json) continue;
+      out.put(t, `${t.id}  ${t.bot}/${t.space}  ${t.title}`);
+    }
+    // The messages come last, and nobody needs them here.
+    if (part.messages.length > 0) return;
   }
 }
 
@@ -86,10 +81,4 @@ export async function inbox(client: Client, out: Output): Promise<void> {
   for (const i of items) out.put({ item: i }, JSON.stringify(i));
   if (cards.length + items.length === 0) out.say('Nothing waits.');
   else out.say(`${badge} in all`);
-}
-
-/** A card by its id, from those that are open. */
-export async function openCard(client: Client, id: string): Promise<CardRecord | null> {
-  const { cards } = await client.get<Snapshot>('/snapshot');
-  return cards.find((c) => c.id === id) ?? null;
 }

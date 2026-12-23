@@ -1,8 +1,7 @@
 import type { CardRecord } from '@xinu/proto';
 import type { Client } from '../client.ts';
-import { failed } from '../failure.ts';
+import { Failure, failed } from '../failure.ts';
 import { type Output, inputText } from '../io.ts';
-import { openCard } from './talk.ts';
 
 export function cardLine(c: CardRecord): string {
   const head = `${c.id}  ${c.kind}`;
@@ -19,17 +18,16 @@ export function cardLine(c: CardRecord): string {
   return `${head}${action}: answer it in the app`;
 }
 
-/** The text of an option chooses it. For a notice it is the name of a button. */
+/**
+ * Sends the words as they are, without a look at the card: the daemon knows whether they name an option or a button. So
+ * the same words under the same `--op` are the same request, also when the card is long closed.
+ */
 export async function answer(client: Client, out: Output, cardId: string, op?: string): Promise<void> {
   const text = await inputText();
-  const card = await openCard(client, cardId);
-  if (card !== null && card.kind !== 'question' && card.kind !== 'notice')
-    throw failed('use the app for this card');
-  let said: Record<string, string> = { text };
-  if (card?.kind === 'notice') said = { action: text.trim() };
-  else if (card?.body.options?.includes(text) === true) said = { option: text };
-  // A card that is not open is sent all the same: the refusal says who answered it, and when.
-  const done = await client.change(`/cards/${encodeURIComponent(cardId)}/answer`, { answer: said }, op);
+  const path = `/cards/${encodeURIComponent(cardId)}/answer`;
+  const done = await client.change(path, { answer: { text } }, op).catch((e: unknown) => {
+    throw e instanceof Failure && e.code === 'policy_blocked' ? failed('use the app for this card') : e;
+  });
   out.put(done, 'answered');
 }
 

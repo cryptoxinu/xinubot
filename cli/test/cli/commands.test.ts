@@ -14,11 +14,21 @@ import {
 } from '../../../daemon/test/support/fake-gateway.ts';
 import { freePort } from '../../../daemon/test/support/program.ts';
 import { until } from '../../../daemon/test/support/scripted-client.ts';
-import { Xinu } from '../support/xinu.ts';
+import { type Ended, type Running, Xinu } from '../support/xinu.ts';
 
 async function started(t: TestContext, o?: GatewayOptions): Promise<{ g: FakeGateway; xinu: Xinu }> {
   const g = await fakeGateway(t, o);
   return { g, xinu: new Xinu(t, { now: g.clock.now() }) };
+}
+/** The end of a program that should end by itself, with this as all of its input. One that does not is killed. */
+async function ends(r: Running, input?: string): Promise<Ended> {
+  if (input !== undefined) r.process.stdin?.end(input);
+  const late = setTimeout(() => r.process.kill('SIGKILL'), 15_000);
+  try {
+    return await r.ended;
+  } finally {
+    clearTimeout(late);
+  }
 }
 const qr = (g: FakeGateway): string => g.host.port('pairing').begin().qr;
 
@@ -124,7 +134,7 @@ test('cli.commands: pause, devices, diagnose, usage and the end of its own trust
   const { g, xinu } = await started(t);
   const id = await xinu.pair(qr(g));
   assert.equal((await xinu.run(['pause'])).exit, 0);
-  assert.deepEqual(g.engine.told, ['pause']);
+  assert.deepEqual(g.switch.writes, [{ on: true, barrier: true }]);
   assert.ok((await xinu.run(['devices'])).out.includes(`${id}  cli  enrolled`));
   const { exit, json } = await xinu.run(['diagnose', '--json']);
   assert.equal(exit, 0);
@@ -256,6 +266,161 @@ test('cli.commands: chat with a text on stdin ends when its run has ended', asyn
   assert.equal(exit, 0);
   assert.ok(json.some((f) => f['type'] === 'message.created'));
   assert.equal(json.filter((f) => f['type'] === 'run.state').length, 2);
+});
+
+test('cli.commands: an answer sent again is the same request, whatever became of the card', async (t) => {
+  const { g, xinu } = await started(t, { address: { port: await freePort() } });
+  await xinu.pair(qr(g));
+  const thread = g.thread();
+  const card = putCard(g, thread, question());
+  const answer = (text: string): Promise<Ended> =>
+    xinu.run(['answer', card, '--op', 'red-1', '--json'], text);
+  const first = await answer('the red one\n');
+  assert.deepEqual([first.exit, first.json], [0, [{ cardId: card }]]);
+  assert.deepEqual((await answer('the red one\n')).json, first.json);
+  await g.restart();
+  const again = await answer('the red one\n');
+  assert.deepEqual([again.exit, again.json], [0, first.json]);
+  const other = await answer('the blue one\n');
+  assert.deepEqual([other.exit, (other.json[0]?.['error'] as { code: string }).code], [1, 'conflict']);
+  const notice = putCard(g, thread, {
+    kind: 'notice',
+    body: { code: 'x', text: 'A limit', actions: ['keep'] },
+  });
+  assert.equal((await xinu.run(['answer', notice], 'keep\n')).exit, 0);
+  const elsewhere = await xinu.run(['answer', putCard(g, thread, digest('a'))], 'yes');
+  assert.match(elsewhere.err, /use the app for this card/);
+});
+
+test('cli.commands: chat sends nothing that was written before it learned of a restore', async (t) => {
+  const { g } = await started(t, { ledger: true, address: { port: await freePort() } });
+  // A little ahead, as each stop below moves the clock of the daemon on.
+  const xinu = new Xinu(t, { now: g.clock.now() + 10_000 });
+  const id = await xinu.pair(qr(g));
+  const thread = g.thread();
+  const restored = (epoch: number): void => {
+    g.host.store.bumpEpoch('restore', epoch);
+    g.ledger.waits.add(id);
+  };
+  restored(7);
+  const piped = await ends(xinu.start('chat', thread), 'old words\n');
+  assert.equal(piped.exit, 1);
+  assert.match(piped.err, /restored from a backup/);
+  assert.deepEqual(g.rows('SELECT id FROM messages'), []);
+
+  // The next one knows of it. Then the daemon goes, a line is written, and it comes back as another past.
+  const chat = xinu.start('chat', thread);
+  await until(() => g.host.port('devices').list()[0]?.presence !== 'offline', 'the stream');
+  restored(8);
+  await g.stop();
+  chat.write('while it was away\n');
+  await g.restart();
+  const { exit, err } = await ends(chat);
+  assert.equal(exit, 1);
+  assert.match(err, /restored from a backup/);
+  assert.deepEqual(g.rows('SELECT id FROM messages'), []);
+  assert.equal((await xinu.run(['send', thread], 'said anew')).exit, 0);
+});
+
+test('cli.commands: chat ends when there is nothing to say, and at once when it is interrupted', async (t) => {
+  const { g, xinu } = await started(t);
+  await xinu.pair(qr(g));
+  const thread = g.thread();
+  const [empty, blank] = await Promise.all([
+    ends(xinu.start('chat', thread, '--json'), ''),
+    ends(xinu.start('chat', thread), ' \n\n'),
+  ]);
+  assert.deepEqual([empty.exit, empty.out, blank.exit], [0, '', 0]);
+
+  // Interrupted while the daemon keeps it waiting before the stream.
+  const need = g.host.need.bind(g.host);
+  let asked = 0;
+  g.host.need = (module) => (++asked >= 3 ? new Promise(() => undefined) : need(module));
+  const chat = xinu.start('chat', thread);
+  await until(() => asked === 3, 'the third request');
+  chat.process.kill('SIGINT');
+  assert.equal((await ends(chat)).exit, 0);
+});
+
+test('cli.commands: chat prints a finished answer once, also when the connection was lost in it', async (t) => {
+  const { g, xinu } = await started(t, { address: { port: await freePort() } });
+  await xinu.pair(qr(g));
+  const thread = g.thread();
+  const chat = xinu.start('chat', thread);
+  const json = xinu.start('chat', thread, '--json');
+  const linked = (): boolean => g.host.port('devices').list()[0]?.presence !== 'offline';
+  await until(linked, 'the stream');
+  // Both programs share one device, so what both have printed shows that both are there.
+  g.host.store.tx((x) =>
+    x.putMessage({
+      ...{ threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [{ type: 'text', text: 'hello' }],
+    }),
+  );
+  await until(() => chat.out().includes('hello') && json.out().includes('hello'));
+  const id = `msg_${'0'.repeat(25)}1`;
+  const block = (blockIndex: number, text: string): void =>
+    void g.host.store.tx((x) => {
+      const payload = { messageId: id, blockIndex, block: { type: 'text', text } } as const;
+      x.append({ type: 'message.block', threadId: thread, payload });
+    });
+  g.host.port('deltas').push({ threadId: thread, messageId: id, blockIndex: 0, text: 'papa' });
+  await g.clock.advance(50);
+  await until(() => chat.out().endsWith('papa'), 'the live text');
+  block(0, 'papaya');
+  await until(() => chat.out().endsWith('papaya\n') && json.out().includes('papaya'));
+  await g.restart();
+  // The last block is in the message alone, as after a crash of the run.
+  g.host.store.tx((x) =>
+    x.putMessage({
+      ...{ id, threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [
+        { type: 'text', text: 'papaya' },
+        { type: 'text', text: 'mango' },
+      ],
+    }),
+  );
+  g.host.store.tx((x) =>
+    x.putMessage({
+      ...{ threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [{ type: 'text', text: 'done' }],
+    }),
+  );
+  await until(() => chat.out().endsWith('done\n') && json.out().includes('done'));
+  const printed = chat
+    .out()
+    .split('\n')
+    .filter((l) => l !== '' && !l.startsWith('('));
+  assert.deepEqual(printed, ['hello', 'papaya', 'mango', 'done']);
+  const types = json
+    .out()
+    .split('\n')
+    .slice(0, -1)
+    .map((l) => (JSON.parse(l) as { type: string }).type);
+  assert.deepEqual(
+    types.filter((x) => x.startsWith('message.')),
+    ['message.created', 'message.delta', 'message.block', 'message.created', 'message.created'],
+  );
+});
+
+test('cli.commands: with --json even the version and the help are one object', async (t) => {
+  const xinu = new Xinu(t);
+  const [version, help] = await Promise.all([
+    xinu.run(['--json', '--version']),
+    xinu.run(['--json', '--help']),
+  ]);
+  assert.match(String(version.json[0]?.['version']), /^xinu /);
+  assert.match(String(help.json[0]?.['help']), /xinu <command>/);
+  assert.deepEqual([version.json.length, help.json.length], [1, 1]);
+});
+
+test('cli.commands: threads are listed from a snapshot of many parts', async (t) => {
+  const { g, xinu } = await started(t);
+  await xinu.pair(qr(g));
+  const ids = Array.from({ length: 1500 }, (_, i) => g.thread({ title: `${i} ${'x'.repeat(900)}` }));
+  const { exit, json } = await xinu.run(['threads', '--json']);
+  assert.equal(exit, 0);
+  assert.deepEqual(json.map((x) => x['id']).toSorted(), ids.toSorted());
 });
 
 test('cli.commands: stop runs the command of Xinu Host and tells how it ended', async (t) => {

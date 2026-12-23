@@ -8,7 +8,7 @@ import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import type { Socket } from 'node:net';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { ErrorBody, Json, JsonObject } from '@xinu/proto';
+import type { ErrorBody, Json, JsonObject, Snapshot } from '@xinu/proto';
 import { type SigningKey, keyHashOf } from '@xinu/proto/keys';
 import { sha256Hex, verifySignature } from '@xinu/proto/signing';
 import { BASE, HEADERS, answerText, helloText, requestText } from '@xinu/proto/wire';
@@ -195,13 +195,26 @@ export class Client {
   readonly pairing: Pairing;
   readonly connection: Connection;
   readonly #keep: (p: Pairing | null) => void;
+  /** What this program asks for was meant for the past that it began in. A newer one is for the next program. */
+  readonly #epoch: number;
 
   /** `keep` stores a new epoch, or forgets the pairing when the daemon says that it was revoked. */
   constructor(pairing: Pairing, keep: (p: Pairing | null) => void) {
     this.pairing = pairing;
+    this.#epoch = pairing.epoch;
     const hash = keyHashOf(pairing.daemonPub);
     this.connection = new Connection(pairing.host, (pub) => keyHashOf(pub) === hash);
     this.#keep = keep;
+  }
+
+  /** The parts of one snapshot, in their order. Whoever has enough of it can stop. */
+  async *snapshot(): AsyncGenerator<Snapshot> {
+    for (let path = '/snapshot'; ;) {
+      const part = await this.get<Snapshot>(path);
+      yield part;
+      if (part.next === null) return;
+      path = `/snapshot?part=${encodeURIComponent(part.next)}`;
+    }
   }
 
   get<T = JsonObject>(path: string): Promise<T> {
@@ -233,7 +246,7 @@ export class Client {
       method,
       full,
       text,
-      signedHeaders(this.pairing, method, full, text),
+      signedHeaders({ ...this.pairing, epoch: this.#epoch }, method, full, text),
     );
     if (answer.status < 400) return answer.body;
     const e = refusal(answer);
@@ -248,21 +261,19 @@ export class Client {
     }
     if (e.code === 'stale_epoch' && typeof e.details['epoch'] === 'number') {
       this.epochIs(e.details['epoch']);
-      throw new Failure(
-        EXIT.failed,
-        'Xinu Bot was restored from a backup. Look at what is there, then try again',
-        {
-          code: 'stale_epoch',
-        },
-      );
     }
     throw e;
   }
 
+  /**
+   * Ends the program when the daemon was restored since the pairing was read. Nothing that was written before goes out
+   * by itself; the next program knows the new epoch.
+   */
   epochIs(epoch: number): void {
-    if (epoch === this.pairing.epoch) return;
-    this.pairing.epoch = epoch;
-    this.#keep(this.pairing);
+    if (epoch === this.#epoch) return;
+    this.#keep({ ...this.pairing, epoch });
+    const words = 'Xinu Bot was restored from a backup. Look at what is there, then try again';
+    throw new Failure(EXIT.failed, words, { code: 'stale_epoch' });
   }
 
   close(): void {

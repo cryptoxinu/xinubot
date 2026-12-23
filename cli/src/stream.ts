@@ -8,6 +8,7 @@ import { failed, isUnreachable } from './failure.ts';
 
 const DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15_000];
 const QUIET_MS = 45_000;
+const CLOSE_MS = 1000;
 const REVOKED = 4401;
 const NEEDS_SNAPSHOT = 4409;
 
@@ -25,12 +26,26 @@ export interface Follower {
   jumped(): void;
 }
 
+/** Waits for the work, or for the signal, whichever comes first. */
+async function unless(signal: AbortSignal, work: Promise<unknown>): Promise<void> {
+  if (signal.aborted) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const end = (): void => resolve();
+  signal.addEventListener('abort', end, { once: true });
+  try {
+    await Promise.race([work, promise]);
+  } finally {
+    signal.removeEventListener('abort', end);
+  }
+}
+
 /** Frames from the cursor on, over as many connections as it takes, until `signal` ends it (rule 20). */
 export async function follow(client: Client, at: Cursor, to: Follower, signal: AbortSignal): Promise<void> {
   for (let tries = 0; !signal.aborted; tries++) {
     try {
       // Proves the daemon, and says why if this device may not read any more.
-      await client.get('/state?after=2147483647');
+      await unless(signal, client.get('/state?after=2147483647'));
+      if (signal.aborted) return;
       const code = await once(client, at, signal, {
         ...to,
         link(open) {
@@ -40,7 +55,10 @@ export async function follow(client: Client, at: Cursor, to: Follower, signal: A
       });
       if (code === REVOKED) continue;
       if (code === NEEDS_SNAPSHOT) {
-        Object.assign(at, await present(client));
+        const now = present(client);
+        await unless(signal, now);
+        if (signal.aborted) return;
+        Object.assign(at, await now);
         to.jumped();
         continue;
       }
@@ -52,8 +70,9 @@ export async function follow(client: Client, at: Cursor, to: Follower, signal: A
   }
 }
 
-/** The place where a client without a history begins. */
+/** The place where a client without a history begins. It throws when the daemon has another past than this program. */
 export async function present(client: Client): Promise<Cursor> {
+  // The first part of it has the numbers.
   const { seq, epoch } = await client.get<Cursor & JsonObject>('/snapshot');
   client.epochIs(epoch);
   return { seq, epoch };
@@ -74,7 +93,12 @@ function once(client: Client, at: Cursor, signal: AbortSignal, to: Follower): Pr
       clearTimeout(quiet);
       quiet = setTimeout(() => ws.terminate(), QUIET_MS);
     };
-    const end = (): void => ws.close(1000);
+    let last: NodeJS.Timeout | undefined;
+    // A daemon that does not answer the close must not keep the program.
+    const end = (): void => {
+      ws.close(1000);
+      last = setTimeout(() => ws.terminate(), CLOSE_MS);
+    };
     signal.addEventListener('abort', end, { once: true });
     ws.on('upgrade', (res) => {
       const text = answerText({ nonce: headers[HEADERS.nonce] ?? '', status: 101, body: sha256Hex('') });
@@ -105,6 +129,7 @@ function once(client: Client, at: Cursor, signal: AbortSignal, to: Follower): Pr
     ws.on('error', () => undefined);
     ws.on('close', (code) => {
       clearTimeout(quiet);
+      clearTimeout(last);
       signal.removeEventListener('abort', end);
       if (open) to.link(false);
       resolve(code);

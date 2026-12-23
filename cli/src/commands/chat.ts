@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import type { EventFrame, JsonObject, RunState } from '@xinu/proto';
+import type { EventFrame, JsonObject, MessageBlock, RunState } from '@xinu/proto';
 import type { Client } from '../client.ts';
 import type { Output } from '../io.ts';
 import { follow, present } from '../stream.ts';
@@ -13,7 +13,10 @@ class Transcript {
   readonly #out: Output;
   readonly #threadId: string;
   readonly #deviceId: string;
+  /** The live text of each block that is not finished. */
   readonly #printed = new Map<string, string>();
+  /** The finished blocks of each message that is not. The message then brings them all once more. */
+  readonly #done = new Map<string, Set<number>>();
   readonly #runs = new Set<string>();
   readonly #ended = new Set<string>();
   readonly #idle: () => void;
@@ -38,6 +41,7 @@ class Transcript {
   forget(): void {
     this.#runs.clear();
     this.#printed.clear();
+    this.#done.clear();
     this.#idle();
   }
 
@@ -58,21 +62,33 @@ class Transcript {
     this.#event(f as unknown as EventFrame);
   }
 
+  /** Prints what is still missing of a block, once. */
+  #finish(messageId: string, index: number, block: MessageBlock): void {
+    const done = this.#done.get(messageId) ?? new Set();
+    if (done.has(index)) return;
+    this.#done.set(messageId, done.add(index));
+    const key = `${messageId} ${index}`;
+    const before = this.#printed.get(key) ?? '';
+    this.#printed.delete(key);
+    const whole = wordsOf([block]);
+    // Text that came before this program joined, or that changed at the end, is printed anew.
+    if (whole.startsWith(before)) this.#out.say(whole.slice(before.length));
+    else this.#out.say(`\n${whole}`);
+  }
+
   #event(e: EventFrame): void {
     if (e.type === 'message.created') {
-      const { role, blocks, deviceId } = e.payload.message;
-      if (blocks.length > 0 && deviceId !== this.#deviceId) {
-        this.#out.say(`${role === 'owner' ? 'you, elsewhere: ' : ''}${wordsOf(blocks)}`);
+      const { id, role, blocks, deviceId } = e.payload.message;
+      if (role === 'owner') {
+        if (deviceId !== this.#deviceId) this.#out.say(`you, elsewhere: ${wordsOf(blocks)}`);
+        return;
       }
+      for (const [i, block] of blocks.entries()) this.#finish(id, i, block);
+      // One that begins without blocks gets them later.
+      if (blocks.length > 0) this.#done.delete(id);
     } else if (e.type === 'message.block') {
       const { messageId, blockIndex, block } = e.payload;
-      const key = `${messageId} ${blockIndex}`;
-      const before = this.#printed.get(key) ?? '';
-      this.#printed.delete(key);
-      const whole = wordsOf([block]);
-      // Text that came before this program joined, or that changed at the end, is printed anew.
-      if (whole.startsWith(before)) this.#out.say(whole.slice(before.length));
-      else this.#out.say(`\n${whole}`);
+      this.#finish(messageId, blockIndex, block);
     } else if (e.type === 'run.state') {
       const { runId, state, reason } = e.payload;
       if (GOING.includes(state)) this.#runs.add(runId);

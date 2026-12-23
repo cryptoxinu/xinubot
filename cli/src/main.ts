@@ -98,8 +98,8 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
   const { values, positionals } = parsed;
   const [name, ...args] = positionals;
   const o = out(values.json === true);
-  if (values.version === true) return o.line(versionLine('xinu'));
-  if (values.help === true) return o.line(help());
+  if (values.version === true) return o.put({ version: versionLine('xinu') }, versionLine('xinu'));
+  if (values.help === true) return o.put({ help: help() }, help());
   if (name === undefined) throw usage('give a command. See xinu --help');
   if (APP_ONLY.includes(name)) throw failed('use the app');
 
