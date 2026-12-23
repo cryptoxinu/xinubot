@@ -1,10 +1,12 @@
 import type {
   AuditLog,
+  AutomationDigests,
   ContactsSent,
   Grants,
   LabelStore,
   OwnerAuthority,
   Policy,
+  TrustChange,
   TrustFeed,
 } from './types.ts';
 
@@ -31,5 +33,9 @@ declare module '../host.ts' {
     trust: TrustFeed;
     /** L05. */
     labels: LabelStore;
+    /** L19a, and empty until then. */
+    automationDigests: AutomationDigests;
+    /** L08: what `work` attaches to the trust feed as `host`. */
+    hostTrust: (c: TrustChange) => Promise<void>;
   }
 }

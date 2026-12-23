@@ -12,6 +12,7 @@
     "test": "node ../tools/src/run-tests.ts --package daemon"
   },
   "dependencies": {
-    "@xinu/proto": "workspace:*"
+    "@xinu/proto": "workspace:*",
+    "yaml": "2.9.1"
   }
 }

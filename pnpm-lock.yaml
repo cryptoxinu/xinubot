@@ -38,6 +38,9 @@ importers:
       '@xinu/proto':
         specifier: workspace:*
         version: link:../proto
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   evals: {}
 

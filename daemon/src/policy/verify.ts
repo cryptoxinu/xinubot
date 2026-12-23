@@ -28,6 +28,12 @@ export interface VerifyParts {
   blobs: string;
 }
 
+/** What the engine ends or asks again. Any other failure would leave the action approved, to be tried without end. */
+const KNOWN: ReadonlySet<string> = new Set([
+  ...['stale_policy', 'superseded', 'approval_mismatch', 'bad_signature', 'stale_epoch', 'device_revoked'],
+  ...['approval_expired', 'duplicate_unresolved'],
+]);
+
 /**
  * The last word before an effect (rule 17), inside the transaction that dispatches it. It works from the stored row,
  * payload and facts and from the rules of this moment, waits for nothing, and uses the authority up. Whatever fails
@@ -39,7 +45,7 @@ export const verifier =
     try {
       verify(t, readAction(t, actionId), o);
     } catch (e) {
-      if (e instanceof XinuError || e instanceof StricterAnswer) throw e;
+      if (e instanceof StricterAnswer || (e instanceof XinuError && KNOWN.has(e.code))) throw e;
       // Not to know is not to allow, and the action does not stay as if nothing had happened.
       o.log.error('policy.verify', e, { action: actionId });
       throw new XinuError('stale_policy', 'the action could not be judged again');
@@ -129,7 +135,13 @@ function use(t: Tx, sql: string, p: (string | number)[]): void {
 }
 
 /** The stored action as a case of this moment: its labels are those of then and those of its thread or draft now. */
-function judgedAgain(t: Tx, a: Action, payload: Uint8Array, o: VerifyParts, now: number): Case {
+export function judgedAgain(
+  t: Tx,
+  a: Action,
+  payload: Uint8Array,
+  o: Pick<VerifyParts, 'labels'>,
+  now: number,
+): Case {
   const labels = unionLabels(requireLabels(a.labels), presentLabels(t, a, o.labels()));
   const p: ProposedAction = {
     ...a.facts,

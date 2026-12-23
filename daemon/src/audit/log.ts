@@ -57,10 +57,11 @@ export class StoredAuditLog implements AuditLog {
   }
 
   head(): Head {
-    return this.#store().readTx((r) => {
-      const row = r.prepare('SELECT n, hash FROM audit_log ORDER BY n DESC LIMIT 1').get();
-      return row === undefined ? { n: 0, hash: GENESIS } : headOf(row);
-    });
+    return this.#store().readTx((r) => this.headIn(r));
+  }
+  headIn(r: Reader): Head {
+    const row = r.prepare('SELECT n, hash FROM audit_log ORDER BY n DESC LIMIT 1').get();
+    return row === undefined ? { n: 0, hash: GENESIS } : headOf(row);
   }
 
   verify(fromN = 1): Checked {

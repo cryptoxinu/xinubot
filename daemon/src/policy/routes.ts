@@ -1,0 +1,212 @@
+import type {
+  AuditHead,
+  AuditPage,
+  Json,
+  Operation,
+  OwnerSigned,
+  PolicyConfirmRequest,
+  PolicyPendingAnswer,
+  PolicyPendingRequest,
+  SignedAuthority,
+  SignedOperation,
+} from '@xinu/proto';
+import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
+import type { StoredAuditLog } from '../audit/log.ts';
+import { type Reader, epochOf, findRun, readAction } from '../engine/rows.ts';
+import type { ActionStates, EngineSignals } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import type { AuditSink, CallContext, Clock } from '../ports.ts';
+import { mount } from '../routes.ts';
+import type { Tx } from '../store/index.ts';
+import { type PolicyChanges, policyVersion } from './changes.ts';
+import type { RouteInput } from './gateway-ports.ts';
+import type { Renewal } from './renewal.ts';
+import { hostMayApprove } from './settings.ts';
+import type { Grants, OwnerAuthority } from './types.ts';
+
+const AUDIT_PAGE = 200;
+
+export interface RouteParts {
+  clock: Clock;
+  audit: AuditSink;
+  auditLog: StoredAuditLog;
+  authority: OwnerAuthority;
+  changes: PolicyChanges;
+  grants: Grants;
+  renewal: Renewal;
+  states: () => ActionStates;
+  signals: () => EngineSignals;
+  /** After a confirmed change is stored: the files, and the keys that no longer count. */
+  confirmed: () => void;
+}
+
+type Answer = Record<string, Json>;
+const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
+
+/** The routes of the policy (rule 20). The gateway has checked who asks and, where one is needed, the signature. */
+export function mountPolicy(o: RouteParts): void {
+  mount<RouteInput, Json>('GET /policy', {
+    handle: (t) => ok(policyOf(t, o.changes)),
+  });
+
+  mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
+    handle: (t, { body }, c) => ok(o.changes.stage(t, body.items, { device: c.deviceId })),
+  });
+
+  mount<RouteInput<PolicyConfirmRequest>, Answer>('POST /policy/confirm', {
+    handle(t, { body }, c) {
+      const { authority, grants } = body;
+      if ((authority === undefined) === (grants === undefined || grants.length === 0))
+        throw new XinuError('invalid_argument', 'confirm one change, or the grants of one sheet');
+      if (authority !== undefined) confirmChange(t, o, authority, c);
+      else confirmGrants(t, o, grants ?? [], c);
+      return ok({ policyVersion: policyVersion(t) });
+    },
+    after: () => o.confirmed(),
+  });
+
+  mount<RouteInput<Operation>, Answer>('POST /grants/{id}/revoke', {
+    handle(t, { params }) {
+      o.grants.revoke(t, params['id'] ?? '', 'owner');
+      return ok({ grantId: params['id'] ?? '' });
+    },
+    after: () => o.confirmed(),
+  });
+
+  mount<RouteInput<SignedOperation>, Answer>('POST /limits/raise', {
+    handle(t, { body }, c) {
+      const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
+      const key = limitKey(t, limit, runId);
+      const now = o.clock.now();
+      t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
+        key,
+      ]);
+      t.prepare(
+        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
+         VALUES (?, 'limit', ?, ?, 'in_force', ?, ?, ?)`,
+      ).run([
+        `limit:${key}`,
+        key,
+        JSON.stringify({ ceilingMicro }),
+        c.deviceId,
+        JSON.stringify(body.authority),
+        now,
+      ]);
+      o.audit.append(t, {
+        kind: 'limit',
+        body: { limit: key, ceilingMicro, deviceId: c.deviceId, keyId: body.authority.keyId },
+      });
+      return ok({ limit: key, ceilingMicro });
+    },
+    after: () => o.signals().limitChanged(),
+  });
+
+  mount<RouteInput<SignedOperation>, Answer>('POST /actions/{id}/resolve', {
+    handle(t, { params, body }, c) {
+      const actionId = params['id'] ?? '';
+      const { outcome } = o.authority.require(c, 'resolve', { actionId });
+      const a = readAction(t, actionId);
+      o.states().resolve(t, actionId, outcome, 'owner');
+      o.audit.append(t, {
+        kind: 'resolve',
+        body: { actionId, runId: a.runId, outcome, deviceId: c.deviceId, keyId: body.authority.keyId },
+      });
+      return ok({ actionId, state: outcome });
+    },
+  });
+
+  mount<RouteInput<unknown, { after?: unknown; q?: unknown }>, AuditPage>('GET /audit', {
+    handle(t, { query }) {
+      const after = Number(query.after ?? 0);
+      if (!Number.isSafeInteger(after) || after < 0)
+        throw new XinuError('invalid_argument', 'a page starts after a row');
+      const q = typeof query.q === 'string' && query.q !== '' ? query.q : null;
+      return ok(o.auditLog.page(t, { after, q, limit: AUDIT_PAGE }));
+    },
+  });
+
+  mount<RouteInput, AuditHead>('GET /audit/head', {
+    handle: (t) => ok(o.auditLog.headIn(t)),
+  });
+}
+
+function confirmChange(t: Tx, o: RouteParts, signed: OwnerSigned, c: CallContext): void {
+  if (c.signed?.kind === 'folder') {
+    o.changes.confirmFolder(t, o.authority.require(c, 'folder', {}), signed);
+    return;
+  }
+  o.changes.confirm(t, o.authority.require(c, 'policy', {}), signed);
+}
+
+/** Every body of the sheet, or none: a renewal card, or a grant that was asked for in Settings. */
+function confirmGrants(t: Tx, o: RouteParts, grants: readonly SignedAuthority[], c: CallContext): void {
+  for (const signed of grants) {
+    let grantId: string;
+    try {
+      ({ grantId } = parseSignedBody(signed.body, ['grant']));
+    } catch {
+      throw new XinuError('approval_mismatch', 'this is no signed grant');
+    }
+    const known =
+      o.renewal.confirm(t, grantId, signed, c.deviceId) ||
+      o.changes.confirmGrant(t, grantId, signed, c.deviceId);
+    if (!known) throw new XinuError('not_found', 'no such grant waits for a signature');
+  }
+}
+
+const SYSTEM_LIMITS = ['day', 'month', 'unattended_day'];
+const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
+
+/** The key under which the budget reads it. A raise for one run names the run. */
+function limitKey(r: Reader, limit: string, runId: string | undefined): string {
+  if (limit === 'run' && runId !== undefined) {
+    if (findRun(r, runId) === null) throw new XinuError('not_found', 'no such run');
+    return `run:${runId}`;
+  }
+  if (runId === undefined && (SYSTEM_LIMITS.includes(limit) || NAMED_LIMIT.test(limit))) return limit;
+  throw new XinuError('invalid_argument', 'no such limit');
+}
+
+/** What is in force and what waits, for the screen "Rules and grants". */
+function policyOf(r: Reader, changes: PolicyChanges): Json {
+  const items = r
+    .prepare(
+      "SELECT id, kind, key, value, created_at FROM policy_items WHERE state = 'in_force' ORDER BY kind, key",
+    )
+    .all()
+    .map((i) => ({
+      ...{
+        id: String(i['id']),
+        kind: String(i['kind']),
+        key: String(i['key']),
+        since: Number(i['created_at']),
+      },
+      value: JSON.parse(String(i['value'])) as Json,
+    }));
+  const grants = r
+    .prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id")
+    .all()
+    .map((g) => ({
+      ...{
+        id: String(g['id']),
+        state: String(g['state']),
+        uses: Number(g['uses']),
+        notAfter: Number(g['not_after']),
+      },
+      ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
+      body: JSON.parse(String(g['body'])) as Json,
+    }));
+  const denials = r
+    .prepare('SELECT id, tool, operation, subject, bot, created_at FROM denials ORDER BY created_at, id')
+    .all()
+    .map((d) => ({
+      ...{ id: String(d['id']), tool: String(d['tool']), operation: String(d['operation']) },
+      ...{ bot: d['bot'] === null ? null : String(d['bot']), since: Number(d['created_at']) },
+      subject: JSON.parse(String(d['subject'])) as Json,
+    }));
+  const all = {
+    ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
+    ...{ items, grants, denials, pending: changes.waiting(r) },
+  };
+  return JSON.parse(canonicalJson(all)) as Json;
+}

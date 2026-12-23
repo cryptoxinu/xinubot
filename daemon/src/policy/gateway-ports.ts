@@ -35,6 +35,13 @@ export interface DecidedAction {
   undoUntil?: number;
 }
 
+/** What the gateway hands to the handler of a route: `routes.ts` of L02. */
+export interface RouteInput<B = unknown, Q = unknown> {
+  params: Readonly<Record<string, string>>;
+  query: Q;
+  body: B;
+}
+
 export interface HostApproval {
   allowed(): boolean;
 }

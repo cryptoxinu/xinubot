@@ -1,5 +1,6 @@
 import type {
   ApprovalDecision,
+  AutomationRef,
   EarlierCopy,
   Effect,
   ErrorCode,
@@ -206,6 +207,12 @@ export type TrustChange =
   | { kind: 'key_retired'; keyId: string; activates?: string }
   | { kind: 'device_revoked'; deviceId: string; keyIds: string[] }
   | { kind: 'grant_revoked'; grantId: string };
+/** L19a: rule 34 names the automations that a change of a bot's tools or mode touches. */
+export interface AutomationDigests {
+  affected(bot: string, next: { tools: string[]; mode: string }): AutomationRef[];
+  approve(t: Tx, refs: AutomationRef[]): void;
+}
+
 /** What the helper and every node must hear of keys, devices and grants (R-111). */
 export interface TrustFeed {
   /** L08, once the helper has stored it. It is passed on when the row of the key is active. */

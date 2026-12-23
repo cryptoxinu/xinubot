@@ -2,7 +2,7 @@ import type { ApprovalCard, CardRecord, EarlierCopy, GrantBody, Subject } from '
 import { canonicalJson } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { epochOf, readAction, readRun } from '../engine/rows.ts';
+import { type Reader, epochOf, readAction, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -96,8 +96,9 @@ export class Approvals {
     const { decision } = a;
     if (decision.answer === 'block') throw new XinuError('policy_blocked', 'the policy refuses this');
     const send = sendIdOf(a);
+    // Those of now, not of the judgement: a copy that did not go leaves the list, and dispatch looks the same way.
     const copies = send === null ? [] : earlierCopies(t, send, this.#o.clock.now());
-    const named = new Set([...decision.earlier, ...copies.map((c) => c.id)]);
+    const named = new Set(copies.map((c) => c.id));
     // The owner may send by hand what the policy would have allowed.
     let choices = decision.answer === 'allow' ? (['once', 'deny'] as const).slice() : [...decision.choices];
     const size = t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([a.payloadBlob])?.['size'];
@@ -191,7 +192,7 @@ function isAsWritten(t: Tx, cardId: string, body: ApprovalCard): boolean {
 }
 
 /** The offer that stands, with the grant in full; null when nothing was offered. */
-export function offerOf(t: Tx, a: Action): ApprovalOffer | null {
+export function offerOf(t: Reader, a: Action): ApprovalOffer | null {
   const text = t.prepare('SELECT offer FROM actions WHERE id = ?').get([a.id])?.['offer'];
   if (typeof text !== 'string') return null;
   const { choices, covers, earlier, grantId, notAfter } = JSON.parse(text) as KeptOffer;
@@ -204,7 +205,7 @@ export function offerOf(t: Tx, a: Action): ApprovalOffer | null {
   };
 }
 
-function grantFor(t: Tx, a: Action, subject: Subject, o: { grantId: string; notAfter: number }): GrantBody {
+function grantFor(t: Reader, a: Action, subject: Subject, o: { grantId: string; notAfter: number }): GrantBody {
   return mint({
     ...{ ...o, tool: a.tool, operation: a.operation, subject, bot: a.bot, space: a.space },
     ...{ binding: accountOf(subject) === null ? 0 : bindingOf(t, subject), epoch: epochOf(t) },
@@ -212,7 +213,7 @@ function grantFor(t: Tx, a: Action, subject: Subject, o: { grantId: string; notA
 }
 
 /** An action or a hand-off, as a card names it. */
-function copyOf(t: Tx, id: string): EarlierCopy {
+function copyOf(t: Reader, id: string): EarlierCopy {
   const row =
     t
       .prepare(

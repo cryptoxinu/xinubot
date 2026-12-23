@@ -9,7 +9,7 @@ import type { Tx } from '../store/index.ts';
 const PER_RUN = 10;
 const PER_HOUR = 30;
 const HOUR_MS = 60 * 60_000;
-const CODE = 'approval_flood';
+export const CODE = 'approval_flood';
 
 /** A run by id, or null for all of them within the hour. */
 export type Scope = string | null;
