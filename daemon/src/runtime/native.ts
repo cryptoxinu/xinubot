@@ -1,7 +1,14 @@
 import type { ErrorBody } from '@xinu/proto';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
-import type { CanonicalMessage, ContentBlock, ModelInfo, ModelRef } from '../models/types.ts';
+import type {
+  CanonicalMessage,
+  ContentBlock,
+  ContextPolicy,
+  ModelControl,
+  ModelInfo,
+  ModelRef,
+} from '../models/types.ts';
 import { messageTokens, textTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { hasVolatile, volatileTokens, withVolatile } from '../prompt/volatile.ts';
@@ -35,6 +42,8 @@ const GO_ON = `: your last answer reached its limit. Go on exactly where it stop
 export interface NativeParts extends CompactionParts {
   /** Its background models write what a compaction keeps. */
   resolveModels: ResolveModels;
+  /** Says which entry of a chain would be asked now, and what each sign-in offers. */
+  control: () => ModelControl | null;
 }
 
 /** After one of these another model may make the same step. */
@@ -197,12 +206,24 @@ export class NativeRuntime implements AgentRuntime {
     const wanted = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
     const chain = wanted.filter((r) => !broken.some((b) => sameModel(b, r)));
     const policy = contextPolicy(this.#p.labels.read(spec.threadId).labels, ctx.run.space);
-    const { chain: left } = checked(this.#p.allowed(), chain, policy);
-    const infos = (left.length > 0 ? left : chain).map((r) => infoOf(known, r));
+    const open = this.#open(chain, policy);
+    const infos = (open.length > 0 ? open : chain).map((r) => this.#info(known, r));
     return {
-      ...{ chain, info: infos[0] ?? infoOf(known, null) },
+      ...{ chain, info: infos[0] ?? this.#info(known, null) },
       sees: infos.some((i) => i.capabilities.includes('images')),
     };
+  }
+
+  /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */
+  #open(chain: ModelRef[], policy: ContextPolicy): ModelRef[] {
+    const { chain: left } = checked(this.#p.allowed(), chain, policy);
+    const choices = this.#p.control()?.choices(left, policy) ?? [];
+    const open = choices.flatMap((c) => (c.skipped === undefined ? [c.ref] : []));
+    return open.length > 0 ? open : left;
+  }
+  #info(known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo {
+    const own = ref?.profile === undefined ? [] : (this.#p.control()?.models(ref.profile) ?? []);
+    return infoOf(own, ref) ?? infoOf(known, ref) ?? { ...UNKNOWN, ...NOBODY, ...ref };
   }
 
   /** Makes the next request small enough, by cutting what is new and by a compaction. Limits are in estimated tokens. */
@@ -244,11 +265,11 @@ export class NativeRuntime implements AgentRuntime {
   async #background(turn: Turn): Promise<{ chain: ModelRef[]; info: ModelInfo } | null> {
     try {
       const { run } = turn.ctx;
-      const wanted = await this.#p.resolveModels('background', { bot: run.bot, threadId: run.threadId });
+      const wanted = await this.#p.resolveModels('background', run);
       const policy = contextPolicy(this.#p.labels.read(run.threadId).labels, run.space);
-      const { chain } = checked(this.#p.allowed(), wanted, policy);
-      const [first] = chain;
-      return first === undefined ? null : { chain, info: infoOf(turn.known, first) };
+      const [first] = this.#open(wanted, policy);
+      if (first === undefined) return null;
+      return { chain: checked(this.#p.allowed(), wanted, policy).chain, info: this.#info(turn.known, first) };
     } catch (e) {
       this.#p.log().error('runtime.background', e, { run: turn.ctx.run.id });
       return null;
@@ -297,15 +318,23 @@ export class NativeRuntime implements AgentRuntime {
   *#failed(
     turn: Turn,
     chain: ModelRef[],
-    { error, ref, hadOutput, estimate }: Extract<Answer, { kind: 'failed' }>,
+    { error, ref, hadOutput, nobody, estimate }: Extract<Answer, { kind: 'failed' }>,
   ): Generator<RuntimeEvent, Done | null> {
     if (hadOutput) yield { type: 'restart' };
     const from = ref ?? chain[0];
     if (error.code === 'context_too_long' && !turn.squeezed) {
       // The estimate was too low, by at least this much (rule 13).
       turn.squeezed = true;
-      turn.refusedBy = infoOf(turn.known, from ?? null);
-      if (from !== undefined)
+      turn.refusedBy = this.#info(turn.known, from ?? null);
+      if (nobody === true) {
+        // It fits none of them, so it is made to fit the one with the most room.
+        const { run } = turn.ctx;
+        const policy = contextPolicy(this.#p.labels.read(run.threadId).labels, run.space);
+        for (const r of this.#open(chain, policy)) {
+          const info = this.#info(turn.known, r);
+          if (info.contextTokens > turn.refusedBy.contextTokens) turn.refusedBy = info;
+        }
+      } else if (from !== undefined)
         this.#learn(from, { estimate, reported: turn.refusedBy.contextTokens }, 'at_least');
       return null;
     }
@@ -429,7 +458,6 @@ export class NativeRuntime implements AgentRuntime {
   }
 }
 
-const infoOf = (known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo =>
-  known.find((m) => m.provider === ref?.provider && m.model === ref.model) ?? {
-    ...{ provider: ref?.provider ?? '', model: ref?.model ?? '', ...UNKNOWN },
-  };
+const NOBODY = { provider: '', model: '' };
+const infoOf = (known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo | undefined =>
+  known.find((m) => m.provider === ref?.provider && m.model === ref.model);

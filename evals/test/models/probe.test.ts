@@ -5,9 +5,10 @@ import { FakeClock } from '../../../daemon/test/support/fake-clock.ts';
 import { ScriptedProvider } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { codeIs, fake } from '../../../daemon/test/support/temp-store.ts';
-import { cacheFake } from '../../live/models/cache.ts';
+import { cacheFake, verdictOf } from '../../live/models/cache.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { asksFake } from '../../live/models/raw.ts';
+import type { ProviderSpec } from '../../live/models/lab.ts';
 import {
   type Part,
   type ProviderReport,
@@ -20,67 +21,101 @@ import {
 const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const EFFORTS = ['low', 'medium', 'high'] as const;
 
-/** The whole probe against the scripted provider on loopback. */
-async function probe(
-  t: TestContext,
-  wire: Wire,
-  o: { parts: Part[]; capMicro?: number; spoil?: string } & Partial<Pick<RunOptions, 'roles'>>,
-): Promise<{
-  report: ProviderReport;
-  server: WireServer;
+type Probe = { parts: Part[]; capMicro?: number; spoil?: string; status?: number } & Partial<
+  Pick<RunOptions, 'roles'>
+>;
+interface Probed {
+  reports: ProviderReport[];
+  servers: WireServer[];
+  scripts: ScriptedProvider[];
+  keys: string[];
   ledger: Ledger;
-  script: ScriptedProvider;
-  key: string;
-}> {
-  const clock = new FakeClock();
-  const model = {
-    ...{ provider: 'fake', model: 'main', contextTokens: 200_000, maxOutputTokens: 8_000 },
-    ...{ capabilities: ['images', 'cache', 'reasoning'] as ModelInfo['capabilities'], bindsHistory: false },
-  };
-  const script = new ScriptedProvider({ models: [model], turns: [] }, clock);
-  const names = Object.fromEntries(WIRES.map((w) => [w, 'fake'])) as Record<Wire, string>;
-  const server = await wireServer(t, { script, clock, provider: names });
-  const key = fake('key-', 40);
+  /** Whether the run is all the evidence that such a run owes. */
+  complete: (reports?: ProviderReport[]) => boolean;
+}
+
+/** The whole probe at once, against a scripted provider of its own on loopback for each wire format. */
+async function probe(t: TestContext, wires: readonly Wire[], o: Probe): Promise<Probed> {
   const ledger = new Ledger({ capMicro: o.capMicro ?? 50_000_000, warnMicro: 40_000_000, warn: () => {} });
-  const { capabilities, contextTokens, maxOutputTokens } = model;
-  const [report] = await runAll({
-    ...{ t, ledger, parts: o.parts, roles: o.roles ?? ['background'], quietMinutes: [4, 10], salt: 'a test' },
-    providers: [
-      {
-        ...{ key },
-        spec: {
-          ...{ slug: 'fake', wire, baseUrl: server.baseUrl(wire), prices: { main: [2, 10] } },
-          models: [{ id: 'main', contextTokens, maxOutputTokens, capabilities, efforts: [...EFFORTS] }],
-        },
-      },
-    ],
-    pause: (minutes) => clock.advance(minutes * 60_000),
+  const { status, parts, roles = ['background'] } = o;
+  const limits = { contextTokens: 200_000, maxOutputTokens: 8_000 };
+  const capabilities: ModelInfo['capabilities'] = ['images', 'cache', 'reasoning'];
+  const made: {
+    spec: ProviderSpec;
+    script: ScriptedProvider;
+    server: WireServer;
+    clock: FakeClock;
+    key: string;
+  }[] = [];
+  for (const [i, wire] of wires.entries()) {
+    const clock = new FakeClock();
+    const slug = `fake-${wire.replace('_', '-')}`;
+    const model = { provider: slug, model: 'main', ...limits, capabilities, bindsHistory: false };
+    const script = new ScriptedProvider({ models: [model], turns: [] }, clock);
+    const names = Object.fromEntries(WIRES.map((w) => [w, slug])) as Record<Wire, string>;
+    const server = await wireServer(t, { script, clock, provider: names });
+    const spec: ProviderSpec = {
+      ...{ slug, wire, baseUrl: server.baseUrl(wire), prices: { main: [2, 10] } },
+      models: [{ id: 'main', ...limits, capabilities, efforts: [...EFFORTS] }],
+    };
+    made.push({ spec, script, server, clock, key: fake('key-', 40, i + 1) });
+  }
+  const reports = await runAll({
+    ...{ t, ledger, parts, roles, quietMinutes: [4, 10], salt: 'a test' },
+    providers: made.map(({ spec, key }) => ({ spec, key })),
+    pause: async (minutes) => {
+      for (const { clock } of made) await clock.advance(minutes * 60_000);
+    },
     tell: () => {},
-    before(_lab, what, m) {
+    before(lab, what, m) {
+      const script = made.find((x) => x.spec.slug === lab.spec.slug)?.script;
+      assert.ok(script !== undefined);
       // A try that failed may have left turns behind.
       script.script.turns.length -= script.left;
-      if (what === 'raw') script.add(...asksFake(wire, m));
+      if (what === 'raw' && status !== undefined)
+        script.add(
+          ...asksFake(lab.spec.wire, m).map(() => ({
+            events: [{ error: { code: 'provider_error' as const, status } }],
+          })),
+        );
+      else if (what === 'raw') script.add(...asksFake(lab.spec.wire, m));
       else if (what === 'cache') script.add(...cacheFake(m, 2));
       else if (what.id === o.spoil) script.add({ events: [{ text: 'nonsense' }, { stop: 'end' }] });
       else script.add(...what.fake(m));
     },
   });
-  assert.ok(report !== undefined);
-  return { report, server, ledger, script, key };
+  const want = { providers: made.map((x) => x.spec), parts, roles };
+  return {
+    ...{ reports, ledger, complete: (r = reports) => passed(r, want) },
+    ...{
+      servers: made.map((x) => x.server),
+      scripts: made.map((x) => x.script),
+      keys: made.map((x) => x.key),
+    },
+  };
+}
+/** The same for one provider. */
+async function single(t: TestContext, wire: Wire, o: Probe) {
+  const { reports, servers, scripts, keys, ...rest } = await probe(t, [wire], o);
+  const [report, server, script, key] = [reports[0], servers[0], scripts[0], keys[0]];
+  assert.ok(report && server && script && key);
+  return { ...rest, report, server, script, key };
 }
 
 for (const wire of WIRES) {
   test(`probe.passes: every case can pass on ${wire}, and the results hold no key`, async (t) => {
-    const { report, server, ledger, script, key } = await probe(t, wire, {
+    const { report, server, ledger, script, key, complete } = await single(t, wire, {
       parts: ['contract', 'study', 'cache'],
     });
-    assert.equal(passed([report]), true, table([report]));
+    assert.equal(complete(), true, table([report]));
     assert.equal(script.left, 0);
     const ids = report.rows.map((r) => r.id);
     assert.equal(new Set(ids).size, ids.length);
     for (const id of ['B01', 'B05', 'H01', 'H02', 'O01', 'O04', 'K01', 'K02', 'S01'])
       assert.ok(ids.includes(id));
     assert.equal(ledger.requests, server.calls().length);
+    // Search at the provider is another lane's call, and the report says so.
+    assert.equal(report.rows.find((x) => x.id === 'O03')?.result, 'pending');
     const cache = report.cache;
     assert.ok(cache !== undefined && 'shares' in cache);
     assert.equal(cache.verdict, 'pass');
@@ -92,31 +127,127 @@ for (const wire of WIRES) {
 }
 
 test('probe.fails: a case that never passes is tried three times and fails the run', async (t) => {
-  const { report } = await probe(t, 'openai', { parts: ['contract'], spoil: 'B02' });
+  const { report, complete } = await single(t, 'openai', { parts: ['contract'], spoil: 'B02' });
   const row = report.rows.find((r) => r.id === 'B02');
   assert.deepEqual([row?.result, row?.tries], ['fail', ['fail', 'fail', 'fail']]);
   assert.equal(report.rows.filter((r) => r.result === 'fail').length, 1, table([report]));
-  assert.equal(passed([report]), false);
+  assert.equal(complete(), false);
 });
 
 test('probe.cap: at the cap nothing more is sent, and what was not run is told', async (t) => {
-  const { report, server, ledger } = await probe(t, 'openai', { parts: ['contract'], capMicro: 60_000 });
+  const { report, server, ledger, complete } = await single(t, 'openai', {
+    parts: ['contract'],
+    capMicro: 60_000,
+  });
   assert.equal(ledger.full, true);
   assert.ok(ledger.spentMicro <= 60_000);
   assert.equal(ledger.requests, server.calls().length);
   assert.ok(report.rows.some((r) => r.result === 'not run'));
-  assert.equal(passed([report]), false);
+  assert.equal(complete(), false);
 });
 
 test('ledger.cap: the worst cost of what is under way counts, and a ticket is settled once', () => {
   const told: string[] = [];
   const ledger = new Ledger({ capMicro: 100, warnMicro: 80, warn: (w) => told.push(w) });
   const first = ledger.reserve(60);
-  assert.throws(() => ledger.reserve(50), codeIs('out_of_budget'));
+  assert.throws(() => ledger.reserve(Number.NaN), codeIs('price_unknown'));
   ledger.settle(first, 10);
   const second = ledger.reserve(90);
   ledger.settle(second, 75);
   assert.equal(told.length, 1);
   assert.throws(() => ledger.settle(second, 75));
-  assert.throws(() => ledger.reserve(Number.NaN), codeIs('price_unknown'));
+  const third = ledger.reserve(10);
+  assert.throws(() => ledger.reserve(6), codeIs('out_of_budget'));
+  // Once it has refused, it is closed, also for what would fit.
+  ledger.settle(third, 0);
+  assert.throws(() => ledger.reserve(1), codeIs('out_of_budget'));
+});
+
+test('probe.together: four providers under four names run at the same time, each on its own daemon', async (t) => {
+  const { reports, servers, scripts, complete } = await probe(t, WIRES, {
+    parts: ['contract', 'study', 'cache'],
+  });
+  assert.deepEqual(
+    reports.map((r) => r.trouble),
+    WIRES.map(() => undefined),
+  );
+  assert.equal(complete(), true, table(reports));
+  for (const [i, wire] of WIRES.entries()) {
+    assert.ok(reports[i]?.rows.every((r) => r.provider === `fake-${wire.replace('_', '-')}`));
+    assert.equal(scripts[i]?.left, 0);
+    assert.ok((servers[i]?.calls().length ?? 0) > 20);
+  }
+});
+
+test('probe.evidence: a row that is missing, was not run or was not sent fails the run', async (t) => {
+  const { report, complete } = await single(t, 'openai', { parts: ['contract', 'study', 'cache'] });
+  assert.equal(complete(), true);
+  const without = (id: string): ProviderReport => ({
+    ...report,
+    rows: report.rows.filter((r) => r.id !== id),
+  });
+  for (const id of ['B01', 'O04', 'H02', 'K01', 'O03']) assert.equal(complete([without(id)]), false, id);
+  const changed = (id: string, result: ProviderReport['rows'][number]['result']): ProviderReport => ({
+    ...report,
+    rows: report.rows.map((r) => (r.id === id ? { ...r, result } : r)),
+  });
+  assert.equal(complete([changed('K01', 'not run')]), false);
+  assert.equal(complete([changed('B01', 'pending')]), false);
+  assert.equal(complete([changed('B01', 'unsupported')]), false);
+  assert.equal(complete([]), false);
+  const noCache = structuredClone(report);
+  delete noCache.cache;
+  assert.equal(complete([noCache]), false);
+  assert.equal(complete([{ ...report, cache: { ...report.cache, verdict: 'unknown' } as never }]), false);
+  assert.equal(
+    complete([
+      { provider: report.provider, models: {}, rows: [{ ...report.rows[0], result: 'recorded' }] } as never,
+    ]),
+    false,
+  );
+  // The cap comes before the study: what could not be sent is no evidence.
+  const poor = await single(t, 'openai', { parts: ['study'], capMicro: 9_000 });
+  assert.notEqual(poor.report.rows.find((r) => r.id === 'K01')?.result, 'recorded');
+  assert.equal(poor.complete(), false);
+});
+
+test('probe.ratio: what a model was seen to count is held for its next requests, on both ways to it', async (t) => {
+  const { ledger, server, report } = await single(t, 'openai', { parts: ['contract', 'study'] });
+  assert.ok(ledger.requests > 0);
+  const bodies = server.calls().map((c) => Buffer.byteLength(c.body));
+  assert.equal(ledger.holds.length, bodies.length);
+  // 1,000 tokens of output at 10 dollars, and input at twice its 2 dollars, as it may be written to a cache.
+  const perByte = (n: number): number => ((ledger.holds.at(n) ?? 0) - 10_000 - 2) / 4 / (bodies.at(n) ?? 1);
+  assert.ok(Math.abs(perByte(0) - 1.5 / 4) < 0.01);
+  assert.ok(Math.abs(perByte(1) - 1.5 / 4) > 0.01);
+  // The last ones are those that the product never sends.
+  assert.ok(Math.abs(perByte(-1) - (report.tokensPerByte?.highest ?? 0)) < 0.01);
+});
+
+test('probe.refused_raw: a raw request that is refused costs what was held, as nobody calls it free', async (t) => {
+  const { ledger } = await single(t, 'openai', { parts: ['study'], status: 502, roles: ['background'] });
+  const raw = ledger.holds.slice(-asksFake('openai', { capabilities: ['reasoning'] } as ModelInfo).length);
+  assert.ok(ledger.spentMicro >= raw.reduce((a, b) => a + b, 0));
+});
+
+test('probe.at_the_door: refusals taken as free are counted apart, and still count towards the cap', async (t) => {
+  const { ledger } = await single(t, 'openai', { parts: ['study'], status: 429 });
+  const n = asksFake('openai', { capabilities: ['reasoning'] } as ModelInfo).length;
+  const sum = ledger.holds.slice(-n).reduce((a, b) => a + b, 0);
+  assert.deepEqual([ledger.assumedFree, ledger.assumedFreeMicro], [n, sum]);
+  const small = new Ledger({ capMicro: 100, warnMicro: 80, warn: () => {} });
+  small.settle(small.reserve(60), 0, 60);
+  assert.equal(small.spentMicro, 0);
+  assert.throws(() => small.reserve(50), codeIs('out_of_budget'));
+});
+
+test('cache.verdict: zero is a count, a missing count is unknown, and the gate looks at unrounded shares', () => {
+  const ten = (v: number | null): (number | null)[] => Array.from({ length: 10 }, () => v);
+  assert.equal(verdictOf(ten(0)), 'fail');
+  assert.equal(verdictOf(ten(null)), 'unknown');
+  assert.equal(verdictOf(ten(6996 / 10_000)), 'fail');
+  assert.equal(verdictOf(ten(0.7)), 'pass');
+  // The first two turns fill the cache. A vendor that states a count once states it always; a gap is a zero.
+  assert.equal(verdictOf([null, 0, ...ten(0.9).slice(2)]), 'pass');
+  assert.equal(verdictOf([null, 0.9, null, ...ten(0.9).slice(3)]), 'fail');
 });

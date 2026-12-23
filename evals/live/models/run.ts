@@ -1,5 +1,5 @@
 import type { TestContext } from 'node:test';
-import type { ModelInfo } from '../../../daemon/src/models/types.ts';
+import type { ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
 import { type CacheStudy, studyCache } from './cache.ts';
 import { CASES, type Case, type Try } from './cases.ts';
 import { type LiveLab, ROLES, type ProviderSpec, type Role, liveLab } from './lab.ts';
@@ -10,7 +10,8 @@ export type Part = 'contract' | 'study' | 'cache';
 export const PARTS: readonly Part[] = ['contract', 'study', 'cache'];
 const ATTEMPTS = 3;
 
-type Result = 'pass' | 'fail' | 'unsupported' | 'recorded' | 'not run';
+/** `pending`: another lane owns the call, and its result comes from there. */
+type Result = 'pass' | 'fail' | 'unsupported' | 'recorded' | 'not run' | 'pending';
 /** What is kept: ids, results, numbers and codes. No prompt, no answer, no header. */
 export interface Row {
   provider: string;
@@ -85,11 +86,21 @@ async function one(o: RunOptions, c: Try, role: Role, k: Case): Promise<Row> {
   return row;
 }
 
+/** The provider's own search is the call of L16, never one of the model layer. */
+const SEARCH = {
+  id: 'O03',
+  kind: 'optional',
+  result: 'pending',
+  tries: [],
+  seen: { from: 'L16' },
+} satisfies Partial<Row>;
+
 /** One provider: all cases on the cheapest model, the short set on the others, the strongest last. */
 async function provider(o: RunOptions, lab: LiveLab, report: ProviderReport, role: Role): Promise<void> {
   const model = lab.roles[role];
   if (model === undefined) return;
   report.models[role] = model.model;
+  const named = { provider: lab.spec.slug, role, model: model.model };
   const run = async (c: Try, k: Case): Promise<void> => {
     report.rows.push(await one(o, c, role, k));
   };
@@ -103,20 +114,24 @@ async function provider(o: RunOptions, lab: LiveLab, report: ProviderReport, rol
     const stands = role === 'background' && k.short !== true && other !== undefined;
     await run(stands ? { ...c, model: other, ref: { ...c.ref, model: other.model } } : c, k);
   }
-  if (o.parts.includes('study') && !o.ledger.full) {
-    o.before?.(lab, 'raw', model);
+  if (role === 'background' && o.parts.includes('contract')) report.rows.push({ ...SEARCH, ...named });
+  if (o.parts.includes('study')) {
+    if (!o.ledger.full) o.before?.(lab, 'raw', model);
     const seen: Record<string, string> = {};
+    let answered = true;
     for (const a of asks(lab.spec.wire, model.capabilities.includes('reasoning'))) {
-      if (o.ledger.full) break;
       try {
         seen[a.id] = await askRaw(lab, model, a);
+        if (seen[a.id]?.startsWith('no answer') === true) answered = false;
       } catch (e) {
         seen[a.id] = `not sent: ${words(e)}`;
+        answered = false;
+        if (o.ledger.full) break;
       }
     }
-    const row = { provider: lab.spec.slug, role, model: model.model, id: 'K01', kind: 'study' as const };
-    report.rows.push({ ...row, result: 'recorded', tries: ['pass'], seen });
-    o.tell(`${lab.spec.slug} ${role} K01: recorded`);
+    const result = answered ? ('recorded' as const) : ('not run' as const);
+    report.rows.push({ ...named, id: 'K01', kind: 'study', result, tries: answered ? ['pass'] : [], seen });
+    o.tell(`${lab.spec.slug} ${role} K01: ${result}`);
   }
   if (role === 'background' && o.parts.includes('cache')) {
     report.cache = { verdict: 'not run' };
@@ -133,20 +148,20 @@ async function provider(o: RunOptions, lab: LiveLab, report: ProviderReport, rol
 
 /** All providers side by side, role after role, so that a stop at the cap costs the least. */
 export async function runAll(o: RunOptions): Promise<ProviderReport[]> {
-  const made = await Promise.all(
-    o.providers.map(async ({ spec, key }) => {
-      const report: ProviderReport = { provider: spec.slug, models: {}, rows: [] };
-      try {
-        const lab = await liveLab(o.t, { spec, key, ledger: o.ledger });
-        if (lab.roles.background === undefined)
-          report.trouble = 'no model has a price; name its models and their prices in the settings file';
-        return { lab, report };
-      } catch (e) {
-        report.trouble = words(e);
-        return { lab: null, report };
-      }
-    }),
-  );
+  const made: { lab: LiveLab | null; report: ProviderReport }[] = [];
+  // One after the other: a daemon that starts replaces the routes of the process, and each lab asks for its own.
+  for (const { spec, key } of o.providers) {
+    const report: ProviderReport = { provider: spec.slug, models: {}, rows: [] };
+    let lab: LiveLab | null = null;
+    try {
+      lab = await liveLab(o.t, { spec, key, ledger: o.ledger });
+      if (lab.roles.background === undefined)
+        report.trouble = 'no model has a price; name its models and their prices in the settings file';
+    } catch (e) {
+      report.trouble = words(e);
+    }
+    made.push({ lab, report });
+  }
   for (const role of ROLES.filter((r) => o.roles.includes(r)))
     await Promise.all(
       made.map(async ({ lab, report }) => {
@@ -169,20 +184,48 @@ export async function runAll(o: RunOptions): Promise<ProviderReport[]> {
   return made.map((m) => m.report);
 }
 
-/** Every baseline case passed, every optional one where the model has what it needs, and no share is under the gate. */
-export function passed(reports: ProviderReport[]): boolean {
+/** What a run was asked for. A release needs all parts on all roles of all providers. */
+export interface Wanted {
+  providers: readonly Pick<ProviderSpec, 'slug' | 'wire'>[];
+  parts: readonly Part[];
+  roles: readonly Role[];
+}
+
+/** Whether each row that this run owes is there and good. What was not run, or not sent, is no evidence. */
+export function passed(reports: readonly ProviderReport[], want: Wanted): boolean {
+  const { parts } = want;
+  const good = (r: ProviderReport, wire: Wire): boolean => {
+    const row = (role: Role, id: string, ...fine: Result[]): boolean => {
+      const found = r.rows.filter((x) => x.role === role && x.id === id);
+      return found.length === 1 && found.every((x) => fine.includes(x.result));
+    };
+    const rows = want.roles.every((role) => {
+      if (r.models[role] === undefined) return false;
+      const cases = CASES.filter((k) => parts.includes(k.kind === 'study' ? 'study' : 'contract'))
+        .filter((k) => role === 'background' || k.short === true)
+        .every((k) => {
+          const lack: Result[] = k.needs === undefined ? [] : ['unsupported'];
+          return row(role, k.id, k.kind === 'study' ? 'recorded' : 'pass', ...lack);
+        });
+      const search = role !== 'background' || !parts.includes('contract') || row(role, 'O03', 'pending');
+      return cases && search && (!parts.includes('study') || row(role, 'K01', 'recorded'));
+    });
+    // Only a compatible endpoint may leave its count of cached tokens out.
+    const cache =
+      r.cache?.verdict === 'pass' || (r.cache?.verdict === 'unknown' && wire === 'openai_compatible');
+    const owes = parts.includes('cache') && want.roles.includes('background');
+    return r.trouble === undefined && rows && (!owes || cache);
+  };
   return (
-    reports.length > 0 &&
-    reports.every(
-      (r) =>
-        r.trouble === undefined &&
-        r.cache?.verdict !== 'fail' &&
-        r.cache?.verdict !== 'not run' &&
-        r.rows.length > 0 &&
-        r.rows.every((x) => ['pass', 'recorded', 'unsupported'].includes(x.result)),
-    )
+    want.providers.length > 0 &&
+    want.providers.every(({ slug, wire }) => {
+      const own = reports.filter((r) => r.provider === slug);
+      return own.length === 1 && own.every((r) => good(r, wire));
+    })
   );
 }
+
+const share = (s: number | null): string => (s === null ? 'not stated' : s.toFixed(3));
 
 export function table(reports: ProviderReport[]): string {
   const lines = ['| Provider | Role | Model | Case | Result | Seen |', '|---|---|---|---|---|---|'];
@@ -198,7 +241,11 @@ export function table(reports: ProviderReport[]): string {
       const c = r.cache;
       const seen =
         'shares' in c
-          ? `prefix ${c.prefixTokens} tokens; shares ${c.shares.join(' ')}; changed ${c.changed.join(' ')}; quiet ${JSON.stringify(c.quiet)}`
+          ? `prefix ${c.prefixTokens} tokens; shares ${c.shares.map(share).join(' ')}; changed ${c.changed.map(share).join(' ')}; quiet ${
+              Object.entries(c.quiet)
+                .map(([k, v]) => `${k} ${share(v)}`)
+                .join(', ') || 'not run'
+            }`
           : '';
       lines.push(
         `| ${r.provider} | background | ${r.models.background ?? ''} | O02 | ${c.verdict} | ${seen} |`,

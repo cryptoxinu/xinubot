@@ -9,9 +9,20 @@ import type {
 } from '@ai-sdk/provider';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { TokenUsage } from '../types.ts';
-import type { WireBlock, WireCall, WireEvent, WireMessage } from '../wire.ts';
+import type { Early, WireBlock, WireCall, WireEvent, WireMessage } from '../wire.ts';
 
 const INVALID_CHARS = 2_000;
+
+/** Where the provider's own usage object keeps each count, as a path with dots. */
+export interface Counts {
+  input: string;
+  output: string;
+  /** Of input and output together. */
+  total?: string;
+  cachedRead: string;
+  /** Missing: this format has no count of written tokens. */
+  cacheWrite?: string;
+}
 
 export interface Dialect {
   model(c: WireCall): LanguageModelV4;
@@ -22,6 +33,9 @@ export interface Dialect {
   vendorTool?(type: string): `${string}.${string}`;
   /** The server takes one system message at most, and text alone in a tool result. */
   plain?: true;
+  counts: Counts;
+  /** Read from what comes with the end of an answer that was refused before its first piece. */
+  early?(meta: Record<string, unknown>): Early | null;
   /** The library made this id up. */
   madeUp?(id: string, raw: ReadonlySet<string>): boolean;
 }
@@ -31,7 +45,7 @@ type User = Extract<LanguageModelV4Prompt[number], { role: 'user' }>;
 type FilePart = Extract<User['content'][number], { type: 'file' }>;
 
 /** Keys in one order, whatever order the caller used, so that equal requests are equal bytes. */
-export function sorted<T>(v: T): T {
+function sorted<T>(v: T): T {
   if (Array.isArray(v)) return v.map(sorted) as T;
   if (typeof v !== 'object' || v === null) return v;
   return Object.fromEntries(
@@ -178,11 +192,34 @@ function callOptions(c: WireCall, d: Dialect): LanguageModelV4CallOptions {
   };
 }
 
-function usageOf(u: LanguageModelV4Usage): TokenUsage | null {
-  const { total, noCache, cacheRead = 0, cacheWrite = 0 } = u.inputTokens;
-  if (total === undefined && noCache === undefined) return null;
-  const input = Math.max(0, noCache ?? (total ?? 0) - cacheRead - cacheWrite);
-  return { input, cachedRead: cacheRead, cacheWrite, output: u.outputTokens.total ?? 0, units: {} };
+const countAt = (v: unknown, path: string | undefined): number | null => {
+  if (path === undefined) return null;
+  const n = path
+    .split('.')
+    .reduce<unknown>((at, k) => (at as Record<string, unknown> | null)?.[k] ?? null, v);
+  return Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null;
+};
+
+/**
+ * The library writes 0 for a count that is missing, so the provider's own object says what was stated. A missing side
+ * is worked out from the total; when that cannot be done, nothing is known.
+ */
+function usageOf(u: LanguageModelV4Usage, at: Counts): TokenUsage | null {
+  const total = countAt(u.raw, at.total);
+  const stated = { input: countAt(u.raw, at.input) !== null, output: countAt(u.raw, at.output) !== null };
+  let all = u.inputTokens.total ?? 0;
+  let output = u.outputTokens.total ?? 0;
+  if (!stated.output && stated.input && total !== null) output = Math.max(output, total - all);
+  else if (!stated.input && stated.output && total !== null) all = total - output;
+  else if (!stated.input || !stated.output) return null;
+  const { cacheRead: cachedRead = 0, cacheWrite = 0 } = u.inputTokens;
+  const input = all - cachedRead - cacheWrite;
+  if (![input, cachedRead, cacheWrite, output].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
+  const unreported = (['cachedRead', 'cacheWrite'] as const).filter((k) => countAt(u.raw, at[k]) === null);
+  return {
+    ...{ input, cachedRead, cacheWrite, output, units: {} },
+    ...(unreported.length === 0 ? {} : { unreported }),
+  };
 }
 
 function argsOf(text: string): Json {
@@ -235,6 +272,15 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
   const used = new Set<string>();
   let texts = 0;
   let calls = 0;
+  let begun = false;
+  let reasoned = false;
+  // An id is used once in the whole history, so that every result finds its call.
+  for (const m of c.messages) for (const b of m.content) if (b.type === 'tool_call') used.add(b.id);
+  const newId = (): string => {
+    let n = calls;
+    while (used.has(`call_${c.messages.length}_${n}`)) n += 1;
+    return `call_${c.messages.length}_${n}`;
+  };
   const begin = (p: { id: string; providerMetadata?: SharedV4ProviderMetadata }, index: number): void =>
     void open.set(p.id, { index, text: '', options: p.providerMetadata });
   const note = (p: { id: string; providerMetadata?: SharedV4ProviderMetadata }) => {
@@ -243,6 +289,7 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
     return b;
   };
   for await (const part of stream) {
+    begun ||= /^(text|reasoning|tool)-/.test(part.type);
     switch (part.type) {
       case 'raw':
         for (const id of rawIds(part.rawValue)) given.add(id);
@@ -271,6 +318,7 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
         break;
       }
       case 'reasoning-start':
+        reasoned = true;
         begin(part, -1);
         break;
       case 'reasoning-delta': {
@@ -288,7 +336,7 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
       case 'tool-call': {
         const made =
           part.toolCallId === '' || used.has(part.toolCallId) || d.madeUp?.(part.toolCallId, given);
-        const id = made === true ? `call_${c.messages.length}_${calls}` : part.toolCallId;
+        const id = made === true ? newId() : part.toolCallId;
         used.add(id);
         calls += 1;
         yield { type: 'tool_call', id, name: part.toolName, args: argsOf(part.input) };
@@ -303,7 +351,18 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
         const { unified, raw } = part.finishReason;
         const other = raw === 'schema_enforcement_failed' ? 'bad_shape' : 'broken';
         const reason = unified === 'other' ? other : REASONS[unified];
-        yield { type: 'finish', reason, usage: usageOf(part.usage) };
+        const meta = Object.assign({}, ...Object.values(part.providerMetadata ?? {})) as Record<
+          string,
+          unknown
+        >;
+        const early = begun || reason !== 'refused' ? null : (d.early?.(meta) ?? null);
+        // Without the provider's own sign of the end, its counts are those of a moment.
+        const ended = unified !== 'interrupted' && !(unified === 'error' && raw === undefined);
+        yield {
+          ...{ type: 'finish', reason, usage: ended ? usageOf(part.usage, d.counts) : null },
+          reasoned: reasoned || (part.usage.outputTokens.reasoning ?? 0) > 0,
+          ...(early === null ? {} : { early }),
+        };
         return;
       }
       // How a call grows does not matter: it is delivered whole. The rest are parts we never ask for.

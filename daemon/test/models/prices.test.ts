@@ -211,10 +211,15 @@ test('prices.routes: a price that the catalogue states is not overwritten, and w
   await lab.ready();
   const { store } = lab.f;
   assert.ok(store !== null);
-  const prices = new PriceBook(() => store, lab.clock);
+  const prices = new PriceBook(
+    () => store,
+    lab.clock,
+    () => endpoint,
+  );
   const row = { provider: 'one', model: 'new' };
+  const endpoint = lab.server.baseUrl('anthropic');
   store.tx((tx) =>
-    prices.put(tx, { ...NO_PRICE, input: 5, output: 6, ...row, source: 'catalogue', validFrom: 0 }),
+    prices.put(tx, { ...NO_PRICE, input: 5, output: 6, ...row, source: 'catalogue', endpoint, validFrom: 0 }),
   );
   await assert.rejects(post(lab, { kind: 'price', ...row, input: 1, output: 1 }), codeIs('conflict'));
   // A unit that the catalogue does not price is added, and the prices of tokens stay the catalogue's.
@@ -226,6 +231,7 @@ test('prices.routes: a price that the catalogue states is not overwritten, and w
       output: 8,
       ...row,
       source: 'catalogue',
+      endpoint,
       validFrom: lab.clock.now(),
     }),
   );
@@ -280,8 +286,13 @@ test('models.suggested: the dearest writes, the cheapest works in the background
     models: names.map((m) => ({ provider: 'fake', model: m, contextTokens: 9_000, capabilities: [] })),
     turns: [],
   });
-  lab.profile('fake', 'openai_compatible');
-  type Entry = { models: { model: string; role?: string }[]; dataClasses: string[]; trains: string };
+  const profile = lab.profile('fake', 'openai_compatible');
+  type Entry = {
+    models: { model: string; role?: string }[];
+    dataClasses: string[];
+    trains: string;
+    profiles?: Record<string, boolean>;
+  };
   const ask = async (): Promise<{ space: string; entry: Entry }[]> =>
     (await lab.route('GET /models', { provider: 'fake', spaces: 'personal,work' }))['suggested'] as never;
   assert.equal(await lab.daemon.need('models'), 'ready');
@@ -307,6 +318,8 @@ test('models.suggested: the dearest writes, the cheapest works in the background
     ],
   );
   assert.equal(work?.entry.trains, 'unknown');
+  // The Work space has to be told that it may use this profile; the Personal space may by itself.
+  assert.deepEqual([personal?.entry.profiles, work.entry.profiles], [undefined, { [profile]: true }]);
 
   const chain = [{ provider: 'fake', model: 'main' }];
   const policy = { spaces: ['personal'], dataClass: 'personal', private: false } as const;

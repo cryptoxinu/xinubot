@@ -1,7 +1,7 @@
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Store } from '../store/index.ts';
-import { loadAdapter } from './adapters/index.ts';
+import { RELEASED, loadAdapter } from './adapters/index.ts';
 import { Breakers } from './breakers.ts';
 import { Catalogue } from './catalogue.ts';
 import { Chain } from './chain.ts';
@@ -12,7 +12,7 @@ import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
 import { mountRoutes } from './routes.ts';
-import type { AllowedChain, ModelClient, ModelControl, Prices, SecretSource } from './types.ts';
+import type { AllowedChain, ModelClient, ModelControl, Prices, SecretSource, Wire } from './types.ts';
 import { SHIPPED, type VendorList } from './vendor-list.ts';
 import type { AdapterLoader } from './wire.ts';
 
@@ -30,7 +30,9 @@ declare module '../host.ts' {
 }
 
 /** Every bot's way to a model, on any provider. Tests give a loader and a list of their own. */
-export function modelsModule(o: { load?: AdapterLoader; list?: VendorList } = {}): DaemonModule {
+export function modelsModule(
+  o: { load?: AdapterLoader; list?: VendorList; wires?: readonly Wire[] } = {},
+): DaemonModule {
   let catalogue: Catalogue;
   return {
     name: 'models',
@@ -40,23 +42,24 @@ export function modelsModule(o: { load?: AdapterLoader; list?: VendorList } = {}
       const { clock } = h;
       const store = (): Store => h.store;
       const audit = (): AuditSink | null => h.optional('audit');
-      const profiles = new Profiles(store);
+      const profiles = new Profiles(store, o.wires ?? RELEASED);
       const breakers = new Breakers(store, clock);
-      const prices = new PriceBook(store, clock);
-      const filter = new PolicyFilter(store);
+      const prices = new PriceBook(store, clock, profiles.endpoint);
+      const filter = new PolicyFilter(store, profiles);
       const health = new Health(store, () => h.log);
       const secrets = (): SecretSource => h.port('secretSource');
+      const list = o.list ?? SHIPPED;
       const parts = { clock, profiles, breakers, prices, filter, health };
       catalogue = new Catalogue({
         ...parts,
         store,
         log: () => h.log,
-        list: o.list ?? SHIPPED,
+        list,
         key: (p) => chain.key(p),
       });
       const chain: Chain = new Chain({ ...parts, catalogue, secrets });
       const client = new FallbackClient({
-        ...{ ...parts, catalogue, chain, load: o.load ?? loadAdapter, log: () => h.log },
+        ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log: () => h.log },
         redactor: () => h.port('redactor'),
         blobs: () => h.port('blobs'),
         redacted: (hits) => {
@@ -70,7 +73,7 @@ export function modelsModule(o: { load?: AdapterLoader; list?: VendorList } = {}
       h.provide('modelClient', client);
       h.provide('prices', prices);
       h.provide('allowedChain', filter.allowed);
-      h.provide('modelControl', control({ profiles, breakers, prices, health, client }));
+      h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       mountRoutes({ clock, profiles, catalogue, prices, audit });
     },
     work(_h, t) {

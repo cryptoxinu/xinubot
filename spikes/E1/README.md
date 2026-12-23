@@ -8,7 +8,8 @@ It drives the product's own client and adapters, so a case that passes here pass
 
 ## Start it
 
-1. Make a key for this project at each provider and set a spending limit there.
+1. Make a key for this project at each provider and set a spending limit there. This limit is needed: the cap below
+   counts with a guess of the tokens in a request, so requests under way can pass it by the error of that guess.
 2. Store each one. The command asks for the key, so that it is in no file and no shell history:
    `security add-generic-password -s xinu-spike-e1 -a <provider> -w`, with `anthropic`, `openai`, `google` or `ambient`.
 3. Use the Node version of `.node-version` and run `pnpm install` once.
@@ -27,7 +28,8 @@ It drives the product's own client and adapters, so a case that passes here pass
 | `--settings` | A JSON file with other models, prices or servers. A key in it is refused |
 | `--out` | Writes the results. Ids, numbers and codes only; no prompt, answer, header or key |
 
-Exit code 0: everything asked for passed on every provider. 1: something failed, was not run or had no key. 2: it could
+Exit code 0: every case that was asked for ran and passed on every provider. 1: something failed, is missing, was not
+run or had no key. At the cap nothing more is sent, also nothing cheaper. 2: it could
 not start.
 
 ## Settings file
@@ -56,10 +58,14 @@ a price). Prices are dollars for a million tokens, in and out, for models that t
 | Q6 forced tool choice, reasoning off, levels, tight limits | `K01`, `K02` |
 | Rule 27 of L04 | row 1 `H02`; 2, 3 and 4 `K01` and `K02`; 5 `B03`; 6 `K01` (`five_marks`) and `O02` |
 
-It tries only the Vercel AI SDK packages, not Pi AI: see entry 11 of `docs/plan/CHANGES.md`. A provider's own search (O03) is
-left to L16. The cost it reports is an upper bound, because the `K01` requests are booked at their worst case.
+It tries only the Vercel AI SDK packages, which D06 names. A provider's own search (O03) is
+left to L16, and its row says `pending`. The cost it reports counts the `K01` requests, and each refusal that the vendor
+does not document as free, at their worst case.
 
 ## Afterwards
+
+The last line counts the refusals that were taken as free and what they would have cost. If an invoice charges for them,
+empty `TAKEN_AS_FREE` in `daemon/src/models/vendor-list.ts`.
 
 Write `docs/plan/spike-results/E1.md` from the table, correct `daemon/data/vendor-models.json` and rule 27 where a row is
 disproved, delete the Keychain items (`security delete-generic-password -s xinu-spike-e1 -a <provider>`), and delete

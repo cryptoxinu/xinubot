@@ -10,7 +10,7 @@ const ROLES = ['primary', 'writing', 'background'] as const;
  * is no other.
  */
 export function suggestEntry(
-  o: { provider: string; space: string; models: ModelInfo[] },
+  o: { provider: string; space: string; models: ModelInfo[]; profile: string },
   prices: PriceBook,
 ): { space: string; entry: JsonObject } {
   const cost = (m: ModelInfo): number => prices.current(m)?.output ?? 0;
@@ -29,6 +29,8 @@ export function suggestEntry(
     entry: {
       ...{ slug: o.provider, kind: 'model', trains: 'unknown' },
       dataClasses: ['public', o.space === 'work' ? 'work' : 'personal'],
+      // The Personal space may use a new profile without being told.
+      ...(o.space === 'personal' ? {} : { profiles: { [o.profile]: true } }),
       models: models.length > 0 ? models : o.models.map((m) => ({ model: m.model })),
     },
   };

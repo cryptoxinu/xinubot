@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ContextPolicy } from '../../src/models/types.ts';
 import { errorOf, refOf, textOf } from '../support/model-lab.ts';
-import { ONE, TWO, fails, says, twoProviders } from '../support/two-providers.ts';
+import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
 const work: ContextPolicy = { spaces: ['work'], dataClass: 'work', private: false };
 const secret: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true };
@@ -85,4 +85,59 @@ test('policy.trains: only a signed "no" lets a private context through, first, o
   lab.gate.onBefore = () => lab.allow('personal', 'one', { trains: 'unknown' });
   assert.equal(errorOf(await lab.ask({ chain: [TWO, ONE], policy: secret }))?.code, 'provider_error');
   lab.script.check();
+});
+
+test('policy.profile: a space says which profiles it may use, and the next allowed one takes over', async (t) => {
+  const lab = await twoProviders(t, []);
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  await lab.ready();
+  const at = (profile: string) => ({ ...ONE, profile });
+  const chain = [at(lab.first), at(second)];
+  const whys = (policy: ContextPolicy) =>
+    lab.host
+      .port('modelControl')
+      .choices(chain, policy)
+      .map((c) => c.skipped?.why);
+  const personal: ContextPolicy = { ...secret, private: false };
+  // Nothing is said of either: the Personal space may use them and the Work space may not.
+  for (const space of ['personal', 'work']) lab.allow(space, 'one', { profiles: {} });
+  assert.deepEqual(
+    [whys(personal), whys(work)],
+    [
+      [undefined, undefined],
+      ['policy', 'policy'],
+    ],
+  );
+  const none = errorOf(await lab.ask({ chain, policy: work }));
+  assert.equal(none?.code, 'provider_not_allowed');
+  assert.match(none.detail, new RegExp(`work has not allowed the profile ${second}`));
+  assert.equal(lab.server.calls().length, 0);
+  // An entry without a profile means the first one, so the question is about that one.
+  assert.equal(errorOf(await lab.ask({ chain: [ONE], policy: work }))?.code, 'provider_not_allowed');
+  assert.deepEqual(lab.host.port('allowedChain')([ONE, ...chain], work), []);
+
+  lab.allow('work', 'one', { profiles: { [second]: true } });
+  lab.script.add(says('second'));
+  assert.equal(refOf(await lab.ask({ chain, policy: work }))?.profile, second);
+  assert.deepEqual(lab.host.port('allowedChain')([ONE, ...chain], work), [at(second)]);
+  // Both spaces of a context have to allow it, and the owner has to have signed.
+  lab.allow('personal', 'one', { profiles: { [second]: false } });
+  assert.deepEqual(whys({ ...work, spaces: ['work', 'personal'] }), ['policy', 'policy']);
+  assert.deepEqual(whys(personal), [undefined, 'policy']);
+  lab.allow('work', 'one', { profiles: { [second]: true }, signed: false });
+  assert.deepEqual(whys(work), ['policy', 'policy']);
+  // A change while the budget is asked counts for this attempt.
+  lab.allow('work', 'one', { profiles: { [second]: true } });
+  lab.gate.onBefore = () => lab.allow('work', 'one', { profiles: { [second]: false } });
+  const late = errorOf(await lab.ask({ chain, policy: work }));
+  assert.equal(late?.code, 'provider_not_allowed');
+  assert.deepEqual(
+    late.skipped?.map((x) => [x.ref.profile, x.why]),
+    [
+      [lab.first, 'policy'],
+      [second, 'policy'],
+    ],
+  );
+  assert.equal(lab.server.calls().length, 1);
+  lab.gate.check();
 });

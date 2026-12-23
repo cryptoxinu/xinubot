@@ -87,7 +87,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
 | `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `profile?` (the sign-in, an id of `accounts`), `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`, `assumed_free_micro?` (what a request refused before any answer would have cost; its `cost_micro` is 0). The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
 | `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `provider?`, `model?`, `profile?`, `request_bytes?`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` and the hold's own provider, model and profile (R-070) |
-| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`. A price of zero exists only with source `owner` (R-117) |
+| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`, `endpoint?` (the base address a catalogue price was stated for: it counts only while the slug has that address). A price of zero exists only with source `owner` (R-117) |
 | `credits` | `provider`, `profile?`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance, for one profile or for the provider as a whole. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
@@ -317,7 +317,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /accounts/{id}/oauth/start`, `/oauth/finish`, `/reauth` **T** | Sign in to an account. The consent screen runs in the system browser session of either app; the daemon keeps the PKCE verifier and exchanges the code (R-065). The app reserves its loopback port or link first and names it in `start` as `redirect`: `{kind: 'app_scheme'}` or `{kind: 'loopback', port}`. For a sign-in by code, `start` answers the code to show. `finish` takes `{state, code, iss?}`, `{state, error}` or `{choiceId, choice}` and answers `connected`, or `pending_identity` with a fresh `choiceId`, `why` (`space`, `other_account`) and the choices `move`, `keep` and `cancel` (R-110). `state` is spent by the first `finish`; `choiceId` works once, for a choice only. `/reauth` takes `mode` (`check`, `sign_in`); a guide's check goes the same way |
 | `POST /accounts/{id}/pause` | Pause a connection or one part of a suite. An ordinary device request, also from a `cli` device; no signature; takes effect at once: the connector is stopped before the answer and running calls are cancelled. A mail or Slack send cut off without an answer is `unconfirmed`; a text already in the helper keeps its result. Resume is a signed policy change for that row alone, never sends again, and is the only thing that clears the flag (R-110) |
 | `GET /usage` | Cost by day, bot, automation, provider; money left; credit left with each provider; the date a limit is reached at this week's pace; the possible overrun of the calls in flight; how many requests of this month were refused before any answer and taken as free, and what they would have cost; the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
-| `GET /models?provider=&spaces=` | The catalogue of a provider whose key is stored, each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
+| `GET /models?provider=&spaces=&profile=` | The catalogue of a provider as one profile sees it: the one named, else the first in use, so that an answer always speaks of the key it was asked for; each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
 | `GET /prices`, `POST /prices` | Prices in force and their source; the owner enters a price for a model or a unit that has none, zero included, which ends `price_unknown` (R-070), the accepted "up to about X" of a service billed by the item, or the credit loaded with a provider |
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, private-network key, sign-ins, grants, restore drill) (R-122) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
@@ -540,7 +540,23 @@ interface ModelClient {
   catalogue(): Promise<ModelInfo[]>;
   // Events: text, tool_call, usage, stop, error, and opaque, which is provider state: sent back unchanged, kept only
   // within one run on the same provider.
+  // An `error` after which no entry of the chain is left carries `skipped`: one reason for each entry.
+  // Two profiles of one organisation may share the vendor's cache: no one may rely on their being apart.
   stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+}
+interface Skipped { ref: ModelRef; detail: string; until?: number;           // until: when it may be asked again
+  why: 'policy' | 'paused' | 'auth' | 'cooling' | 'quota' | 'limit' | 'left_out' | 'price' | 'unsupported' | 'model' |
+    'failed' }                                          // limit and left_out are for the part that orders the chain
+interface ModelControl {                                // the port `modelControl`, for `daemon/src/model-control/`
+  profiles(): ProfileState[];                           // state, `usable`, until, quota seen, own and shared credit
+  models(profile: string): ModelInfo[];                 // what this one profile offers
+  choices(chain: readonly ModelRef[], policy: ContextPolicy): { ref: ModelRef; skipped?: Skipped }[];
+                                                        // the chain with every profile written out; changes nothing
+  health(): { component: string; state: string; detail: string }[];
+  // Runs once for a request. It may reorder, leave out, and put several profiles in place of an entry without one.
+  // What the chain does not cover is ignored, and each model of each profile is asked once.
+  orderChain(fn: (chain: readonly ModelRef[], req: { policy: ContextPolicy; effort?: Effort }) =>
+    readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] }): void;
 }
 // runtime/
 interface AgentRuntime {
@@ -743,8 +759,8 @@ components and states.
 `unauthenticated`, `device_revoked`, `bad_signature`, `stale_epoch`, `stale_policy`, `snapshot_required`,
 `pairing_pending`, `not_found`, `conflict`, `superseded`, `invalid_argument`, `ambiguous_target`, `policy_blocked`,
 `needs_approval`, `approval_expired`, `approval_mismatch`, `duplicate_unresolved`, `use_search`, `out_of_budget`,
-`price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`, `context_too_long`,
-`provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
+`accounting_failed`, `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`,
+`context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
 `disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
@@ -788,7 +804,10 @@ An edit made on disk outside the app is a proposal of kind `home_edit` and takes
 accepted) and `models[]` of `model` and `role?` (`primary`, `writing`, `background`, as in `BOT.yaml`), `spaces[]`, and
 `retention` and `region` as text for the owner (SEC-110). A model or embedding provider whose `trains` is not `no`
 receives no context labelled `private`, on any path; search providers and readers follow R-023. Only the owner's
-signature sets `no` (R-114, R-117).
+signature sets `no` (R-114, R-117). `profiles?` says for each sign-in (the id of its `accounts` row) `true` or `false`:
+whether this space may use it. A sign-in of a provider belongs to the installation and to no space, whatever
+`accounts.space` holds. Where nothing is said of a profile, the Personal space may use it, and any other space only
+once an entry signed by the owner says `true`.
 
 **Models of a starter bot** (`BOT.yaml`, `model`), as set at install (R-117): `primary` is the provider's middle model,
 `writing` the strongest the owner has, and `background` the provider's cheapest suitable one.

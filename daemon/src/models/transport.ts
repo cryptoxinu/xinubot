@@ -21,7 +21,7 @@ export function connectionCode(e: unknown): string | null {
   }
   return null;
 }
-export const neverArrived = (e: unknown): boolean => NEVER_ARRIVED.has(connectionCode(e) ?? '');
+const neverArrived = (e: unknown): boolean => NEVER_ARRIVED.has(connectionCode(e) ?? '');
 
 function durationMs(text: string): number | null {
   const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/g)];

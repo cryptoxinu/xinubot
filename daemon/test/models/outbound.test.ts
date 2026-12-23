@@ -82,10 +82,10 @@ test('attempts.exactly_once: an answer, an error, an abort, a timeout, a refused
   assert.equal(gate.after_.at(-1)?.r, null);
   gate.onBefore = () => undefined;
   gate.check();
-  // Where usage came it is billed, where the provider refused it is free, and else the worst case stands.
+  // Where usage came it is billed, and else the worst case stands.
   const [ok, refused, broken] = gate.after_.map((a) => a.r);
   assert.equal(ok?.estimated, false);
-  assert.deepEqual([refused?.costMicro, refused?.estimated], [0, true]);
+  assert.deepEqual([refused?.costMicro, refused?.estimated], [gate.before_[1]?.worstCaseMicro, true]);
   assert.equal(broken?.costMicro, gate.before_[2]?.worstCaseMicro);
   assert.deepEqual(gate.before_.map((b) => b.attempt).slice(0, 4), [1, 1, 1, 2]);
 

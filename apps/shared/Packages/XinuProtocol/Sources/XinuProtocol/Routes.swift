@@ -2155,14 +2155,16 @@ public struct ReauthRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// spaces is a list with commas, one space at least.
+/// spaces is a list with commas, one space at least. Without a profile it speaks of the first in use.
 public struct ModelsQuery: Codable, Sendable, Equatable {
   public var provider: Slug
   public var spaces: String
+  public var profile: AccountId?
 
-  public init(provider: Slug, spaces: String) {
+  public init(provider: Slug, spaces: String, profile: AccountId? = nil) {
     self.provider = provider
     self.spaces = spaces
+    self.profile = profile
   }
 }
 

@@ -573,6 +573,7 @@
         "unit_prices": { "type": "json", "optional": true, "mark": "metadata" },
         "tiers": { "type": "json", "optional": true, "mark": "metadata" },
         "valid_from": { "type": "integer", "mark": "metadata" },
+        "endpoint": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },

@@ -4,11 +4,9 @@ import type { AuditSink, Clock } from '../ports.ts';
 import { mount } from '../routes.ts';
 import type { Catalogue } from './catalogue.ts';
 import { type PriceBook, type PriceRow, type PriceSet, readPriceEntry } from './prices.ts';
-import type { Profiles } from './profiles.ts';
+import { type Profile, type Profiles, SLUG } from './profiles.ts';
 import { suggestEntry } from './suggest.ts';
 import type { ModelInfo } from './types.ts';
-
-const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 interface Parts {
   clock: Clock;
@@ -18,45 +16,45 @@ interface Parts {
   audit: () => AuditSink | null;
 }
 
+const rates = (r: PriceRow | PriceSet['steps'][number]): JsonObject => ({
+  ...{ input: r.input, cachedRead: r.cached, cacheWrite: r.write, cacheWriteLong: r.writeLong },
+  output: r.output,
+});
 const shown = (r: PriceRow): JsonObject => ({
   ...{ provider: r.provider, model: r.model, source: r.source, version: r.version, validFrom: r.validFrom },
-  ...{
-    input: r.input,
-    cachedRead: r.cached,
-    cacheWrite: r.write,
-    cacheWriteLong: r.writeLong,
-    output: r.output,
-  },
+  ...rates(r),
   units: { ...r.units },
   upTo: r.upTo,
-  steps: r.steps.map(({ above, input, cached, write, output }) => ({
-    ...{ above, input, cachedRead: cached, cacheWrite: write, output },
-  })),
+  steps: r.steps.map((s) => ({ above: s.above, ...rates(s) })),
 });
 
 export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts): void {
-  mount<{ provider: string; spaces: string }, { models: ModelInfo[]; suggested: JsonObject[] }>(
-    'GET /models',
-    {
-      async prepare({ provider }) {
-        const own = profiles.read().profiles.filter((p) => p.provider === provider && !p.paused);
-        if (own.length === 0) throw new XinuError('not_found', `there is no profile in use for ${provider}`);
-        const tries = await Promise.allSettled(own.map((p) => catalogue.refresh(p)));
-        const failed = tries.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
-        if (failed.length < own.length) return;
-        const why = failed[0] instanceof XinuError ? failed[0].message : 'its catalogue could not be read';
+  mount<
+    { provider: string; spaces: string; profile?: string },
+    { models: ModelInfo[]; suggested: JsonObject[] }
+  >('GET /models', {
+    // One profile alone: the list of another says nothing about this key, nor can this key use it.
+    async prepare({ provider, profile }): Promise<Profile> {
+      const p = profiles.find({ provider, model: '', ...(profile === undefined ? {} : { profile }) });
+      if (p === null) throw new XinuError('not_found', `there is no such profile in use for ${provider}`);
+      try {
+        await catalogue.refresh(p);
+      } catch (e) {
+        const why = e instanceof XinuError ? e.message : 'its catalogue could not be read';
         throw new XinuError('provider_error', `${provider}: ${why}`);
-      },
-      handle(_t, { provider, spaces }) {
-        const asked = [...new Set(spaces.split(',').map((s) => s.trim()))];
-        if (asked.some((s) => !SLUG.test(s)))
-          throw new XinuError('invalid_argument', 'a space is not named rightly');
-        const models = catalogue.models(provider);
-        const suggested = asked.map((space) => suggestEntry({ provider, space, models }, prices));
-        return { status: 200, response: { models, suggested } };
-      },
+      }
+      return p;
     },
-  );
+    handle(_t, { provider, spaces }, _c, prepared) {
+      const asked = [...new Set(spaces.split(',').map((s) => s.trim()))];
+      if (asked.some((s) => !SLUG.test(s)))
+        throw new XinuError('invalid_argument', 'a space is not named rightly');
+      const { profile } = prepared as Profile;
+      const models = catalogue.modelsOf(prepared as Profile);
+      const suggested = asked.map((space) => suggestEntry({ provider, space, models, profile }, prices));
+      return { status: 200, response: { models, suggested } };
+    },
+  });
 
   mount<unknown, JsonObject>('GET /prices', {
     handle() {

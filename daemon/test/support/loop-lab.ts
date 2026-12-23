@@ -204,6 +204,9 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
           dataClasses: ['public', 'personal', 'work'],
           trains: 'no',
           models: entries,
+          profiles: Object.fromEntries(
+            Array.from({ length: o.signIns?.[slug] ?? 1 }, (_, i) => [profileOf(slug, i), true]),
+          ),
         },
         ...more,
       };

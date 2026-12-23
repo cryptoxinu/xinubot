@@ -30,6 +30,11 @@ export interface WireCall {
   transport: Transport;
 }
 
+/** The provider refused before the first piece of its answer. */
+export interface Early {
+  category: string | null;
+}
+
 export type WireEvent =
   | { type: 'text'; index: number; text: string; done: boolean }
   | { type: 'tool_call'; id: string; name: string; args: Json }
@@ -39,7 +44,11 @@ export type WireEvent =
   | {
       type: 'finish';
       reason: 'end' | 'tool_calls' | 'length' | 'refused' | 'broken' | 'bad_shape';
+      /** Final counts alone. What an unfinished answer said of itself is null here. */
       usage: TokenUsage | null;
+      /** The model is seen to have reasoned: in a piece of it, or in the count. */
+      reasoned?: boolean;
+      early?: Early;
     };
 
 /** Speaks one wire format. Nothing of the library behind it leaves the folder `adapters/`. */

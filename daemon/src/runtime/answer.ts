@@ -5,6 +5,7 @@ import type { Logger } from '../log.ts';
 import type {
   AllowedChain,
   AttemptGate,
+  Bill,
   CanonicalMessage,
   ContentBlock,
   ModelClient,
@@ -47,7 +48,15 @@ export type Answer =
       size?: NonNullable<StoredStep['size']>;
     }
   | { kind: 'stopped'; output: CanonicalMessage | null }
-  | { kind: 'failed'; error: ErrorBody; ref?: ModelRef; hadOutput: boolean; estimate: number };
+  | {
+      kind: 'failed';
+      error: ErrorBody;
+      ref?: ModelRef;
+      hadOutput: boolean;
+      /** Every entry of the chain was tried or passed over. */
+      nobody?: true;
+      estimate: number;
+    };
 
 /**
  * Connects the requests of one run to its budget (L04 asks for one object for each run). The last refusal is kept, as an
@@ -79,7 +88,7 @@ class BudgetGate implements AttemptGate {
     return Promise.resolve(r.id);
   }
   // Async, so that what the budget throws reaches the client as a settlement that failed.
-  async after(ticket: string, r: Settled | null): Promise<void> {
+  async after(ticket: string, r: Bill | null): Promise<void> {
     const t = this.#tickets.get(ticket);
     this.#tickets.delete(ticket);
     if (r === null || t === undefined) {
@@ -97,8 +106,6 @@ class BudgetGate implements AttemptGate {
   }
 }
 type Attempt = Parameters<AttemptGate['before']>[0];
-/** The price of a refusal that is taken as free comes with L04's bill. */
-type Settled = NonNullable<Parameters<AttemptGate['after']>[1]> & { assumedFreeMicro?: number };
 
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {
@@ -174,11 +181,15 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ctx.endStep(stepId, { status, resultBlob: before }, (t) => p.contexts.swap(t, stepId, before, next));
     blob = next.sha256;
   };
-  const failed = (error: ErrorBody, o: { ref?: ModelRef; hadOutput?: boolean } = {}): Answer => {
+  const failed = (
+    error: ErrorBody,
+    o: { ref?: ModelRef; hadOutput?: boolean; nobody?: true } = {},
+  ): Answer => {
     close('failed');
     return {
       ...{ kind: 'failed', error, hadOutput: o.hadOutput === true, estimate },
       ...(o.ref === undefined ? {} : { ref: o.ref }),
+      ...(o.nobody === undefined ? {} : { nobody: o.nobody }),
     };
   };
 
@@ -206,9 +217,10 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         yield { type: 'usage', ref, usage, costMicro };
       } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason };
       else {
-        const { code, detail, retryable, hadOutput, ref } = e;
+        const { code, detail, retryable, hadOutput, ref, skipped } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
-        const o = { hadOutput, ...(ref === undefined ? {} : { ref }) };
+        const nobody = skipped === undefined ? {} : { nobody: true as const };
+        const o = { hadOutput, ...(ref === undefined ? {} : { ref }), ...nobody };
         return failed(body(code, detail, retryable, limit), o);
       }
     }
@@ -244,8 +256,11 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     pieces.text(index, REFUSED, true);
     yield { type: 'text', index, text: REFUSED, done: true };
   }
+  // A call in an answer that reached its limit may be cut short, so none of that answer is made.
   const kinds =
-    end.reason === 'refused' ? (['text'] as const) : (['text', 'tool_call', 'provider_state'] as const);
+    end.reason === 'refused' || end.reason === 'length'
+      ? (['text'] as const)
+      : (['text', 'tool_call', 'provider_state'] as const);
   const output = scrub(pieces.message(kinds));
   close('done', { ref: end.ref, output, ...(size === undefined ? {} : { size }) });
   const calls = callsOf(output).length;

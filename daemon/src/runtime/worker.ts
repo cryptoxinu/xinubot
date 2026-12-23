@@ -73,7 +73,7 @@ export class Worker implements RunWorker {
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    const chain = await resolveModels('talk', { bot: run.bot, threadId: run.threadId });
+    const chain = await resolveModels('talk', run);
 
     let session = await this.#session(ctx);
     const history = await contexts.load(session, run.id).catch(async (e: unknown) => {
