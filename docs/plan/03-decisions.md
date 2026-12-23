@@ -984,10 +984,14 @@ and acts, so these things differ:
 - **Lines that rest on nothing `untrusted` in automatic recall.** All mail is `untrusted`, so only what the owner said
   in a thread would qualify, and L12 recalls that already. Which lines are clean would rest on what a model cites.
 - **Let a bot add a file or an address, or file an answer as a page.** Each is a write that SEC-027 does not list, and
-  the second lets a model write a page that no source ties down.
+  the second lets a model write a page that no source ties down. The owner adds sources; a model never does.
 
-**Left for later**, each by a change request once the lane is used: conversations, calendar, trackers, files and web
-pages as sources; pages on topics; an owner edit of a line and undo; a weekly check by a model; mail older than 30 days.
-The brief of L38 gives the reason for each.
+**The owner's part** is the second slice, L38b: files and web pages the owner adds by hand, what the owner says in
+chats of the space, and a line the owner corrects. Without it this would be a digest of mail and not the note's wiki,
+which its owner feeds and corrects.
+
+**Left for later**, each by a change request once the lane is used: what a bot wrote, calendar and trackers as sources;
+PDF and office files; pages on topics; undo; a weekly check by a model; mail older than 30 days. The brief of L38 gives
+the reason for each.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.

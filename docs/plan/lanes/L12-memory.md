@@ -76,7 +76,11 @@ type TombstoneId = { tombstoneId: string };  interface MemoryService {
   opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;   // L05, rule 29
   share(bot: string, space: string): Promise<{ shared: number; proposed: number }>;            // L11's removal, rule 31
   isTombstoned(keys: { scope: string; subject: string; predicate: string; value: string }): boolean;      // L13a, L15
-  onLoops(sink: (ctx: SpaceContext, loops: OpenLoop[]) => Promise<void>): void }   // L14 stores them as tasks
+  onLoops(sink: (ctx: SpaceContext, loops: OpenLoop[]) => Promise<void>): void;    // L14 stores them as tasks
+  // L38b. Called in the transaction of rule 8's audit row for each owner message, with the owner's own words of rule 5,
+  // every address in the message and its attachments. Never for a thread of rule 19, nor for an "only you" message.
+  onOwnerWords(sink: (t: Tx, m: { messageId: string; threadId: string; space: string; at: number; words: string;
+    links: string[]; attachments: string[] }) => void): void }
 // The ledger: the one seam with L34, in daemon/src/ports.ts. L12 owns Purger, L34 owns RevocationLedger.
 interface PurgeEntry { v: 1; kind: 'purge'; tombstoneId: string; at: number; refs: string[];      // ids, never text
   digests: string[]; gitObjects: string[]; keepOldSets: boolean }     // gitObjects: ids of the file blobs that held it
@@ -202,7 +206,7 @@ keyDigests[], valueDigests[] }`, no text.
 ### Forget and purge
 | # | Rule |
 |---|---|
-| 22 | Forget comes from an app, or from owner words when exactly one item fits; several give a `question` card. A bot's `forget_request` only queues. A `suppress` tombstone names the item and its source messages, and at once they leave recall and both tools. Then comes `append` of `forget`, then one commit that takes the lines with the value out of the bot files of that scope, so the prefix is clean at the next session. Rows, messages and history are kept. **Ids of another place.** A ref that a registered `PurgePlace` with `hide` owns (a wiki line or page, L38) takes the same path: tombstone, `append`, then that place's `hide`, which keeps the row. A place without `hide` answers `unsupported`. |
+| 22 | Forget comes from an app, or from owner words when exactly one item fits; several give a `question` card. A bot's `forget_request` only queues. A `suppress` tombstone names the item and its source messages, and at once they leave recall and both tools. Then comes `append` of `forget`, then one commit that takes the lines with the value out of the bot files of that scope, so the prefix is clean at the next session. Rows, messages and history are kept. **Ids of another place.** A ref that a registered `PurgePlace` with `hide` owns (a wiki line or page, L38) takes the same path, and `hide` is offered every ref of a tombstone, its source messages included, since a message can be a wiki source (L38b): tombstone, `append`, then that place's `hide`, which keeps the row. A place without `hide` answers `unsupported`. |
 | 23 | Digests, imports and models cannot store that key and value again; a new statement by the owner can. A `notice` card and the memory sheet offer undo, for a `suppress` tombstone only: a `memory_audit` row, `append` of `forget_undone`, then the tombstone goes and the lines return; for an id of another place its `hide` is called with `undone`. Until `append` succeeds the item stays hidden; a start tries again. |
 | 24 | The purge card is drawn from the `places=1` answer and never stored in `cards`, which would be one more copy. It lists the named items, with what `derived` of any place says must go with them (shown as going, not to tick), and, for the owner to tick, every other place where an exact-text search finds the value: each `content` column, text blobs, `home/` and its history. It says that browser profiles and machine images only clear whole, that binary files and values under 4 characters are not searched, how many older backup sets go and by when (`olderSets()` of L34) unless kept, that they go only once a newer verified set exists, and that copies at a provider stay: sent messages, the Sent folder, logs. |
 25. A purge needs a valid `OwnerSigned` of kind `purge` whose `refs` equal the request. No bot, job or CLI can start
