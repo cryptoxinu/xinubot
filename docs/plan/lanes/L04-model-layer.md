@@ -330,6 +330,6 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Library | The provider packages of the Vercel AI SDK (entry 11 of `CHANGES.md`), D06; the live run of E1 is still to come |
+| Library | The provider packages of the Vercel AI SDK (entry 21 of `CHANGES.md`), D06; the live run of E1 is still to come |
 | Data class before L11; `cacheTtl`; `effort`; tokens held for one image | `personal` in the Personal space, `work` in the Work space, never `public`; `short`; `medium`, unless the bot's configuration states another; 5,000, until E1 gives a figure for each provider |
 | Catalogue between restarts; key source in development; live cap | Not stored; a 0600 file outside the repository, and `live.yml` passes its secrets only to the live test process; a running total in the test and the limit set at each provider |

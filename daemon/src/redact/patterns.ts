@@ -1,4 +1,5 @@
 import type { RedactKind } from '../ports.ts';
+import { CODE_PATTERNS } from './codes.ts';
 
 export interface Pattern {
   kind: RedactKind;
@@ -8,6 +9,8 @@ export interface Pattern {
 }
 
 export const placeholder = (kind: RedactKind): string => `[removed: ${kind}]`;
+/** Every placeholder in a text. */
+export const PLACEHOLDERS = /\[removed: (?:api_key|token|password|private_key|one_time_code|card_number)\]/g;
 
 /** What a value in an assignment looks like: up to a quote, a blank or the end. A placeholder is no value. */
 const VALUE = String.raw`(?!\\{0,3}["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
@@ -44,10 +47,6 @@ const isValue = (s: string): boolean =>
 const HEADER = String.raw`(?<![\w-])(?:Proxy-)?Authorization${QUOTE}\s{0,3}(?:=>|=|:|,)\s{0,3}${QUOTE}`;
 const CREDENTIAL = String.raw`[\w.~+/:-]{4,}={0,2}`;
 const COOKIE = String.raw`[\w!#$%&*+.^|~-]{1,100}=`;
-
-/** The words after which a short number is no sign-in code: an area code, an error code, a zip code. */
-const OTHER_CODES = String.raw`(?<!\b(?:area|zip|post|postal|error|exit|status|country|dial(?:ling|ing)?|source|promo|discount|coupon|voucher|order|product|item|sort|bar|qr|dress|response|reason|color|colour|tax|bank|branch|booking|flight|airport|currency|language|hs|naics|sic)[ -])`;
-const CODE_WORD = String.raw`(?:${OTHER_CODES}codes?|otp|one[- ]time (?:pass(?:word|code)|pin)|passcode|verification (?:number|pin)|c[óo]digo|code de v[ée]rification|best[äa]tigungscode)`;
 
 function isCard(text: string): boolean {
   const digits = text.replace(/\D/g, '');
@@ -221,22 +220,7 @@ export const PATTERNS: readonly Pattern[] = [
 
   { kind: 'card_number', find: /(?<![\w.,-])\d(?:[ -]?\d){12,18}(?![\w]|[.,-]\d)/g, accept: isCard },
 
-  // A code of 4 to 8 digits near a word such as "code", before or after it.
-  {
-    kind: 'one_time_code',
-    find: new RegExp(
-      `(?<![\\p{L}\\d])${CODE_WORD}(?![\\p{L}\\d])[^\\d\\n$€£¥]{0,40}?(?<![\\d$€£¥+#/.,-])(?<s>(?:[A-Z]-)?(?:\\d{3}[ -]\\d{3}|\\d{4,8}))(?![\\w%€]|[.,:/-]\\d)`,
-      'giu',
-    ),
-    accept: (s, m) => !/^(19|20)\d\d$/.test(s) || /(?:is|:|=)\s*$/i.test(m[0].slice(0, -s.length)),
-  },
-  {
-    kind: 'one_time_code',
-    find: new RegExp(
-      `(?<![\\w$€£¥+#/.,-])(?<s>(?:[A-Z]-)?(?:\\d{3}[ -]\\d{3}|\\d{4,8})) (?:is|ist|es|est) (?:your|the|dein|ihr|tu|su|votre)\\b[^\\d\\n]{0,40}?${CODE_WORD}(?![\\p{L}\\d])`,
-      'giu',
-    ),
-  },
+  ...CODE_PATTERNS,
 ];
 
 interface SecretName {

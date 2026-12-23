@@ -23,7 +23,7 @@ const KEYWORDS: Record<string, readonly string[]> = {
   const: ['const'],
   union: ['oneOf'],
   json: ['x-json', 'type', 'x-maxSize'],
-  object: ['type', 'additionalProperties', 'required', 'properties'],
+  object: ['type', 'additionalProperties', 'required', 'properties', 'x-exactlyOne'],
   array: ['type', 'items', 'maxItems'],
   string: ['type', 'enum', 'pattern', 'maxLength'],
   integer: ['type', 'minimum', 'maximum'],
@@ -114,6 +114,9 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (n.additionalProperties !== false) say('object-open', at);
     const properties = n.properties ?? {};
     for (const r of n.required ?? []) if (!(r in properties)) say('required-unknown', `${at}.${r}`);
+    const choice = n['x-exactlyOne'];
+    const optional = (c: string): boolean => c in properties && n.required?.includes(c) !== true;
+    if (choice !== undefined && (new Set(choice).size < 2 || !choice.every(optional))) say('choice', at);
     for (const [name, p] of Object.entries(properties)) {
       if (!/^[a-z][A-Za-z0-9]*$/.test(name)) say('field-name', `${at}.${name}`);
       checkNode(p, `${at}.${name}`, file, false, closed);
@@ -174,6 +177,12 @@ export function lintSchema(raw: RawSchema): Problem[] {
   };
   for (const def of schema.defs.values()) if (def.closed) needBounds(def.node, def.name, true);
 
+  const carriesOp = (name: string): boolean => {
+    const node = schema.defs.get(name)?.node;
+    if (node?.oneOf !== undefined) return node.oneOf.every((m) => carriesOp(refName(m.$ref ?? '')));
+    return node?.required?.includes('clientOpId') === true;
+  };
+
   const use = (n: Node, at: string, file: string): void => {
     if ((n as { 'x-bytes'?: boolean })['x-bytes'] === true) return;
     if (n.$ref === undefined && n['x-json'] !== true) return void say('body-inline', at);
@@ -196,7 +205,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     for (const n of [...(r.clientFrames ?? []), ...(r.serverFrames ?? [])]) use(n, `${id} frame`, 'routes');
     for (const n of [r.request, r.query, ...(r.clientFrames ?? [])])
       if (n !== undefined) needBounds(n, id, false);
-    checkRoute(id, r, say, (name) => schema.defs.get(name)?.node);
+    checkRoute(id, r, say, carriesOp(refName(r.request?.$ref ?? '')));
   }
   for (const [id, m] of Object.entries(schema.methods)) {
     if (!/^[a-z]+(\.[a-z]+)?\.[a-z_]+$/.test(id)) say('method-name', id);
@@ -213,13 +222,13 @@ function checkRoute(
   id: string,
   r: Route,
   say: (rule: string, at: string) => void,
-  node: (name: string) => Node | undefined,
+  /** The request always holds `clientOpId`. */
+  op: boolean,
 ): void {
   if (!ROUTE.test(id)) say('route-name', id);
   if (!['device', 'none', 'node'].includes(r.auth)) say('route-auth', id);
   const read = /^(GET|WS) /.test(id);
   if (read ? r.mutation || r.request !== undefined : r.query !== undefined) say('route-method', id);
-  const op = node(refName(r.request?.$ref ?? ''))?.required?.includes('clientOpId') === true;
   if (r.mutation !== op) say('mutation-client-op', id);
   if (r.transient === true && !r.mutation) say('route-transient', id);
   if (r.approvalKey !== undefined && (r.approvalKey.length === 0 || r.auth !== 'device')) {

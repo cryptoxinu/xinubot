@@ -31,7 +31,7 @@ import { FakeGate, decision } from './fake-gate.ts';
 import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
-import { NO_LABELS, typed } from './temp-store.ts';
+import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 // What a killed process has written stays with the system, so waiting for the disk itself would test nothing here.
 fs.fsyncSync = () => undefined;
@@ -262,7 +262,7 @@ const fakes = fakeModule('fakes', {
     mount<{ text: string }, { runId: string }>('POST /threads/{id}/messages', {
       handle(t, { text }) {
         const { runId } = t.acceptOwnerMessage({
-          ...{ deviceId: 'dev', clientOpId: text, threadId: threadId(text), blocks: typed(text) },
+          ...{ deviceId: DEVICE, clientOpId: text, threadId: threadId(text), blocks: typed(text) },
         });
         return { status: 202, response: { runId } };
       },
@@ -274,12 +274,12 @@ const fakes = fakeModule('fakes', {
 const MESSAGES = ['one', 'two', 'three', 'four'];
 async function write(m: Mutations, text: string): Promise<void> {
   const op = {
-    deviceId: 'dev',
+    deviceId: DEVICE,
     clientOpId: text,
     route: 'POST /threads/{id}/messages',
     bodyDigest: 'd',
   } as const;
-  const answer = await m.answer(op, { text }, { deviceId: 'dev', kind: 'phone', epoch: 1 });
+  const answer = await m.answer(op, { text }, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
   say(`accepted ${text} ${(answer.response as { runId: string }).runId}`);
   host.port('engine').notify(threadId(text));
 }

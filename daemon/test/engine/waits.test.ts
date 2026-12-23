@@ -19,7 +19,7 @@ import {
 } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { at } from '../support/race.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 
 const HOUR = 60 * 60_000;
 const waitFor = (x: EngineTest, needs: string, ref: string, ms = HOUR): RunOutcome =>
@@ -146,7 +146,7 @@ test('wait.paths', async (t) => {
       }),
     );
     await w.end(waitFor(x, 'question', card));
-    x.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: 'dev' }));
+    x.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: DEVICE }));
     await rest();
     assert.deepEqual(resumedBy(x), [null, 'answer']);
     assert.equal(x.run(w.run.id).state, 'succeeded');
@@ -279,7 +279,7 @@ test('wait.draft_review', async (t) => {
             tx.append({
               type: 'draft.changed',
               threadId: w.run.threadId,
-              payload: { draftId, cardId: 'crd', rev: 2, state, editedAt: 0 },
+              payload: { draftId, cardId: x.e.newId('crd'), rev: 2, state, editedAt: 0 },
             });
           });
         if (moment === 'while it waits') end();

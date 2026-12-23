@@ -31,6 +31,8 @@ export class Works {
   readonly #parts: ReadonlyMap<string, Part>;
   #paused = true;
   #closed = false;
+  /** Settles when the stop begins, for everybody who still waits. */
+  readonly #stop = Promise.withResolvers<'off'>();
 
   constructor(o: { host: Host; entries: readonly ModuleEntry[] }) {
     this.#host = o.host;
@@ -106,7 +108,7 @@ export class Works {
   #try(p: Part): Promise<'ready' | 'off'> {
     p.timer?.cancel();
     p.timer = null;
-    p.now = this.#run(p).finally(() => (p.now = null));
+    p.now = Promise.race([this.#stop.promise, this.#run(p)]).finally(() => (p.now = null));
     return p.now;
   }
 
@@ -126,6 +128,8 @@ export class Works {
         work,
         () => new XinuError('timeout', 'it did not start within 10 seconds'),
       );
+      // Its work ended because it was told to stop.
+      if (this.#closed) return 'off';
       p.state = 'ready';
       delete p.reason;
       p.failures = 0;
@@ -147,10 +151,12 @@ export class Works {
     return result;
   }
 
-  /** From here on no module begins or is offered, and each that works is told at once. */
+  /** From here on no module begins or is offered. Who waits for one is told so, and each that works is told at once. */
   close(): void {
     this.#closed = true;
+    this.#stop.resolve('off');
     for (const p of this.#parts.values()) {
+      p.first.resolve('off');
       p.timer?.cancel();
       p.abort?.abort();
     }

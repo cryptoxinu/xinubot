@@ -198,7 +198,7 @@ licensed provider library sits behind it: the provider packages of the Vercel AI
 `ai`: `@ai-sdk/anthropic` 4.0.121, `@ai-sdk/openai` 4.0.136, `@ai-sdk/google` 4.0.141 and `@ai-sdk/openai-compatible`
 3.0.106.
 
-**How it was chosen (2026-12-23, entry 11 of `CHANGES.md`).** The other candidate was Pi AI (`@earendil-works/pi-ai`,
+**How it was chosen (2026-12-23, entry 21 of `CHANGES.md`).** The other candidate was Pi AI (`@earendil-works/pi-ai`,
 MIT). By their documentation both can place the three cache marks, so size decided: 11 packages and 23 MB against 85
 and 107 MB. Only the pick was built and run through the contract suite, on the fake providers. One candidate was ruled
 to be enough, because only `daemon/src/models/adapters/` may import the packages and the choice can be reversed there.

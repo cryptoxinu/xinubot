@@ -17,6 +17,7 @@ import { type EngineOptions, type EngineTest, engineStart, queueRun, rest, until
 import { FakePolicy } from './fake-policy.ts';
 import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
+import { DEVICE } from './temp-store.ts';
 import { inProcess } from './scripted-provider/in-process.ts';
 import {
   type ScriptEvent,
@@ -299,7 +300,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   y.route = async (id, params, body = {}) => {
     const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
     if (handler === undefined) throw new Error(`nobody mounted ${id}`);
-    const c = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
+    const c = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
     const q = { params, body };
     const prepared = await handler.prepare?.(q, c);
     return y.tx((tx) => handler.handle(tx, q, c, prepared)).response;

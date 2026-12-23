@@ -15,7 +15,7 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { race, reasonOf } from '../support/race.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
 
 /** A pause as the owner sees it: two seconds at the most. */
 async function pause(x: EngineTest): Promise<void> {
@@ -351,7 +351,7 @@ test('stop_words.table', async (t) => {
     x.tx((tx) =>
       tx.acceptOwnerMessage({
         ...{
-          deviceId: 'dev',
+          deviceId: DEVICE,
           clientOpId: 'stop',
           threadId: w.run.threadId,
           blocks: say('stop'),

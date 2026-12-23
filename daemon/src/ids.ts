@@ -1,30 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import type { Clock } from './ports.ts';
 
-export type IdPrefix =
-  | 'thr'
-  | 'msg'
-  | 'run'
-  | 'stp'
-  | 'act'
-  | 'apr'
-  | 'crd'
-  | 'drf'
-  | 'dev'
-  | 'occ'
-  | 'fct'
-  | 'chk'
-  | 'ent'
-  | 'prp'
-  | 'tmb'
-  | 'sty'
-  | 'tsk'
-  | 'rec'
-  | 'wks'
-  | 'lse'
-  | 'grt'
-  | 'acc'
-  | 'fld';
+/** The prefixes of the ids in `proto/schema/common.json`. */
+export const ID_PREFIXES = [
+  ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
+  ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
+] as const;
+export type IdPrefix = (typeof ID_PREFIXES)[number];
 
 const DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const RANDOM_BITS = 80n;

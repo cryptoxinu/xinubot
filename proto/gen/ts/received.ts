@@ -1283,18 +1283,40 @@ export interface TrackerEditRequest {
   op: RecordEdit;
 }
 
+/** Whatever the sender of a hook posts. */
+export type HookRequest = Json;
+
 export interface WikiQuery {
   kind?: string;
   q?: string;
 }
 
-/** entityId for a person; title with domains for a company; title with aliases for a project or trip. */
-export interface WikiPageRequest {
+export type WikiPageRequest = WikiPersonPage | WikiCompanyPage | WikiProjectPage | WikiTripPage | UnknownMember;
+
+export interface WikiPersonPage {
   clientOpId: ClientOpId;
-  kind: "person" | "company" | "project" | "trip" | "unknown";
-  entityId?: EntityId;
-  title?: string;
-  domains?: string[];
+  kind: "person";
+  entityId: EntityId;
+}
+
+export interface WikiCompanyPage {
+  clientOpId: ClientOpId;
+  kind: "company";
+  title: string;
+  domains: string[];
+}
+
+export interface WikiProjectPage {
+  clientOpId: ClientOpId;
+  kind: "project";
+  title: string;
+  aliases?: string[];
+}
+
+export interface WikiTripPage {
+  clientOpId: ClientOpId;
+  kind: "trip";
+  title: string;
   aliases?: string[];
 }
 
@@ -1302,7 +1324,6 @@ export interface WikiPageAnswer {
   pageId: WikiPageId;
 }
 
-/** One of blob, url or source. */
 export interface WikiSourceRequest {
   clientOpId: ClientOpId;
   pages?: WikiPageId[];
@@ -2528,8 +2549,13 @@ export interface ReceivedTypes {
   "RecordRemove": RecordRemove;
   "RecordEdit": RecordEdit;
   "TrackerEditRequest": TrackerEditRequest;
+  "HookRequest": HookRequest;
   "WikiQuery": WikiQuery;
   "WikiPageRequest": WikiPageRequest;
+  "WikiPersonPage": WikiPersonPage;
+  "WikiCompanyPage": WikiCompanyPage;
+  "WikiProjectPage": WikiProjectPage;
+  "WikiTripPage": WikiTripPage;
   "WikiPageAnswer": WikiPageAnswer;
   "WikiSourceRequest": WikiSourceRequest;
   "WikiSourceAnswer": WikiSourceAnswer;

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { FileBlobStore } from '../../src/store/blobs.ts';
 import type { EventRow, OwnerStateRow, Tx } from '../../src/store/index.ts';
-import { NO_LABELS, type TempStore, codeIs, tempStore, typed } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS, type TempStore, codeIs, tempStore, typed } from '../support/temp-store.ts';
 
 const MAX_TEXT = 100_000;
 const TABLES = ['messages', 'messages_fts', 'runs', 'events', 'cards', 'blobs'];
@@ -19,13 +19,15 @@ const missing: MessageBlock = {
 test('accept.limits: text that grows past the limit when it is cleaned is refused, and nothing is written', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
-  const secret = ' code 4821';
+  const secret = ' login code 4821 and 5678';
   const grown = s.store.tx((tx) => tx.clean(secret)).length;
   assert.ok(grown > secret.length);
   const text = (cleanLength: number): string => 'x'.repeat(cleanLength - grown) + secret;
   let n = 0;
   const send = (blocks: MessageBlock[]): unknown =>
-    s.store.tx((tx) => tx.acceptOwnerMessage({ deviceId: 'd1', clientOpId: `op-${n++}`, threadId, blocks }));
+    s.store.tx((tx) =>
+      tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId: `op-${n++}`, threadId, blocks }),
+    );
   const before = counts(s);
   assert.ok(text(MAX_TEXT + 1).length < MAX_TEXT);
   assert.throws(() => send(typed(text(MAX_TEXT + 1))), codeIs('invalid_argument'));
@@ -39,7 +41,7 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
   );
   const key = `unsent:${threadId}`;
   const keep = (value: { text: string; attachments?: MessageBlock[] }): unknown =>
-    s.store.tx((tx) => tx.putState({ key, value: value as never, deviceId: 'd1' }));
+    s.store.tx((tx) => tx.putState({ key, value: value as never, deviceId: DEVICE }));
   assert.throws(() => keep({ text: text(MAX_TEXT + 1) }), codeIs('invalid_argument'));
   assert.throws(
     () => keep({ text: '', attachments: new Array<MessageBlock>(101).fill(missing) }),
@@ -65,14 +67,15 @@ test('store.whole_operations: one that fails half-way leaves nothing, also when 
       'acceptOwnerMessage',
       (tx) =>
         tx.acceptOwnerMessage({
-          ...{ deviceId: 'd1', clientOpId: 'op-0', threadId },
+          ...{ deviceId: DEVICE, clientOpId: 'op-0', threadId },
           blocks: [...typed('half'), missing],
         }),
     ],
     ['putMessage', (tx) => tx.putMessage({ ...about, blocks: [...typed('half'), missing] })],
     [
       'putState',
-      (tx) => tx.putState({ key, value: { text: 'half', attachments: [missing] } as never, deviceId: 'd1' }),
+      (tx) =>
+        tx.putState({ key, value: { text: 'half', attachments: [missing] } as never, deviceId: DEVICE }),
     ],
     [
       'putCard',
@@ -91,7 +94,7 @@ test('store.whole_operations: one that fails half-way leaves nothing, also when 
   for (const [name, fn] of bad) {
     assert.throws(() => s.store.tx(fn), codeIs('not_found'), name);
     assert.deepEqual(counts(s), before, `${name}, uncaught`);
-    const op = { deviceId: 'd1', clientOpId: name, route: 'POST /threads', bodyDigest: 'd' } as const;
+    const op = { deviceId: DEVICE, clientOpId: name, route: 'POST /threads', bodyDigest: 'd' } as const;
     const answer = s.store.runOp(op, (tx) => {
       assert.throws(() => fn(tx), codeIs('not_found'), name);
       return { status: 404, response: {} };
@@ -131,7 +134,7 @@ test('store.reserved: of a message a module changes only the run that read it, a
   const s = tempStore(t);
   const threadId = s.thread();
   const { messageId, runId } = s.store.tx((tx) =>
-    tx.acceptOwnerMessage({ deviceId: 'd1', clientOpId: 'op-1', threadId, blocks: typed('hi') }),
+    tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId: 'op-1', threadId, blocks: typed('hi') }),
   );
   const row = (): unknown => s.store.readTx((r) => ({ ...r.prepare('SELECT * FROM messages').get() }));
   const before = row() as object;
@@ -191,8 +194,25 @@ test('events.commit_order: no listener can change what the next one hears', (t) 
   s.store.onState(([r]) => heard.push((r?.value as { text: string }).text));
   const { event, state } = s.store.tx((tx) => ({
     event: tx.append({ type: 'system.paused', payload: { by: 'owner' } }),
-    state: tx.putState({ key: `unsent:${threadId}`, value: { text: 'words' }, deviceId: 'd1' }),
+    state: tx.putState({ key: `unsent:${threadId}`, value: { text: 'words' }, deviceId: DEVICE }),
   }));
   assert.deepEqual(heard, ['owner', 'words']);
   assert.deepEqual([event.payload, state.value], [{ by: 'owner' }, { text: 'words' }]);
+});
+
+test('events.commit_order: an edit inside the transaction does not reach a listener', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const heard: unknown[] = [];
+  s.store.onCommit((events) => heard.push(events[0]?.payload));
+  s.store.onState((rows) => heard.push(rows[0]?.value));
+  s.store.tx((tx) => {
+    const event = tx.append({ type: 'system.paused', payload: { by: 'owner' } });
+    const state = tx.putState({ key: `unsent:${threadId}`, value: { text: 'words' }, deviceId: DEVICE });
+    assert.throws(() => ((event.payload as { by: string }).by = 'changed'), TypeError);
+    assert.throws(() => ((state.value as { text: string }).text = 'changed'), TypeError);
+    assert.throws(() => (event.seq = 9), TypeError);
+  });
+  assert.deepEqual(heard, [{ by: 'owner' }, { text: 'words' }]);
+  assert.deepEqual(s.store.readEvents({ after: 0, limit: 1 })[0]?.payload, { by: 'owner' });
 });

@@ -156,7 +156,7 @@ function constantTest(n: Node, value: string): string[] {
   return [`(${value} == .null || ${value} == .value(${constant}))`];
 }
 
-function decoding(fields: readonly Field[], closed: boolean): string {
+function decoding(fields: readonly Field[], closed: boolean, choice: readonly string[] | undefined): string {
   const lines = closed ? [`try decoder.allowOnly([${fields.map((f) => quote(f.json)).join(', ')}])`] : [];
   if (fields.length > 0) lines.push('let values = try decoder.container(keyedBy: CodingKeys.self)');
   for (const f of fields) {
@@ -167,6 +167,12 @@ function decoding(fields: readonly Field[], closed: boolean): string {
     if (all.length === 0) continue;
     const test = f.required ? all.join(' && ') : `self.${f.name} == nil || (${all.join(' && ')})`;
     lines.push(`try decoder.require(${test}, ${quote(f.json)})`);
+  }
+  if (choice !== undefined) {
+    const present = choice.map((name) => `self.${id(name)} != nil`).join(', ');
+    lines.push(
+      `try decoder.require([${present}].count { $0 } == 1, ${quote(`not exactly one of ${choice.join(', ')}`)})`,
+    );
   }
   return lines.map((l) => `    ${l}\n`).join('');
 }
@@ -185,7 +191,8 @@ function struct(name: string, n: Node, closed: boolean): string {
     const values = enumOf(f.node);
     return values === undefined ? [] : [`\n${stringEnum(pascal(f.json), values, closed, '', '  ')}`];
   });
-  const custom = closed || fields.some((f) => f.node.const !== undefined);
+  const choice = n['x-exactlyOne'];
+  const custom = closed || choice !== undefined || fields.some((f) => f.node.const !== undefined);
   return [
     `${doc(n)}public struct ${name}: ${CONFORMS} {\n`,
     ...fields.map(
@@ -197,7 +204,7 @@ function struct(name: string, n: Node, closed: boolean): string {
           fields.length === 0
             ? ''
             : `\n  private enum CodingKeys: String, CodingKey {\n    case ${fields.map((f) => f.name).join(', ')}\n  }\n`,
-          `\n  public init(from decoder: any Decoder) throws {\n${decoding(fields, closed)}  }\n`,
+          `\n  public init(from decoder: any Decoder) throws {\n${decoding(fields, closed, choice)}  }\n`,
         ]
       : []),
     ...nested,

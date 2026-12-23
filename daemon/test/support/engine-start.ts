@@ -22,7 +22,7 @@ import type { FakeClock } from './fake-clock.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
-import { NO_LABELS, typed } from './temp-store.ts';
+import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 export const GB = 1024 ** 3;
 const decoder = new TextDecoder();
@@ -207,7 +207,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     const stops = x.e.stopsRun(threadId, blocks);
     const { runId } = x.tx((tx) =>
       tx.acceptOwnerMessage({
-        ...{ deviceId: 'dev', clientOpId: `op${++n}-${f.clock.now()}`, threadId, blocks },
+        ...{ deviceId: DEVICE, clientOpId: `op${++n}-${f.clock.now()}`, threadId, blocks },
         ...(stops === null ? {} : { stops }),
       }),
     );
