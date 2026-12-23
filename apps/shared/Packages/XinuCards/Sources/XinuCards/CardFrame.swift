@@ -66,7 +66,7 @@ public struct CardFrame: View {
       Face(bot)
       VStack(alignment: .leading, spacing: 0) {
         Text(bot.name).font(.subheadline.weight(.semibold))
-        Text(Words.kind(card.kind)).font(.caption).foregroundStyle(.secondary)
+        Text(Words.kind(card.kind)).font(.caption).foregroundStyle(Tint.quiet)
       }
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
@@ -77,7 +77,7 @@ public struct CardFrame: View {
         }
         .labelStyle(.iconOnly)
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Tint.quiet)
         .frame(width: Size.touch, height: Size.touch)
         .contentShape(.rect)
         .buttonStyle(.plain)
@@ -93,7 +93,7 @@ public struct CardFrame: View {
       ? expiry.flatMap { Words.timeLeft(until: $0, now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
     if !words.isEmpty {
-      Text(words.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+      Text(words.joined(separator: " · ")).font(.footnote).foregroundStyle(Tint.quiet)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -120,7 +120,7 @@ struct FallbackCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text("Update the app").font(.body.weight(.medium))
-      Text("This version cannot show this card.").font(.subheadline).foregroundStyle(.secondary)
+      Text("This version cannot show this card.").font(.subheadline).foregroundStyle(Tint.quiet)
     }
   }
 }
@@ -145,7 +145,7 @@ struct ActionBar: View {
           ButtonRow { buttons }
         }
         if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
-          Text(reason).font(.footnote).foregroundStyle(.secondary)
+          Text(reason).font(.footnote).foregroundStyle(Tint.quiet)
         }
       }
       .disabled(busy)

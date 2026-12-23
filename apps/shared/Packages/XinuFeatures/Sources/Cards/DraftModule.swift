@@ -150,7 +150,7 @@ struct DraftNotes: View {
         NoteLine(symbol: "clock.arrow.circlepath", text: Text("A permission you gave covers this"))
       }
     }
-    .foregroundStyle(.secondary)
+    .foregroundStyle(Tint.quiet)
   }
 
   static func words(_ flag: DraftFlag) -> LocalizedStringKey {
@@ -273,7 +273,7 @@ private struct DraftEditor: View {
 
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(name).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+      Text(name).font(.caption).foregroundStyle(Tint.quiet).accessibilityHidden(true)
       TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
       Divider()
     }

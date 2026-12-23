@@ -10,7 +10,7 @@ struct WrongBody: Error {}
 struct NoteLine: View {
   let symbol: String
   let text: Text
-  var tint: Color = .secondary
+  var tint: Color = Tint.quiet
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -33,7 +33,7 @@ struct FieldLine: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      Text(name).font(.caption).foregroundStyle(.secondary)
+      Text(name).font(.caption).foregroundStyle(Tint.quiet)
       Text(value).font(.subheadline).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)

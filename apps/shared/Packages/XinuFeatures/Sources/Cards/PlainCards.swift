@@ -47,7 +47,7 @@ public enum TableModule: CardModule {
     VStack(alignment: .leading, spacing: Space.s) {
       if let title = model.title, !title.isEmpty { Text(title).font(.headline) }
       if model.rows.isEmpty {
-        Text("No rows").font(.subheadline).foregroundStyle(.secondary)
+        Text("No rows").font(.subheadline).foregroundStyle(Tint.quiet)
       } else {
         TableGrid(rows: [model.columns] + model.rows, limit: limit)
       }
@@ -103,7 +103,7 @@ private struct StepLine: View {
         .contentTransition(.symbolEffect(.replace))
         .accessibilityHidden(true)
       Text(step.label).font(.subheadline)
-        .foregroundStyle(step.state == .todo ? .secondary : .primary)
+        .foregroundStyle(step.state == .todo ? Tint.quiet : Color.primary)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text("\(step.label), \(Text(look.word))"))

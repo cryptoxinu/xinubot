@@ -21,7 +21,7 @@ public struct LinkSheet: View {
         VStack(alignment: .leading, spacing: Space.xs) {
           Text(MarkedText.attributed(link.host)).font(.headline)
           Text(MarkedText.attributed(link.address)).font(.callout.monospaced())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tint.quiet)
             .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

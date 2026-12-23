@@ -52,9 +52,9 @@ private struct SegmentView: View {
       VStack(alignment: .leading, spacing: Space.xs) {
         Text(places).font(.subheadline.weight(.semibold))
         Text(LocalTime.range(segment.start, segment.end)).font(.subheadline)
-        Text(what).font(.footnote).foregroundStyle(.secondary)
+        Text(what).font(.footnote).foregroundStyle(Tint.quiet)
         if inFull, let hours = segment.hours, !hours.isEmpty {
-          Text(hours).font(.footnote).foregroundStyle(.secondary)
+          Text(hours).font(.footnote).foregroundStyle(Tint.quiet)
         }
         switch segment.status {
         case .changed: note("Changed", Tint.warn)

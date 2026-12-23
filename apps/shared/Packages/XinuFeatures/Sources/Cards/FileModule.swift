@@ -19,7 +19,7 @@ public enum FileModule: CardModule {
       FileRow(file: ShownFile(model), stage: context.stage)
       if let preview = model.preview, !preview.isEmpty {
         Text(MarkedText.attributed(preview)).font(.footnote.monospaced())
-          .foregroundStyle(.secondary).lineLimit(6)
+          .foregroundStyle(Tint.quiet).lineLimit(6)
       }
     }
   }
@@ -91,7 +91,7 @@ struct FileRow: View {
       VStack(alignment: .leading, spacing: Space.hair) {
         Text(MarkedText.attributed(file.name)).font(.subheadline.weight(.semibold))
           .lineLimit(2).truncationMode(.middle)
-        Text(facts).font(.caption).foregroundStyle(.secondary)
+        Text(facts).font(.caption).foregroundStyle(Tint.quiet)
       }
       .accessibilityElement(children: .combine)
       Spacer(minLength: 0)

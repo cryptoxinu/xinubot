@@ -68,7 +68,7 @@ private struct ApprovalRow: View {
           Text(MarkedText.attributed(line)).font(.subheadline).lineLimit(2).exactly()
         }
         if let words = ActionWords.excerpt(approval.payloadText) {
-          Text(MarkedText.attributed(words)).font(.subheadline).foregroundStyle(.secondary)
+          Text(MarkedText.attributed(words)).font(.subheadline).foregroundStyle(Tint.quiet)
             .lineLimit(3)
         }
         if !approval.earlier.isEmpty {

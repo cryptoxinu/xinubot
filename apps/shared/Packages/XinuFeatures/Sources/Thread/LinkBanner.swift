@@ -18,7 +18,7 @@ struct LinkBanner: View {
           VStack(alignment: .leading, spacing: Space.xs) {
             Text(look.words).font(.subheadline.weight(.medium))
             if let contact = lastContact {
-              Text("Last contact: \(contact)").font(.footnote).foregroundStyle(.secondary)
+              Text("Last contact: \(contact)").font(.footnote).foregroundStyle(Tint.quiet)
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)

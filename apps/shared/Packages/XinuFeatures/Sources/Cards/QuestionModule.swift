@@ -2,7 +2,7 @@ import SwiftUI
 import XinuCards
 import XinuProtocol
 
-/// The answer is `{choice}` for an option and `{text}` for the owner's own words.
+/// The answer is `{option}` for an option and `{text}` for the owner's own words.
 public enum QuestionModule: CardModule {
   public static let kind = CardKind.question
 

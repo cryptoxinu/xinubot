@@ -36,15 +36,17 @@ public enum Size {
 
 public enum Tint {
   /// What can be tapped.
-  public static let accent = Compat.colour(light: 0x0B6B75, dark: 0x5CC6CF)
-  public static let bubble = Compat.colour(light: 0x0B6B75, dark: 0x14555D)
+  public static let accent = Compat.colour(light: 0x0A5F69, dark: 0x5CC6CF)
+  public static let bubble = Compat.colour(light: 0x0A5F69, dark: 0x14555D)
   public static let onBubble = Compat.colour(light: 0xFFFFFF, dark: 0xF2FBFB)
   public static let card = Compat.colour(light: 0xF4F5F6, dark: 0x1C1D1F)
   public static let well = Compat.colour(light: 0xE9EBED, dark: 0x2A2C2F)
   public static let hairline = Compat.colour(light: 0xDDE0E3, dark: 0x35383C)
   public static let good = Compat.colour(light: 0x23733B, dark: 0x6CD68A)
   public static let warn = Compat.colour(light: 0x945200, dark: 0xFFB454)
-  public static let bad = Compat.colour(light: 0xB3261E, dark: 0xFF8A80)
+  public static let bad = Compat.colour(light: 0x9F1F18, dark: 0xFF8A80)
+  /// Words of the second rank. The system's own grey is too pale for small text on a card.
+  public static let quiet = Compat.colour(light: 0x5C6067, dark: 0xA6ABB3)
 
   /// Kept for the signing sheet. No card, bot or button has this colour, and a test looks for it.
   public static let seal = Compat.colour(light: sealLight, dark: sealDark)

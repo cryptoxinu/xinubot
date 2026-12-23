@@ -51,7 +51,7 @@ public struct AppView: View {
         Text(
           "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again."
         )
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Tint.quiet)
       } buttons: {
         SecondButton("Remove everything from this \(Compat.deviceWord)", id: "broken.wipe") {
           Task { await client.wipe() }
@@ -126,7 +126,7 @@ struct WorkspaceView: View {
       VStack(alignment: .leading, spacing: Space.hair) {
         Text("This \(Compat.deviceWord) cannot approve").font(.subheadline.weight(.semibold))
         Text("You can still read, write and deny. Pair again to approve.")
-          .font(.footnote).foregroundStyle(.secondary)
+          .font(.footnote).foregroundStyle(Tint.quiet)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Button("Pair again", action: pairAgain)

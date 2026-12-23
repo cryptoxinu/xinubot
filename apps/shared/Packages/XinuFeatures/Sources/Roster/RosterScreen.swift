@@ -139,7 +139,7 @@ private struct BotRow: View {
               mark
             }
             status.font(.subheadline).lineLimit(3)
-            if let time { Text(time).font(.subheadline).foregroundStyle(.secondary) }
+            if let time { Text(time).font(.subheadline).foregroundStyle(Tint.quiet) }
           }
         } else {
           HStack(spacing: Space.m) {
@@ -148,7 +148,7 @@ private struct BotRow: View {
               HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 name
                 Spacer(minLength: Space.s)
-                if let time { Text(time).font(.subheadline).foregroundStyle(.secondary) }
+                if let time { Text(time).font(.subheadline).foregroundStyle(Tint.quiet) }
               }
               HStack(alignment: .top, spacing: Space.s) {
                 status.font(.subheadline).lineLimit(2, reservesSpace: true)
@@ -197,10 +197,10 @@ private struct BotRow: View {
       return Text(WorkingLine.words(run)).foregroundStyle(entry.face.colour)
     }
     guard let last = entry.toOpen?.last else {
-      return Text("Write a message to begin").foregroundStyle(.secondary)
+      return Text("Write a message to begin").foregroundStyle(Tint.quiet)
     }
     let words = Self.preview(last)
-    return Text(last.role == .owner ? "You: \(words)" : words).foregroundStyle(.secondary)
+    return Text(last.role == .owner ? "You: \(words)" : words).foregroundStyle(Tint.quiet)
   }
 
   /// The first words, without the signs of Markdown.

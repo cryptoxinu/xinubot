@@ -150,7 +150,7 @@ private struct PeerNote: View {
   let text: String
 
   var body: some View {
-    MarkdownView(text).font(.subheadline).foregroundStyle(.secondary).padding(Space.m)
+    MarkdownView(text).font(.subheadline).foregroundStyle(Tint.quiet).padding(Space.m)
       .overlay {
         RoundedRectangle(cornerRadius: Corner.small).strokeBorder(Tint.hairline)
       }
@@ -161,7 +161,7 @@ struct SystemLine: View {
   let text: Text
 
   var body: some View {
-    text.font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+    text.font(.footnote).foregroundStyle(Tint.quiet).multilineTextAlignment(.center)
       .frame(maxWidth: .infinity)
   }
 }
@@ -199,7 +199,7 @@ struct WaitingMessage: View {
         }
         Text(words).accessibilityIdentifier("message.state")
       }
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.caption).foregroundStyle(Tint.quiet)
       if isStuck {
         HStack(spacing: Space.s) {
           Button("Send again") { act { try await outbox.resend(item.id) } }
@@ -247,7 +247,7 @@ struct WorkingLine: View {
           .foregroundStyle(run.needs == nil ? bot.colour : Tint.warn)
           .symbolEffect(.variableColor.iterative, isActive: run.needs == nil && !reduceMotion)
           .accessibilityHidden(true)
-        Text(Self.words(run)).font(.subheadline).foregroundStyle(.secondary)
+        Text(Self.words(run)).font(.subheadline).foregroundStyle(Tint.quiet)
           .contentTransition(.opacity)
           .lineLimit(2)
       }

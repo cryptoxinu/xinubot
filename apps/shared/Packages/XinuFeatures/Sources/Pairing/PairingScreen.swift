@@ -36,7 +36,7 @@ public struct WelcomeScreen: View {
       Text(
         "Your bots live on your own Mac. Pair this \(Compat.deviceWord) with it to talk to them and to approve what they do."
       )
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Tint.quiet)
     } buttons: {
       MainButton("Pair with your Mac", id: "welcome.pair", action: start)
     }
@@ -72,7 +72,7 @@ public struct PairingScreen: View {
     case .claiming:
       Steps {
         ProgressView().controlSize(.large)
-        Text("Checking that this is your Mac").foregroundStyle(.secondary)
+        Text("Checking that this is your Mac").foregroundStyle(Tint.quiet)
       } buttons: {
       }
     case .match(let digits): match(digits)
@@ -80,7 +80,7 @@ public struct PairingScreen: View {
       Steps {
         ProgressView().controlSize(.large)
         Text("Now confirm on your Mac").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-        Text("Nothing is paired until both sides have said yes.").foregroundStyle(.secondary)
+        Text("Nothing is paired until both sides have said yes.").foregroundStyle(Tint.quiet)
       } buttons: {
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.waiting")
@@ -106,7 +106,7 @@ public struct PairingScreen: View {
       .accessibilityLabel("Camera, looking for the code")
       VStack(spacing: Space.xs) {
         Text("Scan the code on your Mac").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-        Text("In Xinu Host, choose “Pair a phone”.").foregroundStyle(.secondary)
+        Text("In Xinu Host, choose “Pair a phone”.").foregroundStyle(Tint.quiet)
       }
       .multilineTextAlignment(.center)
     }
@@ -124,7 +124,7 @@ public struct PairingScreen: View {
         .background(Tint.well, in: .rect(cornerRadius: Corner.card))
         .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         .accessibilityIdentifier("pairing.digits")
-      Text("If it does not, somebody else may be answering.").foregroundStyle(.secondary)
+      Text("If it does not, somebody else may be answering.").foregroundStyle(Tint.quiet)
     } buttons: {
       MainButton("They match", id: "pairing.match") { Task { await pairing.answer(match: true) } }
       SecondButton("No", id: "pairing.no") { Task { await pairing.answer(match: false) } }
@@ -137,7 +137,7 @@ public struct PairingScreen: View {
         .font(.largeTitle).imageScale(.large)
         .foregroundStyle(failure == .wrongKey ? Tint.bad : Tint.warn).accessibilityHidden(true)
       Text("Not paired").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-      Text(Self.words(failure)).foregroundStyle(.secondary)
+      Text(Self.words(failure)).foregroundStyle(Tint.quiet)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       MainButton("Scan again", id: "pairing.again") { pairing.again() }

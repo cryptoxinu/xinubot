@@ -81,7 +81,7 @@ struct Composer: View {
         )
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text("Message \(botName)").foregroundStyle(.secondary).allowsHitTesting(false)
+            Text("Message \(botName)").foregroundStyle(Tint.quiet).allowsHitTesting(false)
               .accessibilityHidden(true)
               .lineLimit(1)
           }
@@ -128,7 +128,7 @@ struct Composer: View {
               .accessibilityHidden(true)
             Text(file.name).font(.footnote).lineLimit(1).truncationMode(.middle)
             Button("Remove \(file.name)", systemImage: "xmark.circle.fill") { model.remove(file) }
-              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.quiet)
               .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
           }
           .padding(.leading, Space.m)
@@ -155,7 +155,7 @@ struct Composer: View {
 
   private func offer(_ other: UnsentText) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("You also wrote this on another device").font(.footnote).foregroundStyle(.secondary)
+      Text("You also wrote this on another device").font(.footnote).foregroundStyle(Tint.quiet)
       Text(other.text).font(.subheadline).lineLimit(3)
       HStack(spacing: Space.s) {
         Button("Use this") { model.settle(useOther: true) }

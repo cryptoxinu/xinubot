@@ -155,7 +155,7 @@ public struct ThreadScreen: View {
     VStack(spacing: Space.m) {
       Face(bot, size: Size.faceLarge)
       Text(bot.name).font(.title2.bold())
-      Text("Write a message to begin.").font(.subheadline).foregroundStyle(.secondary)
+      Text("Write a message to begin.").font(.subheadline).foregroundStyle(Tint.quiet)
     }
     .accessibilityElement(children: .combine)
   }
@@ -168,7 +168,7 @@ public struct ThreadScreen: View {
         Face(bot)
         VStack(alignment: .leading, spacing: 0) {
           Text(bot.name).font(.subheadline.weight(.semibold))
-          Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+          Text(subtitle).font(.caption2).foregroundStyle(Tint.quiet).lineLimit(1)
         }
       }
       .padding(.leading, Space.xs).padding(.trailing, Space.m).padding(.vertical, Space.xs)

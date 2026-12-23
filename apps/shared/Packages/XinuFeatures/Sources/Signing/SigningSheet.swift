@@ -102,7 +102,7 @@ private struct OwnerContent: View {
       Panel {
         Text(MarkedText.attributed(item.slug)).font(.headline)
         Text(MarkedText.attributed("\(item.bot), version \(item.version)")).font(.subheadline)
-        Text(verbatim: item.digest).font(.caption.monospaced()).foregroundStyle(.secondary)
+        Text(verbatim: item.digest).font(.caption.monospaced()).foregroundStyle(Tint.quiet)
       }
     }
   }
@@ -164,7 +164,7 @@ private struct DecisionContent: View {
     if let text = approval.payloadText {
       if !text.isEmpty {
         VStack(alignment: .leading, spacing: Space.s) {
-          Text("Exactly this").font(.caption).foregroundStyle(.secondary)
+          Text("Exactly this").font(.caption).foregroundStyle(Tint.quiet)
           if text.hasPrefix("--- ") || text.hasPrefix("@@") {
             DiffView(diff: text)
           } else {
@@ -190,7 +190,7 @@ private struct DecisionContent: View {
       SheetWarning("An earlier copy may have gone. Signing sends it anyway.")
       ForEach(approval.earlier, id: \.id) { copy in
         Text(Words.moment(Date(millis: copy.at), now: now())).font(.footnote)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Tint.quiet)
       }
       if let card = model.item.card {
         Button("Check again") {
@@ -244,7 +244,7 @@ private struct DecisionContent: View {
             .disabled(!model.isOffered(kind))
             .accessibilityIdentifier("signing.covers.\(kind.rawValue)")
             if !model.isOffered(kind) {
-              Text("Your rules do not offer this here.").font(.footnote).foregroundStyle(.secondary)
+              Text("Your rules do not offer this here.").font(.footnote).foregroundStyle(Tint.quiet)
             }
           }
         }
@@ -294,7 +294,7 @@ private struct SignedField: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      name.font(.caption).foregroundStyle(.secondary)
+      name.font(.caption).foregroundStyle(Tint.quiet)
       Text(MarkedText.attributed(value)).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -360,7 +360,7 @@ private struct SigningBar: View {
       }
       if let hint = model.hint {
         if model.wasReadToTheEnd {
-          Text(hint).font(.footnote).foregroundStyle(.secondary)
+          Text(hint).font(.footnote).foregroundStyle(Tint.quiet)
         } else {
           Button(action: scrollToEnd) {
             Label {
@@ -368,9 +368,9 @@ private struct SigningBar: View {
             } icon: {
               Image(systemName: "arrow.down")
             }
+            .frame(minHeight: Size.touch).contentShape(.rect)
           }
           .font(.footnote.weight(.medium))
-          .frame(minHeight: Size.touch)
           .buttonStyle(.plain).foregroundStyle(Tint.seal)
           .accessibilityIdentifier("signing.scroll")
         }
