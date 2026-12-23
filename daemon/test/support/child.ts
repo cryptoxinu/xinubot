@@ -85,6 +85,13 @@ if (what === 'accept') {
     }
   }
 }
+if (what === 'transient') {
+  const op = { deviceId: 'dev', clientOpId: 'op-1', route: 'POST /accounts/{id}/oauth/start' } as const;
+  store.claimOp(op);
+  if (argument === 'claimed') die();
+  store.setOp(op, { status: 'waiting', accountId: argument, generation: 3 });
+  die();
+}
 if (what === 'blob') {
   const labels = { spaces: [], private: true, untrusted: false, privateSources: [] };
   const blobs = new FileBlobStore({ dir: dir.blobs, store: () => store, clock: systemClock });

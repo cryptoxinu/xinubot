@@ -44,20 +44,25 @@ export class Works {
         },
       ]),
     );
+    for (const p of this.#parts.values()) {
+      if (p.module.work !== undefined) continue;
+      // It has nothing to begin, so nothing waits for its turn.
+      p.state = 'ready';
+      p.first.resolve('ready');
+    }
   }
 
   /** Core modules first, one after another; then the others, spread over the first minute. */
   begin(o: { paused: boolean }): void {
     this.#paused = o.paused;
-    const waiting = [...this.#parts.values()].filter(
-      (p) => p.gen === 0 && p.timer === null && this.#allowed(p),
-    );
+    // Called again on resume, perhaps while the first round is still under way.
+    const fresh = (p: Part): boolean => p.state === 'starting' && p.now === null && p.timer === null;
+    const waiting = [...this.#parts.values()].filter((p) => fresh(p) && this.#allowed(p));
     const others = waiting.filter((p) => !p.module.core);
     void (async () => {
-      for (const p of waiting.filter((w) => w.module.core))
-        if (!this.#closed && p.gen === 0) await this.#try(p);
+      for (const p of waiting.filter((w) => w.module.core)) if (!this.#closed && fresh(p)) await this.#try(p);
       for (const [i, p] of others.entries()) {
-        if (this.#closed || p.gen > 0) continue;
+        if (this.#closed || !fresh(p)) continue;
         p.timer = this.#host.clock.setTimer((i * SPREAD_MS) / others.length, () => void this.#try(p));
       }
     })();
@@ -75,9 +80,11 @@ export class Works {
 
   need(name: string): Promise<'ready' | 'off'> {
     const p = this.#part(name);
-    if (p.now !== null) return p.now;
-    if (p.gen > 0) return Promise.resolve(p.state === 'ready' ? 'ready' : 'off');
     if (this.#closed) return Promise.resolve('off');
+    if (p.now !== null) return p.now;
+    if (p.state !== 'starting') return Promise.resolve(p.state === 'ready' ? 'ready' : 'off');
+    // While paused the core still answers: it has been reconciled, and through it the owner resumes.
+    if (this.#paused && p.module.core) return Promise.resolve('ready');
     if (!this.#allowed(p)) return Promise.reject(new XinuError('paused', 'Xinu Bot is paused'));
     return this.#try(p);
   }
@@ -140,13 +147,12 @@ export class Works {
     return result;
   }
 
-  /** No new try from here on. */
+  /** From here on no module begins or is offered, and each that works is told at once. */
   close(): void {
     this.#closed = true;
-    for (const p of this.#parts.values()) p.timer?.cancel();
-  }
-
-  abort(name: string): void {
-    this.#part(name).abort?.abort();
+    for (const p of this.#parts.values()) {
+      p.timer?.cancel();
+      p.abort?.abort();
+    }
   }
 }

@@ -58,47 +58,78 @@ CREATE TABLE chunks (
   created_at INTEGER NOT NULL
 ) STRICT;
 
+CREATE TABLE wiki_pages (
+  id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'wkp_*' AND length(id) = 30),
+  space TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('person', 'company', 'project', 'trip')),
+  anchor TEXT,
+  title_key TEXT NOT NULL,
+  title TEXT NOT NULL,
+  aliases TEXT NOT NULL CHECK (json_valid(aliases)),
+  rev INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('candidate', 'live', 'closed')),
+  closed_by TEXT,
+  labels TEXT NOT NULL CHECK (json_valid(labels)),
+  written_at INTEGER,
+  created_at INTEGER NOT NULL,
+  UNIQUE (space, anchor)
+) STRICT;
+-- A person has an anchor, and two people may share a name.
+CREATE UNIQUE INDEX wiki_pages_title ON wiki_pages (space, title_key) WHERE anchor IS NULL;
+
 CREATE TABLE wiki_sources (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'wks_*' AND length(id) = 30),
   space TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('conversation', 'mail', 'calendar', 'tracker', 'added')),
-  ref TEXT NOT NULL,
-  title TEXT NOT NULL,
-  at INTEGER NOT NULL,
-  digest TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('mail', 'added', 'said')),
+  account_id TEXT,
+  binding TEXT,
+  item_digest TEXT NOT NULL,
+  ref TEXT CHECK (json_valid(ref)),
+  title TEXT,
   blob TEXT,
+  text TEXT,
+  at INTEGER NOT NULL,
+  by_owner INTEGER NOT NULL CHECK (by_owner IN (0, 1)),
+  text_digest TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
-  state TEXT NOT NULL CHECK (state IN ('present', 'gone')),
+  state TEXT NOT NULL CHECK (state IN ('present', 'gone', 'refused', 'blocked', 'fetching')),
+  blocked_by TEXT,
   created_at INTEGER NOT NULL,
-  UNIQUE (space, kind, ref, digest),
-  CHECK (blob IS NULL OR kind = 'added')
+  UNIQUE (space, item_digest),
+  CHECK (blob IS NULL OR kind = 'added'),
+  CHECK (text IS NULL OR kind = 'said')
 ) STRICT;
 
-CREATE TABLE wiki_pages (
-  space TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('person', 'company', 'project', 'trip', 'topic', 'answer')),
-  slug TEXT NOT NULL,
-  title TEXT NOT NULL,
-  aliases TEXT NOT NULL CHECK (json_valid(aliases)),
-  entity_id TEXT,
-  "commit" TEXT NOT NULL,
-  labels TEXT NOT NULL CHECK (json_valid(labels)),
-  written_at INTEGER NOT NULL,
-  read_at INTEGER,
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (space, kind, slug)
-) STRICT;
-
-CREATE TABLE wiki_queue (
-  space TEXT NOT NULL,
-  kind TEXT CHECK (kind IN ('person', 'company', 'project', 'trip', 'topic', 'answer')),
-  slug TEXT,
-  entity_id TEXT,
+CREATE TABLE wiki_links (
+  page_id TEXT NOT NULL,
   source_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('waiting', 'claimed', 'done', 'failed')),
   queued_at INTEGER NOT NULL,
   failures INTEGER NOT NULL,
+  read_to INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
-  UNIQUE (space, source_id, slug)
+  PRIMARY KEY (page_id, source_id)
+) STRICT;
+
+CREATE TABLE wiki_lines (
+  id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'wkl_*' AND length(id) = 30),
+  page_id TEXT NOT NULL,
+  section TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  sources TEXT NOT NULL CHECK (json_valid(sources)),
+  written_rev INTEGER NOT NULL,
+  hidden_by TEXT,
+  by_owner INTEGER NOT NULL CHECK (by_owner IN (0, 1)),
+  against TEXT,
+  created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE wiki_nights (
+  day TEXT PRIMARY KEY NOT NULL,
+  calls INTEGER NOT NULL,
+  micro INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE proposals (
