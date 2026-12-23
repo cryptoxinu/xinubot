@@ -18,6 +18,8 @@ const PLATFORM = `${process.platform}-${process.arch}`;
 const PROGRAMS: Readonly<Record<string, string>> = {
   gitleaks: 'gitleaks',
   xcodegen: 'xcodegen/bin/xcodegen',
+  // The runtime inside Xinu Host. No install fetches it, because no machine is the platform 'host-app'.
+  node: 'node-v26.15.0-darwin-arm64/bin/node',
 };
 
 export function pinnedTools(): PinnedTool[] {
@@ -49,11 +51,15 @@ export async function fetchTool(t: PinnedTool, cache = CACHE): Promise<void> {
  * The path of a program that may be run. The archive is checked against the stored digest and unpacked afresh each
  * time, so a program changed in the cache never runs.
  */
-export function toolPath(name: string, o: { tools?: PinnedTool[]; cache?: string } = {}): string {
+export function toolPath(
+  name: string,
+  o: { tools?: PinnedTool[]; cache?: string; platform?: string } = {},
+): string {
   const cache = o.cache ?? CACHE;
-  const tool = (o.tools ?? pinnedTools()).find((t) => t.name === name && t.platform === PLATFORM);
+  const platform = o.platform ?? PLATFORM;
+  const tool = (o.tools ?? pinnedTools()).find((t) => t.name === name && t.platform === platform);
   const inside = PROGRAMS[name];
-  if (tool === undefined || inside === undefined) throw new Error(`${name} is not pinned for ${PLATFORM}`);
+  if (tool === undefined || inside === undefined) throw new Error(`${name} is not pinned for ${platform}`);
   const archive = archivePath(cache, tool);
   if (!existsSync(archive)) throw new Error(`${name} is missing: run pnpm install`);
   if (sha256(readFileSync(archive)) !== tool.sha256) throw new Error(`${name}: wrong SHA-256, not run`);
