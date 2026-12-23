@@ -1,7 +1,9 @@
 import type {
   ApprovalDecision,
+  EarlierCopy,
   Effect,
   ErrorCode,
+  GrantBody,
   GrantSwitch,
   JsonObject,
   Labels,
@@ -97,6 +99,16 @@ export interface Decision {
 export type ApprovalOutcome =
   { actionId: string; cardId: string; expiresAt: number } | { held: 'flood'; noticeCard: string };
 
+/** What the owner may answer for one action, for the card that shows it. `grant` waits for the signature of the device. */
+export interface ApprovalOffer {
+  choices: ApprovalDecision[];
+  covers: GrantSwitch[];
+  /** What `ApprovalBody.despite` must name. */
+  earlier: EarlierCopy[];
+  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  grant?: GrantBody;
+}
+
 /** Thrown by `verifyAndConsume` when the answer of now is stricter than the stored one (R-103). */
 export class StricterAnswer extends Error {
   readonly decision: Decision;
@@ -139,6 +151,11 @@ export interface PolicyEngine extends DispatchGate {
 export interface Policy extends PolicyEngine {
   /** What the caller hands the model for a block. */
   refusalCode(d: Decision): ErrorCode;
+  /**
+   * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
+   * after it was proposed. A decision is checked against the last offer.
+   */
+  offer(t: Tx, actionId: string): ApprovalOffer;
   /** What a helper-gated effect passes on; null for an action that the policy itself allowed. */
   authority(actionId: string): SignedAuthority | null;
   /** The rule that asked most often since then, for `GET /usage` (R-123). */

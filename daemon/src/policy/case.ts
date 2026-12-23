@@ -1,0 +1,144 @@
+import type { JsonObject, Labels, SendTarget, Subject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
+import { type Where, subjectRule } from './registries.ts';
+import type { AccountKind, ProposedAction } from './types.ts';
+
+export interface AccountRow {
+  id: string;
+  kind: AccountKind;
+  space: string;
+  binding: number;
+  paused: boolean;
+  removing: boolean;
+}
+export interface Person {
+  account: string;
+  handle: string;
+}
+/** The two digests by which another copy of a send is found. */
+export interface SendKeys {
+  targetKey: string;
+  textDigest: string;
+}
+
+/** One action as steps 1 to 7 see it: read once, inside the transaction that judges it. */
+export interface Case {
+  t: Tx;
+  now: number;
+  a: ProposedAction & { run: NonNullable<ProposedAction['run']>; labels: Labels };
+  run: Run;
+  account: AccountRow | null;
+  where: Where;
+  /** What a grant or a refusal can name, narrowest first. */
+  subjects: Subject[];
+  /** An effect outside, or one that nobody has classed. */
+  external: boolean;
+  send: SendTarget | null;
+  /** A send, also one through a desktop application. */
+  sends: boolean;
+  recipients: Person[];
+  keys: SendKeys | null;
+}
+
+const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const texts = (v: unknown): string[] => {
+  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string'))
+    throw new XinuError('invalid_argument', 'the target of a send names its people in lists');
+  return v;
+};
+
+/** The target as that of a message, whatever the tool says of itself. */
+export function sendTargetOf(target: JsonObject): SendTarget | null {
+  const { channel, account } = target;
+  if (channel !== 'mail' && channel !== 'slack' && channel !== 'text') return null;
+  if (typeof account !== 'string') throw new XinuError('invalid_argument', 'a send names its account');
+  return target as unknown as SendTarget;
+}
+
+/** An address in the form in which two are compared. The part before the sign is the receiver's to read. */
+export function handleOf(handle: string): string {
+  const plain = handle.trim().normalize('NFC');
+  const at = plain.lastIndexOf('@');
+  return at === -1 ? plain : plain.slice(0, at) + plain.slice(at).toLowerCase();
+}
+
+/** Who gets it, from the target that is signed and from what the tool states: whoever is in one of them counts. */
+export function recipientsOf(target: SendTarget | null, stated: readonly Person[]): Person[] {
+  const people = [...stated];
+  if (target !== null) {
+    const { account } = target;
+    const handles =
+      target.channel === 'mail'
+        ? [...texts(target.to), ...texts(target.cc), ...texts(target.bcc)]
+        : target.channel === 'slack'
+          ? texts([target.conversation])
+          : texts(target.participants);
+    people.push(...handles.map((handle) => ({ account, handle })));
+  }
+  const seen = new Map<string, Person>();
+  for (const p of people) {
+    const handle = handleOf(p.handle);
+    seen.set(JSON.stringify([p.account, handle]), { account: p.account, handle });
+  }
+  return [...seen.values()];
+}
+
+export function findAccount(r: Reader, id: string): AccountRow | null {
+  const row = r
+    .prepare(
+      `SELECT a.id, a.kind, a.space, a.binding, a.state, a.paused, s.paused AS suite_paused, s.state AS suite_state
+       FROM accounts a LEFT JOIN accounts s ON s.id = json_extract(a.config, '$.connection.suite')
+       WHERE a.id = ?`,
+    )
+    .get([id]);
+  if (row === undefined) return null;
+  return {
+    ...{ id, kind: String(row['kind']), space: String(row['space']), binding: Number(row['binding']) },
+    paused: row['paused'] === 1 || row['suite_paused'] === 1,
+    removing: row['state'] === 'removing' || row['suite_state'] === 'removing',
+  };
+}
+
+export const sameJson = (a: unknown, b: unknown): boolean =>
+  canonicalJson(a as JsonObject) === canonicalJson(b as JsonObject);
+
+/**
+ * Reads what is needed to judge `p`. Throws for an action that contradicts itself; the caller makes that a block.
+ * `keys` come from `sendKeys` at evaluation and from the stored row at dispatch.
+ */
+export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, keys: SendKeys | null): Case {
+  const run = findRun(t, p.runId);
+  if (run === null) throw new XinuError('not_found', 'no such run');
+  if (!isRecord(p.target)) throw new XinuError('invalid_argument', 'an action says what it acts on');
+  const stated = typeof p.target['account'] === 'string' ? p.target['account'] : null;
+  // The signature covers the target, so an account that is not in it would not be signed.
+  if (stated !== p.account)
+    throw new XinuError('invalid_argument', 'the account of the action is not that of its target');
+  const account = p.account === null ? null : findAccount(t, p.account);
+  if (p.account !== null && account === null) throw new XinuError('not_found', 'no such account');
+  const send = sendTargetOf(p.target);
+  const recipients = recipientsOf(send, p.recipients ?? []);
+  const sends = send !== null || (p.risks.includes('desktop_commit') && recipients.length > 0);
+  if (sends && ((p.intentId ?? '') === '' || keys === null))
+    throw new XinuError('invalid_argument', 'a send says what it is for');
+  const where = { tool: p.tool, operation: p.operation, kind: account?.kind ?? null };
+  const subjects = subjectRule(where)?.(p.target, p.payload) ?? [];
+  const first = subjects[0] ?? null;
+  if (subjectRule(where) !== undefined && !sameJson(p.subject, first))
+    throw new XinuError('invalid_argument', 'the action names another subject than its target has');
+  return {
+    ...{ t, now, run, account, where, subjects, send, sends, recipients, keys },
+    a: {
+      ...{ ...p, subject: first, labels },
+      run: {
+        ...{ bot: run.bot, space: run.space, source: run.source },
+        ...{ attended: run.attended, mode: run.mode },
+      },
+    },
+    external: sends || (p.effect !== 'read' && p.effect !== 'internal_write'),
+  };
+}

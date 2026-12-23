@@ -1,0 +1,92 @@
+import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
+import type { JsonObject } from '@xinu/proto';
+import { findRun } from '../engine/rows.ts';
+import type { Case } from './case.ts';
+import { hardBlock } from './hard-blocks.ts';
+import { unattendedGate } from './registries.ts';
+import { mcpServer, names, settingOf, toolsOf } from './settings.ts';
+import type { Decision } from './types.ts';
+
+export type Fired = Decision['rules'][number];
+const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
+
+/** Writes that only speak to the owner, and so go on in `read_only`. */
+const TO_OWNER = new Set(['ask_owner', 'send_card']);
+
+/** A refusal of an action that has no subject names its exact target. */
+export const exactTarget = (target: JsonObject): JsonObject => ({
+  kind: 'exact',
+  targetSha256: sha256Hex(canonicalJson(target)),
+});
+
+/**
+ * Steps 1 to 3: the rule that blocks this action, or null. `signed`: the owner approved this exact action, so the
+ * silence limit does not speak of it (rule 27).
+ */
+export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fired | null {
+  const hard = hardBlock(c, o.dataRoot);
+  if (hard !== null) return fired(1, `hard.${hard}`);
+  return refusalOf(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
+}
+
+/** Step 2: an action that the owner refused for good. */
+function refusalOf(c: Case): Fired | null {
+  const { a, t } = c;
+  const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
+  const rows = t
+    .prepare(
+      `SELECT id, subject FROM denials WHERE tool = ? AND operation = ? AND (bot IS NULL OR bot = ?) ORDER BY id`,
+    )
+    .all([a.tool, a.operation, a.run.bot]);
+  const hit = rows.find((r) => mine.has(canonicalJson(JSON.parse(String(r['subject'])) as JsonObject)));
+  return hit === undefined ? null : fired(2, `denial.${String(hit['id'])}`);
+}
+
+/** Step 3. */
+function settingBlock(c: Case): Fired | null {
+  const { a, t, run, external } = c;
+  const { tool, operation } = a;
+  if (settingOf(t, { bot: run.bot, space: run.space, tool, operation }) === 'block')
+    return fired(3, 'setting.block');
+  if (run.mode === 'read_only' && a.effect !== 'read' && !(TO_OWNER.has(tool) && !external))
+    return fired(3, 'mode.read_only');
+  if (c.account !== null && (c.account.paused || c.account.removing)) return fired(3, 'account.paused');
+  if (!mayUse(c, run.bot)) return fired(3, 'bot_permission');
+  // A child has no more than each of those that asked for it.
+  for (let up = run.parentId; up !== undefined;) {
+    const parent = findRun(t, up);
+    if (parent === null) return fired(3, 'parent_tools');
+    const its = { bot: parent.bot, space: parent.space, tool, operation };
+    if (settingOf(t, its) === 'block' || !mayUse(c, parent.bot)) return fired(3, 'parent_tools');
+    up = parent.parentId;
+  }
+  return null;
+}
+
+/** A server's tools are the bot's only when it may use the server, reads included (L28a). */
+function mayUse(c: Case, bot: string): boolean {
+  if (!c.external && mcpServer(c.a.tool) === null) return true;
+  const tools = toolsOf(c.t, bot);
+  return tools === null || names(tools, c.a.tool, c.a.operation);
+}
+
+/** Rule 27: nobody is there, and the owner has been silent for too long. */
+function silence(c: Case): Fired | null {
+  if (!c.external || c.run.attended) return null;
+  return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
+}
+
+/** Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). */
+export function startOf(c: Case): { answer: 'allow' | 'ask'; rules: Fired[] } {
+  const { a, run } = c;
+  // It sees and does what the owner would, so only a grant for that app or an approval opens it (R-105).
+  if (a.tool === 'computer' && (a.operation === 'observe' || a.operation === 'act'))
+    return { answer: 'ask', rules: [fired(5, 'mode.computer')] };
+  if (!c.external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
+  if (run.mode === 'run_everything') {
+    if (run.attended && run.source === 'owner')
+      return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
+    return { answer: 'ask', rules: [fired(5, 'unattended_cap')] };
+  }
+  return { answer: 'ask', rules: [fired(5, 'mode.ask')] };
+}
