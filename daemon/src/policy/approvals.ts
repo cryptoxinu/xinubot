@@ -205,7 +205,12 @@ export function offerOf(t: Reader, a: Action): ApprovalOffer | null {
   };
 }
 
-function grantFor(t: Reader, a: Action, subject: Subject, o: { grantId: string; notAfter: number }): GrantBody {
+function grantFor(
+  t: Reader,
+  a: Action,
+  subject: Subject,
+  o: { grantId: string; notAfter: number },
+): GrantBody {
   return mint({
     ...{ ...o, tool: a.tool, operation: a.operation, subject, bot: a.bot, space: a.space },
     ...{ binding: accountOf(subject) === null ? 0 : bindingOf(t, subject), epoch: epochOf(t) },
@@ -228,9 +233,10 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'mode.ask': 'Your mode asks before anything has an effect outside.',
   'mode.computer': 'Using an app on a Mac asks unless you granted that app.',
   unattended_cap: 'Nobody was there, so this asks.',
+  cli_cap: 'This was asked from a command line, so it asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
-  'tight.address': 'The address was made up by the model.',
+  'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
   'tight.control': 'Code could not tell what this control does.',
 };
@@ -264,7 +270,12 @@ function taintOf(a: Action, seen: ReturnType<LabelStore['read']>): { taintSource
 }
 
 function disclosureOf(a: Action): { disclosure?: string } {
-  if (!a.decision.rules.some((r) => r.ruleId === 'tight.disclosure')) return {};
+  const asks = (id: string): boolean => a.decision.rules.some((r) => r.ruleId === id);
+  if (asks('tight.typed') && a.facts.typed !== undefined)
+    return {
+      disclosure: `Use this site for this task: ${a.facts.typed.origin}. The bot may then write a little more to it without asking.`,
+    };
+  if (!asks('tight.disclosure')) return {};
   const from = a.labels.privateSources.join(', ') || 'something private';
   const to = a.facts.sink?.names ?? a.tool;
   return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : to}.` };

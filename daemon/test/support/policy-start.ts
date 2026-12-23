@@ -8,9 +8,11 @@ import type {
   Json,
   JsonObject,
   Labels,
+  MessageBlock,
   OwnerBody,
   RouteId,
 } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
@@ -101,7 +103,7 @@ export interface PolicyTest {
   crash(meanwhile?: (db: DatabaseSync) => void): Promise<void>;
   health(): Health[];
   thread(space?: string, bot?: string): string;
-  say(threadId: string, text: string): string;
+  say(threadId: string, text: string | MessageBlock[], by?: Signer): string;
   run(id: string): Run;
   action(id: string): Action;
   /** A run whose worker does what the test does. Its columns are set before it starts. */
@@ -122,8 +124,8 @@ export interface PolicyTest {
   /** A signed grant in force, whatever the policy would offer. */
   grant(o: Partial<GrantBody> & Pick<GrantBody, 'tool' | 'operation' | 'subject'>, by?: Signer): string;
   grantRow(id: string): { state: string; reason: SqlValue; uses: number };
-  /** A policy item in force, as after a confirmed change. */
-  item(kind: string, key: string, value: Json | null): void;
+  /** A policy item in force, as after a change that this device confirmed. */
+  item(kind: string, key: string, value: Json | null, by?: Signer): void;
   /** Makes these handles known at the account. */
   known(account: string, ...handles: string[]): void;
   context(s?: Signer, signed?: OwnerBody): CallContext;
@@ -240,11 +242,10 @@ export async function policyStart(
       );
       return id;
     },
-    say(threadId, text) {
+    say(threadId, text, by = p.phone) {
+      const blocks = typeof text === 'string' ? typed(text) : text;
       const { runId } = tx((t) =>
-        t.acceptOwnerMessage({
-          ...{ deviceId: p.phone.deviceId, clientOpId: `op${++ops}`, threadId, blocks: typed(text) },
-        }),
+        t.acceptOwnerMessage({ deviceId: by.deviceId, clientOpId: `op${++ops}`, threadId, blocks }),
       );
       engine().notify(threadId);
       return runId;
@@ -417,13 +418,23 @@ export async function policyStart(
         uses: Number(row?.['uses']),
       };
     },
-    item(kind, key, value) {
+    item(kind, key, value, by = p.phone) {
+      const diff = `${kind} ${key}: not set -> ${canonicalJson(value)} (loosens)`;
+      const signed = by.sign({
+        ...{ v: 1, kind: 'policy', pendingId: newId('prp'), diffDigest: sha256Hex(diff), policyVersion: 0 },
+        ...{ expiresAt: clock.now() + 60_000, epoch: read(epochOf) },
+        ...{ deviceId: by.deviceId, nonce: newNonce() },
+      });
       tx((t) => {
         t.prepare('DELETE FROM policy_items WHERE kind = ? AND key = ?').run([kind, key]);
         if (value === null) return;
         t.prepare(
-          `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES (?, ?, ?, ?, 'in_force', ?)`,
-        ).run([`${kind}:${key}`, kind, key, JSON.stringify(value), clock.now()]);
+          `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
+           VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
+        ).run([
+          ...[`${kind}:${key}`, kind, key, JSON.stringify(value), by.deviceId],
+          ...[JSON.stringify({ ...signed, diff }), clock.now()],
+        ]);
       });
     },
     known: (account, ...handles) =>

@@ -8,11 +8,11 @@ import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf } from './registries.ts';
 import { isSetting } from './settings.ts';
+import { HOST_APPROVAL, itemLine } from './signed-items.ts';
 
 /** What one change may hold (R-143). */
 const MAX_ITEMS = 20;
 const MAX_UNDO_SECONDS = 30;
-export const HOST_APPROVAL = 'mac_approval_on_host';
 
 const SETTING_KEY = /^(?:\*|[\w-]{1,64})\/(?:\*|[\w-]{1,64})\/[\w:.-]{1,256}\.[\w-]{1,128}$/;
 const TOOLS_KEY = /^[\w-]{1,64}\.tools\.allow$/;
@@ -58,6 +58,20 @@ export function settingItems(given: readonly Json[]): SettingItem[] {
   if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
   if (new Set(items.map((i) => i.key)).size < items.length) wrong('an item is there twice');
   return items;
+}
+
+/**
+ * A suggested entry of a provider speaks of one sign-in. What the entry in force says of the others stays, and the owner
+ * sees and signs the whole.
+ */
+export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
+  if (i.kind !== 'provider_entry' || !isObject(i.value)) return i;
+  const before = policyItem(r, i.kind, i.key);
+  const said = isObject(before) ? before['profiles'] : undefined;
+  if (!isObject(said)) return i;
+  const { profiles = {} } = i.value;
+  if (!isObject(profiles)) return wrong('an entry names each sign-in');
+  return { ...i, value: { ...i.value, profiles: { ...said, ...profiles } } };
 }
 
 function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
@@ -164,8 +178,6 @@ function loosens(kind: SettingItem['kind'], key: string, before: Json | undefine
   return true;
 }
 
-const shown = (v: Json | undefined): string => (v === undefined || v === null ? 'not set' : canonicalJson(v));
-
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
   'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
@@ -175,9 +187,8 @@ const HOST_RISK =
 export function diffOf(r: Reader, items: readonly SettingItem[]): string {
   const lines = items.flatMap(({ kind, key, value }) => {
     const before = policyItem(r, kind, key) as Json | undefined;
-    const mark = loosens(kind, key, before, value) ? ' (loosens)' : '';
     return [
-      `${kind} ${key}: ${shown(before)} -> ${shown(value)}${mark}`,
+      itemLine(kind, key, before, value, loosens(kind, key, before, value)),
       ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
     ];
   });

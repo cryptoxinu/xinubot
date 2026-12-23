@@ -118,6 +118,8 @@ export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, ke
   // The signature covers the target, so an account that is not in it would not be signed.
   if (stated !== p.account)
     throw new XinuError('invalid_argument', 'the account of the action is not that of its target');
+  if (p.typed !== undefined && p.typed.origin !== p.target['origin'])
+    throw new XinuError('invalid_argument', 'the page of the action is not that of its target');
   const account = p.account === null ? null : findAccount(t, p.account);
   if (p.account !== null && account === null) throw new XinuError('not_found', 'no such account');
   const send = sendTargetOf(p.target);

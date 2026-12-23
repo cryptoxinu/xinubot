@@ -1,7 +1,7 @@
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { verifySignature } from '@xinu/proto/signing';
-import { hostMayApprove } from './settings.ts';
+import { hostMayApprove } from './signed-items.ts';
 
 /**
  * Checks what an approval key signed, as it counts now (rules 14, 17 and 28): the key is active, its device is

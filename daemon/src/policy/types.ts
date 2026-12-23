@@ -40,7 +40,9 @@ export type Setting = 'allow' | 'always_ask' | 'block';
 export interface AddressFacts {
   url: string;
   unchanged: boolean;
+  /** This very host stood in what the owner, a search or a page gave, so no part of it is made up. */
   siteGiven: boolean;
+  /** The characters that the tool counted. The policy counts too, and the larger number stands. */
   queryLength: number;
   masked: boolean;
 }
@@ -54,6 +56,8 @@ export interface StoredFacts {
   risks: Risk[];
   address?: AddressFacts;
   sink?: Sink;
+  /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
+  typed?: { origin: string; text: string };
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
@@ -127,6 +131,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
     ...(p.address === undefined ? {} : { address: p.address }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
     ...(p.threadPeople === undefined ? {} : { threadPeople: p.threadPeople }),

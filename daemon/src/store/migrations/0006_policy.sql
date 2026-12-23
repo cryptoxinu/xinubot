@@ -15,6 +15,18 @@ CREATE INDEX grants_by_key ON grants (key_id);
 CREATE INDEX approvals_by_action ON approvals (action_id);
 CREATE INDEX policy_log_by_time ON policy_log (at);
 
+-- How much a task with untrusted text in it has written to which site by itself. Never the text (R-020, step 7).
+CREATE TABLE outward_text (
+  id INTEGER PRIMARY KEY,
+  root_id TEXT NOT NULL,
+  step_id TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  named INTEGER NOT NULL CHECK (named IN (0, 1)),
+  characters INTEGER NOT NULL CHECK (characters > 0),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX outward_text_by_task ON outward_text (root_id);
+
 -- One signature, one use.
 CREATE UNIQUE INDEX approvals_by_nonce ON approvals (key_id, json_extract(body, '$.nonce')) WHERE body IS NOT NULL;
 CREATE UNIQUE INDEX grants_by_nonce ON grants (key_id, json_extract(body, '$.nonce')) WHERE json_valid(body);

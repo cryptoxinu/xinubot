@@ -12,6 +12,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
 import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
 import { noteLimit } from './flood.ts';
+import { countOutward } from './composed.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { repliedToRule } from './registries.ts';
 import type {
@@ -97,7 +98,9 @@ export class StoredPolicy implements Policy {
     const thread = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([p.runId])?.['thread_id'];
     if (typeof thread !== 'string') throw new XinuError('not_found', 'no such run');
     const c = caseOf(t, p, clock.now(), p.labels ?? labels().read(thread).labels, keys);
-    return judge(c, { dataRoot, grant: undefined });
+    const judged = judge(c, { dataRoot, grant: undefined });
+    if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
+    return judged;
   }
 
   /** Which rules fired, and what came of it: ids, digests and sizes, never content (rule 1). */
@@ -121,6 +124,7 @@ export class StoredPolicy implements Policy {
           bytes: p.payload instanceof Uint8Array ? p.payload.length : 0,
         },
         ...{ answer: j.decision.answer, floor: j.decision.floor, rules: j.log.map((l) => l.ruleId) },
+        ...(j.outward.length === 0 ? {} : { outward: j.outward.map((o) => ({ ...o })) }),
         ...(j.decision.earlier.length === 0 ? {} : { earlier: j.decision.earlier }),
       },
     });

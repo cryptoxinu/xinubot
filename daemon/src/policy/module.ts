@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { RunState } from '@xinu/proto';
 import { CHECKED_AT_START, type Checked } from '../audit/chain.ts';
 import { StoredAuditLog } from '../audit/log.ts';
-import { putNotice } from '../engine/health.ts';
+import { HealthReports, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import { isActive } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -13,6 +13,7 @@ import { Approvals } from './approvals.ts';
 import { CardAnswers } from './card-answers.ts';
 import { PolicyChanges } from './changes.ts';
 import { StoredContactsSent } from './contacts-sent.ts';
+import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
@@ -22,7 +23,7 @@ import { SignedByOwner } from './owner-authority.ts';
 import { Renewal } from './renewal.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
-import { hostMayApprove } from './settings.ts';
+import { brokenItems, hostMayApprove } from './signed-items.ts';
 import { endedRuns, followActions } from './transitions.ts';
 import { StoredTrustFeed } from './trust-feed.ts';
 import { verifier } from './verify.ts';
@@ -90,6 +91,7 @@ function build(h: Host, dir: DataDir) {
     digests: () => h.optional('automationDigests'),
     ledger: () => h.optional('ledgerPort'),
   });
+  const health = new HealthReports();
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
   const trust = new StoredTrustFeed({ store, clock, log });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
@@ -133,6 +135,7 @@ function build(h: Host, dir: DataDir) {
     confirmed() {
       dropHostKeys();
       files.write();
+      checkItems();
     },
   });
   registerSystemJob('policy.renewal', 'daily@09:00', () =>
@@ -140,6 +143,7 @@ function build(h: Host, dir: DataDir) {
       store().tx((t) => {
         renewal.refresh(t);
         changes.sweep(t);
+        dropCounts(t);
       }),
     ),
   );
@@ -166,6 +170,17 @@ function build(h: Host, dir: DataDir) {
   function upkeep(): void {
     files.read();
     dropHostKeys();
+    checkItems();
+  }
+
+  /** An item without a good signature is as if it were not there, and the owner hears of it (SH-14). */
+  function checkItems(): void {
+    store().tx((t) => {
+      const broken = brokenItems(t);
+      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, 5).join(', ')}`;
+      if (broken.length === 0) health.report(t, 'policy', 'ok');
+      else health.report(t, 'policy', 'degraded', detail);
+    });
   }
 
   async function attachHost(): Promise<void> {
@@ -199,6 +214,7 @@ function build(h: Host, dir: DataDir) {
 
   /** What a commit of anybody asks of this module. It runs after the commit, so each part has a transaction of its own. */
   function saw(events: readonly EventRow[]): void {
+    health.saw(events);
     const has = (fn: (e: EventRow) => boolean): boolean => events.some(fn);
     const safely = (what: string, fn: () => void): void => {
       try {

@@ -3,6 +3,7 @@ import type { Case } from './case.ts';
 import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
+import { type Outward } from './composed.ts';
 import { type Fired, blockOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
@@ -16,14 +17,17 @@ export interface Judged {
   log: (Fired & { answer: Decision['answer'] })[];
   /** A grant fits, but its registered limit is reached. */
   limited: Match['limited'];
+  /** What the model itself would send to a site. */
+  outward: Outward[];
 }
 
-export const blockedBy = (rule: Fired): Judged => ({
+export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
   decision: {
     ...{ answer: 'block', floor: false, rules: [rule], covers: [], earlier: [], choices: [] },
   },
   log: [{ ...rule, answer: 'block' }],
   limited: null,
+  outward,
 });
 
 /**
@@ -36,7 +40,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   const tight = tightenersOf(c);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  if (tight.address === 'use_search') return blockedBy({ step: 7, ruleId: 'tight.use_search' });
+  if (tight.address === 'use_search')
+    return blockedBy({ step: 7, ruleId: 'tight.use_search' }, tight.outward);
 
   const floor = floorOf(c);
   const start = startOf(c);
@@ -49,7 +54,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const told = tight.disclosure === 'ask' && !onFloor && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
-  const uncovered = tight.address === 'ask' || tight.control;
+  const uncovered = tight.typed || tight.control;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -63,7 +68,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   };
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
-    ['tight.address', tight.address === 'ask', tight.address === 'logged'],
+    ['tight.address', false, tight.address === 'logged'],
+    ['tight.typed', tight.typed, false],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
   ];
@@ -90,6 +96,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     },
     log,
     limited: match.limited,
+    outward: tight.outward,
   };
 }
 

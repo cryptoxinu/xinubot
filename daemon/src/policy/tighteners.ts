@@ -1,24 +1,34 @@
 import type { Case } from './case.ts';
+import { type Outward, composedIn, isWithinLimits, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
 
-/** The longest query string of an address that the model composed on a site it was given (07, section 11). */
-const MAX_QUERY = 128;
-
-export type AddressAnswer = 'none' | 'logged' | 'ask' | 'use_search' | 'masked';
+export type AddressAnswer = 'none' | 'logged' | 'use_search' | 'masked';
 export interface Tight {
   untrusted: boolean;
   address: AddressAnswer;
   disclosure: 'none' | 'logged' | 'ask';
+  /** More text for a page than an untrusted context may write there by itself. */
+  typed: boolean;
   control: boolean;
+  outward: Outward[];
 }
 
 /** Step 7: what the labels of the context add. */
-export const tightenersOf = (c: Case): Tight => ({
-  untrusted: c.a.labels.untrusted && c.external,
-  address: addressOf(c),
-  disclosure: disclosureOf(c),
-  control: c.a.risks.includes('unclassified_control'),
-});
+export function tightenersOf(c: Case): Tight {
+  const { labels, risks, typed } = c.a;
+  const marked = labels.untrusted || labels.private;
+  const address = addressOf(c);
+  const text = marked && typed !== undefined ? typedInto(c, typed) : null;
+  return {
+    untrusted: labels.untrusted && c.external,
+    address: address.answer,
+    disclosure: disclosureOf(c),
+    // With private content in the context the disclosure asks already.
+    typed: text !== null && labels.untrusted && !labels.private && !isWithinLimits(c, text),
+    control: risks.includes('unclassified_control'),
+    outward: [address.outward, text].filter((o) => o !== null).filter((o) => o.characters > 0),
+  };
+}
 
 const fetches = (c: Case): boolean =>
   c.a.tool === 'web_fetch' ||
@@ -26,21 +36,13 @@ const fetches = (c: Case): boolean =>
   c.a.sink?.kind === 'listed_reader';
 
 /** Rule 7 (b): an address that the model wrote can carry out what it read. */
-function addressOf(c: Case): AddressAnswer {
+function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {
   const { address, labels } = c.a;
-  if (address === undefined && !fetches(c)) return 'none';
-  if (address?.masked === true) return 'masked';
-  if (address?.unchanged === true) return 'none';
-  if (labels.untrusted && labels.private) return 'use_search';
-  if (labels.private) return 'logged';
-  if (!labels.untrusted) return 'none';
-  return address?.siteGiven === true && queryLength(address) <= MAX_QUERY ? 'none' : 'ask';
-}
-
-/** The larger of what the tool counted and what the address holds. */
-function queryLength(a: { url: string; queryLength: number }): number {
-  const query = /[?#](.*)$/s.exec(a.url)?.[1] ?? '';
-  return Number.isSafeInteger(a.queryLength) && a.queryLength >= 0
-    ? Math.max(a.queryLength, query.length)
-    : Number.POSITIVE_INFINITY;
+  if (address === undefined && !fetches(c)) return { answer: 'none', outward: null };
+  if (address?.masked === true) return { answer: 'masked', outward: null };
+  if (address?.unchanged === true || (!labels.untrusted && !labels.private))
+    return { answer: 'none', outward: null };
+  const outward = composedIn(c, address);
+  const fits = !labels.untrusted || (!labels.private && isWithinLimits(c, outward));
+  return { answer: fits ? 'logged' : 'use_search', outward };
 }

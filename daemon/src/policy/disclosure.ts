@@ -35,6 +35,7 @@ export function sinkOf(c: Case): Sink | null {
   const { sink, tool } = c.a;
   if (mcpServer(tool) !== null) return { kind: 'other', names: sink?.names ?? tool };
   if (c.sends) return { kind: 'send', names: sink?.names ?? '' };
+  if (c.a.typed !== undefined) return { kind: 'other', names: c.a.typed.origin };
   if (sink?.kind === 'send') return { kind: 'other', names: sink.names };
   return sink ?? (c.external ? { kind: 'other', names: tool } : null);
 }

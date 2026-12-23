@@ -1,6 +1,7 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
-import { findRun } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { unattendedGate } from './registries.ts';
@@ -76,6 +77,28 @@ function silence(c: Case): Fired | null {
   return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
 }
 
+/**
+ * Whether a message of a command line began or steered this run, or one above it. Any program of that account could have
+ * written it, so such a run is never trusted like one from a device with a screen (SH-5). A device that nobody knows
+ * counts as one.
+ */
+export function isFromCli(r: Reader, run: Run): boolean {
+  for (
+    let at: Run | null = run;
+    at !== null;
+    at = at.parentId === undefined ? null : findRun(r, at.parentId)
+  ) {
+    const found = r
+      .prepare(
+        `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+         WHERE m.run_id = ? AND m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' LIMIT 1`,
+      )
+      .get([at.id]);
+    if (found !== undefined) return true;
+  }
+  return false;
+}
+
 /** Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). */
 export function startOf(c: Case): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run } = c;
@@ -84,6 +107,7 @@ export function startOf(c: Case): { answer: 'allow' | 'ask'; rules: Fired[] } {
     return { answer: 'ask', rules: [fired(5, 'mode.computer')] };
   if (!c.external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
   if (run.mode === 'run_everything') {
+    if (isFromCli(c.t, run)) return { answer: 'ask', rules: [fired(5, 'cli_cap')] };
     if (run.attended && run.source === 'owner')
       return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
     return { answer: 'ask', rules: [fired(5, 'unattended_cap')] };

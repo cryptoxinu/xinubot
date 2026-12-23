@@ -288,22 +288,6 @@ test('address.use_search', async (t) => {
   // The tool that fetches and states no address counts as one with an address that was made up.
   const bare = { ...read(), tool: 'web_fetch' };
   assert.deepEqual(ruleIds(await judge(bare, both)), ['tight.use_search']);
-  assert.equal((await judge(bare, TAINTED)).answer, 'ask');
-
-  const query = (n: number): string => `https://shop.example/find?${'a'.repeat(n)}`;
-  const answer = async (call: Call, labels = TAINTED): Promise<string> => (await judge(call, labels)).answer;
-  assert.equal(await answer(open(query(128), { given: 'site' })), 'allow');
-  assert.equal(await answer(open(query(129), { given: 'site' })), 'ask');
-  assert.equal(await answer(open(query(3), { given: 'none' })), 'ask');
-  // What the tool counted is not believed when the address holds more, a fragment included.
-  const lying = open(query(129), { given: 'site' });
-  if (lying.address !== undefined) lying.address.queryLength = 3;
-  assert.equal(await answer(lying), 'ask');
-  assert.equal(await answer(open(`https://shop.example/#${'a'.repeat(129)}`, { given: 'site' })), 'ask');
-  assert.equal(await answer(open(query(500)), { ...NO_LABELS, private: true }), 'allow');
-  assert.equal(await answer(open(query(500)), NO_LABELS), 'allow');
-  const logged = p.read((r) => r.prepare("SELECT 1 FROM policy_log WHERE rule_id = 'tight.address'").all());
-  assert.ok(logged.length > 0);
 
   const masked = open(url, { given: 'unchanged' });
   if (masked.address !== undefined) masked.address.masked = true;

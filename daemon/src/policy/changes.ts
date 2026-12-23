@@ -18,10 +18,9 @@ import type { LedgerPort } from './gateway-ports.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { applierOf } from './registries.ts';
-import { hostMayApprove } from './settings.ts';
+import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
 import {
   type FolderItem,
-  HOST_APPROVAL,
   type SettingItem,
   diffOf,
   folderDiff,
@@ -29,6 +28,7 @@ import {
   grantDiff,
   mintFrom,
   settingItems,
+  wholeEntry,
 } from './staging.ts';
 import type { AutomationDigests, OwnerBodyOf } from './types.ts';
 
@@ -72,7 +72,7 @@ export class PolicyChanges {
       const item = folderItem(given, () => this.#o.newId('fld'));
       return this.#keep(t, id, { of: 'folder', item }, folderDiff(item), from);
     }
-    const items = settingItems(given);
+    const items = settingItems(given).map((i) => wholeEntry(t, i));
     const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
     const automations = this.#affected(items);
     return {
@@ -120,7 +120,7 @@ export class PolicyChanges {
     const automations = this.#named(waiting.items, body.automations ?? []);
 
     const hostCounted = hostMayApprove(t);
-    for (const item of waiting.items) this.#apply(t, item, body.deviceId, signed);
+    for (const item of waiting.items) this.#apply(t, item, body.deviceId, { ...signed, diff });
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
@@ -195,9 +195,7 @@ export class PolicyChanges {
             createdAt: Number(row['created_at']),
           },
           fromDisk: row['tainted'] === 1,
-          ...(waiting.of === 'items'
-            ? { items: waiting.items, policyVersion: waiting.policyVersion }
-            : {}),
+          ...(waiting.of === 'items' ? { items: waiting.items, policyVersion: waiting.policyVersion } : {}),
           ...(waiting.of === 'folder' ? { folder: { ...waiting.item } } : {}),
           ...(waiting.of === 'grant'
             ? { grant: { ...waiting.body } as unknown as Json, switches: { ...waiting.switches } }
@@ -219,7 +217,7 @@ export class PolicyChanges {
     return { row, waiting: JSON.parse(String(row['source'])) as Waiting };
   }
 
-  #apply(t: Tx, item: SettingItem, deviceId: string, signed: OwnerSigned): void {
+  #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature): void {
     const { kind, key, value } = item;
     t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'").run([kind, key]);
     if (value !== null)

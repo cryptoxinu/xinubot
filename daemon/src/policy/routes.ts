@@ -21,7 +21,7 @@ import type { Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import type { RouteInput } from './gateway-ports.ts';
 import type { Renewal } from './renewal.ts';
-import { hostMayApprove } from './settings.ts';
+import { hostMayApprove } from './signed-items.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;

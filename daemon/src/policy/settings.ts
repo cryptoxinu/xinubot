@@ -1,4 +1,5 @@
-import { type Reader, policyItem } from '../engine/rows.ts';
+import type { Reader } from '../engine/rows.ts';
+import { findItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
 
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
@@ -11,19 +12,24 @@ export function settingOf(
 ): Setting {
   const name = `${o.tool}.${o.operation}`;
   for (const key of [`${o.bot}/${o.space}`, `${o.bot}/*`, `*/${o.space}`, '*/*']) {
-    const value = policyItem(r, 'thing_setting', `${key}/${name}`);
-    if (value === undefined) continue;
+    const item = findItem(r, 'thing_setting', `${key}/${name}`);
+    // Only `allow` can widen, over a less exact key, and without the owner's signature it is as if it were not there.
+    if (item === null || (item.value === 'allow' && item.trust !== 'in_force')) continue;
     // Nobody knows what an unreadable setting was meant to say.
-    return isSetting(value) ? value : 'block';
+    return isSetting(item.value) ? item.value : 'block';
   }
   return 'allow';
 }
 
-/** The tools whose effects outside this bot may propose; null for a bot without such an item. */
+/**
+ * The tools whose effects outside this bot may propose; null for a bot without such an item. A list that the owner did
+ * not sign names nothing. One that they did goes on when the key has changed since: it is never wider than no list.
+ */
 export function toolsOf(r: Reader, bot: string): string[] | null {
-  const value = policyItem(r, 'bot_permission', `${bot}.tools.allow`);
-  if (value === undefined) return null;
-  return Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
+  const item = findItem(r, 'bot_permission', `${bot}.tools.allow`);
+  if (item === null) return null;
+  const { value, trust } = item;
+  return trust !== false && Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
 }
 
 /** `<tool>`, `<tool>.<operation>`, or `mcp:<server>` for every tool of that server. */
@@ -36,7 +42,3 @@ export function names(tools: readonly string[], tool: string, operation: string)
 export function mcpServer(tool: string): string | null {
   return tool.startsWith('mcp:') ? tool.split(':', 2).join(':') : null;
 }
-
-/** Accepted risk 20: whether a key of the Mac that runs Xinu Host counts (rule 28). Unset is no. */
-export const hostMayApprove = (r: Reader): boolean =>
-  policyItem(r, 'thing_setting', 'mac_approval_on_host') === 'allow';

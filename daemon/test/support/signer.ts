@@ -34,13 +34,21 @@ export function newSigner(deviceId: string): Signer {
 export function enrol(
   t: Tx,
   s: Signer,
-  o: { at: number; hostInstalled?: boolean; state?: string; owner?: Json; offer?: Json; replaces?: string },
+  o: {
+    at: number;
+    kind?: string;
+    hostInstalled?: boolean;
+    state?: string;
+    owner?: Json;
+    offer?: Json;
+    replaces?: string;
+  },
 ): void {
   t.prepare(
     `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
-       last_seen_at, created_at) VALUES (?, 'A device', 'mac', ?, 'enrolled', 'p', 'k', '[]', '[]', ?, ?)
+       last_seen_at, created_at) VALUES (?, 'A device', ?, ?, 'enrolled', 'p', 'k', '[]', '[]', ?, ?)
      ON CONFLICT (id) DO NOTHING`,
-  ).run([s.deviceId, o.hostInstalled === true ? 1 : 0, o.at, o.at]);
+  ).run([s.deviceId, o.kind ?? 'mac', o.hostInstalled === true ? 1 : 0, o.at, o.at]);
   const state = o.state ?? 'active';
   t.prepare(
     `INSERT INTO approval_keys (key_id, device_id, pub, state, owner, offer, replaces, activated_at, created_at)

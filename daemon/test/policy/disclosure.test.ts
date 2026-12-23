@@ -63,7 +63,11 @@ test('disclosure.table', async (t) => {
         (await judge(open('https://a.example/', { given: 'unchanged', sink }), labels)).answer,
         'allow',
       );
-    assert.equal((await judge(open('https://a.example/', { sink }), TAINTED)).answer, 'ask');
+    assert.equal((await judge(open('https://a.example/', { sink }), TAINTED)).answer, 'allow');
+    assert.equal(
+      (await judge(open(`https://a.example/${'a'.repeat(17)}`, { sink }), TAINTED)).answer,
+      'block',
+    );
     assert.equal((await judge(open('https://a.example/', { sink }), BOTH)).answer, 'block');
   });
 

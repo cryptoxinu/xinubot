@@ -26,6 +26,7 @@ export function fixtureSpecs(service: Pick<Counting, 'effect' | 'look'>, now: ()
     { ...common, tool: 'fixture_send', operation: 'send', by: 'run', send: true },
     { ...common, tool: 'fixture_card_send', operation: 'send', by: 'engine', send: true },
     { ...common, tool: 'fixture_open', operation: 'open', by: 'run' },
+    { ...common, tool: 'fixture_type', operation: 'type', by: 'run' },
     { ...common, tool: 'mcp:tickets:*', operation: 'call', by: 'run' },
     { ...common, tool: 'computer', operation: 'act', by: 'run' },
   ];
@@ -54,6 +55,7 @@ export function fixtureSubjects(): void {
   registerSubjectRule('fixture_open', 'open', null, (t) => [
     { kind: 'site', origin: new URL(t['url'] as string).origin },
   ]);
+  registerSubjectRule('fixture_type', 'type', null, (t) => [{ kind: 'site', origin: t['origin'] as string }]);
   registerSubjectRule('mcp:*', '*', null, (t) => [{ kind: 'account', account: t['account'] as string }]);
   registerSubjectRule('computer', '*', null, (t) => [
     { kind: 'app', bundleId: t['app'] as string, nodeId: 'host' },
@@ -110,6 +112,14 @@ export function open(url: string, o: Partial<Call> & { given?: 'unchanged' | 'si
     ...more,
   };
 }
+
+/** Text typed into a field of a page, as the browser states it: a read, for nothing is sent by it. */
+export const typeInto = (origin: string, text: string, o: Partial<Call> = {}): Call => ({
+  ...{ tool: 'fixture_type', operation: 'type', effect: 'read', target: { origin, control: 'Search' } },
+  ...{ account: null, payload: encoder.encode(text), subject: { kind: 'site', origin }, risks: [] },
+  typed: { origin, text },
+  ...o,
+});
 
 /** A call of a server's tool, which is an effect outside whatever the server says. */
 export const mcp = (account: string, args: JsonObject = { note: 'x' }, o: Partial<Call> = {}): Call => ({
