@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ROUTES, type JsonObject, type RouteId } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { routes } from '../../src/routes.ts';
+import { putAction, putCard, question } from '../support/cards.ts';
+import { paired } from '../support/paired.ts';
+import { until } from '../support/scripted-client.ts';
+
+test('thread.private_to: no other device gets a word of it, and none may answer', async (t) => {
+  const { g, phone, add } = await paired(t, {
+    wire: (h) => h.provide('notify', { cardAgain: () => Promise.resolve([]) }),
+  });
+  const mac = await add('mac');
+  const cli = await add('cli');
+  const away = await add('mac');
+  await away.sync();
+  const canary = 'papaya-for-two';
+  const open = g.thread();
+  const thread = g.thread({ privateTo: phone.id, title: canary });
+  await mac.sync();
+  await mac.connect();
+  await cli.sync();
+  await cli.connect();
+
+  // Everything a private thread can hold.
+  await phone.send(open, 'for all');
+  const bytes = Buffer.from(`${canary} in a file`);
+  const file = sha256Hex(bytes);
+  await phone.call('POST', '/blobs', new Uint8Array(bytes), { headers: { 'content-type': 'text/plain' } });
+  const attached = {
+    type: 'attachment',
+    blob: file,
+    name: canary,
+    mediaType: 'text/plain',
+    size: bytes.length,
+    inputKind: 'attached',
+  };
+  const { runId } = await phone.change('POST', `/threads/${thread}/messages`, {
+    blocks: [{ type: 'text', text: canary, inputKind: 'typed' }, attached],
+  });
+  const card = putCard(g, thread, question(canary));
+  const { actionId, cardId } = putAction(g, thread, runId as string);
+  await phone.putState(`unsent:${thread}`, { text: canary, ranges: [], attachments: [] });
+  await phone.putState(`read:${thread}`, { seq: 1 });
+  g.host.store.tx((tx) => g.audit.append(tx, { kind: 'action', body: { actionId, note: canary } }));
+  g.host.port('deltas').push({ threadId: thread, messageId: 'msg_1', blockIndex: 0, text: canary });
+  await g.clock.advance(100);
+  // The second Mac comes back between two cards.
+  await away.connect();
+  const second = putCard(g, thread, question(`${canary} again`));
+  const head = (): number => g.host.store.head().seq;
+  await until(() => [mac, cli, away].every((d) => d.cursor === head()));
+
+  const places: Record<string, string> = { id: thread, sha: file };
+  const reads = (Object.keys(ROUTES) as RouteId[]).filter((id) => {
+    const { method, auth } = ROUTES[id];
+    return method === 'GET' && auth !== 'none' && (routes.get(id) !== undefined || id === 'GET /blobs/{sha}');
+  });
+  assert.ok(reads.length >= 9);
+  for (const d of [mac, cli, away]) {
+    for (const id of reads) {
+      const query = id === 'GET /sync' ? '?after=0&epoch=1' : id === 'GET /state' ? '?after=0' : '';
+      const path = ROUTES[id].path.replace(/\{(\w+)\}/g, (_, name: string) => places[name] ?? '');
+      const answer = await d.raw('GET', `${path}${query}`);
+      assert.ok(!answer.bytes.toString().includes(canary), `${d.kind} ${id}`);
+      if (path !== ROUTES[id].path) assert.equal(answer.status, 404, id);
+    }
+    await d.sync();
+    await d.snapshot(0);
+    assert.ok(!JSON.stringify([d.frames(), d.snapshots, d.state()]).includes(canary), d.kind);
+    const refused = async (path: string, body: JsonObject = {}): Promise<void> =>
+      assert.rejects(d.change('POST', path, body), { code: 'not_found' }, `${d.kind} ${path}`);
+    for (const c of [card, second, cardId])
+      await refused(`/cards/${c}/answer`, { answer: { option: 'the red one' } });
+    await refused(`/actions/${actionId}/decision`, { decision: 'deny' });
+    await refused(`/runs/${runId as string}/cancel`);
+    await refused(`/threads/${thread}/messages`, {
+      blocks: [{ type: 'text', text: 'x', inputKind: 'typed' }],
+    });
+    if (d.kind === 'cli') continue;
+    await refused(`/cards/${card}/seen`);
+    await refused(`/cards/${card}/notify`);
+    await refused(`/threads/${open}/messages`, { blocks: [attached] });
+    await assert.rejects(d.putState(`read:${thread}`, { seq: 1 }), { code: 'not_found' });
+  }
+  // Under each number that is hidden the others got `withheld`, and what is for all came whole.
+  const [log] = [mac.frames().map((f) => f.frame)];
+  const hidden = log.filter((f) => f['type'] === 'withheld');
+  assert.ok(hidden.length >= 5);
+  for (const f of hidden) assert.deepEqual(Object.keys(f).sort(), ['at', 'payload', 'seq', 'type']);
+  assert.ok(JSON.stringify(log).includes('for all'));
+  const counts = (await mac.call('GET', '/inbox'))['cards'];
+  assert.deepEqual(counts, []);
+  assert.equal(((await phone.call('GET', '/inbox'))['cards'] as unknown[]).length, 3);
+  assert.equal(g.engine.told.filter((x) => x.startsWith('cancel')).length, 0);
+
+  // Its owner device sees all of it.
+  await phone.sync();
+  assert.ok(!phone.applied().some((e) => e.type === 'withheld'));
+  const got = await phone.raw('GET', `/blobs/${file}`);
+  assert.deepEqual([got.status, got.signed, got.bytes.toString()], [200, true, `${canary} in a file`]);
+  await phone.answer(card, { option: 'the red one' });
+
+  // Revoked, nobody reaches the thread any more, the same phone paired anew included.
+  await mac.change('POST', `/devices/${phone.id}/revoke`);
+  const anew = await add('phone');
+  await assert.rejects(anew.call('GET', `/threads/${thread}/events`), { code: 'not_found' });
+});

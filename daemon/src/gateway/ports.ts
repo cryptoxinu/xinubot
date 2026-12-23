@@ -123,9 +123,9 @@ export interface Presence {
 export interface NotifyPort {
   cardAgain(cardId: string): Promise<{ deviceId: string; at: number }[]>;
 }
-/** L03: `GET /usage`. */
+/** L03: `GET /usage`. It leaves out the lines of a thread that is private to another device (R-127). */
 export interface UsagePort {
-  report(): Json;
+  report(deviceId: string): Json;
 }
 /** L08: what only the helper knows, for `GET /health`. */
 export interface HealthParts {

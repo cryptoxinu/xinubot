@@ -33,7 +33,7 @@ import {
 } from './body.ts';
 import { Connections } from './connections.ts';
 import type { Device } from './devices.ts';
-import { type HttpError, bareError, httpError } from './errors.ts';
+import { type HttpError, bare, httpError } from './errors.ts';
 import { Failures } from './failures.ts';
 import { hexDigest, signAnswer, signText } from './identity.ts';
 import { epochOf } from './meta.ts';
@@ -243,7 +243,7 @@ export class GatewayServer {
     const { caller, match, began } = o;
     const requestId = randomUUID();
     const known = diskError(thrown);
-    const error = match?.route.transient === true ? bareError(known, requestId) : httpError(known, requestId);
+    const error = httpError(known, requestId);
     if (error.status === 500) this.#h.log.error('gateway.fault', thrown, { route: match?.id, requestId });
     if (res.headersSent) {
       // Half an answer is on its way: only the end of the connection says that the rest is missing.
@@ -322,7 +322,8 @@ export class GatewayServer {
   #mayGreet(): void {
     const now = this.#h.clock.now();
     this.#hellos = this.#hellos.filter((at) => at > now - 1000);
-    if (this.#hellos.length >= HELLOS_PER_SECOND) throw new XinuError('timeout', 'too many at once');
+    if (this.#hellos.length >= HELLOS_PER_SECOND)
+      throw new XinuError('timeout', 'too many at once', { perSecond: HELLOS_PER_SECOND });
     this.#hellos.push(now);
   }
 
@@ -359,10 +360,13 @@ export class GatewayServer {
     const epoch = this.#epoch(caller);
     this.#continue(req, res);
     const bytes = await wholeBody(req, this.#h.clock, { maxBytes, digest: claims.body, quietMs: QUIET_MS });
-    const query = readQuery((req.url ?? '').split('?')[1] ?? '', checks.whole);
+    const query = readQuery((req.url ?? '').replace(/^[^?]*\??/, ''), checks.whole);
     const body = checks.body === null ? null : readJson(bytes);
     const fits = checks.query === null ? Object.keys(query).length === 0 : checks.query(query);
     if (!fits) throw new XinuError('invalid_argument', 'the query does not fit the route');
+    if (body !== null && !mayLackKey(match, body)) {
+      throw new XinuError('needs_approval', 'this needs a signature of the approval key');
+    }
     if (checks.body?.(body) === false)
       throw new XinuError('invalid_argument', 'the body does not fit the route');
 
@@ -437,14 +441,8 @@ export class GatewayServer {
     const signed = (body['authority'] ?? body['owner']) as unknown as
       OwnerSigned | SignedAuthority | undefined;
     if (signed === undefined) {
-      if (match.id === 'POST /actions/{id}/decision' && body['decision'] === 'deny') return nothing;
-      // When a proposal needs a key depends on what it holds, and only its lane knows.
-      if (match.id === 'POST /proposals/{id}/resolve') return nothing;
-      const grants = body['grants'];
-      if (!Array.isArray(grants) || grants.length === 0) {
-        throw new XinuError('needs_approval', 'this needs a signature of the approval key');
-      }
-      for (const g of grants) this.#checkForm(g as unknown as SignedAuthority, 'grant', device.id);
+      const grants = (body['grants'] ?? []) as unknown as SignedAuthority[];
+      for (const g of grants) this.#checkForm(g, 'grant', device.id);
       return nothing;
     }
     if ('kind' in signed) {
@@ -481,7 +479,11 @@ export class GatewayServer {
     const clientOpId = (q.body as JsonObject)['clientOpId'] as string;
     const { store } = this.#h;
     const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
-    return claimed ? h.run(q, c) : h.present(op, c);
+    try {
+      return claimed ? await h.run(q, c) : h.present(op, c);
+    } catch (e) {
+      throw bare(e);
+    }
   }
 
   async #oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
@@ -553,6 +555,16 @@ export class GatewayServer {
       this.#connections.end(socket, this.#raw(error, caller?.claims.nonce));
     }
   }
+}
+
+/** Whether a request without a signed body may go on: the route needs none, or this use of it needs none. */
+function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
+  if (route.approvalKey === null || body['authority'] !== undefined || body['owner'] !== undefined)
+    return true;
+  if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
+  // When a proposal needs a key depends on what it holds, and only its lane knows.
+  if (id === 'POST /proposals/{id}/resolve') return true;
+  return Array.isArray(body['grants']) && body['grants'].length > 0;
 }
 
 const hasBody = (req: IncomingMessage): boolean =>

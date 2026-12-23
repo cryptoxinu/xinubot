@@ -23,6 +23,8 @@ const DROP_DELTAS = 1024 * 1024;
 const TOO_SLOW = 4 * 1024 * 1024;
 /** How much is handed to the socket ahead of time. The rest waits here, where its order can still change. */
 const AHEAD = 64 * 1024;
+/** How much of a gap is read at a time. A long one must not make its client look slow. */
+const GAP_AHEAD = 256 * 1024;
 
 export const PING_MS = 15_000;
 export const DEAD_MS = 45_000;
@@ -57,8 +59,8 @@ class Client {
     if (this.#live || this.#closed) return;
     const { store } = this.#h;
     const rows = store.readEvents({ after: this.#cursor, limit: PAGE });
-    store.readTx((r) => this.#take(rows, new Visibility(r, this.device.id)));
-    this.#live = rows.length < PAGE;
+    const whole = store.readTx((r) => this.#take(rows, new Visibility(r, this.device.id), GAP_AHEAD));
+    this.#live = whole && rows.length < PAGE;
     this.#pump();
   }
 
@@ -69,13 +71,16 @@ class Client {
     this.#pump();
   }
 
-  #take(rows: readonly EventRow[], seen: Visibility): void {
+  /** False when it stopped because more than `most` bytes wait. */
+  #take(rows: readonly EventRow[], seen: Visibility, most = Infinity): boolean {
     for (const e of rows) {
+      if (this.#waiting > most) return false;
       // A commit is told after it is in the database, so the last page can have held it.
       if (e.seq <= this.#cursor) continue;
       this.#cursor = e.seq;
       this.#add(JSON.stringify(frameFor(e, seen, this.#h.store, this.device.id)), false);
     }
+    return true;
   }
 
   delta(text: string): void {

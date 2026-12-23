@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { CardRecord, JsonObject, MessageRecord, ThreadRecord } from '@xinu/proto';
+import { proofHolds } from '../../src/gateway/identity.ts';
+import { putCard, question } from '../support/cards.ts';
+import type { FakeGateway } from '../support/fake-gateway.ts';
+import { paired } from '../support/paired.ts';
+import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+
+const DAY = 86_400_000;
+
+/** Commits this many events that say nothing. */
+const fill = (g: FakeGateway, n: number): void =>
+  g.host.store.tx((t) => {
+    for (let i = 0; i < n; i++) t.append({ type: 'system.resumed', payload: { by: 'dev' } });
+  });
+
+interface Mirror {
+  threads: Map<string, ThreadRecord>;
+  messages: Map<string, MessageRecord>;
+  cards: Map<string, CardRecord>;
+}
+
+/** What a client holds: its snapshot, if it had one, and every event it applied after it. */
+function mirrorOf(d: ScriptedDevice): Mirror {
+  const s = d.snapshots.at(-1);
+  const m: Mirror = {
+    threads: new Map(s?.threads.map((x) => [x.id, x])),
+    messages: new Map(s?.messages.map((x) => [x.id, x])),
+    cards: new Map(s?.cards.map((x) => [x.id, x])),
+  };
+  for (const { payload } of d.applied()) {
+    const { thread, message, card } = payload as unknown as {
+      thread?: ThreadRecord;
+      message?: MessageRecord;
+      card?: CardRecord;
+    };
+    if (thread !== undefined) m.threads.set(thread.id, thread);
+    if (message !== undefined) m.messages.set(message.id, message);
+    if (card?.state === 'open') m.cards.set(card.id, card);
+    else if (card !== undefined) m.cards.delete(card.id);
+  }
+  return m;
+}
+const plain = (m: Mirror): object =>
+  Object.fromEntries(
+    Object.entries(m).map(([name, map]: [string, Map<string, unknown>]) => [
+      name,
+      [...map].sort(([a], [b]) => (a < b ? -1 : 1)),
+    ]),
+  );
+
+test('sync.snapshot_cases: another epoch, a cursor above the head, and more than 5,000 missing', async (t) => {
+  const { g, phone } = await paired(t);
+  const page = (after: number, epoch = 1): Promise<JsonObject> =>
+    phone.call('GET', `/sync?after=${after}&epoch=${epoch}`);
+  const { seq } = g.host.store.head();
+  assert.deepEqual((await page(seq))['events'], []);
+  await assert.rejects(page(seq + 1), { code: 'snapshot_required' });
+  await assert.rejects(page(0, 2), { code: 'snapshot_required' });
+  await assert.rejects(page(0, 0), { code: 'snapshot_required' });
+  fill(g, 5000);
+  const first = await page(seq);
+  assert.equal((first['events'] as unknown[]).length, 500);
+  assert.deepEqual([first['next'], first['more']], [seq + 500, true]);
+  await assert.rejects(page(seq - 1), { code: 'snapshot_required' });
+
+  // On the stream the same three end the socket after the reason.
+  for (const at of [{ after: seq + 9999 }, { after: 0 }, { after: seq + 5000, epoch: 7 }]) {
+    await phone.connect(at);
+    await until(() => phone.closed !== null);
+    assert.equal(phone.closed?.code, 4409);
+    assert.equal(phone.frames().at(-1)?.frame['code'], 'snapshot_required');
+  }
+});
+
+test('sync.snapshot_cases: a snapshot and what came after it equal a full replay', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const threads: string[] = [];
+  const talk = async (n: number): Promise<void> => {
+    const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+    const id = (thread as JsonObject)['id'] as string;
+    threads.push(id);
+    for (let i = 0; i < n; i++) await phone.send(id, `message ${i}`);
+    const [a] = [putCard(g, id, question('first')), putCard(g, id, question('second'))];
+    await phone.answer(a, { option: 'the red one' });
+  };
+  await talk(3);
+  await mac.snapshot();
+  await talk(4);
+  await phone.send(threads[0] ?? '', 'one more');
+  await mac.sync();
+  await phone.sync();
+  assert.deepEqual(plain(mirrorOf(mac)), plain(mirrorOf(phone)));
+  assert.equal(mirrorOf(mac).messages.size, 8);
+  assert.equal(mirrorOf(mac).cards.size, 2);
+  assert.ok(mac.applied().length < phone.applied().length);
+});
+
+test('sync.epoch_change: the mirror goes, the outbox stays, and nothing old is sent unasked', async (t) => {
+  const { g, phone } = await paired(t);
+  const thread = g.thread();
+  await phone.send(thread, 'before');
+  await phone.sync();
+  g.host.store.bumpEpoch('restore', 5);
+  await assert.rejects(phone.send(thread, 'written before the restore'), { code: 'stale_epoch' });
+  assert.equal(phone.outbox().length, 1);
+  await assert.rejects(phone.sync(), { code: 'snapshot_required' });
+  await phone.connect();
+  await until(() => phone.closed?.code === 4409);
+  await phone.snapshot();
+  assert.equal(phone.epoch, 5);
+  assert.deepEqual(phone.applied(), []);
+  const [old = ''] = phone.outbox();
+  await assert.rejects(phone.resend(old), { code: 'stale_epoch' });
+  assert.equal(phone.outbox().length, 1);
+  assert.equal(g.rows('SELECT id FROM messages').length, 1);
+  await phone.send(thread, 'the owner sent it again');
+  assert.equal(g.rows('SELECT id FROM messages').length, 2);
+});
+
+test('snapshot.purged_ids: what a client missed by far is in its snapshot, with the proofs', async (t) => {
+  const { g, phone, add } = await paired(t, { ledger: true });
+  const mac = await add('mac');
+  const cli = await add('cli');
+  await phone.sync();
+  const key = mac.approve?.keyId ?? '';
+  g.host.store.tx((tx) => {
+    const proof = g.ledger.add('purge', 'fct_1', ['fct_1', 'msg_1']);
+    const payload = { n: 1, tombstoneId: 'tmb_1', refs: ['fct_1', 'msg_1'], seqs: [2, 3], proof };
+    tx.append({ type: 'purge.applied', payload });
+  });
+  await mac.change('POST', `/devices/${mac.id}/drop-approval`, { keyId: key });
+  await mac.change('POST', `/devices/${cli.id}/revoke`);
+  fill(g, 5001);
+  await assert.rejects(phone.sync(), { code: 'snapshot_required' });
+  const { missed, ledgerN } = await phone.snapshot(0);
+  assert.equal(ledgerN, 3);
+  assert.deepEqual(
+    missed.map((m) => [m.n, m.kind, m.id, m.refs]),
+    [
+      [1, 'purge', 'fct_1', ['fct_1', 'msg_1']],
+      [2, 'key', key, [mac.id]],
+      [3, 'device', cli.id, []],
+    ],
+  );
+  assert.deepEqual(missed[0]?.seqs, [2, 3]);
+  for (const { kind, id, refs, proof } of missed) {
+    assert.ok(proofHolds({ v: 1, kind, id, refs }, proof, [g.identity.publicKey]), id);
+  }
+  assert.deepEqual(
+    (await phone.snapshot(2)).missed.map((m) => m.n),
+    [3],
+  );
+});
+
+test('sync.next_expected: the time of the port, or null', async (t) => {
+  let at: number | null = 1_800_000_500_000;
+  const { phone } = await paired(t, { wire: (h) => h.provide('nextDelivery', { at: () => at }) });
+  const both = async (d = phone): Promise<unknown[]> => [
+    (await d.call('GET', '/sync?after=0&epoch=1'))['nextExpectedAt'],
+    (await d.call('GET', '/snapshot'))['nextExpectedAt'],
+  ];
+  assert.deepEqual(await both(), [at, at]);
+  at = null;
+  assert.deepEqual(await both(), [null, null]);
+  const other = await paired(t);
+  assert.deepEqual(await both(other.phone), [null, null]);
+});
+
+test('two_devices.long_silence: eight days by cursor, thirty-one without a mirror by snapshot', async (t) => {
+  const { g, phone, add } = await paired(t, { ledger: true });
+  const mac = await add('mac');
+  await mac.sync();
+  const thread = g.thread();
+  for (let day = 0; day < 8; day++) {
+    await phone.send(thread, `day ${day}`);
+    fill(g, 100);
+    await g.clock.advance(DAY);
+  }
+  const before = mac.cursor;
+  await mac.sync();
+  assert.equal(mac.cursor, g.host.store.head().seq);
+  assert.ok(mac.applied().length > before + 800);
+
+  const resume = mac.own({ kind: 'resume' });
+  for (let week = 0; week < 5; week++) {
+    fill(g, 1200);
+    await g.clock.advance(7 * DAY);
+  }
+  const late = mac.change('POST', '/resume', { authority: resume as unknown as JsonObject });
+  await assert.rejects(late, { code: 'approval_expired' });
+  await assert.rejects(mac.sync(), { code: 'snapshot_required' });
+  const s = await mac.snapshot();
+  assert.equal(s.messages.length, 8);
+  await mac.sync();
+  assert.deepEqual(mac.applied(), []);
+
+  // A device that comes two days after a restore hands in what it kept before it reads anything.
+  g.host.store.bumpEpoch('restore', 2);
+  await g.clock.advance(2 * DAY);
+  const second = await add('phone');
+  g.ledger.waits.add(second.id);
+  await assert.rejects(second.snapshot(), { code: 'conflict' });
+  const refs = ['fct_9'];
+  const proof = g.ledger.add('purge', 'fct_9', refs);
+  const entry = { kind: 'purge', id: 'fct_9', refs, proof: { ...proof } };
+  const answer = await second.call('POST', '/sync/ledger', { entries: [entry] });
+  assert.deepEqual(answer, { applied: ['fct_9'], open: [] });
+  assert.equal(g.ledger.applied.length, 1);
+  assert.ok((await second.snapshot(0)).missed.some((m) => m.id === 'fct_9'));
+});

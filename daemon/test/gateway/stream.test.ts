@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { setImmediate as turn } from 'node:timers/promises';
+import { test } from 'node:test';
+import { putCard, question } from '../support/cards.ts';
+import type { FakeGateway } from '../support/fake-gateway.ts';
+import { paired } from '../support/paired.ts';
+import { until } from '../support/scripted-client.ts';
+
+const event = (g: FakeGateway, by = 'dev'): void =>
+  g.host.store.tx((t) => void t.append({ type: 'system.resumed', payload: { by } }));
+const delta = (g: FakeGateway, threadId: string, text: string, messageId = 'msg_1'): void =>
+  g.host.port('deltas').push({ threadId, messageId, blockIndex: 0, text });
+
+test('stream.join_has_no_hole: what is committed during a replay arrives once', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  for (let i = 0; i < 4000; i++) event(g);
+  let on = true;
+  const writer = (async () => {
+    while (on) {
+      event(g);
+      await turn();
+      await turn();
+    }
+  })();
+  // Each time from the start, so that the join falls at another place.
+  for (let i = 0; i < 5; i++) {
+    const from = g.host.store.head().seq - 700 * (i + 1);
+    for (const d of [phone, mac]) {
+      d.cursor = from;
+      await d.connect();
+    }
+    const goal = g.host.store.head().seq + 50;
+    await until(() => phone.cursor >= goal && mac.cursor >= goal);
+    phone.drop();
+    mac.drop();
+  }
+  on = false;
+  await writer;
+  // A repeat or a hole is a fault of the client, thrown at the end of the test.
+  assert.deepEqual(phone.faults, []);
+  await phone.sync();
+  assert.equal(phone.cursor, g.host.store.head().seq);
+});
+
+test('stream.slow_client: text is dropped first, then the socket closes, and nobody else waits', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const thread = g.thread();
+  await phone.sync();
+  await mac.sync();
+  await phone.connect();
+  await mac.connect();
+  event(g);
+  await until(() => phone.frames().length > 0 && mac.frames().length > 0);
+  phone.ws?.pause();
+  const text = 'x'.repeat(64 * 1024);
+  let pushed = 0;
+  // Far more than any buffer of the system between the two takes.
+  for (; pushed < 400; pushed++) {
+    delta(g, thread, text);
+    if (pushed % 20 === 0) await until(() => mac.frames('message.delta').length === pushed + 1);
+  }
+  event(g, 'after the text');
+  await until(() => mac.applied().at(-1)?.payload !== undefined && mac.cursor === g.host.store.head().seq);
+  assert.equal(mac.frames('message.delta').length, pushed);
+  assert.equal(phone.closed, null, 'text alone never ends a socket');
+  phone.ws?.resume();
+  await until(() => phone.cursor === mac.cursor);
+  assert.ok(phone.frames('message.delta').length < pushed, 'some of the text was dropped');
+
+  phone.ws?.pause();
+  const big = 'y'.repeat(60_000);
+  for (let i = 0; i < 300; i++) {
+    event(g, big);
+    if (i % 20 === 19) await until(() => mac.cursor === g.host.store.head().seq);
+  }
+  phone.ws?.resume();
+  await until(() => phone.closed !== null);
+  assert.deepEqual(phone.closed, { code: 4408 });
+  assert.ok(phone.cursor < mac.cursor);
+  await phone.resume();
+  await until(() => phone.cursor === mac.cursor);
+  assert.deepEqual(phone.applied(), mac.applied().slice(-phone.applied().length));
+});
+
+test('stream.deltas: joined for 50 ms or 1 KB, never stored, and gone once the block is there', async (t) => {
+  const { g, phone } = await paired(t);
+  const thread = g.thread();
+  await phone.sync();
+  await phone.connect();
+  event(g);
+  await until(() => phone.frames().length > 0);
+  const texts = (): string[] =>
+    phone.frames('message.delta').map(({ frame }) => (frame['payload'] as { text: string }).text);
+  for (const s of ['pa', 'pa', 'ya']) delta(g, thread, s);
+  await g.clock.advance(49);
+  assert.deepEqual(texts(), []);
+  await g.clock.advance(1);
+  await until(() => texts().length === 1);
+  assert.deepEqual(texts(), ['papaya']);
+  delta(g, thread, 'x'.repeat(1000));
+  delta(g, thread, 'x'.repeat(24));
+  await until(() => texts().length === 2);
+
+  delta(g, thread, 'too late', 'msg_2');
+  g.host.store.tx((tx) =>
+    tx.append({
+      type: 'message.block',
+      threadId: thread,
+      payload: { messageId: 'msg_2', blockIndex: 0, block: { type: 'text', text: 'the whole' } },
+    }),
+  );
+  await g.clock.advance(100);
+  event(g);
+  await until(() => phone.cursor === g.host.store.head().seq);
+  assert.equal(texts().length, 2);
+  assert.ok(!JSON.stringify(g.rows('SELECT payload FROM events')).includes('papaya'));
+});
+
+test('stream.first_frame: due in five seconds, signed with the key of the device', async (t) => {
+  const { g, phone } = await paired(t);
+  await phone.connect({ silent: true });
+  await g.clock.advance(4999);
+  assert.equal(phone.closed, null);
+  await g.clock.advance(1);
+  await until(() => phone.closed !== null);
+  assert.deepEqual(phone.closed, { code: 1008 });
+  for (const words of ['{}', 'no json', JSON.stringify({ epoch: 1, after: 0, signature: 'AAAA' })]) {
+    await phone.connect({ silent: true });
+    phone.ws?.send(words);
+    await until(() => phone.closed !== null);
+    assert.equal(phone.closed?.code, 1008, words);
+  }
+  assert.deepEqual(phone.frames(), []);
+});
+
+test('stream.alive: pinged every fifteen seconds, and dead after forty-five without an answer', async (t) => {
+  const { g, phone } = await paired(t);
+  await phone.connect();
+  await until(() => phone.cursor > 0);
+  for (let i = 1; i <= 4; i++) {
+    await g.clock.advance(15_000);
+    await until(() => phone.frames('ping').length === i);
+  }
+  assert.equal(phone.closed, null);
+  phone.ws?.pause();
+  await g.clock.advance(60_000);
+  await until(() => g.host.port('devices').list()[0]?.presence === 'offline');
+});
+
+test('stream.shutdown: the sockets are closed with 1001', async (t) => {
+  const { g, phone } = await paired(t);
+  await phone.connect();
+  await until(() => phone.cursor > 0);
+  await g.stop();
+  await until(() => phone.closed !== null);
+  assert.equal(phone.closed?.code, 1001);
+});
+
+test('inbox.after_reconnect: right within two seconds, with no push', async (t) => {
+  const { g, phone } = await paired(t);
+  const thread = g.thread();
+  await phone.connect();
+  await until(() => phone.cursor > 0);
+  phone.drop();
+  const cards = [1, 2, 3].map((n) => putCard(g, thread, question(`question ${n}`)));
+  const began = performance.now();
+  await phone.resume();
+  await until(() => phone.cursor === g.host.store.head().seq);
+  const inbox = await phone.call('GET', '/inbox');
+  assert.ok(performance.now() - began < 2000);
+  assert.deepEqual((inbox['cards'] as { id: string }[]).map((c) => c.id).sort(), [...cards].sort());
+  const told = phone
+    .applied()
+    .filter((e) => e.type === 'inbox.changed')
+    .at(-1)?.payload;
+  assert.deepEqual(told, { counts: inbox['counts'], badge: inbox['badge'] });
+});

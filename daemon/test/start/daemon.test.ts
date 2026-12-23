@@ -5,6 +5,7 @@ import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { type TestContext, test } from 'node:test';
+import { freePort } from '../support/program.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
@@ -19,10 +20,10 @@ interface Daemon {
 }
 
 /** The real program, as Xinu Host starts it. */
-function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
+async function daemon(t: TestContext, root: string, ...flags: string[]): Promise<Daemon> {
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
-  const p = spawn(process.execPath, [...flags, MAIN, '--data', root], {
+  const p = spawn(process.execPath, [...flags, MAIN, '--data', root, '--port', String(await freePort())], {
     env,
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -44,9 +45,9 @@ function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
 
 test('start.order: the program starts with its own list, refuses a second one, and stops when told', async (t) => {
   const root = tempRoot(t);
-  const first = daemon(t, root);
+  const first = await daemon(t, root);
   await first.reached('work');
-  const second = daemon(t, root);
+  const second = await daemon(t, root);
   assert.equal(await second.ended, 1);
   assert.match(second.lines.join('\n'), /stopped at the step restore\. another process holds the database/);
   first.process.kill('SIGTERM');
@@ -55,7 +56,7 @@ test('start.order: the program starts with its own list, refuses a second one, a
   assert.ok(!existsSync(join(root, 'xinu.db-wal')));
 
   chmodSync(join(root, 'blobs'), 0o755);
-  const refused = daemon(t, root);
+  const refused = await daemon(t, root);
   assert.equal(await refused.ended, 1);
   assert.match(refused.lines.join('\n'), /stopped at the step guard\. .*blobs has the mode 755/);
 });
@@ -63,12 +64,12 @@ test('start.order: the program starts with its own list, refuses a second one, a
 test('start.order: killed at each step, the next start does the same steps and ends in the same state', async (t) => {
   const root = tempRoot(t);
   for (const step of STEPS) {
-    const d = daemon(t, root);
+    const d = await daemon(t, root);
     await d.reached(step);
     d.process.kill('SIGKILL');
     await d.ended;
   }
-  const last = daemon(t, root);
+  const last = await daemon(t, root);
   await last.reached('work');
   assert.equal(last.lines.filter((l) => l.includes('store.opened')).length, 1);
   last.process.kill('SIGINT');
@@ -78,7 +79,7 @@ test('start.order: killed at each step, the next start does the same steps and e
 test('start.isolated: an error that nobody caught ends the program and is logged without its message', async (t) => {
   const canary = 'the words of the owner';
   const hook = `process.on('SIGUSR2', () => void Promise.reject(new RangeError('${canary}')))`;
-  const d = daemon(t, tempRoot(t), '--import', `data:text/javascript,${encodeURIComponent(hook)}`);
+  const d = await daemon(t, tempRoot(t), '--import', `data:text/javascript,${encodeURIComponent(hook)}`);
   await d.reached('work');
   d.process.kill('SIGUSR2');
   assert.equal(await d.ended, 1);

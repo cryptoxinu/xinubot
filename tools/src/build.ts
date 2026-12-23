@@ -33,6 +33,10 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         format: 'esm',
         target: 'node26',
         logLevel: 'warning',
+        // `ws` is CommonJS and asks for the modules of Node with `require`, which an ES module does not have.
+        banner: {
+          js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);",
+        },
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),

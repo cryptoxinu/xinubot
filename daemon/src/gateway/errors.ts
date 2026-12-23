@@ -34,15 +34,14 @@ export function httpError(e: unknown, requestId: string): HttpError {
     return { status: 500, body };
   }
   const tooLarge = e.code === 'invalid_argument' && e.details?.['maxBytes'] !== undefined;
+  const tooMany = e.details?.['perSecond'] !== undefined;
   const { code, message, retryable, details } = e;
   return {
-    status: tooLarge ? 413 : (STATUS[code] ?? 409),
+    status: tooLarge ? 413 : tooMany ? 429 : (STATUS[code] ?? 409),
     body: { code, message, retryable, ...(details === undefined ? {} : { details }) },
   };
 }
 
-/** For a transient route: the code, and no word that could name a value (SEC-171). */
-export function bareError(e: unknown, requestId: string): HttpError {
-  const { status, body } = httpError(e, requestId);
-  return { status, body: { code: body.code, message: 'the request failed', retryable: body.retryable } };
-}
+/** For the handler of a transient route: the code, and no word that could name a value (SEC-171). */
+export const bare = (e: unknown): XinuError =>
+  new XinuError(e instanceof XinuError ? e.code : 'tool_failed', 'the request failed');

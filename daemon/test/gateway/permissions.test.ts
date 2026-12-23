@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { DeviceKind, JsonObject, RouteId } from '@xinu/proto';
+import { newKey } from '@xinu/proto/keys';
+import { mount } from '../../src/routes.ts';
+import { paired } from '../support/paired.ts';
+import { ALL, sampleBody } from '../support/routes.ts';
+import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
+
+/** The table of L02, written out once more: what a command line may do beside reading. */
+const CLI: RouteId[] = [
+  ...([
+    'POST /threads',
+    'POST /threads/{id}/reset',
+    'POST /threads/{id}/messages',
+    'POST /runs/{id}/steer',
+  ] as const),
+  ...(['POST /runs/{id}/cancel', 'POST /cards/{id}/seen', 'POST /cards/{id}/answer'] as const),
+  ...(['POST /actions/{id}/decision', 'POST /grants/{id}/revoke', 'POST /pause'] as const),
+  ...([
+    'POST /accounts/{id}/pause',
+    'POST /devices/{id}/revoke',
+    'POST /devices/{id}/drop-approval',
+  ] as const),
+  ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
+];
+const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
+  if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
+  return kind !== 'cli' || method === 'GET' || CLI.includes(id);
+};
+
+test('permissions.table: every route against every kind of device', async (t) => {
+  const { g, clients, add, phone } = await paired(t);
+  const node = clients.device('node');
+  node.id = 'dev_00000000000000000000000NDE';
+  node.epoch = 1;
+  node.daemonPub = g.identity.publicKey;
+  g.host.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+         last_seen_at, created_at) VALUES (?, 'A node', 'node', 0, 'enrolled', ?, ?, '[]', '[]', 0, 0)`,
+    ).run([node.id, node.sign.publicKey, node.sign.keyId]);
+  });
+  const devices: ScriptedDevice[] = [phone, await add('mac'), await add('cli'), node];
+  for (const { id, route, path } of ALL.filter((r) => r.route.auth !== 'none')) {
+    for (const device of devices) {
+      let answer: { status: number; code: unknown; message: unknown };
+      if (route.method === 'WS') {
+        answer = await device.connect({ path }).then(
+          () => ({ status: 101, code: undefined, message: undefined }),
+          (e: unknown) => {
+            if (!(e instanceof Refused)) throw e;
+            return { status: e.answer.status, code: e.code, message: e.answer.body['message'] };
+          },
+        );
+      } else {
+        // An empty body: past the permission it is refused for its form.
+        const { status, body, signed } = await device.raw(
+          route.method,
+          path,
+          route.method === 'GET' ? null : {},
+        );
+        assert.equal(signed, true, id);
+        answer = { status, code: body['code'], message: body['message'] };
+      }
+      const refused = answer.code === 'policy_blocked' && String(answer.message).includes('of the kind');
+      assert.equal(
+        !refused,
+        allowed(device.kind, id, route.method),
+        `${device.kind} ${id} ${JSON.stringify(answer)}`,
+      );
+    }
+  }
+});
+
+test('permissions.table: a command line answers questions and notices only, and hands in no ledger', async (t) => {
+  const { g, add } = await paired(t, { ledger: true });
+  const cli = await add('cli');
+  const threadId = g.thread();
+  const id = g.host.store.tx((tx) =>
+    tx.putCard({
+      ...{ threadId, createdBy: 'engine', kind: 'approval' },
+      labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+      body: {} as never,
+    }),
+  );
+  await assert.rejects(cli.answer(id, { action: 'check_again' }), { code: 'policy_blocked' });
+  const entry = { kind: 'purge', id: 'tmb', refs: [], proof: { keyId: '', sig: '' } };
+  await assert.rejects(cli.call('POST', '/sync/ledger', { entries: [entry] }), { code: 'policy_blocked' });
+  assert.deepEqual(await cli.call('POST', '/sync/ledger', { entries: [] }), { applied: [], open: [] });
+});
+
+test('approval_key.k_routes: every route marked K asks for the right signature', async (t) => {
+  const done: string[] = [];
+  const own = ALL.filter(
+    ({ route }) => route.approvalKey?.some((k) => k !== 'approval' && k !== 'grant') === true,
+  );
+  const { g, phone, add } = await paired(t, {
+    wire: () => {
+      for (const { id } of own) {
+        if (id === 'POST /resume' || id === 'POST /devices/enrol') continue;
+        mount(id, {
+          handle: (_t, _q, c) => {
+            done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
+            return { status: 200, response: {} };
+          },
+        });
+      }
+    },
+  });
+  const cli = await add('cli');
+  assert.equal(own.length, 8);
+  for (const { id, route, path } of own) {
+    const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
+    const [kind = 'resume'] = route.approvalKey ?? [];
+    let op = 0;
+    const call = async (signed: unknown, from = phone): Promise<unknown> => {
+      const body: JsonObject = { ...sampleBody(id), clientOpId: `op-${kind}-${op++}` };
+      delete body[field];
+      if (signed !== undefined) body[field] = signed as JsonObject;
+      const answer = await from.raw(route.method, path, body);
+      return answer.status < 400 ? 'done' : answer.body['code'];
+    };
+    const fields = SIGNED[kind] ?? {};
+    const right = { kind: kind as 'resume', ...fields };
+    if (id !== 'POST /proposals/{id}/resolve') assert.equal(await call(undefined), 'needs_approval', id);
+    const other =
+      kind === 'purge' ? { kind: 'resume' as const } : { kind: 'purge' as const, refs: ['fct_1'] };
+    assert.equal(await call(phone.own(other)), 'approval_mismatch', id);
+    assert.equal(await call(phone.own(right, phone.sign)), 'bad_signature', id);
+    assert.equal(await call(phone.own(right, newKey())), 'bad_signature', id);
+    assert.equal(await call(phone.own({ ...right, epoch: 0 })), 'stale_epoch', id);
+    assert.equal(await call(phone.own({ ...right, expiresAt: g.clock.now() })), 'approval_expired', id);
+    assert.equal(await call(phone.own({ ...right, deviceId: cli.id })), 'approval_mismatch', id);
+    const good = phone.own(right);
+    assert.equal(
+      await call({ ...good, body: good.body.replace('"v":1', '"v": 1') }),
+      'approval_mismatch',
+      id,
+    );
+    assert.equal(await call(good, cli), 'policy_blocked', id);
+    if (id === 'POST /devices/enrol') continue; // Its offer has tests of its own.
+    assert.equal(await call(good), 'done', id);
+    assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
+  }
+  assert.equal(done.length, 6);
+  assert.ok(done.every((d) => !d.endsWith('unsigned')));
+  // Used up for good, a restart included.
+  const again = phone.own({ kind: 'resume' });
+  await phone.change('POST', '/resume', { authority: again as unknown as JsonObject });
+  await g.restart();
+  const repeated = phone.change('POST', '/resume', { authority: again as unknown as JsonObject });
+  await assert.rejects(repeated, { code: 'conflict' });
+});
+
+const SIGNED: Record<string, JsonObject> = {
+  policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
+  limit: { limit: 'day', ceilingMicro: 1 },
+  proposal: { proposalId: 'prp_1', diffDigest: 'ab', confirmReplace: false },
+  automation: { purpose: 'enable', items: [] },
+  purge: { refs: ['fct_1'] },
+  resume: {},
+  resolve: { actionId: 'act_1', outcome: 'confirmed' },
+  device: {
+    ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
+    hostInstalled: false,
+  },
+};

@@ -146,10 +146,10 @@ export function mountReads(p: Parts): void {
   });
 
   mount<RouteInput, Json>('GET /usage', {
-    handle() {
+    handle(_t, _q, c) {
       const usage = h().optional('usage');
       if (usage === null) throw new XinuError('unsupported', 'nothing counts the cost yet');
-      return ok(usage.report());
+      return ok(usage.report(c.deviceId));
     },
   });
 
