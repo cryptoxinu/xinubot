@@ -1,0 +1,85 @@
+import Foundation
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+
+@testable import XinuSync
+
+/// Waits for something another task brings about, at most five seconds.
+@MainActor
+func eventually(
+  _ what: Comment, _ location: SourceLocation = #_sourceLocation,
+  _ holds: () async throws -> Bool
+) async throws {
+  for _ in 0..<1000 {
+    if try await holds() { return }
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  Issue.record(what, sourceLocation: location)
+}
+
+/// Sleeps a thousandth of what is asked, so that waits of the engine take no time.
+struct QuickClock: Clock {
+  private let base = ContinuousClock()
+  var now: ContinuousClock.Instant { base.now }
+  var minimumResolution: Duration { base.minimumResolution }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    try await base.sleep(for: base.now.duration(to: deadline) / 1000)
+  }
+}
+
+let thread = "thr_01JZ0000000000000000000001"
+
+func plainThread(_ id: ThreadId = thread) -> ThreadRecord {
+  ThreadRecord(
+    id: id, bot: "sage", space: "personal", title: "Plans", sessionNo: 1,
+    labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []), createdAt: 1)
+}
+
+func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
+
+/// One device that is paired with a fake daemon.
+@MainActor
+struct Device {
+  let vault: SoftwareVault
+  let notifier = TestNotifier()
+  let session = TestSession()
+  let identities: MemoryIdentityStore
+  let client: Client
+
+  init(_ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault()) async throws {
+    vault = SoftwareVault()
+    let signer = vault.makeDeviceKey()
+    let approval = try vault.makeApprovalKey()
+    try vault.keepNewApprovalKey()
+    await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
+    identities = MemoryIdentityStore(
+      Identity(host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1))
+    client = Client(
+      platform: Platform(
+        keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
+      identities: identities, transport: { _ in daemon.transport }, clock: QuickClock())
+  }
+
+  /// Starts the app and waits until its link is live.
+  func open() async throws -> Workspace {
+    await client.start()
+    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    try await eventually("live") { workspace.link.isLive }
+    return workspace
+  }
+}
+
+extension Workspace {
+  func texts(_ id: ThreadId = thread) async throws -> [String] {
+    try await store.thread(id, limit: 10_000).messages.flatMap(\.blocks).compactMap {
+      if case .text(let block) = $0 { block.text } else { nil }
+    }
+  }
+
+  func say(_ text: String) async throws {
+    try await send([.text(TextBlock(text: text, inputKind: .typed))], in: thread)
+  }
+}

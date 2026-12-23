@@ -1,0 +1,426 @@
+import Foundation
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+import XinuVerify
+
+/// Keeps one verified connection while the app is open: proves the daemon, repairs the ledger, reads what was missed,
+/// follows the stream and empties the outbox.
+public actor SyncEngine {
+  static let quietLimit: Duration = .seconds(45)
+  static let delays: [Double] = [0.5, 1, 2, 4, 8, 15]
+  private static let backfilledThreads = 20
+
+  let store: Store
+  private(set) var daemon: Daemon
+  private let notifier: any Notifier
+  private let live: LiveTexts
+  /// Called when the daemon's own signature says that this device was revoked.
+  private let onRevoked: @Sendable () async -> Void
+  private let onEpoch: @Sendable (Int) async -> Void
+  private let clock: any Clock<Duration>
+
+  private var loop: Task<Void, Never>?
+  private var watch: Task<Void, Never>?
+  private var socket: (any Socket)?
+  private var heard: ContinuousClock.Instant = .now
+  private var current: LinkState = .connecting
+  private var paused = false
+  private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
+  private var presence: StreamPresence.Presence = .active
+  private var flushing = false
+  private var flushAgain = false
+  private var onLive: [@Sendable () async -> Void] = []
+
+  init(
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
+    clock: any Clock<Duration> = ContinuousClock(),
+    onEpoch: @escaping @Sendable (Int) async -> Void,
+    onRevoked: @escaping @Sendable () async -> Void
+  ) {
+    self.store = store
+    self.daemon = daemon
+    self.notifier = notifier
+    self.live = live
+    self.clock = clock
+    self.onEpoch = onEpoch
+    self.onRevoked = onRevoked
+  }
+
+  // MARK: State
+
+  /// The present state, then each change.
+  public var state: AsyncStream<LinkState> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: LinkState.self, bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    watchers[id] = continuation
+    continuation.onTermination = { [weak self] _ in
+      Task { await self?.forget(id) }
+    }
+    continuation.yield(current)
+    return stream
+  }
+
+  private func forget(_ id: UUID) { watchers[id] = nil }
+
+  private func set(_ state: LinkState) {
+    guard state != current else { return }
+    current = state
+    watchers.values.forEach { $0.yield(state) }
+  }
+
+  var isLive: Bool { current.isLive }
+
+  func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+
+  // MARK: Life
+
+  public func start() {
+    guard loop == nil, current != .revoked else { return }
+    loop = Task { await run() }
+  }
+
+  public func stop() async {
+    loop?.cancel()
+    watch?.cancel()
+    socket?.close()
+    let ending = loop
+    loop = nil
+    await ending?.value
+    await live.endAll()
+    if current != .revoked { set(.connecting) }
+  }
+
+  /// Drops the wait before the next try, as when the owner taps "Try again".
+  public func retry() async {
+    await stop()
+    start()
+  }
+
+  private func run() async {
+    var failures = 0
+    while !Task.isCancelled {
+      do {
+        try await connect { failures = 0 }
+      } catch is CancellationError {
+        break
+      } catch StoreError.hole, DaemonError.refused(ErrorBody.snapshotNeeded),
+        TransportError.closed(4409)
+      {
+        // The next round reads what is missing at once.
+        if failures == 0 {
+          failures = 1
+          continue
+        }
+        failures += 1
+      } catch {
+        failures += 1
+        if await report(error) { break }
+      }
+      await live.endAll()
+      let delay = Self.delays[min(max(failures, 1), Self.delays.count) - 1]
+      try? await clock.sleep(for: .seconds(delay * .random(in: 0.8...1.2)))
+    }
+  }
+
+  /// Returns true when there is nothing left to try.
+  private func report(_ error: any Error) async -> Bool {
+    switch error {
+    case TransportError.offNetwork: set(.offNetwork)
+    case TransportError.hostSilent, TransportError.closed:
+      let last = try? await store.link().lastContact
+      set(.hostSilent(last.map(Date.init(millis:)) ?? .distantPast))
+    case DaemonError.notVerified, DaemonError.unreadable: set(.notVerified)
+    case DaemonError.down: set(.daemonDown)
+    case DaemonError.clock(let seconds): set(.clock(seconds))
+    case DaemonError.refused(let body) where body.code == .deviceRevoked:
+      set(.revoked)
+      await onRevoked()
+      return true
+    case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
+    default: set(.hostSilent(.distantPast))
+    }
+    return false
+  }
+
+  private func connect(_ connected: () -> Void) async throws {
+    if !current.isLive { set(.connecting) }
+    try await daemon.hello()
+    try await catchUp()
+    let link = try await store.link()
+    let socket = try await daemon.stream(epoch: link.epoch, after: link.lastSeq)
+    defer {
+      socket.close()
+      self.socket = nil
+      watch?.cancel()
+    }
+    try Task.checkCancellation()
+    self.socket = socket
+    heard = .now
+    watchForSilence(socket)
+    connected()
+    paused = link.paused
+    set(paused ? .paused : .live)
+    try await tellPresence()
+    for work in onLive { Task { await work() } }
+    Task { await flush() }
+    while true {
+      try Task.checkCancellation()
+      let text = try await socket.receive()
+      heard = .now
+      try await take(text)
+    }
+  }
+
+  private func watchForSilence(_ socket: any Socket) {
+    watch?.cancel()
+    watch = Task { [clock] in
+      while !Task.isCancelled {
+        try? await clock.sleep(for: .seconds(5))
+        if heard.duration(to: .now) > Self.quietLimit { socket.close() }
+      }
+    }
+  }
+
+  // MARK: Catching up
+
+  /// After it returns the mirror and the owner's state are as the daemon's were a moment ago.
+  private func catchUp() async throws {
+    var link = try await store.link()
+    if link.needsLedger { try await bringLedger() }
+    do {
+      try await read(&link)
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      // A restored daemon takes nothing from this device before its ledger, an empty list included.
+      try await bringLedger()
+      try await read(&link)
+    }
+  }
+
+  private func bringLedger() async throws {
+    let entries = try await store.ledger()
+    let answer: LedgerAnswer = try await daemon.call(
+      "POST", "/sync/ledger", LedgerRequest(entries: entries))
+    try await store.ledgerTaken(answer)
+  }
+
+  private func read(_ link: inout Link) async throws {
+    link = try await store.link()
+    if link.needsSnapshot { try await readSnapshot(link) }
+    var more = true
+    while more {
+      link = try await store.link()
+      let page: RawPage
+      do {
+        page = try await daemon.get("/sync?after=\(link.lastSeq)&epoch=\(link.epoch)")
+      } catch DaemonError.refused(let body) where body.code == .snapshotRequired {
+        try await readSnapshot(link)
+        continue
+      }
+      if let epoch = page.epoch, epoch != link.epoch {
+        try await readSnapshot(link)
+        continue
+      }
+      try await take(page.read())
+      try await store.noteContact(at: daemon.now().millis, nextExpectedAt: page.nextExpectedAt)
+      more = page.more
+    }
+    link = try await store.link()
+    let state: StatePage = try await daemon.get("/state?after=\(link.stateSeq)")
+    try await store.applyState(state.entries, stateSeq: state.stateSeq)
+    try await fillNumbers()
+  }
+
+  private func readSnapshot(_ link: Link) async throws {
+    let snapshot = try Lenient.snapshot(
+      await daemon.send("GET", "/snapshot?ledger=\(link.ledgerN)"))
+    await withdraw(snapshot.missed.flatMap(\.refs))
+    try await store.replace(with: snapshot)
+    if snapshot.epoch != daemon.epoch {
+      daemon.epoch = snapshot.epoch
+      await onEpoch(snapshot.epoch)
+    }
+  }
+
+  /// A snapshot gives messages without their event number, and a read mark needs one.
+  private func fillNumbers() async throws {
+    for thread in try await store.threadsWithoutSeq(limit: Self.backfilledThreads) {
+      _ = try await older(thread, before: nil)
+    }
+  }
+
+  /// Reads older events of a thread into the mirror. Returns whether there are still more.
+  func older(_ thread: ThreadId, before: Int?) async throws -> Bool {
+    let query = before.map { "?before=\($0)&limit=100" } ?? "?limit=100"
+    let page: RawPage = try await daemon.get("/threads/\(thread)/events\(query)")
+    try await store.backfill(page.read())
+    return page.more
+  }
+
+  // MARK: The stream
+
+  private func take(_ text: String) async throws {
+    let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    guard case .object(let fields) = value, case .string(let type)? = fields["type"] else {
+      throw DaemonError.unreadable
+    }
+    switch type {
+    case "ping": try await store.noteContact(at: daemon.now().millis)
+    case "snapshot_required":
+      try await store.askForSnapshot()
+      throw DaemonError.refused(.snapshotNeeded)
+    case "message.delta", "state.changed":
+      if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
+    default:
+      guard fields["seq"] != nil, let event = Lenient.event(value) else { return }
+      try await take([event])
+    }
+  }
+
+  private func take(_ frame: LiveFrame) async throws {
+    switch frame.payload {
+    case .messageDelta(let delta):
+      if let thread = frame.threadId { await live.add(delta, thread: thread) }
+    case .stateChanged(let entry): try await store.applyState([entry])
+    case .unknown: break
+    }
+  }
+
+  private func take(_ events: [EventFrame]) async throws {
+    // A notice goes before the row, so that a crash in between repeats this and never skips it.
+    await withdraw(events.flatMap(Self.handled))
+    try await store.apply(events)
+    for event in events {
+      switch event.payload {
+      case .messageCreated(let change):
+        if change.message.role != .owner, let thread = event.threadId {
+          await live.end(thread, message: change.message.id)
+        }
+      case .messageBlock(let change):
+        if let thread = event.threadId { await live.end(thread, message: change.messageId) }
+      case .runState(let change):
+        if ![.queued, .running, .needsOwner].contains(change.state), let thread = event.threadId {
+          await live.end(thread)
+        }
+      case .systemPaused: setPaused(true)
+      case .systemResumed: setPaused(false)
+      case .botChanged: await readBots()
+      case .inboxChanged(let change): await notifier.setBadge(change.badge)
+      default: break
+      }
+    }
+  }
+
+  private func setPaused(_ value: Bool) {
+    paused = value
+    if current.isLive { set(value ? .paused : .live) }
+  }
+
+  private func readBots() async {
+    guard let answer: BotsAnswer = try? await daemon.get("/bots") else { return }
+    try? await store.setBots(answer.bots)
+  }
+
+  /// The ids whose notifications have no use any more.
+  private static func handled(_ event: EventFrame) -> [String] {
+    switch event.payload {
+    case .purgeApplied(let purge): purge.refs
+    case .cardUpdated(let change) where change.card.state != .open: [change.card.id]
+    case .cardSeen(let change): [change.card.id]
+    default: []
+    }
+  }
+
+  private func withdraw(_ ids: [String]) async {
+    if !ids.isEmpty { await notifier.withdraw(ids) }
+  }
+
+  // MARK: Presence
+
+  func set(presence: StreamPresence.Presence) async {
+    guard presence != self.presence else { return }
+    self.presence = presence
+    try? await tellPresence()
+  }
+
+  private func tellPresence() async throws {
+    guard let socket else { return }
+    let frame = StreamPresence(presence: presence, timeZone: TimeZone.current.identifier)
+    try await socket.send(String(decoding: JSONEncoder().encode(frame), as: UTF8.self))
+  }
+
+  // MARK: Outbox
+
+  /// Sends what waits, oldest first, one at a time. Every try carries the same `clientOpId`.
+  func flush() async {
+    flushAgain = true
+    guard !flushing else { return }
+    flushing = true
+    defer { flushing = false }
+    while flushAgain {
+      flushAgain = false
+      while isLive, let item = try? await store.nextToSend(at: daemon.now().millis) {
+        do {
+          try await upload(filesOf: item)
+          let (method, path) = Self.split(item.mutation.route)
+          _ = try await daemon.send(
+            method, path, JSONEncoder().encode(item.mutation.body), mutation: true)
+          try await store.settle(item.id, .accepted)
+        } catch DaemonError.refused(let body) {
+          if await refused(item, body) { return }
+        } catch {
+          // The item stays as it is and goes again with the next connection.
+          socket?.close()
+          return
+        }
+      }
+    }
+  }
+
+  /// Returns true when sending stops for now.
+  private func refused(_ item: OutboxItem, _ body: ErrorBody) async -> Bool {
+    if body.code == .staleEpoch {
+      try? await store.askForSnapshot()
+      socket?.close()
+      return true
+    }
+    if body.retryable {
+      Task {
+        try? await clock.sleep(for: .seconds(5))
+        await flush()
+      }
+      return true
+    }
+    try? await store.settle(item.id, .refused, error: body.code)
+    return false
+  }
+
+  private func upload(filesOf item: OutboxItem) async throws {
+    for case .attachment(let file) in item.blocks {
+      // Without the bytes here the daemon has them already: the text came from another device.
+      guard let data = store.file(file.blob) else { continue }
+      _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
+    }
+  }
+
+  static func split(_ route: String) -> (method: String, path: String) {
+    let parts = route.split(separator: " ", maxSplits: 1).map(String.init)
+    return (parts[0], parts.count > 1 ? parts[1] : "/")
+  }
+
+  /// For what may never wait: it goes on a live, verified link or not at all.
+  func now(_ mutation: Mutation) async throws -> Data {
+    guard isLive else { throw TransportError.hostSilent }
+    let (method, path) = Self.split(mutation.route)
+    var body = mutation.body
+    body["clientOpId"] = .string(UUID().uuidString.lowercased())
+    return try await daemon.send(method, path, JSONEncoder().encode(body), mutation: true)
+  }
+}
+
+extension ErrorBody {
+  static let snapshotNeeded = ErrorBody(
+    code: .snapshotRequired, message: "", retryable: true)
+}
