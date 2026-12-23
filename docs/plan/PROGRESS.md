@@ -122,7 +122,7 @@ Ends with the milestone "Extended".
 | L27 | Skills and self-improvement | todo | | | | | | | | The scheduled learn loop is built last in the lane |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Last in the phase. Built only if the owner asks; otherwise `dropped` |
-| L43b | Money: orders | todo | | | | | | | | Its brief is audited again after the spike; the owner's go before paper and before real |
+| L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 
 ## Phase 6: reach
 
