@@ -24,13 +24,13 @@ const openNotice = (r: Reader, scope: Scope): string | null => {
   return row === undefined ? null : String(row['id']);
 };
 
-/** Cards made since the owner last acknowledged a summary. Ids sort by time, also within one millisecond. */
+/** Cards made since the owner last acknowledged a summary, in the order in which they were stored. */
 function asked(r: Reader, scope: Scope, since: number): number {
   const row = r
     .prepare(
       `SELECT count(*) AS n FROM cards WHERE kind = 'approval' AND (:run IS NULL OR run_id = :run) AND created_at > :since
-         AND id > ifnull((SELECT max(id) FROM cards WHERE kind = 'notice' AND state = 'resolved'
-           AND resolved_by IS NOT NULL AND json_extract(body, '$.code') = :code AND run_id IS :run), '')`,
+         AND rowid > ifnull((SELECT max(rowid) FROM cards WHERE kind = 'notice' AND state = 'resolved'
+           AND resolved_by IS NOT NULL AND json_extract(body, '$.code') = :code AND run_id IS :run), 0)`,
     )
     .get({ run: scope, since, code: CODE });
   return Number(row?.['n']);

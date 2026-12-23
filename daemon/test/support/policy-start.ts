@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type {
   ApprovalBody,
@@ -96,7 +97,8 @@ export interface PolicyTest {
   read<T>(fn: (r: Reader) => T): T;
   tx<T>(fn: (t: Tx) => T): T;
   start(): Promise<void>;
-  crash(): Promise<void>;
+  /** `meanwhile`: on the database that the old process left, before the next one opens it. */
+  crash(meanwhile?: (db: DatabaseSync) => void): Promise<void>;
   health(): Health[];
   thread(space?: string, bot?: string): string;
   say(threadId: string, text: string): string;
@@ -204,7 +206,7 @@ export async function policyStart(
     ...{ f, clock, labels, worker, service, port, read, tx, start, newId },
     ...{ mail: accountId('mail'), slack: accountId('slack'), server: accountId('server') },
     ...{ texts: accountId('texts'), phone: newSigner(newId('dev')) },
-    async crash() {
+    async crash(meanwhile) {
       // The old process is gone: nothing of it may write or call any more.
       const e = engine();
       e.stopping = true;
@@ -213,6 +215,11 @@ export async function policyStart(
       f.abandon();
       running = null;
       await rest();
+      if (meanwhile !== undefined) {
+        const db = new DatabaseSync(f.dir.database);
+        meanwhile(db);
+        db.close();
+      }
       await start();
     },
     health: () => running?.health() ?? [],
