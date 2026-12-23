@@ -45,6 +45,8 @@ export interface Tx {
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
+  /** Does `fn` as a part: when it throws, that part alone is taken back, and the error goes on to the caller. */
+  savepoint<T>(fn: () => T): T;
 }
 
 export interface Store {
@@ -174,9 +176,33 @@ function txOf(o: Open): Tx {
     putCard: live(putCard),
     updateCard: live(updateCard),
     putState: live(putState),
+    savepoint: (fn) => (o.live ? part(o, fn) : fail('conflict', 'the transaction has ended')),
   };
   OPEN.set(t, o);
   return t;
+}
+
+/** A part of a transaction that can fail alone: its rows, its events and what it left for the commit go together. */
+function part<T>(o: Open, fn: () => T): T {
+  const events = o.events.length;
+  const states = o.states.length;
+  const commits = o.afterCommit.length;
+  const rollbacks = o.afterRollback.length;
+  o.db.exec('SAVEPOINT part');
+  try {
+    const result = fn();
+    if (result instanceof Promise) throw new TypeError('the work of a transaction must be synchronous');
+    o.db.exec('RELEASE part');
+    return result;
+  } catch (e) {
+    o.db.exec('ROLLBACK TO part');
+    o.db.exec('RELEASE part');
+    o.events.length = events;
+    o.states.length = states;
+    o.afterCommit.length = commits;
+    for (const undo of o.afterRollback.splice(rollbacks)) undo();
+    throw e;
+  }
 }
 
 class SqliteStore implements OpenedStore {

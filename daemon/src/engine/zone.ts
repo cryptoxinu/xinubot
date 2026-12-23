@@ -1,0 +1,61 @@
+import type { Tx } from '../store/index.ts';
+
+/** The owner's time zone: that of the phone last used, else the host's. */
+export function ownerZone(r: Pick<Tx, 'prepare'>): string {
+  const row = r
+    .prepare(
+      `SELECT time_zone FROM devices WHERE kind = 'phone' AND state = 'enrolled' AND time_zone IS NOT NULL
+       ORDER BY last_seen_at DESC LIMIT 1`,
+    )
+    .get();
+  const zone = row === undefined ? hostZone() : String(row['time_zone']);
+  try {
+    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(zone);
+    return zone;
+  } catch {
+    return hostZone();
+  }
+}
+const hostZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const local = (at: number, zone: string): Temporal.ZonedDateTime =>
+  Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
+
+export interface Period {
+  /** `2027-01-15` or `2027-01`. */
+  name: string;
+  from: number;
+  to: number;
+}
+/** The calendar day at that time. One with a change of the clocks is still one day. */
+export function dayOf(at: number, zone: string): Period {
+  const start = local(at, zone).startOfDay();
+  return {
+    name: start.toPlainDate().toString(),
+    from: start.epochMilliseconds,
+    to: start.add({ days: 1 }).startOfDay().epochMilliseconds,
+  };
+}
+export function monthOf(at: number, zone: string): Period {
+  const start = local(at, zone).with({ day: 1 }).startOfDay();
+  return {
+    name: start.toPlainDate().toPlainYearMonth().toString(),
+    from: start.epochMilliseconds,
+    to: start.add({ months: 1 }).startOfDay().epochMilliseconds,
+  };
+}
+/** The start of the day that lies `days` away. */
+export const dayStart = (at: number, zone: string, days: number): number =>
+  local(at, zone).startOfDay().add({ days }).startOfDay().epochMilliseconds;
+
+/** The first time after `at` when a clock in that zone shows this, on this day of the week (1 is Monday) if one is given. */
+export function nextLocal(at: number, zone: string, hour: number, minute: number, weekday?: number): number {
+  const now = local(at, zone);
+  for (let days = 0; ; days++) {
+    const day = now.toPlainDate().add({ days });
+    if (weekday !== undefined && day.dayOfWeek !== weekday) continue;
+    // A time that the clocks skip is moved on by as much as they are.
+    const due = day.toZonedDateTime({ timeZone: zone, plainTime: { hour, minute } }).epochMilliseconds;
+    if (due > at) return due;
+  }
+}

@@ -33,6 +33,8 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         format: 'esm',
         target: 'node26',
         logLevel: 'warning',
+        // The named places where a test stops the process are not in what the owner runs.
+        dropLabels: o.kind === 'release' ? ['FAULT'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),

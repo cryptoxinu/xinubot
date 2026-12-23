@@ -1,0 +1,49 @@
+import type { Engine } from './engine.ts';
+import { automationGateOwner } from './registry.ts';
+import type { Run } from './types.ts';
+
+/** Whether a queued run may start at this moment (rules 2, 25 and 36). */
+export class Admission {
+  readonly #e: Engine;
+  /** Automation runs whose modules have had their first try. */
+  readonly #settled = new Set<string>();
+  readonly #asked = new Set<string>();
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  mayStart(run: Run): boolean {
+    const { host } = this.#e;
+    if (host.room === 'none') return false;
+    if (host.room === 'low' && !(run.source === 'owner' && run.attended)) return false;
+    if (run.source !== 'owner' && host.tooBusy) return false;
+    return run.automation === undefined || this.#modulesSettled(run);
+  }
+
+  /** The scheduler, and the module of every account that the automation names, each ready or off (R-137). */
+  #modulesSettled(run: Run): boolean {
+    if (this.#settled.has(run.id)) return true;
+    if (this.#asked.has(run.id)) return false;
+    this.#asked.add(run.id);
+    const gate = automationGateOwner();
+    const modules = new Set(gate === null ? [] : [gate]);
+    for (const kind of this.#e.accountKindsOf(run)) {
+      const module = this.#e.h.moduleOf('connector', kind);
+      if (module !== null) modules.add(module);
+    }
+    this.#e.h.settled([...modules]).then(
+      () => {
+        this.#settled.add(run.id);
+        this.#e.queue.pulse();
+      },
+      (error: unknown) => this.#e.log.error('engine.settled', error, { run: run.id }),
+    );
+    return false;
+  }
+
+  forget(runId: string): void {
+    this.#settled.delete(runId);
+    this.#asked.delete(runId);
+  }
+}

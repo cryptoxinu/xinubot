@@ -324,6 +324,12 @@
         "generation": { "type": "integer", "mark": "metadata" },
         "lease_owner": { "type": "text", "optional": true, "mark": "metadata" },
         "lease_until": { "type": "integer", "optional": true, "mark": "metadata" },
+        "input_seq": { "type": "integer", "mark": "metadata" },
+        "inputs": { "type": "json", "mark": "metadata" },
+        "recoveries": { "type": "integer", "mark": "metadata" },
+        "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -406,6 +412,7 @@
         "receipt": { "type": "json", "optional": true, "mark": "content" },
         "receipt_level": { "type": "text", "optional": true, "values": ["submitted", "read_back"], "mark": "metadata" },
         "expires_at": { "type": "integer", "mark": "metadata" },
+        "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
