@@ -10,6 +10,7 @@
     "./validators": "./gen/ts/validators.ts",
     "./signing": "./src/signing.ts",
     "./decode": "./src/decode.ts",
+    "./stop-words": "./src/stop-words.ts",
     "./store.json": "./schema/store.json"
   },
   "scripts": {

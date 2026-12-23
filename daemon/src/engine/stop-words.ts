@@ -1,12 +1,8 @@
 import type { MessageBlock } from '@xinu/proto';
+import { STOP_WORDS } from '@xinu/proto/stop-words';
 import type { Tx } from '../store/index.ts';
 import { runsWhere } from './rows.ts';
 
-/** What stops the run of a thread when it is all that the owner typed or said (R-122). Other languages go here too. */
-export const STOP_WORDS = [
-  ...['stop', 'stop it', 'stop that', 'cancel', 'cancel that', 'cancel it', 'wait', 'no wait', 'hold on'],
-  ...['no dont', 'dont'],
-] as const;
 /** These stop also a run that has asked something. The softer ones are then the answer. */
 const HARD: ReadonlySet<string> = new Set(['stop', 'cancel']);
 
