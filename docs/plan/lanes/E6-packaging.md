@@ -44,6 +44,7 @@ Agree on these before the first host step.
 | Q10 | Do the system protections that the Mac chat app relies on hold? Five parts, M1 to M5 | `macapp` |
 | Q11 | Does the system's share service open Messages on this Mac with recipient and text filled in, from a sandboxed app? | `compose` |
 | Q12 | Can the helper recognise the owner's own message in the Messages store, wherever it was sent? | `own_message` |
+| Q13 | What works when the helper and the daemon run in the installation's own standard account (R-260) while another account is at the screen? Four parts: screen capture of that account's own session; the data-protection Keychain and a named secret for the daemon; the login item and its permissions, given once inside that account; Messages signed in there alone, with no iCloud, for reading and for sending | `own_account` |
 
 The helper holds every macOS privacy grant: a program that can make our signed daemon run its code gains them too.
 
@@ -204,6 +205,7 @@ docs/plan/spike-results/E6.md
 | `keychain`, `memory`, `serve` | host | Rules 12 to 14 |
 | `macapp` | dev Mac, with a finger | M1 to M5, each with its control |
 | `compose`, `own_message` | dev Mac, host, with the owner | Rules 17 and 18, each case with an answer |
+| `own_account` | host, with an administrator once and the owner | Q13: each part with the installation's account signed in and another account at the screen, then locked, then after a restart and that account's sign-in. ST-04 runs from an account in which other programs work and reads nothing. A part that fails is entered in the capability table as `host_locked` or `unsupported`; for Messages the result is the sentence on what texting will be on this host |
 
 ## Gate
 

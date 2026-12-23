@@ -286,6 +286,11 @@ good(
 );
 good('owner, resolve', 'OwnerBody', owner('resolve', { actionId: id('act'), outcome: 'confirmed' }));
 good(
+  'owner, release',
+  'OwnerBody',
+  owner('release', { version: '1.4.0', commit: 'c'.repeat(40), digest: digest('release') }),
+);
+good(
   'owner, device with an approval key',
   'OwnerBody',
   device({ approvePub: otherKey, hostInstalled: true }),
