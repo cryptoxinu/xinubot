@@ -30,7 +30,7 @@ function withCell(id: string, cell: number, value: string): string {
 test('plan.tracker: the real files agree', () => {
   assert.deepEqual(checkTracker(progress, buildPlan, briefs), []);
   const ids = plannedIds(buildPlan);
-  assert.ok(ids.includes('L09a') && !ids.includes('L09') && ids.includes('E1') && ids.includes('L38'));
+  assert.ok(ids.includes('L09a') && !ids.includes('L09') && ids.includes('E1') && ids.includes('L38b'));
 });
 
 test('plan.tracker: each fault fails', () => {
@@ -56,7 +56,7 @@ test('plan.tracker: each fault fails', () => {
   const trailing = progress.replace('## Phase 1:', `${header.exec(progress)?.[0]}\n## Phase 1:`);
   assert.deepEqual(rules(trailing), ['tracker-header']);
   assert.deepEqual(rules(progress.replace(/^\| 6 \|.*\n/m, '')), ['tracker-gates']);
-  const noBrief = briefs.filter((b) => !b.startsWith('L38-'));
+  const noBrief = briefs.filter((b) => !b.startsWith('L24-'));
   assert.deepEqual(
     checkTracker(progress, buildPlan, noBrief).map((f) => f.rule),
     ['brief-missing'],

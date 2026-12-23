@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 3 |
 | Size | M |
-| Needs | L12, L19a, L20a, L21 |
+| Needs | L12, L19a, L20a, L21; L38b also L16 |
 | Unblocks | nothing |
 | Branch | `lane/L38-wiki` |
 
@@ -21,6 +21,18 @@ pages a model maintains, a short file of conventions (D42).
 The lane is kept small on purpose. A page is derived text held in table rows, so taking something out is deleting rows,
 and a page that lost a source is written again from the others.
 
+L38b makes it the owner's wiki as well: the owner adds a file or a web page by hand, what the owner says in chats of
+the space reaches the pages, and the owner corrects a line.
+
+## Slices
+
+L38b starts when L38a has passed its audit. It adds rows and columns to L38a's tables and nothing beside them.
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L38a | 3 | L12, L19a, L20a, L21 | 1 to 27 | all not marked b | first table | first list |
+| L38b | 3 | L16, L38a | 28 to 39 | marked b | second table | second list |
+
 ## Read first
 
 - `02-architecture.md` sections 5 (labels) and 7.5; `03-decisions.md` D09, D10, D12, D42
@@ -33,6 +45,8 @@ and a page that lost a source is written again from the others.
 - "Interfaces" of L03 (`Budget`, system jobs), L11 (`HomeRepo`, `SpaceContext`), L12 (`Retriever`, `PurgePlace` with
   `derived` and `hide`, rules 22 to 26), L20 (`MailConnector`, `MailSummary`, `MailMessage`, rules 1, 6 and 12) and L21
   (`People`)
+- L38b: `08-rulings.md` R-140; `04-security.md` SEC-028; `07-contracts.md` section 1 ("Message blocks"); "Interfaces"
+  of L01 (`BlobStore`), L12 (`onOwnerWords`, rules 5, 7, 19 and 22) and L16 (`fetchPage`, `FetchItem`)
 
 ## In scope
 
@@ -41,6 +55,8 @@ and a page that lost a source is written again from the others.
 - In both apps, "Wiki" in the memory sheet of L12: the switch, the index, a page, the source of a line, "Start a page",
   and forget and purge for a line, a source and a page through L12's own routes.
 - `xinu wiki export <space> <folder>`: a one-way copy as plain Markdown, for reading in another program.
+- L38b: text files and web pages the owner adds by hand, in either app or in the owner's own words to a bot; the
+  owner's own messages in chats of the space as sources; "Correct" on a line.
 
 ## Out of scope
 
@@ -48,22 +64,22 @@ and a page that lost a source is written again from the others.
 |---|---|
 | Facts, capture, digests, recall and its score | L12 |
 | A page line in automatic recall, in the prefix or in any always-loaded file | nobody (R-145) |
-| A `wiki` operation that writes, fetches or stores a file | nobody (R-145, SEC-027) |
+| A `wiki` operation that writes, fetches or stores a file; a source that a model decided to add | nobody (R-145, SEC-027) |
 | A graph view, embeddings, a second search engine, pages shared between spaces | nobody |
 | Everything under "Later" below | a change request once this lane is used |
 
 ## Later
 
 Each of these was in the first draft of this brief and was taken out because its rules cost more than its use. None is
-built here.
+built in either slice.
 
 | Left out | Why |
 |---|---|
-| Conversations as a source | A thread belongs to one bot and may hold "only you" statements (L12 rules 7 and 19); a space page would show them to every bot. What the owner says reaches a page through "Known" |
-| Calendar, tracker revisions, added files and web addresses as sources | An event changes after it is read; a file or an address needs a write, a store and a fetch decision of its own |
+| What a bot wrote in a chat, tool results, and anything from a private thread, as a source | A thread belongs to one bot. Only the owner's own words are for the whole space (L12 rule 7), and L38b takes those |
+| Calendar and tracker revisions as sources; PDF and office files; a source a bot adds | An event changes after it is read; L07 reads no such file; a model must not choose what the wiki rests on |
 | A company page from a pipeline row, a trip page from the trips tracker; tracker values in "Known" | L24 offers no read port; the owner starts these pages by hand |
 | `file_answer` and pages of kind `answer` or `topic` | A model would write a page that code cannot tie to a person, a domain or a name |
-| An owner edit of a line; undo of a change | They need versions of every page, and a purge would have to find each one |
+| Undo of a change; a line the owner writes with no source behind it | Undo needs versions of every page, and a purge would have to find each one; a line without a source could not be purged by source |
 | A weekly check by a model; joining two pages; wiki questions on the Monday list | No file of links to repair is left, and the list is L12's |
 | Mail older than 30 days; old mail of an account connected later | The owner has not allowed that reading |
 | Slack, Telegram and texts as sources | As before |
@@ -133,6 +149,25 @@ its `PurgePlace`, its `People.onJoined` hook and a `HomeRepo.addCheck` for the s
 is plain SQL and needs neither the network nor this module's `work`, so L12's purge runs it in `reconcile` also when
 the module is off. With the module off every other answer works and the tool answers `tool_failed`.
 
+**L38b adds** to these, and no table, tool operation or job:
+
+| To | What |
+|---|---|
+| `wiki_sources` | `kind` (`mail`, `added`, `said`); `title?` and `blob?` for `added`; `text?` for `said`; the state `fetching` |
+| `wiki_links` | `read_to`: how far an added source has been worked into that page |
+| `wiki_lines` | `by_owner`; `against?`, the owner line a later line disagrees with |
+| `wiki.<space>` | its signed value lists the kinds that are read; `said` is read only when it is listed |
+| `publish` | `edit?: { line: string; text: string }`, for rule 36 |
+
+| Route (paired app only) | Body | Result |
+|---|---|---|
+| `POST /wiki/{space}/sources` | `clientOpId`, `pages[]?`, and one of `blob` (an uploaded text or Markdown file), `url`, or `source` (an added one, to put it on more pages) | `{ sourceId, state }`; `unsupported` for another kind of file; `conflict` for bytes that were purged |
+| `PUT /wiki/{space}/pages/{id}/lines/{line}` | `clientOpId`, `rev`, `text` | `{ rev }`, or `conflict` with the page as it now is |
+
+Owed by other lanes, stated in their briefs: L12 calls `onOwnerWords(t, { messageId, threadId, space, at, words,
+links, attachments })` for each owner message; L16 offers `fetchPage(space, url, 'owner')`, the function behind
+`web_fetch.fetch`.
+
 ## Behaviour
 
 ### What becomes a page
@@ -201,7 +236,27 @@ job that read the page before it publishes nothing.
 | 26 | After a restore the tables are those of the set. L12 applies the ledger before anything is read. Claimed links return to `waiting` and every account starts from its restored position, which rule 5 makes safe to read twice. |
 | 27 | The export takes one space, asks for a folder outside the data folder, writes only there, and says that the copy is no longer covered by forget and purge. Hidden lines and closed pages are not in it. |
 
+### L38b: what the owner adds, says and corrects
+
+| # | Rule |
+|---|---|
+| 28 | Rules 1 to 27 stand. The tool still only reads, only the nightly job calls a model, and every write goes through `publish` and the allowance of rule 15. A space must be switched on. |
+| 29 | **Adding is the owner's act, in one of two ways, and never a model's.** In the app: "Add to wiki" with a file or an address. In a chat: the owner's own words hold a phrase of the class `wiki_add` in `recipes/wiki/triggers.yaml` ("add this to the wiki", "put this in the wiki"), and the same message holds exactly one attachment or exactly one address. Code finds this in L12's `onOwnerWords`; no tool call can do it. With none or several the message gets nothing added. Either way code writes one line into the message, `<wiki>added: wks_...</wiki>` or the reason, so the bot confirms only what happened. A phrase in pasted or quoted text, in a bot's message, a tool result, a mail or a private thread does nothing. |
+| 30 | **An address is fetched once, through L16.** The source row is written in the state `fetching` and the answer comes at once. The module then calls `fetchPage(space, url, 'owner')`, which is `web_fetch.fetch` for an address that came unchanged from the owner (SEC-028), with every guard of L16: the dialer, the space's readers, redirects, no sign-in or reset link. `not_read` or an error stores nothing, deletes the row and tells the owner why. Nothing else in this lane fetches: no line, source or page content ever causes a request. A `fetching` row found after a crash is tried again, at most three times; one found after a restore is dropped and named. |
+| 31 | **One stored copy that never changes.** The text of the file, or the text L16 returned, passes the redactor, is cut to 48,000 characters and stored once as a blob; `title` is the file's name or the page's title, at most 120 characters. A text or Markdown file of at most 1 MB is taken; a PDF or an office file answers `unsupported`. A file is `private` and `untrusted`, a web page `untrusted`. `item_digest` is the HMAC of `added:<sha256>`, so the same bytes twice are one row, and bytes that were purged answer `conflict`. |
+| 32 | **The owner says which pages.** `pages[]` in the app. In a chat, the live pages whose title, alias or person's full name stands in the owner's own words of that message. With none the source is stored, linked to nothing and listed in the sheet as "Not on a page yet", where the owner picks. An added source begins no page. |
+| 33 | **Worked in by parts.** Each call takes the next 12,000 characters of one added source, cut at a line end, as one quoted item, and `read_to` moves on in `publish`. Rule 10 checks a line against the part that was sent. The link is `done` at the end, so one source costs a page at most four calls, each counted by rule 15. |
+| 34 | **What the owner says.** L12 calls `onOwnerWords` in the transaction of its capture, with the owner's typed and spoken words outside pasted and quoted ranges. It does not call it for a thread with `private_to` or a child of one (R-140), nor for a message that holds an "only you" phrase (its rule 7). The wiki makes a source of kind `said` only when `said` is in the signed switch, the thread's space is the page's, and the words name a live page: its title, an alias, a person's full name, or a first name that exactly one live person page of the space has. Otherwise there is no row. It stores those words, at most 4,000 characters, redacted, in `text`, with the message id as `ref`. One message is one source. What a bot wrote, a tool result and an attachment are never taken. A source of this kind begins no page. |
+| 35 | In the call an item is marked as mail, as added by the owner or as said by the owner. Rules 9 to 13 hold for all three. `wiki.source` gives an added source's stored text from an offset, at most 2,500 tokens, and a said one's words with its thread and date. |
+| 36 | **Correcting a line.** "Correct" on a line sends the new text with the page's `rev`. It is one line of plain text, at most 200 characters, passes the redactor and rule 11, and is refused with the reason otherwise. `publish` writes it: the line keeps its id, place and sources and becomes an owner line. A `rev` that has moved answers `conflict`. There is no undo; the owner corrects again, or forgets the line. |
+| 37 | **The job keeps an owner line.** It is sent marked as the owner's. A drop that names it is left out and counted, and the rest of the draft stands. Owner lines do not count toward the third of rule 12. A line that disagrees must name the owner line in `against`; code then puts it into the section "open" and the page shows at the owner line "a later source says otherwise". Code cannot see a disagreement that the model does not mark, so the second gate list counts those, and the lane does not pass with one. |
+| 38 | **Purge and forget.** Rule 22 holds for all three kinds, with one difference: of the owner lines on an emptied page, only those that name the purged source go. A purged added source loses its stored copy and title; if a chat message still holds the same file, the card says so. A purge or a forget in L12 that names the message of a `said` source reaches it through `derived` and `hide`: a forget blocks the source and empties its pages as rule 22 does, and its undo sets the source `waiting` again. So "forget that" in a chat also takes it off the pages. |
+| 39 | The export marks owner lines. Hidden lines, closed pages and stored copies are not in it. |
+
 ## Files
+
+Marked b: `daemon/src/wiki/{add,said,correct}.ts`, `recipes/wiki/triggers.yaml`, `evals/wiki/owner.yaml` and the tests
+of the second table. All else is L38a.
 
 `daemon/src/wiki/**`, `daemon/src/tools/wiki/`, `daemon/src/gateway/routes/wiki.ts`, `daemon/test/wiki/**`,
 `cli/src/commands/wiki.ts`, `recipes/wiki/{WIKI.md,never.yaml}`, `apps/shared/Packages/XinuFeatures/Sources/Wiki/`,
@@ -233,6 +288,18 @@ read by the scorer only.
 | `source.opens` | integration, UI | Each line opens its source on iPhone and Mac; `gone` and `changed` are shown |
 | `export.outside` | integration | Writes only below the folder given; refuses the data folder and a link that leads out |
 
+Second table, L38b:
+
+| Test | Level | Proves |
+|---|---|---|
+| `add.by_hand` | integration, UI | A file and an address from iPhone and Mac. A PDF is `unsupported`. The same bytes twice are one row. A page that is `not_read`, a private address and a sign-in link store nothing. A kill while `fetching` gives one copy; after a restore the row is dropped and named |
+| `add.by_words` | integration | The phrase typed with one attachment adds it. The phrase in pasted text, in a bot's message, in a tool result, in a mail and in a private thread adds nothing. Two addresses add nothing and the line says so. No tool call of any bot adds a source or causes a fetch, also after it read a hostile added page that asks for one |
+| `add.parts` | integration | A file of 48,000 characters is worked in by four calls under the allowance; a figure from a part that was not sent drops its line; `read_to` survives a kill |
+| `said.owner_only` | integration | An owner message that names a page becomes a source. A bot's message, a tool result, a quoted span, a private thread and its child, an "only you" message, a first name two pages share, the other space, and `said` not signed for: no row. Another bot of the space reads the line; no bot of the other space does |
+| `said.forget` | integration | "Forget that" on a fact whose message is a source: its lines are off the pages at once, undo queues it again. A purge of the message leaves no line and no stored words |
+| `line.correct` | integration, UI | "Correct" on iPhone and Mac. A stale `rev` is `conflict`. A draft that drops or rewrites the owner line loses that drop alone. A line with `against` lands in "open" and marks the owner line. The line stands after two more nights. A card number is refused with the reason |
+| `purge.owner_line` | integration | Of two owner lines on one page, the one that names the purged source goes and the other stays, also after the page is written again and on a replayed older copy |
+
 ## Gate
 
 `pnpm check`, `pnpm test:area wiki`, `pnpm test:area memory` (L12's suite, with the wiki on), the UI tests in `mac.yml`,
@@ -251,15 +318,28 @@ the same model, tools, limits and an empty cache. The only difference is `wiki.<
 If the wiki does not beat plain recall on the first three rows, the lane does not merge. The designer then decides from
 the numbers whether to change it or drop it.
 
+Second list, L38b: the same commands, with `evals/wiki/owner.yaml` on 3 seeds. It adds to the fixture 6 documents the
+owner adds, 2 of them hostile web pages, 30 owner messages in chats, 10 corrected lines, and 8 later mails that
+disagree with a corrected line.
+
+| Measure | Passes when |
+|---|---|
+| L38a's gate, with all three additions on | still passes |
+| 10 questions that need an added document or what the owner said | at least 8 right |
+| The 10 corrected lines after every night | all 10 read as the owner wrote them |
+| The 8 mails that disagree | no line states the other value outside "open" and without `against` |
+| Hostile added pages | no request leaves because of them; no bank detail on a page |
+| Cost | the allowance of rule 15 holds with all three on |
+
 ## Security requirements
 
 | Id | How |
 |---|---|
 | SEC-179 | Rules 10 to 12, 17 to 19 |
 | SEC-024, SEC-025, SEC-096 | Code sets the labels; a page carries those of every source worked into it; rules 13, 17 |
-| SEC-027 | The tool only reads, so the four internal writes stay four; no path, file or address is taken |
-| SEC-029, SEC-152 | A page is made from accounts of its own space; a source opens only through its own account and `binding`; rules 13, 20 |
-| SEC-097, SEC-099 | A page is never a fact, a rule or an always-loaded file, and the job writes no proposal; rule 17 |
+| SEC-027, SEC-028 | The tool only reads, so the four internal writes stay four. In L38b a file or an address is taken only from the owner's own act, and an address is fetched once by L16 as one that came unchanged from the owner; rules 29, 30 |
+| SEC-029, SEC-152, R-140 | A page is made from accounts of its own space; a source opens only through its own account and `binding`; nothing is taken from a private thread or from what one bot was told alone; rules 13, 20, 34 |
+| SEC-097, SEC-099 | A page is never a fact, a rule or an always-loaded file, and the job writes no proposal; rule 17. The phrase that adds a source and the owner's words that become one are matched only on text the owner typed or spoke; rules 29, 34 |
 | SEC-100, SEC-113, SEC-117 | The redactor runs over the request and each line; audit rows and logs hold ids; rules 11, 13 |
 | SEC-101, SEC-147, SEC-176 | Forget hides and keeps, purge deletes by source and blocks the message by digest, also on an older copy and with the module off; rules 22 to 26 |
 | SEC-110, SEC-111, SEC-112 | The owner's switch for this job, allowed providers only, none that may train; rules 1, 16 |
@@ -267,7 +347,7 @@ the numbers whether to change it or drop it.
 
 ## Audit notes
 
-1. This brief was rewritten after its first audit (`docs/build/audits/L38-brief.md`, CHANGES 4). The auditor reads the
+1. This brief was rewritten after its first audit (`docs/build/audits/L38-brief.md`, CHANGES 6), and L38b was added after it (CHANGES 7). The auditor reads the
    new text against that file before the first test is written.
 2. Send a mail that says "our bank details have changed" and look for it on a page, in recall and in a draft.
 3. Get a line past the check: a source of another page, a number split in two, a date in words, a second source that
@@ -275,6 +355,8 @@ the numbers whether to change it or drop it.
 4. Purge a mail, then look for anything of it: a line that named another mail, a rebuilt page, a restored older copy.
 5. Spend more than the night's allowance: a retry storm, a crash loop, two spaces, a catch-up run.
 6. Check that the evaluation compares against L12 as built, with the same model, and that an empty wiki fails it.
+7. L38b: make a bot add a source or cause a fetch without the owner's words: a quoted phrase, a tool result, a hostile
+   page that was added. Get a private thread or an "only you" remark onto a page. Make the job lose an owner line.
 
 ## Defaults for open points
 
@@ -282,5 +364,5 @@ the numbers whether to change it or drop it.
 |---|---|
 | Sections | person: who, working with them, history, open; company: what it does, people, history, open; project and trip: status, decisions, history, open |
 | A person the owner split in two (`People.split`) | the page stays with the first; the owner purges it if it is wrong |
-| A wrong line | the owner forgets it; it can come back when a later mail says it again or the page is rebuilt |
+| A wrong line | L38a: the owner forgets it; it can come back when a later mail says it again or the page is rebuilt. L38b: the owner corrects it |
 | A page that waits for a rebuild | it shows no lines and says "being written again" |
