@@ -25,6 +25,7 @@ otherwise; where they differ, this section and the rulings win. The brief is rev
 | The signed acceptance of risk 14; rules 28 to 31's sheet in Settings | One sentence on the first sheet that fills or keeps. A notice for each of the first five releases under `self` |
 | A stored code seed | Only one the owner typed into the secure form. None is taken from a transfer |
 | `cred.account_list` | Names only: no digest of a field leaves the helper |
+| Rule 21, two refusals | One clear refusal by the site stops the account and raises the repair card; the same login is not tried again. An unclear answer is no refusal |
 
 **Staging (L18a).** A login reaches the helper only through a stage, never through `system.secret_put`:
 

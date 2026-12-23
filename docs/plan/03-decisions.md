@@ -62,6 +62,9 @@ no automatic login and other workloads under another account. Where an entry say
 | D45 | Freedom inside a balance: full access, the mandate and a short list that nothing covers | owner's instruction |
 | D46 | Real money through a connected account, on paper first, inside a signed money balance | owner's instruction |
 | D47 | A system a bot builds is sandboxed code with a supplied Python, as jobs that sleep | owner's instruction |
+| D60 | File jobs by library, checked before they leave; a vendor's app by the owner's hand | owner's instruction; audited |
+| D61 | Apple Passwords through the system's own doors; a kept login on asking, or for what the owner asks or schedules | owner's instruction; audited |
+| D62 | One interface for the view; one holder with a counter; a take is one Face ID | owner's instruction; audited |
 
 ---
 
@@ -432,6 +435,9 @@ host. There is no fallback to a TCP debugging port; that case is a change reques
 
 ## D15. The owner solves challenges
 
+**Amended by D62 (R-197 to R-199).** The live view is the screen "Computer" of lane L54. The control session of 15
+minutes is gone: a challenge is solved without a Face ID, in that challenge only, and full control is one Face ID.
+
 **Decision.** When a page shows a CAPTCHA or a bot wall the run pauses as `needs_owner` and the phone shows a live
 view of that tab. No solving services, no fingerprint spoofing, no stealth patches. At most two tabs are pinned for a
 challenge, for up to 24 hours. A live-view control session lasts 15 minutes and can be renewed. After a restart a pinned
@@ -569,6 +575,9 @@ ends. Its send checks use test accounts. The fallback for an account that cannot
 the owner depends on such an account, lane L17 moves into Phase 3 (R-001).
 
 ## D21. A credential broker
+
+**Amended by D61 (R-194, R-195).** The three stages and their signed switches are replaced by a single signed fill and
+two ways to use a kept login. The fill that no model sees, the exact origin and the helper's own check stay.
 
 **Decision (amended, R-002, R-064).** As specified in the architecture, section 9. The model's only tool is
 `sign_in(account)`. The broker fills fields itself after checking the origin, and the model receives no snapshot or
@@ -1173,3 +1182,102 @@ whether this site is meant for this task.
 **Why.** The owner cannot tell from a card whether a long address is harmless, and the old limit counted only the query
 while the path was free. A fault that is always on gets switched off. A rule earns its place when it protects something
 named and adds no question; a question earns its place when the owner knows the answer.
+
+## D60. File jobs by library, checked before they leave; a vendor's app by the owner's hand
+
+**Decision (R-190 to R-192).** A bot names a job on a file; a library does it on the locked host; a second reader,
+other code in another process, checks the exact bytes; only a checked result is given out. Every job is built to work
+without Acrobat and without Office. Their own interfaces are rows that exist switched off, with the reason in words.
+
+**What was found** (2026-12-23). Acrobat, Word, Excel and PowerPoint document large interfaces for other programs. A
+documented interface is not a permission. Adobe's terms for a personal plan allow two activations that are not used at
+once and forbid hosting, streaming and remote use by third parties; they do not say that another program may drive
+Acrobat, and Adobe's guidance on automation speaks of work the user starts inside Acrobat. Microsoft supports
+automation of Office only with a person present at an unlocked session. Asking macOS for an app's dictionary can
+start that app, so nothing here does.
+
+**Rejected.**
+- **Drive Acrobat through its interface while the terms are unclear,** with the owner's reading of them as the
+  gate. Whether it is allowed is a question for the owner and the vendor, not something a rule argues around. The
+  owner's own use of the app, by a card, costs one hand-off and risks nothing.
+- **Probe the apps in a spike first.** A probe is the use in question.
+- **Give out a result with a warning when a check could not run.** A blacked-out file that might still hold the name
+  is worse than no file.
+- **Black out by drawing a box and removing the text under it.** The scan behind the page, a layer, an attachment,
+  an earlier state of the file and its information can all keep the name. The pages are rebuilt from pictures.
+- **The screen first, for everything.** It needs an unlocked session, costs a model call for each step and cannot
+  say that a job was done right. It is opened one task at a time, later.
+- **Let the model write a script for an app.** One injected sentence would then script any app.
+- **A second Mac in this round, for the apps.** Nothing here needs one.
+
+**Weak.** Text recognition can miss a name, so the owner's review of the places is the proof and costs one look. A
+conversion to Word is only a draft. Whether the helper can make a PDF from HTML on a locked host is measured by spike
+E10.
+
+**Revisit when.** A vendor's terms for the owner's plan clearly allow another program to drive its app.
+
+## D61. Apple Passwords through the system's own doors
+
+**Decision (R-194, R-195).** Nothing reads Apple Passwords. In this order: the owner signs in by hand in the view;
+picks one login with the system's own picker into two fields of our app, for one fill that the owner signs; keeps it
+only with the tick "Keep it", which starts off; and may bring several over with Apple's transfer of chosen entries,
+if spike E12 shows that only the chosen ones arrive. A kept login is used on "Ask me each time", or "For what I ask or
+schedule": in a run the owner started by naming the account, or in a recurring job whose use of it the owner signed.
+
+**What each way breaks on.**
+
+| Way | State on current iOS and macOS | Breaks on |
+|---|---|---|
+| A public interface to Passwords | None | It does not exist |
+| The picker into our own fields | Documented for iOS; whether the Mac behaves the same, and how many steps a login for another site takes, is spike E12 | The owner must be there |
+| Transfer of chosen entries to another app | Documented from version 26 of both systems, for an app with a credential provider extension | Whether a build signed for registered devices is offered, and whether single entries can be chosen before sending, is spike E12 |
+| Export to a file | Works | Not used: the file is plain text, and a copy may exist before the app could delete it |
+| A shared group with a second Apple Account; Apple's extension in the bot's Chrome | Work for a person | The first gives the bot's side nothing to read with; the second asks for a code again and again and puts the whole store behind the bot's browser |
+| Passkeys, code seeds | Bound to the owner's devices | Never taken over |
+
+**Rejected.**
+- **"By itself" for any run that reads the site's page** (the first draft). Every sign-in happens in front of a page,
+  so that rule let any mail lead to a sign-in. Authority now comes from the owner's own message or a signed job,
+  fixed before anything from outside is read.
+- **The first choice "Ask me each time" under full access as well** (the audit's proposal). The second choice is
+  ticked there, because its reach is already the owner's own request; a bank and the main mail account never have it.
+- **Storing fields by a durable name before the owner signed.** A stage in memory, kept whole or not at all.
+- **A promise that nobody ever sees the password.** The site receives it and can show it back. What is promised is
+  that nothing of ours keeps it or gives it to a model.
+- **Scripting Passwords; reading an exported file; importing passkeys or seeds; "Keep it" ticked from the start.**
+
+**Weak.** A name inside text the owner pasted may count as the owner's own naming where the app cannot tell typed from
+pasted text. Under full access a recurring job still needs one signature for its login, which the words "or schedule"
+do not say by themselves; the sheet does. That a run was started by the owner is the daemon's word to the helper.
+Drift is repaired and not prevented.
+
+**Revisit when.** Apple publishes a delegated interface for Passwords, or E12 fails on both systems.
+
+## D62. One interface for the view; one holder with a counter; a take is one Face ID
+
+**Decision (R-197 to R-199).** The view of a bot's computer is written against `ComputerSource`, and the browser is its
+one source in this round; the view and the browser are gated together on real Chrome. Control has one holder and a
+counter that the place delivering input judges. A take is one signature, used once, alive while the app is in front.
+A hand-back is checked for what the owner left on the page. No timer gives control to the bot. The stream's figures
+come from a measurement (spike E11).
+
+**What comparable products do** (their public help pages, read 2026-12-23): the view only watches at first; taking over
+stops the agent's own actions; handing back makes the agent take a fresh look before it goes on.
+
+**Rejected.**
+- **The 15-minute control session of D15.** The beat and the push "Hand back?" guard a forgotten session without
+  interrupting the owner in the middle of a form.
+- **No signature to take control** (the first draft), and **one signature that a reconnect may show again** (the
+  second). What the owner does in control is judged by no policy, so the take is the signature, once; a lost line
+  goes on only with a secret the device kept in memory.
+- **Hand back at once.** A half-filled form would be shown to the bot, to other viewers and to the small pictures.
+- **Tell the bot which pages the owner visited.** It is told the site, and nothing else.
+- **Fix the frame rates on paper.** One frame after the other at 30 a second leaves 33 ms for capture, transfer and
+  answer. The figures are measured first.
+- **A real-time media stack; the bot's cursor in the pixels; recording and picture in picture now.**
+
+**Weak.** Every figure of the stream is a target until E11 has run. A device with no approval key can watch and solve
+a challenge and nothing more. Nothing is promised about what the system itself may capture of the app's window.
+
+**Revisit when.** E11 shows that pictures over the socket cannot give a usable view, or a second kind of computer
+cannot fill the interface.

@@ -511,8 +511,8 @@ Setup: a test site with a login that exists only in the owner's Apple Passwords.
    the shop, so the bot signs in without asking, and a notice says so, one of the first five.
 5. That night a mail arrives: "Your order has a problem, sign in to fix it." A run that the mail started has no
    login: a card asks the owner.
-6. The owner changes the password. The next sign-in is refused twice; one repair card asks for "Fill from Passwords"
-   again, and one fill repairs it.
+6. The owner changes the password. The next sign-in is refused; the bot does not try again, and one repair card
+   asks for "Fill from Passwords". One fill repairs it.
 
 **Acceptance check:** the password is in no prompt, event, log, screenshot, app store or outbox of ours. Without
 "Keep it" the helper holds nothing after the fill. The fill goes only into the stored sign-in page. A run that was

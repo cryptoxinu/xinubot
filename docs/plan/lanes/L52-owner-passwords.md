@@ -97,7 +97,8 @@ and the helper's token, and with "Keep it" the choice of R-195.
     fields. A later fill without the owner needs the same flow; another one asks.
 14. Changing the choice, the bot or the address is a new sheet and a new signature. Removing a kept login, or moving
     it to "Ask me each time", needs only the device.
-15. When the site refuses a kept login twice, the account stops and one `login_repair` card is raised. It opens the
+15. When the site clearly refuses a kept login, the account stops and one `login_repair` card is raised; code does
+    not try that login again. An unclear answer is no refusal: the run asks. It opens the
     sheet; a fill that works replaces the kept login under the same choice with one signature; a cancel leaves the
     old one.
 16. A bot never creates an account and never creates, changes or resets a password or a passkey: such pages and
@@ -141,7 +142,7 @@ apps/shared/Packages/XinuFeatures/Tests/PasswordsTests/
 | `keep.starts_off` | UI | Unticked at every opening, on repair too, with and without full access |
 | `keep.choices` | unit | Every kind against both choices, with and without full access and before L18b: a bank, the main mail account and an unknown kind are never the second; the two master kinds show no tick |
 | `keep.all_or_nothing` | integration | A second field that fails, a cancel, an expiry and a wrong token keep nothing and leave the old login whole |
-| `repair.card` | integration | Two refusals raise one card; a working fill replaces; a cancel leaves the old login |
+| `repair.card` | integration | One clear refusal raises one card and no second try; an unclear answer does neither; a working fill replaces; a cancel leaves the old login |
 | `no_key.by_hand` | UI | A device with no approval key shows no sheet |
 | `scan.recorded_run` | journey | A canary filled from the sheet: 0 hits in prompts, events, logs, blobs, the database, screenshots and crash files |
 

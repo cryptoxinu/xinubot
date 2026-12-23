@@ -1057,6 +1057,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L18a | signed bodies | `site_fill`; `site_keep` | As in the brief of L18, with their cases in the signing vectors |
 | L18b | grant | a `sign_in` term | Subject the account; `scope`: `owner_named`, or `job` with the job's name, version and digest; a count a day |
 | L18b | fact | `runs.sign_in_accounts` | The kept logins the owner's own starting message names, fixed before any tool result |
+| L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me each time'"; "releases of a kept login without asking: 4 a day for an account" |
 | L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
 | L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
 

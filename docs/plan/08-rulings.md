@@ -1796,7 +1796,8 @@ is used: no script, no keychain, no private call, no extension in the bot's Chro
 4. **Counted where it is released.** The helper counts each release in the day, over renewals, and refuses the fifth.
    Revoking needs only the device and holds at the next release.
 5. **What stays as it was:** the model has one tool, `sign_in(account)`; the helper checks the owner's signature
-   itself; two refusals by the site stop the account and raise one repair card.
+   itself; a clear refusal by the site stops the account and raises one repair card, and code does not try that
+   login a second time.
 6. What remains is accepted risk 30.
 
 **R-196. "Everything on" is full access: what it turns on, and how macOS is walked through it.** There is one switch,
