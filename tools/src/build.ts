@@ -10,6 +10,12 @@ const PROGRAMS = [
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
 ];
 
+const FILES = [
+  ['daemon/src/store', 'migrations'],
+  ['daemon/src/prompt', 'harness.md'],
+  ['daemon/src/prompt', 'default-bot'],
+] as const;
+
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
 function currentCommit(): string {
   try {
@@ -39,10 +45,12 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
       }),
     ),
   );
-  // The daemon reads its migrations as files, beside the bundle.
-  const migrations = join(o.outDir, 'migrations');
-  rmSync(migrations, { recursive: true, force: true });
-  cpSync(join(ROOT, 'daemon/src/store/migrations'), migrations, { recursive: true });
+  // The daemon reads these as files, beside the bundle.
+  for (const [from, name] of FILES) {
+    const to = join(o.outDir, name);
+    rmSync(to, { recursive: true, force: true });
+    cpSync(join(ROOT, from, name), to, { recursive: true });
+  }
 }
 
 if (isMain(import.meta.url)) {

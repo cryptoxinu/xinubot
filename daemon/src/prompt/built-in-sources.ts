@@ -1,0 +1,161 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
+import type { ModelRef } from '../models/types.ts';
+import type { Store } from '../store/index.ts';
+import type { Tools } from '../tools/registry.ts';
+import { FIELDS, givenParts } from './parts.ts';
+import type { BotModel, PromptSources } from './types.ts';
+
+const NONE: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+const read = (...path: string[]): string => readFileSync(join(import.meta.dirname, ...path), 'utf8');
+
+export interface OwnTexts {
+  harness: string;
+  soul: string;
+  voiceCard: string;
+}
+/** The texts that ship with the daemon, beside its code. */
+export const shippedTexts = (): OwnTexts => ({
+  harness: read('harness.md'),
+  soul: read('default-bot', 'soul.md'),
+  voiceCard: read('default-bot', 'voice-card.md'),
+});
+
+const ROLES = ['primary', 'writing', 'background'] as const;
+type Role = (typeof ROLES)[number];
+
+/**
+ * The models that the owner's provider entries give a role, oldest entry first. The first `primary` one talks; those of
+ * other providers take over when it fails, then the `background` ones.
+ */
+export function modelsInForce(store: Store): BotModel | null {
+  const rows = store.readTx((r) =>
+    r
+      .prepare(
+        `SELECT value FROM policy_items WHERE kind = 'provider_entry' AND state = 'in_force' ORDER BY created_at, id`,
+      )
+      .all(),
+  );
+  const found: Record<Role, ModelRef[]> = { primary: [], writing: [], background: [] };
+  for (const row of rows) {
+    const v = JSON.parse(String(row['value'])) as {
+      slug?: string;
+      kind?: string;
+      models?: { model?: string; role?: string }[];
+    } | null;
+    if (v?.kind !== 'model' || v.slug === undefined) continue;
+    for (const { model, role } of v.models ?? []) {
+      const known = ROLES.find((x) => x === role);
+      if (known === undefined || model === undefined) continue;
+      const there = found[known].some((x) => x.provider === v.slug && x.model === model);
+      if (!there) found[known].push({ provider: v.slug, model });
+    }
+  }
+  const [primary, ...others] = found.primary;
+  if (primary === undefined) return null;
+  const [writing] = found.writing;
+  const [background] = found.background;
+  const fallback = [...others.filter((x) => x.provider !== primary.provider), ...found.background];
+  return {
+    ...{ primary, fallback },
+    ...(background === undefined ? {} : { background }),
+    ...(writing === undefined ? {} : { writing }),
+  };
+}
+
+interface Deps {
+  tools: Tools;
+  store: () => Store;
+  log: () => Logger;
+  texts: OwnTexts;
+  /** False: the module that gives the part is switched off, or was never started. */
+  isOn: (module: string) => boolean;
+}
+
+/** One default bot and empty files, until other modules bring the parts that they own (`promptPart`). */
+export function builtInSources(d: Deps): PromptSources {
+  const own: PromptSources = {
+    tools: () => ({ core: d.tools.all().filter((t) => t.load === 'always'), pinned: [] }),
+    owner: () => Promise.resolve({ profile: '', standing: '' }),
+    bot: () => {
+      const model = modelsInForce(d.store());
+      if (model === null)
+        return Promise.reject(new XinuError('provider_not_allowed', 'no model is set up to talk with'));
+      return Promise.resolve({ soul: d.texts.soul, voiceCard: d.texts.voiceCard, model });
+    },
+    memory: () => Promise.resolve({ memory: '', spaceIndex: '' }),
+    indexes: () => Promise.resolve({ skills: '', connectors: '' }),
+    volatile: () => Promise.resolve({ recall: '', openLoops: '', labels: NONE }),
+    opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
+  };
+
+  /** The given fields of a part, each function called once. A module that is off or fails leaves its fields empty. */
+  const given = (part: keyof PromptSources) => {
+    const owners = new Map<(...a: never[]) => unknown, { module: string; fields: string[] }>();
+    for (const f of FIELDS[part]) {
+      const key = `${part}.${f}` as const;
+      const fn = givenParts.get(key);
+      if (fn === undefined) continue;
+      const module = givenParts.moduleOf(key) ?? '';
+      const there = owners.get(fn);
+      if (there === undefined) owners.set(fn, { module, fields: [f] });
+      else there.fields.push(f);
+    }
+    return [...owners].map(([fn, o]) => ({ fn, ...o }));
+  };
+  const failed = (part: string, module: string, e: unknown): void =>
+    d.log().error('prompt.part', e, { part, module });
+
+  const merged = <K extends Exclude<keyof PromptSources, 'tools'>>(part: K): PromptSources[K] =>
+    (async (...a: unknown[]) => {
+      const owners = given(part);
+      const covered = new Set(owners.flatMap((o) => o.fields));
+      const mine = FIELDS[part].some((f) => !covered.has(f))
+        ? await (own[part] as (...x: unknown[]) => Promise<object>)(...a)
+        : {};
+      const result: Record<string, unknown> = { ...EMPTY, ...mine };
+      let told = !FIELDS[part].some((f) => (f) === 'labels');
+      let words = false;
+      for (const { fn, module, fields } of owners) {
+        let value: Record<string, unknown> = {};
+        try {
+          if (d.isOn(module)) value = (await fn(...(a as never[]))) as Record<string, unknown>;
+        } catch (e) {
+          if (part === 'bot') throw e; // without its models there is no turn, and the caller tells why
+          failed(part, module, e);
+        }
+        for (const f of fields) result[f] = value[f] ?? EMPTY[f];
+        told ||= value['labels'] !== undefined;
+        words ||= fields.some((f) => typeof value[f] === 'string' && value[f] !== '');
+      }
+      // Text that says nothing of where it comes from may be anything.
+      if (words && !told) result['labels'] = { ...NONE, private: true, untrusted: true };
+      return Object.fromEntries(FIELDS[part].map((f) => [f, result[f]]));
+    }) as unknown as PromptSources[K];
+
+  return {
+    tools: (bot) => {
+      const result = own.tools(bot);
+      for (const { fn, module, fields } of given('tools')) {
+        try {
+          const value = d.isOn(module)
+            ? (fn(...([bot] as never[])) as Partial<ReturnType<PromptSources['tools']>>)
+            : {};
+          for (const f of fields as (keyof typeof result)[]) result[f] = value[f] ?? result[f];
+        } catch (e) {
+          failed('tools', module, e);
+        }
+      }
+      return result;
+    },
+    ...{ owner: merged('owner'), bot: merged('bot'), memory: merged('memory'), indexes: merged('indexes') },
+    ...{ volatile: merged('volatile'), opening: merged('opening') },
+  };
+}
+const EMPTY: Readonly<Record<string, unknown>> = {
+  ...{ profile: '', standing: '', soul: '', voiceCard: '', memory: '', spaceIndex: '' },
+  ...{ skills: '', connectors: '', recall: '', openLoops: '', text: '', labels: NONE, throughTseq: -1 },
+};
