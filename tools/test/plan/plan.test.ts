@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
-import { checkProse, checkTracker, plannedIds } from '../../src/plan.ts';
+import { checkProseIn, checkTracker, plannedIds } from '../../src/plan.ts';
+import { scratchDir } from '../helpers.ts';
 
 const PLAN = join(ROOT, 'docs/plan');
 const read = (name: string): string => readFileSync(join(PLAN, name), 'utf8');
@@ -42,9 +43,14 @@ test('plan.tracker: each fault fails', () => {
   assert.deepEqual(rules(withCell('L09a', 6, 'waits')), ['tracker-private-cell']);
   assert.deepEqual(rules(withCell('L09a', 0, 'L09')).sort(), ['tracker-missing', 'tracker-unknown']);
   assert.deepEqual(rules(withCell('L09a', 0, 'L09b')).sort(), ['tracker-missing', 'tracker-twice']);
-  assert.deepEqual(rules(progress.replace('| Branch | Resume commit |', '| Branch | Commit |')), [
-    'tracker-header',
-  ]);
+  const header = /^\| Id \|.*\n\|[-|]+\n/m;
+  for (const broken of [
+    progress.replace('| Branch | Resume commit |', '| Branch | Commit |'),
+    progress.replace(header, ''),
+  ]) {
+    assert.notEqual(broken, progress);
+    assert.ok(rules(broken).includes('tracker-header'));
+  }
   assert.deepEqual(rules(progress.replace(/^\| 6 \|.*\n/m, '')), ['tracker-gates']);
   const noBrief = briefs.filter((b) => !b.startsWith('L38-'));
   assert.deepEqual(
@@ -53,15 +59,16 @@ test('plan.tracker: each fault fails', () => {
   );
 });
 
-test('plan.prose: no long dash in any file of the plan', () => {
-  const files = readdirSync(PLAN, { recursive: true, encoding: 'utf8' }).filter((f) => /\.\w+$/.test(f));
-  assert.deepEqual(
-    files.flatMap((f) => checkProse(read(f), f)),
-    [],
-  );
+test('plan.prose: no long dash in any file of the plan', (t) => {
+  assert.deepEqual(checkProseIn(PLAN), []);
+  const dir = scratchDir(t);
+  mkdirSync(join(dir, 'spike-results'));
   for (const dash of ['\u2013', '\u2014']) {
-    const file = 'spike-results/E1.md';
-    assert.deepEqual(checkProse(`a\nb ${dash} c`, file), [{ rule: 'dash', file, line: 2 }]);
+    for (const file of ['a.md', 'spike-results/E1.md', 'spike-results/NOTES']) {
+      writeFileSync(join(dir, file), `a\nb ${dash} c`);
+      assert.deepEqual(checkProseIn(dir), [{ rule: 'dash', file, line: 2 }]);
+      rmSync(join(dir, file));
+    }
   }
 });
 

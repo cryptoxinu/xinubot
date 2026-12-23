@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import type { Finding } from './lib.ts';
 
 export const PROGRESS_HEADER = [
@@ -48,27 +50,29 @@ export function checkTracker(progress: string, buildPlan: string, briefs: readon
   const add = (rule: string, line: number, note: string): number => found.push({ rule, file, line, note });
   const lines = progress.split('\n');
   const rows = new Map<string, number>();
-  let phase = false;
+  let phase = '';
+  const headers = new Map<string, number>();
   for (const [i, line] of lines.entries()) {
-    if (/^## /.test(line)) phase = /^## Phase \d+:/.test(line);
-    if (!phase || !line.startsWith('|') || /^\|[\s|:-]+\|$/.test(line)) continue;
+    if (line.startsWith('## ')) {
+      phase = /^## (Phase \d+):/.exec(line)?.[1] ?? '';
+      if (phase !== '') headers.set(phase, 0);
+    }
+    if (phase === '' || !line.startsWith('|') || /^\|[\s|:-]+\|$/.test(line)) continue;
     const row = cells(line);
-    if (!/^[EL]\d+[a-z]?$/.test(row[0] ?? '')) {
-      if (row.join('|') !== PROGRESS_HEADER.join('|'))
-        add('tracker-header', i + 1, 'not the header of the brief');
+    if (row.join('|') === PROGRESS_HEADER.join('|')) {
+      headers.set(phase, (headers.get(phase) ?? 0) + 1);
       continue;
     }
     const [id = '', , status = '', session, , resume, blocking] = row;
+    if (headers.get(phase) !== 1)
+      add('tracker-header', i + 1, `${phase} has no header of the brief before this row`);
     if (row.length !== PROGRESS_HEADER.length) add('tracker-cells', i + 1, id);
     if (rows.has(id)) add('tracker-twice', i + 1, id);
     rows.set(id, i + 1);
     if (!STATUSES.includes(status)) add('tracker-status', i + 1, id);
     if ([session, resume, blocking].some((c) => c !== '')) add('tracker-private-cell', i + 1, id);
   }
-  const tables = lines.filter(
-    (l, i) => /^## Phase \d+:/.test(l) && lines.slice(i).some((x) => x.startsWith('| Id |')),
-  );
-  if (tables.length !== 7) add('tracker-phases', 1, 'not seven phase tables');
+  if (headers.size !== 7) add('tracker-phases', 1, 'not seven phases');
   const planned = plannedIds(buildPlan);
   for (const id of planned) {
     if (!rows.has(id)) add('tracker-missing', 1, id);
@@ -83,9 +87,16 @@ export function checkTracker(progress: string, buildPlan: string, briefs: readon
   return found;
 }
 
-/** Em and en dashes are not used in the plan. */
-export function checkProse(text: string, file: string): Finding[] {
+function checkProse(text: string, file: string): Finding[] {
   return text
     .split('\n')
     .flatMap((l, i) => (/[\u2013\u2014]/.test(l) ? [{ rule: 'dash', file, line: i + 1 }] : []));
+}
+
+/** Em and en dashes are not used in the plan: every file under the folder, whatever its name. */
+export function checkProseIn(dir: string): Finding[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name))
+    .flatMap((f) => checkProse(readFileSync(f, 'utf8'), relative(dir, f)));
 }

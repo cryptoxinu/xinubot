@@ -68,7 +68,12 @@ async function registry(t: TestContext, dir: string, list: readonly Fixture[]): 
 }
 
 /** Installs one package under the settings of this repository, with a home, a store and a cache of its own. */
-async function install(t: TestContext, fixture: Fixture, engines = {}): Promise<Run & { project: string }> {
+async function install(
+  t: TestContext,
+  fixture: Fixture,
+  engines = {},
+  wanted = '1.0.0',
+): Promise<Run & { project: string }> {
   const dir = scratchDir(t);
   const url = await registry(t, dir, [fixture]);
   const project = join(dir, 'project');
@@ -81,7 +86,7 @@ async function install(t: TestContext, fixture: Fixture, engines = {}): Promise<
   writeFileSync(join(project, 'pnpm-workspace.yaml'), settings);
   writeFileSync(
     join(project, 'package.json'),
-    JSON.stringify({ name: 'project', version: '1.0.0', engines, dependencies: { [fixture.name]: '1.0.0' } }),
+    JSON.stringify({ name: 'project', version: '1.0.0', engines, dependencies: { [fixture.name]: wanted } }),
   );
   const home = join(dir, 'home');
   mkdirSync(home);
@@ -125,6 +130,22 @@ test('deps.policy: another Node version stops the install and names the expected
   const run = await install(t, { name: 'plain', ageDays: 30 }, { node: '26.0.1' });
   assert.notEqual(run.status, 0);
   assert.match(run.output, /26\.0\.1/);
+});
+
+test('deps.policy: a range is refused although it installs', async (t) => {
+  for (const [wanted, rules] of [
+    ['1.0.0', []],
+    ['^1.0.0', ['version-range']],
+  ] as const) {
+    const run = await install(t, { name: 'plain', ageDays: 30 }, { node: '26.15.0' }, wanted);
+    assert.equal(run.status, 0, run.output);
+    writeFileSync(join(run.project, '.node-version'), '26.15.0\n');
+    writeFileSync(join(run.project, 'pnpm-workspace.yaml'), 'packages: []\n');
+    assert.deepEqual(
+      checkDeps(run.project, `| \`plain\` | ${wanted} |`).map((f) => f.rule),
+      rules,
+    );
+  }
 });
 
 test('deps.policy: this repository has exact versions, all recorded', () => {

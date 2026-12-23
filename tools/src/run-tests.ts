@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ROOT, isMain } from './lib.ts';
 
@@ -22,23 +22,54 @@ export function selectTests(root: string, o: { area?: string; package?: string }
   return [...new Set(files)].sort();
 }
 
+/** The packages of these files in which no test ran to its end. A skipped test, or a file without one, does not count. */
+export function withoutTests(files: readonly string[], ran: readonly string[]): string[] {
+  const owner = (file: string): string => file.split('/')[0] ?? '';
+  const seen = new Set(ran.map(owner));
+  return [...new Set(files.map(owner))].filter((p) => !seen.has(p));
+}
+
 /** Runs the files with an empty temporary directory of their own; anything left in it is a failure. */
-export function runTests(root: string, files: readonly string[]): number {
+export function runTests(
+  root: string,
+  files: readonly string[],
+  stdio: 'inherit' | 'ignore' = 'inherit',
+): number {
   const scratch = mkdtempSync(join(tmpdir(), 'xinu-tests-'));
+  const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
-    const run = spawnSync(process.execPath, ['--test', ...files], {
-      cwd: root,
-      stdio: 'inherit',
-      env: { ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' },
-    });
+    const ran = join(list, 'ran.txt');
+    const reporters = [
+      ...['--test-reporter=spec', '--test-reporter-destination=stdout'],
+      ...[
+        `--test-reporter=${join(import.meta.dirname, 'ran-reporter.ts')}`,
+        `--test-reporter-destination=${ran}`,
+      ],
+    ];
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' };
+    // Set while a test of this runner runs inside another run, and it would silence the inner one.
+    delete env['NODE_TEST_CONTEXT'];
+    const run = spawnSync(process.execPath, ['--test', ...reporters, ...files], { cwd: root, stdio, env });
     const left = readdirSync(scratch);
     if (left.length > 0) {
       console.error(`tests left files behind: ${left.join(', ')}`);
       return 1;
     }
+    const done = readFileSync(ran, 'utf8')
+      .split('\n')
+      .filter((l) => l !== '');
+    const empty = withoutTests(
+      files,
+      done.map((f) => relative(realpathSync(root), realpathSync(f))),
+    );
+    if (empty.length > 0) {
+      console.error(`no test ran in: ${empty.join(', ')}`);
+      return 1;
+    }
     return run.status ?? 1;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
+    rmSync(list, { recursive: true, force: true });
   }
 }
 

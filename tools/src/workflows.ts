@@ -40,6 +40,20 @@ function secretsIn(value: unknown): string[] {
 const writes = (permissions: unknown): boolean =>
   permissions === 'write-all' || (isMap(permissions) && Object.values(permissions).includes('write'));
 
+/** At most one nightly run, and one weekly run whose job `directory_probe` names it in its condition. */
+function schedulesAllowed(schedule: unknown, jobs: Map_): boolean {
+  const crons = list(schedule).map((s) => text(map(s)['cron']));
+  const nightly = crons.filter((c) => /^\d+ \d+ \* \* \*$/.test(c));
+  const weekly = crons.filter((c) => /^\d+ \d+ \* \* [0-6]$/.test(c));
+  const probed = text(map(jobs['directory_probe'])['if']);
+  return (
+    nightly.length <= 1 &&
+    weekly.length <= 1 &&
+    nightly.length + weekly.length === crons.length &&
+    weekly.every((c) => probed.includes(`github.event.schedule == '${c}'`))
+  );
+}
+
 /** Rules 10 to 14 of lane L00 for one workflow or composite action. */
 export function checkWorkflow(file: string, source: string): Finding[] {
   const found: Finding[] = [];
@@ -86,8 +100,8 @@ export function checkWorkflow(file: string, source: string): Finding[] {
   const name = basename(file);
   const on = triggers(doc['on']);
   for (const t of FORBIDDEN_TRIGGERS) if (t in on) add('forbidden-trigger', t);
-  const schedules = list(on['schedule']).length;
-  if ('schedule' in on && (name !== 'evals.yml' || schedules > 2)) add('schedule-not-allowed');
+  if ('schedule' in on && (name !== 'evals.yml' || !schedulesAllowed(on['schedule'], jobs)))
+    add('schedule-not-allowed');
   if (JSON.stringify(doc['permissions']) !== JSON.stringify({ contents: 'read' }))
     add('permissions-not-read-only');
   if (secretsIn({ ...doc, jobs: null }).length > 0) add('secret-not-allowed', 'outside a job');

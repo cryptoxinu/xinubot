@@ -43,6 +43,12 @@ export interface Exception {
   expires: string;
 }
 
+/** True for a day that exists, written as 2026-12-23. */
+function isDay(text: string): boolean {
+  const day = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === text;
+}
+
 /** An exception counts only for its own package and version, with a reason, and until its end date. */
 export function hasException(
   list: readonly Exception[],
@@ -55,7 +61,7 @@ export function hasException(
       e.package === pkg &&
       e.version === version &&
       e.reason.trim() !== '' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(e.expires) &&
+      isDay(e.expires) &&
       e.expires >= today,
   );
 }

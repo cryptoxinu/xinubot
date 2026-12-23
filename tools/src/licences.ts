@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { type Exception, ROOT, type Finding, hasException, isMain, report, today } from './lib.ts';
@@ -15,18 +17,27 @@ export interface ResolvedPackage {
   licence: string | null;
 }
 
-/** An SPDX expression passes when one side of each OR, and both sides of each AND, are allowed. */
-export function licenceAllowed(expression: string | null): boolean {
-  if (expression === null) return false;
-  const tokens = expression.match(/[()]|[^\s()]+/g) ?? [];
+/**
+ * Whether an SPDX expression can be met with allowed licences alone: one side of each OR, both sides of each AND.
+ * Null when it is missing or is no valid expression.
+ */
+export function licenceAllowed(expression: string | null): boolean | null {
+  const tokens = expression?.match(/[()]|[^\s()]+/g) ?? [];
   let at = 0;
+  let valid = tokens.length > 0;
   const term = (): boolean => {
     const token = tokens[at++];
     if (token === '(') {
       const inner = either();
-      return tokens[at++] === ')' && inner;
+      if (tokens[at++] !== ')') valid = false;
+      return inner;
     }
-    return token !== undefined && ALLOWED.has(token);
+    if (token === undefined || !/^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(token) || /^(AND|OR|WITH)$/.test(token))
+      valid = false;
+    if (tokens[at] !== 'WITH') return token !== undefined && ALLOWED.has(token);
+    // No exception to a licence is on the list, so an expression with one is refused, not unreadable.
+    at += 2;
+    return false;
   };
   const both = (): boolean => {
     let ok = term();
@@ -45,7 +56,7 @@ export function licenceAllowed(expression: string | null): boolean {
     return ok;
   };
   const ok = either();
-  return ok && at === tokens.length;
+  return valid && at === tokens.length ? ok : null;
 }
 
 export function checkLicences(
@@ -53,20 +64,26 @@ export function checkLicences(
   exceptions: readonly Exception[],
   day: string,
 ): Finding[] {
-  return packages
-    .filter((p) => !licenceAllowed(p.licence))
-    .filter((p) => p.shipped || !hasException(exceptions, p.name, p.version, day))
-    .map((p) => ({
-      rule: p.licence === null ? 'licence-missing' : 'licence-refused',
-      file: `${p.name}@${p.version}`,
-      note: `${p.licence ?? 'no licence stated'}, ${p.shipped ? 'shipped' : 'development only'}`,
-    }));
+  return packages.flatMap((p) => {
+    const allowed = licenceAllowed(p.licence);
+    const file = `${p.name}@${p.version}`;
+    const kind = p.shipped ? 'shipped' : 'development only';
+    if (allowed === null) return [{ rule: 'licence-missing', file, note: kind }];
+    if (allowed || (!p.shipped && hasException(exceptions, p.name, p.version, day))) return [];
+    return [{ rule: 'licence-refused', file, note: `${p.licence}, ${kind}` }];
+  });
 }
 
 type Deps = Record<string, string>;
+interface LockedPackage {
+  resolution: { integrity?: string };
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
+}
 interface Lockfile {
   importers: Record<string, Record<string, Record<string, { version: string }>>>;
-  packages?: Record<string, { os?: string[]; cpu?: string[]; libc?: string[] }>;
+  packages?: Record<string, LockedPackage>;
   snapshots?: Record<string, { dependencies?: Deps; optionalDependencies?: Deps }>;
 }
 
@@ -100,11 +117,14 @@ function statedLicence(manifest: { license?: unknown; licenses?: unknown }): str
   return null;
 }
 
-/** Every package of the lock file with its licence. One for another platform is left to the runner of that platform. */
-export function resolvedPackages(root: string): ResolvedPackage[] {
-  const lock = parse(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')) as Lockfile;
+const readLock = (root: string): Lockfile =>
+  parse(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')) as Lockfile;
+const forOnePlatform = (p: LockedPackage): boolean => (p.os ?? p.cpu ?? p.libc) !== undefined;
+
+/** Licences by package and version, as the installed manifests state them. */
+function installedLicences(root: string): Map<string, string | null> {
   const store = join(root, 'node_modules', '.pnpm');
-  const installed = new Map<string, string | null>();
+  const found = new Map<string, string | null>();
   for (const dir of readdirSync(store)) {
     const modules = join(store, dir, 'node_modules');
     if (!existsSync(modules)) continue;
@@ -114,34 +134,76 @@ export function resolvedPackages(root: string): ResolvedPackage[] {
     for (const name of names) {
       const file = join(modules, name, 'package.json');
       if (!existsSync(file)) continue;
-      const manifest = JSON.parse(readFileSync(file, 'utf8')) as {
-        name: string;
-        version: string;
-        license?: unknown;
-        licenses?: unknown;
-      };
-      installed.set(`${manifest.name}@${manifest.version}`, statedLicence(manifest));
+      const manifest = JSON.parse(readFileSync(file, 'utf8')) as Manifest;
+      found.set(`${manifest.name}@${manifest.version}`, statedLicence(manifest));
     }
   }
+  return found;
+}
+
+interface Manifest {
+  name: string;
+  version: string;
+  license?: unknown;
+  licenses?: unknown;
+}
+
+/** What `--record` read from the archive of a package that installs on one platform only. */
+export type Recorded = Record<string, { integrity: string; licence: string | null }>;
+
+/**
+ * Every package of the lock file with its licence. One for another platform is not installed here, so its licence comes
+ * from the record, which counts only for the same archive digest. Without either, the licence is missing.
+ */
+export function resolvedPackages(root: string, recorded: Recorded): ResolvedPackage[] {
+  const lock = readLock(root);
+  const installed = installedLicences(root);
   const shipped = shippedKeys(lock);
-  return Object.entries(lock.packages ?? {}).flatMap(([key, entry]) => {
+  return Object.entries(lock.packages ?? {}).map(([key, entry]) => {
     const at = key.lastIndexOf('@');
-    const known = installed.has(key);
-    if (!known && (entry.os ?? entry.cpu ?? entry.libc) !== undefined) return [];
-    return [
-      {
-        name: key.slice(0, at),
-        version: key.slice(at + 1),
-        shipped: shipped.has(key),
-        licence: installed.get(key) ?? null,
-      },
-    ];
+    const record = recorded[key];
+    const known =
+      record !== undefined && record.integrity === entry.resolution.integrity ? record.licence : null;
+    return {
+      name: key.slice(0, at),
+      version: key.slice(at + 1),
+      shipped: shipped.has(key),
+      licence: installed.get(key) ?? known,
+    };
   });
 }
 
+/** Reads the licence of each one-platform package from its archive, checked against the digest in the lock file. */
+async function record(root: string): Promise<Recorded> {
+  const found: Recorded = {};
+  for (const [key, entry] of Object.entries(readLock(root).packages ?? {})) {
+    if (!forOnePlatform(entry)) continue;
+    const at = key.lastIndexOf('@');
+    const name = key.slice(0, at);
+    const file = `${name.replace(/^.*\//, '')}-${key.slice(at + 1)}.tgz`;
+    const answer = await fetch(`https://registry.npmjs.org/${name}/-/${file}`, {
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!answer.ok) throw new Error(`${key}: the registry answered ${answer.status}`);
+    const archive = Buffer.from(await answer.arrayBuffer());
+    const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+    if (integrity !== entry.resolution.integrity) throw new Error(`${key}: the archive has another digest`);
+    const manifest = execFileSync('tar', ['-xzOf', '-', 'package/package.json'], { input: archive });
+    found[key] = { integrity, licence: statedLicence(JSON.parse(manifest.toString('utf8')) as Manifest) };
+  }
+  return found;
+}
+
+const RECORD = 'tools/platform-licences.json';
+export const loadRecorded = (root: string): Recorded =>
+  JSON.parse(readFileSync(join(root, RECORD), 'utf8')) as Recorded;
+
 if (isMain(import.meta.url)) {
+  if (process.argv.includes('--record')) {
+    writeFileSync(join(ROOT, RECORD), `${JSON.stringify(await record(ROOT), null, 2)}\n`);
+  }
   const exceptions = JSON.parse(
     readFileSync(join(ROOT, 'tools/licence-exceptions.json'), 'utf8'),
   ) as Exception[];
-  report('check:licences', checkLicences(resolvedPackages(ROOT), exceptions, today()));
+  report('check:licences', checkLicences(resolvedPackages(ROOT, loadRecorded(ROOT)), exceptions, today()));
 }

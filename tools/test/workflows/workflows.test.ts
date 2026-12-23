@@ -33,8 +33,17 @@ ${p.job ?? ''}
 `;
 const MANUAL = '\n  workflow_dispatch:';
 const SECRET = '\n      - env:\n          K: ${{ secrets.KEY }}\n        run: ./go';
-const cron = (n: number): string =>
-  `\n  workflow_dispatch:\n  schedule:${"\n    - cron: '0 3 * * *'".repeat(n)}`;
+const cron = (...at: string[]): string =>
+  `
+  workflow_dispatch:
+  schedule:${at
+    .map(
+      (c) => `
+    - cron: '${c}'`,
+    )
+    .join('')}`;
+const NIGHTLY = '0 3 * * *';
+const WEEKLY = '30 4 * * 1';
 const env = (name: string, cond?: string): string =>
   `    environment: ${name}${cond === undefined ? '' : `\n    if: ${cond}`}`;
 const MAIN = "github.ref == 'refs/heads/main'";
@@ -43,7 +52,7 @@ const TAG = "startsWith(github.ref, 'refs/tags/mac-v')";
 const good: [string, string, Parts][] = [
   ['the base', 'ci.yml', {}],
   ['a local action', 'ci.yml', { steps: '\n      - uses: ./.github/actions/setup' }],
-  ['a nightly and a weekly schedule', 'evals.yml', { on: cron(2) }],
+  ['a nightly schedule', 'evals.yml', { on: cron(NIGHTLY) }],
   ['a secret in live', 'live.yml', { on: MANUAL, job: env('live'), steps: SECRET }],
   [
     'a secret in testflight on main',
@@ -98,12 +107,14 @@ const bad: [string, string, Parts, string][] = [
     (f): [string, string, Parts, string] => [
       `a schedule in ${f}`,
       f,
-      { on: cron(1) },
+      { on: cron(NIGHTLY) },
       'schedule-not-allowed',
     ],
   ),
-  ['a third schedule in evals', 'evals.yml', { on: cron(3) }, 'schedule-not-allowed'],
-  ['a scheduled job with a secret', 'evals.yml', { on: cron(1), steps: SECRET }, 'evals-with-rights'],
+  ['two nightly schedules', 'evals.yml', { on: cron(NIGHTLY, '0 5 * * *') }, 'schedule-not-allowed'],
+  ['an hourly schedule', 'evals.yml', { on: cron('0 * * * *') }, 'schedule-not-allowed'],
+  ['a weekly schedule without its job', 'evals.yml', { on: cron(NIGHTLY, WEEKLY) }, 'schedule-not-allowed'],
+  ['a scheduled job with a secret', 'evals.yml', { on: cron(NIGHTLY), steps: SECRET }, 'evals-with-rights'],
   ['a job of evals with an environment', 'evals.yml', { on: MANUAL, job: env('live') }, 'evals-with-rights'],
   [
     'a job of evals that may write',
@@ -181,6 +192,17 @@ test('workflows.table: each clause of rules 10 to 14 is refused', () => {
     ['unreadable'],
     'a key written twice',
   );
+});
+
+test('workflows.table: evals may have a nightly run and the weekly directory probe, and no third', () => {
+  const probe = (...at: string[]): string =>
+    flow({ on: cron(...at), job: `    if: github.event.schedule == '${WEEKLY}'` }).replace(
+      '  work:',
+      '  directory_probe:',
+    );
+  assert.deepEqual(rulesOf('evals.yml', probe(NIGHTLY, WEEKLY)), []);
+  assert.deepEqual(rulesOf('evals.yml', probe(NIGHTLY, WEEKLY, '0 5 * * 2')), ['schedule-not-allowed']);
+  assert.deepEqual(rulesOf('evals.yml', probe(NIGHTLY, '0 5 * * 2')), ['schedule-not-allowed']);
 });
 
 test('workflows.table: the guard job may read the sentinel and nothing else', () => {
