@@ -1053,7 +1053,7 @@ boundary for the owner's own installation, so both follow one rule. A virtual Ma
 GB at all times and use up both guests.
 
 **What the account does not give.** Loopback, the list of processes and the load are shared by every account of a
-machine (R-243, accepted risks 12 and 21). A flaw in macOS that gives administrator rights ends all separation. The
+machine (R-243, accepted risks 12 and 30). A flaw in macOS that gives administrator rights ends all separation. The
 operator reads everything (D84).
 
 **How many fit.** The limit is memory, then disk. On the sizing profile the operator first reserves memory for Xinu
@@ -1153,7 +1153,7 @@ running machine, because the bot holds its keys in order to work at night.
 
 **In the other direction.** The hosted person is no administrator, has no login, does not unlock the disk and reaches
 one port. Their bot runs in an account with no rights over the owner's. What they can learn is that the owner's
-installation exists and when it is busy (accepted risk 21).
+installation exists and when it is busy (accepted risk 30).
 
 **Rejected.**
 - **End-to-end encryption with the key on the person's phone.** The bot could not read mail or run a job while the

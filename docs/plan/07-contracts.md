@@ -928,3 +928,87 @@ A backup set is the database snapshot, `home/` at the commit recorded in it, the
 digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
 verified set is never deleted without the owner's word. A set the owner keeps past a purge is marked; restoring it
 applies the ledger again by id and warns that copies deleted before the purge can return.
+
+## 13. Installations on one host
+
+The names of lanes L70 and L71 (R-240 to R-251). Nothing here adds a column or a field that names a person.
+
+**The slot.** `/Library/Application Support/XinuHost/slots/<uid>.json`, owned by root, mode 0600, with one access rule
+that lets the account of that `uid` read it. `metadata`. Written only by `xinu-install`.
+
+```ts
+type Slot = {
+  v: 1;  slot: number;                       // 1 to 9; 1 is the operator's own installation
+  account: string;  uid: number;             // the standard account the installation runs in
+  hosted: boolean;                           // true when its owner is not the operator
+  port: number;                              // loopback port of the gateway; 47615 + slot - 1 by default
+  serveName: string;                         // the name and port under which the port is published
+  dataVolume: string;  dataRoot: string;     // volume id, and the data folder on it
+  limits: { diskGB: number; workingMB: number; browserMB: number; daemonMB: number; runs: number; priority: 'own' | 'lower' };
+  nightlyHour: number;                       // 0 to 23, local time: when this installation's nightly jobs begin
+  container: boolean;  macGuest: boolean;    // may start a container machine; holds one of the host's two macOS guests
+  pushKey: 'own' | 'hosted';                 // which kind of push key this installation is given
+};
+```
+
+With no slot at all, the defaults of sections 11 and 12 hold and the installation is the only one. `dataRoot` replaces
+`~/Library/Application Support/XinuBot/` wherever section 12 says `data/`. The helper's own folder stays in the home of
+the account and holds only its small records.
+
+**Files beside the slot**, all `metadata`:
+
+| Path | Written by | Holds |
+|---|---|---|
+| `/Library/Application Support/XinuHost/acts/<uid>.jsonl` | `xinu-install` | One line for each act of the operator: `{ n, kind, at }`, `kind` one of `stopped`, `started`, `updated`, `limits`, `exported`, `removed`. The helper reads it and hands new lines to the daemon |
+| `<dataRoot>/run/status.json` | The helper | What `list` shows: `{ state, appVersion, startedAt, lastBackupAt?, needsSignIn }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `fault:<health component>`. The command reads it as untrusted input and prints only values from these lists and well-formed times and versions |
+| `/Library/Application Support/XinuHost/host.json` | `xinu-install` | `{ reserveMB, diskFloorGB, accepted: string[] }`: the memory the operator reserved for all installations, the host's disk floor, and the listeners the operator accepted at `add` |
+
+**The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator. It is part of the
+signed app and talks to no daemon.
+
+| Act | Does | Prints |
+|---|---|---|
+| `add [--hosted]` | Account, data volume with its size limit, slot, login item | The slot number and the four steps only the operator can do (R-249) |
+| `list` | Reads slots, `status.json`, the volume's size and the processes of each account | For each slot the fields of R-247 and nothing else |
+| `stop <slot>`, `start <slot>` | The Stop of SEC-128 for that account; allows it again | The new state |
+| `limits <slot> ...` | Changes the slot's limits; a smaller disk limit than the space in use is refused | The limits |
+| `update <build>` | The order of R-249, rule 4, after the checks of SEC-144 | One line for each installation: `updated`, `kept_back` |
+| `export <slot> <folder>` | Asks the stopped installation's own backup run for one set into that folder | The set's name and size |
+| `remove <slot>` | R-249, rule 6 | What was removed, and what remains with other parties |
+
+**Routes.**
+
+| Route | What it does |
+|---|---|
+| `GET /installation` | `{ hosted, notice: 'none' \| 'pending' \| 'signed', signedAt?, operatorActs: { kind, at }[] }`; the acts of the last 90 days |
+| `POST /installation/notice` **K** | Signs the notice: an `OwnerBody` of kind `hosted_notice` with `{ version, textDigest }`, the digest of the words the app showed. Accepted once; a repeat returns the stored answer |
+
+`notice_pending` joins the error codes of section 9: the answer of every route that changes something, `POST
+/installation/notice` apart, while a hosted installation has no signed notice. The event `installation.changed` follows
+a signed notice and each operator act. Audit kinds: `notice.signed`, `operator.stopped`, `operator.started`,
+`operator.updated`, `operator.limits`, `operator.exported`. `meta` gains `hosted_notice`, the signed body, and
+`operator_acts_n`, the number of the last act written to the audit log; both `metadata`.
+
+**Helper operations.** `system.slot` returns the slot, or nothing when there is none. `system.operator_acts(after)`
+returns the lines of the acts file after that number. In a hosted installation every operation of `desktop`, `apple`
+and `files`, and the storing of an approval key for a Mac that runs Xinu Host, answer `unsupported` (R-250).
+
+**The app.** A paired app refuses a second pairing code and shows `already_paired`; this is a state of the app, not an
+answer of a daemon. The words of the notice are a resource of the app, with a version number.
+
+**Defaults for a hosted installation** (R-246). Where section 11 gives another figure, this one holds for a hosted
+installation; the operator's own keeps section 11.
+
+| Default | Value |
+|---|---|
+| Size limit of the data volume | 40 GB |
+| Storage quotas inside it | blobs 10 GB, each browser profile 4 GB, logs 1 GB |
+| Free disk floor inside it | 2 GB, except that a question of the owner is answered while 500 MB are free |
+| Host disk that must stay free after `add` | 100 GB and 10 percent |
+| Memory budget, signed in and idle; working | 1.5 GB; 4 GB |
+| Daemon restarted by the helper above; browser stopped above | 1 GB; 2 GB |
+| Container machine; macOS guest | 2 GB and 2 cores; 8 GB and 4 cores |
+| Runs at once | 2 |
+| Nightly hour | 01:00 plus the slot number, so slot 1 at 02:00 and slot 2 at 03:00 |
+| Days between uploads of a test build while a hosted person depends on one | at most 60 |
+| Hosted installations on one host | at most 2 |

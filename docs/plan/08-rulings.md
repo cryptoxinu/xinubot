@@ -1336,7 +1336,7 @@ operating system, one Xinu Host, one daemon, one store, one set of keys and one 
 one owner, and every rule of this plan that says "the owner" means the owner of that installation. A second person
 never becomes a user inside an installation: no table, type, route, event or file gains a column or field that names a
 person, a tenant or an installation other than its own. A second person gets an installation of their own. Where a
-document said that the product serves one owner, it now says one owner for each installation. Test: `one_owner.schema`.
+document said that the product serves one owner, it now says one owner for each installation. Test: ST-173.
 
 **R-241. The operator.** The person who administers a machine is its operator. On the owner's own host the owner is
 both operator and owner of the first installation. A **hosted installation** is one whose owner is not the operator.
@@ -1350,8 +1350,7 @@ limits, the hour of its nightly jobs, and whether it may start a container machi
 (`07-contracts.md`, section 13). Code holds no second copy of any of these. An installation reads its slot at start
 and stops with the reason `slot` when the record names another account or another volume than the ones it runs on. A
 machine without any slot holds one installation with the defaults of today, so the owner's first installation needs
-nothing new. A second installation on a machine without slots is refused. Tests: `slot.read`, `slot.mismatch`,
-`slot.second_without`.
+nothing new. A second installation on a machine without slots is refused. Test: ST-168.
 
 **R-243. Nothing is shared by accident.** Two installations on one host share only what this table lists as shared.
 Every row is a case of ST-160.
@@ -1365,7 +1364,7 @@ Every row is a case of ST-160.
 | Port | Own | The slot. A taken port stops the start; no other port is ever picked (SEC-010) |
 | Launch names, bundle ids, application group | Same names, separate instances | The system keeps login items, containers and Keychain items by account. One copy of the app, owned by root |
 | Named sockets, lock files | Own | Only in `run/` on the data volume |
-| Temporary files and caches | Own | The account's own temporary folder and the data volume. Nothing of ours is written to `/tmp`, `/private/tmp` or `/Users/Shared` |
+| Temporary files and caches | Own | On the data volume: the helper gives the daemon and its children their temporary folder there. Nothing of ours is written to `/tmp`, `/private/tmp` or `/Users/Shared` |
 | System log | Shared, without content | Our own logs are files on the data volume. To the system log go fixed words and codes only: no text, name, address, id or path |
 | Crash reports | Own | Kept by the system for each account. Our errors carry fixed words (SEC-117) |
 | Clipboard | Own | Each login session has its own. No part of Xinu Host or the daemon reads or writes it |
@@ -1380,7 +1379,7 @@ Every row is a case of ST-160.
 | Egress proxy | Own | Each daemon runs its own, with a credential for each launch. Its block of loopback and private addresses covers the host's own addresses on every network, whoever listens there |
 | Nightly jobs | Own hour | The slot gives each installation an hour of its own, so heavy jobs do not start together |
 | Backup destination and recovery key | Own | A folder and a key for each installation. A destination claimed by one install id is refused by any other (ST-162) |
-| Names, arguments, times and sizes of processes | Shared, accepted | Every account can list them. So nothing private is ever an argument or a process title, and that an installation exists and when it works is visible to its neighbour (accepted risk 21) |
+| Names, arguments, times and sizes of processes | Shared, accepted | Every account can list them. So nothing private is ever an argument or a process title, and that an installation exists and when it works is visible to its neighbour (accepted risk 30) |
 | Processor, memory, disk | Shared, limited | R-246 |
 
 **R-244. Reach.** Each installation listens on its own loopback port. The operator publishes that port on the private
@@ -1416,7 +1415,9 @@ allows.
 | Nightly jobs | Start in the slot's own hour | The slot |
 
 macOS has no hard memory limit for an account, so memory is a budget that our own code keeps, and a flaw there can
-slow a neighbour. That is accepted risk 12, which now names installations as well. Tests: ST-163, ST-164.
+slow a neighbour. That is accepted risk 12, which now names installations as well. An account can also write to its
+own home folder on the system disk; our code keeps only the helper's small records there, and `list` shows the host's
+free space. Tests: ST-163, ST-164.
 
 **R-247. What the operator sees, and what the person is told.** `xinu-install list` shows for each installation its
 slot number, account, state from a fixed list, app version, time of the last start, disk used and limit, memory and
@@ -1439,7 +1440,7 @@ their internet address. If you do not want that, run Xinu Bot on a Mac of your o
 
 Until it is signed, a hosted installation accepts no message, account or key and answers `notice_pending`. The row
 stays in Settings. In turn the hosted person is never an administrator of the host, has no login to it, does not
-unlock its disk and reaches nothing on it but their own port. Tests: ST-165, `notice.before_first_word`.
+unlock its disk and reaches nothing on it but their own port. Tests: ST-165, ST-170.
 
 **R-248. Accounts and money.** Each person brings their own model keys or their own plan. A sign-in to a vendor's plan
 inside an installation is that of its owner and of nobody else: the providers' terms forbid sharing a consumer
