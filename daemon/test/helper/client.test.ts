@@ -21,6 +21,18 @@ function connected(o: Partial<FakeHelperOptions> = {}) {
   return { clock, lines, helper, client, why };
 }
 
+void test('a call that comes before the parts are wired waits for them', async () => {
+  const { client, helper } = connected();
+  await client.open();
+  let answered = false;
+  const answer = helper.call('daemon.shutdown', {}).finally(() => (answered = true));
+  await settle();
+  assert.equal(answered, false);
+  client.handle('daemon.shutdown', () => ({ ok: true }));
+  client.serve();
+  assert.deepEqual(await answer, { ok: true });
+});
+
 void test('fake-parity: the fake gives the recorded answers', async () => {
   interface Step {
     method: string;
@@ -143,6 +155,7 @@ void test('when the helper goes away every call ends, and a later one is refused
 void test('hostile lines reach no handler, and one that is too long ends the channel', async () => {
   const { client, helper, why, lines } = connected();
   await client.open();
+  client.serve();
   let ran = 0;
   client.handle('daemon.pause', () => {
     ran += 1;

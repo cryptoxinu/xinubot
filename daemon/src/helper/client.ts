@@ -53,6 +53,7 @@ export class HelperClient implements Helper {
   readonly #transport: HelperTransport;
   readonly #handlers = new Map<HelperMethod, Handler>();
   readonly #waiting = new Map<number, Waiting>();
+  readonly #ready = Promise.withResolvers<void>();
   #stream: Duplex | null = null;
   #closed = false;
   #next = 1;
@@ -91,6 +92,11 @@ export class HelperClient implements Helper {
     if (helperMethods[m].from !== 'helper') throw new XinuError('invalid_argument', `${m} is not for us`);
     if (this.#handlers.has(m)) throw new XinuError('conflict', `${m} has a handler`);
     this.#handlers.set(m, fn as unknown as Handler);
+  }
+
+  /** Every handler is there. A call that came earlier waited for this. */
+  serve(): void {
+    this.#ready.resolve();
   }
 
   async call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Result<M>> {
@@ -186,6 +192,7 @@ export class HelperClient implements Helper {
     const params = message['params'] ?? {};
     if (!helperMethods[method].params(params))
       return this.#refuse(id, RPC.params, 'invalid_argument', `${method} got a wrong argument`);
+    await this.#ready.promise;
     const handler = this.#handlers.get(method);
     if (handler === undefined)
       return this.#refuse(id, RPC.ours, 'unsupported', `${method} is not in this build`);

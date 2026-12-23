@@ -154,6 +154,8 @@ export function helperModule(o: {
     },
     reconcile(h) {
       startPaused(h, o.dir.startPaused);
+      // Every part is wired, and a pause that was marked is in the store.
+      o.link().client.serve();
       return Promise.resolve();
     },
     async work(h) {
@@ -197,12 +199,7 @@ function answer(
 ): void {
   const by = 'host';
   const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
-    let port;
-    try {
-      port = h.optional(k);
-    } catch {
-      throw new XinuError('tool_failed', 'the daemon is still starting');
-    }
+    const port = h.optional(k);
     if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
     return port;
   };
