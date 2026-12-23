@@ -1112,6 +1112,57 @@ public struct OwnerResolve: Codable, Sendable, Equatable {
   }
 }
 
+public struct OwnerRelease: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var version: String
+  public var commit: String
+  public var digest: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, commit: String, digest: String) {
+    self.v = 1
+    self.kind = "release"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.version = version
+    self.commit = commit
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, commit, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "release", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.version = try values.decode(String.self, forKey: .version)
+    try decoder.require(self.version.utf16.count <= 64, "version")
+    self.commit = try values.decode(String.self, forKey: .commit)
+    try decoder.require(self.commit.utf16.count <= 64, "commit")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
 public struct OwnerDevice: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1195,6 +1246,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
   case resume(OwnerResume)
   case folder(OwnerFolder)
   case resolve(OwnerResolve)
+  case release(OwnerRelease)
   case device(OwnerDevice)
 
   public init(from decoder: any Decoder) throws {
@@ -1208,6 +1260,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case "resume": self = .resume(try OwnerResume(from: decoder))
     case "folder": self = .folder(try OwnerFolder(from: decoder))
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
+    case "release": self = .release(try OwnerRelease(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
@@ -1223,6 +1276,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case .resume(let value): try value.encode(to: encoder)
     case .folder(let value): try value.encode(to: encoder)
     case .resolve(let value): try value.encode(to: encoder)
+    case .release(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
     }
   }

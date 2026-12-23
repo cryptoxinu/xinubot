@@ -353,6 +353,18 @@ export interface OwnerResolve {
   outcome: "confirmed" | "failed";
 }
 
+export interface OwnerRelease {
+  v: 1;
+  kind: "release";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  version: string;
+  commit: string;
+  digest: string;
+}
+
 export interface OwnerDevice {
   v: 1;
   kind: "device";
@@ -370,7 +382,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerDevice;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
 
 export interface PairingOffer {
   v: 1;
@@ -1377,7 +1389,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }

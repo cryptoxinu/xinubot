@@ -19,7 +19,10 @@ const vectors = readJson('proto/vectors/signing-v1.json') as Vector[];
 const KINDS: Record<string, SignedKind[]> = {
   ApprovalBody: ['approval'],
   GrantBody: ['grant'],
-  OwnerBody: ['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve', 'device'],
+  OwnerBody: [
+    ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
+    ...(['release', 'device'] as const),
+  ],
 };
 
 function accepts(body: string, type: string): boolean {

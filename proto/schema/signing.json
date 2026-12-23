@@ -404,6 +404,22 @@
         "outcome": { "type": "string", "enum": ["confirmed", "failed"] }
       }
     },
+    "OwnerRelease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "release" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "version": { "type": "string", "maxLength": 64 },
+        "commit": { "type": "string", "maxLength": 64 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerDevice": {
       "type": "object",
       "additionalProperties": false,
@@ -449,6 +465,7 @@
         { "$ref": "#/$defs/OwnerResume" },
         { "$ref": "#/$defs/OwnerFolder" },
         { "$ref": "#/$defs/OwnerResolve" },
+        { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerDevice" }
       ]
     },

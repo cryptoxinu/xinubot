@@ -111,7 +111,9 @@ aggregates only.
    authentication. No bot, tool, route or command can start an update.
 4. Before installing either app, L08's release verification script runs on the download. All of these must match:
    Developer ID team, the bundle id of that app, notarisation, the SHA-256 in `release.json`, provenance naming this
-   repository, its release workflow and the tag's commit, and a version and build that are not older. Any mismatch
+   repository, its release workflow and the tag's commit, a version and build that are not older, and the owner's
+   signature: an `OwnerBody` of kind `release` with that version, commit and digest, signed by an enrolled approval key
+   and checked by the helper itself (R-263, SEC-291). A build that is genuine in every other way is refused without it. Any mismatch
    deletes the download, writes an audit row and raises a security alert.
 5. For Xinu Host, then, in order: pause; wait up to 30 seconds for dispatches in flight;
    `BackupService.run('pre_update')`, whose failure stops the update; the local snapshot; move the current app to
@@ -137,8 +139,9 @@ aggregates only.
     schedule. No job names a self-hosted runner. Actions are pinned to a commit. Logs hold no team id, account or path.
     The release stays a draft until the owner publishes it. The registered-device phone build is made on the owner's Mac
     and never in a workflow.
-11. **Loss walk-through.** The app's "Print" window shows `daemon.loss_list` in the order of L34's checklist, Mac
-    clients included. The page is never saved, logged or put in a backup, and the app shows when it was last printed.
+11. **Loss walk-through.** The app's "Print" window shows the page `docs/operations/loss-export-retirement.md` with
+    `daemon.loss_list` filled in, in the order of L34's checklist, Mac clients included: loss of a phone, a Mac client,
+    the host and one provider key, restore, export, retirement, and what cannot be deleted (R-276). The page is never saved, logged or put in a backup, and the app shows when it was last printed.
     The owner keeps it off the host, because a lost host cannot print it. In the walk-through the owner follows the
     three lists, for a lost host, phone and Mac client, from another device alone and as far as a rehearsal allows. The
     page must name every account, device, node, key, vendor login and web session that exists then. A missing entry is
@@ -194,6 +197,16 @@ aggregates only.
     plan's default, decided by the owner. No grant is made to pass the soak, and a count that falls because automations
     were off does not pass.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Signing a release (R-263).** Releasing has one more step for the owner: the phone shows version, commit and digest as the workflow printed them, and one Face ID signs the `release` body, which is published beside `release.json`. The helper accepts no other proof. The kept previous build needs no new signature for a rollback. |
+| S2 | **The installation's own account (R-260).** That account cannot write `/Applications`, so rule 5 installs with an administrator's password at the Mac. This is kept: the bot can then never replace itself. The pre-update snapshot and `previous/` are on the data volume. |
+| S3 | **The walk-through of rule 11** is done from another device with the printed page alone, for a lost host, a lost phone, a lost Mac client and one lost provider key, and once for export and retirement as far as a rehearsal allows. The page is kept apart from the recovery key. |
+
 ## Files
 - `apps/mac/` package `Release`: `UpdateChecker`, `Installer`, `Rollback`, `UpdateView`, `LossPrintView`;
   tests beside
@@ -219,6 +232,7 @@ aggregates only.
 | `loss_print` | integration (Mac) | With every lane's accounts, nodes, vendor logins and keys seeded, each name is on the page and a canary secret is not; every kind has a step in the checklist; no entry is written to disk, only the date of printing |
 | `kill_all_children` | integration | Pause and stop end a browser, container, runtime session and node lease that run together (ST-47, ST-55) |
 | `soak_report` | unit | Synthetic days give the right pass, fail, unknown and restart decisions; a day of 5 dollars in a cheap week passes and is named; a mean of 3.30 fails; one unknown price is "unknown"; signatures are counted without sends and by rule |
+| `update.owner_signature` | integration | ST-49's two new builds: one genuine in every way with no `release` body, one whose body names another digest. Both are refused by the helper's own check, with an audit row and a security alert; the rollback build installs without a new signature |
 
 ## Gate
 | Command or step | Where | Passes when |
