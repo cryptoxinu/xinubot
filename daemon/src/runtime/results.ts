@@ -28,7 +28,7 @@ export function resultsFor(
     const ended = o.resumed.find((r) => r.result.stepId === step.id);
     if (ended !== undefined) return ended.result;
     if (step.stored?.result !== undefined) return step.stored.result;
-    const [action] = store.readTx((r) => actionsWhere(r, 'step_id = ? ORDER BY id DESC LIMIT 1', [step.id]));
+    const action = store.readTx((r) => actionsWhere(r, 'step_id = ?', [step.id])).at(-1);
     if (action !== undefined) return outcomeOf(action);
     return error(step.stored?.wait === undefined ? 'interrupted, result unknown' : 'stopped by the owner');
   };

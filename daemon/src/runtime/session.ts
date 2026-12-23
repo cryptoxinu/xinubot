@@ -115,15 +115,13 @@ export class Sessions {
     };
   }
 
-  /** When the words began that a compaction or a digest may still quote: no reset and no purge lies between. */
+  /** When the words began that a compaction or a digest may still quote. What a purge took is no longer in the record. */
   since(threadId: string): number {
     const row = this.#p
       .store()
       .readTx((r) =>
         r
-          .prepare(
-            `SELECT max(started_at) AS at FROM sessions WHERE thread_id = ? AND reason IN ('reset', 'purge')`,
-          )
+          .prepare(`SELECT max(started_at) AS at FROM sessions WHERE thread_id = ? AND reason = 'reset'`)
           .get([threadId]),
       );
     return typeof row?.['at'] === 'number' ? row['at'] : 0;

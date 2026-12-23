@@ -462,7 +462,8 @@ export class Executor implements ToolExecutor {
     if (stored.wait !== undefined) return this.#waited(at, stored.wait, by);
     const action = this.#p
       .store()
-      .readTx((r) => actionsWhere(r, 'step_id = ? ORDER BY id DESC LIMIT 1', [at.stepId]))[0];
+      .readTx((r) => actionsWhere(r, 'step_id = ?', [at.stepId]))
+      .at(-1);
     if (action === undefined)
       return this.#steps.close(at, null, said('interrupted before anything was done'));
     if (action.state === 'proposed') {
