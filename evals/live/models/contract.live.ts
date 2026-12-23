@@ -24,7 +24,7 @@ try {
     ...{ pause: () => Promise.resolve(), salt: `run ${Date.now()}`, tell },
   });
   console.log(table(reports));
-  console.log(`\n${ledger.requests} requests, ${(ledger.spentMicro / 1_000_000).toFixed(4)} dollars at most`);
+  console.log(`\n${ledger.summary()}`);
   process.exitCode = passed(reports, { providers: PROVIDERS, parts: PARTS, roles: ROLES }) ? 0 : 1;
 } finally {
   for (const fn of clean.reverse()) await fn();

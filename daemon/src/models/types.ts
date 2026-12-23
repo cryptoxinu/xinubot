@@ -94,6 +94,14 @@ export interface TokenUsage {
   unreported?: ('cachedRead' | 'cacheWrite')[];
 }
 
+/** What one request cost. */
+export interface Bill {
+  usage: TokenUsage;
+  costMicro: number;
+  estimated: boolean;
+  /** Set for a refusal at the door, which is taken to cost nothing: what it cost if that is wrong. */
+  assumedFreeMicro?: number;
+}
 /**
  * L05 connects this to the budget of L03, one object for each run. `before` throws `out_of_budget`; `after` runs once for
  * each ticket, also for one that comes after the caller has gone. When `after` throws, the hold stays for the next start
@@ -108,10 +116,7 @@ export interface AttemptGate {
     worstCaseMicro: number;
     priceVersion: number;
   }): Promise<string>;
-  after(
-    ticket: string,
-    r: { usage: TokenUsage; costMicro: number; estimated: boolean } | null,
-  ): Promise<void>;
+  after(ticket: string, r: Bill | null): Promise<void>;
 }
 
 /** Why an entry of a chain got no request, or no answer. */
@@ -153,7 +158,7 @@ export type ModelEvent =
   /** `done` closes the block at this index. */
   | { type: 'text'; index: number; text: string; done: boolean }
   | { type: 'tool_call'; id: string; name: string; args: Json }
-  | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number; estimated: boolean }
+  | ({ type: 'usage'; ref: ModelRef } & Bill)
   | { type: 'opaque'; block: ContentBlock }
   | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
   | {

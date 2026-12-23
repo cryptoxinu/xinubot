@@ -1,4 +1,4 @@
-import { SHIPPED, unbilled } from '../../../daemon/src/models/vendor-list.ts';
+import { SHIPPED, assumedFree, unbilled } from '../../../daemon/src/models/vendor-list.ts';
 import type { JSONSchema, ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { LiveLab } from './lab.ts';
@@ -151,7 +151,7 @@ const shortCode = (body: string): string =>
 
 /**
  * One such request. The most it can cost is booked, because its usage is not read; nothing is booked for a refusal that
- * the vendor's own pages call free.
+ * the vendor's own pages call free, and one at the door is counted apart.
  */
 export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<string> {
   const { wire, baseUrl } = lab.spec;
@@ -160,6 +160,7 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<string
   const worst = lab.host.port('prices').worstCase({ provider: m.provider, model: m.model }, u);
   const ticket = lab.ledger.reserve(worst.micro);
   let cost = worst.micro;
+  let free: number | undefined;
   try {
     const res = await fetch(`${baseUrl}${PATHS[wire](m.model)}`, {
       ...{ method: 'POST', headers: headers(wire, lab.key), body, redirect: 'manual' },
@@ -168,6 +169,7 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<string
     const text = await res.text();
     if (!res.ok) {
       if (unbilled(SHIPPED, lab.spec, { status: res.status })) cost = 0;
+      else if (assumedFree(res.status)) [cost, free] = [0, worst.micro];
       return `refused: ${res.status} ${shortCode(text)}`;
     }
     if (/"type"\s*:\s*"error"|"error"\s*:\s*\{/.test(text))
@@ -177,6 +179,6 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<string
   } catch (e) {
     return `no answer: ${e instanceof Error ? e.name : 'unknown'}`;
   } finally {
-    lab.ledger.settle(ticket, cost);
+    lab.ledger.settle(ticket, cost, free);
   }
 }

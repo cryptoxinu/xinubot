@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import type { ModelEvent, Wire } from '../../src/models/types.ts';
 import type { VendorList } from '../../src/models/vendor-list.ts';
@@ -325,7 +326,7 @@ test('refusal.status: a refused request is free where that is documented, and he
   const unbilled = { statuses: [400, 599] as [number, number] };
   for (const own of [true, false]) {
     const lab = await vendor(t, 'google', [], { unbilled, ...(own ? {} : { own }) });
-    for (const status of [400, 408, 429, 500, 503]) {
+    for (const status of [400, 408, 500, 502, 503, 529]) {
       lab.script.add(fails({ code: 'provider_error', status }));
       const [bill] = usageOf(await lab.ask({ chain: MAIN }));
       const held = lab.gate.before_.at(-1)?.worstCaseMicro;
@@ -333,6 +334,45 @@ test('refusal.status: a refused request is free where that is documented, and he
       await lab.clock.advance(20 * 60_000);
     }
   }
+});
+
+test('refusal.at_the_door: a request refused before any answer is taken as free, and what it would have cost is kept', async (t) => {
+  const lab = await vendor(t, 'openai_compatible', []);
+  for (const status of [401, 402, 403, 404, 413, 429]) {
+    lab.script.add(fails({ code: 'provider_error', status }));
+    const [bill] = usageOf(await lab.ask({ chain: MAIN }));
+    const held = lab.gate.before_.at(-1)?.worstCaseMicro;
+    assert.ok(held !== undefined && held > 0);
+    const seen = [bill?.costMicro, bill?.estimated, bill?.assumedFreeMicro];
+    assert.deepEqual(seen, [0, true, held], String(status));
+    assert.equal(lab.gate.after_.at(-1)?.r?.assumedFreeMicro, held);
+    await lab.clock.advance(32 * 24 * 60 * 60_000);
+  }
+  // The same words inside an answer that had begun: the worst case stands.
+  lab.script.add({ events: [{ text: 'a' }, { error: { code: 'provider_capacity' } }] });
+  const [bill] = usageOf(await lab.ask({ chain: MAIN }));
+  assert.equal(bill?.costMicro, lab.gate.before_.at(-1)?.worstCaseMicro);
+  assert.equal(bill?.assumedFreeMicro, undefined);
+  lab.gate.check();
+});
+
+test('refusal.at_the_door: a hundred of them leave the budget of the day as it was', async (t) => {
+  const lab = await vendor(t, 'anthropic', []);
+  let left = Infinity;
+  lab.gate.onBefore = (a) => {
+    if (left === Infinity) left = 2 * a.worstCaseMicro;
+    if (a.worstCaseMicro > left) throw new XinuError('out_of_budget', 'the day is used up');
+  };
+  lab.gate.onAfter = (_ticket, r) => void (left -= r?.costMicro ?? 0);
+  for (let i = 0; i < 100; i++) {
+    lab.script.add(fails({ code: 'provider_capacity', retryAfterMs: 6_000 }));
+    assert.equal(errorOf(await lab.ask({ chain: MAIN }))?.code, 'provider_capacity', String(i));
+    await lab.clock.advance(6_000);
+  }
+  assert.equal(lab.server.calls().length, 100);
+  assert.equal(left, 2 * (lab.gate.before_[0]?.worstCaseMicro ?? 0));
+  lab.script.add(says('at last'));
+  assert.equal(textOf(await lab.ask({ chain: MAIN })), 'at last');
 });
 
 test('prices.unusable: a catalogue price that is negative, broken or without a step’s rate is no price', async (t) => {

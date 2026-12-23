@@ -45,7 +45,7 @@ export function modelsModule(
       const profiles = new Profiles(store, o.wires ?? RELEASED);
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
-      const filter = new PolicyFilter(store);
+      const filter = new PolicyFilter(store, profiles);
       const health = new Health(store, () => h.log);
       const secrets = (): SecretSource => h.port('secretSource');
       const list = o.list ?? SHIPPED;

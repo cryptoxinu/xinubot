@@ -175,7 +175,7 @@ export async function liveLab(
       return Promise.resolve(ticket);
     },
     after(ticket, r) {
-      ledger.settle(ticket, r?.costMicro ?? 0);
+      ledger.settle(ticket, r?.costMicro ?? 0, r?.assumedFreeMicro);
       const { bytes: size, model } = under.get(ticket) ?? { bytes: 0, model: '' };
       const all = r === null ? 0 : r.usage.input + r.usage.cachedRead + r.usage.cacheWrite;
       if (size > 0 && all > 0) {

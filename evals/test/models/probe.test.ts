@@ -230,6 +230,17 @@ test('probe.refused_raw: a raw request that is refused costs what was held, as n
   assert.ok(ledger.spentMicro >= raw.reduce((a, b) => a + b, 0));
 });
 
+test('probe.at_the_door: refusals taken as free are counted apart, and still count towards the cap', async (t) => {
+  const { ledger } = await single(t, 'openai', { parts: ['study'], status: 429 });
+  const n = asksFake('openai', { capabilities: ['reasoning'] } as ModelInfo).length;
+  const sum = ledger.holds.slice(-n).reduce((a, b) => a + b, 0);
+  assert.deepEqual([ledger.assumedFree, ledger.assumedFreeMicro], [n, sum]);
+  const small = new Ledger({ capMicro: 100, warnMicro: 80, warn: () => {} });
+  small.settle(small.reserve(60), 0, 60);
+  assert.equal(small.spentMicro, 0);
+  assert.throws(() => small.reserve(50), codeIs('out_of_budget'));
+});
+
 test('cache.verdict: zero is a count, a missing count is unknown, and the gate looks at unrounded shares', () => {
   const ten = (v: number | null): (number | null)[] => Array.from({ length: 10 }, () => v);
   assert.equal(verdictOf(ten(0)), 'fail');

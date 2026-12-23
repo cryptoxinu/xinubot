@@ -58,11 +58,14 @@ a price). Prices are dollars for a million tokens, in and out, for models that t
 | Q6 forced tool choice, reasoning off, levels, tight limits | `K01`, `K02` |
 | Rule 27 of L04 | row 1 `H02`; 2, 3 and 4 `K01` and `K02`; 5 `B03`; 6 `K01` (`five_marks`) and `O02` |
 
-It tries only the Vercel AI SDK packages, not Pi AI: see entry 11 of `docs/plan/CHANGES.md`. A provider's own search (O03) is
+It tries only the Vercel AI SDK packages, which D06 names. A provider's own search (O03) is
 left to L16, and its row says `pending`. The cost it reports counts the `K01` requests, and each refusal that the vendor
 does not document as free, at their worst case.
 
 ## Afterwards
+
+The last line counts the refusals that were taken as free and what they would have cost. If an invoice charges for them,
+empty `TAKEN_AS_FREE` in `daemon/src/models/vendor-list.ts`.
 
 Write `docs/plan/spike-results/E1.md` from the table, correct `daemon/data/vendor-models.json` and rule 27 where a row is
 disproved, delete the Keychain items (`security delete-generic-password -s xinu-spike-e1 -a <provider>`), and delete

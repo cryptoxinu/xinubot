@@ -59,6 +59,15 @@ export function unbilled(l: VendorList, p: Place, end: { status: number | null; 
   return early !== undefined && (free.early === 'any' || free.early?.includes(early.category) === true);
 }
 
+/**
+ * Refusals at the door: nothing was generated, but no vendor says that they cost nothing. They are taken to be free, so
+ * that a day of them does not stop the owner's bot. Should an invoice say otherwise, empty this list.
+ */
+const TAKEN_AS_FREE: readonly number[] = [401, 402, 403, 404, 413, 429];
+/** `status` is that of an answer that never began; null for one that did. */
+export const assumedFree = (status: number | null): boolean =>
+  status !== null && TAKEN_AS_FREE.includes(status);
+
 /** The published prices. They hold at the vendor's own address only: a proxy may charge something else. */
 export function publishedPrices(
   l: VendorList,

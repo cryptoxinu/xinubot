@@ -88,7 +88,8 @@ export class Chain {
     });
     const p = profiles.find(asked);
     if (p !== null) ref = { provider: asked.provider, model: asked.model, profile: p.profile };
-    if (filter.allowed([asked], policy).length === 0) return skip('policy', 'the policy does not allow it');
+    const [no] = filter.reasons([asked], policy);
+    if (no !== undefined) return skip('policy', no);
     if (p === null) {
       const fault = profiles.read().faults.find((f) => f.profile === asked.profile);
       return skip('auth', fault?.why ?? 'there is no such profile in use');
@@ -165,7 +166,7 @@ export class Chain {
     codes: ReadonlyMap<Skipped, ErrorCode>,
     req: ModelRequest,
   ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
-    const { profiles, breakers, filter } = this.#o;
+    const { profiles, breakers } = this.#o;
     const skipped = skips.map((s): Skipped => {
       if (!['cooling', 'quota', 'failed'].includes(s.why)) return s;
       const p = profiles.find(s.ref);
@@ -178,7 +179,7 @@ export class Chain {
     if (rest.length === 0) {
       const { spaces, dataClass, private: secret } = req.policy;
       const what = `${dataClass} data${secret ? ', private,' : ''} of ${spaces.join(', ') || 'no known space'}`;
-      const reasons = filter.reasons(req.chain, req.policy).join('; ') || 'the request names none';
+      const reasons = [...new Set(skipped.map((s) => s.detail))].join('; ') || 'the request names none';
       return { code: 'provider_not_allowed', detail: `No provider may see ${what}: ${reasons}.`, skipped };
     }
     const first = rest

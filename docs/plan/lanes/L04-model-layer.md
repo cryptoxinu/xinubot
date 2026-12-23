@@ -94,7 +94,8 @@ interface AttemptGate {                                 // L05 connects this to 
   ratio(ref: ModelRef): number | null;                  // Budget.ratio of L03
   before(a: { ref: ModelRef; attempt: number; requestBytes: number; worstCaseMicro: number; priceVersion: number }):
     Promise<string>;                                    // requestBytes goes to usage.request_bytes
-  after(ticket: string, r: { usage: TokenUsage; costMicro: number; estimated: boolean } | null): Promise<void>;
+  after(ticket: string, r: { usage: TokenUsage; costMicro: number; estimated: boolean;
+    assumedFreeMicro?: number } | null): Promise<void>;  // assumedFreeMicro: rule 20
                                                         // when it throws: rule 20
 }
 interface SecretSource { get(name: string): Promise<string> }              // L08 supplies the helper-backed one
@@ -158,7 +159,9 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 5. **Filter first.** Before any byte is sent, the chain is cut to providers with an entry in force, in every space of
    the context, that lists the data class. With `private` set, any provider whose `trains` is not `no` is cut as well.
    An empty chain gives `provider_not_allowed` naming the spaces, the class and the reason. `restricted` matches
-   nothing. No entry means not allowed, for local models too.
+   nothing. No entry means not allowed, for local models too. The question names the profile: an entry of the chain
+   without one is asked about the profile that it means, and `profiles` of the provider entry (contracts section 10)
+   answers. A refused profile is passed over with the reason `policy`.
 6. `allowedChain` is the only filter and runs on every attempt, so a policy change takes effect on the next one. No path
    goes round it: a turn, fail-over, compaction and digests, child runs, embeddings when they come, and a vendor runtime
    before its session starts (L32). Text derived from private text keeps the label, also after the source is purged.
@@ -226,7 +229,11 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
     runs exactly once for each: with `null` when nothing was sent; with the exact cost when the final counts came; with
     no cost only where the vendor's own pages say that such an end is free (`unbilled` in `vendor-models.json`: at
     Google 4xx, 5xx and a blocked prompt, at Anthropic a refusal before any output in the categories it names); and else
-    with the worst case, `estimated`, also for a refusal with a status. When `after` throws, the hold stays for the next
+    with the worst case, `estimated`. One group is taken as free although no vendor says so, because nothing was
+    generated: a request refused with 401, 402, 403, 404, 413 or 429 before any part of an answer. It costs 0,
+    `estimated`, and `assumedFreeMicro` keeps what it would have cost, for the usage view and to hold against an
+    invoice. 5xx, a timeout, a broken stream and an error inside a stream are never in it. The one list is
+    `TAKEN_AS_FREE` in `vendor-list.ts`. When `after` throws, the hold stays for the next
     start, the stream ends in `accounting_failed`, and no request goes out through the same `AttemptGate` again.
 21. **Redaction.** L01's redactor, place `provider`, runs over all system text, message text, tool arguments, tool
     results and tool descriptions just before sending. It is deterministic, so it does not break the cached prefix. Hits
@@ -260,7 +267,8 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
     the one named or the first in use, at once with its stored key and answers it with `suggested[]`, `{ space, entry }` for each space asked for. Of the priced models that have
     tool calls, the dearest by output price is `writing`, the cheapest is `background` and the middle one is `primary`;
     with fewer than three, one model has several roles. `dataClasses` are `public` and the class of that space, never
-    `restricted`; `trains` is `unknown`. Nothing is stored: the owner may change each field, and the entry counts only
+    `restricted`; `trains` is `unknown`. For any
+    space but Personal, `profiles` allows the profile that was asked for. Nothing is stored: the owner may change each field, and the entry counts only
     after `/policy/pending` and a signed `/policy/confirm`. A refused key answers `provider_error` and suggests nothing.
 
 ## Files
@@ -282,6 +290,8 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 | `contract.round_trip`, `chain.switch_drops_state` | integration | A 10-turn conversation keeps canonical form; provider state is returned unchanged inside a run. The next provider, model or key gets the full canonical history, no opaque state and no lost or repeated tool call |
 | `chain.capacity`, `chain.no_switch_after_output`, `chain.cooling` | integration | 429, 503, 529 and timeouts move on in order; 400 and refusal do not. After one text chunk or tool call, a cut stream ends in an error and no second request is made. A cooled provider gets no request until its time on the fake clock |
 | `policy.no_request_leaves`, `policy.every_space`, `policy.changed_midway` | integration | ST-42: work data with only a public-class fallback, and a request with no entry: zero requests, `provider_not_allowed`. One of two contributing spaces forbids the provider: it is skipped, on fail-over too; rule 6 |
+| `policy.profile` | integration | Rule 5: nothing said, allowed, refused, unsigned and changed while the budget is asked, for one space and for two; the next allowed profile takes over |
+| `refusal.at_the_door`, `probe.at_the_door` | integration | Rule 20: each of the six statuses; not inside a stream; 100 refusals leave the day's budget as it was; the probe counts them apart |
 | `policy.trains` | integration | ST-82, this lane's part: `yes`, `unknown`, not stated and an unsigned `no` each get no request for a `private` context, as first choice, on fail-over and with a policy change between two attempts; a signed `no` does. A public context reaches all of them |
 | `models.suggested` | integration | Rule 29: three, two and one priced model, none priced (no role, and each model without a price is named), a refused key; nothing is in `policy_items` afterwards and `allowedChain` stays empty until the signed entry is in force |
 | `cost.price_unknown`, `prices.routes`, `prices.zero_stated` | integration | ST-46, this lane's part: no request leaves for an unpriced model, a loopback server without a key and a catalogue price of zero included, and one does after `POST /prices`, zero stated; a priced one answers `conflict`. A per-item service with neither cap nor accepted X is refused; X is reserved |
@@ -320,6 +330,6 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Library | The provider packages of the Vercel AI SDK (entry 11 of `CHANGES.md`), until the live run of E1 confirms them |
+| Library | The provider packages of the Vercel AI SDK (entry 11 of `CHANGES.md`), D06; the live run of E1 is still to come |
 | Data class before L11; `cacheTtl`; `effort`; tokens held for one image | `personal` in the Personal space, `work` in the Work space, never `public`; `short`; `medium`, unless the bot's configuration states another; 5,000, until E1 gives a figure for each provider |
 | Catalogue between restarts; key source in development; live cap | Not stored; a 0600 file outside the repository, and `live.yml` passes its secrets only to the live test process; a running total in the test and the limit set at each provider |

@@ -87,12 +87,10 @@ async function main(): Promise<number> {
     });
     const spent = Number((ledger.spentMicro / 1_000_000).toFixed(4));
     console.log(table(reports));
-    console.log(
-      `\n${ledger.requests} requests, at most ${spent} dollars. Compare it with each provider's usage page.`,
-    );
+    console.log(`\n${ledger.summary()}. Compare both with each provider's usage page.`);
     if (missing.length > 0) console.log(`Not asked, for want of a key: ${missing.join(', ')}`);
     if (out !== null)
-      writeFileSync(out, JSON.stringify({ startedAt, spent, missing, reports }, null, 2), { mode: 0o600 });
+      writeFileSync(out, JSON.stringify({ startedAt, spent, assumedFree: { requests: ledger.assumedFree, micro: ledger.assumedFreeMicro }, missing, reports }, null, 2), { mode: 0o600 });
     return passed(reports, { providers: chosen, parts, roles }) && missing.length === 0 ? 0 : 1;
   } finally {
     for (const fn of clean.reverse()) await fn();

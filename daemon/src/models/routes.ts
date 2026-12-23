@@ -49,8 +49,9 @@ export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts
       const asked = [...new Set(spaces.split(',').map((s) => s.trim()))];
       if (asked.some((s) => !SLUG.test(s)))
         throw new XinuError('invalid_argument', 'a space is not named rightly');
+      const { profile } = prepared as Profile;
       const models = catalogue.modelsOf(prepared as Profile);
-      const suggested = asked.map((space) => suggestEntry({ provider, space, models }, prices));
+      const suggested = asked.map((space) => suggestEntry({ provider, space, models, profile }, prices));
       return { status: 200, response: { models, suggested } };
     },
   });

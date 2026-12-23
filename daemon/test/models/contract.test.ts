@@ -241,9 +241,12 @@ for (const wire of WIRES) {
       const name = `${wire} ${JSON.stringify(error)}`;
       assert.equal(e?.code, code, `${name}: ${e?.detail}`);
       assert.deepEqual([e.retryable, e.hadOutput, e.ref?.model], [again, false, 'main'], name);
-      // This server is no vendor whose pages call a refusal free, so all that was held counts.
-      const cost = events.find((x) => x.type === 'usage')?.costMicro;
-      assert.equal(cost, lab.gate.before_.at(-1)?.worstCaseMicro, name);
+      // Refused at the door is taken as free; for anything else all that was held counts.
+      const bill = events.find((x) => x.type === 'usage');
+      const held = lab.gate.before_.at(-1)?.worstCaseMicro;
+      const [status] = [/status (\d+)/.exec(e.detail)?.[1]].map(Number);
+      const free = [401, 402, 403, 404, 413, 429].includes(status ?? 0);
+      assert.deepEqual([bill?.costMicro, bill?.assumedFreeMicro], free ? [0, held] : [held, undefined], name);
       await lab.clock.advance(20 * 60_000);
     }
     assert.equal(lab.server.calls().length, table.length);

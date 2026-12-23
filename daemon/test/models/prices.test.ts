@@ -286,8 +286,13 @@ test('models.suggested: the dearest writes, the cheapest works in the background
     models: names.map((m) => ({ provider: 'fake', model: m, contextTokens: 9_000, capabilities: [] })),
     turns: [],
   });
-  lab.profile('fake', 'openai_compatible');
-  type Entry = { models: { model: string; role?: string }[]; dataClasses: string[]; trains: string };
+  const profile = lab.profile('fake', 'openai_compatible');
+  type Entry = {
+    models: { model: string; role?: string }[];
+    dataClasses: string[];
+    trains: string;
+    profiles?: Record<string, boolean>;
+  };
   const ask = async (): Promise<{ space: string; entry: Entry }[]> =>
     (await lab.route('GET /models', { provider: 'fake', spaces: 'personal,work' }))['suggested'] as never;
   assert.equal(await lab.daemon.need('models'), 'ready');
@@ -313,6 +318,8 @@ test('models.suggested: the dearest writes, the cheapest works in the background
     ],
   );
   assert.equal(work?.entry.trains, 'unknown');
+  // The Work space has to be told that it may use this profile; the Personal space may by itself.
+  assert.deepEqual([personal?.entry.profiles, work.entry.profiles], [undefined, { [profile]: true }]);
 
   const chain = [{ provider: 'fake', model: 'main' }];
   const policy = { spaces: ['personal'], dataClass: 'personal', private: false } as const;

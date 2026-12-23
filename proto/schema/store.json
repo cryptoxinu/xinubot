@@ -536,6 +536,7 @@
         "request_bytes": { "type": "integer", "mark": "metadata" },
         "cost_micro": { "type": "integer", "mark": "metadata" },
         "estimated": { "type": "flag", "mark": "metadata" },
+        "assumed_free_micro": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

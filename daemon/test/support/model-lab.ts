@@ -93,6 +93,8 @@ export interface Lab {
   route(id: Parameters<typeof routes.get>[0], q: JsonObject): Promise<JsonObject>;
 }
 interface Entry {
+  /** Which profiles the space may use. In a space that needs it said, all that were added so far. */
+  profiles: Record<string, boolean>;
   dataClasses: string[];
   trains: string;
   signed: boolean;
@@ -163,6 +165,7 @@ export async function modelLab(
   const newId = idMaker(clock);
   const gate = new GateLog();
   const keyOf = new Map<string, string>();
+  const slugOf = new Map<string, string>();
   let seed = 100;
   const lab: Lab = {
     ...{ f, host, daemon, clock, server, script: played, audit, gate, secrets },
@@ -171,6 +174,7 @@ export async function modelLab(
       const id = newId('acc');
       const value = key ?? fake('key-', 40, seed++);
       keyOf.set(id, value);
+      slugOf.set(id, slug);
       if (config.auth !== 'none') secrets.set(`provider.${slug}.${id}`, value);
       const provider = { slug, wire, baseUrl: server.baseUrl(wire), ...config };
       store.tx((tx) =>
@@ -189,6 +193,7 @@ export async function modelLab(
         kind = 'model',
         trains = 'unknown',
         dataClasses = ['public', 'personal', 'work'],
+        profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
       store.tx((tx) => {
         const key = `${space}/${slug}`;
@@ -197,7 +202,7 @@ export async function modelLab(
           `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
            VALUES (?, 'provider_entry', ?, ?, 'in_force', ?, ?, ?)`,
         ).run([
-          ...[newId('act'), key, JSON.stringify({ slug, kind, dataClasses, trains, models: [] })],
+          ...[newId('act'), key, JSON.stringify({ slug, kind, dataClasses, trains, models: [], profiles })],
           ...[signed ? 'dev_1' : null, signed ? 'sig' : null, clock.now()],
         ]);
       });

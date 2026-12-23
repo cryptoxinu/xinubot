@@ -15,6 +15,7 @@ import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Transport, quotaIn } from './transport.ts';
 import type {
   AttemptGate,
+  Bill,
   ChainOrder,
   ContentBlock,
   Cost,
@@ -27,7 +28,7 @@ import type {
   Skipped,
   TokenUsage,
 } from './types.ts';
-import { type VendorList, unbilled } from './vendor-list.ts';
+import { type VendorList, assumedFree, unbilled } from './vendor-list.ts';
 import type { AdapterLoader, WireCall, WireEvent } from './wire.ts';
 
 /** A wait this short is worth it: the same model is asked once more. */
@@ -328,12 +329,7 @@ export class FallbackClient implements ModelClient {
   }
 
   /** False when the budget could not write it down. The hold then stays, and the run asks nobody again. */
-  async #settled(
-    gate: AttemptGate,
-    ticket: string,
-    bill: Parameters<AttemptGate['after']>[1],
-    ref: ModelRef,
-  ): Promise<boolean> {
+  async #settled(gate: AttemptGate, ticket: string, bill: Bill | null, ref: ModelRef): Promise<boolean> {
     try {
       await gate.after(ticket, bill);
       return true;
@@ -344,19 +340,16 @@ export class FallbackClient implements ModelClient {
     }
   }
 
-  /** What was sent counts in full, unless its cost is known or the vendor documents such an end as free. */
-  #bill(
-    p: Profile,
-    transport: Transport,
-    finish: Finish | null,
-    { quote, held }: Hold,
-  ): { usage: TokenUsage; costMicro: number; estimated: boolean } {
+  /** What was sent counts in full, unless its cost is known, or its end is free or taken to be. */
+  #bill(p: Profile, transport: Transport, finish: Finish | null, { quote, held }: Hold): Bill {
     const usage = finish?.usage ?? NOTHING;
     const end = {
       ...{ status: transport.failure?.status ?? null },
       ...(finish?.early === undefined ? {} : { early: finish.early }),
     };
     if (unbilled(this.#o.list, p, end)) return { usage, costMicro: 0, estimated: false };
+    if (assumedFree(end.status))
+      return { usage, costMicro: 0, estimated: true, assumedFreeMicro: held.micro };
     if (usage !== NOTHING)
       try {
         const { micro, estimated } = quote.exact(usage);
@@ -399,7 +392,14 @@ export class FallbackClient implements ModelClient {
       log().info('models.attempt', {
         ...{ provider: ref.provider, profile: profile.profile, model: ref.model, attempt },
         ...{ ms: clock.now() - began, status: transport.failure?.status ?? null },
-        ...{ costMicro: bill?.costMicro ?? 0, input, cachedRead, cacheWrite, output },
+        ...{
+          costMicro: bill?.costMicro ?? 0,
+          assumedFreeMicro: bill?.assumedFreeMicro,
+          input,
+          cachedRead,
+          cacheWrite,
+          output,
+        },
       });
       if (!written) return false;
       return bill === null ? null : { type: 'usage', ref, ...bill };
