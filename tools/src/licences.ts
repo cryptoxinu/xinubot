@@ -25,18 +25,25 @@ export function licenceAllowed(expression: string | null): boolean | null {
   const tokens = expression?.match(/[()]|[^\s()]+/g) ?? [];
   let at = 0;
   let valid = tokens.length > 0;
-  const term = (): boolean => {
+  const word = (): string | null => {
     const token = tokens[at++];
-    if (token === '(') {
+    if (token !== undefined && /^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(token) && !/^(AND|OR|WITH)$/.test(token))
+      return token;
+    valid = false;
+    return null;
+  };
+  const term = (): boolean => {
+    if (tokens[at] === '(') {
+      at++;
       const inner = either();
       if (tokens[at++] !== ')') valid = false;
       return inner;
     }
-    if (token === undefined || !/^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(token) || /^(AND|OR|WITH)$/.test(token))
-      valid = false;
-    if (tokens[at] !== 'WITH') return token !== undefined && ALLOWED.has(token);
+    const licence = word();
+    if (tokens[at] !== 'WITH') return licence !== null && ALLOWED.has(licence);
     // No exception to a licence is on the list, so an expression with one is refused, not unreadable.
-    at += 2;
+    at++;
+    word();
     return false;
   };
   const both = (): boolean => {

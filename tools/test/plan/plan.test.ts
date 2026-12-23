@@ -51,6 +51,10 @@ test('plan.tracker: each fault fails', () => {
     assert.notEqual(broken, progress);
     assert.ok(rules(broken).includes('tracker-header'));
   }
+  const twice = progress.replace('## Phase 1:', '## Phase 0: again\n\n## Phase 1:');
+  assert.ok(rules(twice).includes('tracker-phases'));
+  const trailing = progress.replace('## Phase 1:', `${header.exec(progress)?.[0]}\n## Phase 1:`);
+  assert.deepEqual(rules(trailing), ['tracker-header']);
   assert.deepEqual(rules(progress.replace(/^\| 6 \|.*\n/m, '')), ['tracker-gates']);
   const noBrief = briefs.filter((b) => !b.startsWith('L38-'));
   assert.deepEqual(

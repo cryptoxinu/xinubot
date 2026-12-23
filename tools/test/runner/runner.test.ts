@@ -27,6 +27,14 @@ test('runner: every package needs a test that ran', (t) => {
     put('proto', text);
     assert.equal(runTests(root, files, 'ignore'), 1, text);
   }
+  writeFileSync(join(root, 'shared.ts'), GOOD);
+  for (const text of [
+    "import { test } from 'node:test'; test(import.meta.filename, () => {});",
+    "import '../../../shared.ts';",
+  ]) {
+    put('proto', text);
+    assert.equal(runTests(root, files, 'ignore'), 0, text);
+  }
   put('proto', "import { test } from 'node:test'; test('a', () => { throw new Error('x'); });");
   assert.equal(runTests(root, files, 'ignore'), 1);
 });

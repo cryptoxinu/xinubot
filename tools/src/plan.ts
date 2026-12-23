@@ -51,28 +51,36 @@ export function checkTracker(progress: string, buildPlan: string, briefs: readon
   const lines = progress.split('\n');
   const rows = new Map<string, number>();
   let phase = '';
-  const headers = new Map<string, number>();
+  let headers = 0;
+  const phases: string[] = [];
+  const closePhase = (line: number): void => {
+    if (phase !== '' && headers !== 1) add('tracker-header', line, `${phase} needs one header of the brief`);
+  };
   for (const [i, line] of lines.entries()) {
     if (line.startsWith('## ')) {
+      closePhase(i);
       phase = /^## (Phase \d+):/.exec(line)?.[1] ?? '';
-      if (phase !== '') headers.set(phase, 0);
+      headers = 0;
+      if (phase !== '') phases.push(phase);
     }
     if (phase === '' || !line.startsWith('|') || /^\|[\s|:-]+\|$/.test(line)) continue;
     const row = cells(line);
     if (row.join('|') === PROGRESS_HEADER.join('|')) {
-      headers.set(phase, (headers.get(phase) ?? 0) + 1);
+      headers += 1;
       continue;
     }
     const [id = '', , status = '', session, , resume, blocking] = row;
-    if (headers.get(phase) !== 1)
-      add('tracker-header', i + 1, `${phase} has no header of the brief before this row`);
+    if (headers === 0) add('tracker-header', i + 1, `${phase} has a row before its header`);
     if (row.length !== PROGRESS_HEADER.length) add('tracker-cells', i + 1, id);
     if (rows.has(id)) add('tracker-twice', i + 1, id);
     rows.set(id, i + 1);
     if (!STATUSES.includes(status)) add('tracker-status', i + 1, id);
     if ([session, resume, blocking].some((c) => c !== '')) add('tracker-private-cell', i + 1, id);
   }
-  if (headers.size !== 7) add('tracker-phases', 1, 'not seven phases');
+  closePhase(lines.length);
+  if (phases.join() !== [0, 1, 2, 3, 4, 5, 6].map((n) => `Phase ${n}`).join()) {
+    add('tracker-phases', 1, 'the phases 0 to 6, each once and in order');
+  }
   const planned = plannedIds(buildPlan);
   for (const id of planned) {
     if (!rows.has(id)) add('tracker-missing', 1, id);
