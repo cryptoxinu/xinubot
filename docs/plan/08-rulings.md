@@ -15,7 +15,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 
 | Phase | Name | Lanes | What the owner can do at the end |
 |---|---|---|---|
-| 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate. |
+| 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in later phases and are not part of this gate (E4 in Phase 5 since R-191; E10 and E12 in Phase 4). |
 | 1 | Core | L01 to L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
 | 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. Nightly backup and a proven restore exist before the first real account is connected. |
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
@@ -1200,7 +1200,8 @@ segment again when it fires.
 the owner's rules, and a model that judges actions is one more thing to trust and pay for. The modes are `read_only`,
 `ask` and `run_everything`; step 8 of R-020 stays empty. In Phase 6 desktop control and the node it runs on (the owner's
 other Mac, because the host is normally locked) come first and are built, because the owner asked for them; the
-container tier, the macOS guest and vendor runtimes are each opened only when a real task has failed without them. L15's
+container tier, the macOS guest and vendor runtimes are each opened only when a real task has failed without them. (Since R-191
+the node joins in Phase 4 without its screen, and desktop control is built at the start of Phase 5.) L15's
 broad import follows L20a. Both suites, Google and Microsoft, are built (R-146). L27's automatic learning and L25c come
 last in Phase 5. A gate names for each command whether it runs locally, in the pull request or on the protected branch
 after the merge; a check that a later lane makes possible is listed there and not counted as passed here. The Mac Quick

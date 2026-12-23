@@ -125,6 +125,9 @@ These are the rules every lane is judged against. They come from the failures fo
   - `desktop.*`: observe (accessibility tree, screenshot), act (click, type, key, scroll, drag, set value), apps and
     windows, agent cursor overlay, takeover detection, stop.
   - `cred.*`: the credential broker (section 9).
+  - `docs.*` and `apps.*`: work on files of one app job (section 10). `docs` is PDFKit, Vision and `qpdf` in a worker
+    without network. `apps` runs fixed recipes against an app's own interface; it has no operation that takes script
+    text, and it reaches only the job's own folder.
   - `system.*`: session state (locked, on console, display), keep-awake assertion, permission health, notifications, and
     named secrets.
 - **The helper checks for itself.** At pairing it stores the phone's approval public key, after local authentication.
@@ -152,8 +155,8 @@ These are the rules every lane is judged against. They come from the failures fo
 - **Challenge handling.** Bot walls and CAPTCHAs are detected by page signals. The run waits in state `needs_owner`, the
   phone gets a card with a live view of that tab, the owner solves it, the run resumes. The tab is pinned for up to 24
   hours, and at most two are pinned at a time. If a restart loses the tab, the card says so. The agent never tries to
-  solve or evade a challenge. A live-view control session lasts 15 minutes, can be renewed, and is separate from the
-  tab's lease.
+  solve or evade a challenge. The browser is the first computer of the view (section 10): the owner takes control
+  with one tap, keeps it until "I'm done", and control is separate from the tab's lease.
 - **One way out.** Chrome is started with a filtering proxy inside `xinud` as its only route, with QUIC off and WebRTC
   limited to the proxy. The proxy resolves names itself, refuses private and loopback addresses, keeps the egress log,
   and needs a per-launch credential, so other accounts cannot use it. The same filter serves page fetches, connector
@@ -618,7 +621,7 @@ The answer is built in steps. A block is final, and a grant can only turn an ord
 - a new or changed automation, a new bot, enabling a script, installing an extension, raising a limit, a purge;
 - a permanent delete, a delete of more than 20 items, a shell command that code cannot judge, and a desktop action that
   sends, deletes, submits or confirms;
-- release of a stored credential at Tier 1.
+- release of a stored credential under "Ask me".
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -726,19 +729,20 @@ sync or a delivered push does not.
 ## 9. Credentials
 
 - The only tool a model has is `sign_in(account)`, which returns success or failure.
-- **Stages.** Each stage is switched on separately:
+- **Three ways, chosen by the owner for each account** (R-194, R-195):
 
-  | Tier | How it works | Available |
+  | Way | How it works | Available |
   |---|---|---|
-  | 0 | The owner signs in through live view and the session is reused. The bot never holds the password | With the browser itself |
-  | 1 | The broker fills a stored credential after a signed approval for each use | After its audit and the owner's signed acceptance, given once, of accepted risk 14 in `04-security.md` |
-  | 2 | A standing grant for one account, rate-limited and logged; codes read from mail or texts | Last, after an audit of its own and its own signed policy change |
+  | By hand | The owner signs in themselves in the view of the bot's browser, and the session is reused. The bot never holds the password | With the browser itself |
+  | Fill from Passwords | On the sign-in card the app shows two fields of its own; the system's AutoFill fills them from Apple Passwords after Face ID. The login goes to the helper, is typed into the exact site and is deleted | Lane L52 |
+  | A kept login | Stored only with the owner's tick "Keep it" and one signature. "Ask me": the broker fills it after a signed approval for each use. "By itself": a term of a mandate for one ordinary site, four uses a day, the first five shown | After the audits of L18a and L18b |
 
 - **How a fill works.** The helper looks up the secret and releases it only against a valid signed authority, to one
   small module in `xinud`. That module checks that the page's top-level origin matches the origin stored with the
   account, types the secret, submits, discards it, and clears the field on failure. The model receives no snapshot or
   screenshot until the password field has gone.
-- **One-time codes.** Seeds live with the stored credential and are used only once lane L18b is on. For codes sent by
+- **One-time codes.** A seed the owner typed into the secure form lives with the stored credential and is used only
+  once lane L18b is built; none is ever taken from Apple Passwords. For codes sent by
   mail or text a narrow extractor hands the newest code from the expected sender, for that account and after the sign-in
   began, to the broker only. It needs the signed authority of the sign-in it serves.
 - **Storage.** Secrets are in the data-protection Keychain in the app's access group, or read from one dedicated vault
@@ -754,9 +758,11 @@ sync or a delivered push does not.
   for that one sign-in. That store operation accepts only connector and MCP server names and cannot read. A local MCP
   server child receives its own secrets in its environment and nobody else's. No secret is ever in the daemon's
   environment or in a shell the agent can see.
-- **Apple Passwords** has no verified general interface for unattended use and is not automated. The owner copies chosen
-  logins into the agent's vault once. The owner's main vault, Apple Account, primary e-mail password and banking are
-  never in scope for unattended use.
+- **Apple Passwords** has no interface a program may read, and nothing reads it: no script, no keychain, no extension
+  in the bot's Chrome, no exported file. It is tied in through the system's own doors, each started by the owner:
+  AutoFill into the app's own fields, and Apple's transfer of selected entries to another app. A bot never creates,
+  changes or resets a password or a passkey. The Apple Account and a password manager's login are never stored; a bank
+  and the main mail account always ask; passkeys and second factors stay with the owner.
 
 ## 10. Reaching the world, in order of preference
 
@@ -792,7 +798,48 @@ permission, and an upgraded install once for each namespace. A tool answers `uns
 table. The Mac calendar store has no attendees and no invitation replies, so provider calendars do those. Each Apple
 source is an account like any other, so actions and triggers can refer to it.
 
-**Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (the
+**Apps the owner pays for** (R-190 to R-192). A bot asks for an app job by its kind. Code picks the route from a table
+in the signed build, lowest first: a **library** on the locked host, with no app; the app's **own interface**, through a
+fixed recipe in the helper on the app's home Mac; the app's **window**, through desktop control; and last the **owner**.
+A row is in the table only after ten of ten on fixture files, and every job ends with code reading the result back. On
+the host apps run in the installation's own account; on the owner's own Mac a job waits while the app is in the owner's
+hands, starts it hidden, shows a sign in the menu bar and stops within 2 seconds. A file from outside takes the library
+only. The table for Acrobat, which is not on the host today:
+
+| Job | With Acrobat | Without it | Needs a window | Nobody watching | Licence note |
+|---|---|---|---|---|---|
+| Read text, pages, information | Library | Library | No | Yes | None |
+| Combine, split, reorder, rotate, delete pages | Library; Acrobat's dictionary as second row | Library | No | Yes | None |
+| Recognise text in a scan | Library (Vision). Acrobat has no documented call for it | Library | No | Yes | None |
+| Compress | Library. Acrobat's "Optimize" has no documented call | Library | No | Yes | None |
+| Compare two files | Library: text and page pictures. Acrobat's "Compare Files" has no documented call | Library | No | Yes | None |
+| Read and fill a form; comments; flatten | Library; Acrobat's JavaScript as second row | Library | No | Yes | None |
+| The place to sign | Library: an empty field. Nothing signs | Library | No | Yes | Asking for e-signatures is a separate Adobe service and is not used |
+| PDF to Word, PDF to Excel | Acrobat's JavaScript `saveAs`, from one trusted function | Library, with a plainer layout, which the result says | No, if E10 confirms it hidden and locked | From the owner's request or a signed automation | One home; the owner's reading of the terms |
+| Redaction | Acrobat's JavaScript | Library only if E10 proves one; otherwise the owner | As above | As above | As above |
+| Add form fields at stated places | Acrobat's JavaScript | Library | As above | As above | As above |
+| Find the fields of a flat form; change text in place; sanitise | The window only: no documented call | The owner | Yes: an unlocked Mac, Phase 5 | No: the owner's Mac, shown and stoppable | The window is kept out of the view until the owner removes that mark |
+| Sign, certify, accept | Never | Never | | | Only the owner signs |
+
+Word, Excel and PowerPoint have large interfaces (compare, accept changes, data merge, recalculate, save as PDF), which
+Microsoft supports only with a person present: their rows run for a request of that conversation, and unattended work
+on such files is the library's (L45). Pages, Numbers and Keynote open and export. Preview adds nothing to the library.
+
+**Documents** (R-193). A bot writes a tree of typed blocks; code builds the file from it, the space's house style and a
+template, through the format code of L45. Values that come from a source are fields that code reads and places. After
+each build code renders the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at
+most. An edit names its targets and is discarded if anything else changed. Every build is a version. A file the bot
+makes loads nothing from outside. Only the owner signs.
+
+**The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface: a list, start and
+stop, frames, input, who holds control, and what changed since a hand-over. The first is the browser. The screen
+"Computer" in both apps shows the live picture with the task, the step and what comes next. Frames flow only while
+someone watches and are kept nowhere. Control has one holder and a counter; the place that delivers input is the only
+judge. The owner takes over with one tap, and with one Face ID where the computer holds a sign-in; while they hold
+control the bot can neither act nor observe, and every other viewer goes dark. "I'm done" hands back: the bot is told
+the site and the owner's own line, and must look again before it acts.
+
+**Desktop control** is the last route to an app and comes at the start of Phase 5, after spike E4. It targets, in order: a **node** (the
 owner's other Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
 machine** if one is ever built, and the host's own session only when the owner has chosen to leave it unlocked. A host
 is normally locked, and macOS refuses synthetic input in that state. The owner's own input on a machine pauses control
@@ -802,7 +849,8 @@ second.
 
 **Nodes.** A node is a paired device with the role `node`, for example the same helper on a second Mac. It dials in to
 xinud over the private network on a connection of its own, declares the namespaces it offers, and never receives the
-event stream. Using the phone as a node, with its camera, microphone and location, is "Later" and has no lane.
+event stream. The owner's other Mac joins in Phase 4 for app jobs, without its screen; the screen follows with desktop
+control. Using the phone as a node, with its camera, microphone and location, is "Later" and has no lane.
 
 **The agent's own computer** is three things of increasing weight: a sandboxed workspace folder with a shell that can
 only write there; a Linux container; and a macOS virtual machine. The last two are each opened only when a real task has
@@ -868,6 +916,9 @@ tier exists.
 | xinud idle memory | at or under 150 MB resident |
 | Helper idle memory | at or under 60 MB |
 | Start | ready to serve within 3 seconds, also when a module hangs |
+| App jobs | median fixture job at most 20 processor-seconds; worker at or under 300 MB; Stop within 2 seconds; nothing running with no job queued |
+| The view | first picture within 1.5 seconds at home and 3 on mobile data; input within 300 ms of the take; watched and still at most 3 percent of one core, moving at most 35 percent; not watched: zero frames, capture sessions and timers |
+| Hand-overs | zero events lost, doubled or misdirected in 100 |
 | Idle model calls and child processes | zero |
 | Fixed prefix (tools + system) | at or under 7,000 tokens; at most 20 always-loaded tools |
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
@@ -896,7 +947,9 @@ owner interventions.
 - Teams, sharing and billing. A public marketplace. Cloud pods. A graph database or an external memory service.
 - Payments and purchases, shopping and paid bookings included. Tracking a booking is in; buying is a hard block.
 - Stealth browsing, fingerprint spoofing and CAPTCHA solving.
-- Automating Apple Passwords, or reading from it. Standing grants for group texts.
+- Reading or scripting Apple Passwords, or reading an exported password file. Standing grants for group texts.
+- Model-written scripts for an app. A vendor's cloud service as a route for an app job. Signing for the owner. Opening
+  a file from outside in an app of the owner. A recording of the view by default. "Show me once" is "later".
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
 - Any use of a subscription login outside the vendor's own runtime. A general unsandboxed host shell as a default.
