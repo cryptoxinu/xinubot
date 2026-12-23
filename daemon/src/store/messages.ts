@@ -1,0 +1,173 @@
+import type { Json, MessageBlock, MessageRecord, Origin } from '@xinu/proto';
+import { validateMessageBlock } from '@xinu/proto/validators';
+import { addRef } from './blob-rows.ts';
+import { append } from './events.ts';
+import { mirrorMessage } from './fts.ts';
+import { MAX_TEXT, cleanRanged, putState, readState } from './owner-state.ts';
+import { type Open, cleaned, fail, maybe, requireOrigin, text } from './tx.ts';
+
+const SPOKEN_KINDS = ['typed', 'spoken', 'pasted', 'quoted'];
+
+export interface NewMessage {
+  id?: string;
+  threadId: string;
+  role: 'owner' | 'bot' | 'system' | 'peer';
+  source: 'owner' | 'automation' | 'bot' | 'system';
+  origin: Origin;
+  blocks: MessageBlock[];
+  runId?: string;
+}
+export interface OwnerMessage {
+  deviceId: string;
+  clientOpId: string;
+  threadId: string;
+  blocks: MessageBlock[];
+  composerRev?: number;
+  stops?: string;
+}
+
+function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void {
+  if (blocks.length === 0) fail('invalid_argument', 'a message needs a block');
+  for (const b of blocks) {
+    if (b.type === 'text') {
+      if (b.text.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
+      if (fromOwner && !SPOKEN_KINDS.includes(b.inputKind ?? ''))
+        fail('invalid_argument', 'inputKind is required');
+      for (const r of b.ranges ?? []) {
+        const whole = Number.isInteger(r.start) && Number.isInteger(r.end);
+        if (!whole || r.start < 0 || r.end <= r.start || r.end > b.text.length) {
+          fail('invalid_argument', 'a range lies outside its text');
+        }
+      }
+    } else if (fromOwner && (b.type !== 'attachment' || b.inputKind !== 'attached')) {
+      fail('invalid_argument', 'inputKind is required');
+    }
+  }
+}
+
+function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
+  // The words are cleaned once, together with the ranges that point into them.
+  const rest = b.type === 'text' ? { ...b, text: '' } : b;
+  let block = cleaned(o, rest as unknown as Json) as unknown as MessageBlock;
+  if (b.type === 'text' && block.type === 'text') {
+    const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? []);
+    if (words.length > MAX_TEXT) {
+      fail(
+        'invalid_argument',
+        'the text is too long once its secrets are replaced by notes. Send it in parts',
+      );
+    }
+    block = { ...block, text: words, ...(b.ranges === undefined ? {} : { ranges }) };
+  }
+  // The client has to be able to read what is stored.
+  if (!validateMessageBlock(block)) {
+    const { path = '', rule = '' } = validateMessageBlock.faults[0] ?? {};
+    return fail('invalid_argument', `a block has the wrong form: ${rule} at ${path || 'the top'}`);
+  }
+  return block;
+}
+
+interface Row {
+  id: string;
+  threadId: string;
+  role: NewMessage['role'];
+  source: NewMessage['source'];
+  origin: Origin;
+  blocks: MessageBlock[];
+  deviceId?: string;
+  clientOpId?: string;
+  runId?: string;
+}
+
+/** Writes the row, its mirror, its hold on attached files and its event. */
+function insert(o: Open, m: Row): number {
+  const blocks = m.blocks.map((b) => cleanBlock(o, b));
+  const at = o.clock.now();
+  o.db
+    .prepare(
+      `INSERT INTO messages (id, thread_id, role, source, blocks, device_id, client_op_id, run_id, origin, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run([
+      ...[m.id, m.threadId, m.role, m.source, JSON.stringify(blocks)],
+      ...[m.deviceId ?? null, m.clientOpId ?? null, m.runId ?? null, m.origin, at],
+    ]);
+  mirrorMessage(o.db, m.id, blocks);
+  for (const b of blocks) if (b.type === 'attachment') addRef(o.db, b.blob);
+  const message: MessageRecord = {
+    ...{ id: m.id, threadId: m.threadId, role: m.role, source: m.source, origin: m.origin },
+    ...{ blocks, createdAt: at },
+    ...maybe('deviceId', m.deviceId),
+    ...maybe('clientOpId', m.clientOpId),
+    ...maybe('runId', m.runId),
+  };
+  o.inboxTouched = true;
+  return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;
+}
+
+/** A message that code or a bot writes. The owner's own words come in through `acceptOwnerMessage` alone. */
+export function putMessage(o: Open, m: NewMessage): void {
+  requireOrigin(m.origin);
+  if (m.origin === 'owner') fail('invalid_argument', 'only a message of the owner has the origin owner');
+  if (m.role === 'owner' || m.source === 'owner')
+    fail('invalid_argument', 'this is not a message of the owner');
+  checkBlocks(m.blocks, false);
+  insert(o, { ...m, id: m.id ?? o.newId('msg') });
+}
+
+/**
+ * Accepts what the owner sent: the message, the run that will read it, and their events. A thread has at most one run
+ * waiting and one at work, so a message joins the one that is there; the engine takes it in later (L03).
+ */
+export function acceptOwnerMessage(
+  o: Open,
+  m: OwnerMessage,
+): { messageId: string; runId: string; seq: number } {
+  const thread = o.db.prepare('SELECT bot, space, archived_at FROM threads WHERE id = ?').get([m.threadId]);
+  if (thread === undefined) return fail('not_found', 'no such thread');
+  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  checkBlocks(m.blocks, true);
+  const messageId = o.newId('msg');
+  const seq = insert(o, {
+    ...{
+      id: messageId,
+      threadId: m.threadId,
+      blocks: m.blocks,
+      role: 'owner',
+      source: 'owner',
+      origin: 'owner',
+    },
+    ...{ deviceId: m.deviceId, clientOpId: m.clientOpId },
+    ...(m.stops === undefined ? {} : { runId: m.stops }),
+  });
+  const composer = `unsent:${m.threadId}`;
+  if (m.composerRev !== undefined && readState(o.db, composer)?.rev === m.composerRev) {
+    putState(o, { key: composer, value: null, deviceId: m.deviceId });
+  }
+  if (m.stops !== undefined) return { messageId, runId: m.stops, seq };
+
+  const there = o.db
+    .prepare(
+      `SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
+       ORDER BY state = 'queued' LIMIT 1`,
+    )
+    .get([m.threadId]);
+  if (there !== undefined) return { messageId, runId: text(there, 'id'), seq };
+
+  const runId = o.newId('run');
+  o.db
+    .prepare(
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+         spent_micro, generation, created_at)
+       VALUES (:id, :id, :thread, :bot, :space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, :at)`,
+    )
+    .run({
+      id: runId,
+      thread: m.threadId,
+      bot: text(thread, 'bot'),
+      space: text(thread, 'space'),
+      at: o.clock.now(),
+    });
+  append(o, { type: 'run.state', threadId: m.threadId, payload: { runId, state: 'queued' } });
+  return { messageId, runId, seq };
+}

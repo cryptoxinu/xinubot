@@ -22,7 +22,11 @@ DerivedData/
 *.xcresult
 apps/*/*.xcodeproj/
 xcuserdata/
-.swiftpm/
+**/.swiftpm/*
+# A package with two products needs a shared scheme, or `xcodebuild test -scheme` finds no tests
+!**/.swiftpm/xcode/
+**/.swiftpm/xcode/*
+!**/.swiftpm/xcode/xcshareddata/
 
 # Programs fetched by `pnpm install`
 /tools/.cache/

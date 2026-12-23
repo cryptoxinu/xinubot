@@ -1,0 +1,52 @@
+import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
+import type { Tx } from './store/index.ts';
+
+export interface Clock {
+  now(): number;
+  setTimer(ms: number, fn: () => void): { cancel(): void };
+}
+
+export type RedactPlace = 'store' | 'provider' | 'log';
+export type RedactKind = 'private_key' | 'api_key' | 'token' | 'password' | 'card_number' | 'one_time_code';
+export interface RedactHit {
+  kind: RedactKind;
+  count: number;
+}
+/** Where text changed: `start` and `end` in the old text, `length` of what stands there now. */
+export interface RedactEdit {
+  start: number;
+  end: number;
+  length: number;
+}
+export interface Redactor {
+  redact(text: string, place: RedactPlace): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
+  redactJson(v: Json, place: RedactPlace): { value: Json; hits: RedactHit[] };
+}
+
+/** Writes an audit row in the caller's transaction. Throws when it cannot, so that the caller's work fails too. */
+export interface AuditSink {
+  append(t: Tx, e: { kind: string; body: JsonObject }): void;
+}
+
+/** Implemented by the run engine (L03). */
+export interface EngineControl {
+  /** Work may be waiting in this thread. */
+  notify(threadId: string): void;
+  steer(runId: string, messageId: string): void;
+  cancel(runId: string, by: string): void;
+  /** The run that this owner message stops, if it does. */
+  stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
+  pause(by: string): Promise<void>;
+  resume(by: string): Promise<void>;
+}
+
+export interface CallContext {
+  deviceId: string;
+  kind: DeviceKind;
+  epoch: number;
+  signed?: OwnerBody;
+}
+
+/** Marks a stand-in that only a development build may use as the owner of a port. */
+export const STUB = Symbol('stub');
+export const isStub = (v: unknown): boolean => typeof v === 'object' && v !== null && STUB in v;

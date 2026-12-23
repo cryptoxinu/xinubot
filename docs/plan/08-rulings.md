@@ -18,7 +18,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 | 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate. |
 | 1 | Core | L01 to L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
 | 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. Nightly backup and a proven restore exist before the first real account is connected. |
-| 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38 | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
+| 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
 | 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
@@ -1302,16 +1302,28 @@ touches the draft only when the draft has not changed since.
 ## 15. Rules from the owner's answers
 
 **R-145. A wiki the bots keep.** Beside facts and stored messages each space has pages that a model writes and keeps
-current from sources that never change, after the public "LLM wiki" note (lane L38). Code decides what deserves a page
-and checks each line: it names a source that was read, and its numbers, dates and addresses stand there. A page is never
-a fact, a rule, a voice or part of the prefix, and the owner's facts win over it. Automatic recall uses only lines that
-rest on nothing `untrusted`; the others are read on request and bring the labels of their sources. Sensitive items and
-payment details are never on a page. Forget and purge cover pages. The lane merges only when questions that need several
-sources are answered better with the wiki, at half the tokens read.
+current from sources that never change, after the public "LLM wiki" note (lane L38). The sources are the mail of that
+space (L38a) and what the owner gives it (L38b): text files and web pages the owner adds by hand, each stored once, and
+the owner's own messages in chats of that space, never from a private thread or from what one bot was told alone. All of
+it only once the owner has switched the wiki of that space on. No model decides to add a source: an address is taken
+from the owner's own act alone and fetched once through L16. Code decides what deserves a page and checks each line a
+model writes: it names sources that were sent to the call that wrote it, and each holds the line's numbers, dates and
+addresses. A page is derived text in table rows. It is never a fact, a rule, a voice or part of the prefix, no line of
+it enters automatic recall, and the owner's facts are shown first and win over it. Reading a page is a tool call that is
+always `private` and `untrusted` and brings the labels of every source worked into it. A page is no proof, and nothing
+checks a draft against one. The `wiki` tool only reads: it takes no file and no address, and the four internal writes of
+SEC-027 stay four. Sensitive items and payment details are never on a page. The owner can correct a line; it then is the
+owner's, the nightly job never changes it, and a later source that disagrees is shown beside it. Forget hides a line, a
+page or what was made from a chat message in place, and its undo returns all of it. Purge goes by source: every page the
+source was worked into is emptied, the owner's corrections on it too, which the card lists first, and is written again
+from the others; the message is never taken again. One allowance for each owner-local date, 20 attempts at a provider
+and 0.10 dollars, covers both spaces, fail-overs, retries and rebuilt pages. The lane merges only when questions that
+need several sources are answered better with the wiki, at half the tokens read. (Amended after the audits of the brief,
+CHANGES 6, 7, 10 and 11.)
 
-**R-146. Both suites, and Slack when it is there.** The owner has accounts at Google and at Microsoft 365, so L36a,
-L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected first is
-that of the Personal mail account. Several mail accounts may be connected in each space. The owner has no Slack access
-yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
-workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
-spike E5 until the owner has it.
+**R-146. Both suites, and Slack when it is there.** An installation may hold accounts at Google and at Microsoft 365, so
+L36a, L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected
+first is that of the Personal mail account. Several mail accounts may be connected in each space. No gate depends on a
+real Slack workspace: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits
+for a real workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the
+sense of spike E5 until a workspace is connected.

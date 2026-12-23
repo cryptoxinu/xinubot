@@ -1,0 +1,334 @@
+import { BUILD_KIND } from './build-info.ts';
+import { withDeadline } from './clock.ts';
+import { XinuError } from './errors.ts';
+import type { Logger } from './log.ts';
+import { withoutNetwork, withoutNetworkUntil } from './offline.ts';
+import { type Clock, type Redactor, isStub } from './ports.ts';
+import { emptyRegistries, ownerIn, registeringAs } from './registry.ts';
+import type { BlobStore, OpenedStore, Store } from './store/index.ts';
+import { type Health, Works } from './works.ts';
+
+/** What modules give each other. Each lane adds its ports by declaration merging. */
+export interface PortMap {
+  redactor: Redactor;
+  blobs: BlobStore;
+}
+type Port = keyof PortMap;
+
+export interface Host {
+  clock: Clock;
+  log: Logger;
+  /** From step `reconcile` on; reading it in `wire` throws. */
+  readonly store: Store;
+  /** In `wire` only, once for each port. */
+  provide<K extends Port>(k: K, v: PortMap[K]): void;
+  /** From `reconcile` on, as `optional`. */
+  port<K extends Port>(k: K): PortMap[K];
+  optional<K extends Port>(k: K): PortMap[K] | null;
+  /**
+   * In `wire` only: what this module registers with another one's port. All run once every module has been wired and
+   * before the registries close, in array order. One for an optional port that nobody provides is dropped (R-137).
+   */
+  extend<K extends Port>(k: K, fn: (p: PortMap[K]) => void): void;
+  /** Resolves when each module, by name, has ended its first try: started, or switched off. */
+  settled(modules: string[]): Promise<Record<string, 'ready' | 'off'>>;
+  /** For a tool call that needs a module: starts it at once when its turn has not come, and waits for that try. */
+  need(module: string): Promise<'ready' | 'off'>;
+  /** The state of each module, with the sentence that says why one is off. */
+  health(): Health[];
+  /** The module that registered this; null: nobody (R-143). */
+  moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null;
+}
+
+/** One try of a module's `work`. `live()` is false once a later try began or the module was switched off. */
+export interface Try {
+  gen: number;
+  signal: AbortSignal;
+  live(): boolean;
+}
+
+export interface DaemonModule {
+  name: string;
+  core: boolean;
+  requires: Port[];
+  wire(h: Host): void;
+  /** Core modules only: from local data, without the network. */
+  reconcile?(h: Host): Promise<void>;
+  work?(h: Host, t: Try): Promise<void>;
+  /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left. */
+  stop?(deadline: number): Promise<void>;
+}
+/** `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do. */
+export interface ModuleEntry {
+  module: DaemonModule;
+  whenPaused?: true;
+}
+
+type Undo = () => void | Promise<void>;
+/** The steps that are not about modules. Each may return what takes it back, at a stop or a failed start. */
+export interface Steps {
+  guard(): void | Promise<void>;
+  helper(): Undo | void | Promise<Undo | void>;
+  restore(): Undo | void | Promise<Undo | void>;
+  store(): OpenedStore | Promise<OpenedStore>;
+  serve(h: Host, d: Running): Undo | void | Promise<Undo | void>;
+}
+
+export interface Running {
+  /** As `Host.need`. */
+  need(module: string): Promise<'ready' | 'off'>;
+  health(): Health[];
+  /** Begins the modules that a paused start left out. The event `system.resumed` does the same. */
+  resume(): void;
+  stop(): Promise<void>;
+}
+
+export interface StartOptions {
+  clock: Clock;
+  log: Logger;
+  entries: readonly ModuleEntry[];
+  steps: Steps;
+  buildKind?: typeof BUILD_KIND;
+}
+
+const STOP_MS = 10_000;
+/** The part of it that is kept for letting go of the helper, the lock and the store. */
+const CLOSE_MS = 500;
+
+/** Keeps the ports. They are handed over while the modules are wired and used from then on. */
+class Wiring implements Host {
+  readonly clock: Clock;
+  readonly log: Logger;
+  readonly #release: boolean;
+  readonly #ports = new Map<Port, { value: unknown; module: string }>();
+  readonly #extensions: { module: string; port: Port; fn: (p: never) => void }[] = [];
+  #store: Store | null = null;
+  #current: string | null = null;
+  /** Set when the modules have been reconciled. */
+  works: Works | null = null;
+
+  constructor(o: { clock: Clock; log: Logger; release: boolean }) {
+    this.clock = o.clock;
+    this.log = o.log;
+    this.#release = o.release;
+  }
+
+  get store(): Store {
+    if (this.#store === null)
+      throw new XinuError('conflict', 'the store is not read while the modules are wired');
+    return this.#store;
+  }
+
+  #wiringNow(what: string): string {
+    if (this.#current === null)
+      throw new XinuError('conflict', `${what} came after the registries had closed`);
+    return this.#current;
+  }
+
+  provide<K extends Port>(k: K, v: PortMap[K]): void {
+    const module = this.#wiringNow(`the port ${k}`);
+    const there = this.#ports.get(k);
+    if (there !== undefined) {
+      throw new XinuError('conflict', `the port ${k} belongs to ${there.module}; ${module} provides it too`);
+    }
+    if (this.#release && isStub(v))
+      throw new XinuError('unsupported', `the port ${k} of ${module} is a stand-in`);
+    this.#ports.set(k, { value: v, module });
+  }
+
+  port<K extends Port>(k: K): PortMap[K] {
+    const p = this.optional(k);
+    if (p === null) throw new XinuError('unsupported', `nobody provides the port ${k}`);
+    return p;
+  }
+
+  optional<K extends Port>(k: K): PortMap[K] | null {
+    if (this.#store === null)
+      throw new XinuError('conflict', `the port ${k} is not used while the modules are wired`);
+    return (this.#ports.get(k)?.value as PortMap[K] | undefined) ?? null;
+  }
+
+  #begun(): Works {
+    if (this.works === null) throw new XinuError('conflict', 'no module has started yet');
+    return this.works;
+  }
+
+  async settled(modules: string[]): Promise<Record<string, 'ready' | 'off'>> {
+    return this.#begun().settled(modules);
+  }
+
+  async need(module: string): Promise<'ready' | 'off'> {
+    return this.#begun().need(module);
+  }
+
+  health(): Health[] {
+    return this.#begun().health();
+  }
+
+  extend<K extends Port>(k: K, fn: (p: PortMap[K]) => void): void {
+    this.#extensions.push({ module: this.#wiringNow(`an extension of ${k}`), port: k, fn });
+  }
+
+  moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null {
+    return what === 'port' ? (this.#ports.get(key as Port)?.module ?? null) : ownerIn(what, key);
+  }
+
+  #as(module: string, fn: () => unknown): void {
+    this.#current = module;
+    try {
+      const result = withoutNetwork(() => registeringAs(module, fn));
+      if (result instanceof Promise) {
+        result.catch(() => undefined);
+        throw new XinuError('invalid_argument', 'wiring must be synchronous');
+      }
+    } catch (e) {
+      throw named(module, e);
+    } finally {
+      this.#current = null;
+    }
+  }
+
+  wire(modules: readonly DaemonModule[], store: Store): void {
+    emptyRegistries();
+    const names = new Set<string>();
+    for (const m of modules) {
+      if (names.has(m.name)) throw named(m.name, new XinuError('conflict', 'it is in the list twice'));
+      names.add(m.name);
+      if (!m.core && m.reconcile !== undefined) {
+        throw named(m.name, new XinuError('invalid_argument', 'only a core module may reconcile'));
+      }
+    }
+    for (const m of modules) this.#as(m.name, () => m.wire(this));
+    for (const m of modules) {
+      const missing = m.requires.find((k) => !this.#ports.has(k));
+      if (missing !== undefined) {
+        throw named(m.name, new XinuError('unsupported', `nobody provides the port ${missing} it needs`));
+      }
+    }
+    for (const { module, port, fn } of this.#extensions) {
+      const p = this.#ports.get(port);
+      if (p !== undefined) this.#as(module, () => fn(p.value as never));
+    }
+    this.#store = store;
+  }
+}
+
+/** One sentence that is safe to show and to log: our own message, or only the kind of the error. */
+export function sentence(e: unknown): string {
+  if (e instanceof XinuError) return e.message;
+  const code = (e as { code?: unknown } | null)?.code;
+  return `it failed with ${typeof code === 'string' ? code : e instanceof Error ? e.name : 'an unknown error'}`;
+}
+const codeOf = (e: unknown): XinuError['code'] => (e instanceof XinuError ? e.code : 'tool_failed');
+const named = (module: string, e: unknown): XinuError =>
+  new XinuError(codeOf(e), `${module}: ${sentence(e)}`);
+
+/**
+ * The modules in the order they stop, the last of the list first. Core modules build on one another, so each has a turn
+ * of its own; the others are told together.
+ */
+function stopTurns(modules: readonly DaemonModule[]): DaemonModule[][] {
+  const turns: DaemonModule[][] = [];
+  let open = false;
+  for (const m of modules.filter((x) => x.stop !== undefined).toReversed()) {
+    if (open && !m.core) turns.at(-1)?.push(m);
+    else turns.push([m]);
+    open = !m.core;
+  }
+  return turns;
+}
+
+/** Starts the daemon in the eight steps of R-101. A failure before `work` takes everything back and names itself. */
+export async function start(o: StartOptions): Promise<Running> {
+  const { clock, log, steps } = o;
+  const modules = o.entries.map((e) => e.module);
+  const undo: Undo[] = [];
+  const step = async <T>(name: string, fn: () => T | Promise<T>): Promise<T> => {
+    const began = clock.now();
+    try {
+      const result = await fn();
+      log.info('start.step', { step: name, ms: clock.now() - began });
+      return result;
+    } catch (e) {
+      log.error('start.failed', e, { step: name });
+      for (const back of undo.reverse()) {
+        try {
+          await back();
+        } catch (failure) {
+          log.error('start.undo', failure, { step: name });
+        }
+      }
+      throw new XinuError(codeOf(e), `The start stopped at the step ${name}. ${sentence(e)}`);
+    }
+  };
+  const keep = async (made: Undo | void | Promise<Undo | void>): Promise<void> => {
+    const back = await made;
+    if (back !== undefined) undo.push(back);
+  };
+
+  const host = new Wiring({ clock, log, release: (o.buildKind ?? BUILD_KIND) === 'release' });
+  await step('guard', () => steps.guard());
+  await step('helper', () => keep(steps.helper()));
+  await step('restore', () => keep(steps.restore()));
+  const store = await step('store', () => steps.store());
+  undo.push(() => store.close());
+  await step('wire', () => host.wire(modules, store));
+  await step('reconcile', () =>
+    withoutNetworkUntil(async () => {
+      for (const m of modules) {
+        try {
+          await m.reconcile?.(host);
+        } catch (e) {
+          throw named(m.name, e);
+        }
+      }
+    }),
+  );
+
+  const works = new Works({ host, entries: o.entries });
+  host.works = works;
+  store.onCommit((events) => {
+    if (events.some((e) => e.type === 'system.resumed')) works.begin({ paused: false });
+  });
+  let stopping: Promise<void> | null = null;
+  let stopServing: Undo | void;
+  const running: Running = {
+    need: (name) => works.need(name),
+    health: () => works.health(),
+    resume: () => works.begin({ paused: false }),
+    stop: () => (stopping ??= stop()),
+  };
+  async function stop(): Promise<void> {
+    const deadline = clock.now() + STOP_MS;
+    const late = (): Error => new XinuError('timeout', 'it was left behind');
+    const end = async (name: string, until: number, fn: () => void | Promise<void>): Promise<void> => {
+      try {
+        const work = Promise.resolve(fn());
+        await withDeadline(clock, Math.max(0, until - clock.now()), work, late);
+      } catch (e) {
+        log.error('stop.failed', e, { module: name });
+      }
+    };
+    works.close();
+    const turns = stopTurns(modules);
+    // Each turn gets an even part of what is left, so one that hangs takes nothing from those after it.
+    const share = (left: number): number =>
+      clock.now() + Math.floor(Math.max(0, deadline - CLOSE_MS - clock.now()) / left);
+    await end('serve', share(turns.length + 1), () => stopServing?.());
+    for (const [i, turn] of turns.entries()) {
+      const until = share(turns.length - i);
+      await Promise.all(turn.map((m) => end(m.name, until, () => m.stop?.(until))));
+    }
+    for (const back of undo.reverse()) await end('store', deadline, back);
+    log.info('stop.done', { ms: clock.now() - deadline + STOP_MS });
+  }
+  await step('serve', async () => {
+    stopServing = await steps.serve(host, running);
+  });
+  const paused = store.readTx(
+    (r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1',
+  );
+  works.begin({ paused });
+  log.info('start.step', { step: 'work', paused });
+  return running;
+}

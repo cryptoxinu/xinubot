@@ -1,0 +1,73 @@
+[
+  {
+    "name": "a type of event",
+    "type": "EventFrame",
+    "value": { "seq": 7, "at": 1800000000, "type": "garden.watered", "payload": { "litres": 3 } },
+    "decoded": {
+      "seq": 7,
+      "at": 1800000000,
+      "type": "unknown",
+      "raw": { "seq": 7, "at": 1800000000, "type": "garden.watered", "payload": { "litres": 3 } }
+    }
+  },
+  {
+    "name": "a kind of card",
+    "type": "CardRecord",
+    "value": {
+      "id": "crd_01JZ0000000000000000000000",
+      "threadId": "thr_01JZ0000000000000000000000",
+      "state": "resolved",
+      "createdBy": "bot",
+      "kind": "garden",
+      "body": { "beds": [1, 2] }
+    },
+    "decoded": {
+      "id": "crd_01JZ0000000000000000000000",
+      "threadId": "thr_01JZ0000000000000000000000",
+      "state": "resolved",
+      "createdBy": "bot",
+      "kind": "unknown",
+      "raw": {
+        "id": "crd_01JZ0000000000000000000000",
+        "threadId": "thr_01JZ0000000000000000000000",
+        "state": "resolved",
+        "createdBy": "bot",
+        "kind": "garden",
+        "body": { "beds": [1, 2] }
+      }
+    }
+  },
+  {
+    "name": "a type of message block",
+    "type": "MessageBlock",
+    "value": { "type": "drawing", "strokes": [[0, 1]] },
+    "decoded": {
+      "type": "unknown",
+      "kind": "unknown",
+      "channel": "unknown",
+      "raw": { "type": "drawing", "strokes": [[0, 1]] }
+    }
+  },
+  {
+    "name": "a value of an enum",
+    "type": "DeviceRecord",
+    "value": {
+      "id": "dev_01JZ0000000000000000000000",
+      "name": "Desk",
+      "kind": "toaster",
+      "state": "enrolled",
+      "canApprove": false,
+      "hostInstalled": true,
+      "presence": "idle"
+    },
+    "decoded": {
+      "id": "dev_01JZ0000000000000000000000",
+      "name": "Desk",
+      "kind": "unknown",
+      "state": "enrolled",
+      "canApprove": false,
+      "hostInstalled": true,
+      "presence": "idle"
+    }
+  }
+]

@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.json",
+  "$defs": {
+    "ThreadId": {
+      "type": "string",
+      "pattern": "^thr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["thr_01JZ0000000000000000000000"]
+    },
+    "MessageId": {
+      "type": "string",
+      "pattern": "^msg_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["msg_01JZ0000000000000000000000"]
+    },
+    "RunId": {
+      "type": "string",
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["run_01JZ0000000000000000000000"]
+    },
+    "StepId": {
+      "type": "string",
+      "pattern": "^stp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["stp_01JZ0000000000000000000000"]
+    },
+    "ActionId": {
+      "type": "string",
+      "pattern": "^act_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["act_01JZ0000000000000000000000"]
+    },
+    "ApprovalId": {
+      "type": "string",
+      "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["apr_01JZ0000000000000000000000"]
+    },
+    "CardId": {
+      "type": "string",
+      "pattern": "^crd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["crd_01JZ0000000000000000000000"]
+    },
+    "DraftId": {
+      "type": "string",
+      "pattern": "^drf_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["drf_01JZ0000000000000000000000"]
+    },
+    "DeviceId": {
+      "type": "string",
+      "pattern": "^dev_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dev_01JZ0000000000000000000000"]
+    },
+    "OccurrenceId": {
+      "type": "string",
+      "pattern": "^occ_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["occ_01JZ0000000000000000000000"]
+    },
+    "FactId": {
+      "type": "string",
+      "pattern": "^fct_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fct_01JZ0000000000000000000000"]
+    },
+    "ChunkId": {
+      "type": "string",
+      "pattern": "^chk_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["chk_01JZ0000000000000000000000"]
+    },
+    "EntityId": {
+      "type": "string",
+      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["ent_01JZ0000000000000000000000"]
+    },
+    "ProposalId": {
+      "type": "string",
+      "pattern": "^prp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["prp_01JZ0000000000000000000000"]
+    },
+    "TombstoneId": {
+      "type": "string",
+      "pattern": "^tmb_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["tmb_01JZ0000000000000000000000"]
+    },
+    "StyleEventId": {
+      "type": "string",
+      "pattern": "^sty_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["sty_01JZ0000000000000000000000"]
+    },
+    "TaskId": {
+      "type": "string",
+      "pattern": "^tsk_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["tsk_01JZ0000000000000000000000"]
+    },
+    "RecordId": {
+      "type": "string",
+      "pattern": "^rec_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["rec_01JZ0000000000000000000000"]
+    },
+    "WikiSourceId": {
+      "type": "string",
+      "pattern": "^wks_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wks_01JZ0000000000000000000000"]
+    },
+    "WikiPageId": {
+      "type": "string",
+      "pattern": "^wkp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wkp_01JZ0000000000000000000000"]
+    },
+    "WikiLineId": {
+      "type": "string",
+      "pattern": "^wkl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wkl_01JZ0000000000000000000000"]
+    },
+    "LeaseId": {
+      "type": "string",
+      "pattern": "^lse_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["lse_01JZ0000000000000000000000"]
+    },
+    "GrantId": {
+      "type": "string",
+      "pattern": "^grt_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["grt_01JZ0000000000000000000000"]
+    },
+    "AccountId": {
+      "type": "string",
+      "pattern": "^acc_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["acc_01JZ0000000000000000000000"]
+    },
+    "FolderId": {
+      "type": "string",
+      "pattern": "^fld_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fld_01JZ0000000000000000000000"]
+    },
+    "Slug": {
+      "description": "A bot, space, voice, automation, skill or tracker.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "maxLength": 64,
+      "examples": ["primary"]
+    },
+    "Sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64,
+      "examples": ["0000000000000000000000000000000000000000000000000000000000000001"]
+    },
+    "ClientOpId": {
+      "description": "Made by the client, once for each mutation.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "maxLength": 64,
+      "examples": ["op-1"]
+    },
+    "Millis": { "description": "UTC milliseconds.", "type": "integer", "minimum": 0 },
+    "JsonObject": { "description": "A free-form JSON object.", "type": "object", "x-json": true },
+    "DeviceKind": { "type": "string", "enum": ["phone", "mac", "cli", "node"] },
+    "Origin": { "type": "string", "enum": ["owner", "agent", "untrusted", "imported", "system"] },
+    "Effect": { "type": "string", "enum": ["read", "internal_write", "external_effect"] },
+    "Mode": { "type": "string", "enum": ["read_only", "ask", "run_everything"] },
+    "Channel": { "type": "string", "enum": ["mail", "slack", "text"] },
+    "InputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted", "attached"] },
+    "Labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spaces", "private", "untrusted", "privateSources"],
+      "properties": {
+        "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
+        "private": { "type": "boolean" },
+        "untrusted": { "type": "boolean" },
+        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
+      }
+    },
+    "Attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "sha256"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "sha256": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "unauthenticated",
+        "device_revoked",
+        "bad_signature",
+        "stale_epoch",
+        "stale_policy",
+        "snapshot_required",
+        "pairing_pending",
+        "not_found",
+        "conflict",
+        "superseded",
+        "invalid_argument",
+        "ambiguous_target",
+        "policy_blocked",
+        "needs_approval",
+        "approval_expired",
+        "approval_mismatch",
+        "duplicate_unresolved",
+        "use_search",
+        "out_of_budget",
+        "price_unknown",
+        "provider_capacity",
+        "provider_not_allowed",
+        "provider_auth",
+        "provider_quota",
+        "context_too_long",
+        "provider_error",
+        "tool_failed",
+        "timeout",
+        "outcome_unknown",
+        "permission_missing",
+        "host_locked",
+        "node_offline",
+        "needs_sign_in",
+        "challenge",
+        "challenge_lost",
+        "lease_limit",
+        "stale_reference",
+        "voice_not_qualified",
+        "paused",
+        "disk_low",
+        "sandbox_unavailable",
+        "unsupported"
+      ]
+    },
+    "ErrorBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "details": { "$ref": "#/$defs/JsonObject" }
+      }
+    },
+    "DateRow": {
+      "description": "A clock that can stop something (R-122).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "at", "action"],
+      "properties": {
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "at": { "$ref": "#/$defs/Millis" },
+        "action": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,413 @@
+import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { Json, JsonObject, PairingOffer } from '../gen/ts/index.ts';
+import { canonicalJson, hostTag, offerProofText, sha256Hex } from './signing.ts';
+
+/** One case of `proto/vectors/signing-v1.json`. */
+export interface Vector {
+  name: string;
+  type: string;
+  /** The value, or a string with the text exactly as it was received. */
+  input: Json;
+  /** What is signed or hashed. For an offer that is every field but `proof`. */
+  canonical: string;
+  sha256: string;
+  publicKey?: string;
+  /** For a `HostTag`, the tag. */
+  signature?: string;
+  valid: boolean;
+  why?: string;
+}
+
+const FILE = join(import.meta.dirname, '..', 'vectors', 'signing-v1.json');
+
+// Both keys live in this process only.
+const signer = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const other = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+function pointOf(key: KeyObject): string {
+  const { x = '', y = '' } = key.export({ format: 'jwk' });
+  const parts = [Buffer.from([4]), Buffer.from(x, 'base64url'), Buffer.from(y, 'base64url')];
+  return Buffer.concat(parts).toString('base64url');
+}
+
+const publicKey = pointOf(signer.publicKey);
+const otherKey = pointOf(other.publicKey);
+const signed = (text: string): string =>
+  sign('sha256', Buffer.from(text), { key: signer.privateKey, dsaEncoding: 'ieee-p1363' }).toString(
+    'base64url',
+  );
+
+const id = (prefix: string, n = 0): string => `${prefix}_01JZ000000000000000000000${n}`;
+const digest = (text: string): string => sha256Hex(text);
+const NOW = 1_800_000_000;
+const NONCE = 'nonce-for-tests-only';
+
+const cases: Vector[] = [];
+
+function hashed(name: string, type: string, input: JsonObject): void {
+  const canonical = canonicalJson(input);
+  cases.push({ name, type, input, canonical, sha256: sha256Hex(canonical), valid: true });
+}
+
+function good(name: string, type: string, input: JsonObject): void {
+  const canonical = canonicalJson(input);
+  const signature = signed(canonical);
+  cases.push({
+    name,
+    type,
+    input,
+    canonical,
+    sha256: sha256Hex(canonical),
+    publicKey,
+    signature,
+    valid: true,
+  });
+}
+
+/** The signature fits the received text, so only the check of its form can refuse it, unless `over` is another text. */
+function bad(name: string, type: string, input: Json, why: string, over?: string, key = publicKey): void {
+  const text = typeof input === 'string' ? input : canonicalJson(input);
+  const canonical = canonicalJson(JSON.parse(text) as Json);
+  const signature = signed(over ?? text);
+  const sha256 = sha256Hex(canonical);
+  cases.push({ name, type, input, canonical, sha256, publicKey: key, signature, valid: false, why });
+}
+
+const action = (tool: string, operation: string, target: JsonObject, extra: JsonObject = {}): JsonObject => ({
+  v: 1,
+  tool,
+  operation,
+  bot: 'helper',
+  space: 'personal',
+  machine: 'host',
+  binding: 3,
+  target,
+  payloadSha256: digest('The text of the message.'),
+  ...extra,
+});
+const attachment = { name: 'notes.pdf', sha256: digest('notes') };
+const mail: JsonObject = {
+  channel: 'mail',
+  account: id('acc'),
+  to: ['ana@example.com'],
+  cc: [],
+  bcc: [],
+  subject: 'Dinner on Friday',
+  replyTo: { threadId: 'thread-1', messageId: 'message-1' },
+  attachments: [attachment],
+};
+hashed('action, mail', 'ActionContent', action('mail', 'send', mail));
+hashed(
+  'action, slack',
+  'ActionContent',
+  action('slack', 'send', {
+    channel: 'slack',
+    account: id('acc', 1),
+    conversation: 'conversation-1',
+    threadTs: '1800000000.000100',
+    audienceDigest: digest('audience'),
+    attachments: [],
+  }),
+);
+hashed(
+  'action, text',
+  'ActionContent',
+  action('messages', 'send', {
+    channel: 'text',
+    account: id('acc', 2),
+    chat: 'chat-1',
+    participants: ['sam@example.com', 'kim@example.com'],
+    membersDigest: digest('members'),
+    attachments: [],
+  }),
+);
+hashed(
+  'action, shell command',
+  'ActionContent',
+  action('shell', 'run', { command: ['git', 'status', '--short'], cwd: '/work/notes' }, { binding: 0 }),
+);
+hashed(
+  'action, file write',
+  'ActionContent',
+  action('files', 'write', { path: '/work/notes/today.md', baseSha256: digest('before') }, { binding: 0 }),
+);
+hashed(
+  'action, text of many scripts',
+  'ActionContent',
+  action('mail', 'send', {
+    ...mail,
+    subject: 'שלום \u200fעולם\u200e, 日本語, Привет, e\u0301 and \u00e9, 👩‍🚀',
+    attachments: [],
+  }),
+);
+hashed(
+  'action, keys in the order of their UTF-16 units',
+  'ActionContent',
+  action('files', 'write', { '\ufb33': 1, '\u{1f600}': 2, '\u00f6': 3, 'e\u0301': 5, '1': 6, '': 7 }),
+);
+hashed(
+  'action, every escape',
+  'ActionContent',
+  action('shell', 'run', {
+    command: ['"\\/\b\t\n\f\r\u0000\u001f\u007f\u2028\u2029'],
+    list: [],
+    object: {},
+    values: [null, true, false, 0, -1],
+  }),
+);
+hashed(
+  'action, largest safe integers',
+  'ActionContent',
+  action('files', 'write', { least: Number.MIN_SAFE_INTEGER }, { binding: Number.MAX_SAFE_INTEGER }),
+);
+
+const approval = (extra: JsonObject = {}): JsonObject => ({
+  v: 1,
+  kind: 'approval',
+  actionId: id('act'),
+  digest: digest('action'),
+  decision: 'once',
+  expiresAt: NOW + 600,
+  epoch: NOW,
+  policyVersion: 7,
+  deviceId: id('dev'),
+  nonce: NONCE,
+  ...extra,
+});
+for (const decision of ['once', 'task', 'always', 'never']) {
+  good(`approval, ${decision}`, 'ApprovalBody', approval({ decision }));
+}
+good(
+  'approval, despite an earlier send',
+  'ApprovalBody',
+  approval({ despite: [id('act', 1), id('act', 2)] }),
+);
+good('approval, empty list', 'ApprovalBody', approval({ despite: [] }));
+good('approval, largest safe integer', 'ApprovalBody', approval({ expiresAt: Number.MAX_SAFE_INTEGER }));
+
+const grant = (extra: JsonObject = {}): JsonObject => ({
+  v: 1,
+  kind: 'grant',
+  grantId: id('grt'),
+  tool: 'mail',
+  operation: 'send',
+  subject: { kind: 'contact', account: id('acc'), handle: 'ana@example.com' },
+  binding: 3,
+  bot: 'helper',
+  space: 'personal',
+  coversTainted: false,
+  coversDisclosure: false,
+  scope: 'standing',
+  issuedAt: NOW,
+  notAfter: NOW + 86_400,
+  epoch: NOW,
+  deviceId: id('dev'),
+  nonce: NONCE,
+  ...extra,
+});
+good('grant, standing', 'GrantBody', grant());
+good(
+  'grant, task',
+  'GrantBody',
+  grant({
+    scope: 'task',
+    runId: id('run'),
+    maxUses: 5,
+    tool: 'shell',
+    operation: 'run',
+    subject: { kind: 'command', prefix: ['git', 'status'] },
+  }),
+);
+good(
+  'grant, with a code source',
+  'GrantBody',
+  grant({
+    tool: 'browser',
+    operation: 'sign_in',
+    subject: { kind: 'site', origin: 'https://example.com' },
+    codeSource: id('acc', 1),
+  }),
+);
+
+const owner = (kind: string, fields: JsonObject = {}): JsonObject => ({
+  v: 1,
+  kind,
+  expiresAt: NOW + 600,
+  epoch: NOW,
+  deviceId: id('dev'),
+  nonce: NONCE,
+  ...fields,
+});
+const automation = (slug: string): JsonObject => ({ bot: 'helper', slug, version: 2, digest: digest(slug) });
+const device = (extra: JsonObject = {}): JsonObject =>
+  owner('device', {
+    offerId: 'offer-1',
+    offerIssuedAt: NOW,
+    offerExpiresAt: NOW + 300,
+    name: 'Kitchen Mac',
+    deviceKind: 'mac',
+    signPub: publicKey,
+    hostInstalled: false,
+    ...extra,
+  });
+good(
+  'owner, policy',
+  'OwnerBody',
+  owner('policy', {
+    pendingId: 'pending-1',
+    diffDigest: digest('diff'),
+    policyVersion: 8,
+    automations: [automation('morning')],
+  }),
+);
+good(
+  'owner, limit',
+  'OwnerBody',
+  owner('limit', { limit: 'day', runId: id('run'), ceilingMicro: 5_000_000 }),
+);
+good(
+  'owner, proposal',
+  'OwnerBody',
+  owner('proposal', { proposalId: id('prp'), diffDigest: digest('diff'), confirmReplace: true }),
+);
+good(
+  'owner, automation with two items',
+  'OwnerBody',
+  owner('automation', { purpose: 'enable', items: [automation('morning'), automation('evening')] }),
+);
+good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] }));
+good('owner, resume', 'OwnerBody', owner('resume'));
+good(
+  'owner, folder',
+  'OwnerBody',
+  owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read' }),
+);
+good('owner, resolve', 'OwnerBody', owner('resolve', { actionId: id('act'), outcome: 'confirmed' }));
+good(
+  'owner, device with an approval key',
+  'OwnerBody',
+  device({ approvePub: otherKey, hostInstalled: true }),
+);
+good('owner, device without an approval key', 'OwnerBody', device());
+
+for (const kind of ['purge', 'device', 'key']) {
+  good(`proof, ${kind}`, 'ProofBody', {
+    v: 1,
+    kind,
+    id: `${kind}-1`,
+    refs: kind === 'device' ? [] : ['ref-1'],
+  });
+}
+
+const unsigned: PairingOffer = {
+  v: 1,
+  offerId: 'offer-1',
+  name: 'Kitchen Mac 👩‍🚀',
+  kind: 'mac',
+  signPub: publicKey,
+  approvePub: otherKey,
+  hostInstalled: true,
+  issuedAt: NOW,
+  expiresAt: NOW + 300,
+  proof: '',
+};
+const proof = signed(offerProofText(unsigned));
+const offers: [string, Partial<PairingOffer>, string?][] = [
+  ['offer', {}],
+  ['offer, a later end', { expiresAt: NOW + 301 }, 'expiresAt was changed after the proof'],
+];
+for (const [name, change, why] of offers) {
+  const offer = { ...unsigned, proof, ...change };
+  const canonical = offerProofText(offer);
+  cases.push({
+    name,
+    type: 'PairingOffer',
+    input: { ...offer },
+    canonical,
+    sha256: sha256Hex(canonical),
+    publicKey,
+    signature: proof,
+    valid: why === undefined,
+    ...(why === undefined ? {} : { why }),
+  });
+}
+
+const secret = Buffer.alloc(32, 7);
+const tagged = { daemonKeyHash: '0a'.repeat(32), offerId: 'offer-1' };
+const tag = hostTag(secret, tagged.daemonKeyHash, tagged.offerId);
+for (const [name, offerId, why] of [
+  ['host tag', 'offer-1'],
+  ['host tag, another offer', 'offer-2', 'the tag is of another offer'],
+] as const) {
+  const canonical = canonicalJson({ ...tagged, offerId });
+  cases.push({
+    name,
+    type: 'HostTag',
+    input: { ...tagged, offerId, secret: secret.toString('base64url') },
+    canonical,
+    sha256: sha256Hex(canonical),
+    signature: tag,
+    valid: why === undefined,
+    ...(why === undefined ? {} : { why }),
+  });
+}
+
+const plain = canonicalJson(approval());
+const without = (o: JsonObject, name: string): JsonObject =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => k !== name));
+bad('refused, keys in another order', 'ApprovalBody', JSON.stringify(approval()), 'not in canonical order');
+bad('refused, an extra field', 'ApprovalBody', approval({ note: 'x' }), 'a field that is not known');
+bad(
+  'refused, an extra field inside the subject',
+  'GrantBody',
+  grant({ subject: { kind: 'account', account: id('acc'), note: 'x' } }),
+  'a field that is not known',
+);
+bad('refused, a missing field', 'ApprovalBody', without(approval(), 'nonce'), 'nonce is missing');
+bad('refused, null for an absent field', 'ApprovalBody', approval({ despite: null }), 'null is not a list');
+bad('refused, a grant for an approval', 'ApprovalBody', grant(), 'another kind of body');
+bad('refused, an owner body for a grant', 'GrantBody', owner('resume'), 'another kind of body');
+bad('refused, an approval for an owner body', 'OwnerBody', approval(), 'another kind of body');
+bad('refused, an unknown kind', 'OwnerBody', owner('rename'), 'a kind that is not known');
+bad('refused, an unknown decision', 'ApprovalBody', approval({ decision: 'maybe' }), 'not a decision');
+bad('refused, another version', 'ApprovalBody', approval({ v: 2 }), 'only version 1 is known');
+bad('refused, a negative number', 'ApprovalBody', approval({ epoch: -1 }), 'below the least value');
+bad('refused, a long nonce', 'ApprovalBody', approval({ nonce: 'n'.repeat(129) }), 'longer than allowed');
+bad('refused, a changed byte', 'ApprovalBody', approval({ policyVersion: 8 }), 'not what was signed', plain);
+bad('refused, another key', 'ApprovalBody', approval(), 'signed by another key', undefined, otherKey);
+bad('refused, a space at the end', 'ApprovalBody', `${plain} `, 'not the canonical text');
+bad(
+  'refused, a key given twice',
+  'ApprovalBody',
+  plain.replace('"epoch":', `"epoch":${NOW},"epoch":`),
+  'a key given twice',
+);
+bad(
+  'refused, an escape that is not needed',
+  'ApprovalBody',
+  plain.replace('"once"', '"\\u006fnce"'),
+  'not the canonical text',
+);
+bad(
+  'refused, a number with an exponent',
+  'ApprovalBody',
+  plain.replace('"policyVersion":7', '"policyVersion":7e0'),
+  'not the canonical text',
+);
+
+// Marks that change the direction of text are written as escapes, so that the file reads as it is.
+const line = (v: Vector): string =>
+  `  ${JSON.stringify(v).replace(
+    /[\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )}`;
+
+// A case is only ever added: one that is in the file stays as it is.
+const stored = existsSync(FILE) ? (JSON.parse(readFileSync(FILE, 'utf8')) as Vector[]) : [];
+const names = new Set(stored.map((v) => v.name));
+const added = cases.filter((v) => !names.has(v.name));
+mkdirSync(dirname(FILE), { recursive: true });
+writeFileSync(FILE, `[\n${[...stored, ...added].map(line).join(',\n')}\n]\n`);
+console.log(`vectors: ${added.length} added, ${stored.length} kept`);

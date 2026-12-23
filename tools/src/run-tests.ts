@@ -33,8 +33,9 @@ export function withoutTests(files: readonly string[], ran: readonly string[]): 
 export function runTests(
   root: string,
   files: readonly string[],
-  stdio: 'inherit' | 'ignore' = 'inherit',
+  o: { stdio?: 'inherit' | 'ignore'; name?: string } = {},
 ): number {
+  const { stdio = 'inherit', name } = o;
   const scratch = mkdtempSync(join(tmpdir(), 'xinu-tests-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
@@ -46,10 +47,15 @@ export function runTests(
         `--test-reporter-destination=${ran}`,
       ],
     ];
+    const only = name === undefined ? [] : [`--test-name-pattern=^${name.replaceAll('.', '\\.')}`];
     const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' };
     // Set while a test of this runner runs inside another run, and it would silence the inner one.
     delete env['NODE_TEST_CONTEXT'];
-    const run = spawnSync(process.execPath, ['--test', ...reporters, ...files], { cwd: root, stdio, env });
+    const run = spawnSync(process.execPath, ['--test', ...reporters, ...only, ...files], {
+      cwd: root,
+      stdio,
+      env,
+    });
     const left = readdirSync(scratch);
     if (left.length > 0) {
       console.error(`tests left files behind: ${left.join(', ')}`);
@@ -74,6 +80,14 @@ export function runTests(
 }
 
 if (isMain(import.meta.url)) {
-  const { values } = parseArgs({ options: { area: { type: 'string' }, package: { type: 'string' } } });
-  process.exitCode = runTests(ROOT, selectTests(ROOT, values));
+  // `pnpm --filter <package> test -- <name>` runs the tests whose name begins so.
+  const { values, positionals } = parseArgs({
+    args: process.argv.slice(2).filter((a) => a !== '--'),
+    options: { area: { type: 'string' }, package: { type: 'string' } },
+    allowPositionals: true,
+  });
+  const [name, ...more] = positionals;
+  if (more.length > 0 || (name !== undefined && !/^[\w.-]+$/.test(name)))
+    throw new Error('give one test name');
+  process.exitCode = runTests(ROOT, selectTests(ROOT, values), name === undefined ? {} : { name });
 }

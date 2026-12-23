@@ -543,6 +543,7 @@ not as a failure of the run.
 | History of `home/` | The git object ids in the tombstone cannot be read by any git command, reflogs included. The map from old to new commits works, so an older bot edit can still be reverted |
 | Purge with a phone online and one offline | Both receive `purge.applied` and drop the content, the second when it reconnects |
 | Purge requested without the approval key | Refused |
+| Wiki pages (L38, from Phase 3) | Forgetting a line hides it in the transaction of the forget from the tool, the app and the nightly job, keeps the row, and undo returns it. Purging a source deletes every line of every page the source was worked into, also lines that name another source and lines the owner corrected, which the card lists first; the pages come back from the other sources on later nights; the message, still at its service, is never taken again, also on an older copy the ledger is replayed on and with the wiki module switched off |
 | Restore from a set older than a purge and a device revocation (R-043) | The ledger is applied before the first connection is accepted. The purged item is absent and the revoked device is refused |
 | The ledger | Holds ids and salted digests, never content. It is copied out after every change |
 | Backup sets older than a purge | Pruned within seven days, or kept if the owner said so, as the purge card states |

@@ -1,0 +1,389 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cards.json",
+  "$defs": {
+    "CardKind": {
+      "type": "string",
+      "enum": [
+        "text",
+        "question",
+        "draft",
+        "approval",
+        "file",
+        "progress",
+        "table",
+        "trip",
+        "digest",
+        "challenge",
+        "sign_in",
+        "proposal",
+        "grant_renewal",
+        "notice"
+      ]
+    },
+    "CardState": { "type": "string", "enum": ["open", "resolved", "expired", "superseded", "dismissed", "lost"] },
+    "CardFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "threadId", "state", "createdBy"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/CardId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "state": { "$ref": "#/$defs/CardState" },
+        "createdBy": { "type": "string", "enum": ["bot", "engine"] },
+        "resolvedBy": { "$ref": "common.json#/$defs/DeviceId" },
+        "resolvedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TextCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["markdown"],
+      "properties": { "markdown": { "type": "string" } }
+    },
+    "QuestionCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt", "allowFreeText"],
+      "properties": {
+        "prompt": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "allowFreeText": { "type": "boolean" }
+      }
+    },
+    "DraftFlag": {
+      "type": "string",
+      "enum": [
+        "first_contact",
+        "tainted",
+        "unknown_audience",
+        "cross_space",
+        "other_language",
+        "same_person",
+        "claim_open",
+        "you_replied",
+        "thread_moved",
+        "other_draft"
+      ]
+    },
+    "RecipientName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle"],
+      "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
+    },
+    "EarlierCopy": {
+      "description": "An action or a hand-off that may have gone or was sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "state", "at"],
+      "properties": {
+        "id": { "type": "string" },
+        "state": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "Settles": {
+      "description": "One of the two: what this card settles (R-144).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "handoffId": { "type": "string" }, "actionId": { "$ref": "common.json#/$defs/ActionId" } }
+    },
+    "DraftCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draftId",
+        "rev",
+        "state",
+        "target",
+        "recipients",
+        "text",
+        "withSignature",
+        "voice",
+        "voiceVersion",
+        "voiceReason",
+        "language",
+        "flags",
+        "claims",
+        "lint",
+        "grantMaySend",
+        "earlier"
+      ],
+      "properties": {
+        "draftId": { "$ref": "common.json#/$defs/DraftId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/DraftState" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "target": { "$ref": "signing.json#/$defs/SendTarget" },
+        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" } },
+        "text": { "type": "string" },
+        "withSignature": { "type": "boolean" },
+        "voice": { "$ref": "common.json#/$defs/Slug" },
+        "voiceVersion": { "type": "integer", "minimum": 0 },
+        "voiceReason": { "type": "string" },
+        "language": { "type": "string" },
+        "flags": { "type": "array", "items": { "$ref": "#/$defs/DraftFlag" } },
+        "claims": { "type": "array", "items": { "x-json": true } },
+        "lint": { "x-json": true },
+        "grantMaySend": { "type": "boolean" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" },
+        "held": { "type": "boolean" },
+        "handoff": { "$ref": "entities.json#/$defs/Handoff" },
+        "settles": { "$ref": "#/$defs/Settles" },
+        "canSend": { "$ref": "entities.json#/$defs/CanSend" },
+        "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } }
+      }
+    },
+    "ApprovalCard": {
+      "description": "digestInput is the canonical ActionContent that is hashed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionId",
+        "summary",
+        "target",
+        "machine",
+        "payload",
+        "digestInput",
+        "expiresAt",
+        "epoch",
+        "policyVersion",
+        "rule",
+        "floor",
+        "earlier",
+        "choices",
+        "covers"
+      ],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "summary": { "type": "string" },
+        "target": { "$ref": "common.json#/$defs/JsonObject" },
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "machine": { "type": "string" },
+        "payload": { "type": "string" },
+        "digestInput": { "type": "string" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "rule": { "type": "string" },
+        "floor": { "type": "boolean" },
+        "taintSource": { "type": "string" },
+        "disclosure": { "type": "string" },
+        "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } },
+        "choices": { "type": "array", "items": { "$ref": "entities.json#/$defs/ApprovalDecision" } },
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" },
+        "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } }
+      }
+    },
+    "GrantSwitch": { "type": "string", "enum": ["tainted", "disclosure"] },
+    "FileCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "name"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string" },
+        "preview": { "type": "string" }
+      }
+    },
+    "ProgressStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "state"],
+      "properties": {
+        "label": { "type": "string" },
+        "state": { "type": "string", "enum": ["todo", "doing", "done", "failed"] }
+      }
+    },
+    "ProgressCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "steps"],
+      "properties": {
+        "title": { "type": "string" },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/ProgressStep" } }
+      }
+    },
+    "TableCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "rows"],
+      "properties": {
+        "title": { "type": "string" },
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+        "tracker": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
+    "TripSegment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recordId",
+        "kind",
+        "provider",
+        "reference",
+        "service",
+        "start",
+        "end",
+        "startPlace",
+        "endPlace",
+        "status"
+      ],
+      "properties": {
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "kind": { "type": "string", "enum": ["flight", "hotel", "car", "other"] },
+        "provider": { "type": "string" },
+        "reference": { "type": "string" },
+        "service": { "type": "string" },
+        "start": { "x-json": true },
+        "end": { "x-json": true },
+        "startPlace": { "type": "string" },
+        "endPlace": { "type": "string" },
+        "hours": { "type": "string" },
+        "status": { "type": "string", "enum": ["booked", "changed", "cancelled"] }
+      }
+    },
+    "TripGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["date", "problem"],
+      "properties": { "date": { "type": "string" }, "problem": { "type": "string" } }
+    },
+    "TripCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trip", "segments", "gaps"],
+      "properties": {
+        "trip": { "type": "string" },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/TripSegment" } },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/TripGap" } }
+      }
+    },
+    "DigestRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "gaps"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "to": { "$ref": "common.json#/$defs/Millis" },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/DigestGap" } }
+      }
+    },
+    "DigestGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": { "from": { "$ref": "common.json#/$defs/Millis" }, "to": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "DigestSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": { "kind": { "type": "string" }, "ref": { "type": "string" } }
+    },
+    "DigestItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "summary", "source", "asksOwner", "actions"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "source": { "$ref": "#/$defs/DigestSource" },
+        "section": { "type": "string" },
+        "asksOwner": { "type": "boolean" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } }
+      }
+    },
+    "DigestAction": { "type": "string", "enum": ["draft_reply", "open", "dismiss"] },
+    "DigestCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "range", "leftOut", "items"],
+      "properties": {
+        "title": { "type": "string" },
+        "range": { "$ref": "#/$defs/DigestRange" },
+        "leftOut": { "type": "integer", "minimum": 0 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/DigestItem" } }
+      }
+    },
+    "ChallengeCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "site", "reason", "pinnedUntil"],
+      "properties": {
+        "leaseId": { "$ref": "common.json#/$defs/LeaseId" },
+        "site": { "type": "string" },
+        "reason": { "type": "string" },
+        "pinnedUntil": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "SignInCard": {
+      "description": "reason is a ConnectionReason of lane L36.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "reason"],
+      "properties": { "accountId": { "$ref": "common.json#/$defs/AccountId" }, "reason": { "type": "string" } }
+    },
+    "ProposalCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposalId", "diff"],
+      "properties": {
+        "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
+        "diff": { "type": "string" },
+        "contradicts": { "type": "string" },
+        "oneLine": { "type": "string" }
+      }
+    },
+    "GrantRenewal": {
+      "description": "replaces is the id of the grant that ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["replaces", "body"],
+      "properties": {
+        "replaces": { "$ref": "common.json#/$defs/GrantId" },
+        "body": { "$ref": "signing.json#/$defs/GrantBody" }
+      }
+    },
+    "GrantRenewalCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grants", "dueAt"],
+      "properties": {
+        "grants": { "type": "array", "items": { "$ref": "#/$defs/GrantRenewal" } },
+        "dueAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "keep", "raise", "open"] },
+    "NoticeCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "text", "actions"],
+      "properties": {
+        "code": { "type": "string" },
+        "text": { "type": "string" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
+      }
+    }
+  },
+  "cards": {
+    "text": { "$ref": "#/$defs/TextCard" },
+    "question": { "$ref": "#/$defs/QuestionCard" },
+    "draft": { "$ref": "#/$defs/DraftCard" },
+    "approval": { "$ref": "#/$defs/ApprovalCard" },
+    "file": { "$ref": "#/$defs/FileCard" },
+    "progress": { "$ref": "#/$defs/ProgressCard" },
+    "table": { "$ref": "#/$defs/TableCard" },
+    "trip": { "$ref": "#/$defs/TripCard" },
+    "digest": { "$ref": "#/$defs/DigestCard" },
+    "challenge": { "$ref": "#/$defs/ChallengeCard" },
+    "sign_in": { "$ref": "#/$defs/SignInCard" },
+    "proposal": { "$ref": "#/$defs/ProposalCard" },
+    "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
+    "notice": { "$ref": "#/$defs/NoticeCard" }
+  }
+}

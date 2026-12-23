@@ -1,0 +1,300 @@
+{
+  "tools": {
+    "ask_owner": {
+      "load": "always",
+      "lane": "L07",
+      "labels": [],
+      "operations": { "ask": { "effect": "internal_write" } }
+    },
+    "send_card": {
+      "load": "always",
+      "lane": "L07",
+      "labels": [],
+      "operations": {
+        "text": { "effect": "internal_write" },
+        "file": { "effect": "internal_write" },
+        "progress": { "effect": "internal_write" },
+        "table": { "effect": "internal_write" },
+        "trip": { "effect": "internal_write" },
+        "digest": { "effect": "internal_write" }
+      }
+    },
+    "draft_message": {
+      "load": "always",
+      "lane": "L13a",
+      "labels": [],
+      "operations": { "draft": { "effect": "internal_write" }, "send": { "effect": "external_effect" } }
+    },
+    "files": {
+      "load": "always",
+      "lane": "L07",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" }, "list": { "effect": "read" }, "search": { "effect": "read" } }
+    },
+    "files_write": {
+      "load": "always",
+      "lane": "L07",
+      "labels": [],
+      "operations": {
+        "write": { "effect": "by_zone" },
+        "edit": { "effect": "by_zone" },
+        "move": { "effect": "by_zone" },
+        "trash": { "effect": "by_zone" }
+      }
+    },
+    "shell": {
+      "load": "always",
+      "lane": "L07",
+      "labels": ["untrusted"],
+      "operations": { "run": { "effect": "by_command" } },
+      "privateWhen": "a granted folder is mounted"
+    },
+    "web_search": {
+      "load": "always",
+      "lane": "L16",
+      "labels": ["untrusted"],
+      "operations": { "search": { "effect": "read" }, "x_search": { "effect": "read" } }
+    },
+    "web_fetch": {
+      "load": "always",
+      "lane": "L16",
+      "labels": ["untrusted"],
+      "operations": { "fetch": { "effect": "read" } }
+    },
+    "browser": {
+      "load": "always",
+      "lane": "L17",
+      "labels": ["untrusted"],
+      "operations": {
+        "open": { "effect": "read" },
+        "snapshot": { "effect": "read" },
+        "screenshot": { "effect": "read" },
+        "close": { "effect": "read" },
+        "act": { "effect": "by_classifier" },
+        "download": { "effect": "by_classifier" }
+      }
+    },
+    "sign_in": {
+      "load": "always",
+      "lane": "L17",
+      "labels": [],
+      "operations": { "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" } }
+    },
+    "memory": {
+      "load": "always",
+      "lane": "L12",
+      "labels": ["per_result", "private"],
+      "operations": {
+        "search": { "effect": "read" },
+        "save": { "effect": "internal_write" },
+        "forget_request": { "effect": "internal_write" }
+      }
+    },
+    "session_search": {
+      "load": "always",
+      "lane": "L12",
+      "labels": ["per_result", "private"],
+      "operations": { "search": { "effect": "read" }, "around": { "effect": "read" } }
+    },
+    "wiki": {
+      "load": "deferred",
+      "lane": "L38",
+      "labels": ["per_result", "private"],
+      "operations": {
+        "index": { "effect": "read" },
+        "page": { "effect": "read" },
+        "source": { "effect": "read" }
+      }
+    },
+    "task": {
+      "load": "always",
+      "lane": "L14",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "create": { "effect": "internal_write" },
+        "update": { "effect": "internal_write" },
+        "handoff": { "effect": "internal_write" }
+      }
+    },
+    "consult_bot": {
+      "load": "always",
+      "lane": "L14",
+      "labels": ["per_result"],
+      "operations": { "consult": { "effect": "read" } }
+    },
+    "spawn_task": {
+      "load": "always",
+      "lane": "L14",
+      "labels": ["per_result"],
+      "operations": {
+        "check": { "effect": "read" },
+        "spawn": { "effect": "internal_write" },
+        "message": { "effect": "internal_write" },
+        "stop": { "effect": "internal_write" }
+      }
+    },
+    "skill": {
+      "load": "always",
+      "lane": "L27",
+      "labels": ["per_result"],
+      "operations": { "load": { "effect": "read" } }
+    },
+    "tool_search": {
+      "load": "always",
+      "lane": "L05",
+      "labels": ["per_result"],
+      "operations": { "search": { "effect": "read" } }
+    },
+    "tool_call": {
+      "load": "always",
+      "lane": "L05",
+      "labels": ["as_target"],
+      "operations": { "call": { "effect": "as_target" } }
+    },
+    "tracker": {
+      "load": "deferred",
+      "lane": "L24",
+      "labels": ["per_result", "private"],
+      "operations": {
+        "query": { "effect": "read" },
+        "upsert": { "effect": "internal_write" },
+        "remove": { "effect": "internal_write" },
+        "define": { "effect": "internal_write" }
+      }
+    },
+    "schedule": {
+      "load": "deferred",
+      "lane": "L19",
+      "labels": [],
+      "operations": {
+        "list": { "effect": "read" },
+        "test_gate": { "effect": "read", "labels": ["untrusted"] },
+        "disable": { "effect": "internal_write" },
+        "run_now": { "effect": "internal_write" },
+        "create": { "effect": "external_effect", "floor": "always" },
+        "update": { "effect": "external_effect", "floor": "always" },
+        "enable": { "effect": "external_effect", "floor": "always" }
+      }
+    },
+    "mail": {
+      "load": "deferred",
+      "lane": "L20",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "search": { "effect": "read" },
+        "read": { "effect": "read" },
+        "thread": { "effect": "read" },
+        "label": { "effect": "external_effect" },
+        "archive": { "effect": "external_effect" }
+      }
+    },
+    "calendar": {
+      "load": "deferred",
+      "lane": "L21",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "list": { "effect": "read" },
+        "free_busy": { "effect": "read" },
+        "create": { "effect": "external_effect" },
+        "update": { "effect": "external_effect" },
+        "delete": { "effect": "external_effect" },
+        "respond": { "effect": "external_effect" }
+      }
+    },
+    "contacts": {
+      "load": "deferred",
+      "lane": "L21",
+      "labels": ["per_result", "private"],
+      "operations": {
+        "search": { "effect": "read" },
+        "get": { "effect": "read" },
+        "set_audience_proposal": { "effect": "internal_write" }
+      }
+    },
+    "slack": {
+      "load": "deferred",
+      "lane": "L22",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "channels": { "effect": "read" },
+        "history": { "effect": "read" },
+        "thread": { "effect": "read" },
+        "search": { "effect": "read" },
+        "react": { "effect": "external_effect" },
+        "delete_own": { "effect": "external_effect" }
+      }
+    },
+    "messages": {
+      "load": "deferred",
+      "lane": "L23",
+      "labels": ["private", "untrusted"],
+      "operations": { "search": { "effect": "read" }, "history": { "effect": "read" } }
+    },
+    "telegram": {
+      "load": "deferred",
+      "lane": "L37a",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "chats": { "effect": "read" },
+        "history": { "effect": "read" },
+        "search": { "effect": "read" },
+        "save_attachment": { "effect": "internal_write" }
+      }
+    },
+    "reminders": {
+      "load": "deferred",
+      "lane": "L23",
+      "labels": ["per_result", "private"],
+      "operations": {
+        "list": { "effect": "read" },
+        "create": { "effect": "external_effect" },
+        "update": { "effect": "external_effect" }
+      }
+    },
+    "notes": {
+      "load": "deferred",
+      "lane": "L23",
+      "labels": ["per_result", "private"],
+      "operations": {
+        "list": { "effect": "read" },
+        "create": { "effect": "external_effect" },
+        "append": { "effect": "external_effect" }
+      }
+    },
+    "bot_admin": {
+      "load": "deferred",
+      "lane": "L11",
+      "labels": [],
+      "operations": {
+        "propose_edit": { "effect": "internal_write" },
+        "export": { "effect": "internal_write" },
+        "create": { "effect": "external_effect", "floor": "always" }
+      }
+    },
+    "skill_admin": {
+      "load": "deferred",
+      "lane": "L27",
+      "labels": [],
+      "operations": { "list": { "effect": "read" }, "propose": { "effect": "internal_write" } }
+    },
+    "computer": {
+      "load": "deferred",
+      "lane": "L29",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "observe": { "effect": "read" },
+        "apps": { "effect": "read" },
+        "stop": { "effect": "read" },
+        "act": { "effect": "external_effect" }
+      }
+    },
+    "mcp:<server>:<tool>": {
+      "load": "deferred",
+      "lane": "L28",
+      "labels": ["untrusted"],
+      "operations": {},
+      "privateWhen": "set by the owner"
+    }
+  }
+}

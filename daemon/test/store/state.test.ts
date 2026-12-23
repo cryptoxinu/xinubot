@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import type { EventRow, OwnerStateRow } from '../../src/store/index.ts';
+import { DEVICE, NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
+
+test('owner_state.store: revisions rise, a cleared value stays listed, listeners hear after the commit', (t) => {
+  const s = tempStore(t);
+  const key = `unsent:${s.thread()}`;
+  const put = (value: Json | null, k = key): OwnerStateRow =>
+    s.store.tx((tx) => tx.putState({ key: k, value, deviceId: DEVICE }));
+  const heard: OwnerStateRow[][] = [];
+  s.store.onState((rows) => heard.push(rows));
+  const before = s.store.head().seq;
+  assert.throws(
+    () =>
+      s.store.tx((tx) => {
+        tx.putState({ key, value: { text: 'lost' }, deviceId: DEVICE });
+        assert.equal(heard.length, 0);
+        throw new Error('no');
+      }),
+    /no/,
+  );
+  assert.equal(heard.length, 0);
+  const a = put({ text: 'one' });
+  const b = put({ pinned: [] }, 'roster');
+  const c = put(null);
+  assert.deepEqual(
+    [a, b, c].map((r) => [r.rev, r.stateSeq]),
+    [
+      [1, 1],
+      [1, 2],
+      [2, 3],
+    ],
+  );
+  assert.deepEqual(heard, [[a], [b], [c]]);
+  assert.deepEqual(s.store.ownerState({ after: 0 }), [b, c]);
+  assert.deepEqual(s.store.ownerState({ after: 2 }), [c]);
+  assert.deepEqual(s.store.ownerState({ key }), [c]);
+  assert.equal(c.value, null);
+  assert.equal(s.store.head().seq, before);
+  assert.throws(() => put({}, 'other'), codeIs('invalid_argument'));
+});
+
+test('owner_state.store: sending clears the text it was made of, and leaves a newer one', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const key = `unsent:${threadId}`;
+  const put = (text: string): number =>
+    s.store.tx((tx) => tx.putState({ key, value: { text }, deviceId: DEVICE })).rev;
+  let n = 0;
+  const send = (composerRev?: number): void =>
+    void s.store.tx((tx) =>
+      tx.acceptOwnerMessage({
+        ...{ deviceId: DEVICE, clientOpId: `op-${n++}`, threadId, blocks: typed('sent') },
+        ...(composerRev === undefined ? {} : { composerRev }),
+      }),
+    );
+  const value = (): Json | null | undefined => s.store.ownerState({ key })[0]?.value;
+  const first = put('hello');
+  const second = put('hello, and more');
+  send(first);
+  send();
+  assert.deepEqual(value(), { text: 'hello, and more' });
+  send(second);
+  assert.equal(value(), null);
+});
+
+test('owner_state.store: a canary is redacted, its ranges move along, and the words are in no other place', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const key = `unsent:${threadId}`;
+  const secret = fake('sk-ant-', 40);
+  const text = `use ${secret} for zebra`;
+  const start = text.indexOf('zebra');
+  const value = { text, ranges: [{ start, end: start + 5, kind: 'pasted' }] };
+  s.store.tx((tx) => tx.putState({ key, value, deviceId: DEVICE }));
+  const kept = s.store.ownerState({ key })[0]?.value as typeof value;
+  const range = kept.ranges[0];
+  assert.equal(kept.text.slice(range?.start, range?.end), 'zebra');
+  assert.ok(!s.everything().includes(secret));
+  s.raw((db) => {
+    const holds = (table: string): number =>
+      db
+        .prepare(`SELECT * FROM ${table}`)
+        .all()
+        .filter((r) => JSON.stringify(r).includes('zebra')).length;
+    assert.deepEqual([holds('owner_state'), holds('events'), holds('messages_fts')], [1, 0, 0]);
+  });
+  assert.ok(!s.lines.join('').includes('zebra'));
+});
+
+test('owner_state.store: a file in unsent text is held until the text goes', async (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const key = `unsent:${threadId}`;
+  const { sha256 } = await s.blobs.put([Buffer.from('a picture')] as never, {
+    ...{ mediaType: 'image/png', origin: 'owner', labels: NO_LABELS, maxBytes: 100 },
+  });
+  const put = (value: Json | null): void =>
+    void s.store.tx((tx) => tx.putState({ key, value, deviceId: DEVICE }));
+  const refs = (): unknown => s.store.readTx((r) => r.prepare('SELECT refs FROM blobs').get()?.['refs']);
+  put({ text: '', attachments: [{ blob: sha256 }] });
+  put({ text: 'more', attachments: [{ blob: sha256 }] });
+  assert.equal(refs(), 1);
+  put(null);
+  assert.equal(refs(), 0);
+});
+
+test('inbox.badge: it follows a card, a new message and a read mark, and is told only when it changes', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const heard: Json[] = [];
+  s.store.onCommit((events: EventRow[]) =>
+    heard.push(...events.filter((e) => e.type === 'inbox.changed').map((e) => e.payload)),
+  );
+  const card = s.store.tx((tx) =>
+    tx.putCard({
+      ...{ threadId, createdBy: 'bot', labels: NO_LABELS },
+      ...{ kind: 'question', body: { prompt: 'Which one?', allowFreeText: true } },
+    }),
+  );
+  s.store.tx((tx) =>
+    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('done') }),
+  );
+  s.store.tx((tx) =>
+    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('and more') }),
+  );
+  const seq = s.store.head().seq;
+  s.store.tx((tx) => tx.putState({ key: `read:${threadId}`, value: { seq }, deviceId: DEVICE }));
+  s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: DEVICE }));
+  assert.deepEqual(heard, [
+    { counts: { question: 1 }, badge: 1 },
+    { counts: { question: 1 }, badge: 2 },
+    { counts: { question: 1 }, badge: 1 },
+    { counts: {}, badge: 0 },
+  ]);
+  assert.throws(
+    () => s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: 'd2' })),
+    (e: { details?: { resolvedBy?: string } }) => codeIs('conflict')(e) && e.details?.resolvedBy === DEVICE,
+  );
+});
+
+test('inbox.badge: a thread that is archived no longer counts', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  s.store.tx((tx) =>
+    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('done') }),
+  );
+  const archivedAt = s.clock.now();
+  const id = { id: threadId, bot: 'main', space: 'work', title: 'A thread', sessionNo: 1 };
+  s.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET archived_at = ? WHERE id = ?').run([archivedAt, threadId]);
+    const thread = { ...id, labels: NO_LABELS, archivedAt, createdAt: archivedAt };
+    tx.append({ type: 'thread.updated', threadId, payload: { thread } });
+  });
+  const last = s.store.readEvents({ after: 0, limit: 100 }).at(-1);
+  assert.deepEqual([last?.type, last?.payload], ['inbox.changed', { counts: {}, badge: 0 }]);
+});
+
+test('cards: a bot cannot make a card that belongs to the engine', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const card = { threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'approval', body: {} };
+  assert.throws(() => s.store.tx((tx) => tx.putCard(card as never)), codeIs('invalid_argument'));
+});

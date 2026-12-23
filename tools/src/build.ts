@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { cpSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
@@ -36,6 +37,10 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
       }),
     ),
   );
+  // The daemon reads its migrations as files, beside the bundle.
+  const migrations = join(o.outDir, 'migrations');
+  rmSync(migrations, { recursive: true, force: true });
+  cpSync(join(ROOT, 'daemon/src/store/migrations'), migrations, { recursive: true });
 }
 
 if (isMain(import.meta.url)) {
