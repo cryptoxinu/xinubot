@@ -56,6 +56,25 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
   assert.equal(message.blocks[0]?.text.length, MAX_TEXT);
 });
 
+test('accept.limits: a sign-in code after an order number is kept nowhere, and the order number stays', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const blocks = typed('The verification code for order 738291 is 4821');
+  s.store.tx((tx) => tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId: 'op', threadId, blocks }));
+  const found = (word: string): number =>
+    s.store.readTx((r) =>
+      Number(
+        r.prepare('SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?').get([word])?.['n'],
+      ),
+    );
+  assert.deepEqual([found('738291'), found('4821')], [1, 0]);
+  const rows = s.store.readTx((r) => JSON.stringify(r.prepare('SELECT blocks FROM messages').all()));
+  for (const kept of [rows, JSON.stringify(s.store.readEvents({ after: 0, limit: 10 }))]) {
+    assert.ok(kept.includes('for order 738291 is [removed: one_time_code]'), kept);
+    assert.ok(!kept.includes('4821'), kept);
+  }
+});
+
 test('store.whole_operations: one that fails half-way leaves nothing, also when its error is caught', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
