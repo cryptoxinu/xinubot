@@ -32,6 +32,16 @@ importers:
       '@xinu/daemon':
         specifier: workspace:*
         version: link:../daemon
+      '@xinu/proto':
+        specifier: workspace:*
+        version: link:../proto
+      ws:
+        specifier: 8.23.2
+        version: 8.23.2
+    devDependencies:
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
 
   daemon:
     dependencies:

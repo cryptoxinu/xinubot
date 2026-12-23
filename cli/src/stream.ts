@@ -1,0 +1,114 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import type { JsonObject } from '@xinu/proto';
+import { sha256Hex, verifySignature } from '@xinu/proto/signing';
+import { BASE, HEADERS, answerText, streamText } from '@xinu/proto/wire';
+import { WebSocket } from 'ws';
+import { type Client, signedHeaders } from './client.ts';
+import { failed, isUnreachable } from './failure.ts';
+
+const DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15_000];
+const QUIET_MS = 45_000;
+const REVOKED = 4401;
+const NEEDS_SNAPSHOT = 4409;
+
+/** Where a client has got to. */
+export interface Cursor {
+  seq: number;
+  epoch: number;
+}
+
+export interface Follower {
+  frame(f: JsonObject): void;
+  /** The connection came or went. */
+  link(open: boolean): void;
+  /** The gap was too long to be sent. The cursor is at the present now. */
+  jumped(): void;
+}
+
+/** Frames from the cursor on, over as many connections as it takes, until `signal` ends it (rule 20). */
+export async function follow(client: Client, at: Cursor, to: Follower, signal: AbortSignal): Promise<void> {
+  for (let tries = 0; !signal.aborted; tries++) {
+    try {
+      // Proves the daemon, and says why if this device may not read any more.
+      await client.get('/state?after=2147483647');
+      const code = await once(client, at, signal, {
+        ...to,
+        link(open) {
+          if (open) tries = 0;
+          to.link(open);
+        },
+      });
+      if (code === REVOKED) continue;
+      if (code === NEEDS_SNAPSHOT) {
+        Object.assign(at, await present(client));
+        to.jumped();
+        continue;
+      }
+    } catch (e) {
+      if (!isUnreachable(e)) throw e;
+    }
+    const delay = DELAYS_MS[Math.min(tries, DELAYS_MS.length - 1)] ?? 0;
+    await wait(delay * (0.75 + Math.random() / 2), undefined, { signal }).catch(() => undefined);
+  }
+}
+
+/** The place where a client without a history begins. */
+export async function present(client: Client): Promise<Cursor> {
+  const { seq, epoch } = await client.get<Cursor & JsonObject>('/snapshot');
+  client.epochIs(epoch);
+  return { seq, epoch };
+}
+
+/** One connection. Resolves with the code it was closed with. */
+function once(client: Client, at: Cursor, signal: AbortSignal, to: Follower): Promise<number> {
+  const { pairing, connection } = client;
+  const path = `${BASE}/stream`;
+  const headers = signedHeaders({ ...pairing, epoch: '' }, 'GET', path);
+  const url = new URL(path, connection.url);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(url, { headers, perMessageDeflate: false, handshakeTimeout: 10_000 });
+  return new Promise((resolve, reject) => {
+    let open = false;
+    let quiet: NodeJS.Timeout | undefined;
+    const heard = (): void => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => ws.terminate(), QUIET_MS);
+    };
+    const end = (): void => ws.close(1000);
+    signal.addEventListener('abort', end, { once: true });
+    ws.on('upgrade', (res) => {
+      const text = answerText({ nonce: headers[HEADERS.nonce] ?? '', status: 101, body: sha256Hex('') });
+      const signature = String(res.headers[HEADERS.daemonSignature] ?? '');
+      if (verifySignature(text, signature, pairing.daemonPub)) return;
+      reject(failed('what answers there is not your Xinu Bot: its signature is wrong'));
+      ws.terminate();
+    });
+    ws.on('ping', heard);
+    ws.on('message', (data) => {
+      heard();
+      const f = JSON.parse((data as Buffer).toString()) as JsonObject;
+      if (typeof f['challenge'] === 'string') {
+        const { seq: after, epoch } = at;
+        const signature = pairing.key.sign(streamText({ challenge: f['challenge'], epoch, after }));
+        ws.send(JSON.stringify({ epoch, after, signature }));
+        open = true;
+        to.link(true);
+        return;
+      }
+      if (typeof f['seq'] === 'number') {
+        if (f['seq'] <= at.seq) return;
+        at.seq = f['seq'];
+      }
+      if (typeof f['type'] === 'string') to.frame(f);
+    });
+    // The close that follows says enough.
+    ws.on('error', () => undefined);
+    ws.on('close', (code) => {
+      clearTimeout(quiet);
+      signal.removeEventListener('abort', end);
+      if (open) to.link(false);
+      resolve(code);
+    });
+    heard();
+  });
+}

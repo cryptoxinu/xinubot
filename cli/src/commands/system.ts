@@ -1,0 +1,75 @@
+import { execFile } from 'node:child_process';
+import type { AuditHead, DeviceRecord, HealthAnswer, JsonObject } from '@xinu/proto';
+import type { Client } from '../client.ts';
+import { failed } from '../failure.ts';
+import { type Output, when } from '../io.ts';
+
+/** The fixed command of Xinu Host (L08). It needs neither the daemon nor a pairing. */
+export const STOP = '/Applications/Xinu Host.app/Contents/MacOS/xinu-stop';
+
+export function stop(out: Output, program = STOP): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(program, [], (e, stdout, stderr) => {
+      if (e === null) {
+        out.put(
+          { stopped: true },
+          stdout.trim() === '' ? 'Stopped. It starts again only at the Mac.' : stdout.trim(),
+        );
+        resolve();
+      } else if (e.code === 'ENOENT') reject(failed('Xinu Host is not installed on this Mac'));
+      else reject(failed(stderr.trim() === '' ? 'not everything was stopped' : stderr.trim()));
+    });
+  });
+}
+
+export async function pause(client: Client, out: Output, op?: string): Promise<void> {
+  out.put(await client.change('/pause', {}, op), 'Paused. Only the app or the Mac can resume.');
+}
+
+export async function cancel(client: Client, out: Output, runId: string, op?: string): Promise<void> {
+  out.put(await client.change(`/runs/${encodeURIComponent(runId)}/cancel`, {}, op), 'cancelled');
+}
+
+const deviceLine = (d: DeviceRecord): string =>
+  [
+    ...[d.id, d.kind, d.state, d.presence, d.canApprove ? 'can approve' : 'cannot approve', d.name],
+    ...(d.lastSeenAt === undefined ? [] : [`last seen ${when(d.lastSeenAt)}`]),
+  ].join('  ');
+
+const listed = async (client: Client): Promise<DeviceRecord[]> =>
+  (await client.get<{ devices: DeviceRecord[] }>('/devices')).devices;
+
+export async function devices(client: Client, out: Output): Promise<void> {
+  for (const d of await listed(client)) out.put(d, deviceLine(d));
+}
+
+export async function revoke(client: Client, out: Output, id: string, op?: string): Promise<void> {
+  const done = await client.change(`/devices/${encodeURIComponent(id)}/revoke`, {}, op);
+  out.put(done, `revoked ${id}`);
+}
+
+export async function usage(client: Client, out: Output): Promise<void> {
+  const report = await client.get('/usage');
+  out.put(report, JSON.stringify(report, null, 2));
+}
+
+/** What helps to find a fault. It holds no content. */
+export async function diagnose(client: Client, out: Output): Promise<void> {
+  const began = performance.now();
+  await client.connection.hello();
+  const ms = Math.round(performance.now() - began);
+  const health = await client.get<HealthAnswer>('/health');
+  const all = await listed(client);
+  const audit = await client.get<AuditHead & JsonObject>('/audit/head');
+  const { host, epoch } = client.pairing;
+  out.put(
+    { link: { host, ms, epoch } },
+    `link: ${host} answers in ${ms} ms and has the right key, epoch ${epoch}`,
+  );
+  for (const c of health.components) {
+    out.put({ component: c }, `${c.component}: ${c.state}${c.detail === undefined ? '' : `, ${c.detail}`}`);
+  }
+  for (const d of health.dates) out.put({ date: d }, `date: ${JSON.stringify(d)}`);
+  for (const d of all) out.put({ device: d }, `device: ${deviceLine(d)}`);
+  out.put({ audit }, `audit log: ${audit.n} entries, head ${audit.hash === '' ? 'none' : audit.hash}`);
+}
