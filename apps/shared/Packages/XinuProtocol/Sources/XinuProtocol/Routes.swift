@@ -1315,56 +1315,140 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// Either blob or url.
+/// entityId for a person; title with domains for a company; title with aliases for a project or trip.
+public struct WikiPageRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var kind: Kind
+  public var entityId: EntityId?
+  public var title: String?
+  public var domains: [String]?
+  public var aliases: [String]?
+
+  public init(clientOpId: ClientOpId, kind: Kind, entityId: EntityId? = nil, title: String? = nil, domains: [String]? = nil, aliases: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.kind = kind
+    self.entityId = entityId
+    self.title = title
+    self.domains = domains
+    self.aliases = aliases
+  }
+
+  public enum Kind: OpenEnum {
+    case person
+    case company
+    case project
+    case trip
+    case unknown(String)
+
+    public static let known: [Self] = [.person, .company, .project, .trip]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "person": self = .person
+      case "company": self = .company
+      case "project": self = .project
+      case "trip": self = .trip
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .person: "person"
+      case .company: "company"
+      case .project: "project"
+      case .trip: "trip"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct WikiPageAnswer: Codable, Sendable, Equatable {
+  public var pageId: WikiPageId
+
+  public init(pageId: WikiPageId) {
+    self.pageId = pageId
+  }
+}
+
+/// One of blob, url or source.
 public struct WikiSourceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
+  public var pages: [WikiPageId]?
   public var blob: Sha256?
   public var url: String?
-  public var title: String
+  public var source: WikiSourceId?
 
-  public init(clientOpId: ClientOpId, blob: Sha256? = nil, url: String? = nil, title: String) {
+  public init(clientOpId: ClientOpId, pages: [WikiPageId]? = nil, blob: Sha256? = nil, url: String? = nil, source: WikiSourceId? = nil) {
     self.clientOpId = clientOpId
+    self.pages = pages
     self.blob = blob
     self.url = url
-    self.title = title
+    self.source = source
   }
 }
 
 public struct WikiSourceAnswer: Codable, Sendable, Equatable {
   public var sourceId: WikiSourceId
+  public var state: State
 
-  public init(sourceId: WikiSourceId) {
+  public init(sourceId: WikiSourceId, state: State) {
     self.sourceId = sourceId
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case present
+    case gone
+    case refused
+    case blocked
+    case fetching
+    case unknown(String)
+
+    public static let known: [Self] = [.present, .gone, .refused, .blocked, .fetching]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "present": self = .present
+      case "gone": self = .gone
+      case "refused": self = .refused
+      case "blocked": self = .blocked
+      case "fetching": self = .fetching
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .present: "present"
+      case .gone: "gone"
+      case .refused: "refused"
+      case .blocked: "blocked"
+      case .fetching: "fetching"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
-public struct WikiEditRequest: Codable, Sendable, Equatable {
+public struct WikiLineRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public var base: String
+  public var rev: Int
   public var text: String
 
-  public init(clientOpId: ClientOpId, base: String, text: String) {
+  public init(clientOpId: ClientOpId, rev: Int, text: String) {
     self.clientOpId = clientOpId
-    self.base = base
+    self.rev = rev
     self.text = text
   }
 }
 
-public struct WikiUndoRequest: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public var commit: String
+public struct WikiLineAnswer: Codable, Sendable, Equatable {
+  public var rev: Int
 
-  public init(clientOpId: ClientOpId, commit: String) {
-    self.clientOpId = clientOpId
-    self.commit = commit
-  }
-}
-
-public struct CommitAnswer: Codable, Sendable, Equatable {
-  public var commit: String
-
-  public init(commit: String) {
-    self.commit = commit
+  public init(rev: Int) {
+    self.rev = rev
   }
 }
 
@@ -2341,10 +2425,11 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/trackers/{space}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/trackers/{space}/{slug}/records", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/wiki/{space}", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "GET", path: "/wiki/{space}/{kind}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/wiki/{space}/pages/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/wiki/{space}/sources/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/wiki/{space}/pages", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/wiki/{space}/sources", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "PUT", path: "/wiki/{space}/{kind}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "POST", path: "/wiki/{space}/{kind}/{slug}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PUT", path: "/wiki/{space}/pages/{id}/lines/{line}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/records/{id}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/records/{id}/history", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),

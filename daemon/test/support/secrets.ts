@@ -64,3 +64,65 @@ export const SECRETS: readonly Canary[] = [
   within('a code', 'one_time_code', '493027', 'Your verification code is '),
   within('a code before its word', 'one_time_code', '730 418', '', ' is your login code'),
 ];
+
+/** A made-up secret of small letters alone, which only the place it stands in gives away. */
+export const LETTERS = Array.from(fake('', 60, 11).toLowerCase())
+  .filter((c) => /[a-z]/.test(c))
+  .slice(0, 23)
+  .join('');
+
+/** The places where a value is a secret whatever it looks like: `@` stands for it. */
+export const PLACES: readonly [RedactKind, string][] = [
+  ['token', 'Authorization: Bearer @'],
+  ['token', 'authorization: bearer @'],
+  ['token', 'Proxy-Authorization: Basic @'],
+  ['token', 'Authorization: token @'],
+  ['token', 'Authorization: ApiKey @'],
+  ['token', 'Authorization: @'],
+  ['token', 'Authorization=Bearer @'],
+  ['token', '{"Authorization": "Bearer @"}'],
+  ['token', "headers={'Authorization': 'Bearer @'}"],
+  ['token', '["Authorization", "Bearer @"]'],
+  ['token', '"{\\"Authorization\\":\\"Bearer @\\"}"'],
+  ['token', 'curl -H "Authorization: Bearer @" https://example.com/v1'],
+  ['token', 'Authorization: Digest username="bob", realm="a", response="@"'],
+  ['token', 'Authorization: AWS4-HMAC-SHA256 Credential=abc/2026/eu, Signature=@'],
+  ['token', 'send it with Bearer @'],
+  ['api_key', 'X-Api-Key: @'],
+  ['api_key', 'x-goog-api-key: @'],
+  ['api_key', '"x-api-key": "@"'],
+  ['token', 'X-Auth-Token: @'],
+  ['token', 'X-Amz-Security-Token: @'],
+  ['token', 'Set-Cookie: sid=@; Path=/; HttpOnly'],
+  ['token', '{"cookie": "theme=dark; sid=@"}'],
+  ['api_key', 'export SERVICE_API_KEY=@'],
+  ['token', 'GITHUB_TOKEN=@'],
+  ['token', "botToken: '@'"],
+  ['token', '"access_token":"@"'],
+  ['token', '"{\\"refresh_token\\":\\"@\\"}"'],
+  ['api_key', 'client_secret = "@"'],
+  ['api_key', "const apiKey = '@';"],
+  ['password', 'PGPASSWORD=@ psql'],
+  ['password', 'dbPassword = "@"'],
+  ['password', '"{\\"password\\":\\"@\\"}"'],
+  ['token', 'deploy --token @ --force'],
+  ['token', 'deploy --access-token=@'],
+  ['api_key', 'deploy --api-key "@"'],
+  ['password', 'deploy --password @'],
+  // In two parts, as the secret scan takes the whole for a real sign-in.
+  ['password', 'curl -s ' + '-u admin:@ https://example.com'],
+  ['password', 'curl --user "admin:@" https://example.com'],
+  ['password', 'sshpass -p @ ssh host'],
+  ['token', 'https://example.com/in?access_token=@&x=1'],
+  ['token', 'https://example.com/in?x=1&api_key=@'],
+  ['token', 'https://example.com/in?client_secret=@'],
+  ['token', 'https://example.com/in?token=@'],
+  ['token', 'https://example.com/a.png?X-Amz-Expires=60&X-Amz-Signature=@'],
+  ['token', 'git clone https://@@example.com/a/b.git'],
+  ['password', 'https://bob:@@example.com/a/b.git'],
+  ['token', 'https://hooks.slack.com/services/T0000/B0000/@'],
+  ['token', 'https://discord.com/api/webhooks/123456/@'],
+  ['password', '<password>@</password>'],
+  ['token', '<accessToken>@</accessToken>'],
+];
+export const placed = (place: string, secret: string): string => place.replace('@', () => secret);

@@ -32,11 +32,11 @@ export const bytes = (text: string): Uint8Array => new TextEncoder().encode(text
 export function fixtureEffects(
   service: Pick<Counting, 'effect' | 'look'>,
   now: () => number,
-  o: { cost?: () => number; precheck?: (a: Action) => Promise<void> } = {},
+  o: { cost?: () => number; precheck?: (a: Action) => Promise<void>; timeoutMs?: number } = {},
 ): EffectSpec[] {
   const common = {
     tool: 'fixture',
-    timeoutMs: 20_000,
+    timeoutMs: o.timeoutMs ?? 20_000,
     run: (_: Action, key: string, __: AbortSignal, payload: Uint8Array) =>
       service.effect(key, decoder.decode(payload), now()),
     lookup: (a: Action) => service.look(a.id),
@@ -100,6 +100,16 @@ export async function rest(turns = 12): Promise<void> {
     await stat('/');
     await new Promise((resolve) => setImmediate(resolve));
   }
+}
+
+/** Lets `fn` call the step `reconcile` of the next start. */
+export function aroundReconcile(x: EngineTest, fn: (reconcile: () => void) => void): void {
+  const proto = Object.getPrototypeOf(x.e) as { reconcile: (this: unknown) => void };
+  const { reconcile } = proto;
+  proto.reconcile = function (this: unknown) {
+    proto.reconcile = reconcile;
+    fn(() => reconcile.call(this));
+  };
 }
 
 export interface EngineOptions {

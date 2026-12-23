@@ -1,10 +1,13 @@
-import type { Json, MessageBlock } from '@xinu/proto';
+import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { moveOffset } from '../redact/pattern-redactor.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
 import { type Open, type OwnerStateRow, cleaned, fail, isObject, json, num, text } from './tx.ts';
 
 const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
+
+export const MAX_TEXT = 100_000;
+const MAX_FILES = 100;
 
 type Range = NonNullable<Extract<MessageBlock, { type: 'text' }>['ranges']>[number];
 
@@ -52,6 +55,14 @@ export function readStates(db: SqlDriver, q: { after: number } | { key: string }
   return rows.map(toState);
 }
 
+/** Unsent text becomes a message, so it has the limits of one. */
+function checkSize({ text: words, attachments }: JsonObject): void {
+  if (typeof words === 'string' && words.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
+  if (Array.isArray(attachments) && attachments.length > MAX_FILES) {
+    fail('invalid_argument', 'too many files are attached');
+  }
+}
+
 /** Stores a value the owner expects on the other device (R-096). Null clears it; the row stays with a higher `rev`. */
 export function putState(o: Open, s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow {
   if (!KEY.test(s.key)) fail('invalid_argument', 'no such key of owner state');
@@ -66,6 +77,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
       ...(ranges.length > 0 ? { ranges: clean.ranges as unknown as Json } : {}),
     };
   }
+  if (isObject(value)) checkSize(value);
   const row: OwnerStateRow = {
     key: s.key,
     rev: (old?.rev ?? 0) + 1,

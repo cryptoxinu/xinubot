@@ -103,8 +103,7 @@
       "operations": {
         "index": { "effect": "read" },
         "page": { "effect": "read" },
-        "add_source": { "effect": "internal_write" },
-        "file_answer": { "effect": "internal_write" }
+        "source": { "effect": "read" }
       }
     },
     "task": {

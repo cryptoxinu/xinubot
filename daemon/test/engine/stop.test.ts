@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
-import { STOP_WORDS, stopWordIn } from '../../src/engine/stop-words.ts';
+import { STOP_WORDS } from '@xinu/proto/stop-words';
+import { stopWordIn } from '../../src/engine/stop-words.ts';
 import {
   type EngineTest,
   allRuns,
