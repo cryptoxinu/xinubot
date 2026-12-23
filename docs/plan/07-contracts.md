@@ -324,6 +324,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
 | `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
+| `GET /computers`, `POST /computers/{id}/start`, `POST /computers/{id}/stop` | The computers of every source as `ComputerInfo` (section 7), with `thumb=1` a small picture of each that is awake; wake one or let it sleep. Ordinary device requests (R-197) |
+| `WS /computer/{id}` | The picture of one computer and the owner's control of it (R-198, R-199). To the client: `hello`, `frame` followed by one binary message, `status`, `control`, `replay`, `input_ack`, `closed`. To the daemon: `ack`, `want`, `take`, `input`, `hand_back`, `pause`, `stop`, `replay_get`, `beat`. Never stored. Lane L54 fixes the fields |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
 | `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
@@ -669,6 +671,59 @@ interface DaemonModule { name: string; core: boolean; requires: (keyof PortMap)[
 interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Result<M>>; }
 ```
 
+**A bot's computer, as the view sees it** (R-197). Any computer a bot works on fills this one interface; the "Computer"
+screen of both apps, the stream and the hand-over of control are written against it and against nothing else. The first
+source is the browser of L17: one computer for each space, whose picture is that space's Chrome. What other computers
+exist, how they start and sleep, and where their picture and input come from is decided under R-220 onward; each of them
+registers a source here and changes nothing in the view.
+
+```ts
+// daemon/src/computers/source.ts
+type ComputerId = `cmp_${string}`;                        // stable for as long as the computer exists
+type Holder = 'agent' | 'owner' | 'none';
+interface ControlState { holder: Holder; gen: number; deviceId?: string; since: number }   // gen rises at every change
+interface ComputerInfo { id: ComputerId; source: string;  // 'browser' for L17; a later source names itself
+  space: string; name: string; machine: Machine;          // name: at most 40 characters, shown on every card
+  state: 'awake' | 'asleep' | 'starting' | 'unavailable'; reason?: ErrorCode;   // host_locked, node_offline, paused
+  size?: { width: number; height: number; scale: number };                      // frame pixels; absent while asleep
+  control: ControlState; work?: { bot: string; runId: string } }                // work: the run that holds a lease on it
+interface StreamWant { maxEdge: number; fps: number; kbps: number; codecs: ('jpeg' | 'h264')[] }
+interface FrameMeta { n: number; t: number;               // n rises by one; t: milliseconds on the source's own clock
+  width: number; height: number; codec: 'jpeg' | 'h264'; key: boolean;
+  cursor?: { x: number; y: number } }                     // the agent's cursor, drawn by the client, never in the pixels
+type InputEvent =                                         // x and y in the pixels of the frame the sender names
+  | { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
+  | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'key'; code: string; down: boolean }          // the `code` names of the UI Events standard
+  | { kind: 'text'; text: string };                       // composed text of a soft keyboard, or a paste; at most 4,000
+interface InputBatch { gen: number; seq: number; frame: number; events: InputEvent[] }   // seq rises by one in a gen
+interface ChangeNote { fromGen: number; toGen: number;    // what code read at both ends; never what the owner typed
+  before: string[]; after: string[];                      // addresses or window titles, at most 20 each
+  secureFieldOpen: boolean }                              // a password field still holds a value (SEC-054)
+interface ComputerSource {
+  readonly source: string;
+  list(): ComputerInfo[];
+  start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;   // wakes it; a second call is the same
+  stop(id: ComputerId, o?: { force: boolean }): Promise<void>;   // sleeps it; refused while a lease or a holder is there
+  // Frames exist only between frames() and close(): with no open stream the source captures and encodes nothing.
+  frames(id: ComputerId, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
+    { want(w: StreamWant): void; keyframe(): void; close(): void };
+  thumbnail(id: ComputerId): Promise<Uint8Array | null>;  // JPEG, long edge 320, at most 30 KB; null while asleep
+  // The place that delivers input is the only judge of control. It applies an agent act or an owner batch only when
+  // the holder and gen it names are the current ones, and answers `stale_control` otherwise.
+  setHolder(id: ComputerId, to: Holder, deviceId: string | null, expectGen: number): Promise<ControlState>;
+  input(id: ComputerId, b: InputBatch): Promise<{ applied: number }>;   // the last seq applied; a repeat applies nothing
+  releaseAll(id: ComputerId, gen: number): Promise<void>;               // every held key and button goes up
+  changedSince(id: ComputerId, gen: number): Promise<ChangeNote>;
+  onChange(fn: (c: ComputerInfo) => void): void;          // state, size, control or work changed
+}
+interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; source(id: ComputerId): ComputerSource }
+```
+
+A source owes the view six things and no more: the list, start and stop, frames with their size and time, input, who
+holds control, and what changed since a hand-over. The agent's own acts keep their tools (`browser`, `computer`); each
+names the `gen` it last saw, and the source refuses it with `owner_in_control` while the holder is not `agent`.
+
 Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
 -> ActResult; func stop() async }`.
 
@@ -741,7 +796,7 @@ components and states.
 `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`, `context_too_long`,
 `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`, `owner_in_control`, `stale_control`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
 `stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,

@@ -1324,3 +1324,17 @@ that of the Personal mail account. Several mail accounts may be connected in eac
 yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
 workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
 spike E5 until the owner has it.
+
+## 17. Seventh round: Mac apps, documents, passwords, everything on, and the view of a bot's computer
+
+The owner asked that a bot use the Mac apps the owner pays for, make and polish documents, sign in with what Apple
+Passwords holds, have every tool switched on at set-up, and that the owner can watch a bot's computer and take it over.
+Rules R-190 to R-199 answer that. Section 16 (R-153 to R-169) and the rules from R-170 and from R-220 are written by
+other hands at the same time; where one of them is named here, its final text decides.
+
+**R-197. The view is written against one small interface.** A bot's computer is whatever fills `ComputerSource`
+(`07-contracts.md`, section 7): a list, start and stop, frames with their size and time, input events, who holds
+control, and what changed since a hand-over. The "Computer" screen, the stream (R-198) and the hand-over (R-199) use
+that interface only, so they are the same for every kind of computer. The first source is the browser of L17, one
+computer for each space; lane L54 builds the view on it in Phase 4. What a bot's own computer is beyond the browser, its
+life cycle, the source of its picture and the sink of its input, is decided under R-220 onward and is not decided here.
