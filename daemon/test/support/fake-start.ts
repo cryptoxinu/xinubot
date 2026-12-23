@@ -30,6 +30,8 @@ export interface FakeStart {
   clock: FakeClock;
   log: Logger;
   lines: string[];
+  /** The one that every text passes on its way to the disk. */
+  redactor: PatternRedactor;
   /** What happened, in order: the steps, and whatever a test adds. */
   told: string[];
   /** Whether something listens. */
@@ -50,7 +52,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const running: Running[] = [];
   const f: FakeStart = {
-    ...{ dir, clock, log, lines, told: [], serving: false, host: null, store: null },
+    ...{ dir, clock, log, lines, redactor, told: [], serving: false, host: null, store: null },
     async start(modules, o = {}) {
       const steps: Steps = {
         guard: () => {

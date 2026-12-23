@@ -46,22 +46,29 @@ class Client {
   #cursor: number;
   #live = false;
   #closed = false;
+  readonly #joined: () => void;
 
-  constructor(h: Host, ws: WebSocket, device: Device, after: number) {
+  /** `joined` is called when it turns live. */
+  constructor(h: Host, ws: WebSocket, device: Device, after: number, joined: () => void) {
+    this.#joined = joined;
     this.#h = h;
     this.#ws = ws;
     this.device = device;
     this.#cursor = after;
   }
 
-  /** Reads the gap page by page as the socket takes it, and turns live in the same turn as it reads the last page. */
+  /**
+   * Reads the gap in small pages as the socket takes them, and turns live in the same turn as it has read the last
+   * event. Until then no size makes it look slow: one event can be larger than all that may wait later.
+   */
   replay(): void {
     if (this.#live || this.#closed) return;
     const { store } = this.#h;
-    const rows = store.readEvents({ after: this.#cursor, limit: PAGE });
-    const whole = store.readTx((r) => this.#take(rows, new Visibility(r, this.device.id), GAP_AHEAD));
-    this.#live = whole && rows.length < PAGE;
+    const rows = store.readEvents({ after: this.#cursor, limit: PAGE, maxBytes: GAP_AHEAD });
+    store.readTx((r) => this.#take(rows, new Visibility(r, this.device.id)));
+    this.#live = this.#cursor >= store.head().seq && this.#size() <= DROP_DELTAS;
     this.#pump();
+    if (this.#live) this.#joined();
   }
 
   /** A commit. While the gap is read it is found in the database, so it is left to `replay`. */
@@ -71,16 +78,13 @@ class Client {
     this.#pump();
   }
 
-  /** False when it stopped because more than `most` bytes wait. */
-  #take(rows: readonly EventRow[], seen: Visibility, most = Infinity): boolean {
+  #take(rows: readonly EventRow[], seen: Visibility): void {
     for (const e of rows) {
-      if (this.#waiting > most) return false;
       // A commit is told after it is in the database, so the last page can have held it.
       if (e.seq <= this.#cursor) continue;
       this.#cursor = e.seq;
       this.#add(JSON.stringify(frameFor(e, seen, this.#h.store, this.device.id)), false);
     }
-    return true;
   }
 
   delta(text: string): void {
@@ -123,7 +127,7 @@ class Client {
         return !i.delta;
       });
     }
-    if (this.#size() > TOO_SLOW) {
+    if (this.#live && this.#size() > TOO_SLOW) {
       this.close(CLOSE.slow);
       return;
     }
@@ -170,7 +174,7 @@ export class Streams implements DeltaSink {
     this.#h = o.host;
     this.#devices = o.devices;
     this.#presence = o.presence;
-    this.#text = new Coalescer(o.host.clock, (d) => this.#delta(d));
+    this.#text = new Coalescer(o.host.clock, (d, late) => this.#delta(d, late));
     const { store } = o.host;
     this.#undo = [store.onCommit((rows) => this.#commit(rows)), store.onState((rows) => this.#states(rows))];
   }
@@ -189,7 +193,7 @@ export class Streams implements DeltaSink {
       ws.close(CLOSE.snapshot);
       return;
     }
-    const client = new Client(this.#h, ws, device, hello.after);
+    const client: Client = new Client(this.#h, ws, device, hello.after, () => this.#text.joined(client));
     this.#clients.add(client);
     this.#presence.opened(device.id, client);
     let ping = clock.setTimer(PING_MS, function beat() {
@@ -205,6 +209,8 @@ export class Streams implements DeltaSink {
       this.#clients.delete(client);
       this.#presence.closed(device.id, client);
     });
+    // Says that every change of owner state from here on arrives, so that the client can now read those before.
+    client.ping(clock.now());
     client.replay();
   }
 
@@ -244,12 +250,17 @@ export class Streams implements DeltaSink {
     });
   }
 
-  #delta(d: Delta): void {
-    const { threadId, messageId, blockIndex, text } = d;
-    const payload = { messageId, blockIndex, text };
-    const frame = JSON.stringify({ type: 'message.delta', threadId, payload, at: this.#h.clock.now() });
+  #delta(d: Delta, late: ReadonlyMap<object, number>): void {
+    const { threadId, messageId, blockIndex } = d;
+    const frame = (text: string): string => {
+      const payload = { messageId, blockIndex, text };
+      return JSON.stringify({ type: 'message.delta', threadId, payload, at: this.#h.clock.now() });
+    };
+    const whole = frame(d.text);
     this.#each((client, seen) => {
-      if (seen.thread(threadId)) client.delta(frame);
+      if (!seen.thread(threadId)) return;
+      const from = late.get(client) ?? 0;
+      if (from < d.text.length) client.delta(from === 0 ? whole : frame(d.text.slice(from)));
     });
   }
 

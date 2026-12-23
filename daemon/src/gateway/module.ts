@@ -5,6 +5,7 @@ import { Mutations } from '../routes.ts';
 import { Devices } from './devices.ts';
 import { HostCalls } from './host-calls.ts';
 import { Offers } from './offers.ts';
+import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
 import type { Address, Parts, Serving } from './parts.ts';
@@ -46,6 +47,7 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
       ...{ store: host.store, clock: host.clock },
       need: (m) => host.need(m),
     });
+    const closeSync = parts.sync.open();
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
     server = new GatewayServer({ parts: serving, address: o.address, startedAt });
@@ -57,13 +59,14 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
       pairing.close();
       await here.stop();
       streams.close();
+      closeSync();
     };
   }
 
   return {
     name: 'gateway',
     core: true,
-    requires: ['identity', 'engine', 'audit'],
+    requires: ['identity', 'engine', 'pauseSwitch', 'audit'],
     wire(given) {
       host = given;
       startedAt = host.clock.now();
@@ -81,15 +84,19 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
             return d !== null && devices.approvalKey(r, d) !== null;
           }),
       });
-      calls = new HostCalls(h);
+      const owners = new Owners(h);
+      calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string => {
         const port = server?.port ?? o.address.port;
         return o.address.name ?? `127.0.0.1:${port}`;
       };
-      pairing = new Pairing({ host: h, devices, offers, newDeviceId, address, release: o.release });
-      parts = { host: h, devices, offers, ownerSigned, pairing, presence, sync: new Sync(h) };
+      pairing = new Pairing({ host: h, devices, offers, owners, newDeviceId, address, release: o.release });
+      parts = {
+        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence },
+        sync: new Sync({ host: h, owners }),
+      };
 
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);

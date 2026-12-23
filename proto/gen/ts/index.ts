@@ -1141,6 +1141,7 @@ export interface MissedEntry {
 
 export interface SnapshotQuery {
   ledger?: number;
+  part?: string;
 }
 
 export interface Snapshot {
@@ -1156,6 +1157,7 @@ export interface Snapshot {
   inbox: InboxChanged;
   cards: CardRecord[];
   state: OwnerStateEntry[];
+  next: string | null;
 }
 
 export interface SyncQuery {
@@ -1187,6 +1189,7 @@ export interface StateQuery {
 export interface StatePage {
   stateSeq: number;
   entries: OwnerStateEntry[];
+  more: boolean;
 }
 
 export interface StatePut {

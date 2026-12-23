@@ -5,7 +5,7 @@ import { proofHolds } from '../../src/gateway/identity.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
-import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
 const DAY = 86_400_000;
 
@@ -210,4 +210,107 @@ test('two_devices.long_silence: eight days by cursor, thirty-one without a mirro
   assert.deepEqual(answer, { applied: ['fct_9'], open: [] });
   assert.equal(g.ledger.applied.length, 1);
   assert.ok((await second.snapshot(0)).missed.some((m) => m.id === 'fct_9'));
+});
+
+const MB = 1024 * 1024;
+/** Room for what stands around the rows. */
+const LIMIT = MB + 1000;
+const say = (g: FakeGateway, threadId: string, text: string): void =>
+  g.host.store.tx((t) =>
+    t.putMessage({
+      ...{ threadId, role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [{ type: 'text', text }],
+    }),
+  );
+
+test('sync.page_bytes: a page ends before a megabyte, at a whole event, and nothing is left out', async (t) => {
+  const { g, phone } = await paired(t);
+  const thread = g.thread();
+  // Two bytes for each letter, so that characters and bytes differ.
+  for (let i = 0; i < 15; i++) say(g, thread, `${i} ${'é'.repeat(99_000)}`);
+  fill(g, 700);
+  g.host.store.tx((x) => x.append({ type: 'system.resumed', payload: { by: 'z'.repeat(2 * MB) } }));
+  fill(g, 3);
+  const sizes: [number, number][] = [];
+  for (let after = 0, more = true; more;) {
+    const page = await phone.raw('GET', `/sync?after=${after}&epoch=1`);
+    const { events, next } = page.body as unknown as { events: { seq: number }[]; next: number };
+    assert.equal(events.at(-1)?.seq, next);
+    assert.equal(events[0]?.seq, after + 1);
+    sizes.push([events.length, page.bytes.length]);
+    after = next;
+    more = page.body['more'] === true;
+  }
+  assert.ok(
+    sizes.every(([n, bytes]) => n <= 500 && (bytes <= LIMIT || n === 1)),
+    JSON.stringify(sizes),
+  );
+  assert.equal(sizes.filter(([, bytes]) => bytes > LIMIT).length, 1, 'the one that is larger by itself');
+  assert.equal(
+    sizes.reduce((sum, [n]) => sum + n, 0),
+    g.host.store.head().seq,
+  );
+
+  const older = await phone.raw('GET', `/threads/${thread}/events?limit=100`);
+  assert.ok(older.bytes.length <= LIMIT, `${older.bytes.length} bytes of older history`);
+  assert.equal(older.body['more'], true);
+});
+
+test('snapshot.parts: one cut in bounded parts, whatever is written meanwhile', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const threads = Array.from({ length: 4 }, () => g.thread());
+  for (const id of threads) for (let i = 0; i < 6; i++) say(g, id, `${i} ${'x'.repeat(90_000)}`);
+  putCard(g, threads[0] ?? '', question());
+  const part = (token: string, d = phone): ReturnType<ScriptedDevice['raw']> =>
+    d.raw('GET', `/snapshot?part=${token}`);
+  const first = await phone.raw('GET', '/snapshot');
+  const all = [first];
+  const seen = g.host.store.head().seq;
+  for (let next = first.body['next']; typeof next === 'string'; next = all.at(-1)?.body['next']) {
+    say(g, threads[0] ?? '', 'after the cut');
+    const once = await part(next);
+    // An answer that was lost is asked for again.
+    assert.deepEqual((await part(next)).body, once.body);
+    all.push(once);
+  }
+  assert.ok(all.length >= 3, `${all.length} parts`);
+  for (const p of all) {
+    assert.ok(p.bytes.length <= LIMIT, `${p.bytes.length} bytes`);
+    assert.equal(p.body['seq'], seen);
+  }
+  const messages = all.flatMap((p) => p.body['messages'] as { id: string }[]);
+  assert.equal(new Set(messages.map((m) => m.id)).size, 24);
+  assert.ok(!JSON.stringify(messages).includes('after the cut'));
+  assert.equal(all.flatMap((p) => p.body['threads'] as unknown[]).length, 4);
+  assert.equal(all.flatMap((p) => p.body['cards'] as unknown[]).length, 1);
+  await phone.snapshot();
+  await phone.sync();
+  assert.equal(mirrorOf(phone).messages.size, 24 + all.length - 1);
+
+  // What the parts wait in is memory only, belongs to one device and holds nothing that was purged.
+  const refused = async (token: unknown, d = phone): Promise<void> => {
+    const answer = await part(token as string, d);
+    assert.throws(
+      () => {
+        throw new Refused(answer);
+      },
+      { code: 'snapshot_required' },
+    );
+  };
+  const token = async (): Promise<unknown> => (await phone.raw('GET', '/snapshot')).body['next'];
+  await refused(await token(), mac);
+  const purged = await token();
+  g.host.store.tx((x) => {
+    const proof = { keyId: 'k', sig: 's' };
+    const payload = { n: 1, tombstoneId: 'tmb_1', refs: ['msg_1'], seqs: [2], proof };
+    x.append({ type: 'purge.applied', payload });
+  });
+  await refused(purged);
+  const late = await token();
+  await g.clock.advance(10 * 60_000);
+  await refused(late);
+  const before = await token();
+  await g.restart();
+  await refused(before);
 });

@@ -15,7 +15,7 @@ import { gatewayModule } from '../../src/gateway/module.ts';
 import type { Address } from '../../src/gateway/parts.ts';
 import type { DecisionPort, IdentityKey, LedgerPort, PairingHost } from '../../src/gateway/ports.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { AuditSink, EngineControl } from '../../src/ports.ts';
+import type { AuditSink, EngineControl, PauseSwitch } from '../../src/ports.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { FakeClock } from './fake-clock.ts';
@@ -62,22 +62,40 @@ export class FakeEngine implements EngineControl {
       t.append({ type: 'run.state', threadId: String(row?.['thread_id']), payload });
     });
   }
+}
 
-  #set(paused: boolean, by: string): Promise<void> {
-    this.told.push(paused ? 'pause' : 'resume');
-    this.#h().store.tx((t) => {
-      t.prepare("UPDATE meta SET value = ? WHERE key = 'paused'").run([paused ? '1' : '0']);
-      t.append({ type: paused ? 'system.paused' : 'system.resumed', payload: { by } });
-    });
+/** The switch of the engine: the row and the event, and the barrier that only memory holds. */
+export class FakeSwitch implements PauseSwitch {
+  barrier = false;
+  /** Whether the barrier was up at each write. */
+  readonly writes: { on: boolean; barrier: boolean }[] = [];
+  readonly #h: () => Host;
+
+  constructor(host: () => Host) {
+    this.#h = host;
+  }
+
+  begin(): void {
+    this.barrier = true;
+  }
+
+  write(t: Tx, on: boolean, by: string): void {
+    this.writes.push({ on, barrier: this.barrier });
+    const value = on ? '1' : '0';
+    const { changes } = t
+      .prepare("UPDATE meta SET value = ? WHERE key = 'paused' AND value <> ?")
+      .run([value, value]);
+    if (changes === 0) return;
+    this.#h()
+      .port('audit')
+      .append(t, { kind: on ? 'pause' : 'resume', body: { by } });
+    t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
+  }
+
+  after(): Promise<void> {
+    const row = this.#h().store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get());
+    this.barrier = row?.['value'] === '1';
     return Promise.resolve();
-  }
-
-  pause(by: string): Promise<void> {
-    return this.#set(true, by);
-  }
-
-  resume(by: string): Promise<void> {
-    return this.#set(false, by);
   }
 }
 
@@ -245,6 +263,7 @@ export interface FakeGateway {
   host: Host;
   running: Running;
   engine: FakeEngine;
+  switch: FakeSwitch;
   audit: FakeAudit;
   mac: FakePairingHost;
   ledger: FakeLedger;
@@ -277,6 +296,7 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
   const g = { f, clock: f.clock, dir: f.dir, identity } as FakeGateway;
   const h = (): Host => g.host;
   g.engine = new FakeEngine(h);
+  g.switch = new FakeSwitch(h);
   g.audit = new FakeAudit();
   g.mac = new FakePairingHost(h);
   g.ledger = new FakeLedger(h);
@@ -288,6 +308,7 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
         g.host = host;
         host.provide('identity', identityOf(identity));
         host.provide('engine', g.engine);
+        host.provide('pauseSwitch', g.switch);
         host.provide('audit', g.audit);
         if (!without.includes('pairingHost')) host.provide('pairingHost', g.mac);
         if (!without.includes('decision')) host.provide('decision', g.decisions);

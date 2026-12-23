@@ -5,7 +5,12 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 
 /** The rows of `meta` that the gateway keeps, each a JSON value. */
 export type MetaKey =
-  'owner_nonces' | 'spent_offers' | 'enrol_notes' | 'host_calls' | `digest_done:${string}`;
+  | 'owner_nonces'
+  | 'spent_offers'
+  | 'enrol_notes'
+  | 'host_calls'
+  | `digest_done:${string}`
+  | `card_notify:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
@@ -27,3 +32,6 @@ export function formerKeys(r: Reader): string[] {
 
 export const epochOf = (r: Reader): number =>
   Number(r.prepare("SELECT value FROM meta WHERE key = 'epoch'").get()?.['value']);
+
+export const isPaused = (r: Reader): boolean =>
+  r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1';

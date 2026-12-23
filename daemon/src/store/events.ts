@@ -46,15 +46,32 @@ export const eventRow = (r: Row): EventRow => ({
   at: num(r, 'at'),
 });
 
-export function readEvents(
-  db: SqlDriver,
-  q: { after: number; limit: number; threadId?: string },
-): EventRow[] {
-  const rows =
+/** What stands around a payload or a value in the JSON of a page, at most. */
+const AROUND_BYTES = 200;
+
+/** How many rows of these sizes, from the first on, fit into so many bytes. One that is larger by itself fits alone. */
+export function fitting(sizes: readonly Row[], maxBytes: number): number {
+  let sum = 0;
+  const n = sizes.findIndex((r) => (sum += num(r, 'size') + AROUND_BYTES) > maxBytes);
+  return n === -1 ? sizes.length : Math.max(1, n);
+}
+
+export interface EventQuery {
+  after: number;
+  limit: number;
+  threadId?: string;
+  /** Ends the page at a whole event before this many bytes. Only the sizes of the others are read. */
+  maxBytes?: number;
+}
+
+export function readEvents(db: SqlDriver, q: EventQuery): EventRow[] {
+  const rows = (columns: string, limit: number): Row[] =>
     q.threadId === undefined
-      ? db.prepare('SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?').all([q.after, q.limit])
+      ? db.prepare(`SELECT ${columns} FROM events WHERE seq > ? ORDER BY seq LIMIT ?`).all([q.after, limit])
       : db
-          .prepare('SELECT * FROM events WHERE thread_id = ? AND seq > ? ORDER BY tseq LIMIT ?')
-          .all([q.threadId, q.after, q.limit]);
-  return rows.map(eventRow);
+          .prepare(`SELECT ${columns} FROM events WHERE thread_id = ? AND seq > ? ORDER BY tseq LIMIT ?`)
+          .all([q.threadId, q.after, limit]);
+  const limit =
+    q.maxBytes === undefined ? q.limit : fitting(rows('octet_length(payload) AS size', q.limit), q.maxBytes);
+  return rows('*', limit).map(eventRow);
 }

@@ -25,7 +25,10 @@ export function mountSocket(route: SocketRoute, h: SocketHandler): void {
   sockets.add(route, h);
 }
 
-/** 'final' resolves the card, or that item of a digest; 'stays' leaves it open. It throws `conflict` for what is stale. */
+/**
+ * 'final' resolves the card, or that item of a digest, and `{ final }` does so with this as its body, in one change that
+ * clients see as one event; 'stays' leaves it open. It throws `conflict` for what is stale.
+ */
 export function onCardAnswer(kind: CardKind, fn: CardAnswer): void {
   cardAnswers.add(kind, fn);
 }

@@ -133,6 +133,54 @@ test('cards.notify: an open card, once in thirty seconds, whoever asks', async (
   await assert.rejects(notify(mac), { code: 'conflict' });
 });
 
+test('cards.notify: one push for each half minute, over a restart, a failure and a crash', async (t) => {
+  const calls: { cardId: string; deliveryId: string }[] = [];
+  let act: 'answers' | 'fails' | 'hangs' = 'answers';
+  const { g, phone, add } = await paired(t, {
+    wire: (h) =>
+      h.provide('notify', {
+        cardAgain(cardId: string, deliveryId: string) {
+          calls.push({ cardId, deliveryId });
+          if (act === 'fails') return Promise.reject(new Error('no network'));
+          if (act === 'hangs') return new Promise(() => undefined);
+          return Promise.resolve([{ deviceId: 'dev', at: calls.length }]);
+        },
+      }),
+  });
+  const mac = await add('mac');
+  const card = putCard(g, g.thread(), question());
+  const notify = (d: ScriptedDevice, o: JsonObject = {}): Promise<JsonObject> =>
+    d.change('POST', `/cards/${card}/notify`, o);
+  const ids = (): string[] => calls.map((c) => c.deliveryId);
+  const first = await notify(phone);
+  await g.restart();
+  assert.deepEqual(await notify(mac), first, 'another device, after a restart, within the time');
+  assert.equal(calls.length, 1);
+
+  await g.clock.advance(30_000);
+  act = 'fails';
+  await assert.rejects(notify(phone, { clientOpId: 'op-2' }));
+  act = 'hangs';
+  const lost = notify(phone, { clientOpId: 'op-2' }).catch(() => undefined);
+  await until(() => calls.length === 3);
+  await g.restart();
+  await lost;
+  act = 'answers';
+  const third = await notify(phone, { clientOpId: 'op-2' });
+  assert.deepEqual(await notify(mac), third);
+  assert.equal(calls.length, 4);
+  assert.match(ids()[1] ?? '', /./);
+  assert.deepEqual(ids().slice(1), [ids()[1], ids()[1], ids()[1]], 'one delivery, whatever became of it');
+  assert.notEqual(ids()[0], ids()[1]);
+  // The time runs from the last try, so the next push is far enough from it.
+  await g.clock.advance(29_000);
+  await notify(phone);
+  assert.equal(calls.length, 4);
+  await g.clock.advance(1001);
+  await notify(phone);
+  assert.equal(new Set(ids()).size, 3);
+});
+
 test('cards.notify: unsupported until something sends notifications', async (t) => {
   const { g, phone } = await paired(t);
   const card = putCard(g, g.thread(), question());
@@ -219,4 +267,47 @@ test('cards.decision: what is signed must be what is asked', async (t) => {
   // A command line may say no.
   const next = putAction(g, thread, runId as string);
   assert.deepEqual(await cli.change('POST', `/actions/${next.actionId}/decision`, { decision: 'deny' }), {});
+});
+
+test('cards.timeline: an answered card is never told as open', async (t) => {
+  const { g, phone } = await paired(t);
+  const card = putCard(g, g.thread(), question());
+  await phone.sync();
+  await phone.answer(card, { option: 'the red one' });
+  const { seq } = g.host.store.head();
+  await phone.sync();
+  const told = phone
+    .applied()
+    .filter((e) => e.type === 'card.updated')
+    .map(
+      (e) =>
+        (e.payload as unknown as { card: { state: string; resolvedBy?: string; body: JsonObject } }).card,
+    );
+  assert.deepEqual(
+    told.map((c) => [c.state, c.resolvedBy, c.body['answer']]),
+    [['resolved', phone.id, 'the red one']],
+  );
+  assert.equal(phone.cursor, seq);
+});
+
+test('cards.answer: the words choose an option or a button, whatever the client knew of the card', async (t) => {
+  const { g, phone } = await paired(t);
+  const cli = phone;
+  const thread = g.thread();
+  const card = putCard(g, thread, {
+    kind: 'question',
+    body: { prompt: 'Now?', options: ['yes', 'no'], allowFreeText: false },
+  });
+  await assert.rejects(cli.answer(card, { text: 'perhaps' }), { code: 'invalid_argument' });
+  await cli.answer(card, { text: ' yes\n' }, 'op-yes');
+  await cli.answer(card, { text: ' yes\n' }, 'op-yes');
+  const [row] = g.rows('SELECT body FROM cards WHERE id = ?', card);
+  assert.equal((JSON.parse(String(row?.['body'])) as JsonObject)['answer'], 'yes');
+  const notice = putCard(g, thread, {
+    kind: 'notice',
+    body: { code: 'x', text: 'The day is at its limit', actions: ['keep'] },
+  });
+  await assert.rejects(cli.answer(notice, { text: 'raise' }), { code: 'invalid_argument' });
+  await cli.answer(notice, { text: 'keep' });
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', notice)[0]?.['state'], 'resolved');
 });

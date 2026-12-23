@@ -125,9 +125,11 @@ public struct MissedEntry: Codable, Sendable, Equatable {
 
 public struct SnapshotQuery: Codable, Sendable, Equatable {
   public var ledger: Int?
+  public var part: String?
 
-  public init(ledger: Int? = nil) {
+  public init(ledger: Int? = nil, part: String? = nil) {
     self.ledger = ledger
+    self.part = part
   }
 }
 
@@ -144,8 +146,9 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var inbox: InboxChanged
   public var cards: [CardRecord]
   public var state: [OwnerStateEntry]
+  public var next: Nullable<String>
 
-  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], state: [OwnerStateEntry]) {
+  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], state: [OwnerStateEntry], next: Nullable<String>) {
     self.epoch = epoch
     self.seq = seq
     self.stateSeq = stateSeq
@@ -158,6 +161,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
     self.inbox = inbox
     self.cards = cards
     self.state = state
+    self.next = next
   }
 }
 
@@ -216,10 +220,12 @@ public struct StateQuery: Codable, Sendable, Equatable {
 public struct StatePage: Codable, Sendable, Equatable {
   public var stateSeq: Int
   public var entries: [OwnerStateEntry]
+  public var more: Bool
 
-  public init(stateSeq: Int, entries: [OwnerStateEntry]) {
+  public init(stateSeq: Int, entries: [OwnerStateEntry], more: Bool) {
     self.stateSeq = stateSeq
     self.entries = entries
+    self.more = more
   }
 }
 

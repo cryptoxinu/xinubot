@@ -34,6 +34,8 @@ export interface Host {
   settled(modules: string[]): Promise<Record<string, 'ready' | 'off'>>;
   /** For a tool call that needs a module: starts it at once when its turn has not come, and waits for that try. */
   need(module: string): Promise<'ready' | 'off'>;
+  /** Whether `need` would say 'ready' at once. It starts nothing and waits for nothing. */
+  ready(module: string): boolean;
   /** The state of each module, with the sentence that says why one is off. */
   health(): Health[];
   /** The module that registered this; null: nobody (R-143). */
@@ -159,6 +161,10 @@ class Wiring implements Host {
 
   async need(module: string): Promise<'ready' | 'off'> {
     return this.#begun().need(module);
+  }
+
+  ready(module: string): boolean {
+    return this.#begun().ready(module);
   }
 
   health(): Health[] {

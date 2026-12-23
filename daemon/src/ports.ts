@@ -36,8 +36,16 @@ export interface EngineControl {
   cancel(runId: string, by: string): void;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
-  pause(by: string): Promise<void>;
-  resume(by: string): Promise<void>;
+}
+
+/** The first level of the kill switch (L03), in three parts so that it commits with the operation that asked for it. */
+export interface PauseSwitch {
+  /** Before the transaction of a pause: from here on nothing goes out. */
+  begin(): void;
+  /** In the caller's transaction: the switch, the audit row and the event. Nothing when the switch stands so already. */
+  write(t: Tx, on: boolean, by: string): void;
+  /** After the commit, a repeated operation included: ends what runs, and makes the barrier what the store says. */
+  after(on: boolean): Promise<void>;
 }
 
 export interface CallContext {

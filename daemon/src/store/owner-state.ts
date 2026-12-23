@@ -2,6 +2,7 @@ import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { moveOffset } from '../redact/pattern-redactor.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
+import { fitting } from './events.ts';
 import { type Open, type OwnerStateRow, cleaned, fail, isObject, json, num, text } from './tx.ts';
 
 const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
@@ -47,13 +48,22 @@ export function readState(db: SqlDriver, key: string): OwnerStateRow | undefined
   return row === undefined ? undefined : toState(row);
 }
 
-export function readStates(db: SqlDriver, q: { after: number } | { key: string }): OwnerStateRow[] {
-  const rows =
-    'key' in q
-      ? db.prepare('SELECT * FROM owner_state WHERE key = ?').all([q.key])
-      : db.prepare('SELECT * FROM owner_state WHERE state_seq > ? ORDER BY state_seq').all([q.after]);
-  return rows.map(toState);
+/** `maxBytes`: ends at a whole value before it, in the order of `stateSeq`. */
+export type StateQuery = { after: number; maxBytes?: number } | { key: string };
+
+export function readStates(db: SqlDriver, q: StateQuery): OwnerStateRow[] {
+  if ('key' in q) return db.prepare('SELECT * FROM owner_state WHERE key = ?').all([q.key]).map(toState);
+  const rows = (columns: string, limit: number): Row[] =>
+    db
+      .prepare(`SELECT ${columns} FROM owner_state WHERE state_seq > ? ORDER BY state_seq LIMIT ?`)
+      .all([q.after, limit]);
+  const limit = q.maxBytes === undefined ? -1 : fitting(rows('octet_length(value) AS size', -1), q.maxBytes);
+  return rows('*', limit).map(toState);
 }
+
+/** The number of the newest change. */
+export const stateHead = (db: SqlDriver): number =>
+  num(db.prepare('SELECT ifnull(max(state_seq), 0) AS n FROM owner_state').get() ?? {}, 'n');
 
 /** Unsent text becomes a message, so it has the limits of one. */
 function checkSize({ text: words, attachments }: JsonObject): void {
@@ -63,28 +73,29 @@ function checkSize({ text: words, attachments }: JsonObject): void {
   }
 }
 
+/** The value as it is stored: cleaned, and the ranges moved with the text they point into. */
+export function asStored(o: Open, given: Json | null): Json {
+  const value = cleaned(o, given);
+  if (!isObject(given) || !isObject(value) || typeof given['text'] !== 'string') return value;
+  const ranges = (Array.isArray(given['ranges']) ? given['ranges'] : []) as unknown as Range[];
+  const clean = cleanRanged(o, given['text'], ranges);
+  return {
+    ...value,
+    text: clean.text,
+    ...(ranges.length > 0 ? { ranges: clean.ranges as unknown as Json } : {}),
+  };
+}
+
 /** Stores a value the owner expects on the other device (R-096). Null clears it; the row stays with a higher `rev`. */
 export function putState(o: Open, s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow {
   if (!KEY.test(s.key)) fail('invalid_argument', 'no such key of owner state');
   const old = readState(o.db, s.key);
-  let value: Json = cleaned(o, s.value);
-  if (isObject(s.value) && isObject(value) && typeof s.value['text'] === 'string') {
-    const ranges = (Array.isArray(s.value['ranges']) ? s.value['ranges'] : []) as unknown as Range[];
-    const clean = cleanRanged(o, s.value['text'], ranges);
-    value = {
-      ...value,
-      text: clean.text,
-      ...(ranges.length > 0 ? { ranges: clean.ranges as unknown as Json } : {}),
-    };
-  }
+  const value = asStored(o, s.value);
   if (isObject(value)) checkSize(value);
   const row: OwnerStateRow = {
     key: s.key,
     rev: (old?.rev ?? 0) + 1,
-    stateSeq: num(
-      o.db.prepare('SELECT ifnull(max(state_seq), 0) + 1 AS n FROM owner_state').get() ?? {},
-      'n',
-    ),
+    stateSeq: stateHead(o.db) + 1,
     deviceId: s.deviceId,
     at: o.clock.now(),
     value,

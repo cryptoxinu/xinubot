@@ -8,17 +8,20 @@ import type {
   LedgerAnswer,
   LedgerRequest,
   Snapshot,
+  SnapshotQuery,
   StatePut,
   ThreadEventsPage,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { type RouteInput, mount, routes } from '../../routes.ts';
-import { type Row, cardRecord, cardWaits, eventRow } from '../../store/index.ts';
+import { type RouteInput, mount } from '../../routes.ts';
+import { type Row, cardRecord, cardWaits, eventRow, fitting } from '../../store/index.ts';
 import { proofHolds } from '../identity.ts';
 import { formerKeys } from '../meta.ts';
 import { type Parts, asJson } from '../parts.ts';
+import type { BotList, UsageReporter } from '../ports.ts';
 import { Visibility, frameFor, hidden } from '../private.ts';
 import { putOwnerState } from '../state.ts';
+import { PAGE_BYTES } from '../sync.ts';
 
 const HISTORY = 100;
 const AUDIT_PAGE = 200;
@@ -43,12 +46,13 @@ const auditEntry = (r: Row): AuditEntry => ({
 export function mountReads(p: Parts): void {
   const h = p.host;
 
-  mount<RouteInput<null, { ledger?: number }>, Snapshot>('GET /snapshot', {
-    handle(t, q, c) {
-      const bots = routes.get('GET /bots');
-      const list = bots?.handle(t, { params: {}, query: {}, body: null }, c, undefined).response as
-        { bots: Snapshot['bots'] } | undefined;
-      return ok(p.sync.snapshot(t, c.deviceId, q.query.ledger ?? 0, list?.bots ?? []));
+  mount<RouteInput<null, SnapshotQuery>, Snapshot>('GET /snapshot', {
+    // Before the cut, inside which nothing can wait. While the module is off there are no bots, and `/health` says so.
+    prepare: ({ query }) => (query.part === undefined ? p.owners.toRead('botList') : Promise.resolve(null)),
+    handle(t, { query: { ledger = 0, part } }, c, prepared) {
+      if (part !== undefined) return ok(p.sync.part(c.deviceId, part));
+      const bots = (prepared as BotList | null)?.list(t) ?? [];
+      return ok(p.sync.snapshot(t, c.deviceId, ledger, bots));
     },
   });
 
@@ -57,6 +61,7 @@ export function mountReads(p: Parts): void {
   });
 
   mount<RouteInput<LedgerRequest>, LedgerAnswer>('POST /sync/ledger', {
+    prepare: () => p.owners.port('ledgerPort'),
     handle(t, { body }, c) {
       if (c.kind === 'cli' && body.entries.length > 0) {
         throw new XinuError('policy_blocked', 'a command line keeps no ledger');
@@ -91,13 +96,15 @@ export function mountReads(p: Parts): void {
       if (t.prepare('SELECT 1 FROM threads WHERE id = ?').get([id]) === undefined || !seen.thread(id)) {
         hidden('thread');
       }
+      const rows = (columns: string, limit: number): Row[] =>
+        t
+          .prepare(`SELECT ${columns} FROM events WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?`)
+          .all([id, q.query.before ?? Number.MAX_SAFE_INTEGER, limit]);
       const limit = q.query.limit ?? HISTORY;
-      const rows = t
-        .prepare('SELECT * FROM events WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
-        .all([id, q.query.before ?? Number.MAX_SAFE_INTEGER, limit + 1])
-        .map(eventRow);
-      const more = rows.length > limit;
-      const events = rows.slice(0, limit).toReversed();
+      const sizes = rows('octet_length(payload) AS size', limit + 1);
+      const most = Math.min(limit, fitting(sizes, PAGE_BYTES));
+      const more = sizes.length > most;
+      const events = rows('*', most).map(eventRow).toReversed();
       return ok({
         events: events.map((e) =>
           frameFor(e, seen, h().store, c.deviceId),
@@ -146,16 +153,18 @@ export function mountReads(p: Parts): void {
   });
 
   mount<RouteInput, Json>('GET /usage', {
-    handle(_t, _q, c) {
-      const usage = h().optional('usage');
-      if (usage === null) throw new XinuError('unsupported', 'nothing counts the cost yet');
-      return ok(usage.report(c.deviceId));
+    async prepare() {
+      const module = h().moduleOf('port', 'budget');
+      if (module === null) throw new XinuError('unsupported', 'nothing counts the cost yet');
+      await p.owners.forRead(module);
+      return h().port('budget');
     },
+    handle: (_t, _q, c, budget) => ok(asJson((budget as UsageReporter).report(c.deviceId))),
   });
 
   mount<RouteInput, HealthAnswer>('GET /health', {
     handle() {
-      const parts = h().optional('healthParts');
+      const parts = p.owners.now('healthParts');
       const modules = h()
         .health()
         .map(({ module, state, reason }) => ({

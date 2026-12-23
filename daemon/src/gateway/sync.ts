@@ -5,16 +5,21 @@ import type {
   MissedEntry,
   OwnerStateEntry,
   Snapshot,
+  StatePage,
   SyncPage,
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
-import { type Tx, cardRecord } from '../store/index.ts';
-import { Visibility, frameFor } from './private.ts';
+import { type OwnerStateRow, type Tx, cardRecord } from '../store/index.ts';
+import { Cuts, split } from './cuts.ts';
+import type { Owners } from './owners.ts';
+import { Visibility, frameFor, hidden } from './private.ts';
 import { messageRecord, threadRecord } from './records.ts';
 import { stateEntry } from './state.ts';
 
+/** The most events of a page, and the most bytes. One event that is larger comes in a page of its own. */
 export const PAGE = 500;
+export const PAGE_BYTES = 1024 * 1024;
 /** A client that lacks more events than this starts from a snapshot. */
 export const MOST_MISSING = 5000;
 const MESSAGES_PER_THREAD = 50;
@@ -30,13 +35,30 @@ export function needsSnapshot(
 
 export class Sync {
   readonly #h: () => Host;
+  readonly #owners: Owners;
+  #cuts: Cuts | null = null;
 
-  constructor(host: () => Host) {
-    this.#h = host;
+  constructor(o: { host: () => Host; owners: Owners }) {
+    this.#h = o.host;
+    this.#owners = o.owners;
+  }
+
+  /** While the daemon serves. What waits in parts would otherwise outlive a purge. */
+  open(): () => void {
+    const { store, clock } = this.#h();
+    const cuts = new Cuts(clock);
+    this.#cuts = cuts;
+    const undo = store.onCommit((rows) => {
+      if (rows.some((e) => e.type === 'purge.applied')) cuts.clear();
+    });
+    return () => {
+      undo();
+      cuts.clear();
+    };
   }
 
   #next(): number | null {
-    return this.#h().optional('nextDelivery')?.at() ?? null;
+    return this.#owners.now('nextDelivery')?.at() ?? null;
   }
 
   page(t: Tx, deviceId: string, q: { after: number; epoch: number }): SyncPage {
@@ -45,7 +67,7 @@ export class Sync {
     const refused = needsSnapshot(head, q);
     if (refused !== null) throw refused;
     const seen = new Visibility(t, deviceId);
-    const rows = store.readEvents({ after: q.after, limit: PAGE });
+    const rows = store.readEvents({ after: q.after, limit: PAGE, maxBytes: PAGE_BYTES });
     const next = rows.at(-1)?.seq ?? q.after;
     return {
       epoch: head.epoch,
@@ -54,16 +76,36 @@ export class Sync {
     };
   }
 
-  states(t: Tx, deviceId: string, after: number): { stateSeq: number; entries: OwnerStateEntry[] } {
+  states(t: Tx, deviceId: string, after: number): StatePage {
     const { store } = this.#h();
+    const rows = store.ownerState({ after, maxBytes: PAGE_BYTES });
+    const head = store.stateHead();
+    const stateSeq = rows.at(-1)?.stateSeq ?? head;
+    return { stateSeq, entries: this.#shown(t, deviceId, rows), more: stateSeq < head };
+  }
+
+  #shown(t: Tx, deviceId: string, rows: OwnerStateRow[]): OwnerStateEntry[] {
     const seen = new Visibility(t, deviceId);
-    const rows = store.ownerState({ after });
-    const stateSeq = rows.at(-1)?.stateSeq ?? store.ownerState({ after: 0 }).at(-1)?.stateSeq ?? 0;
-    return { stateSeq, entries: rows.filter((r) => seen.stateKey(r.key)).map(stateEntry) };
+    return rows.filter((r) => seen.stateKey(r.key)).map(stateEntry);
+  }
+
+  /** One cut through everything. The first part comes back; its `next` leads through the others. */
+  snapshot(t: Tx, deviceId: string, ledger: number, bots: Snapshot['bots']): Snapshot {
+    const parts = split(this.#whole(t, deviceId, ledger, bots), PAGE_BYTES);
+    return this.#cuts?.begin(deviceId, parts) ?? parts[0] ?? hidden('snapshot');
+  }
+
+  /** A later part of the cut that this device began. */
+  part(deviceId: string, token: string): Snapshot {
+    const { epoch, seq } = this.#h().store.head();
+    const part = this.#cuts?.part(deviceId, token) ?? null;
+    if (part === null || part.epoch !== epoch)
+      throw new XinuError('snapshot_required', 'this snapshot is gone. Begin a new one', { epoch, seq });
+    return part;
   }
 
   /** `bots`: from the lane that keeps them; empty until then. */
-  snapshot(t: Tx, deviceId: string, ledger: number, bots: Snapshot['bots']): Snapshot {
+  #whole(t: Tx, deviceId: string, ledger: number, bots: Snapshot['bots']): Snapshot {
     const { store } = this.#h();
     const { epoch, seq } = store.head();
     const seen = new Visibility(t, deviceId);
@@ -80,15 +122,15 @@ export class Sync {
       .all()
       .map(cardRecord);
     const { ledgerN, missed } = this.#h().optional('ledgerPort')?.since(ledger) ?? { ledgerN: 0, missed: [] };
-    const { stateSeq, entries } = this.states(t, deviceId, 0);
     return {
-      ...{ epoch, seq, stateSeq, ledgerN, missed: missed.map((m) => withSeqs(t, m)) },
+      ...{ epoch, seq, stateSeq: store.stateHead(), ledgerN, missed: missed.map((m) => withSeqs(t, m)) },
       nextExpectedAt: this.#next(),
       threads,
       messages: threads.flatMap((x) => newest.all([x.id, MESSAGES_PER_THREAD]).map(messageRecord)),
       ...{ bots, inbox: store.inbox(deviceId) },
       cards: cards.filter((c) => seen.thread(c.threadId)),
-      state: entries,
+      state: this.#shown(t, deviceId, store.ownerState({ after: 0 })),
+      next: null,
     };
   }
 }

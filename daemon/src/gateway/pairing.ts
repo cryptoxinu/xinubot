@@ -16,6 +16,7 @@ import type { Device, Devices } from './devices.ts';
 import { daemonKeyHash } from './identity.ts';
 import { epochOf } from './meta.ts';
 import { type Offers, isPublicKey } from './offers.ts';
+import type { Owners } from './owners.ts';
 import type { PairingService } from './ports.ts';
 
 const CODE_MS = 5 * 60_000;
@@ -56,6 +57,7 @@ export class Pairing implements PairingService {
   readonly #h: () => Host;
   readonly #devices: Devices;
   readonly #offers: Offers;
+  readonly #owners: Owners;
   readonly #newId: () => string;
   readonly #address: () => string;
   readonly #release: boolean;
@@ -70,6 +72,7 @@ export class Pairing implements PairingService {
     host: () => Host;
     devices: Devices;
     offers: Offers;
+    owners: Owners;
     newDeviceId: () => string;
     /** Where a new device reaches the daemon. */
     address: () => string;
@@ -78,6 +81,7 @@ export class Pairing implements PairingService {
     this.#h = o.host;
     this.#devices = o.devices;
     this.#offers = o.offers;
+    this.#owners = o.owners;
     this.#newId = o.newDeviceId;
     this.#address = o.address;
     this.#release = o.release;
@@ -243,7 +247,8 @@ export class Pairing implements PairingService {
     let stored = false;
     try {
       const daemonPub = h.port('identity').publicKey();
-      stored = await h.port('pairingHost').confirm({ request, deviceId, daemonPub, sixDigits: digits });
+      const host = await this.#owners.port('pairingHost');
+      stored = (await host?.confirm({ request, deviceId, daemonPub, sixDigits: digits })) === true;
     } catch (e) {
       h.log.error('pairing.host', e);
     }

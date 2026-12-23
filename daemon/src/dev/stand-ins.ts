@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { type SigningKey, keyIdOf, newKey, readKey } from '@xinu/proto/keys';
 import type { IdentityKey, PairingHost } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { type AuditSink, type EngineControl, STUB } from '../ports.ts';
+import { type AuditSink, type EngineControl, type PauseSwitch, STUB } from '../ports.ts';
 import type { DataDir } from '../store/datadir.ts';
+import type { Tx } from '../store/index.ts';
 
 // What stands in for parts of later lanes while a development build runs without them. A release build refuses to
 // start with one of these, and its bundle holds none. The lane that brings the real part deletes its stand-in here.
@@ -39,7 +40,7 @@ class FileIdentity implements IdentityKey {
   }
 }
 
-/** The run engine is L03. This one runs nothing; it only keeps the switch and ends what the owner cancels. */
+/** The run engine is L03. This one runs nothing; it only ends what the owner cancels. */
 class NoEngine implements EngineControl {
   readonly #h: () => Host;
 
@@ -62,24 +63,21 @@ class NoEngine implements EngineControl {
       t.append({ type: 'run.state', threadId: String(row['thread_id']), payload });
     });
   }
+}
 
-  #set(paused: boolean, by: string): Promise<void> {
-    this.#h().store.tx((t) => {
-      const value = paused ? '1' : '0';
-      const { changes } = t
-        .prepare("UPDATE meta SET value = ? WHERE key = 'paused' AND value <> ?")
-        .run([value, value]);
-      if (changes > 0) t.append({ type: paused ? 'system.paused' : 'system.resumed', payload: { by } });
-    });
+/** The switch without anything that it could stop. */
+class NoPauseSwitch implements PauseSwitch {
+  begin(): void {}
+  after(): Promise<void> {
     return Promise.resolve();
   }
 
-  pause(by: string): Promise<void> {
-    return this.#set(true, by);
-  }
-
-  resume(by: string): Promise<void> {
-    return this.#set(false, by);
+  write(t: Tx, on: boolean, by: string): void {
+    const value = on ? '1' : '0';
+    const { changes } = t
+      .prepare("UPDATE meta SET value = ? WHERE key = 'paused' AND value <> ?")
+      .run([value, value]);
+    if (changes > 0) t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
   }
 }
 
@@ -131,6 +129,7 @@ export function standIns(o: { dir: DataDir }): DaemonModule {
       const h = (): Host => host;
       host.provide('identity', marked(new FileIdentity(o.dir)));
       host.provide('engine', marked(new NoEngine(h)));
+      host.provide('pauseSwitch', marked(new NoPauseSwitch()));
       host.provide('audit', marked(new NoAudit()));
       host.provide('pairingHost', marked(new SelfConfirmingHost(h)));
     },

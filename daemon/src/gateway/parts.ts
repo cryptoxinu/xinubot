@@ -3,6 +3,7 @@ import type { Host } from '../host.ts';
 import type { Mutations } from '../routes.ts';
 import type { Devices } from './devices.ts';
 import type { Offers } from './offers.ts';
+import type { Owners } from './owners.ts';
 import type { OwnerSignedBodies } from './owner-signed.ts';
 import type { Pairing } from './pairing.ts';
 import type { PresenceBook } from './presence.ts';
@@ -14,6 +15,7 @@ export interface Parts {
   host: () => Host;
   devices: Devices;
   offers: Offers;
+  owners: Owners;
   ownerSigned: OwnerSignedBodies;
   pairing: Pairing;
   presence: PresenceBook;

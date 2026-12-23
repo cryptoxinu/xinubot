@@ -24,11 +24,12 @@ export function mountDevices(p: Parts): void {
   // Rule 28. The signature itself is spent in the transaction of the operation.
   mount<RouteInput<EnrolRequest>, EnrolAnswer>('POST /devices/enrol', {
     async prepare({ body }, c) {
+      const host = await p.owners.port('pairingHost');
       const checked = h().store.tx((t) => {
         const signed = ownerSigned.verify(t, body.owner, ['device'], c.deviceId);
         if (signed.deviceKind !== 'mac') throw new XinuError('invalid_argument', 'only a Mac is added so');
         const found = offers.check(t, Offers.fromBody(signed, body.proof));
-        if (h().optional('pairingHost') === null) {
+        if (host === null) {
           throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
         }
         offers.spend(t, found.offer);
@@ -113,7 +114,7 @@ export function mountDevices(p: Parts): void {
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
     async prepare({ params, body }) {
-      const carrier = h().optional('secretCarrier');
+      const carrier = await p.owners.port('secretCarrier');
       if (carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
       const { entry, value } = body;

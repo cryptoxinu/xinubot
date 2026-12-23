@@ -88,6 +88,8 @@ export class ScriptedDevice {
   snapshots: Snapshot[] = [];
   ws: WebSocket | null = null;
   closed: { code: number } | null = null;
+  /** Frames that never arrive, as when the connection ends between two of them. */
+  loses: (frame: JsonObject) => boolean = () => false;
 
   constructor(world: World, kind: DeviceKind) {
     this.#w = world;
@@ -336,13 +338,17 @@ export class ScriptedDevice {
   #takeState(e: OwnerStateEntry): void {
     const old = this.#states.get(e.key);
     if (old === undefined || e.rev > old.rev) this.#states.set(e.key, e);
-    this.stateSeq = Math.max(this.stateSeq, e.stateSeq);
   }
 
+  /** Only a whole page moves `stateSeq`. A live frame says nothing of the changes before its own. */
   async readState(after = this.stateSeq): Promise<void> {
-    const page = (await this.call('GET', `/state?after=${after}`)) as unknown as StatePage;
-    for (const e of page.entries) this.#takeState(e);
-    this.stateSeq = Math.max(this.stateSeq, page.stateSeq);
+    for (let from = after; ;) {
+      const page = (await this.call('GET', `/state?after=${from}`)) as unknown as StatePage;
+      for (const e of page.entries) this.#takeState(e);
+      from = page.stateSeq;
+      this.stateSeq = Math.max(this.stateSeq, from);
+      if (!page.more) return;
+    }
   }
 
   applied(): EventFrame[] {
@@ -375,6 +381,18 @@ export class ScriptedDevice {
   async snapshot(ledger?: number): Promise<Snapshot> {
     const query = ledger === undefined ? '' : `?ledger=${ledger}`;
     const s = (await this.call('GET', `/snapshot${query}`)) as unknown as Snapshot;
+    // Nothing is taken before the last part is there.
+    while (s.next !== null) {
+      const p = (await this.call('GET', `/snapshot?part=${s.next}`)) as unknown as Snapshot;
+      if (p.seq !== s.seq || p.epoch !== s.epoch) this.faults.push('the parts are of two snapshots');
+      s.missed.push(...p.missed);
+      s.threads.push(...p.threads);
+      s.bots.push(...p.bots);
+      s.cards.push(...p.cards);
+      s.state.push(...p.state);
+      s.messages.push(...p.messages);
+      s.next = p.next;
+    }
     this.snapshots.push(s);
     this.#applied = [];
     this.#states.clear();
@@ -427,6 +445,7 @@ export class ScriptedDevice {
           ws.send(JSON.stringify({ epoch, after, signature }), () => resolve());
           return;
         }
+        if (this.loses(frame)) return;
         this.#frames.push({ at: this.#w.clock.now(), frame });
         if (frame['type'] === 'state.changed')
           this.#takeState(frame['payload'] as unknown as OwnerStateEntry);
@@ -446,9 +465,12 @@ export class ScriptedDevice {
     this.#agent.destroy();
   }
 
+  /** Connects, waits for the first frame, and only then reads the state: from there on each change arrives by itself. */
   async resume(after = this.cursor): Promise<void> {
     this.cursor = after;
+    const before = this.#frames.length;
     await this.connect();
+    await until(() => this.#frames.length > before || this.closed !== null, 'the first frame');
     await this.readState();
   }
 

@@ -35,14 +35,22 @@ export function mount<Q, R>(route: RouteId, h: RouteHandler<Q, R>): void {
   routes.add(route, h);
 }
 
+type Need = (module: string) => Promise<'ready' | 'off'>;
+/** Waits for a module that a request needs, and refuses the request when it is off (R-101). */
+export async function started(need: Need, module: string): Promise<void> {
+  if ((await need(module)) === 'off') throw switchedOff(module);
+}
+export const switchedOff = (module: string): XinuError =>
+  new XinuError('tool_failed', `${module} is switched off`);
+
 /** Answers mutations: each operation once, and none before the work after its commit has ended (R-010). */
 export class Mutations {
   readonly #store: Store;
   readonly #clock: Clock;
-  readonly #need: (module: string) => Promise<'ready' | 'off'>;
+  readonly #need: Need;
   readonly #after = new Map<string, Promise<void>>();
 
-  constructor(o: { store: Store; clock: Clock; need: (module: string) => Promise<'ready' | 'off'> }) {
+  constructor(o: { store: Store; clock: Clock; need: Need }) {
     this.#store = o.store;
     this.#clock = o.clock;
     this.#need = o.need;
@@ -60,8 +68,7 @@ export class Mutations {
     if (h === undefined || module === null) throw new XinuError('not_found', 'no such route');
     // A stored answer needs no module, unless there is work after the commit to finish.
     const before = this.#store.findOp(op);
-    if ((before === null || h.after !== undefined) && (await this.#need(module)) === 'off')
-      throw new XinuError('tool_failed', `${module} is switched off`);
+    if (before === null || h.after !== undefined) await started(this.#need, module);
     const prepared = before === null ? await h.prepare?.(q, c) : undefined;
     let answer: OpAnswer & { repeated: boolean };
     try {

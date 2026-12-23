@@ -221,3 +221,99 @@ test('secrets.pass_through: the value reaches the carrier and nothing else', asy
     code: 'unsupported',
   });
 });
+
+test('ops.pause_whole: the switch, its event and the stored answer are one commit', async (t) => {
+  const { g, phone } = await paired(t);
+  const redact = g.f.redactor.redactJson.bind(g.f.redactor);
+  let broken = false;
+  // The answer of the operation is written last, so everything before it was done already.
+  g.f.redactor.redactJson = (v) => {
+    if (broken && typeof v === 'object' && v !== null && 'paused' in v) throw new Error('on purpose');
+    return redact(v);
+  };
+  const stands = (): unknown => ({
+    paused: g.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'],
+    barrier: g.switch.barrier,
+    events: g.rows("SELECT type FROM events WHERE type LIKE 'system.%'").map((e) => e['type']),
+    audit: g.rows("SELECT kind FROM audit_log WHERE kind IN ('pause', 'resume')").map((e) => e['kind']),
+    ops: g.rows("SELECT route FROM client_ops WHERE route IN ('POST /pause', 'POST /resume')").length,
+  });
+  const pause = { clientOpId: 'pause-1' };
+  broken = true;
+  const failed = await phone.raw('POST', '/pause', pause);
+  assert.equal(failed.status, 500);
+  assert.deepEqual(stands(), { paused: '0', barrier: false, events: [], audit: [], ops: 0 });
+  await g.restart();
+  broken = false;
+  await phone.call('POST', '/pause', pause);
+  const paused = { paused: '1', barrier: true, events: ['system.paused'], audit: ['pause'], ops: 1 };
+  assert.deepEqual(stands(), paused);
+
+  // A resume that is not stored leaves everything stopped.
+  const resume = (id: string): Promise<{ status: number }> =>
+    phone.raw('POST', '/resume', {
+      clientOpId: id,
+      authority: phone.own({ kind: 'resume' }) as unknown as JsonObject,
+    });
+  broken = true;
+  assert.equal((await resume('resume-1')).status, 500);
+  assert.deepEqual(stands(), paused);
+  broken = false;
+  assert.equal((await resume('resume-2')).status, 200);
+  assert.deepEqual(g.switch.writes.at(-1), { on: false, barrier: true }, 'it falls after the commit');
+  const resumed = {
+    ...{ paused: '0', barrier: false, events: ['system.paused', 'system.resumed'] },
+    ...{ audit: ['pause', 'resume'], ops: 2 },
+  };
+  assert.deepEqual(stands(), resumed);
+  // The answer to the pause had been lost. Asked for again it stops nothing now.
+  assert.deepEqual(await phone.call('POST', '/pause', pause), { paused: true });
+  assert.deepEqual(stands(), resumed);
+});
+
+test('runs.device_kinds: a run and its family tell which kinds of devices spoke to them', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const cli = await add('cli');
+  const thread = g.thread();
+  const kinds = (runId: string): string[] =>
+    g.host.store.readTx((r) => g.host.port('devices').spokeTo(r, runId));
+  const take = (runId: string): void =>
+    void g.host.store.tx((x) =>
+      x.prepare('UPDATE messages SET run_id = ? WHERE run_id IS NULL').run([runId]),
+    );
+  const { runId } = (await phone.send(thread, 'from the phone')) as { runId: string };
+  assert.deepEqual(kinds(runId), [], 'what no run has taken yet moves nobody');
+  take(runId);
+  assert.deepEqual(kinds(runId), ['phone']);
+  const child = `run_${'0'.repeat(25)}1`;
+  g.host.store.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,
+           budget_micro, spent_micro, generation, created_at)
+         SELECT ?, root_id, id, thread_id, bot, space, source, mode, attended, 'succeeded', model, lane, 0, 0, 0, 0
+         FROM runs WHERE id = ?`,
+      )
+      .run([child, runId]),
+  );
+  // A message that comes in the middle counts from when it is taken, for the whole family.
+  await cli.send(thread, 'and from a command line');
+  take(runId);
+  assert.deepEqual(
+    [kinds(runId), kinds(child)],
+    [
+      ['cli', 'phone'],
+      ['cli', 'phone'],
+    ],
+  );
+  const other = (await phone.send(g.thread(), 'elsewhere')) as { runId: string };
+  take(other.runId);
+  assert.deepEqual(kinds(other.runId), ['phone']);
+});
+
+test('usage.report: the one of the budget, for the device that asks', async (t) => {
+  const { phone } = await paired(t, {
+    wire: (h) => h.provide('budget', { report: (deviceId) => ({ deviceId, today: 7 }) }),
+  });
+  assert.deepEqual(await phone.call('GET', '/usage'), { deviceId: phone.id, today: 7 });
+});

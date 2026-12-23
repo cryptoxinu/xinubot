@@ -31,6 +31,29 @@ test('state.rules: one of two texts from one rev is stored, the other is told', 
   assert.deepEqual(phone.state(), { [key]: null });
 });
 
+test('state.rules: only the same text with the same ranges is a repeat', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const key = `unsent:${g.thread()}`;
+  const text = '[abc]';
+  await mac.putState(key, unsent(text), 0);
+  const quoted = { text, ranges: [{ start: 1, end: 4, kind: 'quoted' }], attachments: [] };
+  await assert.rejects(phone.putState(key, quoted, 0), { code: 'conflict' });
+  assert.equal((await mac.putState(key, unsent(text), 0))['rev'], 1, 'a true repeat');
+
+  // The redactor takes a key out and moves the range behind it. The same text once more is still a repeat.
+  const other = `unsent:${g.thread()}`;
+  const secret = `sk-ant-${'api03-'}${'aB3'.repeat(20)}`;
+  const words = `${secret} and [a quote]`;
+  const start = words.indexOf('[');
+  const sent = { text: words, ranges: [{ start, end: words.length, kind: 'quoted' }], attachments: [] };
+  const stored = await phone.putState(other, sent, 0);
+  assert.ok(!JSON.stringify(stored).includes(secret), 'it was redacted');
+  assert.deepEqual(await phone.putState(other, sent, 0), stored);
+  const moved = { ...sent, ranges: [{ start: start + 1, end: words.length, kind: 'quoted' }] };
+  await assert.rejects(phone.putState(other, moved, 0), { code: 'conflict' });
+});
+
 test('state.rules: a read mark only rises, and names nothing that is still to come', async (t) => {
   const { g, phone } = await paired(t);
   const thread = g.thread();
@@ -144,6 +167,45 @@ test('state.lost_frame: what a client missed it reads after its cursor, a deleti
   await until(() => mac.state()[keys[0]] === null);
   assert.deepEqual(phone.state(), mac.state());
   assert.equal(phone.state()[keys[0]], null);
+});
+
+test('state.cursor: only a whole page moves it, so a live frame skips no other key', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const keys = Array.from({ length: 3 }, () => `unsent:${g.thread()}`);
+  const [a = '', b = '', c = ''] = keys;
+  await phone.readState();
+  await mac.putState(a, unsent('while the phone was away'), 0);
+  await phone.connect();
+  await until(() => phone.cursor > 0);
+  await mac.putState(b, unsent('live'), 0);
+  await until(() => b in phone.state(), 'the live change');
+  await phone.readState();
+  assert.deepEqual(Object.keys(phone.state()).sort(), [a, b].sort());
+
+  // A newer value of one key goes ahead of another key, and the connection ends between the two.
+  phone.loses = (f) => (f['payload'] as JsonObject | undefined)?.['key'] === c;
+  await mac.putState(c, unsent('lost on the way'), 0);
+  await mac.putState(a, unsent('newer'), 1);
+  await until(() => JSON.stringify(phone.state()[a]).includes('newer'));
+  phone.loses = () => false;
+  phone.drop();
+  await phone.resume();
+  await mac.readState(0);
+  assert.deepEqual(phone.state(), mac.state());
+});
+
+test('state.pages: many large texts come in pages, each a whole one', async (t) => {
+  const { g, phone } = await paired(t);
+  const texts = new Map(
+    Array.from({ length: 25 }, (_, i) => [`unsent:${g.thread()}`, `${i}${'x'.repeat(99_000)}`]),
+  );
+  for (const [key, text] of texts) await phone.putState(key, unsent(text), 0);
+  const first = await phone.raw('GET', '/state?after=0');
+  assert.ok(first.bytes.length <= 1024 * 1024 + 1000, `${first.bytes.length} bytes`);
+  assert.equal(first.body['more'], true);
+  await phone.readState(0);
+  assert.deepEqual(phone.state(), Object.fromEntries([...texts].map(([key, text]) => [key, unsent(text)])));
 });
 
 test('presence.memory_only: active until idle or the last socket ends, and nowhere on the disk', async (t) => {

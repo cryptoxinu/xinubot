@@ -1,9 +1,11 @@
 import type {
   ApprovalBody,
+  BotRecord,
   CardKind,
   CardRecord,
   ClientEntry,
   DateRow,
+  DeviceKind,
   DeviceRecord,
   HealthComponent,
   Json,
@@ -15,9 +17,9 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
-import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
+import type { AuditSink, CallContext, EngineControl, PauseSwitch } from '../ports.ts';
 import { Registry } from '../registry.ts';
-import type { OpAnswer, TransientOp, Tx } from '../store/index.ts';
+import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
 /** The daemon's own key, loaded at the start. */
 export interface IdentityKey {
@@ -96,6 +98,11 @@ export interface DeviceService {
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
+  /**
+   * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
+   * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
+   */
+  spokeTo(r: Pick<SqlDriver, 'prepare'>, runId: string): DeviceKind[];
 }
 
 export interface OwnerSignedCheck {
@@ -121,11 +128,16 @@ export interface Presence {
 }
 /** L09b. */
 export interface NotifyPort {
-  cardAgain(cardId: string): Promise<{ deviceId: string; at: number }[]>;
+  /** Called again with the same `deliveryId` after a crash or a failure: what went out under it goes out once. */
+  cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]>;
 }
 /** L03: `GET /usage`. It leaves out the lines of a thread that is private to another device (R-127). */
-export interface UsagePort {
-  report(deviceId: string): Json;
+export interface UsageReporter {
+  report(deviceId: string): object;
+}
+/** The lane that keeps the bots: those of a snapshot, read in its transaction. */
+export interface BotList {
+  list(t: Tx): BotRecord[];
 }
 /** L08: what only the helper knows, for `GET /health`. */
 export interface HealthParts {
@@ -163,7 +175,7 @@ export type CardAnswer = (
   card: CardRecord,
   answer: Json,
   c: CallContext,
-) => 'final' | 'stays' | { stays: AnswerRef };
+) => 'final' | { final: CardContent['body'] } | 'stays' | { stays: AnswerRef };
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 /** Does what a button of a `notice` asks, in the transaction of the answer. */
 export type NoticeAct = (t: Tx, card: CardRecord, action: 'undo' | 'raise', c: CallContext) => void;
@@ -180,6 +192,7 @@ declare module '../host.ts' {
     identity: IdentityKey;
     engine: EngineControl;
     audit: AuditSink;
+    pauseSwitch: PauseSwitch;
     // Of later lanes. A route that needs one answers `unsupported` until it is there.
     pairingHost: PairingHost;
     secretCarrier: SecretCarrier;
@@ -188,7 +201,8 @@ declare module '../host.ts' {
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
     notify: NotifyPort;
-    usage: UsagePort;
+    budget: UsageReporter;
+    botList: BotList;
     healthParts: HealthParts;
     // Provided by the gateway.
     devices: DeviceService;

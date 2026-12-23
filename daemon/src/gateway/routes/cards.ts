@@ -12,14 +12,14 @@ import { parseSignedBody } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
-import { type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
+import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
+import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
 import type { Parts } from '../parts.ts';
-import { type AnswerRef, answerRefs, cardAnswers, noticeActs } from '../ports.ts';
+import { type AnswerRef, type CardAnswer, answerRefs, cardAnswers, noticeActs } from '../ports.ts';
 import { Visibility, hidden } from '../private.ts';
 
-const AGAIN_MS = 30_000;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The two answers that an expired card still takes, once (R-129). */
@@ -46,23 +46,29 @@ const wrongForm = (): never => {
   throw new XinuError('invalid_argument', 'the answer does not fit the card');
 };
 
-/** `{ option }`, one of those on the card, or `{ text }` where the card allows the owner's own words. */
-function answerQuestion(t: Tx, card: CardRecord, answer: Json): 'final' {
+/**
+ * `{ option }`, one of those on the card, or `{ text }`. Words that are an option choose it; others are the owner's own,
+ * where the card allows them. So who sends words need not know the card, nor send others when it sends them again.
+ */
+function answerQuestion(_t: Tx, card: CardRecord, answer: Json): ReturnType<CardAnswer> {
   if (card.kind !== 'question' || !isObject(answer) || Object.keys(answer).length !== 1) return wrongForm();
   const { option, text } = answer;
-  const chosen = typeof option === 'string' && card.body.options?.includes(option) === true;
-  const own =
-    typeof text === 'string' && text.trim() !== '' && text.length <= 100_000 && card.body.allowFreeText;
-  if (!chosen && !own) return wrongForm();
-  t.updateCard(card.id, { body: { ...card.body, answer: (chosen ? option : text) as string } });
-  return 'final';
+  const words = typeof text === 'string' ? text.trim() : '';
+  const chosen = card.body.options?.find((o) => (option === undefined ? o.trim() === words : o === option));
+  const own = words !== '' && card.body.allowFreeText ? (text as string) : undefined;
+  const said = chosen ?? own;
+  return said === undefined || said.length > 100_000
+    ? wrongForm()
+    : { final: { ...card.body, answer: said } };
 }
 
-/** `{ action }`, one of those on the notice; `ack` always. */
+/** `{ action }`, one of those on the notice, or `{ text }` with its name; `ack` always. */
 function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'final' | 'stays' {
   if (card.kind !== 'notice' || !isObject(answer) || Object.keys(answer).length !== 1) return wrongForm();
-  const action = card.body.actions.find((a) => a === answer['action']);
-  if (answer['action'] === 'ack' || action === 'keep') return 'final';
+  const { text } = answer;
+  const said = typeof text === 'string' ? text.trim() : answer['action'];
+  const action = card.body.actions.find((a) => a === said);
+  if (said === 'ack' || action === 'keep') return 'final';
   if (action === undefined || action === 'ack') return wrongForm();
   if (action === 'open') return 'stays';
   const act = noticeActs.get(card.body.code);
@@ -81,17 +87,25 @@ export function mountCards(p: Parts): void {
   onCardAnswer('notice', answerNotice);
 
   /** One item of a digest. The card itself is resolved with the last item that asked for something. */
-  function settleItem(t: Tx, card: CardRecord, item: string, deviceId: string): void {
+  function settleItem(t: Tx, card: CardRecord, item: string, deviceId: string, patch: CardPatch): void {
     const now = h().clock.now();
     const done = { ...readMeta<Settled>(t, `digest_done:${card.id}`, {}), [item]: { by: deviceId, at: now } };
     writeMeta(t, `digest_done:${card.id}`, done, now);
     if (card.kind !== 'digest') return;
     if (card.body.items.every((i) => !i.asksOwner || Object.hasOwn(done, i.id))) {
-      t.updateCard(card.id, { state: 'resolved', resolvedBy: deviceId });
-    }
+      t.updateCard(card.id, { ...patch, state: 'resolved', resolvedBy: deviceId });
+    } else if (patch.body !== undefined) t.updateCard(card.id, patch);
+  }
+
+  /** Waits for the module that takes the answer, unless the handler refuses it anyway. */
+  async function owner(card: CardRecord): Promise<void> {
+    await p.owners.need(cardAnswers.moduleOf(card.kind));
+    if (card.kind === 'notice') await p.owners.need(noticeActs.moduleOf(card.body.code));
   }
 
   mount<RouteInput<CardAnswerRequest>, Answered>('POST /cards/{id}/answer', {
+    prepare: ({ params }, c) =>
+      owner(h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId))),
     handle(t, { params, body }, c) {
       const card = visibleCard(t, params['id'] ?? '', c.deviceId);
       if (c.kind === 'cli' && card.kind !== 'question' && card.kind !== 'notice') {
@@ -111,13 +125,15 @@ export function mountCards(p: Parts): void {
       }
       const outcome = fn(t, card, answer, c);
       p.devices.ownerActed(t, c.deviceId);
-      if (outcome === 'final' && typeof item === 'string') settleItem(t, card, item, c.deviceId);
-      else if (outcome === 'final') t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
+      const isFinal = outcome === 'final' || (typeof outcome === 'object' && 'final' in outcome);
+      const patch = typeof outcome === 'object' && 'final' in outcome ? { body: outcome.final } : {};
+      if (isFinal && typeof item === 'string') settleItem(t, card, item, c.deviceId, patch);
+      else if (isFinal) t.updateCard(card.id, { ...patch, state: 'resolved', resolvedBy: c.deviceId });
       return {
         status: 200,
         response: {
           ...{ cardId: card.id, threadId: card.threadId },
-          ...(typeof outcome === 'object' ? { stays: outcome.stays } : {}),
+          ...(typeof outcome === 'object' && 'stays' in outcome ? { stays: outcome.stays } : {}),
         },
       };
     },
@@ -127,6 +143,7 @@ export function mountCards(p: Parts): void {
       if (r.stays === undefined) return { cardId: r.cardId };
       const expand = answerRefs.get(r.stays.ref);
       if (expand === undefined) throw new XinuError('not_found', 'what it handed over is gone');
+      p.owners.mustBeReady(answerRefs.moduleOf(r.stays.ref));
       return expand(t, r.stays.id, c.deviceId);
     },
   });
@@ -140,32 +157,21 @@ export function mountCards(p: Parts): void {
     },
   });
 
-  const again = new Map<string, { at: number; sent: Promise<{ deviceId: string; at: number }[]> }>();
+  const pushes = new CardPushes(h);
   mount<RouteInput<Operation>, CardNotifyAnswer>('POST /cards/{id}/notify', {
     async prepare({ params }, c) {
-      const { store, clock } = h();
-      const card = store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId));
+      const card = h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId));
       if (card.state !== 'open') refuseSettled(card);
-      const port = h().optional('notify');
+      const port = await p.owners.port('notify');
       if (port === null) throw new XinuError('unsupported', 'nothing sends notifications yet');
-      const now = clock.now();
-      for (const [id, { at }] of again) if (at <= now - AGAIN_MS) again.delete(id);
-      const there = again.get(card.id);
-      if (there !== undefined) return there.sent;
-      const sent = port.cardAgain(card.id);
-      again.set(card.id, { at: now, sent });
-      try {
-        return await sent;
-      } catch (e) {
-        again.delete(card.id);
-        throw e;
-      }
+      return pushes.send(port, card.id);
     },
     handle: (_t, _q, _c, sent) => ({ status: 200, response: { sent: sent as CardNotifyAnswer['sent'] } }),
   });
 
   type Decided = { threadId: string | null; undoUntil?: number };
   mount<RouteInput<DecisionRequest>, Decided>('POST /actions/{id}/decision', {
+    prepare: () => p.owners.port('decision'),
     handle(t, { params, body }, c) {
       const actionId = params['id'] ?? '';
       const seen = new Visibility(t, c.deviceId);

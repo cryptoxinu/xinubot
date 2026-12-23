@@ -43,6 +43,7 @@ import { type Address, type Serving, asJson } from './parts.ts';
 import { mayCall } from './permissions.ts';
 import { transients } from './ports.ts';
 import { Visibility, hidden } from './private.ts';
+import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
 import { Upgrades } from './upgrade.ts';
 
@@ -58,6 +59,10 @@ const STRANGER_MS = 10_000;
 const QUIET_MS = 60_000;
 const FINISH_MS = 2000;
 const HELLOS_PER_SECOND = 20;
+/** Of the large reads so many are answered at a time, and of one device so many (R-066). */
+const READS = { most: 4, each: 2 };
+/** Who has not taken such an answer by then loses the connection, and others have their turn. */
+const TAKE_MS = 120_000;
 const MEDIA_TYPE = /^[a-z0-9.+-]{1,64}\/[a-z0-9.+-]{1,64}$/;
 
 export const portTaken = (port: number): XinuError =>
@@ -86,6 +91,7 @@ export class GatewayServer {
   readonly #busy = new Set<Promise<void>>();
   /** One at a time for each operation, as its work before the transaction is not covered by the stored answer. */
   readonly #ops = new Map<string, Promise<unknown>>();
+  readonly #reads = new Turns(READS);
   #hellos: number[] = [];
   #stopping = false;
 
@@ -109,7 +115,9 @@ export class GatewayServer {
     this.#server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
       this.#track(this.#request(req, res));
     });
-    this.#server.on('upgrade', (req, socket, head) => this.#upgrade(req, socket as Socket, head));
+    this.#server.on('upgrade', (req, socket, head) => {
+      this.#track(this.#upgrade(req, socket as Socket, head));
+    });
     this.#server.on('clientError', (_e, socket) => {
       this.#failures.add('malformed');
       const e = new XinuError('invalid_argument', 'not a request');
@@ -143,6 +151,7 @@ export class GatewayServer {
   /** Rule 26. */
   async stop(): Promise<void> {
     this.#stopping = true;
+    this.#reads.close();
     this.#server.close();
     const late = (): Error => new XinuError('timeout', 'a request was left behind');
     try {
@@ -373,10 +382,25 @@ export class GatewayServer {
     const c: CallContext = { deviceId: device.id, kind: device.kind, epoch };
     const q: RouteInput = { params, query, body };
     if (id === 'GET /blobs/{sha}') return this.#download(res, caller, params['sha'] ?? '');
+    if (HEAVY.has(id)) await this.#turn(res, device.id);
     const send = (a: OpAnswer): void => this.#send(res, a.status, a.response, claims.nonce);
     if (route.transient) send(await this.#transient(caller, q, c));
     else if (route.mutation) send(await this.#mutation(req, caller, q, c));
     else send(await this.#plain(caller, q, c));
+  }
+
+  /** Waits until this device may load a page, and holds its place until the answer has been taken. */
+  async #turn(res: ServerResponse, deviceId: string): Promise<void> {
+    const end = await this.#reads.take(deviceId);
+    if (this.#stopping || res.closed || res.destroyed || res.socket?.destroyed !== false) {
+      end();
+      throw new CutOff();
+    }
+    const late = this.#h.clock.setTimer(TAKE_MS, () => res.destroy());
+    res.once('close', () => {
+      late.cancel();
+      end();
+    });
   }
 
   /** Whatever changes something names the epoch it was made in (rule 15). */
@@ -390,8 +414,11 @@ export class GatewayServer {
   }
 
   async #plain(caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
-    const h = routes.get(caller.match.id);
+    const { id, route } = caller.match;
+    const h = routes.get(id);
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    const { owners } = this.#p;
+    await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
     const prepared = await h.prepare?.(q, c);
     return this.#h.store.tx((t) => {
       const { status, response } = h.handle(t, q, c, prepared);
@@ -478,6 +505,13 @@ export class GatewayServer {
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
     const clientOpId = (q.body as JsonObject)['clientOpId'] as string;
     const { store } = this.#h;
+    const known = store.readTx((r) =>
+      r
+        .prepare('SELECT 1 FROM client_ops WHERE device_id = ? AND client_op_id = ?')
+        .get([c.deviceId, clientOpId]),
+    );
+    // Before it is taken: a module that is off would leave it claimed for good.
+    if (known === undefined) await this.#p.owners.need(transients.moduleOf(caller.match.id));
     const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
     try {
       return claimed ? await h.run(q, c) : h.present(op, c);
@@ -538,7 +572,7 @@ export class GatewayServer {
 
   // Sockets.
 
-  #upgrade(req: IncomingMessage, socket: Socket, head: Buffer): void {
+  async #upgrade(req: IncomingMessage, socket: Socket, head: Buffer): Promise<void> {
     let caller: Caller | null = null;
     try {
       if (this.#stopping) {
@@ -548,6 +582,11 @@ export class GatewayServer {
       const match = this.#head(req, req.method === 'GET' ? 'WS' : '');
       caller = this.#verify(req, match);
       this.#admit(caller);
+      await this.#upgrades.ready(caller);
+      if (this.#stopping || socket.destroyed) {
+        socket.destroy();
+        return;
+      }
       this.#upgrades.accept(req, socket, head, caller);
     } catch (e) {
       const error = httpError(e, randomUUID());

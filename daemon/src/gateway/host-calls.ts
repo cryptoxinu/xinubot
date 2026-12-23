@@ -1,4 +1,5 @@
 import type { Host } from '../host.ts';
+import type { Owners } from './owners.ts';
 import type { Tx } from '../store/index.ts';
 import { readMeta, writeMeta } from './meta.ts';
 
@@ -19,8 +20,11 @@ export class HostCalls {
   #timer: { cancel(): void } | null = null;
   #closed = false;
 
-  constructor(host: () => Host) {
+  readonly #owners: Owners;
+
+  constructor(host: () => Host, owners: Owners) {
     this.#h = host;
+    this.#owners = owners;
   }
 
   add(t: Tx, call: HostCall): void {
@@ -34,14 +38,15 @@ export class HostCalls {
   /** Sends what waits. It never throws: the caller's change is already committed. */
   async send(): Promise<void> {
     const { store, log, clock } = this.#h();
-    const host = this.#h().optional('pairingHost');
-    if (host === null || this.#running || this.#closed) return;
+    if (this.#h().optional('pairingHost') === null || this.#running || this.#closed) return;
     this.#running = true;
     this.#timer?.cancel();
     try {
       for (;;) {
         const next = store.readTx((r) => readMeta<Stored[]>(r, 'host_calls', []))[0];
         if (next === undefined || this.#closed) return;
+        const host = await this.#owners.port('pairingHost');
+        if (host === null) return;
         if (next.op === 'forget') await host.forget(next.deviceId, next.keyIds);
         else await host.retire(next.keyId, ...(next.activates === undefined ? [] : [next.activates]));
         if (this.#closed) return;

@@ -1,9 +1,9 @@
-import type { Json, JsonObject, OwnerStateEntry, StatePut, StatePutAnswer } from '@xinu/proto';
+import type { OwnerStateEntry, StatePut, StatePutAnswer } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { validateReadMark, validateRoster, validateUnsentText } from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
-import type { OwnerStateRow, Store, Tx } from '../store/index.ts';
+import { type OwnerStateRow, type Store, type Tx, stateAsStored } from '../store/index.ts';
 import { Visibility, hidden } from './private.ts';
 
 const MAX_ROSTER = 64 * 1024;
@@ -32,21 +32,23 @@ export function putOwnerState(
   }
   const { value } = put;
   const old = store.ownerState({ key })[0];
-  const stateSeq = store.ownerState({ after: 0 }).at(-1)?.stateSeq ?? 0;
-  const asStored = (r: OwnerStateRow | undefined): StatePutAnswer => ({
+  const stateSeq = store.stateHead();
+  const answer = (r: OwnerStateRow | undefined): StatePutAnswer => ({
     ...{ rev: r?.rev ?? 0, stateSeq: r?.stateSeq ?? stateSeq, value: r?.value ?? null },
   });
   if (form === 'read') {
     if (!validateReadMark(value)) return wrong();
     if (value.seq > store.head().seq) throw new XinuError('invalid_argument', 'the mark lies in the future');
     const before = old?.value as { seq?: number } | null | undefined;
-    if (value.seq <= (before?.seq ?? 0)) return asStored(old);
-    return asStored(t.putState({ key, value: { seq: value.seq }, deviceId }));
+    if (value.seq <= (before?.seq ?? 0)) return answer(old);
+    return answer(t.putState({ key, value: { seq: value.seq }, deviceId }));
   }
   if (value !== null && !(form === 'roster' ? validateRoster : validateUnsentText)(value)) return wrong();
   if (form === 'roster' && Buffer.byteLength(JSON.stringify(value)) > MAX_ROSTER) return wrong();
   if (put.baseRev !== (old?.rev ?? 0)) {
-    if (old !== undefined && same(t, value, old.value)) return asStored(old);
+    // The same value once more is a repeat, whatever the redactor took out of it.
+    if (old !== undefined && canonicalJson(stateAsStored(t, value)) === canonicalJson(old.value))
+      return answer(old);
     throw new XinuError('conflict', 'another device was first', {
       rev: old?.rev ?? 0,
       value: old?.value ?? null,
@@ -58,17 +60,5 @@ export function putOwnerState(
       if (there === undefined || !seen.blob(a.blob)) hidden('file');
     }
   }
-  return asStored(t.putState({ key, value, deviceId }));
-}
-
-/** Whether a value that is sent again is what is stored, after what the redactor may have taken out of it. */
-function same(t: Tx, sent: Json, stored: Json | null): boolean {
-  const plain = (v: Json | null): Json => {
-    const o = v as JsonObject | null;
-    if (o === null || typeof o['text'] !== 'string') return v;
-    const text = t.clean(o['text']);
-    // The ranges of a text that was redacted have moved with it.
-    return text === o['text'] && !text.includes('[') ? o : { ...o, text, ranges: [] };
-  };
-  return canonicalJson(plain(sent)) === canonicalJson(plain(stored));
+  return answer(t.putState({ key, value, deviceId }));
 }

@@ -79,7 +79,10 @@
     "SnapshotQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "ledger": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "ledger": { "type": "integer", "minimum": 0 },
+        "part": { "type": "string", "maxLength": 64 }
+      }
     },
     "Snapshot": {
       "type": "object",
@@ -96,7 +99,8 @@
         "bots",
         "inbox",
         "cards",
-        "state"
+        "state",
+        "next"
       ],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
@@ -110,7 +114,8 @@
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
         "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
         "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
-        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
+        "next": { "type": "string", "x-nullable": true }
       }
     },
     "SyncQuery": {
@@ -157,10 +162,11 @@
     "StatePage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["stateSeq", "entries"],
+      "required": ["stateSeq", "entries", "more"],
       "properties": {
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
+        "more": { "type": "boolean" }
       }
     },
     "StatePut": {

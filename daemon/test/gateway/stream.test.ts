@@ -139,14 +139,64 @@ test('stream.alive: pinged every fifteen seconds, and dead after forty-five with
   const { g, phone } = await paired(t);
   await phone.connect();
   await until(() => phone.cursor > 0);
+  assert.equal(phone.frames()[0]?.frame['type'], 'ping', 'the first frame says that the stream is open');
   for (let i = 1; i <= 4; i++) {
     await g.clock.advance(15_000);
-    await until(() => phone.frames('ping').length === i);
+    await until(() => phone.frames('ping').length === 1 + i);
   }
   assert.equal(phone.closed, null);
   phone.ws?.pause();
   await g.clock.advance(60_000);
   await until(() => g.host.port('devices').list()[0]?.presence === 'offline');
+});
+
+test('stream.alive: offline forty-five seconds after the last sign of life, not at the next ping', async (t) => {
+  const { g, phone } = await paired(t);
+  const presence = (): string | undefined => g.host.port('devices').list()[0]?.presence;
+  await phone.connect();
+  await until(() => phone.cursor > 0);
+  await g.clock.advance(1000);
+  phone.presence('active');
+  await until(() => presence() === 'active');
+  phone.ws?.pause();
+  await g.clock.advance(44_999);
+  assert.equal(presence(), 'active');
+  await g.clock.advance(1);
+  await until(() => presence() === 'offline');
+});
+
+test('stream.deltas: who joins in the middle of a block gets the text from then on', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const thread = g.thread();
+  const texts = (d: typeof phone): string[] =>
+    d.frames('message.delta').map(({ frame }) => (frame['payload'] as { text: string }).text);
+  await mac.sync();
+  await mac.connect();
+  event(g);
+  await until(() => mac.cursor === g.host.store.head().seq);
+  delta(g, thread, 'before-');
+  await phone.connect();
+  await until(() => phone.cursor === g.host.store.head().seq);
+  // One more commit that arrives live shows that the join is over.
+  event(g);
+  await until(() => phone.cursor === g.host.store.head().seq);
+  delta(g, thread, 'after');
+  await g.clock.advance(50);
+  await until(() => texts(phone).length > 0 && texts(mac).length > 0);
+  assert.deepEqual([texts(phone), texts(mac)], [['after'], ['before-after']]);
+});
+
+test('stream.large_events: a gap of large events, and one of five megabytes, arrive whole', async (t) => {
+  const { g, phone } = await paired(t);
+  for (let i = 0; i < 30; i++) event(g, 'y'.repeat(100_000));
+  event(g, 'z'.repeat(5 * 1024 * 1024));
+  event(g, 'the last');
+  await phone.connect();
+  await until(() => phone.closed !== null || phone.cursor === g.host.store.head().seq, 'the end of the gap');
+  assert.equal(phone.closed, null);
+  event(g, 'live');
+  await until(() => phone.cursor === g.host.store.head().seq);
 });
 
 test('stream.shutdown: the sockets are closed with 1001', async (t) => {

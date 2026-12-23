@@ -59,11 +59,17 @@ export class Upgrades {
     });
   }
 
+  /** Whether somebody takes sockets on this route, and is up. */
+  async ready({ match }: Caller): Promise<void> {
+    if (match.id === 'WS /stream') return;
+    const path = match.route.path as SocketRoute;
+    if (sockets.get(path) === undefined)
+      throw new XinuError('unsupported', 'no part of this version does this yet');
+    await this.#p.owners.need(sockets.moduleOf(path));
+  }
+
   accept(req: IncomingMessage, socket: Socket, head: Buffer, caller: Caller): void {
     const { id } = caller.match;
-    if (id !== 'WS /stream' && sockets.get(caller.match.route.path as SocketRoute) === undefined) {
-      throw new XinuError('unsupported', 'no part of this version does this yet');
-    }
     const { nonce } = caller.claims;
     const signed = signAnswer(this.#h.port('identity'), { nonce, status: 101, body: hexDigest('') });
     this.#signatures.set(req, signed);
@@ -119,7 +125,7 @@ export class Upgrades {
     );
   }
 
-  /** Pings, and ends a socket on which nothing came for 45 seconds (rule 20). */
+  /** Pings, and ends a socket 45 seconds after the last thing that came on it (rule 20). */
   #watch(ws: WebSocket): void {
     const { clock } = this.#h;
     let heard = clock.now();
@@ -130,15 +136,19 @@ export class Upgrades {
     // What is malformed closes the socket by itself.
     ws.on('error', () => undefined);
     const beat = (): void => {
-      if (clock.now() - heard >= DEAD_MS) ws.terminate();
-      else {
-        ws.ping();
-        timer = clock.setTimer(PING_MS, beat);
-      }
+      ws.ping();
+      ping = clock.setTimer(PING_MS, beat);
     };
-    let timer = clock.setTimer(PING_MS, beat);
+    const check = (): void => {
+      const left = heard + DEAD_MS - clock.now();
+      if (left <= 0) ws.terminate();
+      else end = clock.setTimer(left, check);
+    };
+    let ping = clock.setTimer(PING_MS, beat);
+    let end = clock.setTimer(DEAD_MS, check);
     ws.on('close', () => {
-      timer.cancel();
+      ping.cancel();
+      end.cancel();
       this.#open.delete(ws);
     });
   }

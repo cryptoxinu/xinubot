@@ -94,13 +94,16 @@ test('listener: one, on 127.0.0.1, and the first accepted request within three s
   };
   // Other tests run at the same time and can slow a start down, so the best of three counts.
   let { daemon, port, took } = await begin();
+  const all = [took];
   for (let i = 1; i < 3 && took >= 3000; i++) {
     daemon.process.kill('SIGTERM');
     await daemon.ended;
     ({ daemon, port, took } = await begin());
+    all.push(took);
   }
-  t.diagnostic(`${took.toFixed()} ms`);
-  assert.ok(took < 3000, `${took.toFixed()} ms`);
+  const told = `first start ${all[0]?.toFixed()} ms, best ${took.toFixed()} ms of ${all.length}`;
+  t.diagnostic(told);
+  assert.ok(took < 3000, told);
 
   daemon.process.kill('SIGUSR2');
   const files = (): string[] => readdirSync(reports).filter((f) => f.startsWith('report.'));

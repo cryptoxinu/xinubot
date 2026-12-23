@@ -95,6 +95,17 @@ export class Devices implements DeviceService {
     return row === undefined ? null : String(row['key_id']);
   }
 
+  spokeTo(r: Reader, runId: string): DeviceKind[] {
+    return r
+      .prepare(
+        `SELECT DISTINCT d.kind FROM messages m JOIN devices d ON d.id = m.device_id
+         WHERE m.role = 'owner' AND m.run_id IN
+           (SELECT id FROM runs WHERE root_id = (SELECT root_id FROM runs WHERE id = ?)) ORDER BY d.kind`,
+      )
+      .all([runId])
+      .map((row) => row['kind'] as DeviceKind);
+  }
+
   someoneCanApprove(r: Reader): boolean {
     const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled'").all();
     return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
