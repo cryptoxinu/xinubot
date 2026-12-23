@@ -31,6 +31,8 @@ export class Works {
   readonly #parts: ReadonlyMap<string, Part>;
   #paused = true;
   #closed = false;
+  /** Settles when the stop begins, for everybody who still waits. */
+  readonly #stop = Promise.withResolvers<'off'>();
 
   constructor(o: { host: Host; entries: readonly ModuleEntry[] }) {
     this.#host = o.host;
@@ -80,9 +82,9 @@ export class Works {
 
   need(name: string): Promise<'ready' | 'off'> {
     const p = this.#part(name);
+    if (this.#closed) return Promise.resolve('off');
     if (p.now !== null) return p.now;
     if (p.state !== 'starting') return Promise.resolve(p.state === 'ready' ? 'ready' : 'off');
-    if (this.#closed) return Promise.resolve('off');
     // While paused the core still answers: it has been reconciled, and through it the owner resumes.
     if (this.#paused && p.module.core) return Promise.resolve('ready');
     if (!this.#allowed(p)) return Promise.reject(new XinuError('paused', 'Xinu Bot is paused'));
@@ -106,7 +108,7 @@ export class Works {
   #try(p: Part): Promise<'ready' | 'off'> {
     p.timer?.cancel();
     p.timer = null;
-    p.now = this.#run(p).finally(() => (p.now = null));
+    p.now = Promise.race([this.#stop.promise, this.#run(p)]).finally(() => (p.now = null));
     return p.now;
   }
 
@@ -126,6 +128,8 @@ export class Works {
         work,
         () => new XinuError('timeout', 'it did not start within 10 seconds'),
       );
+      // Its work ended because it was told to stop.
+      if (this.#closed) return 'off';
       p.state = 'ready';
       delete p.reason;
       p.failures = 0;
@@ -147,13 +151,14 @@ export class Works {
     return result;
   }
 
-  /** No new try from here on. */
+  /** From here on no module begins or is offered. Who waits for one is told so, and each that works is told at once. */
   close(): void {
     this.#closed = true;
-    for (const p of this.#parts.values()) p.timer?.cancel();
-  }
-
-  abort(name: string): void {
-    this.#part(name).abort?.abort();
+    this.#stop.resolve('off');
+    for (const p of this.#parts.values()) {
+      p.first.resolve('off');
+      p.timer?.cancel();
+      p.abort?.abort();
+    }
   }
 }

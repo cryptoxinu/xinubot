@@ -20,11 +20,12 @@ test('stop.deadline: a module that never stops is left behind after 10 seconds, 
   let over = false;
   const stop = daemon.stop().then(() => (over = true));
   assert.equal(daemon.stop(), daemon.stop());
-  await f.clock.advance(9_999);
-  assert.deepEqual([over, f.serving, stopped], [false, false, ['mail 10000']]);
+  // The three others share one of the two turns that are left after `serve`; half a second is kept for the store.
+  await f.clock.advance(4_749);
+  assert.deepEqual([over, f.serving, stopped], [false, false, ['mail 4750']]);
   await f.clock.advance(1);
   await stop;
-  assert.deepEqual(stopped, ['mail 10000', 'engine']);
+  assert.deepEqual(stopped, ['mail 4750', 'engine']);
   assert.throws(() => store?.head());
   for (const name of ['stuck', 'broken']) {
     assert.ok(
@@ -58,4 +59,89 @@ test('stop.deadline: a try under way is told, and none begins after it', async (
   daemon.resume();
   await f.clock.advance(120_000);
   assert.deepEqual(began, []);
+});
+
+test('stop.deadline: who waits for a module when the stop begins is told that it is off', async (t) => {
+  for (const ends of [true, false]) {
+    const f = fakeStart(t);
+    const daemon = await f.start([
+      fakeModule('working', {
+        work: (_, tried) =>
+          new Promise((resolve) => {
+            if (ends) tried.signal.addEventListener('abort', () => resolve());
+          }),
+      }),
+      fakeModule('later', { work: () => Promise.resolve() }),
+    ]);
+    await f.clock.advance(0);
+    const answers: unknown[] = [];
+    const settled = f.host?.settled(['working', 'later']).then((r) => answers.push(r));
+    const waiting = daemon.need('working').then((r) => answers.push(r));
+    const stop = daemon.stop();
+    await Promise.all([settled, waiting]);
+    assert.deepEqual(new Set(answers), new Set(['off', { working: 'off', later: 'off' }]));
+    assert.equal(await daemon.need('working'), 'off');
+    await f.clock.advance(10_000);
+    await stop;
+  }
+});
+
+test('stop.deadline: the engine is told at once and has time to write, whatever hangs before it', async (t) => {
+  const f = fakeStart(t);
+  const hang = (): Promise<void> => new Promise(() => undefined);
+  const began = f.clock.now();
+  const flushed: string[] = [];
+  let told = -1;
+  const daemon = await f.start(
+    [
+      fakeModule('engine', {
+        core: true,
+        work: (_, tried) => {
+          tried.signal.addEventListener('abort', () => (told = f.clock.now() - began));
+          return Promise.resolve();
+        },
+        stop: async (deadline) => {
+          await new Promise<void>((resolve) => void f.clock.setTimer(1, resolve));
+          assert.ok(deadline - f.clock.now() >= 1_000);
+          f.host?.store.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'engine' } }));
+          flushed.push('engine');
+        },
+      }),
+      fakeModule('gate', { core: true, stop: hang }),
+      fakeModule('mail', { stop: hang }),
+      fakeModule('files', { stop: hang }),
+    ],
+    { steps: { serve: (host) => (void (f.host = host), hang) } },
+  );
+  await f.clock.advance(0);
+  assert.equal(await daemon.need('engine'), 'ready');
+  let over = false;
+  const stop = daemon.stop().then(() => (over = true));
+  assert.equal(told, 0);
+  assert.equal(await daemon.need('engine'), 'off');
+  await f.clock.advance(10_000);
+  assert.ok(over, 'it takes no longer than 10 seconds');
+  await stop;
+  assert.deepEqual(flushed, ['engine']);
+  assert.throws(() => f.host?.store.head());
+  await f.start([]);
+  assert.equal(f.host?.store.head().seq, 1);
+});
+
+test('stop.deadline: when everything hangs, each has its turn and the store is still closed in time', async (t) => {
+  const f = fakeStart(t);
+  const asked: string[] = [];
+  const hanging = (name: string, core: boolean) =>
+    fakeModule(name, { core, stop: () => (asked.push(name), new Promise<void>(() => undefined)) });
+  const daemon = await f.start([
+    hanging('a', true),
+    hanging('b', true),
+    hanging('c', false),
+    hanging('d', false),
+  ]);
+  let over = false;
+  void daemon.stop().then(() => (over = true));
+  await f.clock.advance(10_000);
+  assert.deepEqual([over, asked], [true, ['d', 'c', 'b', 'a']]);
+  assert.throws(() => f.host?.store.head());
 });

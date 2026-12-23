@@ -2,11 +2,11 @@ import { Server, Socket } from 'node:net';
 import { XinuError } from './errors.ts';
 
 const refuse = (): never => {
-  throw new XinuError('conflict', 'no network while the modules are wired');
+  throw new XinuError('conflict', 'no network before the daemon serves');
 };
 
-/** Runs synchronous work in which opening a connection or a port throws. */
-export function withoutNetwork<T>(fn: () => T): T {
+/** Makes opening a connection or a port throw, until the function it gives is called. */
+function cutOff(): () => void {
   const places = [
     [Socket.prototype, 'connect'],
     [Server.prototype, 'listen'],
@@ -16,9 +16,27 @@ export function withoutNetwork<T>(fn: () => T): T {
   for (const [owner, name] of places) {
     Object.defineProperty(owner, name, { value: refuse, configurable: true, writable: true });
   }
+  return () => {
+    for (const [i, [owner, name]] of places.entries()) Object.defineProperty(owner, name, before[i] ?? {});
+  };
+}
+
+/** Runs synchronous work without the network. */
+export function withoutNetwork<T>(fn: () => T): T {
+  const restore = cutOff();
   try {
     return fn();
   } finally {
-    for (const [i, [owner, name]] of places.entries()) Object.defineProperty(owner, name, before[i] ?? {});
+    restore();
+  }
+}
+
+/** The same for work that takes time. It holds for the whole process, so nothing else may need the network meanwhile. */
+export async function withoutNetworkUntil<T>(fn: () => Promise<T>): Promise<T> {
+  const restore = cutOff();
+  try {
+    return await fn();
+  } finally {
+    restore();
   }
 }

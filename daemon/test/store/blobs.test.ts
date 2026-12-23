@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
@@ -97,4 +97,67 @@ test('blobs.lifecycle: a start clears what a crash left, and the sweep takes wha
   s.store.tx((tx) => s.blobs.dropRef(tx, used.sha256));
   assert.throws(() => s.store.tx((tx) => s.blobs.dropRef(tx, used.sha256)), codeIs('conflict'));
   assert.throws(() => s.store.tx((tx) => s.blobs.addRef(tx, old.sha256)), codeIs('not_found'));
+});
+
+test('blob.put_in: a file that could not get its name after the commit gets it on the next use', async (t) => {
+  const s = tempStore(t);
+  const about = { mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS } as const;
+  const read = async (name: string): Promise<string> =>
+    Buffer.concat(await Array.fromAsync(s.blobs.open(name))).toString();
+  /** Commits a file while the folder takes no change. */
+  const held = (words: string): string => {
+    const name = s.store.tx((tx) => {
+      const { sha256 } = s.blobs.putIn(tx, Buffer.from(words), about);
+      chmodSync(s.dir.blobs, 0o500);
+      return sha256;
+    });
+    assert.ok(s.lines.some((l) => l.includes('store.after_commit')));
+    return name;
+  };
+
+  const one = held('one');
+  s.store.tx((tx) => s.blobs.addRef(tx, one));
+  try {
+    await assert.rejects(read(one), codeIs('tool_failed'));
+  } finally {
+    chmodSync(s.dir.blobs, 0o700);
+  }
+  assert.equal(await read(one), 'one');
+  assert.deepEqual(readdirSync(s.dir.blobs), [one]);
+
+  // The same bytes again, and a sweep, are such a use too.
+  const two = held('two');
+  chmodSync(s.dir.blobs, 0o700);
+  s.store.tx((tx) => s.blobs.putIn(tx, Buffer.from('two'), about));
+  assert.deepEqual(readdirSync(s.dir.blobs).sort(), [one, two].sort());
+  const three = held('three');
+  chmodSync(s.dir.blobs, 0o700);
+  await s.blobs.sweep(SWEEP_AGE_MS);
+  assert.deepEqual(readdirSync(s.dir.blobs).sort(), [one, two, three].sort());
+
+  // One that nobody took goes with its row, whatever its name is.
+  held('four');
+  await s.clock.advance(SWEEP_AGE_MS + 1);
+  chmodSync(s.dir.blobs, 0o700);
+  await s.blobs.sweep(SWEEP_AGE_MS);
+  assert.deepEqual(readdirSync(s.dir.blobs), [one]);
+});
+
+test('blob.put_in: the same bytes twice in one transaction leave one file, also when naming it failed at first', async (t) => {
+  for (const next of ['open', 'sweep'] as const) {
+    const s = tempStore(t);
+    const about = { mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS } as const;
+    const name = s.store.tx((tx) => {
+      const { sha256 } = s.blobs.putIn(tx, Buffer.from('twice'), about);
+      s.blobs.putIn(tx, Buffer.from('twice'), about);
+      s.blobs.addRef(tx, sha256);
+      chmodSync(s.dir.blobs, 0o500);
+      return sha256;
+    });
+    chmodSync(s.dir.blobs, 0o700);
+    if (next === 'open') {
+      assert.equal(Buffer.concat(await Array.fromAsync(s.blobs.open(name))).toString(), 'twice');
+    } else await s.blobs.sweep(SWEEP_AGE_MS);
+    assert.deepEqual(readdirSync(s.dir.blobs), [name], next);
+  }
 });

@@ -48,6 +48,10 @@ export type RecordId = string;
 
 export type WikiSourceId = string;
 
+export type WikiPageId = string;
+
+export type WikiLineId = string;
+
 export type LeaseId = string;
 
 export type GrantId = string;
@@ -1279,36 +1283,68 @@ export interface TrackerEditRequest {
   op: RecordEdit;
 }
 
+/** Whatever the sender of a hook posts. */
+export type HookRequest = Json;
+
 export interface WikiQuery {
   kind?: string;
   q?: string;
 }
 
-/** Either blob or url. */
+export type WikiPageRequest = WikiPersonPage | WikiCompanyPage | WikiProjectPage | WikiTripPage | UnknownMember;
+
+export interface WikiPersonPage {
+  clientOpId: ClientOpId;
+  kind: "person";
+  entityId: EntityId;
+}
+
+export interface WikiCompanyPage {
+  clientOpId: ClientOpId;
+  kind: "company";
+  title: string;
+  domains: string[];
+}
+
+export interface WikiProjectPage {
+  clientOpId: ClientOpId;
+  kind: "project";
+  title: string;
+  aliases?: string[];
+}
+
+export interface WikiTripPage {
+  clientOpId: ClientOpId;
+  kind: "trip";
+  title: string;
+  aliases?: string[];
+}
+
+export interface WikiPageAnswer {
+  pageId: WikiPageId;
+}
+
 export interface WikiSourceRequest {
   clientOpId: ClientOpId;
+  pages?: WikiPageId[];
   blob?: Sha256;
   url?: string;
-  title: string;
+  source?: WikiSourceId;
 }
 
 export interface WikiSourceAnswer {
   sourceId: WikiSourceId;
+  state: "present" | "gone" | "refused" | "blocked" | "fetching" | "unknown";
 }
 
-export interface WikiEditRequest {
+export interface WikiLineRequest {
   clientOpId: ClientOpId;
-  base: string;
+  rev: number;
   text: string;
 }
 
-export interface WikiUndoRequest {
-  clientOpId: ClientOpId;
-  commit: string;
-}
-
-export interface CommitAnswer {
-  commit: string;
+export interface WikiLineAnswer {
+  rev: number;
 }
 
 export interface RecordUndoRequest {
@@ -2269,6 +2305,8 @@ export interface ReceivedTypes {
   "TaskId": TaskId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
+  "WikiPageId": WikiPageId;
+  "WikiLineId": WikiLineId;
   "LeaseId": LeaseId;
   "GrantId": GrantId;
   "AccountId": AccountId;
@@ -2509,12 +2547,18 @@ export interface ReceivedTypes {
   "RecordRemove": RecordRemove;
   "RecordEdit": RecordEdit;
   "TrackerEditRequest": TrackerEditRequest;
+  "HookRequest": HookRequest;
   "WikiQuery": WikiQuery;
+  "WikiPageRequest": WikiPageRequest;
+  "WikiPersonPage": WikiPersonPage;
+  "WikiCompanyPage": WikiCompanyPage;
+  "WikiProjectPage": WikiProjectPage;
+  "WikiTripPage": WikiTripPage;
+  "WikiPageAnswer": WikiPageAnswer;
   "WikiSourceRequest": WikiSourceRequest;
   "WikiSourceAnswer": WikiSourceAnswer;
-  "WikiEditRequest": WikiEditRequest;
-  "WikiUndoRequest": WikiUndoRequest;
-  "CommitAnswer": CommitAnswer;
+  "WikiLineRequest": WikiLineRequest;
+  "WikiLineAnswer": WikiLineAnswer;
   "RecordUndoRequest": RecordUndoRequest;
   "RecordHistoryQuery": RecordHistoryQuery;
   "AutomationPutRequest": AutomationPutRequest;

@@ -825,8 +825,8 @@ permission, and an upgraded install once for each namespace. A tool answers `uns
 table. The Mac calendar store has no attendees and no invitation replies, so provider calendars do those. Each Apple
 source is an account like any other, so actions and triggers can refer to it.
 
-**Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (the
-owner's other Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
+**Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (a
+second Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
 machine** if one is ever built, and the host's own session only when the owner has chosen to leave it unlocked. A host
 is normally locked, and macOS refuses synthetic input in that state. The owner's own input on a machine pauses control
 of that machine, so background work is the aim only on a node or virtual machine the owner is not using. One actor

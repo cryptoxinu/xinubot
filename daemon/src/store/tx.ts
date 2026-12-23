@@ -34,6 +34,8 @@ export interface Open {
   afterCommit: (() => void)[];
   afterRollback: (() => void)[];
   live: boolean;
+  /** Set while a read runs inside this transaction. */
+  reading: boolean;
 }
 
 export function fail(code: ErrorCode, message: string, details?: JsonObject): never {
@@ -42,6 +44,41 @@ export function fail(code: ErrorCode, message: string, details?: JsonObject): ne
 
 export const isObject = (v: unknown): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Stops a use of the transaction that is too late, or that would change what a read is looking at. */
+export function usable(o: Pick<Open, 'live' | 'reading'>): void {
+  if (!o.live) fail('conflict', 'the transaction has ended');
+  if (o.reading) fail('conflict', 'nothing is written while a read is under way');
+}
+
+/**
+ * Runs an operation that writes more than once. When it throws, all it did is undone, so a caller that catches the
+ * error does not commit half of it.
+ */
+export function whole<T>(o: Open, fn: () => T): T {
+  const { inboxTouched } = o;
+  const [events, states] = [o.events.length, o.states.length];
+  const [committed, undone] = [o.afterCommit.length, o.afterRollback.length];
+  try {
+    return o.db.savepoint(fn);
+  } catch (e) {
+    o.events.length = events;
+    o.states.length = states;
+    o.afterCommit.length = committed;
+    // What the operation left outside the database has to go however the transaction ends.
+    o.afterCommit.push(...o.afterRollback.slice(undone));
+    o.inboxTouched = inboxTouched;
+    throw e;
+  }
+}
+
+/** For a row as it is written: every listener gets the same one, so nobody may change it, the caller neither. */
+export function deepFreeze<T>(v: T): T {
+  if (typeof v !== 'object' || v === null || Object.isFrozen(v)) return v;
+  Object.freeze(v);
+  for (const x of Object.values(v)) deepFreeze(x);
+  return v;
+}
 
 /** Every place that holds text goes through here on its way to the disk. */
 export const cleaned = (o: Open, v: Json): Json => o.redactor.redactJson(v, 'store').value;
@@ -89,22 +126,21 @@ const OWN_ROWS = new Set([
   'client_ops',
   'blobs',
 ]);
-const OWN_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  messages: ['id', 'blocks', 'origin', 'role', 'thread_id'],
-};
+/** The columns of those tables that another module may change. */
+const SHARED_COLUMNS: Readonly<Record<string, readonly string[]>> = { messages: ['run_id'] };
 export const MODULE_ACCESS: Access = {
   mayWrite: (table, column) => {
     if (!OWN_ROWS.has(table)) return !/^(sqlite_|messages_fts)/.test(table);
-    return column !== null && table in OWN_COLUMNS && OWN_COLUMNS[table]?.includes(column) === false;
+    return column !== null && SHARED_COLUMNS[table]?.includes(column) === true;
   },
   mayRead: (table) => table !== 'owner_state',
 };
 export const READ_ONLY: Access = { mayWrite: () => false, mayRead: MODULE_ACCESS.mayRead };
 
 /** A statement that works only while its transaction is open. */
-export function bound(o: { live: boolean }, s: Statement): Statement {
+export function bound(o: Pick<Open, 'live' | 'reading'>, s: Statement): Statement {
   const check = <T>(fn: () => T): T => {
-    if (!o.live) fail('conflict', 'the transaction has ended');
+    usable(o);
     return fn();
   };
   return {
