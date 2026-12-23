@@ -1,0 +1,277 @@
+import type { TestContext } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import type { DaemonModule, Host } from '../../src/host.ts';
+import type { RunWorker } from '../../src/engine/types.ts';
+import { modelsModule } from '../../src/models/module.ts';
+import { NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
+import type { CanonicalMessage, Wire } from '../../src/models/types.ts';
+import type { AdapterLoader } from '../../src/models/wire.ts';
+import type { StoredStep } from '../../src/runtime/context.ts';
+import { agentLoopModule } from '../../src/runtime/module.ts';
+import { type RouteHandler, routes } from '../../src/routes.ts';
+import { readJson } from '../../src/tools/stored.ts';
+import type { LabelStore, Tool } from '../../src/tools/types.ts';
+import { type EngineOptions, type EngineTest, engineStart, rest, until } from './engine-start.ts';
+import { FakePolicy } from './fake-policy.ts';
+import { fakeModule } from './fake-start.ts';
+import { dayPrice } from './model-lab.ts';
+import { inProcess } from './scripted-provider/in-process.ts';
+import {
+  type ScriptEvent,
+  type ScriptModel,
+  ScriptedProvider,
+  type Turn,
+} from './scripted-provider/script.ts';
+
+/** The provider and the models of nearly every test. */
+export const MAIN: ScriptModel = {
+  ...{ provider: 'fake', model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 },
+  capabilities: ['cache', 'reasoning', 'images'],
+};
+export const BACKGROUND: ScriptModel = { ...MAIN, model: 'background' };
+
+export const says = (text: string, more: ScriptEvent[] = []): Turn => ({
+  events: [...more, { text }, { stop: 'end' }],
+});
+export const calls = (...c: { name: string; args: JsonObject }[]): Turn => ({
+  events: [...c.map((tool_call) => ({ tool_call })), { stop: 'tool_calls' }],
+});
+
+/** Nothing listens there: it only tells one provider from another. */
+const PORT = 1_001;
+
+type Role = 'primary' | 'background' | 'writing';
+export interface LoopTest extends EngineTest {
+  policy: FakePolicy;
+  script: ScriptedProvider;
+  labels: LabelStore;
+  h: Host;
+  worker_: RunWorker;
+  deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
+  /** Sets which providers may see a space, and the role of each model. */
+  allow(space: string, provider: string, models: Partial<Record<string, Role | null>>, o?: JsonObject): void;
+  price(provider: string, model: string, set?: Partial<PriceSet>): void;
+  /** Sends a message and waits until its run rests: it ended, or it waits for the owner. */
+  ask(threadId: string, text: string): Promise<string>;
+  settled(runId: string): Promise<void>;
+  /** The model steps of a run, or of all runs of a thread. */
+  modelSteps(id: string): Promise<(StoredStep & { id: string; status: string })[]>;
+  messages(threadId: string): { id: string; role: string; text: string; runId: string | null }[];
+  sessions(threadId: string): Record<string, unknown>[];
+  route(
+    id: Parameters<typeof routes.get>[0],
+    params: Record<string, string>,
+    body?: JsonObject,
+  ): Promise<JsonObject>;
+}
+
+export interface LoopOptions extends EngineOptions {
+  models?: ScriptModel[];
+  tools?: Tool[];
+  /** The address of a wire server in place of the adapter in this process. */
+  load?: AdapterLoader;
+  baseUrl?: string;
+  wire_?: Wire;
+  modules?: DaemonModule[];
+  extend?: (h: Host) => void;
+}
+
+/** The real store, engine, model layer and agent loop, with a scripted provider and a policy that asks. */
+export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}): Promise<LoopTest> {
+  const models = o.models ?? [MAIN, BACKGROUND];
+  let x: EngineTest | null = null;
+  const test = (): LoopTest => {
+    if (x === null) throw new Error('not started yet');
+    return x as LoopTest;
+  };
+  const policy = new FakePolicy(() => test().gate);
+  const clock = {
+    now: () => test().clock.now(),
+    setTimer: (ms: number, fn: () => void) => test().clock.setTimer(ms, fn),
+  };
+  const script = new ScriptedProvider({ models, turns }, clock);
+  const providers = [...new Set(models.map((m) => m.provider))];
+  const deltas: LoopTest['deltas'] = [];
+  let worker: RunWorker | null = null;
+  const stand = fakeModule('stand-ins-of-the-loop', {
+    core: true,
+    wire(h) {
+      h.provide('policy', policy);
+      h.provide('secretSource', { get: (name) => Promise.resolve(`key of ${name}`) });
+      h.provide('deltas', { push: (d) => void deltas.push(d) });
+      o.extend?.(h);
+    },
+  });
+  const loop = agentLoopModule();
+  const caught: DaemonModule = {
+    ...loop,
+    wire(h) {
+      // The engine of these tests asks one worker, which passes a run on to this one.
+      loop.wire(
+        new Proxy(h, {
+          get(target, k) {
+            if (k === 'provide')
+              return (port: never, v: never) => {
+                if (port === 'worker') worker = v;
+                else target.provide(port, v);
+              };
+            const v = Reflect.get(target, k, target) as unknown;
+            return typeof v === 'function' ? (v.bind(target) as unknown) : v;
+          },
+        }),
+      );
+      h.extend('toolRegistry', (r) => {
+        for (const tool of o.tools ?? []) r.register(tool);
+      });
+    },
+  };
+  // One loader for each provider: the port says which one is meant.
+  const loaders = new Map(
+    providers.map((p, i) => [String(PORT + i), inProcess({ script, clock, provider: p })] as const),
+  );
+  const load: AdapterLoader = async (wire) => {
+    const adapters = new Map(
+      await Promise.all([...loaders].map(async ([p, l]) => [p, await l(wire)] as const)),
+    );
+    return {
+      stream: (call) => {
+        const adapter = adapters.get(new URL(call.baseUrl).port);
+        if (adapter === undefined) throw new Error(`no provider at ${call.baseUrl}`);
+        return adapter.stream(call);
+      },
+      models: () => Promise.reject(new Error('there is no catalogue here')),
+    };
+  };
+  const vendors = modelsModule({ list: { checkedOn: '2026-12-23', vendors: [] }, load: o.load ?? load });
+  x = await engineStart(t, {
+    ...o,
+    more: [stand, vendors, caught, ...(o.modules ?? []), ...(o.more ?? [])],
+    prepare: (tx) => {
+      for (const [i, slug] of providers.entries()) {
+        const own = models.filter((m) => m.provider === slug);
+        const provider = {
+          ...{
+            slug,
+            wire: o.wire_ ?? 'openai_compatible',
+            baseUrl: o.baseUrl ?? `http://127.0.0.1:${PORT + i}/v1`,
+          },
+          models: own.map((m) => ({
+            ...{ id: m.model, contextTokens: m.contextTokens, maxOutputTokens: m.maxOutputTokens ?? 16_000 },
+            ...{ capabilities: m.capabilities, efforts: [] },
+          })),
+        };
+        tx.prepare(
+          `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+           VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
+        ).run([`acc_${slug.toUpperCase().padStart(26, '0')}`, JSON.stringify({ provider })]);
+      }
+      o.prepare?.(tx);
+    },
+  });
+  const y = x as LoopTest;
+  Object.assign(y, { policy, script, deltas });
+  Object.defineProperty(y, 'h', { get: () => y.f.host });
+  Object.defineProperty(y, 'labels', { get: () => y.h.port('labels') });
+  y.worker.usual = (ctx) => {
+    if (worker === null) throw new Error('no worker');
+    return worker.execute(ctx);
+  };
+  let n = 0;
+  y.allow = (space, slug, roles, more = {}) =>
+    y.tx((tx) => {
+      const key = `${space}/${slug}`;
+      tx.prepare("DELETE FROM policy_items WHERE kind = 'provider_entry' AND key = ?").run([key]);
+      const entries = Object.entries(roles).map(([model, role]) => ({
+        model,
+        ...(role == null ? {} : { role }),
+      }));
+      const value = {
+        ...{
+          slug,
+          kind: 'model',
+          dataClasses: ['public', 'personal', 'work'],
+          trains: 'no',
+          models: entries,
+        },
+        ...more,
+      };
+      tx.prepare(
+        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
+         VALUES (?, 'provider_entry', ?, ?, 'in_force', 'dev_1', 'sig', ?)`,
+      ).run([`entry-${String(++n).padStart(4, '0')}`, key, JSON.stringify(value), y.clock.now()]);
+    });
+  y.price = (provider, model, set = dayPrice(model)) => {
+    const book = new PriceBook(() => y.store, y.clock);
+    y.tx((tx) =>
+      book.put(tx, { ...NO_PRICE, ...set, provider, model, source: 'owner', validFrom: y.clock.now() }),
+    );
+  };
+  for (const slug of providers) {
+    const own = models.filter((m) => m.provider === slug);
+    const roles: Partial<Record<string, Role | null>> = {};
+    for (const m of own)
+      roles[m.model] =
+        m.model === 'main'
+          ? 'primary'
+          : m.model === 'background'
+            ? 'background'
+            : m.model === 'strong'
+              ? 'writing'
+              : null;
+    y.allow('work', slug, roles);
+    for (const m of own) y.price(slug, m.model, dayPrice(m.model));
+  }
+  for (const limit of ['run', 'day', 'month', 'unattended_day', 'unattended_month']) y.limit(limit, 100);
+  y.settled = async (runId) => {
+    await until('the run rests', () => !['queued', 'running'].includes(y.run(runId).state));
+    await rest(3);
+  };
+  y.ask = async (threadId, text) => {
+    const id = y.say(threadId, text);
+    await y.settled(id);
+    return id;
+  };
+  y.modelSteps = async (id) => {
+    const rows = y.store.readTx((r) =>
+      r
+        .prepare(
+          `SELECT s.id, s.status, s.result_blob FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE (s.run_id = ?1 OR r.thread_id = ?1) AND s.kind = 'model' AND s.result_blob IS NOT NULL ORDER BY s.id`,
+        )
+        .all([id]),
+    );
+    return Promise.all(
+      rows.map(async (s) => ({
+        ...(await readJson<StoredStep>(y.h.port('blobs'), String(s['result_blob']))),
+        ...{ id: String(s['id']), status: String(s['status']) },
+      })),
+    );
+  };
+  y.messages = (threadId) =>
+    y.store.readTx((r) =>
+      r
+        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY rowid')
+        .all([threadId])
+        .map((m) => ({
+          ...{ id: String(m['id']), role: String(m['role']), runId: m['run_id'] as string | null },
+          text: (JSON.parse(String(m['blocks'])) as { text?: string }[]).map((b) => b.text ?? '').join('|'),
+        })),
+    );
+  y.sessions = (threadId) =>
+    y.store.readTx((r) =>
+      r.prepare('SELECT * FROM sessions WHERE thread_id = ? ORDER BY session_no').all([threadId]),
+    );
+  y.route = async (id, params, body = {}) => {
+    const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
+    if (handler === undefined) throw new Error(`nobody mounted ${id}`);
+    const c = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
+    const q = { params, body };
+    const prepared = await handler.prepare?.(q, c);
+    return y.tx((tx) => handler.handle(tx, q, c, prepared)).response;
+  };
+  return y;
+}
+
+/** The words of a message, whatever stands between them. */
+export const wordsOf = (m: CanonicalMessage | null): string =>
+  m?.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n') ?? '';

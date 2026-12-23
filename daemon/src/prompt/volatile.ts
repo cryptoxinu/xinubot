@@ -37,6 +37,10 @@ export function withVolatile(input: readonly CanonicalMessage[], volatile: strin
   return [{ ...first, content: [...first.content.slice(0, at), block, ...first.content.slice(at)] }, ...rest];
 }
 
+/** The first message of each run has one. */
+export const hasVolatile = (m: CanonicalMessage): boolean =>
+  m.content.some((b) => b.type === 'text' && isVolatile(b.text));
+
 /** What the volatile texts in these messages take. The thresholds of a compaction leave them out. */
 export const volatileTokens = (messages: readonly CanonicalMessage[]): number =>
   messages.reduce(

@@ -41,6 +41,8 @@ export type RuntimeEvent =
   | { type: 'text'; index: number; text: string; done: boolean }
   /** The present answer broke off and is made again; what came of its text does not count. */
   | { type: 'restart' }
+  /** The present answer is complete and kept. The next text belongs to another one. */
+  | { type: 'answer' }
   | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
   /** `ref` becomes `runs.wait_ref`: the step, or the draft for `draft_review`. */
