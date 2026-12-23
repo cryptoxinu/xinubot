@@ -116,6 +116,18 @@
       "maxLength": 30,
       "examples": ["wks_01JZ0000000000000000000000"]
     },
+    "WikiPageId": {
+      "type": "string",
+      "pattern": "^wkp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wkp_01JZ0000000000000000000000"]
+    },
+    "WikiLineId": {
+      "type": "string",
+      "pattern": "^wkl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wkl_01JZ0000000000000000000000"]
+    },
     "LeaseId": {
       "type": "string",
       "pattern": "^lse_[0-9A-HJKMNP-TV-Z]{26}$",
