@@ -247,7 +247,7 @@ test('prices.published: the dated list prices the models at the vendor itself, f
   const at = (wire: 'google' | 'anthropic', baseUrl: string) =>
     publishedPrices(SHIPPED, {
       ...{ provider: 'v', profile: 'p', wire, baseUrl, auth: 'api_key', keyName: 'k', models: [] },
-      ...{ paused: false, signInLost: false },
+      ...{ paused: false, signInLost: false, rev: 1, binding: 1 },
     });
   assert.equal(at('anthropic', 'https://proxy.example.com/v1').length, 0);
   assert.ok(at('anthropic', 'https://api.anthropic.com/v1').length > 5);

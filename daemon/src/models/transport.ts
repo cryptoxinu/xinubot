@@ -57,8 +57,10 @@ interface TransportOptions {
   clock: Clock;
   baseUrl: string;
   signal: AbortSignal;
-  /** Runs with the size of the request, right before it leaves; when it throws, nothing leaves. */
+  /** Runs with the size of the request before it leaves; when it throws, nothing leaves. */
   gate: (requestBytes: number) => Promise<void>;
+  /** The last look, in the very step in which the request leaves. When it throws, nothing leaves. */
+  leaving?: () => void;
   onHeaders?: (h: Headers) => void;
   firstByteMs?: number;
   quietMs?: number;
@@ -91,8 +93,13 @@ export class Transport {
     this.#abort.abort();
   }
 
-  /** For an adapter without HTTP. */
+  /** For an adapter without HTTP, which sends in the same step in which this is done. */
   async pass(requestBytes: number): Promise<void> {
+    await this.#ask(requestBytes);
+    this.#leave();
+  }
+
+  async #ask(requestBytes: number): Promise<void> {
     if (this.#begun) throw new XinuError('provider_error', 'an attempt is one request');
     this.#begun = true;
     try {
@@ -101,7 +108,16 @@ export class Transport {
       this.refused = e;
       throw e;
     }
+  }
+
+  #leave(): void {
     this.#abort.signal.throwIfAborted();
+    try {
+      this.#o.leaving?.();
+    } catch (e) {
+      this.refused = e;
+      throw e;
+    }
     this.sent = true;
   }
 
@@ -124,9 +140,10 @@ export class Transport {
     if (!url.startsWith(`${this.#o.baseUrl}/`))
       throw new XinuError('provider_error', 'the library asked for another address');
     const body = typeof init?.body === 'string' ? init.body : '';
-    await this.pass(Buffer.byteLength(body));
+    await this.#ask(Buffer.byteLength(body));
     const headers = new Headers(init?.headers);
     headers.set('user-agent', 'xinud');
+    this.#leave();
     const timer = this.#timer();
     timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
     let res: Response;

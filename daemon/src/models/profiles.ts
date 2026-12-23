@@ -14,6 +14,9 @@ export interface Profile {
   models: ConfiguredModel[];
   paused: boolean;
   signInLost: boolean;
+  /** Counts the changes of the row, and those of what its key stands for. */
+  rev: number;
+  binding: number;
 }
 
 /** Where each vendor itself answers. */
@@ -52,7 +55,16 @@ function readModel(v: unknown): ConfiguredModel {
   };
 }
 
-function readProfile(row: { id: string; config: Json; paused: boolean; state: string }): Profile {
+interface AccountRow {
+  id: string;
+  config: Json;
+  paused: boolean;
+  state: string;
+  rev: number;
+  binding: number;
+}
+
+function readProfile(row: AccountRow): Profile {
   const c: Partial<Record<keyof ConfiguredProvider, unknown>> =
     (row.config as { provider?: object } | null)?.provider ?? {};
   const { slug, wire, baseUrl, auth = 'api_key', keyName, models = [] } = c;
@@ -66,6 +78,7 @@ function readProfile(row: { id: string; config: Json; paused: boolean; state: st
     keyName: typeof keyName === 'string' ? keyName : `provider.${slug}.${row.id}`,
     models: Array.isArray(models) ? models.map(readModel) : [],
     ...{ paused: row.paused, signInLost: row.state === 'needs_sign_in' },
+    ...{ rev: row.rev, binding: row.binding },
   };
 }
 
@@ -83,7 +96,7 @@ export class Profiles {
     const rows = this.#store().readTx((r) =>
       r
         .prepare(
-          `SELECT id, config, paused, state FROM accounts
+          `SELECT id, config, paused, state, rev, binding FROM accounts
            WHERE kind = 'provider' AND state <> 'removing' ORDER BY created_at, id`,
         )
         .all(),
@@ -94,7 +107,10 @@ export class Profiles {
       const id = String(row['id']);
       try {
         const config = JSON.parse(String(row['config'])) as Json;
-        const p = readProfile({ id, config, paused: row['paused'] === 1, state: String(row['state']) });
+        const p = readProfile({
+          ...{ id, config, paused: row['paused'] === 1, state: String(row['state']) },
+          ...{ rev: Number(row['rev']), binding: Number(row['binding']) },
+        });
         if (!this.#released.includes(p.wire)) bad(`the adapter for ${p.wire} is not released`);
         // One slug is one bill: prices, credit and use are kept by it.
         const first = profiles.find((x) => x.provider === p.provider);

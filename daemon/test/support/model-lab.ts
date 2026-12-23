@@ -76,6 +76,8 @@ export interface Lab {
   audit: DevAuditSink;
   gate: GateLog;
   secrets: Map<string, string>;
+  /** Runs before a key is given out. */
+  beforeKey: (name: string) => void | Promise<void>;
   /** Adds a sign-in and its key; gives its id. */
   profile(
     slug: string,
@@ -99,6 +101,8 @@ interface Entry {
   trains: string;
   signed: boolean;
   kind: string;
+  /** When it was signed. */
+  at: number;
 }
 
 const micro = (dollars: number): number => Math.round(dollars * 1_000_000);
@@ -144,11 +148,12 @@ export async function modelLab(
   const stand = fakeModule('stand-ins', {
     wire(h) {
       h.provide('secretSource', {
-        get: (name) => {
+        get: async (name) => {
+          await lab.beforeKey(name);
           const key = secrets.get(name);
           return key === undefined
             ? Promise.reject(new XinuError('provider_auth', `there is no key named ${name}`))
-            : Promise.resolve(key);
+            : key;
         },
       });
       if (o.withoutAudit !== true) h.provide('audit', audit);
@@ -169,6 +174,7 @@ export async function modelLab(
   let seed = 100;
   const lab: Lab = {
     ...{ f, host, daemon, clock, server, script: played, audit, gate, secrets },
+    beforeKey: () => undefined,
     key: (profile) => keyOf.get(profile) ?? '',
     profile(slug, wire, { key, paused = false, ...config } = {}) {
       const id = newId('acc');
@@ -191,7 +197,8 @@ export async function modelLab(
       const {
         signed = true,
         kind = 'model',
-        trains = 'unknown',
+        trains = 'no',
+        at = clock.now(),
         dataClasses = ['public', 'personal', 'work'],
         profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
@@ -203,7 +210,7 @@ export async function modelLab(
            VALUES (?, 'provider_entry', ?, ?, 'in_force', ?, ?, ?)`,
         ).run([
           ...[newId('act'), key, JSON.stringify({ slug, kind, dataClasses, trains, models: [], profiles })],
-          ...[signed ? 'dev_1' : null, signed ? 'sig' : null, clock.now()],
+          ...[signed ? 'dev_1' : null, signed ? 'sig' : null, at],
         ]);
       });
     },

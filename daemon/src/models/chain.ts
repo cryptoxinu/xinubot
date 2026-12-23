@@ -186,7 +186,10 @@ export class Chain {
       .filter((s) => s.until !== undefined)
       .sort((a, b) => (a.until ?? 0) - (b.until ?? 0))[0];
     const free = rest.findLast((s) => s.why === 'failed' || (s.why === 'cooling' && s.until === undefined));
-    const chosen = free ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
+    // A shorter request helps at once, and a wait for the model with room may not.
+    const small = rest.find((s) => s.why === 'too_long');
+    const chosen =
+      free ?? small ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
     const from = chosen === undefined ? undefined : skips[skipped.indexOf(chosen)];
     const code =
       (chosen?.why === 'failed' && from !== undefined ? codes.get(from) : undefined) ??
@@ -224,6 +227,7 @@ const CODES: Record<Skipped['why'], ErrorCode> = {
   ...{
     price: 'price_unknown',
     unsupported: 'unsupported',
+    too_long: 'context_too_long',
     model: 'provider_error',
     failed: 'provider_error',
   },

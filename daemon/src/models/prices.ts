@@ -6,8 +6,10 @@ import type { Cost, ModelRef, ModelRequest, Prices, TokenUsage, UnitName } from 
 
 /** Tokens held for one image, until E1 gives a figure for each provider. */
 export const IMAGE_TOKENS = 5_000;
-/** Without a history: 1.5 times one token for 4 bytes (R-117). */
-export const FIRST_RATIO = 1.5 / 4;
+/** One token for 4 bytes: a plain estimate. */
+export const PLAIN_RATIO = 1 / 4;
+/** Without a history: 1.5 times the plain estimate (R-117). */
+export const FIRST_RATIO = 1.5 * PLAIN_RATIO;
 export const UNITS: readonly UnitName[] = ['search_call', 'x_post', 'image', 'second'];
 
 type Micro = number | null;

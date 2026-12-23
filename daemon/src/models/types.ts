@@ -123,7 +123,10 @@ export interface AttemptGate {
 export interface Skipped {
   /** With its profile, when there is one. */
   ref: ModelRef;
-  /** `limit` and `left_out` come from the part that orders the chain; `failed` is a request that went wrong. */
+  /**
+   * `limit` and `left_out` come from the part that orders the chain; `too_long` is a request that does not fit into the
+   * window of this model; `failed` is a request that went wrong.
+   */
   why:
     | 'policy'
     | 'paused'
@@ -134,6 +137,7 @@ export interface Skipped {
     | 'left_out'
     | 'price'
     | 'unsupported'
+    | 'too_long'
     | 'model'
     | 'failed';
   detail: string;
