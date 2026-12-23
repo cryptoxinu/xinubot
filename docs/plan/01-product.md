@@ -69,7 +69,7 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 | Complaint or need | Target | How it is measured |
 |---|---|---|
 | Work messages sound machine-made; personal ones sound corporate | Of 30 drafts, at least 24 sendable with no style edit; no audience below three of five; none in the wrong register; none with a fact from elsewhere | The owner reviews five drafts for each of six audiences at the Phase 2 and Phase 3 gates, shuffled, with the model hidden (`06-verification.md`, section 4.6). After that, how much the owner edits real drafts is watched |
-| Usage runs out | No product usage limit; a scripted normal day costs at most 3.25 dollars (13); zero model calls when idle (13); every model request attributed; unattended work uses at most 60% of the monthly ceiling; a notice at 80% | The normal day of `06-verification.md`, section 4.13. Join `usage` rows to runs; no row lacks a bot, run and source; automation rows carry an automation id |
+| Usage runs out | No product usage limit; a scripted normal day costs at most 3.25 dollars (13); zero model calls when idle (13); a day on which nothing changed costs nothing and an away day at most 0.10 dollars (R-167); every model request attributed; unattended work uses at most 60% of the monthly ceiling; a notice at 80% | The normal day of `06-verification.md`, section 4.13. Join `usage` rows to runs; no row lacks a bot, run and source; automation rows carry an automation id |
 | Repeated context is expensive | At least 70% of input tokens read from cache from the third turn, where the provider reports it (13); two pauses of 20 minutes make a ten-turn trace at most 1.5 times as dear (13) | A fixed ten-turn trace, warm and with the pauses, from the token counts in `usage` |
 | Unreliable | 100 forced stops mid-run give zero duplicated effects and zero lost accepted messages (13) | Fault test that compares the event log with the test services |
 | Forgets things | At least 45 of 50 seeded facts recalled; no replaced fact given as current | Seed the facts over 30 dated sessions, change 10 of them, then ask 50 fixed questions |
@@ -103,6 +103,8 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 | 16 | Serve the real work and personal uses, write in the right voice for each, and improve by measuring | Spaces, voices, audiences, trackers, the outbound pipeline, and budgets used as gates | 7.1, 7.4, 7.6, 11, 13 | S1 to S5 pass; the voice target in 1.3 is met; each Arch 13 budget has a scripted check, in CI or on the host |
 | 17 | Do what is asked and work freely inside a balance the owner sets; do not ask all day; turn every tool on for a single owner | Full access as one signed choice at set-up, a mandate for each larger piece of work, limits counted in code, and one short list that nothing covers (D45, R-153 to R-163) | 8, 11, 13, 14 | The two scripted days stay inside `asks.week1` and `asks.week6`; ST-95, ST-96, ST-97 and ST-99 pass; the usage screen names what each mandate used while the owner was away |
 | 18 | Buy, book and trade for the owner, with real money only where the owner signed for it | Orders at a connected broker and purchases at listed merchants inside a signed money sheet, on paper first; views of broker and bank accounts that only read (D46, R-158) | 8, 14 | ST-98 passes; 14 days on paper before a real sheet can be proposed; 100 forced stops mid-order give no order placed twice |
+| 19 | Reminders, scheduled tasks and repeating jobs must simply work | A reminder is made from the owner's words or in the app, needs no approval and fires with no model call; a job that costs nothing and only tells the owner is free; missed ones arrive once (R-165, R-168) | 11 | 200 reminders fire with 0 model requests and 0 signatures; each late or travelling reminder arrives exactly once |
+| 20 | Bots should lean to work that needs no model call; an assistant that idles must not use up what the owner pays for | The order code, check, model is held by code; every job states its cost a month; a still day costs nothing and an away day at most 0.10 dollars; unattended work never draws on a subscription plan unless the owner named the plan for that work (R-166, R-167) | 11, 13 | `idle.still_day`, `idle.away_day`, `forms.order`, `plan.unattended` and `brief.quiet_morning` pass |
 
 ## 3. Day-in-the-life scenarios
 
@@ -548,9 +550,9 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 
 | # | Feature | Mark | Reason | Xinu Bot equivalent |
 |---|---|---|---|---|
-| 72 | Routines | Must | Proactive work is an owner ask | Automations. One that costs nothing and only tells the owner needs no approval (R-155) |
+| 72 | Routines | Must | Proactive work is an owner ask | Automations. One that costs nothing and only tells the owner needs no approval (R-155); a reminder is the plainest of them (R-165) |
 | 73 | Routine triggers | Must | Time, mail, calendar, Slack first; others follow | Triggers in Arch 11 |
-| 74 | Routine hygiene: test, history, auto-pause | Must | Prevents silent spending | `occurrences`, budgets, auto-pause with holds that end with their cause |
+| 74 | Routine hygiene: test, history, auto-pause | Must | Prevents silent spending | `occurrences`, budgets, auto-pause with holds that end with their cause; a cost line on every job, and the offer to turn a job into code (R-166) |
 | 75 | Notifications with per-bot settings | Must | Needed for approvals and reminders | Push, quiet hours, daily cap |
 | 76 | Needs-you counts | Must | Shows waiting work at a glance | Counts from the inbox |
 | 77 | Daily or weekly update | Must | Main organising habit for work | One morning card at 07:30 with the night's mail in it, and a Sunday review |

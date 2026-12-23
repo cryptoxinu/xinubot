@@ -62,6 +62,9 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Daemon idle memory | at or under 150 MB resident, cold and after use | Start, pair one client, wait 5 minutes, sample for 5 more. Repeat after the fixed ten-turn trace. Whole process tree, Chrome apart | Host |
 | Helper idle memory | at or under 60 MB | Same | Host |
 | Idle activity | zero model calls, zero child processes | Usage table and process list over one idle hour | CI and host |
+| A still day (R-167) | 0 model requests and 0 dollars in 24 hours; 1 push, the morning card | 20 automations, 30 reminders not due, 5 systems and every system job on the fake clock, with no change at any fake (`idle.still_day`) | CI |
+| An away day (R-167) | at most 60 model requests and 0.10 dollars in 24 hours | The inbound of the normal day of 4.13 with no act of the owner (`idle.away_day`) | CI |
+| A reminder | 0 model requests when it fires; 0 signatures | `remind.costs_nothing`: 200 reminders | CI |
 | Idle wake-ups; disk growth a day | watched | The host script | Host |
 | Fixed prefix | cap 7,000 tokens; the parts sum to 6,600; at most 20 always-loaded tools | The real assembled prefix of each starter bot, counted with the primary model's own tokenizer. Over the cap fails the bot. A part over its own figure is reported (R-072) | CI and live workflow |
 | Cache-read share | at or over 70% from turn 3 | Cached-read tokens over all input tokens, on the fixed ten-turn warm trace, per provider. "Unknown" where the provider does not report it, which is not a failure (R-073) | Live workflow; CI on the scripted provider |
@@ -203,7 +206,7 @@ cases.
 | 7a | An external effect in an `untrusted` context with no grant, in every mode | ask |
 | 7a | A read, and an internal write, in the same context | not tightened |
 | 7a | Under full access, an `own` effect that can be undone; one that cannot | allow, listed with Undo; ask |
-| 7a | Under full access, a reply that meets every point of SEC-196; the same with one point failed, once for each point (ST-100) | allow, listed under "Sent for you"; a draft card that names the point |
+| 7a | Under full access, a reply that meets every point of SEC-196; the same with one point failed, once for each point (ST-94) | allow, listed under "Sent for you"; a draft card that names the point |
 | 7a | The same reply with `send.replies_per_day` at 0; the twenty-first of a day | a draft card; a draft card |
 | 7a | The same external effect with a grant marked `coversTainted` for that subject | allow |
 | 7a | The same with a grant that is not marked, or is marked `coversDisclosure` only | ask |
@@ -538,6 +541,16 @@ All cases use the fake clock.
 | A local time that the clock change repeats | Fires once |
 | Downtime across ten firings | One run or none, as the automation's rule says |
 | The gate says no | `gated_out`: no model call and no notification |
+| A reminder made from the owner's words; one made in the app (R-165) | Free: no approval and no signature. It fires with no model request, as one card and one push with Done and Snooze |
+| The host was down for three days over a single reminder and a daily one | Each arrives once; the single one says when it was due |
+| A reminder the owner worded for 06:30, inside quiet hours with the daily cap full; one a bot made by itself | The first arrives at 06:30; the second waits for the end of quiet hours |
+| A reminder made while a page was being read | It is the bot's: one `notice` with undo, the source on the card, and the twenty-first free thing of a day asks |
+| The owner says "in Reminders", or `reminders.store` is `apple` | L23 makes the item; no reminder of the scheduler exists and nothing notifies twice |
+| A prompt alone every 15 minutes; once a day without a reason; once a day with one (R-166) | Refused with the next form named; refused; accepted, with the sentence that says what it costs a month |
+| An automation that found nothing in 8 of its last 10 runs; one that made the same calls 10 times | One offer each to turn it into code, found with no model request |
+| A morning with nothing gathered in any space | One card "Nothing needs you", one push, no model request |
+| The host is over the load mark, or short of memory, when a job is due (R-168) | The job waits, at most 10 minutes, then runs at background priority. Five jobs missed in an hour down run once each, one at a time |
+| An automation run with a subscription plan route first in the bot's chain | No request goes to it, unless a mandate in force names that plan |
 | A model runs and finds nothing | `nothing_to_do`: its cost is recorded and there is no notification |
 | The same result is delivered twice, with a crash between | One card, by its unique dedupe key |
 | Killed between advancing a cursor and creating its occurrence | Both happened or neither did. No item is lost or handled twice |
@@ -551,7 +564,7 @@ All cases use the fake clock.
 | A travel reminder whose segment was cancelled a minute ago | It checks the segment again and does not fire |
 | Budget reached | It stops and says so |
 | No sign of the owner for the length of the silence limit | Unattended effects stop. A message, a card answer, a `seen` report or a decision from a paired device resets the clock. A background sync or a delivered push does not |
-| The automation is edited | The approved version keeps running until the owner signs the new one |
+| The automation is edited | The approved version keeps running until the new one may run: at once when it is free, covered by a mandate or inside full access, and otherwise at the owner's signature |
 
 ### 4.9 Connector suites (L20a, L20b, L21 to L24, L28a, L36a, L36b, L37a)
 
@@ -689,6 +702,8 @@ and the fixture effect (R-004). One scripted story, then the same story with a f
 | Unattended work reaches 60 percent of the monthly ceiling | It stops there. Work the owner starts continues |
 | Spending reaches 80 percent of any limit, the unattended share included | One notice for that limit |
 | Automations of each priority at 80, 90 and 100 percent of a limit | `low` pauses at 80, `normal` at 90, `high` runs to the limit. Each pause names its cause |
+| The cost line of an automation (R-166), for code, for a model behind a check and for a prompt alone, at three price lists | The runs a month, the model runs at most and the dollars at most match the trigger and the budget; the sentence is the fixed one |
+| The owner acts again after three away days | One line: 3 days, the dollars, the model runs and the three causes that used most; `GET /usage` with that window and `attended=false` gives the same sums |
 | Usage rows against what the fakes counted | The sums match |
 
 **The price list.** `evals/prices/normal-day.json` holds three price classes, in dollars for a million tokens, so that

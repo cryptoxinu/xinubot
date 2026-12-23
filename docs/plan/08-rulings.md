@@ -1588,3 +1588,56 @@ with `send.replies_per_day` at 0, which needs only the device; raising it is a s
 What remains is accepted risk 26: words in a message can steer the wording of the answer to that same person, and what
 the bot may read under point 3 about that person and that thread can reach that person. It cannot reach anyone else,
 carry a file or a link from elsewhere, or state money.
+
+## 17. Seventh round: reminders, code first, and the systems a bot builds
+
+The owner asked that reminders and scheduled jobs simply work, that a bot asked to "be my stock picker" builds a
+system that works, and that bots lean to work that needs no model call, because an assistant that spends while it
+idles uses up what the owner pays for. Section 16 gave the freedom. These rules give the machinery, as little as the
+examples need.
+
+**R-165. A reminder simply works.** "Remind me" makes a reminder from the owner's words. It is an automation that only
+code runs, so it costs no model call when it fires; it is free by R-155, so it needs no approval, no signature and no
+card to sign; the answer is one line with Undo and Edit; Done and Snooze work from the card and from the push. The
+owner can also make one in the app with no model at all. A reminder the owner worded keeps its time through quiet hours
+and the daily cap. One a bot made by itself follows both, counts among its 20 free things a day, and in an `untrusted`
+context raises one `notice` with undo. Restarts, sleep, clock changes and travel follow the scheduler's rules, with one
+addition: a single reminder that was missed is delivered when the host is back, up to 30 days late, and says when it
+was due. **One place for each.** Xinu Bot's reminders are L19a's. An item in the owner's Apple Reminders lists is L23's
+and is made only when the owner asks for that, by word or by the setting `reminders.store`; then Apple's app notifies
+and L19a makes nothing. A reminder that follows a tracker row, such as a rental car, is L24's. Nothing is copied
+between the three.
+
+**R-166. Code first, enforced by code.** A job that repeats takes the first form that can do it: a source or a job
+that ships with the product; a script; a script that checks, with a model behind it only when the check found
+something; a prompt alone. Code classes every automation and holds the line: a prompt alone needs a stated reason and
+fires at most once in 24 hours, where before it could fire every 15 minutes. Every card, sheet and list row carries
+one sentence, written by code, that says how the job runs and the most it can cost in a month. Once a day code looks
+at the run log, with no model call, for a job that found nothing 8 times in 10 or made the same calls 10 times, and
+offers to turn it into code. The guide a bot reads before it makes a job ships with the scheduler, as `schedule.guide`,
+and no longer waits for the skills of Phase 5.
+
+**R-167. A day on which nothing happens costs nothing.** Two gates join the idle hour. A **still day**, 24 hours with
+no act of the owner and no change at any source: 0 model requests and 0 dollars. An **away day**, 24 hours with no act
+of the owner and the inbound of the scripted normal day: at most 60 model requests and 0.10 dollars at the price list.
+The morning card is written by code alone when nothing was gathered, so a quiet morning calls no model, and each
+gather is gated in the same way. Unattended work never draws on a subscription plan unless a mandate in force names
+that plan (R-157); a test holds a fixture plan route to 0 requests. When the owner is back after a day or more, one
+line written by code says what was used meanwhile and by what, and `GET /usage` gives the same for any stretch of
+time.
+
+**R-168. Jobs on a host that is busy with other work.** The host also runs heavy builds, and at times has no idle core
+and little free memory. So every gate, script, job and step of a system:
+
+| | Number |
+|---|---|
+| At rest | no process and no memory: a job starts, runs and ends, and nothing of a system stays resident |
+| Priority | background (`taskpolicy -b`), with at most 2 worker threads |
+| Start | only under the load mark of L03 and at normal memory pressure; otherwise it waits, at most 10 minutes for a gate, a script or a shipped job and at most its own `waitMinutes` (30 by default, 240 at most) for a step of a system, then starts anyway |
+| At once | 2 gates or scripts, and 1 step of a system, on the whole host |
+| Time | a gate or script 30 seconds, 120 at most; a step of a system 5 minutes, 30 at most |
+| Memory | a gate or script 256 MB; a step of a system 1 GB, 4 GB at most. Over it the job is killed and the occurrence is `failed` with the limit named |
+| Late | after downtime, sleep or a long wait, what was missed runs once, the newest firing with the older ones folded into it, and never once for each. Catch-up begins 2 minutes after the daemon starts, one job at a time |
+| Too late | a firing later than its window is `skipped`, and a system then shows `late` in one line of the next morning card |
+
+The host sample of L03, which L08 reports, gains the memory pressure state (normal, warning, critical).

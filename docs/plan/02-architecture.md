@@ -847,6 +847,11 @@ tier exists.
 - **Triggers:** schedule with an explicit time zone or the zone the owner is in, a time to wake, a calendar event, a new
   message or e-mail matching a filter, a Slack event, a file change, a webhook, a tracker change, another bot's event,
   or a group of these. A tracker trigger hands over the current rows, so a missed event loses nothing.
+- **A reminder** is made from the owner's words or in the app. It needs no approval and fires with no model call, as
+  one card and one push with Done and Snooze (R-165).
+- **Code first.** A job takes the first form that can do it: a source or job that ships, a script, a script that
+  checks with a model behind it, a prompt alone. Code classes each job, lets a prompt alone fire at most once a day
+  and only with a reason, and writes on every card what the job costs a month (R-166).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.
@@ -855,6 +860,11 @@ tier exists.
   delivery record with a unique key and the times it was delivered and seen.
 - **Missed runs** after downtime are coalesced into one run when still inside their window, and skipped otherwise. A
   local time that a clock change skips fires at the next valid minute; one that repeats fires once.
+- **Quiet days.** A day on which nothing changed makes no model request. A day on which the owner is away makes at
+  most 60 and costs at most 0.10 dollars. The morning card is written by code alone when nothing was gathered
+  (R-167).
+- **A busy host.** A job runs at background priority, waits a few minutes for a loaded host, and catches up once
+  after downtime (R-168).
 - **Cost hygiene:** each automation has a budget, offered at four times the worst first request of its model; one whose
   results go unread, or that keeps hitting its budget, pauses itself and says so, and the two are counted apart; quiet
   hours and a daily notification cap apply.

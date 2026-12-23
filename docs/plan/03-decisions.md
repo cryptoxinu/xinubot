@@ -636,6 +636,12 @@ percent of a limit, `normal` at 90, and `high` runs to the limit. Each attempt r
 ratio of tokens to bytes seen for its model (R-117). If the daemon crashes after a request may have gone out, the
 reservation is settled at the reserved amount at restart and marked as an estimate; nothing is left pending.
 
+**Code first (amended, R-165 to R-168).** The principle is now held by code. A reminder is a job that only code runs.
+A prompt with no check in front of it needs a stated reason and fires at most once a day. Every job says in one
+sentence what it can cost a month. A still day makes no model request, an away day at most 60, and both are gates.
+Rejected: leaving the order to a skill text that a model may or may not follow, which is what the plan had; and
+forbidding prompts on a schedule, which would lose the daily piece of writing that needs one.
+
 **Why.** Both tracks. Heartbeats are the largest idle cost in the open assistants studied (W1, W2), and idle cost is
 usage the owner pays for and does not see.
 
