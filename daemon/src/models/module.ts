@@ -47,7 +47,13 @@ export function modelsModule(o: { load?: AdapterLoader; list?: VendorList } = {}
       const health = new Health(store, () => h.log);
       const secrets = (): SecretSource => h.port('secretSource');
       const parts = { clock, profiles, breakers, prices, filter, health };
-      catalogue = new Catalogue({ ...parts, store, list: o.list ?? SHIPPED, key: (p) => chain.key(p) });
+      catalogue = new Catalogue({
+        ...parts,
+        store,
+        log: () => h.log,
+        list: o.list ?? SHIPPED,
+        key: (p) => chain.key(p),
+      });
       const chain: Chain = new Chain({ ...parts, catalogue, secrets });
       const client = new FallbackClient({
         ...{ ...parts, catalogue, chain, load: o.load ?? loadAdapter, log: () => h.log },

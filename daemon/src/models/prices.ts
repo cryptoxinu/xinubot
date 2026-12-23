@@ -161,7 +161,7 @@ export class PriceBook implements Prices {
           const f = filled(rates);
           const dearest = Math.max(f.input, f.cached, cacheTtl === 'long' ? f.writeLong : f.write);
           // Three parts of the input are rounded up one by one in the exact cost, hence the 2.
-          return part(tokens, dearest) + 2 + part(u.maxOutputTokens, f.output);
+          return part(tokens, dearest) + (dearest === 0 ? 0 : 2) + part(u.maxOutputTokens, f.output);
         }),
       );
     }

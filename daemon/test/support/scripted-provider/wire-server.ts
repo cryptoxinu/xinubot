@@ -53,6 +53,7 @@ interface State {
   n: number;
   items: Json[];
   calls: number;
+  malformed?: true;
 }
 interface Words {
   type: string;
@@ -368,7 +369,8 @@ const FORMATS: Record<Wire, Format> = {
         try {
           args = JSON.parse(b.args) as Json;
         } catch {
-          return [frame([], { finishReason: 'MALFORMED_FUNCTION_CALL' })];
+          at.malformed = true;
+          return [];
         }
         const functionCall = { ...(b.id === null ? {} : { id: b.id }), name: b.name, args };
         return [frame([{ functionCall, ...(state === undefined ? {} : { thoughtSignature: state }) }])];
@@ -383,7 +385,7 @@ const FORMATS: Record<Wire, Format> = {
       };
       const last = obj(
         frame(state === undefined ? [] : [{ text: '', thoughtSignature: state }], {
-          finishReason: reasons[b.reason],
+          finishReason: at.malformed === true ? 'MALFORMED_FUNCTION_CALL' : reasons[b.reason],
         }),
       );
       const u = b.usage;

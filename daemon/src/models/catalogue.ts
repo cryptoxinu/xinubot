@@ -1,6 +1,7 @@
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { sentence } from '../host.ts';
+import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { profileKey } from './breakers.ts';
@@ -41,6 +42,7 @@ const toSet = (p: StatedPrice): PriceSet => {
 interface CatalogueOptions {
   clock: Clock;
   store: () => Store;
+  log: () => Logger;
   profiles: Profiles;
   prices: PriceBook;
   health: Health;
@@ -111,6 +113,9 @@ export class Catalogue {
       );
       this.#listed.set(key, { models: new Map(found.map((m) => [m.id, m])), at: clock.now() });
       this.#failures.delete(key);
+      this.#o
+        .log()
+        .info('models.catalogue', { provider: p.provider, profile: p.profile, models: found.length });
       this.#state(p, found);
       health.set(key, 'ok', '');
       again(AGAIN_MS);

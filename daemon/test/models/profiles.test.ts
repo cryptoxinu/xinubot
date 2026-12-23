@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ContentBlock, Effort, ModelRef } from '../../src/models/types.ts';
+import { effortFor } from '../../src/models/chain.ts';
+import { type Lab, errorOf, refOf, textOf, until, user } from '../support/model-lab.ts';
+import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
+
+const stateOf = (lab: Lab, profile: string) =>
+  lab.host
+    .port('modelControl')
+    .profiles()
+    .find((p) => p.profile === profile);
+const healthOf = (lab: Lab) => lab.host.port('modelControl').health();
+const at = (ref: ModelRef, profile: string): ModelRef => ({ ...ref, profile });
+
+test('profiles.default: without a profile the first one in use answers, with its own key and address', async (t) => {
+  const lab = await twoProviders(t, [says('a'), says('b'), says('c')]);
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  await lab.ready();
+  assert.equal(refOf(await lab.ask({ chain: [ONE] }))?.profile, lab.first);
+  assert.equal(refOf(await lab.ask({ chain: [at(ONE, second)] }))?.profile, second);
+  lab.f.store?.tx((tx) => tx.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([lab.first]));
+  assert.equal(refOf(await lab.ask({ chain: [ONE] }))?.profile, second);
+  assert.deepEqual(
+    lab.script.seen.map((s) => s.key),
+    [lab.key(lab.first), lab.key(second), lab.key(second)],
+  );
+  assert.equal(errorOf(await lab.ask({ chain: [at(ONE, lab.first)] }))?.code, 'provider_auth');
+  assert.equal(stateOf(lab, lab.first)?.state, 'paused');
+  assert.equal(lab.gate.before_[1]?.ref.profile, second);
+});
+
+test('profiles.quota: an empty account moves to the next profile, and no entry on it is tried again', async (t) => {
+  const lab = await twoProviders(t, [
+    fails({ code: 'provider_quota' }),
+    says('from the second'),
+    says('two', 'main'),
+  ]);
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong'), settings('other')] });
+  await lab.ready();
+  const chain = [at(ONE, lab.first), at({ ...ONE, model: 'strong' }, lab.first), at(ONE, second), TWO];
+  const events = await lab.ask({ chain });
+  assert.deepEqual([textOf(events), refOf(events)?.profile], ['from the second', second]);
+  assert.equal(lab.server.calls().length, 2);
+  assert.equal(stateOf(lab, lab.first)?.state, 'quota');
+  assert.equal(stateOf(lab, lab.first)?.until, lab.clock.now() + 15 * 60_000);
+  assert.equal(stateOf(lab, second)?.state, 'ok');
+  assert.ok(healthOf(lab).some((h) => h.state === 'quota' && h.component === `one/${lab.first}`));
+  assert.equal(textOf(await lab.ask({ chain: [at(ONE, lab.first), TWO] })), 'two');
+  assert.equal(errorOf(await lab.ask({ chain: [at(ONE, lab.first)] }))?.code, 'provider_quota');
+  lab.script.check();
+});
+
+test('profiles.rate_limit: a limit cools the profile; an outage cools the vendor for all its profiles', async (t) => {
+  const lab = await twoProviders(t, [fails({ code: 'provider_capacity' }), says('second')]);
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  await lab.ready();
+  const both = [at(ONE, lab.first), at(ONE, second)];
+  assert.equal(textOf(await lab.ask({ chain: both })), 'second');
+  assert.deepEqual([stateOf(lab, lab.first)?.state, stateOf(lab, second)?.state], ['cooling', 'ok']);
+  await lab.clock.advance(60_000);
+  lab.script.add(fails({ code: 'provider_capacity', status: 529 }), says('two', 'main'));
+  assert.equal(textOf(await lab.ask({ chain: [...both, TWO] })), 'two');
+  assert.deepEqual([stateOf(lab, lab.first)?.state, stateOf(lab, second)?.state], ['cooling', 'cooling']);
+  assert.equal(stateOf(lab, lab.second)?.state, 'ok');
+  lab.script.check();
+});
+
+test('profiles.state: quota left, reset, credit and a lost sign-in are told for each profile', async (t) => {
+  const lab = await twoProviders(t, [says('a'), fails({ code: 'provider_auth' }), says('c')]);
+  await lab.ready();
+  const reset = new Date(lab.clock.now() + 90_000).toISOString();
+  lab.server.headers = {
+    ...{ 'anthropic-ratelimit-requests-remaining': '7', 'anthropic-ratelimit-tokens-remaining': '1200' },
+    'anthropic-ratelimit-tokens-reset': reset,
+  };
+  await lab.route('POST /prices', {
+    ...{
+      clientOpId: 'op',
+      entry: { kind: 'credit', provider: 'one', profile: lab.first, loadedMicro: 5_000_000 },
+    },
+  });
+  await lab.ask({ chain: [ONE] });
+  const s = stateOf(lab, lab.first);
+  const now = lab.clock.now();
+  assert.deepEqual(s?.quota, { requestsLeft: 7, tokensLeft: 1200, resetsAt: now + 90_000, seenAt: now });
+  assert.equal(s?.creditLeftMicro, 5_000_000);
+  await lab.ask({ chain: [ONE] });
+  assert.equal(stateOf(lab, lab.first)?.state, 'sign_in_lost');
+  assert.equal(stateOf(lab, lab.second)?.state, 'ok');
+  // A key that works again ends it.
+  await lab.ask({ chain: [ONE] });
+  assert.equal(stateOf(lab, lab.first)?.state, 'ok');
+  assert.deepEqual(healthOf(lab), []);
+});
+
+test('profiles.order: the part above may reorder a chain or leave entries out, and never adds one', async (t) => {
+  const lab = await twoProviders(t, [says('two', 'main'), says('one', 'strong')]);
+  await lab.ready();
+  const control = lab.host.port('modelControl');
+  control.orderChain((c) => [{ provider: 'one', model: 'stranger' }, ...c.toReversed()]);
+  assert.equal(textOf(await lab.ask({ chain: [ONE, TWO] })), 'two');
+  control.orderChain(() => {
+    throw new Error('no');
+  });
+  assert.equal(textOf(await lab.ask({ chain: [ONE, TWO] })), 'one');
+  control.orderChain(() => []);
+  assert.ok(errorOf(await lab.ask({ chain: [ONE, TWO] })) !== undefined);
+  assert.equal(lab.server.calls().length, 2);
+});
+
+test('profiles.effort: a level that a model lacks becomes the nearest below it', async (t) => {
+  const has: Effort[] = ['low', 'high', 'max'];
+  const table = {
+    minimal: 'low',
+    low: 'low',
+    medium: 'low',
+    high: 'high',
+    xhigh: 'high',
+    max: 'max',
+  } as const;
+  for (const [asked, got] of Object.entries(table)) assert.equal(effortFor(has, asked as Effort), got);
+  assert.equal(effortFor([], 'high'), null);
+  const lab = await twoProviders(t, [says('a')]);
+  await lab.ready();
+  await lab.ask({ chain: [ONE], effort: 'max' });
+  assert.equal(lab.script.seen[0]?.effort, 'high');
+});
+
+test('profiles.vision: a request with a picture skips models that read none', async (t) => {
+  const lab = await twoProviders(t, [says('two', 'main')], { models: { capabilities: ['cache'] } });
+  const blind = lab.profile('one', 'anthropic', { models: [{ ...settings('strong'), capabilities: [] }] });
+  await lab.ready();
+  const { sha256 } = await lab.host.port('blobs').put(
+    (async function* () {
+      yield await Promise.resolve(Buffer.from('picture'));
+    })(),
+    {
+      ...{ mediaType: 'image/png', origin: 'owner', maxBytes: 100 },
+      labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+    },
+  );
+  const inside: ContentBlock[] = [{ type: 'image', blob: sha256, mediaType: 'image/png' }];
+  const messages = [{ role: 'user' as const, content: [...inside, ...user('look').content] }];
+  assert.equal(textOf(await lab.ask({ chain: [at(ONE, blind), TWO], messages })), 'two');
+  assert.equal(errorOf(await lab.ask({ chain: [at(ONE, blind)], messages }))?.code, 'unsupported');
+  assert.equal(lab.server.calls().length, 1);
+});
+
+test('profiles.retired: a model that the vendor no longer lists is reported and skipped, never replaced', async (t) => {
+  const lab = await twoProviders(t, [
+    says('two', 'main'),
+    fails({ code: 'model_missing' }),
+    says('two', 'main'),
+  ]);
+  const profile = lab.profile('one', 'anthropic', { models: [settings('gone')] });
+  lab.price('one', 'gone', { input: 1, output: 1 });
+  await lab.ready();
+  const gone = at({ provider: 'one', model: 'gone' }, profile);
+  const told = healthOf(lab).find((h) => h.state === 'retired');
+  assert.equal(told?.component, `one/${profile}/gone`);
+  const events = lab.f.store?.readEvents({ after: 0, limit: 100 }) ?? [];
+  assert.ok(events.some((e) => e.type === 'health.changed' && JSON.stringify(e.payload).includes('retired')));
+  assert.equal(textOf(await lab.ask({ chain: [gone, TWO] })), 'two');
+  assert.equal(errorOf(await lab.ask({ chain: [gone] }))?.code, 'provider_error');
+  assert.equal(lab.server.calls().length, 1);
+  // One that the provider denies in an answer is reported too, and its catalogue is read again.
+  await lab.clock.advance(61_000);
+  const before = lab.server.requests.filter((r) => r.method === 'GET').length;
+  assert.equal(textOf(await lab.ask({ chain: [ONE, TWO] })), 'two');
+  await until('the catalogue', () => lab.server.requests.filter((r) => r.method === 'GET').length > before);
+  lab.script.check();
+});

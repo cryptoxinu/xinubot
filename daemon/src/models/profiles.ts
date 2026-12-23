@@ -1,15 +1,8 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import type { Capability, Effort, ModelRef, Wire } from './types.ts';
+import type { ConfiguredModel, ConfiguredProvider, ModelRef, Wire } from './types.ts';
 
-export interface ConfiguredModel {
-  id: string;
-  contextTokens: number;
-  maxOutputTokens: number;
-  capabilities: Capability[];
-  efforts?: Effort[];
-}
 /** One sign-in at a provider: a row of `accounts` of kind `provider`, with `config.provider` as its settings. */
 export interface Profile {
   provider: string;
@@ -59,7 +52,8 @@ function readModel(v: unknown): ConfiguredModel {
 }
 
 export function readProfile(row: { id: string; config: Json; paused: boolean; state: string }): Profile {
-  const c = (row.config as { provider?: Record<string, unknown> } | null)?.provider ?? {};
+  const c: Partial<Record<keyof ConfiguredProvider, unknown>> =
+    (row.config as { provider?: object } | null)?.provider ?? {};
   const { slug, wire, baseUrl, auth = 'api_key', keyName, models = [] } = c;
   if (typeof slug !== 'string' || !SLUG.test(slug)) return bad('the slug is not valid');
   if (typeof wire !== 'string' || !WIRES.includes(wire)) return bad('there is no such wire format');
