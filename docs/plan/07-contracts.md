@@ -1,0 +1,918 @@
+# Contracts: the names every lane shares
+
+Status: version 3 (2026-12-23). `08-rulings.md` records why each rule here is as it is; rule numbers such as R-013 point
+to it. This file fixes the names of tables, events, routes, cards, tools, interfaces, helper operations and files, so
+that lanes built in separate sessions fit together. Lane L01 turns sections 2 to 5 into the schema in `proto/` and the
+first migrations. From then on `proto/` and the migrations are the source of truth, and this file is updated in the same
+pull request as any change to them. L01 also generates `proto/INVENTORY.md` (tables, events, routes, cards, tools,
+helper operations) and marks every column and file as `content` or `metadata`; CI fails when it differs from the lists
+here (R-042, R-085). A change here is a change request (`05-build-plan.md`, section 1.4). Sections 7, 8 and 10 give the
+outline of interfaces and files; where the brief of the lane that owns one gives a fuller definition, the brief governs
+and this file is brought into line when that lane merges.
+
+## 1. Conventions
+
+- **Ids.** `<prefix>_<ULID>`: `thr` thread, `msg` message, `run` run, `stp` step, `act` action, `apr` approval, `crd`
+  card, `drf` draft, `dev` device, `occ` occurrence, `fct` fact, `chk` chunk, `ent` entity, `prp` proposal, `tmb`
+  tombstone, `sty` style event, `tsk` task, `rec` tracker record, `lse` lease, `grt` grant, `acc` account, `fld` folder.
+  Bots, spaces, voices, automations, skills and trackers use slugs (`^[a-z0-9][a-z0-9-]{0,63}$`). Blobs are named by
+  SHA-256. The primary bot has the slug `primary`.
+- **Time.** UTC milliseconds in the database. Schedules store the IANA zone beside the expression.
+- **Money.** Cost is integer micro-dollars. A tracker field of type `money` is an integer in minor units plus an ISO
+  4217 currency code: `{minor, currency}` (R-053).
+- **Tokens.** In `usage`, `input` counts uncached input tokens only; `cached_read` and `cache_write` are separate.
+- **Origin.** `owner`, `agent`, `untrusted`, `imported`, `system`. Set by code, never by a model. In a conflict the
+  order is `owner`, confirmed `imported`, `agent`, `untrusted`; within a rank the newer wins (R-041). `system` marks
+  rows that code writes; no fact has it, so it has no rank.
+- **Labels.** `{spaces, private, untrusted, privateSources}`, stored as json. `privateSources` lists the accounts,
+  conversations and stores that private content came from. Whatever is made from labelled content carries the union of
+  the labels it was made from, and a thread's labels are the union of the labels read into its context. Taint follows
+  content, not author: a row of origin `agent` made in a clean context is not untrusted. The owner's typed or spoken
+  words, and an `owner`-scope fact made from them, carry no space and no flags (R-022). The always-loaded files do not
+  set `private` (R-025).
+- **Fact scope.** One string: `owner`, `space:<space>`, `bot:<bot>@<space>` or `thread:<id>` (R-040).
+- **Channel.** `mail`, `slack`, `text`.
+- **Mode.** `read_only`, `ask`, `run_everything` (R-126).
+- **Handles.** A mail address keeps its local part exactly as given; only the domain is lower-cased. A telephone number
+  is in E.164 form. A message found by a search over several accounts is always named by a `MailRef` or by its account
+  and id together, never by the service's id alone.
+- **Intent.** `intent_id` names what was wanted and never changes over draft revisions, continuations, retries and later
+  runs. Code forms it: `item:<source ref>:<kind of answer>` for an answer to one item, `occ:<occurrence id>` for an
+  automation with no item, `msg:<message id>` for the owner's request (R-102).
+- **Effect class** of a tool operation: `read`, `internal_write`, `external_effect`. Two more flags describe data:
+  `reads_private` (sets the `private` label) and `returns_untrusted` (sets the `untrusted` label). `labels: per_result`
+  means code takes `untrusted`, `spaces` and `privateSources` from the rows returned; `private` is always set by the
+  sources R-025 names, or carried by the labels of the row.
+- **Message blocks.** Each owner block carries `inputKind`: `typed`, `spoken`, `pasted`, `quoted` or `attached`. Pasted
+  or quoted spans inside a block are stored as `ranges` (`start`, `end`, `kind`). Only `typed` and `spoken` text outside
+  those ranges counts as the owner's own words for memory capture.
+- **Actions.** An `actions` row is written for every external effect and for any other call that the policy engine
+  answers with ask, so a read that must ask uses the same approval path.
+- **Mutations.** One transaction writes the `client_ops` row, the domain rows, the events and, for a message, the queued
+  run. A repeat of the same `clientOpId` returns the stored response (R-010); on a route marked **T**, the present
+  state.
+- **Errors.** `{code, message, retryable, details?}`. Codes are stable lower-snake strings (section 9).
+- **Wire format.** JSON. Field names are lowerCamel on the wire and snake_case in the database. Whatever is signed or
+  hashed is canonical JSON (RFC 8785).
+
+## 2. Tables
+
+Key columns only; migrations add indexes and housekeeping columns. Every table has `created_at`.
+
+| Table | Columns |
+|---|---|
+| `meta` | `key`, `value` (holds `epoch`, `paused`, `policy_version`, schema version, daemon identity key id, `home_commit`, `digest_key`, the random key of the digests in tombstones and the ledger, `former_identity_keys`, the public halves of earlier daemon keys, `spent_offers`, the ids of pairing offers used or declined until they lapse, and the backup and restore values that the L34 brief lists) |
+| `devices` | `id`, `name`, `kind` (phone, mac, cli, node), `host_installed` (a chat app on a Mac where Xinu Host is installed; its approval key is refused unless the policy item `mac_approval_on_host` is in force, SEC-159), `host_tag?` (kept only until the device's first signed request), `state` (enrolled, revoked), `sign_pub`, `sign_key_id`, `namespaces` (json, for a node), `capabilities` (json, for a node), `revoked_at?`, `last_seen_at`, `time_zone?` (from its last contact; that of the phone last used is the owner's zone), `build_expires_at?` (the installed phone build, R-090), `last_owner_act_at?` (a message, a card answer, a `seen` report or a decision; the silence limit reads it, R-084). Pairing states before enrolment live in memory only (R-080) |
+| `approval_keys` | `key_id` (primary key, never used again), `device_id`, `pub`, `state` (pending, active, retired), `owner?` (json: the `OwnerSigned` that enrolled it; empty when it was confirmed at Xinu Host), `offer?` (json), `replaces?` (key id), `activated_at?`, `retired_at?`, `retired_why?` (dropped, replaced, revoked). At most one `active` for each device. A row is never deleted, so that no id comes back (R-111) |
+| `push_tokens` | `device_id`, `kind` (alert, live_activity), `token` (unique), `environment`, `topic`, `push_key`, `run_id?` |
+| `threads` | `id`, `bot`, `space` (fixed for the life of the thread), `title`, `session_no`, `model_choice?` (`writing`: this thread talks with the stronger model), `labels` (json), `taint_sources` (json: the steps that set a label), `private_to?` (one device id: only that device is given the thread, R-127), `archived_at?` |
+| `events` | `seq` (global, gap-free), `thread_id?`, `tseq?`, `type`, `payload` (json; a purge replaces it by a marker and keeps the `seq`), `at` |
+| `messages` | `id`, `thread_id`, `role` (owner, bot, system, peer), `source` (owner, automation, bot, system), `blocks` (json), `device_id?`, `client_op_id?`, `run_id?`, `origin`; unique (`device_id`, `client_op_id`) |
+| `client_ops` | `device_id`, `client_op_id`, `route`, `body_digest?`, `status`, `response?` (json), `account_id?`, `generation?`; primary key (`device_id`, `client_op_id`). A repeated mutation of any kind returns its first result. When that result holds content to hand back, `response` is only a reference `{ ref, id }`, expanded again at each repeat, or `not_found` once the thing it names has ended (R-144). For a route marked **T** only the state, the account id and the generation are stored, `body_digest` and `response` stay empty, and a repeat answers with the present state (R-110) |
+| `cards` | `id`, `thread_id`, `run_id?`, `kind`, `state` (open, resolved, expired, superseded, dismissed, lost), `body` (json), `created_by` (bot, engine), `action_id?`, `labels` (json), `resolved_by?` (device id), `resolved_at?` |
+| `drafts` | `id`, `card_id`, `thread_id`, `run_id`, `intent_id`, `bot`, `space`, `channel`, `account_id`, `target` (json, `SendTarget`), `text_blob`, `with_signature` (the signature block stored at the provider follows the text), `language`, `newest_message_id?` (of the thread answered, R-109), `claims` (json: each approved metric used, with record id, `rev`, value, unit and date; and each fact still missing, R-125), `voice`, `voice_version`, `voice_reason`, `thread_audience?` (an audience chosen for this conversation only), `exemplar_ids` (json), `model`, `model_revision`, `lint_version`, `lint` (json), `state` (open, prepared, handed_off, sending, sent, discarded, expired), `handoff_id?` (the open one), `action_id?`, `edited_at` (R-017), `rev` (rises with every stored edit; an edit, and a model's rewrite, carries the `rev` it began from, and a stale one answers `conflict` with the stored draft) |
+| `handoffs` | `id`, `draft_id`, `intent_id`, `account_id`, `target_key`, `text_digest` (both as for a send in `actions`), `device_id`, `rev`, `at`, `state` (open, reported, seen, not_sent, unknown), `ended_at?`. No content, so it outlives its draft, a purge and the retention; the duplicate check reads it beside `actions` (R-130) |
+| `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
+| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
+| `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs` |
+| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?`, `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015) |
+| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `started_at`, `ended_at?` |
+| `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
+| `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
+| `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
+| `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?` |
+| `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
+| `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
+| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
+| `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` (R-070) |
+| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`. A price of zero exists only with source `owner` (R-117) |
+| `credits` | `provider`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance. The rest is that sum less the usage since the first row |
+| `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
+| `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
+| `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index) |
+| `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
+| `chunks_fts`, `messages_fts`, `facts_fts`, `telegram_messages_fts` | FTS5 mirrors |
+| `proposals` | `id`, `kind` (fact, memory_file, soul, skill, voice_rule, audience, rule, automation, bot, exemplar, recipe, tracker_field, home_edit, extension), `target`, `diff`, `origin`, `source` (json), `tainted`, `contradicts?` (id of a fact in force; accepting it then needs `confirmReplace`), `wanted_count`, `last_wanted_at?` (raised when a recall matches it, R-116), `state` (open, accepted, rejected, lapsed), `decided_by?`. One row of kind `exemplar` holds the exemplars offered for one voice. A folder waiting for the owner's signature is a row of kind `rule` |
+| `imports` | `id`, `kind` (recipe, folder, extension, samples, people), `state` (reading, ready, failed), `source_blob?`, `report` (json: each item with its proposal or the reason it was skipped) |
+| `tombstones` | `id`, `kind`, `match` (json), `reason`, `mode` (suppress, purge), `git_objects?` (json: object ids removed from `home/`) (R-042) |
+| `commit_map` | `old_commit`, `new_commit`, `tombstone_id`; written when a purge rewrites the history of `home/` |
+| `memory_audit` | `id`, `op`, `target`, `before?`, `after?`, `origin`, `run_id?` |
+| `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
+| `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
+| `tasks` | `id`, `space`, `title`, `body`, `state` (open, claimed, done, cancelled), `origin`, `labels` (json), `spaces` (json: every space that contributed), `mode` (the strictest mode of the senders), `root_run_id?`, `from_bot?`, `to_bot?`, `claimed_by?`, `lease_until?`, `thread_id?` |
+| `automations` | `bot`, `slug`, `file_sha`, `version`, `approved_version?`, `approved_digest?`, `enabled`, `priority`, `provenance` (user, bot, template, imported), `unread_count`, `failure_count`, `budget_hits`, `holds` (json: `{cause, since}`, with the causes `owner`, `account:<id>`, `budget`, `restore`, `unread`, `failures`), `next_due_at?`. It fires only when the present digest equals `approved_digest`, `enabled` is set, `holds` is empty and its bot is not archived (R-120) |
+| `occurrences` | `id`, `bot`, `automation`, `trigger_key`, `due_at`, `state` (due, gated_out, running, done, nothing_to_do, failed, skipped, coalesced), `folded_into?` (set when `coalesced`), `run_id?`, `event_blob?` (what the trigger carried, with its labels); unique (`bot`, `automation`, `trigger_key`) |
+| `deliveries` | `occurrence_id`, `card_id`, `dedupe_key` (unique), `delivered_at?`, `seen_at?` |
+| `system_jobs` | `name`, `schedule`, `next_due_at`, `last_run_at?`, `last_result?`, `failure_count` |
+| `collections` | `space`, `slug`, `schema` (json: fields, `key[]`, `protected[]`, writers), `views` (json) |
+| `records` | `id`, `space`, `collection`, `data` (json), `rev`, `origin`, `labels` (json), `updated_by_run?`, `deleted_at?` |
+| `record_history` | `id`, `record_id`, `rev`, `before` (json), `after` (json), `evidence` (json: source kind, reference, sender domain for mail, digest, time observed; one record for the revision and one for each protected field changed), `undone_by?`, `run_id?`, `origin`, `at` |
+| `accounts` | `id`, `space`, `kind` (suite, mail, calendar, contacts, slack, telegram, site, mcp, provider, apple_messages, apple_contacts, apple_calendar, apple_reminders, apple_notes), `label`, `origin_url?`, `tier?` (0, 1, 2), `state` (ok, needs_sign_in, removing), `paused`, `identity_key?` (unique over all rows; an HMAC under `digest_key` over service, tenant and principal, or server and login), `binding`, `generation`, `rev`, `config` (json, no secrets; `config.connection` holds the connection's state, and on a part's row `config.connection.suite` is the id of its `suite` row, which owns the bundle and the identity key, R-098). `paused` is set by the owner, or by code on a changed issuer, on a suite or on one part, and only its own signed resume clears it. `binding` rises when a sign-in cannot be shown to be the same principal. `generation` rises at pause, resume, removal, restore and when a new bundle comes into force (R-105, R-110); for `site`, unique (`space`, `origin_url`) (R-061) |
+| `telegram_messages` | `seq`, `account_id`, `chat_id`, `message_id`, `at`, `sender`, `chat_title`, `text`, `edited_at?`, `attachment?` (json), `labels` (json), `withheld` (after a gap or a change of rights, until that chat delivers again or the owner says "Keep"; no read, search or recall returns it, R-114); unique (`account_id`, `chat_id`, `message_id`). Kept `keepDays` (90); a row is deleted when the message is deleted at the service (L37a) |
+| `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
+| `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
+| `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
+| `breakers` | `provider`, `state`, `until`, `reason` |
+
+**Action states** (R-012). Any other transition answers `conflict`.
+
+| From | To |
+|---|---|
+| `proposed` | `approved`, `refused`, `expired`, `superseded` |
+| `approved` | `dispatched`, `expired`, `superseded` (also when the run is cancelled, the owner takes "Undo", the account's `binding` rises or a check at dispatch fails) |
+| `dispatched` | `confirmed`, `unconfirmed`, `failed` |
+| `unconfirmed` | `confirmed` or `failed`, by look-up or by the owner through `/actions/{id}/resolve` |
+
+An action is `confirmed` when its receipt is `submitted` (the service took it) or `read_back`; `receipt_level` keeps
+which. Anything else is `unconfirmed` and is never sent again (R-018). A connector or library retries only an operation
+marked `idempotent` in section 7, and a send never is.
+
+**One intent, one send** (R-102). At `evaluate`, and again inside the dispatch transaction, code looks for other sends
+with the same `target_key` or the same `intent_id`, in `actions` and in `handoffs`. A hand-off that is `open` or
+`unknown` counts as `unconfirmed`, one that is `reported` or `seen` as `confirmed` at `ended_at`, and one the owner
+called "Not sent" as nothing (R-130):
+
+| The other action | This one | Result |
+|---|---|---|
+| to the same target, `dispatched` or `unconfirmed` | same `intent_id` or same `text_digest` | `duplicate_unresolved`; the card says "An earlier copy may have gone" with "Check again" and a signed "Send anyway" |
+| to the same target, `dispatched` or `unconfirmed` | another text | floor prompt that names the other one |
+| to the same target, `confirmed` within the window of section 11 | same `intent_id` or same `text_digest` | floor prompt that says when it was sent |
+| to another target, in one of those states | same `intent_id` | floor prompt that names the earlier one, its target and its time |
+
+An approval given on such a card lists the ids of the earlier actions and hand-offs in `ApprovalBody.despite`. At
+dispatch an earlier one that is not in that list refuses the send as `duplicate_unresolved`, whatever else was signed.
+
+**Checked again at dispatch** (R-103). For an action authorised by `policy` or a grant, steps 1 to 7 run again on the
+stored content and labels under the current policy, and recipients are counted in that transaction from `actions`. When
+the answer is stricter than `decision`, nothing is dispatched and the action becomes `superseded`. If the new answer is
+ask, the engine proposes the same content again under the same `intent_id` and raises its card; if it is block, the
+caller gets `policy_blocked`. For a signed approval only a block refuses, as `stale_policy`, besides the check above.
+
+**Undo** (R-107). An action the owner sends from a card is `approved` with `undo_until` set and is dispatched when that
+time has passed. "Undo" moves it to `superseded` and the draft to `open`. After a crash or a pause in that time nothing
+is dispatched by itself: the card offers "Send now", which needs no new signature while the approval stands. An action
+of an automation or of a grant has no undo time.
+
+**Drafts** (R-017). Edit, discard and prepare are accepted while the draft has no action or its action is `proposed` or
+`approved`, which they move to `superseded`; from `dispatched` on they answer `conflict`. A draft is `sending` while its
+action is `dispatched` or `unconfirmed`, `sent` on `confirmed`, and `open` again, with no action, on `failed`, `refused`
+or `expired`, until its own retention ends. An `expired` draft goes back to `open` through "Reopen", which resolves
+voice and target again (R-109). `handed_off` is entered from `open` or `prepared` for an `apple_messages` account only:
+the text is open in Messages on one device, and every edit, discard, prepare, second hand-off and daemon send answers
+`conflict` until that `handoff.id` is reported sent (`sent`) or not sent (`open`), also after a restart (R-108). When
+the draft's retention ends first, the draft is `expired` and the hand-off `unknown`: nobody said that it did not go, so
+a later send of the same thing still shows "An earlier copy may have gone" (R-130).
+
+**After a restore** (R-044). The ledger of section 12 is applied first. The `epoch` changes; `dispatched` actions become
+`unconfirmed`, `proposed` and `approved` ones `expired`; every automation gets the hold `restore`; accounts that were
+`ok` are `needs_sign_in`, `paused` stays as it was and `generation` rises; `owner_state` is left as in the set and
+clients put theirs again after clearing what was purged; a value from an earlier epoch answers `stale_epoch`. Grants are
+`suspended`, and one returns to force only through a new `GrantBody` signed under the new epoch. The first `audit_log`
+row has kind `restore` and names the set and the head it resumed from. A purge that meets an action in `dispatched` or
+`unconfirmed`, here or in daily use, blanks its content columns and its draft's and keeps the row with `intent_id`,
+`target_key`, `text_digest` and state, so that a second send is still stopped (R-113).
+
+**Content marks** (R-042). These columns are `content`; every other column is `metadata`. A purge covers all of them,
+the FTS mirrors and the files marked in section 12, and its test walks the inventory. A purged grant or folder is also
+revoked, since its signature no longer checks.
+
+| Tables | `content` columns |
+|---|---|
+| Conversation | `threads.title`, `events.payload`, `messages.blocks`, `client_ops.response`, `cards.body`, `drafts.target`, `.text_blob`, `.claims`, `.lint`, `owner_state.value`, `sessions.prefix_blob`, `.observation_blob`, the bytes behind `blobs` |
+| Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
+| Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
+| Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
+| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
+| Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+
+## 3. Events
+
+Every persisted event is one row in `events` and one WebSocket frame. Clients apply them in `seq` order. `message.delta`
+and `state.changed` are the two exceptions: they are sent live without a `seq` and are never stored in `events`.
+
+| Type | Payload (main fields) |
+|---|---|
+| `thread.created`, `thread.updated` | thread |
+| `message.created` | message (complete blocks) |
+| `message.delta` | `messageId`, `blockIndex`, `text` (live only, not persisted; a later `message.created` or `message.block` supersedes it) |
+| `message.block` | `messageId`, `blockIndex`, block (persisted when a block completes) |
+| `run.state` | `runId`, `state`, `reason?`, `needs?` |
+| `step.progress` | `runId`, `tool`, `summary` (a short code-written line, never model text) |
+| `card.created`, `card.updated`, `card.seen` | card; `card.seen` records that a client showed it to the owner. `card.updated` carries `resolvedBy` and `resolvedAt` once resolved; `card.seen` carries `deviceId` |
+| `draft.changed` | `draftId`, `cardId`, `rev`, `state`, `actionId?`, `undoUntil?`, `handoff?`, `editedAt` |
+| `action.state` | `actionId`, `state`, `receipt?`, `receiptLevel?` |
+| `approval.requested` | `actionId`, card |
+| `approval.resolved` | `actionId`, `decision`, `deviceId` |
+| `grant.changed` | `grantId`, `state`, `uses`, `notAfter` |
+| `task.changed` | task |
+| `usage.recorded` | `runId`, `costMicro`, totals for run, bot-day, day, month |
+| `budget.warning`, `budget.reached` | `limit`, `scope`, `spent`, `ceiling` |
+| `inbox.changed` | counts by kind, and `badge`, the number every client shows: open cards that offer the owner an action, plus threads whose newest bot message is past the read mark |
+| `state.changed` | `key`, `rev`, `stateSeq`, `deviceId`, `at` (when the daemon accepted it), `value` (live only; a client that missed it reads `GET /state`) |
+| `bot.changed`, `home.changed` | `bot?`, `path`, `commit` |
+| `proposal.created`, `proposal.resolved` | proposal |
+| `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
+| `lease.changed` | lease (the phone shows open tabs and the live-view address) |
+| `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
+| `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key |
+| `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
+| `automation.changed` | bot, slug, version, approved version, enabled, holds |
+| `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
+| `system.paused`, `system.resumed` | `by` |
+| `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
+
+**Run states.** Active: `queued`, `running`, `needs_owner`. Terminal: `succeeded`, `nothing_to_do`, `failed`,
+`cancelled`, `outcome_unknown`, `out_of_budget`. A terminal state never changes.
+
+The lane L03 brief holds the full transition table. A `needs_owner` run holds no worker lease and keeps its place in its
+thread. An answer, a decision, an owner message or the end of the wait resumes it under a new lease generation. Cancel
+and pause end a waiting run without a lease. When a reservation is refused, an attended run waits with `needs: limit`
+and ends `out_of_budget` if the wait expires; an unattended run ends `out_of_budget` at once. A run that ends with an
+action in `unconfirmed` is `outcome_unknown`.
+
+**`needs`** is one of `approval`, `question`, `challenge`, `unlock`, `sign_in`, `child` (a child run is working),
+`owner_takeover` (the owner is using the machine), `limit` (a spending limit must be raised) (R-015) and `draft_review`
+(the run's job is to send, and its draft waits for the owner; it goes on once, with the result, when the draft is sent,
+discarded or expired; a draft made only for review holds no run, R-109).
+
+## 4. Routes
+
+All under `https://<host>/v1`. Every route is signed by the device key (`04-security.md`, SEC-009) except the four in
+the first table (R-080). R-065 and R-081 list the account and later routes. Mutations carry `clientOpId`.
+
+| Unauthenticated route | Purpose |
+|---|---|
+| `POST /pair/complete` | Claim a pairing code with the device's keys. The QR code carries the one-time code and the hash of the daemon's key; the phone checks the reply against that hash and pins the key. After a restore the phone adds `rePair: {deviceId, epoch}` (its old id and epoch) and does not unpair: it drops its mirror, keeps its device key, outbox, ledger ids and last audit head, and brings a new approval key (R-044, R-135). The new device shows the same six digits and sends its own answer to them here; no row or key is active before both answers (R-111). |
+| `GET /pair/status` | Signed with the key the device claimed the code with. Answers `pairing_pending` until the owner has matched the six digits at the Mac and on the new device, then the device id and `epoch`. A device that showed an offer (R-097) polls here too, signed with the offered key; once enrolled, the answer carries `hostTag`, which it checks against its secret before it pins the daemon's key. |
+| `POST /hello` | The client sends a nonce; the daemon returns its signature over it. The client sends nothing private until this checks against the pinned key. Rate-limited. |
+| `POST /hooks/{hook}` | Webhook trigger. It carries a per-hook HMAC signature, a timestamp and a delivery id, and is reachable only by machines the owner lists on the private network |
+
+Pairing states: code issued, claimed, waiting for the six-digit match, enrolled, revoked. A revocation closes the
+device's live sockets.
+
+**Approval key.** Routes marked **K** also need a signature by the approval key: a `SignedAuthority` or an `OwnerSigned`
+body (section 7). A `cli` device can deny, pause, stop and diagnose and never uses a **K** route. A `node` device may
+use `WS /node` only.
+
+**Transient routes.** Routes marked **T** store only the operation's state, account id and generation in `client_ops`.
+Address, code, `state` and the proof item are never stored, logged or sent as an event (R-110).
+
+| Route | Purpose |
+|---|---|
+| `GET /snapshot?ledger=<n>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ...}`: current threads, bots, inbox, open cards and owner state. `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
+| `GET /sync?after=<seq>&epoch=<n>` | Page of events after a cursor with `nextExpectedAt`, the time of the next delivery the phone may expect (R-122), or `snapshot_required`. A client whose `epoch` differs discards its mirror of the data first and keeps its outbox. Outbox items made under the earlier epoch are shown and go only when the owner taps them; a decision is never sent again |
+| `POST /sync/ledger` | `{entries[]}`, each a `ClientEntry` (section 7): the ledger entries a re-paired client holds, an empty list included; a `cli` device hands in an empty one. The daemon applies the union, also from a client that pairs later, and only entries whose proof checks against its present or a former key. Answers `{applied[], open[]}`: an entry whose proof cannot be checked is `open`, never merged. Until this call every other route answers that client `conflict` (R-044, R-112) |
+| `GET /state?after=<stateSeq>` | Owner state changed after a counter value; `after=0` gives all |
+| `PUT /state/{key}` | `{baseRev, value}`. A `read` key takes the higher `seq` and never answers `conflict`. Any other key whose `rev` is not `baseRev` answers `conflict` with the stored `value` and `rev`. A value from an earlier epoch answers `stale_epoch`. Sends `state.changed` to every stream |
+| `GET /backup`, `POST /backup/run`, `POST /backup/test` | Last good set, last light test, last drill, the sets with their marks, the state of destination and ledger; start a run; check a set or run the light restore test. A start answers `conflict` while one runs |
+| `WS /stream` | Live events. The daemon's first frame is `{challenge}`; the client answers `{epoch, after, signature}` signed by the device key; then events flow. The client may then send `{presence: 'active' \| 'idle', timeZone}`: `active` while the app is in front with input in the last 60 seconds. Presence is kept in memory only, for the push hold; the zone goes to `devices.time_zone` |
+| `WS /node` | A device of role `node` only (R-068). Same signed challenge, then the helper operations of section 8 as JSON-RPC. It never carries conversation events |
+| `POST /threads` | New thread with a bot in a space |
+| `GET /threads/{id}/events?before=&limit=` | Older history of one thread |
+| `POST /threads/{id}/reset` | Start a new session in the thread |
+| `PUT /threads/{id}/model` | `{choice: 'writing' \| null}`: "Use the stronger model" for this thread, answered with what it does to the cost of a day; for a whole bot the choice is an edit of `BOT.yaml` (R-117) |
+| `POST /threads/{id}/messages` | Owner message (blocks, attachments by blob, `composerRev?`: the revision of the unsent text it was made from, the only one that is cleared). While a run is active, a message that is only a stop word, typed or spoken, cancels it as the button does |
+| `POST /runs/{id}/steer`, `POST /runs/{id}/cancel` | Add input to a running turn; cancel, also while it waits |
+| `POST /cards/{id}/answer` | Act on a card: answer a `question`, acknowledge or undo a `notice`, give up a `challenge`, report "done at the Mac" on a `sign_in`, act on one item of a `digest`, any action of a `draft` that section 5 lists without a signature, and `ask_again` on an expired `approval`, for the time in section 11, which makes a new action under the same intent. When another device was first, `conflict` carries `details.resolvedBy` and `details.resolvedAt`; the decision routes do the same |
+| `POST /cards/{id}/notify` | Push an open card again to the devices that can answer it, at most once in 30 seconds; answers which devices and when |
+| `POST /cards/{id}/seen` | The client reports that a card was shown to the owner; this is the read signal that ends the hold `unread`. On a `draft` the daemon also reads the thread again and sets the flags of section 5 (R-109) |
+| `POST /drafts/{id}/prepare` | The owner's final text and target, with the `rev` the device saw. The engine reads the thread again, freezes text and target, creates the action and returns its id, the `ActionContent`, the expiry, the `epoch` and the `policyVersion`. The phone then signs and calls `/actions/{id}/decision`. The owner taps Send once. A later edit moves that action to `superseded`; once it is dispatched the answer is `conflict` (R-017) |
+| `POST /actions/{id}/decision` **K** | Approval (once, task, always) or "never"; `task` and `always` also carry the signed `GrantBody`, both under one Face ID (R-106). An approval on a card that shows earlier copies names them in `despite`. Answers `undoUntil` for a send. A plain deny needs only the authenticated device request |
+| `POST /actions/{id}/resolve` **K** | The owner states whether an `unconfirmed` action took effect |
+| `POST /grants/{id}/revoke` | Revoke a grant; the authenticated device request is enough |
+| `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
+| `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
+| `GET /inbox` | Everything waiting on the owner |
+| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118) |
+| `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
+| `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
+| `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
+| `GET /home/file`, `POST /home/file`, `GET /home/history`, `POST /home/revert` | Read or edit one file under `home/`; list its commits; revert one |
+| `POST /imports`, `GET /imports/{id}` | Import a bot recipe, an exported folder, an extension, samples of the owner's writing or the list of people the owner writes to most (L13a); read its report. An import is data and arrives as proposals; imported code runs only in the container tier, except a local MCP server the owner installed and approved (R-005, R-067) |
+| `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
+| `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116) |
+| `GET /policy`, `POST /policy/pending`, `POST /policy/confirm` **K** | Read policy; stage a change; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, and the `folder` body of a folder the owner adds |
+| `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge` |
+| `GET /entities?space=&q=` | People, organisations and places of one space |
+| `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
+| `GET /trackers/{space}/{slug}`, `POST /trackers/{space}/{slug}/records` | Tracker views and owner edits; an edit carries `rev` and answers `conflict` when it is old |
+| `POST /records/{id}/undo`, `GET /records/{id}/history` | Restore the previous revision; the list of a record's changes (R-125) |
+| `GET /automations` | List automations with their last results |
+| `PUT /automations/{bot}/{slug}` | Write a new version. It does not run until it is approved |
+| `POST /automations/{bot}/{slug}/state` | `pause` (adds the hold `owner`) or `disable`; an ordinary device request |
+| `POST /automations/enable` **K** | Approve and enable one or more automations with one signature that names each version and digest: a new version, a recipe's automations, or ones to start again. With `purpose: 'enable'` it ends the holds `owner`, `budget`, `failures` and `restore`; with `purpose: 'restore'`, from the sheet after a restore, it ends `restore` alone and changes nothing else (R-132). `account:<id>` ends when that connection works again, and `unread` when the owner opens the automation's thread or card, both without a signature (R-120) |
+| `POST /automations/{bot}/{slug}/run` | Run the approved version now, under the same check as a firing: approved digest, no hold |
+| `GET /accounts`, `POST /accounts`, `DELETE /accounts/{id}` | List connections as `ConnectionView` (section 7) and the services that can be connected (`choices=<account id>` adds what the owner may list for one account); add one (`service`, space, label; for a suite its `parts`, or `suite` to add one part; for a server added by address or by a plug-in its `definition`), which starts as `needs_sign_in`; remove one: access is ended at the service where it allows, then the stored secret is deleted; removing one part of a suite keeps the suite's secret (R-098) |
+| `POST /accounts/{id}/oauth/start`, `/oauth/finish`, `/reauth` **T** | Sign in to an account. The consent screen runs in the system browser session of either app; the daemon keeps the PKCE verifier and exchanges the code (R-065). The app reserves its loopback port or link first and names it in `start` as `redirect`: `{kind: 'app_scheme'}` or `{kind: 'loopback', port}`. For a sign-in by code, `start` answers the code to show. `finish` takes `{state, code, iss?}`, `{state, error}` or `{choiceId, choice}` and answers `connected`, or `pending_identity` with a fresh `choiceId`, `why` (`space`, `other_account`) and the choices `move`, `keep` and `cancel` (R-110). `state` is spent by the first `finish`; `choiceId` works once, for a choice only. `/reauth` takes `mode` (`check`, `sign_in`); a guide's check goes the same way |
+| `POST /accounts/{id}/pause` | Pause a connection or one part of a suite. An ordinary device request, also from a `cli` device; no signature; takes effect at once: the connector is stopped before the answer and running calls are cancelled. A mail or Slack send cut off without an answer is `unconfirmed`; a text already in the helper keeps its result. Resume is a signed policy change for that row alone, never sends again, and is the only thing that clears the flag (R-110) |
+| `GET /usage` | Cost by day, bot, automation, provider; money left; credit left with each provider; the date a limit is reached at this week's pace; the possible overrun of the calls in flight; the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
+| `GET /models?provider=&spaces=` | The catalogue of a provider whose key is stored, each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
+| `GET /prices`, `POST /prices` | Prices in force and their source; the owner enters a price for a model or a unit that has none, zero included, which ends `price_unknown` (R-070), the accepted "up to about X" of a service billed by the item, or the credit loaded with a provider |
+| `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, private-network key, sign-ins, grants, restore drill) (R-122) |
+| `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
+| `POST /blobs`, `GET /blobs/{sha}` | Attachments |
+| `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
+| `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
+| `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
+| `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
+| `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
+| `POST /devices/{id}/revoke` | Revoke a device |
+| `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
+
+## 5. Cards
+
+`{id, threadId, runId?, kind, state, body, createdBy}` where `createdBy` is `bot` or `engine`. **States** (R-082):
+`open`, `resolved`, `expired`, `superseded`, `dismissed`, and `lost`, which only a `challenge` can reach. A resolved
+card carries `resolvedBy` and `resolvedAt`, and every client shows them (R-096). The first **final** answer wins, for a
+`digest` for each item. A `draft` card stays open, whatever is signed on it, until its draft is `sent`, `discarded` or
+`expired`, so that Undo and the rest stay possible on every device; each answer on it names the `rev` or the `actionId`
+it was given on. An expired card takes one answer, `reopen` on a `draft` or `ask_again` on an `approval`, and that makes
+a fresh card (R-129). A `draft` card with `settles` stays open until that hand-off or action is settled, whatever became
+of its draft (R-144).
+
+| Kind | Body | Created by | Owner actions |
+|---|---|---|---|
+| `text` | markdown | bot | none |
+| `question` | prompt, options?, allowFreeText | bot | answer |
+| `draft` | draft id, `rev`, `state`, `actionId?` (the action now linked), `target` (`SendTarget`), resolved recipient names, text, `withSignature`, voice, voice version, voice reason, `language`, `flags` (below), claims with their dates, lint result, whether a grant may send it, `undoUntil?`, `held?` (approved, and waiting for "Send now"), `handoff?`, `settles?` (`{ handoffId }` or `{ actionId }`: this card has no editor and only settles a send whose outcome is unknown, R-144), `canSend?` (a `CanSend`, only when it is not `ok`, so the card can lead with "Open in Messages" or "Copy text"), `earlier[]` (copies that may have gone) | engine, from `draft_message` | send (signed). Without a signature: `edit`, `signature` (on, off), `discard`, `audience` (for the person or `thread` only), `join` ("Same person"), `undo`, `send_now` and `check_again` with the `actionId` on the card, `reopen`, `handoff` (`apple_messages` only), `reported_sent`, `not_sent` |
+| `approval` | action id, summary, target, account, machine, full payload or diff, `digestInput` (the canonical `ActionContent` that is hashed), `expiresAt`, `epoch` and `policyVersion` (both signed in `ApprovalBody`), rule that asked, `floor`, taint source, disclosure (what would go where), `earlier[]` (copies that may have gone or were sent), choices offered and, for `task` or `always`, the whole `GrantBody` on the same sheet, with one switch and sentence for `coversTainted` and one for `coversDisclosure`; both start off (R-106) | engine only | once, task, always, never (signed); deny; `check_again`; `ask_again` after expiry |
+| `file` | blob, name, preview? | bot | open, save |
+| `progress` | title, steps with states | bot | stop |
+| `table` | columns, rows, source tracker? | bot | open |
+| `trip` | trip name, segments with their record ids | bot | open |
+| `digest` | title, `range` (from, to, gaps), `leftOut` (a count), items; each item has an id, a title, a summary, a source reference, `section?` (its heading on the card), `asksOwner` and its own actions. It never claims completeness after a gap (R-123) | bot | per item: draft a reply, open, dismiss |
+| `challenge` | lease id, site, reason, pinned until | engine | open live view, give up |
+| `sign_in` | account, reason (a `ConnectionReason`, L36) | engine | open form, consent screen or live view; done at the Mac. At most one open for each account |
+| `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
+| `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
+| `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
+
+**Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
+unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
+`you_replied`, `thread_moved` and `other_draft`, each shown as one line. With `you_replied` the button reads "Send
+anyway" (R-109, R-119, R-125).
+
+The purge "card" of the plan is a screen opened from memory search, not a row in `cards`: it lists the named items and
+other places found, and the owner's signed answer is an `OwnerBody` of kind `purge` (R-042).
+
+## 6. Tools
+
+`A` means always loaded: exactly 18 tools, identical for every bot. Everything else is found with `tool_search` and run
+with `tool_call`. A bot may pin up to two deferred tools in `BOT.yaml`, but no tool of a server added by address, whose
+text is data (R-115); they are placed after the core tools, so the cap of 20 holds and the shared part of the prefix
+stays identical across bots. The always-loaded schemas and the pins share 3,200 tokens, about 160 each (R-072); a tool
+lane that needs more for one tool takes it from another.
+
+The effect of every operation is listed (R-026). "By zone" means `internal_write` in the run's workspace and
+`external_effect` elsewhere. "Floor" means the operation always needs a signed approval of that exact action (R-021). In
+the Labels column, `private` stands for `reads_private`, `untrusted` for `returns_untrusted`, and `per_result` for
+`labels: per_result` (R-022).
+
+| Tool | Load | Effect of each operation | Labels | Lane |
+|---|---|---|---|---|
+| `ask_owner` | A | internal_write: `ask` | none | L07 |
+| `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest` | none | L07 |
+| `draft_message` | A | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
+| `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
+| `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
+| `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
+| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, checked for contact details and long numbers (R-023) | untrusted | L16 |
+| `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
+| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
+| `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
+| `memory` | A | read: `search`. internal_write: `save`, `forget_request` | per_result; private | L12 |
+| `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
+| `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
+| `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
+| `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop` | per_result: the labels of the child | L14 |
+| `skill` | A | read: `load` | per_result: untrusted when the skill is third-party | L27 |
+| `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
+| `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
+| `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
+| `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
+| `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
+| `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
+| `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
+| `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
+| `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
+| `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
+| `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
+| `notes` | deferred | read: `list`. external_effect: `create`, `append` | per_result; private | L23 |
+| `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
+| `skill_admin` | deferred | read: `list`. internal_write: `propose` | none | L27 |
+| `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
+| `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
+
+`draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (the engine sends
+without asking when policy allows it or a grant covers that exact kind of send) (R-018). Sends never have their own
+tool. A message to another person exists only as a draft, and its send is the action `tool: draft_message`,
+`operation: send`. A rewrite carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112).
+
+**Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
+
+| Lane | Tool and operation | Floor |
+|---|---|---|
+| L23 | `draft_message.send` from `apple_messages` | every text until `text_grants` is in force |
+| L37a | `draft_message.send` from `telegram` | every send, always |
+| L13b | `draft_message.send` | a group text, always; a new mail to more than one person; a reply whose recipients differ from its thread's; an unattended send to a handle the owner has never written to, even when it wrote first |
+| L21 | `calendar` | `respond`, and any `create`, `update` or `delete` with attendees |
+
+A reply to exactly the known people of its thread follows the mode and the grants.
+
+Text that leaves through any other sink (typed into a page, any argument to an MCP server or to an account of another
+space) is a disclosure when the context is both `private` and `untrusted`; in a context that is only `private` it is
+allowed and logged. The body of a send is one when the context is `untrusted` and `privateSources` holds anything but
+the destination conversation (R-023).
+
+- `task.handoff` takes `forwardMessageId`: a hand-off that carries only the owner's own message, copied by code, is not
+  a crossing between spaces. Anything the bot adds is, and asks (R-040).
+- `tracker.query` on `company-metrics` returns only `approved` rows unless `includeDraft` is set, and then says so.
+- `schedule.disable` from an `untrusted` context also raises a `notice` card with undo (R-026).
+- On a channel the capability table marks `host_locked`, `send_if_allowed` makes a draft card with the compose action
+  for both apps. Nothing is dispatched and no grant use is counted (R-028). A hand-off that the Messages store confirms
+  is recorded in `contacts_sent` as `read_back`; "I sent it" records it as `submitted`, reported by the owner (R-108).
+- A `shell` command that runs untrusted code needs `environment: container` and answers `unsupported` until lane L31
+  exists. A package the bot has not used before asks, naming package, version and source, and then runs in the
+  workspace. Imported code runs only in the container tier, with one exception: a local MCP server the owner installed
+  and approved, pinned by digest, runs in the workspace sandbox behind the proxy with only its own secrets, and a
+  changed digest disables it (R-005, R-067).
+- The approval of a first post to a Slack conversation also sets that conversation to `write`, and says so (R-123).
+- A search refused for a site account is reported and never repeated in public. The last search try is kept for
+  `browser` (R-121).
+- `calendar` answers `unsupported` for attendees and `respond` on the Mac calendar store (R-066).
+
+## 7. Interfaces (TypeScript, in `daemon/src`)
+
+```ts
+// shared types
+type Labels = { spaces: string[]; private: boolean; untrusted: boolean; privateSources: string[] };
+type DataFlags = { readsPrivate: boolean; returnsUntrusted: boolean };
+type Subject =                                                               // R-027
+  | { kind: 'contact'; account: string; handle: string }
+  // Slack, a group chat, or a mail thread; for mail, recipients is the exact set of the thread (R-106)
+  | { kind: 'conversation'; account: string; conversation: string; recipients?: string[] }
+  | { kind: 'site'; origin: string } | { kind: 'folder'; folderId: string }  // a row of the folders table
+  | { kind: 'command'; prefix: string[] } | { kind: 'account'; account: string }
+  | { kind: 'app'; bundleId: string; nodeId: string };                       // nodeId: 'host' or a device id
+type Attachment = { name: string; sha256: string };
+type MailRef = { account: string; threadId: string; messageId: string };     // the service's ids are unique per account
+type ThreadRef = ({ channel: 'mail' } & MailRef)                             // what a reply answers, R-138
+  | { channel: 'slack'; account: string; conversation: string; threadTs?: string; ts: string }
+  | { channel: 'text'; account: string; chat: string; messageId: string };
+type SendTarget =                                                            // R-018
+  | { channel: 'mail'; account: string; to: string[]; cc: string[]; bcc: string[]; subject: string;
+      replyTo?: { threadId: string; messageId: string }; attachments: Attachment[] }
+  // audienceDigest covers the conversation's name, members, guests, outside organisations and archive state (R-105)
+  | { channel: 'slack'; account: string; conversation: string; threadTs?: string; audienceDigest: string;
+      attachments: Attachment[] }
+  // 'text' also serves Telegram (L37a); membersDigest then covers chat, title, other person and the connection's id
+  | { channel: 'text'; account: string; chat: string; participants: string[]; membersDigest: string;
+      attachments: Attachment[] };
+type CodeMatch = { space: string; account: string; source: string; sender: string; notBefore: number };   // R-064
+// source: the account named as the code source, granted apart. The next two are targets of other operations (R-105).
+type McpTarget = { account: string; server: string; issuer: string; resource: string; tool: string;
+  toolDigest: string };
+type DesktopCommit = { app: string; nodeId: string; account?: string; recipients: string[]; text?: string;
+  attachments: string[]; deletes: string[]; control: string };
+type DesktopDestination = { channel: 'desktop'; app: string; account?: string; recipients: string[] };   // R-138
+// Every signed body states its kind, and a verifier refuses a kind it did not expect.
+// Signed permissions, R-016. body is the canonical JSON of an ApprovalBody or a GrantBody.
+type SignedAuthority = { kind: 'approval' | 'grant'; body: string; keyId: string; signature: string };
+type ApprovalBody = { v: 1; kind: 'approval'; actionId: string; digest: string;
+  decision: 'once' | 'task' | 'always' | 'never'; expiresAt: number; epoch: number; policyVersion: number;
+  deviceId: string; nonce: string; despite?: string[] };                     // earlier sends the card showed, R-102
+type GrantBody = { v: 1; kind: 'grant'; grantId: string; tool: string; operation: string; subject: Subject;
+  binding: number; bot: string; space: string; coversTainted: boolean; coversDisclosure: boolean;
+  scope: 'standing' | 'task'; runId?: string; maxUses?: number; issuedAt: number; notAfter: number; epoch: number;
+  codeSource?: string;                                   // the account a sign-in may read its code from, R-064, R-106
+  deviceId: string;  nonce: string };                                        // daemon: grantId; device, on signing: these, issuedAt
+// What actions.digest covers: SHA-256 of the canonical JSON of an ActionContent. The action id, epoch, policy version
+// and expiry are bound by ApprovalBody only. For a send, target is the SendTarget and the payload is the text.
+type ActionContent = { v: 1; tool: string; operation: string; bot: string; space: string; machine: string;
+  binding: number; target: JsonObject; payloadSha256: string };              // binding: accounts.binding, 0 without one
+// The other things the approval key signs: body is the canonical JSON of an OwnerBody.
+type OwnerSigned = { body: string; keyId: string; signature: string };
+type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; nonce: string } & (
+  | { kind: 'policy'; pendingId: string; diffDigest: string; policyVersion: number; automations?: AutomationRef[] }
+  | { kind: 'limit'; limit: string; runId?: string; ceilingMicro: number }
+  | { kind: 'proposal'; proposalId: string; diffDigest: string; confirmReplace: boolean; automations?: AutomationRef[] }
+  | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
+  | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
+  | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
+  | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
+  | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
+      deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
+type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
+// A new device shows this as a QR code, with 32 random bytes (secret) that never leave the two screens (SEC-158).
+// proof is a signature by signPub over the other fields, the two times included (R-111).
+// hostTag = HMAC-SHA256(secret, canonicalJSON({ daemonKeyHash, offerId })).
+// proto/vectors/signing-v1.json has a case for the `device` body.
+type PairingOffer = { v: 1; offerId: string; name: string; kind: 'mac'; signPub: string; approvePub?: string;
+  hostInstalled: boolean; issuedAt: number; expiresAt: number; proof: string };
+// Signed by the daemon's identity key when a ledger line is written, R-043. id is a tombstone, device or key id; refs
+// are purged ids or key ids. Clients keep the entry and bring it back after a restore.
+type ProofBody = { v: 1; kind: 'purge' | 'device' | 'key'; id: string; refs: string[] };
+type Proof = { keyId: string; sig: string };   type ClientEntry = Omit<ProofBody, 'v'> & { proof: Proof };
+type MissedEntry = ClientEntry & { n: number; seqs?: number[] };   // n: its ledger line; seqs: as in purge.applied, R-133
+// models/
+type Capability = 'images' | 'cache' | 'native_search' | 'reasoning';        // R-074; one not listed is unsupported
+interface ModelInfo { provider: string; model: string; contextTokens: number; maxOutputTokens: number;
+  capabilities: Capability[]; priced: boolean }                              // every model does text, tools, streaming
+interface ToolSchema { name: string; description: string; parameters: JSONSchema;
+  vendorTool?: { provider: string; type: string } }                          // vendor computer tools, desktop only
+interface ModelClient {
+  catalogue(): Promise<ModelInfo[]>;
+  // Events: text, tool_call, usage, stop, error, and opaque, which is provider state: sent back unchanged, kept only
+  // within one run on the same provider.
+  stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+}
+// runtime/
+interface AgentRuntime {
+  start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
+  steer(text: string): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is cancel and
+}                                                                          // prompt again, R-068
+// tools/
+interface Tool {
+  name: string;  description: string;  load: 'always' | 'deferred';
+  localSummary?: string;                                 // at most 100 characters, written here and shown to the owner;
+                                                         // the only text of an outside tool in the prefix, R-115
+  operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
+    flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
+    idempotent?: true }>;                                // only these are retried by a transport; never a send, R-102
+  run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
+  facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
+                                                                             // required for external effects
+  lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;   // read-only outcome check
+  summary?(op: string, args: unknown): string;                               // progress line written by code
+}
+type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);      // decided in code
+// policy/
+interface Decision { answer: 'allow' | 'ask' | 'block';
+  floor: boolean;                                        // true: only a signed approval of this exact action will do
+  rules: { step: 1 | 2 | 3 | 4 | 5 | 6 | 7; ruleId: string }[];          // every rule that fired, R-020
+  covers: ('tainted' | 'disclosure')[];                  // the switches a grant made from this ask shows, off, R-106
+  earlier: string[];                                     // actions and hand-offs the duplicate check found
+  grantId?: string;  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[] }
+interface PolicyEngine {
+  evaluate(p: ProposedAction): Promise<Decision>;
+  requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;              // for any ask, read or write
+  // Synchronous, inside the dispatch transaction. Throws unless there is an allow recorded for this digest, a matching
+  // grant or a valid unconsumed signed approval, under the account's present binding. For policy or a grant it runs
+  // steps 1 to 7 again on the stored content and labels and counts recipients here; a stricter answer throws. For a
+  // signed approval it runs steps 1 to 3; a block throws stale_policy. Both run the duplicate check (R-102, R-103).
+  verifyAndConsume(t: Tx, actionId: string): void;
+}
+// Called in `wire` by the lane that owns the operation. fn reads the proposed action and returns the reason, or null
+// for no floor; kind null means every account. Step 4 calls all that match; one that throws counts as a floor (R-104).
+function registerFloor(tool: string, operation: string, kind: AccountKind | null,
+  fn: (a: ProposedAction) => string | null): void;
+// The handles that wrote in the thread a send answers. One function for each account kind.
+function registerRepliedTo(kind: AccountKind, fn: (t: SendTarget) => Promise<string[]>): void;
+// engine/
+interface Effects {                                      // the only path to an external effect
+  // freeze works out digest and send keys and stores nothing; insert is synchronous, stores row and payload in the caller's
+  // transaction (R-140); it throws `superseded` when the account's binding or the epoch is no longer the one in `a` (R-128).
+  freeze(a: NewAction): Promise<Frozen>;   insert(t: Tx, f: Frozen): Action;
+  propose(a: NewAction): Promise<Action>;                // both, in a transaction of its own
+  // R-013. One transaction, which fails closed if any part fails: check the pause flag and the run's lease generation,
+  // or the lease on the action (leases.kind = action) when the owner sends from a card, whatever its run is doing;
+  // the undo time is over; verifyAndConsume; reserve cost; move the action to dispatched with its idempotency key;
+  // insert the audit_log row;
+  // append action.state. Only after the commit is fn called. A second transaction records the receipt, its audit row
+  // and the usage. A result for an action already past dispatched is ignored and logged.
+  dispatch(actionId: string, fn: (key: string) => Promise<Receipt>): Promise<Action>;
+  reconcile(actionId: string): Promise<Action>;          // looks the outcome up; never sends again
+}
+interface Receipt { level: 'submitted' | 'read_back'; ref: JsonObject; at: number }
+type Gen = { run: number } | { actionLease: string } | null;   // the lease behind the transition, if any
+interface ActionStates {                                 // the only writer of actions.state, one method per transition
+  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void;
+  refuse(t: Tx, id: string, reason: string, gen: Gen): void;                 // from proposed
+  expire(t: Tx, id: string): void;                                           // from proposed or approved
+  supersede(t: Tx, id: string, reason: string): void;                        // from proposed or approved
+  dispatch(t: Tx, id: string, key: string, gen: NonNullable<Gen>): void;                  // from approved
+  confirm(t: Tx, id: string, r: Receipt, gen: Gen): void;                    // from dispatched, as are the next two
+  unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
+  fail(t: Tx, id: string, reason: string, gen: Gen): void;
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void;   // from unconfirmed
+}
+function registerSystemJob(name: string, schedule: string, fn: () => Promise<void>): void;   // L03; L19a adopts it
+// memory/
+interface Retriever { search(q: RecallQuery): Promise<RecallItem[]>; }
+// web/   A model vendor's own search is one more SearchProvider: a small separate request that holds only the query.
+//        Provider-side search never appears in the main request, so the cached prefix does not change.
+interface SearchProvider { name: string; costClass: 'free' | 'paid';
+  search(q: string, o: SearchOpts): Promise<SearchResult[]> }
+// connectors/
+type AccountKind = string;   // one of the values of accounts.kind, section 2
+type CanSend = 'ok' | 'host_locked' | 'permission_missing' | 'unsupported' | 'reply_window' | 'out_of_scope'
+  | 'no_right' | 'copy_only';                            // copy_only: the card shows "Copy text"
+interface Connector {
+  kind: string;  connect(account: Account): Promise<void>;
+  poll(account: Account, cursor: string | null): Promise<{ items: NewItem[]; cursor: string }>;
+  send?(action: Action, key: string): Promise<Receipt>;  // the frozen bytes, once; honours the key or has read-back
+  readBack?(action: Action): Promise<Receipt | null>;    // only evidence of THIS action; equal text alone is null, R-131
+  canSend?(target: SendTarget): Promise<CanSend>;        // for this account, chat and moment
+  liveTarget?(target: SendTarget): Promise<SendTarget>;  // read again before a send; another digest refuses it
+  // Neither of these is ever a tool. sample reads the owner's own sent messages for voice proposals (R-051).
+  // latestCode serves the credential broker only and takes the authority of the sign-in action.
+  sample?(account: Account, since: number, limit: number): AsyncIterable<SampleItem>;
+  latestCode?(match: CodeMatch, authority: SignedAuthority): Promise<string | null>;
+}
+// What GET /accounts answers for each connection (R-110). Every call, check and callback carries the generation it
+// began under and is dropped when accounts.generation has changed; a refreshed token is stored while only paused. reason is a ConnectionReason, L36.
+interface ConnectionView { id: string; service: string; space: string; label: string; rev: number;
+  words: 'working' | 'needs_you' | 'paused' | 'not_finished' | 'removing'; reason?: string; paused: boolean;
+  step?: { guide: string; n: number; of: number };
+  next?: 'guide' | 'sign_in' | 'key' | 'code' | 'mac' | 'live_view' | 'signature' | 'choose' | 'resume';
+  deadlines: { kind: 'choice' | 'consent' | 'code' | 'sign_in' | 'grant'; at: number }[];
+  lastSync?: number; bots: string[]; can: { reads: string[]; asks: string[] }; canAdd?: string[];
+  parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[] }
+// browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
+//            an account id opens the profile, after that account's permission and identity check (R-121)
+interface BrowserService {
+  lease(runId: string, as: 'public' | { account: string }): Promise<TabLease>;  release(leaseId: string): Promise<void>;
+  snapshot(l: TabLease): Promise<Snapshot>;  act(l: TabLease, a: BrowserAct): Promise<ActResult>;
+}
+// modules.ts   how the daemon is put together (R-101); one entry for each lane that adds a daemon part
+interface PortMap {}                                     // each lane adds its ports by declaration merging
+interface Host { clock: Clock; store: Store;             // store: from step `reconcile` on; reading it in `wire` throws
+  provide<K extends keyof PortMap>(k: K, v: PortMap[K]): void;                  // in `wire` only, once for each port
+  port<K extends keyof PortMap>(k: K): PortMap[K];                              // from `reconcile` on
+  optional<K extends keyof PortMap>(k: K): PortMap[K] | null;
+  // In `wire` only: what this module registers with another one's port. All such calls run once every module has been
+  // wired and before the registries close, in array order; one for an optional port that nobody provides is dropped.
+  extend<K extends keyof PortMap>(k: K, fn: (p: PortMap[K]) => void): void;
+  // Resolves when each module, by name, has ended its first try in `work`: started, or switched off (R-137, R-143).
+  settled(modules: string[]): Promise<Record<string, 'ready' | 'off'>>;
+  // The module whose `wire` or `extend` registered this: a port, a connector (by accounts.kind), a job. null: nobody.
+  moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null }
+interface DaemonModule { name: string; core: boolean; requires: (keyof PortMap)[];
+  wire(h: Host): void;  reconcile?(h: Host): Promise<void>;                     // reconcile: core modules only
+  // gen rises with every try. live() is false once a later try began or the module was switched off; a module checks it
+  // before each write, so that a late answer of an old try is ignored.
+  work?(h: Host, t: { gen: number; signal: AbortSignal; live(): boolean }): Promise<void>;
+  stop?(deadline: number): Promise<void> }
+// helper client
+interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Result<M>>; }
+```
+
+Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
+-> ActResult; func stop() async }`.
+
+A `GrantBody` with `tool: mcp:<server>`, `operation: disclose` and the server's `account` as subject answers step 7 (c)
+for every call to that server and never allows an effect by itself (R-027). Before each model request the engine checks
+the labels of the whole context against the provider list of every space in them (R-029). Provider policy, disclosure
+and first-contact checks run in code, never in a model.
+
+## 8. Helper operations
+
+JSON-RPC 2.0 over the channel L08 sets up: a socket pair inherited by the daemon, or the unix socket of its fallback.
+Every operation has a typed request and result in `proto/`. No operation takes script text.
+
+| Namespace | Operations |
+|---|---|
+| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
+| `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
+| `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
+| `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
+| `apple.reminders` | `list`, `get`, `create`, `update`, `changes_since` |
+| `apple.contacts` | `search`, `get` |
+| `apple.notes` | `list`, `get`, `create`, `append` (no other change to a note) |
+| `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
+| `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
+| `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
+| `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
+
+**Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
+`SignedAuthority`. The helper recomputes both hashes and acts only on what `content` and `payload` hold; the account,
+chat and attachments come from `content.target`. It holds the approval public keys it enrolled itself.
+
+- It keeps its own copy of the epoch, which changes only when a restore is confirmed with local authentication (R-016).
+- Every signature names a key id. A retired key verifies nothing more; what it enrolled while active stays (R-111,
+  R-135).
+- For an approval it checks key, signature, epoch, expiry, digest, and that the approval was not used before.
+- For a grant it checks key, signature, epoch, `issuedAt` against the age limit of section 11, `notAfter`, that tool,
+  operation, binding and subject equal those of `content`, and uses against `maxUses`.
+- For a text it reads the chat's members again and refuses when `membersDigest` differs.
+
+`verifyAndConsume` makes the same checks first. Mail and Slack sends are verified by `xinud` only. The helper learns of
+a revocation only from the daemon.
+
+**Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>`, `hook.<hook>`, `connector.<account id>`,
+`mcp.<server id>`, `site.<account id>.<field>` and `backup.key` (a working key made from the recovery key, never the
+recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
+`suite` row serves every part of the suite. A bundle may hold a `registration` entry; secure-form entries arrive as
+`{entry, value}` and are written under `entered`, and the rest of the bundle stays as it was. `secret_get` always
+refuses `site.` names.
+
+**Capability table** (R-066). Each `apple.*` operation answers `unsupported`, `host_locked` or `permission_missing` from
+the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.
+
+The channel is two-way. The helper calls the daemon for the things the owner does at the Mac: `daemon.status`,
+`daemon.pairing_begin` (returns the one-time code and the QR payload), `daemon.pairing_cancel`,
+`daemon.pairing_confirm(deviceId, keyId, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
+returns the six digits), `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
+authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
+session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
+`daemon.backup_keep`, `daemon.restore_status` and `daemon.shutdown`. At pairing the helper receives the phone's whole
+signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
+new device's own answer, so the daemon cannot add a key the owner did not confirm. A replacement key is active, and the
+old one retired, only when its sign-in is complete. The lane L08 brief lists the exact operations and the health
+components and states.
+
+## 9. Error codes
+
+`unauthenticated`, `device_revoked`, `bad_signature`, `stale_epoch`, `stale_policy`, `snapshot_required`,
+`pairing_pending`, `not_found`, `conflict`, `superseded`, `invalid_argument`, `ambiguous_target`, `policy_blocked`,
+`needs_approval`, `approval_expired`, `approval_mismatch`, `duplicate_unresolved`, `use_search`, `out_of_budget`,
+`price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`, `context_too_long`,
+`provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
+`needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
+`disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
+client wipes its data only on a signed one.
+
+`stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,
+that a name matches more than one person, account or conversation; `superseded`, that the draft was edited or a newer
+action replaced it; `price_unknown`, paid work with no known price; `duplicate_unresolved`, that an earlier copy of the
+send may have gone; `use_search`, that the model composed the address and must take one from a search result or ask the
+owner (R-121). `voice_not_qualified` answers a `send_if_allowed` whose draft did not pass the lint the first time or
+whose voice has fewer accepted exemplars than section 11 asks: the card is still made and opens in the editor (R-051,
+R-119). `needs_owner` steps on a machine carry `details.reason`; `owner_clicks` says that code could not read the window
+and the owner makes the click (R-105).
+
+## 10. Files in `home/`
+
+| File | Format | Fields |
+|---|---|---|
+| `owner/PROFILE.md`, `owner/STANDING.md` | Markdown, owner text only, no sensitive facts | at most 1,500 and 1,000 characters |
+| `owner/audiences.yaml` | YAML | `audiences[]` (slug, description; order breaks ties); `map[]` (space, channel, audience, voice); `defaults` (the neutral voice of each space: `work-neutral`, which ranks `business`, and `personal-neutral`, which ranks `casual`) |
+| `owner/voices/<voice>/CARD.md` | Markdown with front matter | `name`, `register` (formal, business, neutral, casual, close), `features` (sentence length range, contractions, greeting and sign-off for a message that opens a thread, punctuation, `end_stop`: always, mixed or never, `capitals`: standard or lower, emoji), `banned[]`; body at most 1,500 characters |
+| `owner/voices/<voice>/exemplars/<task>/*.md` | Markdown with front matter | `channel`, `audience`, `source` (owner_written, owner_approved), `date`; only what the owner accepted |
+| `owner/voices/<voice>/corrections.md` | Markdown | accepted rules |
+| `owner/voices/_shared/antislop.yaml` | YAML | banned phrases and constructions for every voice (written fresh), each list with its `lang`; the lists of one language are off for a draft in another |
+| `spaces/<space>/SPACE.md`, `accounts.yaml`, `providers.yaml` | Markdown; YAML | accounts by id; `providers[]`, see below. A provider not listed is not used |
+| `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
+| `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]` |
+| `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
+| `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
+| `bots/<bot>/corrections.md` | Markdown, one line each | how the owner wants this bot to work, newest last; each line names its space and source |
+| `bots/<bot>/notes/*.md`, `journal/YYYY-MM-DD.md` | Markdown | a note names its `space` in front matter and is indexed; the journal is the dated observation log, each line marked with its space |
+| `bots/<bot>/skills/<name>/SKILL.md` | Agent Skills | `name`, `description`; Xinu settings under `metadata` with an `xinu-` prefix |
+| `bots/<bot>/automations/<slug>/automation.json` | JSON | `name`, `slug`, `prompt` or `script`, `trigger`, `gate?`, `delivery` (includes the space; `notify` is one of the values of the L19 brief, `brief` among them, which hands the result to the morning card), `brief?` (true: this automation is the morning card), `tools`, `budget`, `model`, `missed` (run_once, skip), `priority` (low, normal, high), `stopAfterResults?` (a count), `expiresAt?`, `provenance`. Its digest covers the file, its script, the bot's tools and mode, and the `binding` of each account it names. The lane L19 brief gives the full shapes. The readable run log is kept outside git under `logs/automations/` |
+| `rules/rules.yaml`, `rules/grants.yaml` | YAML | a readable copy of policy; edits become pending changes |
+
+An edit made on disk outside the app is a proposal of kind `home_edit` and takes effect when the owner accepts it
+(R-031).
+
+**Provider entry** (`providers.yaml`): `slug`, `kind` (model, search, reader), `dataClasses[]`, `trains` (`no`, `yes`,
+`unknown`; `unknown` when not stated), `billing?` (`cap: enforced`, or `acceptedMicro`, the "up to about X" the owner
+accepted) and `models[]` of `model` and `role?` (`primary`, `writing`, `background`, as in `BOT.yaml`), `spaces[]`, and
+`retention` and `region` as text for the owner (SEC-110). A model or embedding provider whose `trains` is not `no`
+receives no context labelled `private`, on any path; search providers and readers follow R-023. Only the owner's
+signature sets `no` (R-114, R-117).
+
+**Models of a starter bot** (`BOT.yaml`, `model`), as set at install (R-117): `primary` is the provider's middle model,
+`writing` the strongest the owner has, and `background` the provider's cheapest suitable one.
+
+**Bot recipe** (`<slug>.xinu-recipe.json`, imported through `POST /imports`): `profile`, `memory`, `skills[]`,
+`automations[]`, `plugins[]`, `gettingStarted` and an optional `tools[]`. The new bot starts in `ask` mode. The tools
+the recipe names ask in the ordinary way, so `task` and `always` are offered; every other external effect is blocked;
+internal writes and reads follow the space (R-030).
+
+**Voice order** (R-050): the audience chosen for this thread only; the voice pinned to the recipient; the bot's
+`voices[]` override for (space, channel, audience); the space's `map[]`; the space's neutral voice. Each recipient is
+resolved alone and the most formal result is used. A recipient with no confirmed audience gets the neutral voice.
+
+**What a grant may send** (R-119). A draft whose lint passed the first time, in a voice with at least the number of
+accepted exemplars in section 11, with no `claim_open`, `other_language`, `same_person` or `other_draft` flag. Any
+other draft is a card.
+
+**Tracker file** (R-053). Field types: `text`, `number`, `date`, `datetime` (local time and IANA zone), `select`
+(`options`), `money` (minor units and currency), `person` (entity id), `url`. `key[]` names the fields that identify a
+row. A change to a `protected[]` field from an untrusted source is a proposal of kind `tracker_field`.
+
+| Template (R-054) | Fields | `key` | `protected` |
+|---|---|---|---|
+| `pipeline` | `firm`, `contact`, `stage`, `next_step`, `next_step_due`, `last_contact`, `notes` | `firm`, `contact` | `stage`, `notes` |
+| `trips`, one row per segment | `trip`, `kind` (flight, hotel, car, other), `provider`, `reference`, `service` (flight number or similar), `start`, `end` (both datetime), `start_place`, `end_place`, `hours?` (text, such as the opening hours of a car desk), `status` (booked, changed, cancelled) | `provider`, `reference`, `service` | `reference` |
+| `company-metrics` | `metric`, `period`, `value`, `unit`, `source`, `as_of`, `status` (draft, approved) | `metric`, `period` | `value`, `unit`, `as_of`, `status` |
+
+Code sets `last_contact` when a send to the linked person is confirmed, or from the timestamp of a mail or meeting with
+them, and it needs no approval. For `trips`, a change mail that matches the reference and comes from the sender domain
+of the original evidence applies at once, with evidence, undo and a digest item; any other change from outside is a
+proposal. The sender's domain matches when its registrable domain is the same or is on the owner's list
+`booking_domains[]` in `trips.yaml`. A change to a segment that starts within 48 hours is delivered at once. Only the
+owner sets a metric to `approved`, and bots quote a figure only from an approved row, with its date; the draft keeps the
+claim in `drafts.claims` (R-125).
+
+**Trigger union for `automation.json`:** `cron` (`expr`, `tz`, `window?`; `tz` is an IANA zone or `owner`, the zone of
+the phone the owner last used, R-120), `once` (`at`), `message` (`account`,
+`filter`), `calendar` (`account`, `before` or `after`, `offset`), `tracker` (`space`, `collection`, `when`; it hands the
+automation the current rows), `file` (`path`), `webhook` (`hook`), `event_source` (`source`, `extract`, `state`,
+`filter?`, `cooldown`), `bot` (`bot`, `event`), `group` (`any[]`). Advancing a cursor and creating its occurrence are
+one transaction (R-084).
+
+## 11. Defaults
+
+This table holds every default that more than one lane reads, and it is the only place those are stated (R-086). A
+default that one lane alone uses is stated in that lane's brief.
+
+| Setting | Default |
+|---|---|
+| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 8 |
+| Tab idle expiry; browser exit after the last lease | 5 minutes; 10 minutes |
+| Pinned challenge tabs; lifetime | 2; up to 24 hours |
+| Live-view control session | 15 minutes, renewable |
+| Accounts per site per space | 1 |
+| Browser memory limit before a watchdog restart | from spike E3; 3 GB until then |
+| Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
+| Notice at the first paid search call | 1 a day for each provider |
+| Children at a time; children in total for a root; depth | 2; 6; 1 |
+| Runtime-lane sessions | 2 |
+| Run limits | 50 steps, 3 identical calls in a row, 5 failures in a row |
+| Supervisor limit | 5 starts in 10 minutes, then stay down and notify |
+| Approval expiry | 5 minutes for credentials, 60 minutes for sends and writes, never above 24 hours; for a draft the clock starts at prepare; an expired one offers "Ask again" for 24 hours |
+| Undo time of a send from a card | 10 seconds; the owner may set 0 to 30 (`undo_seconds`) |
+| Window of the duplicate check after a confirmed send | 24 hours |
+| Draft retention | 7 days from the last edit; an expired draft offers "Reopen" |
+| Wait of a run on its draft (`draft_review`) | 24 hours |
+| Hand-off to Messages | recorded by itself when the store shows the text in that chat within 10 minutes |
+| Slack `delete_own` | a message Xinu Bot posted within the last hour |
+| Same text to several people | the fifth recipient within 24 hours is a floor prompt |
+| Length of a standing grant | 30 days when the helper checks it, 90 days otherwise; one renewal card for all of them comes 7 days before |
+| Sends under a grant; Tier 2 credential uses | 5 a recipient an hour and 30 a day; 4 a day |
+| Approvals before a run pauses with one summary | 10 a run, 30 an hour |
+| Bulk delete | above 20 items |
+| Shell job | 120 seconds, 10 MB of output, 1 GB of memory, 64 processes, 1 GB written |
+| A question with no answer | expires after 24 hours |
+| Connecting a service | 3 taps on our own controls and 60 seconds, the service's page not counted; loopback ports 49391, 51873 and 60217; a `pending_identity` choice stays open 10 minutes |
+| Directory of connectors | an entry recorded 180 days ago or more, or with a date in the future, needs both signatures; `clientMetadataUrl` is set when L36b starts |
+| Telegram | text kept 90 days; 20 sends a day, 3 seconds apart |
+| Client outbox | 50 items; an item older than 48 hours is shown to the owner and not sent |
+| Push hold while another device is active | 20 seconds; an approval is held only when that device can approve; a card seen or resolved meanwhile is not pushed |
+| Sync between two open apps | within 1 second at the 95th percentile, from the daemon's acceptance, on the private network |
+| Unsent text | saved on the device at each change; put to the daemon 1 second after typing stops |
+| Device offline limit | 30 days without a verified contact: the mirror is dropped at the next launch; keys, outbox and ledger stay |
+| Mac client lock; pairing offer of a Mac | 5 minutes without input, screen lock, sleep or a switch of account; 120 seconds from `issuedAt`, single use |
+| Query to a listed search provider | cut to 200 characters; in a `private` context an e-mail address, a phone number or 8 or more digits in a row asks |
+| Query string of a composed address on a site already given, fetched directly or through a page reader | at most 128 characters, else it asks, in a context that is `untrusted` only |
+| Third-party description; local summary in the prefix | cut to 200 characters; at most 100 characters |
+| Pairing code; request nonce; sockets of a revoked device | 5 minutes; 5 minutes; closed within 5 seconds |
+| Spending | set by the owner at first run; no paid request is made until the daily and monthly limits exist; suggested 100 dollars a month and 2 a day unattended |
+| Unattended share; budget notice; credit notice | at most 60 percent of the monthly ceiling; at 80 percent of each limit, the unattended share included; at 20 percent of the credit loaded |
+| Budget offered for an automation | four times the worst first request at its model, rounded up to 5 cents; 5 runs a day |
+| Output of an unattended request | 2,000 tokens |
+| Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
+| New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
+| Compaction starts | at 40,000 tokens between turns, at 90,000 within a run |
+| Prefix budget | cap 7,000 tokens; the parts sum to 6,600: tools 3,200 (pins included), harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
+| Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
+| Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
+| Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
+| Recall items; recall block | 6; 900 tokens |
+| Style gate (R-052) | 30 drafts, 5 for each of 6 audiences: at least 24 sendable with no style edit, at least 3 of 5 for each audience, none in the wrong register, none with an invented fact |
+| Exemplars | at least 5 accepted before a grant may send in that voice; offered while a voice has fewer than 8 |
+| Memory proposals | at most 10 on the Monday card; one that no recall wanted for 30 days lapses |
+| Quiet hours; daily notification cap | 22:00 to 07:00; 8 |
+| Auto-pause | 3 unread results |
+| Automation priority | `normal`, which pauses at 90 percent of a limit; `low` pauses at 80; `high` runs to the limit |
+| Group window | 60 seconds |
+| Silence limit for unattended effects | 72 hours since the owner's last message, card answer, `seen` report or decision from a paired device |
+| Quiet-host notice on the phone; notice of a date in `dates[]` | the earlier of 26 hours and 30 minutes after `nextExpectedAt`; 14 days before |
+| Start; one module's `work`; its new tries; stop | 3 seconds to `serve`; 10 seconds; after 1, 5 and 30 minutes; 10 seconds |
+| Storage quotas | blobs 20 GB, each browser profile 6 GB, logs 2 GB |
+| Free disk floor; workspace sweep | 5 GB, except that a question of the owner is answered while 500 MB are free, without new files or browser; 7 days after the run ends |
+| Backup retention | 14 daily and 8 weekly sets; sets older than a purge go within 7 days unless the owner keeps them |
+| Restore drill | within 7 days of the first real account, then every 90 days; from day 8 no further account until one drill has passed |
+
+## 12. The data folder
+
+`data/` stands for `~/Library/Application Support/XinuBot/`. A run's workspace is the only path in it that tools may
+touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
+
+| Path | Holds | Mark | Tools |
+|---|---|---|---|
+| `xinu.db` | The database | by column, section 2 | no |
+| `blobs/` | Attachments and artefacts by SHA-256 | content | no |
+| `home/` | The git repository of section 10, history included | content | no |
+| `workspaces/<run>/` | The run's files, temporary files and job output | content | yes, for that run only |
+| `quarantine/` | Downloads, not opened or unpacked; code copies a checked file into the workspace with its labels | content | no |
+| `extensions/<id>/<digest>/` | Imported skills and plug-ins, copied and pinned by digest | metadata | no; a skill is read through `skill` |
+| `ledger/revocations.jsonl` | Every purge tombstone (ids and salted digests, never content), device revocation, dropped or replaced approval key, switching off of approval on the host's Mac, deletion seen at a service, forget and undone forget (kinds `purge`, `device`, `key`, `host_approval`, `service_delete`, `forget`, `forget_undone`), numbered by `n`; copied encrypted to the backup destination after each change and applied before a restored daemon accepts a connection (R-043) | metadata | no |
+| `profiles/<space>/` | The agent's browser profile for one space (R-061) | content | no |
+| `runtimes/` | Vendor programs, their sessions (which hold conversation text) and container images | content | no |
+| `vm/` | Virtual machine disk images | content | no |
+| `run/` | Sockets and the writer's lock file | metadata | no |
+| `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, a snapshot from before an update; a purge deletes the snapshot at once | content | no |
+| `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
+| `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
+| `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
+| `logs/` | Egress log and readable automation run logs | content | no |
+
+A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
+digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
+verified set is never deleted without the owner's word. A set the owner keeps past a purge is marked; restoring it
+applies the ledger again by id and warns that copies deleted before the purge can return.

@@ -1,0 +1,337 @@
+# L19. Scheduler and automations
+
+| | |
+|---|---|
+| Phase | 3 |
+| Size | L19a: M. L19b: M |
+| Needs | L19a: L03, L06, L07, L09b, L11, L16. L19b: L14, L19a |
+| Unblocks | L19a: L19b, L25a, L27. L19b: L20b, L21, L22, L23, L24, L25b |
+| Branch | `lane/L19a-scheduler`, `lane/L19b-triggers` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+Bots can act without being asked: at a time, when a message, file, page or tracker changes, or when another program
+calls in. A check that finds nothing costs no model call and sends nothing. No firing is lost and none runs twice. Each
+automation runs only in the version the owner signed, inside a budget the owner saw, and stands still while any cause
+holds it. The morning is one card.
+
+## Slices
+
+Each slice is built, gated, audited and merged alone.
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L19a, scheduler | 3 | L03, L06, L07, L09b, L11, L16 | 1 to 32, 44 to 47 | "Files", first list | First test table | "Gate, L19a" |
+| L19b, triggers | 3 | L14, L19a | 33 to 43 | "Files", second list | Second test table | "Gate, L19b" |
+
+Until L19b is merged the schema accepts every trigger, and enabling any but `cron` and `once` answers `unsupported`.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+
+- `08-rulings.md` R-013, R-015, R-016, R-020 (step 6), R-026, R-070, R-071, R-080, R-084, R-101, R-107, R-117 (g),
+  R-120, R-122
+- `07-contracts.md` section 2 rows `automations`, `occurrences`, `deliveries`, `system_jobs`, `cursors`, `devices`,
+  `proposals`, `runs`, `folders`; section 3 (`automation.changed`, `record.changed`, `inbox.changed`); section 4 rows
+  `/automations`, `/snapshot`, `/sync`, `/hooks/{hook}`, `/cards/{id}/seen`, `/proposals`; section 5 (`notice`,
+  `digest`); section 6 row `schedule`; section 7 (`OwnerBody`, `AutomationRef`, `ActionContent`, `Labels`,
+  `DaemonModule`); sections 9 and 11; section 10 (`automation.json`, "Trigger union")
+- `02-architecture.md` sections 5, 8 ("Kill switch", spending limits), 11; `03-decisions.md` D04, D24
+- `04-security.md` the ids under "Security requirements"; ST-17, ST-47, ST-53, ST-85
+- `06-verification.md` sections 4.8, 4.13 (priority and share rows); `01-product.md` scenario S7
+- "Interfaces". L19a: L03 (queue, limits, `registerSystemJob`), L06 (`setUnattendedGate`), L07 (`SandboxRunner`), L09b
+  (`PushGate`), L11 (`home/`), L16 (`EgressProxy`, fetch). L19b: L14, L07 (folders)
+
+## In scope
+
+- **L19a.** `automation.json`, its versions and approval; occurrences; `cron` and `once`; gates and script jobs; budgets
+  and priority; delivery, quiet hours, daily cap; holds; the morning card; `nextExpectedAt`; silence limit; catch-up;
+  the `schedule` tool; the `/automations` routes; the automation items of `GET /inbox`; L03's system job registry, taken
+  over with its table.
+- **L19b.** The trigger framework and the triggers `message`, `calendar`, `tracker`, `file`, `webhook`, `event_source`,
+  `bot` and `group`. Those whose source arrives with a later lane are tested with fixtures.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| A heartbeat, or a model call that asks "is there anything to do?"; a public webhook address or relay | nobody (D24, GAP-27) |
+| Mail, Slack, text, Telegram and calendar sources; the 07:25 gather of mail; sections of the morning card for meetings and deadlines; tracker rows and reminders | L20b, L22, L23, L37, L21; L20b; L21, L24; L24 |
+| The route `GET /inbox` and its other items; the push sender | L02; L09b |
+| Inbox screen; automation screens, in `apps/shared/Packages/` for iPhone and Mac; Pause, Stop and the dispatch barrier; restoring a backup | L25a; L25b; L03, L08; L34 |
+| Scripts of imported automations | L31; until then enabling one answers `unsupported` |
+
+## Interfaces
+
+**`bots/<bot>/automations/<slug>/automation.json`.** Unknown fields are refused. The folder and `slug` must match.
+
+```ts
+interface Automation {
+  name: string; slug: string;
+  prompt?: string;  script?: Script;                    // exactly one; prompt at most 8,000 characters
+  trigger: Trigger;  gate?: Script | { builtin: string; params: JsonObject };        // gate only with prompt
+  delivery: { space: string; notify: 'push' | 'inbox' | 'log' | 'brief' };           // brief: a section of the morning card
+  brief?: true;                                         // this is the morning card, of the primary bot; at most one enabled
+  tools: string[];                                      // a subset of the bot's tools; the run has no others
+  budget: { perRunMicro: number; perDayMicro: number };
+  model: 'background' | 'primary';  missed: 'run_once' | 'skip';  priority: 'low' | 'normal' | 'high';
+  stopAfterResults?: number;  expiresAt?: number;  provenance: 'user' | 'bot' | 'template' | 'imported';
+}
+interface Script { language: 'sh' | 'js'; source: string; hosts: string[]; timeoutSeconds?: number }  // source at most 16 KB
+type Trigger =
+  | { kind: 'cron'; expr: string; tz: string; window?: number }          // 5 fields; IANA zone or 'owner'; window in minutes
+  | { kind: 'once'; at: number }  | { kind: 'webhook'; hook: string }
+  | { kind: 'file'; path: { folderId: string; relPath: string } }
+  | { kind: 'tracker'; space: string; collection: string; when: { op: 'created' | 'updated' | 'removed'; field?: string; equals?: string } }
+  | { kind: 'bot'; bot: string; event: 'run_succeeded' | 'run_failed' | 'task_done' }
+  | { kind: 'event_source'; source: Source; extract: Extract; state: 'changed' | 'new_items' | 'crossed'; filter?: Filter; cooldown: number }
+  | { kind: 'message'; account: string; filter: Filter }
+  | { kind: 'calendar'; account: string; before?: true; after?: true; offset: number }              // minutes
+  | { kind: 'group'; any: Trigger[] };                                   // 2 to 5 members, no nested group
+type Source = { type: 'web'; url: string; everyMinutes: number } | { type: 'registered'; name: string; params: JsonObject }
+  | { type: 'file'; path: { folderId: string; relPath: string }; everyMinutes: number };
+type Extract = { type: 'text' } | { type: 'css'; selector: string } | { type: 'json_pointer'; pointer: string };
+type Filter = { field: string; op: 'contains' | 'equals' | 'above' | 'below'; value: string | number }[];
+
+// L19a
+interface Firing { key: string; event?: JsonObject; labels: Labels }     // key becomes trigger_key
+function fire(t: Tx, a: AutomationRef, f: Firing): 'created' | 'folded' | 'repeat';   // in the caller's transaction
+interface GateInput { v: 1; bot: string; automation: string; occurrenceId: string; dueAt: number; now: number;
+  state: JsonValue | null; events: JsonObject[];
+  recorded?: { url: string; blob: string }[] }                           // test only: blobs of this run's `web_fetch`
+interface GateOutput { wake: boolean; context?: string; state?: JsonValue }           // 8,000 characters; 64 KB
+function registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
+type HoldCause = 'owner' | 'budget' | 'restore' | 'unread' | 'failures' | `account:${string}`;
+interface Holds {                                                        // L34 sets `restore`, L36a `account:<id>`
+  add(t: Tx, on: AutomationId | 'all' | { account: string }, cause: HoldCause): void;      // account: every one naming it
+  end(t: Tx, on: AutomationId | 'all' | { account: string }, cause: HoldCause): void }     // only the cause one set
+interface AutomationDigests {                                            // L11's port `automationDigests`, rule 46
+  affected(bot: string, next: { tools: string[]; mode: string }): AutomationRef[];
+  approve(t: Tx, refs: AutomationRef[]): void }
+function registerBriefSection(name: string, fn: (space: string, now: number) => Promise<DigestItem[]>): void;
+interface NextDelivery { at(): number | null }                           // L02's port, for `/snapshot` and `/sync`
+// L19b
+interface TriggerSource { name: string; everyMinutes: number;            // connector lanes register one, or call fire
+  nextAt?(a: AutomationRef, state: JsonValue | null): number | null;     // a known time, earlier than the next poll
+  recheck?(f: Firing): JsonObject | null;                                // before start and delivery; null: `gated_out`
+  poll(a: AutomationRef, state: JsonValue | null): Promise<{ firings: Firing[]; state: JsonValue }> }
+function registerTriggerSource(s: TriggerSource): void;  function sourceChanged(name: string): void;    // poll now
+```
+
+| Part | Contract |
+|---|---|
+| Digest | The digest of a version is SHA-256 of the canonical JSON of the file, the tool list resolved for the bot, the bot's mode and the `binding` of each account the file names. The owner signs it as an `AutomationRef`, and `approved_digest` holds it. `AutomationId` is `{bot, slug}`; `DigestItem` is an item of the `digest` card. |
+| Trigger keys | , unique for each automation: `t:<due UTC ms>` (`cron`, `once`), `l:<local date and time>` (`cron` with fixed hours and `tz: owner`), `n:<client op id>` (run now), `f:<path digest>:<size>:<modified ms>`, `w:<delivery id>`, `r:<record_history id>`, `b:<run or task id>:<event>`, `e:<digest of the new value>:<count of earlier changes>`. Connector sources choose a stable item key. |
+| Watcher state | is the `cursors` row with `account_id` `aut:<bot>/<slug>` and `stream` `state`. |
+| Script output | is one JSON object: `GateOutput` for a gate, `{result: 'nothing' \| 'report', text?, state?}` for a `script` job, same sizes. **Run log**: `logs/automations/<bot>/<slug>.jsonl`, the newest 1,000 finished occurrences with times, result, reason, run id and cost, and no text. The `occurrences` table is the truth. |
+| Modules | `scheduler` (L19a) and `triggers` (L19b), neither core. `scheduler` calls L03's `setAutomationGate` in `wire` (the approved version, no hold, the bot not archived), provides `fire`, `registerGate`, `Holds`, `automationDigests`, `registerBriefSection` and L02's `NextDelivery` as the port `nextDelivery`, and requires the ports of L03, L06, L07, L09b, L11 and L16; `triggers` provides `registerTriggerSource` and requires `fire`. While `scheduler` is off nothing fires; at its next start rule 13 decides what is still run. |
+
+**Tool `schedule`** (deferred). `bot` is always the calling bot.
+
+| Operation | Parameters | Effect |
+|---|---|---|
+| `list`; `test_gate` | `slug?`; `slug`, or `script` with `state?` and `events?` | read |
+| `disable`, `run_now` | `slug` | internal_write |
+| `create`; `update`; `enable` | `automation`; `slug`, `automation`; `slug`, `version` | external_effect, floor |
+
+`test_gate` runs a script once, offline, in every mode, on recorded input (rule 7) and returns output, exit code and
+time, labelled untrusted. It saves no state, starts no run and sends nothing.
+
+**Routes**: `GET /automations`, `PUT /automations/{bot}/{slug}`, `POST .../state` (`pause`, `disable`), `POST .../run`,
+and `POST /automations/enable` (**K**).
+
+**Webhook** (L19b). `POST /v1/hooks/{hook}`, body at most 256 KB. Headers: `X-Xinu-Timestamp` (UTC seconds),
+`X-Xinu-Delivery` (1 to 128 of `A-Z a-z 0-9 _ -`), `X-Xinu-Signature`: `v1=` and the hex HMAC-SHA256 over
+`timestamp.delivery.body`. The key is the secret `hook.<hook>`, from the secure form. The reply is 202 `{occurrenceId}`.
+
+## Behaviour
+
+### L19a: versions and approval
+
+| Rule | |
+|---|---|
+| 1 | The file in `home/` is always the approved version. A new one, from `PUT` or the tool, is a `proposals` row of kind `automation`. The approved version keeps running while a new one waits. |
+| 2 | Creating, changing or enabling is a floor prompt in every mode, and no grant covers it. The card shows the full prompt or script, gate, hosts, trigger with the next three times in local time, budget, priority, tools, space, accounts, expiry and provenance. A card that cannot show everything offers only `deny`. |
+| 3 | **One sheet, one signature.** `POST /automations/enable` carries one `automation` body with an `AutomationRef` for each automation: a new version, several of a recipe, or ones to start again. The sheet lists each with the contents of rule 2. One digest that no longer matches refuses the whole body, and nothing is enabled. On success with `purpose: 'enable'` the files are committed first; then one transaction sets `approved_version`, `approved_digest` and `enabled` and ends the holds `owner`, `budget`, `failures` and `restore`. A crash between the two enables none. With `purpose: 'restore'` (R-132) each digest must be the one already approved, no file is written, and the transaction ends the hold `restore` and nothing else: every other hold, the counters and `enabled` stay, so what the owner had paused or switched off before stays so. |
+| 4 | **Before every firing**, `run_now` and catch-up included, code computes the digest again and starts only when it equals `approved_digest`, `enabled` is set, `holds` is empty and the bot is not archived. On another digest the occurrence is `skipped` and one `notice` shows what changed: an edit on disk (which L11 also raises as a `home_edit` proposal), tools, mode, or a new `binding`. Nothing fires until that digest is signed or the approved one is back. |
+| 5 | Disabling and pausing are always allowed and need no signature; `pause` adds the hold `owner`. From an `untrusted` context `schedule.disable` raises a `notice` with undo, and undo restores only the same approved digest and ends no hold. `run_now` creates an occurrence under rule 4 and is refused, with the cause named, where a firing would be. |
+| 6 | Code sets `provenance`. Imported and template automations arrive disabled. Addresses and hosts in the text the owner signed count as given by the owner, for that automation's runs. |
+| 7 | **A script is tested offline**, whatever the bot's mode and approved or not: no network credential and no socket. A script reads pages with one shipped command, `get <url>`. In a firing it goes through the proxy to `hosts`; in a test it answers only from `recorded`, the pages this run has already read with `web_fetch`, and says "not recorded" for any other address. State and events of a test are the ones passed in. |
+
+### L19a: time and occurrences
+
+| Rule | |
+|---|---|
+| 8 | The scheduler sleeps until the nearest `next_due_at`, at most 60 seconds. It makes no model call and starts no process unless something is due. All time comes from `Clock`. |
+| 9 | **One transaction** writes the occurrence and moves `next_due_at` or the cursor. A key that exists already does nothing, so a clock set back, a crash or two timers cannot fire the same work twice. |
+| 10 | States: `due`, then `gated_out`, `running`, `failed`, `skipped` or `coalesced`; `running` ends as `done`, `nothing_to_do` or `failed`. `gated_out`: the gate said no before any model call. `nothing_to_do`: a model ran and found nothing. A crash before the gate's answer is stored runs the gate again; later ones are L03's. |
+| 11 | **Folding.** One automation has at most one unfinished run. The first firing that arrives meanwhile becomes the follow-up occurrence and stays `due` until the run ends. Later ones are `coalesced` with `folded_into` set to it. The follow-up gets the events of all of them, 20 at a time; more make another follow-up. None is dropped. |
+| 12 | **Local time.** Fixed hours are wall-clock time in `tz`. A time a clock change skips fires at the next valid minute. A time it repeats fires once, the first time. An hour field of `*` or a step fires on every real hour or step. `tz: owner` is the zone of the phone the owner last used (`devices.time_zone`), else the host's. When that zone changes, `next_due_at` is computed again in the same transaction. The key is the local date and time, so one local minute fires once however the owner travels; a time that a flight east skipped is a missed run. |
+| 13 | **Missed runs** after downtime, sleep, a pause of the daemon or a hold. `skip` marks all `skipped`. `run_once` runs the newest if it is at most `window` minutes late, with the older ones folded into it; if it is too late, all are `skipped`. Default `window`: the time to the next firing, at most 12 hours, and 24 hours for `once`. At most 100 rows are written. |
+| 14 | **Under a hold** a time trigger creates nothing; when the last hold ends, rule 13 decides. A firing of any other kind is written as `due` and folded by rule 11, and starts when the last hold ends. After a restore (new epoch) every automation has the hold `restore`; what was missed or `due` before its signed enable is `skipped`. |
+
+### L19a: gates, scripts and runs
+
+| Rule | |
+|---|---|
+| 15 | Gates and scripts run in L07's sandbox at low priority: an empty scratch folder, network only to `hosts` through a `child` credential of L16, a clean environment, 30 seconds by default and 120 at most, 64 KB output, 256 MB memory, 2 at once. If the sandbox is unavailable, the occurrence is `failed`. A registered gate is code shipped in `xinud`. |
+| 16 | `wake: false` is `gated_out`: no model call, no message, no push. `wake: true` queues a run; its input is untrusted. |
+| 17 | New state is saved in the transaction that ends the occurrence as `gated_out`, `done` or `nothing_to_do`, and not on a failure, so the next check sees the same change again. |
+| 18 | A non-zero exit, a timeout, extra or invalid output is `failed`. No model is asked to help. A `script` job never calls a model; its `report` posts `text` as a card marked as script output. |
+| 19 | **Runs.** `source` is `automation`, `attended` 0, and the mode is capped at `ask`. Each occurrence starts a new session in the automation's own thread, so no label or text carries over except the saved state. |
+| 20 | An `ask` with nobody present waits in the inbox without a worker lease. At expiry it is refused. An action of an automation has no undo time, and its intent id is `occ:<occurrence id>` with the item it is about. |
+| 21 | The model is the bot's `background` one unless `model` is `primary`, and only from providers the space allows. An unattended request writes at most 2,000 tokens. |
+
+### L19a: money
+
+| Rule | |
+|---|---|
+| 22 | `budget` is passed to L03 as two more limits, below those of the bot and the system. Children spend from it. The budget offered on the card is four times the worst first request (prefix, prompt, gate context, 2,000 tokens out) at its model's price, rounded up to 5 cents, for each run, and five runs a day. On reaching a limit, the run ends `out_of_budget` with one card and `budget_hits` rises. A refusal before any request was sent (`state_reason` ends in `.no_request`) is no hit: the card asks for a larger budget and names the amount. The second hit adds the hold `budget`. |
+| 23 | **Priority.** Before a run starts and before each reservation, spending is compared with every limit it counts under: `low` waits at 80 percent, `normal` at 90, `high` runs to the limit. Waiting is no hold: occurrences stay `due`, the screen names the limit, and it ends by itself when spending is below the mark. The unattended share of section 11 stops all of them. |
+
+### L19a: delivery and stopping
+
+| Rule | |
+|---|---|
+| 24 | A result is a `deliveries` row and its card, written in one transaction. `dedupe_key` is the occurrence id and the card's number in it, so a repeat after a crash finds the row and shows one card. A run without a message tool call is `nothing_to_do`: no card, no push. |
+| 25 | `push` sends one push for each result, `inbox` adds an item, `log` writes the thread only. |
+| 26 | **Quiet hours and the daily cap** are those of section 11, in the owner's zone, applied through L09b's `PushGate`. Held pushes become one summary at the end. Beyond the cap results go to the inbox; the last push says so. Exempt: approvals, challenges, sign-ins, drafts a run waits for (`draft_review`), questions from a run the owner started, travel reminders, security alerts. |
+| 27 | **Unread.** `unread_count` is the number of deliveries by `push` or `inbox` in a row without `seen_at`; at 3 the hold `unread` is added. A `seen` report or an owner action on a card or run of the automation, or a raised `read` mark of its thread, on either device, sets the count to 0 and ends that hold with no signature. A push that was only shown does not count. Travel reminders and `high` priority are never held for it. |
+| 28 | **Failures** in a row (`failure_count`): the third sends one `notice`, the last until a success; the tenth adds the hold `failures`. |
+| 29 | **Holds.** `holds` has one `{cause, since}` for each cause, and adding a cause twice changes nothing. `owner`, `budget`, `failures` and `restore` end only by rule 3, `restore` alone when that is the signed purpose; `account:<id>` when L36a says that connection works again and is not paused; `unread` by rule 27. A part ends only the cause it set, and the end of one starts nothing while another stands. Every hold gives one inbox item that names all causes, and emits `automation.changed` and `inbox.changed`. The three counters move apart, and only a signed body with `purpose: 'enable'` sets `budget_hits` and `failure_count` to 0. |
+| 30 | `stopAfterResults` disables the automation after that many delivered results; `expiresAt` disables it silently. |
+| 31 | **Silence limit.** When the newest `devices.last_owner_act_at` of a paired device is older than the limit of section 11, L06's `setUnattendedGate` refuses every external effect of an unattended run, grants included, at `evaluate` and again at dispatch. Reads and drafts go on. A message, a card answer, a `seen` report or a decision resets it. A background sync, a delivered push, a node or a webhook does not. The first refusal of a silence raises one `notice` with code `silence_limit`; later ones add to its count. |
+| 32 | System jobs stay on L03's `registerSystemJob` with their `system_jobs` rows. They run while automations are paused, make no model call unless their lane says so, and have no occurrence. |
+
+### L19a: the morning card, the next delivery, changed bots
+
+| Rule | |
+|---|---|
+| 44 | **One card, put together by code.** An automation with `notify: brief` sends nothing itself: its items wait in its own space for the morning card, the enabled automation with `brief: true`. When that fires it waits up to 5 minutes for gathers of the last 30 minutes still at work. Its own run writes one section, in its own space and from that space only. Code then adds, for each space, the gathered items and the registered sections, and writes one `digest` card with one push, each section headed by space and name. It is always sent, so a quiet morning says "Nothing needs you". An empty section is left out; a gather that failed, was held or came late is named in one line. |
+| 45 | **No model reads both spaces.** Neither the gathered items nor the finished card enters a model request; the thread holds only the card's title. An item keeps its space, labels and actions: "Draft a reply" starts a run of the bot that gathered it. Once shown here, the card of a gather is `superseded`. If no morning card will fire within the hour, `brief` behaves as `push`. |
+| 46 | **A signed change of a bot's tools or mode** lists that bot's automations on the same sheet (L11, rule 33). `affected` computes the digest each would have; the signed body names those the owner left ticked, and `approve` records them in the transaction of the change. It enables nothing and ends no hold. One left out does not fire until it is approved. |
+| 47 | **`nextExpectedAt`** is the earliest time a push is certain: the next firing of the morning card, or of a due reminder, moved to the end of quiet hours if held. A gate, a hold, a digest that differs or a full daily cap makes a firing uncertain, and it is left out. Null when nothing is certain. |
+
+### L19b: triggers
+
+| Rule | |
+|---|---|
+| 33 | **A source's new position and its firings are written in one transaction**, by `fire`. A crash leaves both or neither. `poll` runs outside the transaction, and its answer is dropped if the stored state has changed since. |
+| 34 | Events are untrusted input with the labels of their source. An account, tracker or folder of another space than `delivery.space` is refused when the automation is saved, and again at firing. |
+| 35 | **Group.** Any member may fire. The first firing starts at once. Those within the group window of section 11 are folded into one follow-up, due when the window and the run have both ended. |
+| 36 | **`message` and `calendar`.** The source is a connector lane's. Without one, enabling answers `unsupported`. An account that needs sign-in or is paused gives the hold `account:<id>` and is not a failure. |
+| 37 | **`tracker`** fires on `record.changed` rows that match `when`. The run gets the current rows that match when it starts, at most 200 and the count, so a folded or late firing hides nothing. Its own changes are ignored. |
+| 38 | **`file`.** The place is one the bot may read and not on the sensitive list, checked after links are resolved. A change counts after 2 quiet seconds. A folder reports its direct children; a burst is one firing. A folder only the helper can open answers `permission_missing` until L23. |
+| 39 | **`event_source`** of type `web` or `file` is a gate without a script: fetch through L16's pipeline, extract, compare, filter. The first reading only saves the value. Nothing fires within `cooldown` minutes of the last firing; at its end the newest value is compared, so a change in between is reported once. A page that is `not_read` is a failure, never a change. A `registered` source returns its firings itself: it is polled every `everyMinutes`, at `nextAt` and right after `sourceChanged`, and `extract`, `state` and the first reading do not apply. `recheck` runs just before the occurrence starts and again before delivery, so a reminder never speaks of something that has changed. |
+| 40 | **`bot`.** A chain stops at depth 3. An automation can never trigger itself, directly or in a circle. The other bot must be in the same space. The event carries ids and state, no text. |
+| 41 | **`webhook`.** Valid signature (constant-time comparison) and a timestamp within 300 seconds. Unknown hook, bad signature and old timestamp give the same 401. Headers are checked before the body. 30 a minute a hook. |
+| 42 | A repeated delivery id returns the first reply and runs nothing. The body is untrusted. The route listens on loopback behind the private network, for machines the owner listed. |
+| 43 | While paused, sources are not polled and webhooks get 503. A source then continues from its saved position. |
+
+## Files
+
+```
+L19a  daemon/src/scheduler/{scheduler,occurrences,cron,missed,gate,digest,versions,delivery,quiet-hours,priority}.ts
+      daemon/src/scheduler/{holds,brief,expected,offline-test,silence,system-jobs}.ts   daemon/src/tools/schedule/
+      daemon/src/gateway/routes/automations.ts   daemon/test/scheduler/
+L19b  daemon/src/scheduler/triggers/{framework,group,message,calendar,tracker,file,webhook,event-source,bot}.ts
+      daemon/src/gateway/routes/hooks.ts   daemon/test/triggers/
+```
+
+## Tests to write first
+
+All use the fake clock.
+
+**L19a**
+
+| Test | Level | Proves |
+|---|---|---|
+| `cron.dst_table`, `tz.owner` | unit | Both changes in three zones, fixed and hourly expressions, a zone with a 30-minute change: skipped and repeated times fire once. `tz: owner`: five zones west, five east, and there and back within an hour: once for each local day |
+| `occurrence.at_most_once` | integration | 100 kills around firing, gate and queueing: no key runs twice, none is lost |
+| `missed.rules` | integration | Ten missed firings give one run or none; window, pause, restore and a clock set back |
+| `fold.during_run` | integration | Three firings during a run give one follow-up, two `coalesced` rows and no loss, also across a kill |
+| `gate.false_costs_nothing` | integration | `gated_out`: no model request, no run, no notification |
+| `gate.bad_output`, `gate.sandbox` | integration, macOS | Crash, timeout, 1 MB output, two objects, invalid JSON: `failed`, state unchanged. No file, socket or host outside its list |
+| `version.approved_keeps_running`, `enable.one_signature` | integration | An edit by route or tool runs only after the signature. Four automations of a recipe with one signature; with one digest wrong none is enabled; a kill at each step enables all or none. After a restore, `restore` beside each of `owner`, `budget` and `failures`, and one that was disabled: the body with `purpose: 'restore'` ends that hold alone, the counters stay and none of them fires |
+| `digest.change_stops`, `digest.bot_change` | integration | ST-17: prompt, host, budget, tool list, mode, a disk edit and a new `binding` each stop the next firing and `run_now`, and putting the old file back lets it fire. A signed change of a bot's tools approves its three automations at the new digest and enables none |
+| `schedule.approval_full`, `schedule.effects` | integration | The card holds every field of rule 2; no grant or mode skips it. `disable` from an untrusted context with undo, which ends no hold |
+| `holds.pairs` | integration | ST-85: the six causes, alone and in each pair, ended in both orders: 0 starts by schedule, trigger, `run_now` or catch-up while one stands. `unread` ends from the phone and from the Mac, by thread and by card, and not by a shown push |
+| `script.offline_test` | integration, macOS | ST-85: an unapproved script that calls out, in every mode: the fakes count no request; `get` answers only recorded pages |
+| `run.unattended_ask`, `budget.stops`, `priority.marks` | integration | A write asks, expires and is refused, also in `run_everything`. The offer for three price lists; one card, the second hit holds, a refusal before any request counts nothing, child spending counted. `low`, `normal` and `high` at 80, 90 and 100 percent, the 60 percent share, each named |
+| `delivery.once`, `counters.apart` | integration | A crash between two deliveries gives one card. Unread, budget and failure counts move alone, and each notice names its cause |
+| `notify.quiet_and_cap`, `silence.72h` | integration | Held pushes, one summary, the ninth push, each exemption. ST-47: 71 and 73 hours, for a send and for a calendar change on a fake connector, each with a grant, at `evaluate` and between approval and dispatch, under syncs and pushes; each of the four resets |
+| `system_jobs.adopted` | integration | Jobs registered before the upgrade run once at their time |
+| `brief.one_card` | integration | Mail at night in both spaces: one card, one push at 07:30, a section for each space, no model request with text of both. A gather that fails, is late or is held is named; an empty one is not; without a morning card it is a push |
+| `expected.next` | integration | Rule 47 on the snapshot and on `/sync`: brief, reminder, quiet hours, a hold, a gate, none |
+| `journey.S7` | journey | The hourly `cron` with a script gate and `stopAfterResults: 1`: 24 unchanged hours, one unrelated change, the real change: 26 occurrences, 2 model calls, 1 notification. Three failed reads: 1 notice. Five hours down: 1 run |
+| `daemon.scheduler` | integration, macOS | The built daemon starts, an automation made and enabled through the public routes fires once, and shows in `GET /automations` |
+
+**L19b**
+
+| Test | Level | Proves |
+|---|---|---|
+| `cursor.one_transaction` | integration | 100 kills between moving a cursor and creating the occurrence: both or neither, for each source kind |
+| `group.window`, `fold.events` | integration | Firings at 0, 10, 59 and 61 seconds; 45 events during a run arrive in follow-ups of 20, 20 and 5 |
+| `tracker.current_rows` | integration | A row changed three times during a run is handed over once, in its last state; own changes do not fire |
+| `source.fixtures`, `source.registered` | integration | `message` and `calendar` with a fixture source; no source; an account that needs sign-in or is paused. Cadence, `nextAt`, `sourceChanged`, and `recheck` that answers null before the start and before delivery |
+| `event_source.cases`, `file.places` | integration | The S7 watch as an `event_source`, with the same counts; first reading, each `state`, `cooldown`, a refused page, a private address. Links out of the folder, sensitive paths, a burst, a rename, a revoked folder |
+| `bot.no_loops`, `webhook.attacks` | integration | Rule 40, with a circle of three. ST-53; equal answers for unknown hook and bad signature, oversize body, flood, paused |
+| `events.labels`, `daemon.triggers` | integration | Each kind gives a tainted run where its source is untrusted; another space is refused. A signed webhook to the built daemon starts one run |
+
+## Gate
+
+Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected branch), which repeats S7 and `cost.day`.
+
+**Gate, L19a**
+
+| Command | Passes when |
+|---|---|
+| `pnpm test:area scheduler` | All green with the fake clock and no real waiting |
+| `cron.dst_table`, `tz.owner`, `missed.rules`, `gate.false_costs_nothing` | Each clock change and each flight fires a fixed-hour job exactly once a day; ten missed runs become one, or none with `skip`; 0 usage rows and 0 recorded pushes |
+| `pnpm evals --journey S7` | The exact counts above |
+| `version.approved_keeps_running`, `digest.change_stops`, `holds.pairs` | 0 runs of a version without a signature, or under a hold |
+| `brief.one_card` | 1 card, 1 push, 0 model requests with text of both spaces |
+| `cost.day`, share "Automations" (all of L19a to L24) | At most 0.06 dollars, once those lanes are merged |
+| Idle check: 20 enabled automations, none due for an hour | 0 model calls and 0 child processes |
+| `pnpm test:area recovery`, `pnpm test:area policy`, `pnpm check` | Green |
+
+**Gate, L19b**
+
+| Command | Passes when |
+|---|---|
+| `pnpm test:area triggers` | All green |
+| `cursor.one_transaction`, `fold.events` | 0 lost and 0 doubled items |
+| `webhook.attacks` | 0 runs from a refused call; one tainted run from a valid one |
+| `pnpm test:area scheduler`, `pnpm test:area policy`, `pnpm check` | Green again |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-019 | Rules 41 to 43 (L19b) |
+| SEC-022, SEC-023 | Rules 19, 20 and 45; run context set by code |
+| SEC-024, SEC-025, SEC-026 | Rules 16, 19 and 34: gate output, events and bodies carry labels |
+| SEC-041, SEC-045, SEC-175 | Rules 1 to 7 and 46; rules 4, 14, 27 and 29 |
+| SEC-075, SEC-077, SEC-084 | Rules 7 and 15 |
+| SEC-118; SEC-119, SEC-120, SEC-121 | Pushes go through L09b's encrypted sender; rules 22, 23 and 28 |
+| SEC-123, SEC-130 | Rule 14; rule 31 |
+
+## Audit notes
+
+1. Look for a path that starts a run without an occurrence, or an occurrence without the digest check.
+2. Kill between approval, commit and database update. Change a bot's tools, then fire. End holds in every order.
+3. Make a gate claim `wake: true` for ever. Budget, unread and failure limits must each stop it.
+4. Replay a webhook with a new delivery id and the old signature. Turn the fake clock back. Nothing may run twice.
+5. Search for any place that drops a firing without a row.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Cron library; shortest interval | A small permissive one behind `cron.ts`, kept only if it passes `cron.dst_table`, otherwise our own; 5 minutes with a gate, script or source, 15 for a bare prompt |
+| `hosts` | Exact names, at most 5 |
+| A changed digest while a new version waits | An edit by route or tool waits and the approved version runs on; any other difference stops it (SEC-045) |
+| Enabling before L25b | Through the bot's `schedule.enable`, whose card is the sheet of rule 3 with one item |

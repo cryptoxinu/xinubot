@@ -1,6 +1,7 @@
 # Local working notes: kept on the owner's machine, never published
 /STATE.md
 /docs/research/
+/docs/build/
 
 # Secrets and local configuration
 .env

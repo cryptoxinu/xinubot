@@ -1,0 +1,263 @@
+# L05. Native agent loop
+
+| | |
+|---|---|
+| Phase | 1 |
+| Size | L |
+| Needs | L03, L04 |
+| Unblocks | L07, L10, L11, L28a, L32 |
+| Branch | `lane/L05-native-agent-loop` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+A bot can hold a conversation and use tools on any allowed model. The fixed part of each request stays byte-identical
+through a session, so most input tokens are read from the provider's cache. The owner can add to a turn or stop it, long
+conversations never hit a dead end, work moves to another allowed model at any step without losing its place, and a
+background run with nothing to say stays silent.
+
+## Read first
+Only these. Do not load the rest of the plan.
+
+- `07-contracts.md` sections 1, 3, 5, 6, 7, 11; section 2, the tables `threads`, `sessions`, `steps`, `blobs`; section
+  4, `/threads/{id}/reset` and `/threads/{id}/model`; section 10, "Provider entry" and "Models of a starter bot"
+- `08-rulings.md` rules R-013, R-015, R-020 (order of steps), R-022, R-025, R-029, R-032, R-072 to R-074, R-101, R-103,
+  R-114, R-115, R-117, R-122 (stop words)
+- `02-architecture.md` sections 2, 5, 6, 13; `03-decisions.md` entries D05, D07, D08
+- `04-security.md` SEC-020 to SEC-027, SEC-036, SEC-037, SEC-090, SEC-110 to SEC-114, SEC-117, SEC-121, and tests ST-10,
+  ST-12, ST-15, ST-30, ST-42, ST-82, ST-83
+- `06-verification.md` sections 2, 3 (prefix and cache rows), 4.13 (price list, trace, normal day), 4.14
+- `spike-results/E1.md`, cache behaviour; "Interfaces" of L01, L03, L04, and of L06 (its types, even before it merges)
+
+## In scope
+- `AgentRuntime`, its native implementation, the `RunWorker` that connects it to L03 and L04, and the `RunPlanner` that
+  L03 calls at lease.
+- Prompt assembly with cache marks, and the `sessions` rows a run is rebuilt from after a restart.
+- The tool registry, the tool executor, `tool_search`, `tool_call`, argument checks, redaction of tool results.
+- Writing labels, and the provider check on the whole context before each model request.
+- Bot cards, text streaming, progress lines, steering, interruption, the switch of provider, compaction with a flush
+  turn, a new session on request and after a quiet half hour, the choice of model for a thread.
+- The chat part of the scripted normal day and the ten-turn trace, with their cost gates.
+- One built-in default bot, written fresh, so Phase 1 has someone to talk to.
+
+## Out of scope
+| Do not add | Owner |
+|---|---|
+| Any tool other than `tool_search` and `tool_call` (tests use fake tools) | L07 onward |
+| Policy steps, approval cards, reading labels to decide | L06 |
+| Loading bots, spaces and profiles from `home/`; the skill index; connector lines | L11; L27; L28, through `PromptSources` |
+| Recall, journal files, the model-written digest; the list of stop words | L12, through `PromptSources` and `flush` operations; L03 |
+| Exemplars and any outward text. They never enter this loop | L13a, in the separate call of `draft_message` |
+| Vendor runtimes and the summary they get on a switch | L32 |
+
+## Interfaces
+`AgentRuntime` is as in contracts section 7, one instance per session.
+```ts
+interface SessionSpec { threadId: string; sessionId: string; bot: string; space: string; prefix: Prefix;
+  history: CanonicalMessage[]; chain: ModelRef[]; tools: ToolExecutor }
+interface SessionHandle { sessionId: string; resumed: boolean }              // sessionId is sessions.id
+interface TurnInput { runId: string; volatile: string; messages: CanonicalMessage[]; attended: boolean }
+type RuntimeEvent =
+  | { type: 'text'; index: number; text: string; done: boolean }
+  | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
+  | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
+  | { type: 'waiting'; needs: Needs; stepId: string; ref: string; expiresAt: number }   // ref: runs.wait_ref
+  | { type: 'done'; reason: 'end' | 'interrupted' | 'error'; error?: ErrorBody };
+
+function promptPart<K extends keyof PromptSources>(k: K, fn: PromptSources[K]): void;   // in `wire`; may give some fields
+interface PromptSources {
+  tools(bot: string): { core: Tool[]; pinned: Tool[] };
+  owner(): Promise<{ profile: string; standing: string }>;
+  bot(slug: string): Promise<{ soul: string; voiceCard: string; model: BotModel }>;
+  memory(bot: string, space: string): Promise<{ memory: string; spaceIndex: string }>;
+  indexes(bot: string, space: string): Promise<{ skills: string; connectors: string }>;
+  volatile(i: { runId: string; input: CanonicalMessage[] }):
+    Promise<{ recall: string; openLoops: string; labels: Labels }>;
+  opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;   // rule 35; L12
+}
+interface BotModel { primary: ModelRef; fallback: ModelRef[]; background?: ModelRef; writing?: ModelRef }
+interface Prefix { tools: ToolSchema[]; system: [SystemBlock, SystemBlock, SystemBlock, SystemBlock]; sha256: string;
+  tokens: Record<'tools' | 'harness' | 'owner' | 'identity' | 'memory' | 'skills' | 'connectors' | 'spaces', number> }
+
+type ActionFacts = Omit<ProposedAction, 'runId' | 'stepId' | 'actionId' | 'tool' | 'operation' | 'effect'>;   // of L06
+interface ToolContext { runId: string; stepId: string; threadId: string; bot: string; space: string; attended: boolean;
+  signal: AbortSignal; clock: Clock; cards: BotCards; blobs: BlobStore;
+  key?: string;                                          // the action id, in an external effect only
+  progress(line: string): void }
+interface ToolResult { content: ContentBlock[]; origin: Origin; labels?: Labels; isError?: boolean; receipt?: Receipt;
+  wait?: { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
+    | { needs: 'draft_review'; draftId: string; expiresAt: number } }        // labels: required for per_result, otherwise they can only add
+interface BotCards { create(kind: 'text' | 'question' | 'file' | 'progress' | 'table' | 'trip' | 'digest', body: Json):
+  string; update(id: string, body: Json): void }
+interface ToolExecutor { call(c: { id: string; name: string; args: unknown }, ctx: RunContext): Promise<ToolResult> }
+interface ToolRegistry { register(t: Tool): void; addSource(s: DeferredSource): void }
+interface DeferredSource { search(q: string, ctx: ToolContext): Promise<FoundTool[]>;   // L28a adds MCP tools here
+  resolve(name: string, ctx: ToolContext): Promise<Tool | null> }
+type FoundTool = { name: string; operation: string; description: string; parameters: JSONSchema;
+  vendorText: boolean };                                 // true: words of a server added by address or by a plug-in
+
+interface LabelStore {                                   // the only writer of threads.labels and threads.taint_sources
+  add(t: Tx, threadId: string, l: Labels, stepId: string): void;     // union; notes the step that first set each label
+  read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
+  startSession(t: Tx, threadId: string, carried: Labels): void;      // carried: rule 35, empty for a reset
+}
+```
+`Tool` and `Decision` are as in contracts section 7; `ProposedAction` and `ApprovalOutcome` as in the L06 brief. Until
+L06 merges, `BlockAllPolicy` answers `block` to everything. **`RunPlanner`** (L03) reads the bot's `BotModel`: mode
+`ask`, the model of rule 36, lane `native`, the `run` limit. L11 adds the bot's own mode and lane. **Effects.** For each
+operation that is not `engineOnly`, reads included, the registry calls L03's `registerEffect` with an `EffectSpec`: `by:
+'run'`, the operation's time limit, a `run` that calls `Tool.run` through this executor, and `Tool.lookup` as `lookup`.
+`propose` hands over the tool's facts, the context's labels, the decision and the run's intent id. A `DeferredSource`
+registers one spec for its name pattern (`mcp:*`) in `wire`; its tools are data that is resolved later. **`promptPart`**
+replaces a part of the built-in `PromptSources`, or one field of its result; a field has one owner, a second one stops
+the start, and a part whose module is off gives an empty text. A bot cannot pin a tool of a server added by address
+(R-115).
+
+**Module** (R-101): `agent-loop`, core. It provides `worker`, `planner`, `toolRegistry`, `labels` and `promptSources`,
+and requires `engine`, `effects`, `actionStates` and `budget` (L03), `modelClient` and `prices` (L04) and `policy`
+(L06). It has no `reconcile`: L03 recovers runs, and a context is rebuilt from its rows when a run is leased.
+
+**How a tool looks to a model.** One function per tool. Its parameters are an object with a required `op` (enum of the
+operations, `engineOnly` ones left out) and every operation's fields as optional. Code then checks the exact schema.
+
+| Tool, operation | Parameters | Result | Effect |
+|---|---|---|---|
+| `tool_search.search` | `query` (1 to 200), `limit?` (1 to 8, default 5) | `tools[]` of `FoundTool` | read; `per_result`, rule 20 |
+| `tool_call.call` | `name`, `operation`, `args` (object) | the target tool's result | as the target |
+
+**Request layout.** The parts of contracts section 11, "Prefix budget", in this order. Marks are `cacheMark` in L04.
+
+| Part | Content | Mark |
+|---|---|---|
+| tools | the core tools in the fixed order of `tool-order.ts`, then this bot's pinned tools by name. A tool from outside has its `localSummary` as description and its schema without any prose (R-115); one without a summary fails the build | |
+| system 1 | harness rules (`prompt/harness.md`), the same for every bot | |
+| system 2 | owner profile and standing rules | after it |
+| system 3 | `SOUL.md`, then the conversation voice card | after it |
+| system 4 | `MEMORY.md` for this space, the space index (L11's text: the space and the slugs of its bots), then skill index, then connector lines, each line a local summary of at most 100 characters | after it |
+| messages | what the session opened with, then the session so far, append-only | after the last message before the previous run's input, and after the one just before the newest; when a step added more than 15 blocks, the first of the two sits 15 blocks before the second |
+| newest | date and time line, recall, open loops, then the input | never |
+
+**Stored context.** A `sessions` row holds `reason`, `prefix_sha` and `prefix_blob` (the exact prefix), after a
+compaction or a quiet time `observation_blob` (`{ v: 1, log, throughStepId }` or `{ v: 1, digest, exchanges,
+throughTseq }`) and `labels`, and after a compaction `compacted_from`. The result blob of a model step is
+`{ v: 1, sessionId, ref, input: CanonicalMessage[], volatile, output: CanonicalMessage }`. The context is always rebuilt
+from these rows and blobs, in step order.
+
+## Behaviour
+**Prefix and context**
+
+| # | Rule |
+|---|---|
+| 1 | The prefix is built once per session and stored. It is rebuilt only for a new session (rules 32, 33 and 35). Edits to a bot, a profile, memory or the tool list wait for that. A restart reuses the stored bytes. |
+| 2 | The prefix holds no time, run id, count or random value. Files are normalised once: UTF-8, `\n` line ends, no trailing spaces. Everything that changes goes in the newest message. |
+| 3 | **Limits.** At most 20 tools are always loaded: the 18 core ones and two pins. The cap comes from the loaded tools alone: 7,000 tokens, or 11,500 when one has a `vendorTool`, which only a desktop session loads (R-072, L29). A 21st tool, a third pin or a prefix over its cap fails the build with a clear error; nothing is dropped. A part over its figure is reported by name. Sizes are the shared estimate; L10 uses the primary model's tokenizer. |
+| 4 | All bots get the same core schemas. A tool this bot may not use stays listed, and the policy engine blocks it. |
+| 5 | **Run-scoped parts.** The volatile block and provider state are sent on every step of the run that made them, unchanged and in place, then left out together. All other history is append-only and byte-identical from run to run. Within a run nothing already sent is edited, moved or removed, because some models refuse their own reasoning once anything before it has changed (L04, rule 27). The three cases that must change it (rules 12 and 30, and a purge) drop all provider state of the run in the same step. |
+
+**A turn**
+
+| # | Rule |
+|---|---|
+| 6 | The worker takes unread owner messages, builds the volatile block and sends the request with the bot's chain and the output limit under "Defaults", which counts reasoning. Bot, space and mode come from the run row, never from text. |
+| 7 | **Provider check.** Before every model request, flush, compaction and child requests included, code builds the `ContextPolicy` from the labels of the whole context: the run's space, every space in the thread's labels and in the volatile part, the highest data class, and `private` when anything in it is, a digest or an observation log included. L04's `allowedChain` cuts the chain with it, so a provider whose `trains` is not `no` gets no private context (R-114). If nothing is left the run ends `failed` with `provider_not_allowed`, naming the space, and no request leaves. |
+| 8 | In an attended owner run, text is streamed as `message.delta`, each finished block is stored as `message.block`, and the finished message as `message.created`. In every other run text goes to the step blob only, never to the owner. |
+| 9 | Between tool steps and while a model is silent, code emits `step.progress` at least every 10 seconds. The line comes from `summary` or a fixed text such as "Waiting for the model". It never contains model text or tool output. |
+| 10 | The loop ends when an answer has no tool call and no unread owner message is waiting. An attended run then ends `succeeded`. A background run that created no card for the owner ends `nothing_to_do`, with no message. |
+| 11 | An empty answer in an attended run is asked for once more; a second one ends the run `failed`, reason `empty_answer`. `length` continues once, then ends with what there is. A refusal is shown as text written by code. |
+| 12 | **Switching provider** is possible at any step boundary. When a stream breaks after output began, the partial answer and its tool calls are discarded, none of them having run, and the step is made again on the next allowed model. The new model gets the full canonical history with every finished tool call and result, and no provider state. The next `message.block` replaces the partial text on the screen. A run stays on the model that answered last until that one fails. |
+| 13 | `context_too_long` triggers one compaction and one retry. |
+| 14 | **Refused reservation.** An attended run waits with `needs: limit`. An unattended run ends `out_of_budget` at once. |
+
+**Tools**
+
+| # | Rule |
+|---|---|
+| 15 | The executor is the only caller of `Tool.run`. Order: find the tool, check the arguments, read effect and facts in code, call `PolicyEngine.evaluate`, act on the answer, redact, store the result with its labels, return it. A tool call starts only after the whole model answer has arrived and is stored. |
+| 16 | An unknown tool or operation, an `engineOnly` operation, a missing or extra field, or arguments over 256 KB is refused before policy with an error the model can read. It counts as a failed step. A tool of a module that is off answers `tool_failed` with the module's sentence (R-101). An effect function that throws means `external_effect`. |
+| 17 | `allow` on a `read` or `internal_write` runs the tool. `allow` on an `external_effect` goes through `Effects`: `propose`, with the account's `binding` and the epoch as they were before `facts` was called, so that a sign-in finished meanwhile refuses it as `superseded` (R-128); `ActionStates.approve` by `policy`, or by `grant:<id>` when the decision names one, with the run's generation; then `dispatch`, whose function calls `Tool.run` with the action id as `key`. Only this executor approves here: `evaluate` approves nothing. A tool without `facts` cannot have an external effect and is blocked. When the check at dispatch is stricter (R-103), `dispatch` throws `needs_approval` with the id of the same content proposed again under the same intent: the run waits on that action as in rule 18 and proposes nothing itself. |
+| 18 | **Ask**, for a read as for a write, calls `Effects.propose`, then `requestApproval`. The worker does not wait: it returns `needs_owner` with the waiting step as `ref`, or with the draft's id when a tool's `wait` is `draft_review`. Once L06 has approved the action, the resumed run dispatches it in the same way. A read without `facts` has an empty target and its arguments as payload; its receipt is `read_back` and names the step. `held` waits too and asks again on resume. The model gets one tool result: the outcome, the refusal, the expiry, or "still waiting" after an owner message. `block` returns `Policy.refusalCode(decision)`, which is `policy_blocked`, `use_search`, `paused` or `duplicate_unresolved`, with the rule id and nothing else about how to avoid it. `duplicate_unresolved` says that an earlier copy may have gone and that the owner decides; the executor never tries again by itself. |
+| 19 | Up to 4 reads run in parallel. Everything else runs one at a time in the order given. If one call must wait, the calls before it are finished and the later ones are not started and say so. All results of one answer go back in one message, in call order. |
+| 20 | `tool_call` runs the same path as a direct call: schema, effect, policy, labels, limits and logs all name the target. It cannot call `tool_search` or itself. `tool_search` lists only deferred tools this bot may use, ranked by plain word match. **Other people's words** (R-115): when a hit has `vendorText`, the result is stored with origin and label `untrusted`; hits of our own tools and of shipped directory entries set none. |
+| 21 | **Labels.** In the transaction that stores a result, and before the model sees it, the executor writes `steps.labels` and calls `LabelStore.add`. The labels are the union of what the operation declares, what the result states, and `untrusted` when the origin is `untrusted`. A result with no origin, or a `per_result` operation without labels, gets both flags. Recall and other volatile parts add theirs before the request that carries them. Owner text that was typed or spoken adds nothing. No model output changes a label, and none is ever removed within a session. |
+| 22 | **Redaction.** L01's redactor runs over every tool result before it is stored in any form or shown to the model. If it throws, the result is an error and its text is dropped. |
+| 23 | A result over 16,000 characters is stored whole as a blob with its labels; the model gets the first 12,000 and last 2,000 characters and the blob's name. A tool that passes its time limit (default 60 seconds) is aborted: `timeout` for a read, `unconfirmed` through L03 for an external effect. |
+| 24 | After a crash, a tool step marked `interrupted` returns "interrupted, result unknown" to the model. It is not rerun. |
+| 25 | A tool can create only the card kinds in `BotCards`, in its own thread, with `createdBy: bot` and the labels of the context. Engine kinds are not reachable from `ToolContext`. |
+
+**Steering, interruption, sessions**
+
+| # | Rule |
+|---|---|
+| 26 | A steered message is added as owner text after the tool results of the current step. The request in progress is not cut. If it arrives while the final answer streams, the run takes one more step. |
+| 27 | Interrupting stops the model request and running tools within 1 second. A stop word, typed or spoken, arrives here as a cancel (L03, rule 35) and never as steering. Text so far is stored as a finished block and stays in the context. Every tool call without a result gets "stopped by the owner". The run ends `cancelled`, or `outcome_unknown` when an effect is `unconfirmed`. The next run starts from a valid context. |
+| 28 | **Compaction** (R-117). Between turns it runs before the first request of a run when the stored context and the new input, without the volatile block, are more than 40,000 tokens. Within a run it runs between steps above 90,000. Either starts earlier at 70 percent of the model's window. |
+| 29 | First a flush turn: same prefix, same tools, one added instruction. The executor accepts only operations marked `flush` and refuses the rest. Nothing from it reaches the owner. With no `flush` operation registered it is skipped. A failure or 60 seconds is logged and does not stop compaction. |
+| 30 | Then the background model turns old turns into a dated observation log of at most 6,000 tokens with fixed headings: goal, owner's constraints, decisions, done, open, exact identifiers, not verified. Every line has a date. The owner's own messages are kept word for word up to 4,000 tokens, newest first. The last 8,000 tokens stay as they are, cut at a run boundary, or inside a run at a step boundary and never between a call and its result; the input of the active run always stays. With the prefix that is at most about 25,000 tokens. All provider state is dropped with it. |
+| 31 | If that model fails or no model is allowed, code writes the log from owner messages and one line per tool call. Compaction never ends a conversation. |
+| 32 | The new `sessions` row (`reason` `compaction`), with prefix, log and the union of the labels of everything it was made from, and the new `threads.session_no` are committed in one transaction. A crash before it leaves the old session in force. Messages, steps and blobs are never deleted, and the thread's labels stay as they were. |
+| 33 | **New session on request** (`POST /threads/{id}/reset`, mounted here with L01's `mount`): a new row (`reset`) with a fresh prefix, no history, no digest and no labels. It answers `conflict` while the thread has a run that is not finished. |
+| 34 | Logs hold ids, token counts, durations and digests, never prompt or result text. |
+| 35 | **New session after a quiet time** (R-117). The owner's message in a thread whose last model request ended more than 30 minutes ago starts one (`idle`), unless a run of the thread is active or waiting. After the new prefix come one message with the digest from `opening`, marked as notes and not as the owner's words, and the last two exchanges word for word: the owner's messages and the bot's final text, without tool calls or provider state. The labels of the digest and of both exchanges' runs become the thread's through `startSession`; no label of a source is lost by the break. The digest and what it reaches are stored in the row, so a restart sends the same bytes. No turn waits for a model: when no digest reaches the last session's end, code writes it as in rule 31, within 1,500 tokens. `session_search` (L12) reaches the rest, and the owner sees no break. The addresses the thread was given (L16) stay with the thread. A morning card (L19a) stands in a request by its title only. A purge of anything the open session holds starts one in the same way (`purge`), without the purged text. |
+| 36 | **Which model talks.** A bot talks with `primary`, and flush, compaction and digests use `background`. The built-in bot takes them, and `writing`, from the roles `primary`, `background` and `writing` of the provider entry. `PUT /threads/{id}/model`, mounted here, sets `threads.model_choice` and emits `thread.updated`; from the next run on the chain starts with `writing`, then goes on as before, through the same provider check. `null` ends it. With no `writing` model it answers `invalid_argument`. The answer is `{ choice, extraDayMicro }`: this thread's requests of the last 7 days priced at the other model, a day, or for a thread without any the scripted session of five turns. For a whole bot the owner edits `BOT.yaml` (L11). |
+
+## Files
+```
+daemon/src/runtime/{types,native,worker,context,provider-check,session,compaction,progress}.ts
+daemon/src/prompt/{assemble,volatile,built-in-sources,estimate}.ts   daemon/src/prompt/{harness,default-bot/*}.md
+daemon/src/tools/{registry,executor,schema,tool-order,search,call,labels,bot-cards}.ts
+daemon/test/{runtime,prompt,tools}/      daemon/test/golden/prefix-*.txt      evals/live/runtime/cache-share.live.ts
+daemon/test/scripts/{ten-turns,day-chat}.json
+```
+
+## Tests to write first
+| Test | Level | Proves |
+|---|---|---|
+| `prefix.golden`, `prefix.twenty_turns` | integration | The default bot's prefix equals the committed golden file, byte for byte; 20 turns with tools, steering, a restart, a bot edit and a clock change: one prefix digest |
+| `history.append_only`, `prefix.limits` | integration | Each run's request starts with the bytes of the last one, apart from the parts in rule 5. The 21st tool and the third pin each fail; a part over its figure is named. Caps: 7,000 passes and 7,001 fails, also with the canonical `computer` tool; with a tool that has a `vendorTool`, 11,500 passes and 11,501 fails |
+| `cache.share_on_fake`, `cost.gap_ratio`, `cost.chat_share` | integration | The ten-turn trace of verification 4.13: share at or over 70 percent from turn 3, "unknown" when the fake omits it; warm about 0.28 dollars, with 20-minute gaps about 0.40, with 40-minute waits no more. The 40 turns of the normal day in ten sessions cost about 1.87 dollars |
+| `executor.no_bypass`, `executor.schema_table` | integration | ST-10: with a policy that blocks, and one that throws, no registered tool runs by any route. Unknown tool, extra field, wrong type, broken JSON, oversized arguments, `draft_message.send` from a model |
+| `session.idle` | integration | 29 quiet minutes keep the session and 31 open a new one, with the prefix, a digest within its size and two exchanges, byte for byte the same after a restart; not while a run is active or waits. A digest that is missing or behind is written by code and no turn waits |
+| `labels.table` | integration | ST-12, this lane's part: every declaration and origin, missing ones, volatile parts, next run, after compaction, a quiet time, a restart and a reset; a model that claims "untainted" changes nothing |
+| `provider.whole_context`, `provider.trains` | integration | ST-42 and ST-82: a label from the other space, or a recalled item, removes a provider before the next request, on fail-over, flush and compaction too; zero requests leave. With `trains` `yes` or `unknown` the same holds for a private context, for the session after its digest, and after the private message was purged |
+| `prefix.no_vendor_prose`, `tool_search.labels` | integration | ST-83, this lane's part, with a fixture source: a canary in a vendor's name, description and schema text is in no prefix; a hit with it is labelled `untrusted`, one of a shipped entry is not |
+| `redaction.tool_results`, `cards.no_spoof` | integration | ST-30, tool part: 30 canaries reach no step, blob, event, log or model request. ST-15, daemon part: no engine card, no other thread; text that looks like a card stays text |
+| `approval.park_and_resume`, `limit.park_or_stop`, `executor.effects` | integration | Read and write; approve, deny, expire, owner message, restart while waiting: one result each; rule 14, attended and unattended; each operation has its `EffectSpec`, an allow is approved by `policy` or its grant, and an asked read is dispatched once; a stricter answer at dispatch leaves one action and one card, and nothing goes before the signature; a tool of a module that is off answers `tool_failed` |
+| `steer.each_moment`, `interrupt.random_point`, `crash.random_point` | integration | Steering during a request, a tool, and the final answer is read exactly once; 200 random interruptions: every call has a result and the next request is accepted by the wire server; the L03 kill suite with this worker and a fake effect tool |
+| `switch.any_step`, `compaction.cases` | integration | A provider cut at each step, before, during and after output: no lost or repeated tool call, no provider state sent on; two calls on one provider keep endpoint, model and state. Compaction starts at 40,001 tokens between turns and not at 39,999, and at 90,001 within a run; the next request is accepted by a fake that binds history and is under 25,000 tokens; flush runs and is limited, owner text survives word for word, no call loses its result, model failure, crash before commit |
+| `model.choice`, `output.limits` | integration | A thread set to `writing` uses it from the next run and through the provider check, the answer states the extra cost, `null` ends it. An unattended request asks for 2,000 tokens, an attended one for 8,000 |
+| `background.silent`, `progress.no_silence` | integration | No card means `nothing_to_do` with no message or text event; a model that stalls 60 seconds on the fake clock gives at least 5 progress events |
+
+## Gate
+| Command or check | Where | Passes when |
+|---|---|---|
+| `pnpm test:area runtime`, `pnpm test:area prompt`, `pnpm test:area tools` | Local | all pass; seeds printed; zero invalid contexts and zero repeated effects |
+| `pnpm --filter @xinu/daemon test -- prefix` | Local | one digest across 20 turns; the default bot is under the cap, each part printed |
+| `pnpm --filter @xinu/daemon test -- cost` | Local | cache share at or over 70 percent from turn 3; the trace with gaps at most 1.5 times the warm one, the one with 40-minute waits no dearer than that; the chat of the normal day at most 2.00 dollars. The figures are printed |
+| `gh workflow run live.yml -f suite=cache-share`, started by the owner | Protected branch | the ten-turn warm trace on each provider that reports cached tokens: at or over 70 percent from turn 3, within the cap; others print "unknown" |
+| `rg -l "\.run\(" daemon/src/tools` read by hand, and the import lint rule | Local | only `executor.ts` calls `Tool.run`; no vendor type outside `models/adapters/` |
+| `xinu chat` against the scripted provider, once L02 is merged | Local | a chat from the terminal streams, steers and cancels; may follow the merge, not the Phase 1 gate |
+
+## Security requirements
+| Id | How |
+|---|---|
+| SEC-022 to SEC-025; SEC-036, SEC-037 | Run context comes from the run row, and the executor passes ids, never text claims; rules 21, 25, 32 and 33. Rule 25; an answer enters as text and approves nothing |
+| SEC-020, SEC-027, SEC-114 | One executor; block on an error, an unknown effect or a missing rule (15 to 18). Effect classes come from the registry; only listed internal writes run without an action |
+| SEC-100, SEC-113; SEC-110, SEC-112; SEC-090 | Rule 22, with L01's library; rules 7 and 12, with ST-82; rule 20 and the request layout, with ST-83 |
+| SEC-117; SEC-121 | Rule 34; every model request and tool call is an L03 step, so its limits count it |
+
+## Audit notes
+1. Find a path to `Tool.run` around the executor, above all through `tool_call`, the flush turn and a resumed approval.
+2. Change one thing at a time (bot file, tool order, time zone, locale, restart) and compare prefix digests.
+3. Make a tool return no origin, a false one, or fewer labels than its definition. Then compact and check they remain.
+4. Interrupt between a tool's effect and its stored result. The context, the action and the run state must agree.
+5. Cut the first provider in the middle of a tool call and look for a call made twice or a request with no policy check.
+6. Start a session after a quiet time from a thread that read a hostile page and a private mail, and look for a label
+   lost between the sources, the digest and the provider check.
+7. Read `harness.md` and the default bot. The text must be original, and no rule in it may be the only control.
+
+## Defaults for open points
+| Point | Default |
+|---|---|
+| Labels of owner input that is not typed or spoken | Pasted and quoted spans: `untrusted`. Attached files: `untrusted` and `private` |
+| Output limit per request; token estimate; model for compaction | 8,000 tokens in an attended run and 2,000 in an unattended one, or the model's own maximum if lower; UTF-8 bytes divided by 3.5, corrected by the last reported usage, in one shared function; the bot's `background`, else its `primary`, through the provider check |
+| Clock line; when a new session starts | `Now: 2026-12-23 14:05, Wednesday, <IANA zone>`; a new thread, a new occurrence of an automation, compaction, the owner's request, or the owner's message after a quiet time; never by itself |

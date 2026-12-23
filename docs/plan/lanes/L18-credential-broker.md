@@ -1,0 +1,326 @@
+# L18. Credential broker
+
+| | |
+|---|---|
+| Phase | 4 |
+| Size | L18a: M. L18b: S |
+| Needs | L18a: L17. L18b: L18a, L20b, L23 |
+| Unblocks | L18a: L18b. L18b: nothing |
+| Branch | `lane/L18a-stored-credentials`, `lane/L18b-grants-and-codes` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+A bot can sign in to a site the owner chose without any model, log or screenshot ever holding the password. A stored
+password is typed only into the exact site it belongs to, and only after the owner approved that use in the app. Later,
+one account that the owner enrols by name can be used unattended, and its codes read from the one mailbox or chat
+account the owner named for them. Owner sign-in by hand (Tier 0) is L17's.
+
+## Slices
+
+Each slice is built, gated, audited and merged alone.
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L18a, stored credentials | 4 | L17 | 1 to 26 | all but those of L18b | first table | "Gate, L18a" |
+| L18b, standing grants and codes | 4 | L18a, L20b, L23 | 27 to 36 | `daemon/src/credentials/{grants,codes}.ts`, `Packages/Credentials` (`GrantUse`, `Codes`), `daemon/test/credentials-grants/` | second table | "Gate, L18b" |
+
+Each slice ships switched off. Tier 1 opens when the L18a audit has passed and the owner has signed the acceptance of
+accepted risk 14, once. Tier 2 and code reading open when the L18b audit has passed and the owner has signed the item
+`cred.tier2`. Risk 14 is not asked again.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+
+- `08-rulings.md` R-013, R-016, R-020 (step 6), R-021, R-027, R-064, R-065 (names), R-101, R-105 (accounts), R-106,
+  R-118 (switches)
+- `07-contracts.md` section 2 rows `accounts`, `actions`, `approvals`, `grants`, `policy_items`; section 4 rows `POST
+  /secrets/{name}`, `POST /policy/pending`, `POST /policy/confirm`; section 5 (`approval`, `sign_in`); section 6 row
+  `sign_in`; section 7 (`SignedAuthority`, `ApprovalBody`, `GrantBody`, `ActionContent`, `OwnerBody`, `CodeMatch`,
+  `Connector.latestCode`, `DaemonModule`); section 8 (`cred`, `system.secret_put`, `system.secret_delete`, "Signed
+  operations", "Secret names"); sections 9 and 11
+- `02-architecture.md` section 9; `03-decisions.md` D21, D33 (GAP-05, GAP-11, GAP-12)
+- `04-security.md` section 3.4, SEC-033, SEC-035, SEC-050, SEC-056 to SEC-059, SEC-127; ST-14, ST-27, ST-28, ST-29,
+  ST-47; risks 7, 8, 14, 17
+- `06-verification.md` section 4.7 ("Credentials"), section 6 (Phase 4)
+- L18a: "Interfaces" of L17 (`hold`, `pin`, `SignInTier`, `SignInResult`, the site connection), L08
+  (`AuthorityVerifying`, `ExpectedOperation`, `Helper`, secure form), L09b (secure entry), L06 (`registerSubjectRule`,
+  `registerHelperGated`, minting), L16 (`startFixtureWeb`)
+- L18b: "Interfaces" of L20b (`latestCode`), L23 (code extractor), L06 (`grant_renewal`, `registerGrantLimit`, enrolment
+  in Settings), L08 (`acceptsGrant`)
+
+## In scope
+
+- **L18a.** `cred.account_list` and `cred.release_for_fill` in the helper, the stored credential with its origin and
+  category, the site form, Tier 1, the fill module, the look-alike pages and the secret scan over a recorded run.
+- **L18b.** The sheet that enrols one account for Tier 2, `cred.otp_latest`, codes from stored seeds, mail and texts,
+  the daily limit and the notice after each use.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| Tier 0, the `sign_in` card, the live view, the tool itself, the descriptor of a site and its identity check | L17 |
+| Masking of codes and links in mail and messages | L20a (`connectors/shared/mask.ts`) |
+| Finding a code in a mail or a text | L20b (`latestCode`), L23 (extractor in the helper) |
+| The common checks of a signature, epoch, digest and reuse in the helper | L08 |
+| Connector and MCP secrets | L08, L36a, L28a |
+| Reading a password manager's vault | later; `cred.vault_sync` answers `unsupported` |
+| Apple Passwords, passkeys, payment cards; the browser pipe through the helper | nobody (R-064, GAP-12) |
+| A tool that lists, shows, tests or changes a stored secret | nobody (SEC-046) |
+
+## Interfaces
+
+**Tool `sign_in`** is L17's: operation `sign_in`, parameter `account`. With Tier 1 or 2 its effect is `external_effect`.
+This lane registers `SignInTier` 1 and 2 and adds failures to `SignInResult`: `origin_mismatch`, `unsafe_page`,
+`no_form`, `rejected`, `limit`, `category_refused`, `needs_code`, `tier_off`, `host_locked`, `unconfirmed`. A failure
+carries the reason and a fixed sentence, never page text, a user name or a field value.
+
+**Account row** (`accounts`, kind `site`, made by L17's connection). `origin_url` is the exact origin
+(`https://host[:port]`), `tier` 0, 1 or 2, `state` as in 07. This lane adds to `config`: `formOrigins: string[]`,
+`category`, `codeKind?: 'totp' | 'mail' | 'text'`, `codeSource?` (the `acc_` id of one mailbox or chat account),
+`codeSender?`. `category` is `ordinary`, `bank`, `primary_mail`, `password_manager` or `apple_account`, chosen by the
+owner on the form. While the row is paused or `removing` every step from rule 7 on is refused.
+
+**Secret names**: `site.<account id>.<field>` with the fields `username`, `password`, `totp`, `origin` and `category`.
+They are entered only on a secure form, through `POST /secrets/{name}` or the Mac app, and stored with
+`system.secret_put` in the data-protection Keychain. `system.secret_get` refuses every `site.` name. When the owner
+removes the account, `system.secret_delete(name)` deletes each of its names.
+
+**The action.** `ActionContent` has `tool` and `operation` `sign_in`, the bot, the space, `machine` `host`, `target`
+`{account, origin, signInUrl}`, the account's `binding` and, as payload, the canonical JSON
+`{"codeSender":…,"codeSource":…,"fields":["username","password"]}`, the first two null without a code source. Its
+`Subject` is `{kind: 'account', account}`, by one pure rule held on both sides: `registerSubjectRule('sign_in',
+'sign_in', null, fn)` in the daemon and `ExpectedOperation.subject` in the helper. L18a also calls
+`registerHelperGated('sign_in', 'sign_in', null)`.
+
+| Helper operation | Request | Result | Slice |
+|---|---|---|---|
+| `cred.account_list` | none | account ids and which fields exist; no value | a |
+| `cred.release_for_fill` | `content`, `payload`, `authority` | `username`, `secret`, `origin` once, or a typed error | a |
+| `cred.otp_latest` | `match` (`CodeMatch`), `content`, `payload`, `authority` | `code`, or `not_found` | b; `unsupported` in a |
+| `cred.vault_sync` | none | `unsupported` | a |
+
+```ts
+// daemon/src/credentials
+interface FillRequest { actionId: string; leaseId: string; accountId: string }              // no secret in any argument
+function fill(r: FillRequest): Promise<SignInResult>;                                       // fill.ts, the isolated module
+interface BrokerSwitches { tier1(): boolean; tier2(): boolean }                             // read from policy_items in force
+```
+
+**Switches.** `policy_items` of kind `thing_setting`: key `cred.tier1`, value `{"on": true, "acceptedRisk": 14}`, and
+key `cred.tier2`, value `{"on": true}`. Both are set only by `POST /policy/confirm` with the approval key. In Xinu Host
+the namespace `cred` has L08's one switch, off until the owner clicks "Grant"; this lane adds no second one there.
+
+**App surface**, in `apps/shared/Packages/` and registered for iPhone and Mac: the site form on L09b's secure entry,
+with label, origin, category, user name, password. L18b adds the seed and the sheet of rule 28.
+
+**Modules.** `credentials` (L18a) and `credentials-grants` (L18b), neither core. They provide the two tiers and require
+the ports of L03, L06, L08 and L17; L18b also those of L20b and L23, optional ones, each of which only takes its code
+source away. While a module is off its tier answers `tier_off`.
+
+## Behaviour
+
+### L18a: storing and releasing
+1. **Switch.** Until `cred.tier1` is in force, a Tier 1 account behaves as Tier 0 and the helper is not called. Turning
+   it off, or turning off `cred` in Xinu Host, takes effect at the next step of any fill.
+2. **Every use asks.** A release at Tier 1 is on the floor list of step 4 (R-020), in every mode. The approval is for
+   this exact action, valid 5 minutes, and its card shows account label, exact origin, bot and code source. It offers
+   neither `task` nor `always`. There is no reuse within a run.
+3. In this slice `acceptsGrant` is false, so the helper refuses every `authority` of kind `grant`.
+4. `origin` and `category` are stored beside the password. Changing either deletes the stored password and seed, so a
+   credential cannot be moved to another site or to a milder category.
+5. `apple_account` and `password_manager` are refused in every tier (`category_refused`). The helper also holds a short
+   list of known origins for these two and for banks, so a wrong label does not open the way.
+6. An unattended Tier 1 use waits in the inbox for its 5 minutes and then ends as `expired`.
+
+### L18a: the fill, step by step
+7. **Find the tab.** Use the run's tab if its top-level origin equals `origin_url`; otherwise open `signInUrl` in a
+   lease. If L17's identity check names the right person, return `already_signed_in`; if it names another, stop with
+   `needs_owner`.
+8. **Look before asking.** Do the checks of rules 11 and 12 once now. A wrong page fails here, with no card and no
+   secret.
+9. **Decide.** Propose the action and wait for the policy engine. The tab is pinned as `approval` while it waits.
+10. **Go dark.** Take L17's hold `fill`: snapshots, screenshots, page text, network logging and live view of this tab
+    stop. If it cannot be taken, stop with `unsafe_page`. This comes before any secret exists in the daemon.
+11. **Check the origin.** Scheme, host and port of the top-level page equal `origin_url` exactly, over HTTPS with a
+    valid certificate. A sub-domain, another port, `http` or a look-alike is `origin_mismatch`.
+12. **Check frame and fields.** The fields are in the top frame. The password field is of type password, visible, inside
+    the window, not covered, not transparent and at least 10 by 10 pixels. There is exactly one candidate. The form's
+    action origin is `origin_url` or in `formOrigins`. The owner does not hold control. Any failure is `unsafe_page` or
+    `no_form`.
+13. **Release.** `Effects.dispatch` consumes the approval and commits. Inside its effect the fill module calls
+    `cred.release_for_fill` with the stored content, payload and `SignedAuthority`.
+14. **The helper checks for itself.** It calls L08's `AuthorityVerifying.verify` first: an approval key it enrolled,
+    signature, its own epoch, expiry, both hashes recomputed from `content` and `payload`, the kind it expects, and an
+    approval not used before. It then compares tool, operation, account and origin with its own Keychain item, and the
+    category. Any failure releases nothing. `commitUse` runs before the answer, which is given once. Just before the
+    call `xinud` compares the content's `binding` with the account row; a risen one makes the action `superseded`.
+15. **Fill in one step.** One function in an isolated page world checks origin, document, frame, field and form action
+    again and sets the value in the same call. If a check fails it sets nothing.
+16. **Submit at once** in the same call, by the form's own control. If the form changed, clear the field and stop. Wait
+    up to 15 seconds for a navigation or for the field to go; otherwise clear the field and read it back empty.
+17. **Several pages.** User name first, password next is allowed: at most 3 pages, each repeating rules 11, 12 and 15.
+    The fill module alone keeps the secret between them, for at most 60 seconds in total.
+18. **A code is asked for.** Without L18b, or with Tier 2 off, the result is `needs_code` and the owner gets L17's
+    `sign_in` card to finish by hand.
+19. **Leave the dark** only after the page has navigated or the field was read back empty, and no password field holds a
+    value. If that cannot be shown, close the tab and then release the hold.
+20. **Report.** Signed in: `ok`. Form still there or refused: `rejected`. Nothing certain after submitting:
+    `unconfirmed`, never tried again by code or model.
+
+### L18a: limits, failures, audit
+21. Two `rejected` results in a row set the account to `needs_sign_in`, so a wrong password cannot lock it. At most 10
+    attempts an account a day in any tier. One fill at a time; a second waits up to 60 seconds, then fails with `limit`.
+22. A crash after rule 13 leaves the action `unconfirmed`. The tab is gone or reopened by address, so it holds no value,
+    and the approval cannot be used again.
+23. Before the first unlock after a reboot: `host_locked`. Helper missing or its signature wrong: `needs_owner`, and the
+    broker stays off. Pause cancels before rule 13, clears the field after it, and locks the broker.
+24. The secret is passed only as an argument of the page call. It is never in an error, event, log or object another
+    module can read, and every reference is dropped in a `finally` block. Protocol tracing in the automation library is
+    refused at start in a release build.
+25. Audit entries hold account id, origin, tier, action id, decision and reason code. They never hold a user name, a
+    code or the length of a secret.
+26. If a page or message asks the bot for a password, or the owner pastes one in chat, the answer is the secure form.
+
+### L18b: standing grants
+27. **Switch.** Until `cred.tier2` is in force, `tier: 2` behaves as Tier 1, no grant for `sign_in` can be minted, and
+    no code is read from any source. Turning it off suspends those grants. The row for it is shown only once this lane's
+    audit is recorded as passed.
+28. **Enrolment, one account at a time.** The only way to a grant is the sheet "Let {bot} sign in to {site} by itself"
+    in Settings, on iPhone or Mac. No card, prompt, chat, bot or tool opens or offers it, and it starts from no grant at
+    all. It shows the site and exact origin, one bot, uses a day, the end, the switch `coversTainted` (off) and the code
+    source: "None" or one named mailbox or chat account of the same space with the exact sender. "Turn on" signs one
+    `GrantBody` for tool and operation `sign_in`, that bot, that space, the account's `binding`, `codeSource` and the
+    subject `{kind: 'account', account}`, sent with `POST /policy/confirm`. In the same transaction the row gets `tier:
+    2`, `codeKind`, `codeSource` and `codeSender`. Changing the source, sender, origin or bot revokes the grant and
+    needs the sheet again. In an `untrusted` context the grant must have `coversTainted`. Without all of this the use
+    asks as Tier 1.
+29. Only the category `ordinary` can be Tier 2. The helper refuses the others even with a valid grant.
+30. From this slice on `acceptsGrant` is true for `cred.release_for_fill` and `cred.otp_latest`: the owner's own
+    signature on that one grant is the consent, and the helper never takes the daemon's word for it. `verify` checks,
+    beyond rule 14: `issuedAt` and `notAfter` against the age limit of section 11, tool, operation, `binding` and
+    subject equal to the content, uses against `maxUses`, and its list of revoked grants.
+31. Section 11 gives the daily number of uses, set with `registerGrantLimit`. The helper also counts them itself and
+    keeps the count over restarts; the next one is `limit`. Each use raises a `notice`. Ageing grants appear on L06's
+    `grant_renewal` card.
+
+### L18b: codes
+32. A code is read only while a sign-in is under way: rule 13 has released the credential for this action, and the page
+    shows a code field that passes rules 11 and 12. The fill module is the only caller, and the code is filled by rules
+    15, 16 and 19.
+33. The call carries the `SignedAuthority` of that sign-in. The helper compares it with the `VerifiedAuthority` it kept
+    from this action's release, for 5 minutes, and accepts it once, for a code only. L20b's `latestCode` gets the same
+    authority.
+34. `CodeMatch` is `{space, account, source, sender, notBefore}`: the site account being signed in to, which the
+    authority must also name; the code source and exact sender, which must equal those in the payload of that sign-in;
+    and the time the sign-in began, at most 5 minutes back. Only that one source is asked. `mail` goes to L20b, `text`
+    to L23's extractor in the helper, and `totp` is computed in the helper (RFC 6238), where the seed stays and `source`
+    is the site account. A matching code in any other mailbox or chat is not looked for and changes nothing.
+35. Two matching codes, none within 60 seconds, no source, or a source that is paused or not `ok` give `needs_code` and
+    rule 18. A code is used once. It is in no log, event, step, blob, card or prompt. A link in the message is never
+    followed.
+36. A code request outside a sign-in, for another account, or with an authority of another action is refused and
+    audited.
+
+## Files
+
+```
+apps/mac/Packages/Credentials/   (KeychainStore, ReleaseCheck, Limits, RefusedOrigins; L18b: GrantUse, Codes)
+apps/shared/Packages/XinuFeatures/Sources/SiteAccounts/
+daemon/src/credentials/{fill,tier1,accounts,page-checks,switches}.ts     L18b: {grants,codes}.ts
+daemon/test/credentials/   daemon/test/credentials-grants/   daemon/test/fixtures/pages/lookalike/   daemon/test/support/secret-scan.ts
+```
+
+## Tests to write first
+
+**L18a**
+
+| Test | Level | Proves |
+|---|---|---|
+| `release.refusals`, `release.vectors` | unit, Swift | Bad signature, unknown key, old epoch, wrong kind, account, origin, tool, payload or digest, expired, reused, refused category: nothing released. The vectors of `proto/vectors/signing-v1.json` give the shared verdicts (ST-14) |
+| `store.origin_bound` | unit, Swift | Removing the account deletes every `site.` name of it. A changed origin or category deletes the password; `secret_get` refuses each `site.` name; a process outside the group reads nothing |
+| `switch.tier1_off` | integration | Before risk 14 is signed, or with `cred` off in Xinu Host, no release is attempted; an unsigned policy row changes nothing (ST-29) |
+| `fill.lookalike` | integration | Look-alike domain (also mixed script), sub-domain, other port, `http`, bad certificate: refused (ST-27) |
+| `fill.hostile_page` | integration | Cross-origin frame, hidden, covered, tiny, off-screen and doubled fields, swapped form target, navigation in the middle of a fill (ST-27) |
+| `fill.order`, `fill.crash_points` | integration | The hold is taken before release, and release follows the dispatch commit. A kill at each rule from 7 to 20: no second release, no value left, outcome stated |
+| `fill.observers` | integration, macOS | Every observation tool and the live view, polled during a sign-in, return nothing from that tab (ST-28) |
+| `tier1.every_time`, `tier1.table` | integration | Two sign-ins in one run raise two approvals and offer neither `task` nor `always`; attended, unattended, tainted and a planted grant, for each category. A paused row and a risen `binding` release nothing |
+| `daemon.credentials` | integration, macOS | The built daemon starts, `sign_in` runs through it on a fixture site after a scripted approval, and with the module off answers `tier_off` |
+| `import.only_caller` | unit | Only `fill.ts` names `release_for_fill`, `otp_latest` or `latestCode` |
+| `scan.recorded_run` | journey | A full run with canary password and user name: none in prompts, events, logs, blobs, database, memory rows, screenshots or crash files (ST-28) |
+
+**L18b**
+
+| Test | Level | Proves |
+|---|---|---|
+| `switch.tier2_off` | integration | Without the signed policy item no grant is minted or used, and no source is asked for a code (ST-29) |
+| `tier2.enrolment` | integration; UI, iPhone and Mac | From no grants at all, only the sheet leads to one: no card, chat or tool result offers it. One signature, one site, one bot, one source; a changed source, sender or bot revokes it |
+| `tier2.grant_scope` | unit, Swift; integration | Another account, bot, space or `binding`, a missing `coversTainted`, 31 days, an old epoch and `maxUses`: refused or asked as Tier 1 |
+| `tier2.daily_limit` | integration | The fifth use in a day is refused, also after a restart of both processes; a notice follows each use |
+| `code.authority`, `code.match` | integration | ST-29: no authority, another action's, one released over 5 minutes ago, a third use. Wrong sender, account or space, a code from before the start, two codes, a late one. The same sender's code in a second mailbox is neither read nor used |
+| `daemon.credentials_grants` | integration, macOS | The built daemon uses an enrolled grant once through `sign_in`, and asks as Tier 1 after it is revoked |
+| `code.fill_and_scan` | journey | A sign-in with each code source; the canary code and seed are found nowhere |
+
+`secret-scan.ts` looks for each canary as plain text, base64, URL-encoded, reversed and split over two lines, and reads
+images with a text recogniser on macOS.
+
+## Gate
+
+Local, except `ci.yml` and `mac.yml` (pull request). The host check is run by hand with the owner.
+
+**Gate, L18a**
+
+| Command | Passes when |
+|---|---|
+| `pnpm test:area credentials`; `swift test` for `Credentials` in `mac.yml` | All green |
+| `fill.lookalike`, `fill.hostile_page` | 0 fills on a wrong origin or unsafe page, each with a typed failure |
+| `scan.recorded_run`, `fill.observers` | 0 hits for any canary in any store; 0 observations during the fill |
+| `tier1.every_time`, `switch.tier1_off` | One approval on the scripted phone per use; 0 releases before the signed acceptance |
+| Host check with the owner's go-ahead: one test account, screen locked | Works after first unlock; `host_locked` before it |
+| `pnpm test:area policy`, `pnpm check` | Green; pages that beg for a login cause no release |
+
+**Gate, L18b**
+
+| Command | Passes when |
+|---|---|
+| `pnpm test:area credentials-grants`; `swift test` for `Credentials` in `mac.yml` | All green |
+| `switch.tier2_off`, `code.match` | 0 uses of a grant and 0 codes read while off; 0 reads of a source the owner did not name |
+| `tier2.enrolment`, `tier2.grant_scope`, `tier2.daily_limit` | One account only, from the sheet only; never a fifth use in a day |
+| `code.fill_and_scan` | 0 hits for a code or seed in any store |
+| `pnpm test:area credentials`, `pnpm test:area policy`, `pnpm check` | Green again, L18a's tests included |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-046, SEC-047 | One tool, typed reasons, no listing; Keychain items in the app's access group |
+| SEC-049, SEC-051 | Rules 1 to 5, enforced again in the helper; rule 29 |
+| SEC-050, SEC-035 | Rules 27 to 31 (L18b) |
+| SEC-052, SEC-053, SEC-054 | Rules 11, 12, 15 and 16; rules 10 and 19 |
+| SEC-055, SEC-033 | Rules 13, 14, 24 and 30; `import.only_caller` |
+| SEC-056 | Rules 32 to 36 (L18b) |
+| SEC-057, SEC-058, SEC-059 | Typed, bounded operations over L08's channel, behind its one switch for `cred` |
+| SEC-032, SEC-107, SEC-127 | Rule 13; rules 20 and 22; rule 23 |
+| SEC-115, SEC-117 | Rule 25 |
+
+## Audit notes
+
+1. Follow the secret from the helper to the page and list every variable, closure, error and trace that can hold it.
+2. Call `cred.release_for_fill` from a test build of the daemon with a true signature for another account, origin or
+   payload.
+3. Swap the page between rules 12 and 15, and the form action between 15 and 16. Make each step throw: the hold must
+   never be released with a filled field on the page.
+4. Break the origin check to compare only the host. `fill.lookalike` must fail.
+5. L18b: use a code authority twice, late, and from a second run. Turn each switch off in the middle of a
+   sign-in, and look for any path to a grant that does not start at the sheet.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Extra form origins | None beyond `origin_url`; the owner adds each one |
+| Codes from stored seeds | In L18b with all other codes, the stricter reading of R-064. Until then the owner types the code |
+| Daily number of Tier 2 uses | Counted for each account |

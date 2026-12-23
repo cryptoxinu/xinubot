@@ -1,0 +1,309 @@
+# L34. Backup, restore and the revocation ledger
+
+| | |
+|---|---|
+| Phase | 2 |
+| Size | L |
+| Needs | L03, L08, L11, L12 |
+| Unblocks | L20a's first real account; L33's drill, rollback and backup before an update |
+| Branch | `lane/L34-backup-and-restore` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+Every night an encrypted, checked backup set leaves the data folder, and no real account is connected before a set has
+been read back and tested. A restore can always finish. It never brings back what the owner purged, hid or revoked,
+never sends anything by itself, leaves the system paused until the owner has read what changed, and then helps to put
+sign-ins, grants and automations back on one sheet.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+- `08-rulings.md` R-005, R-010 to R-017, R-042 to R-044, R-070, R-084 to R-086, R-095 to R-098, R-100, R-101, R-111 to
+  R-113, R-118, R-120, R-122; `02-architecture.md` 4.1, 4.3, 7.5, 15; `06-verification.md` 1, 2, 4.10, 6;
+  `04-security.md` SEC-005, SEC-100, SEC-101, SEC-115 to SEC-117, SEC-122 to SEC-126, SEC-147, SEC-150, SEC-158,
+  SEC-159, SEC-172, SEC-173, ST-41, ST-45, ST-48, ST-70, ST-80, ST-81, risk 16
+- `07-contracts.md` section 2 (`meta`, `devices`, `approval_keys`, `client_ops`, `owner_state`, `policy_items`, `cards`,
+  `drafts`, `blobs`, `runs`, `leases`, `actions`, `approvals`, `grants`, `audit_log`, `reservations`, `automations`,
+  `occurrences`, `system_jobs`, `accounts`, `telegram_messages`, `cursors`, `cache`, "After a restore", "Content
+  marks"); section 4 (`/pair/complete`, `/devices/enrol`, `/sync/ledger`, `/snapshot`, `/resume`, `/setup`, `/health`,
+  `/policy/confirm`, `/automations/enable`); sections 5 (`notice`, `grant_renewal`), 7, 8, 9, 11 and 12
+- "Interfaces" of L01 (`Store`, `BlobStore`, `bumpEpoch`, its rules 8, 9, 24 to 27), L02 (`LedgerPort`,
+  `DeviceService`, `rePair`), L03 (`epochChanged`, `ActionPurge`, faults), L06 (`AuditLog`, `Grants`), L08
+  (`secret_get`, `local_auth`, `Dates`), L09 (`Surface`, `Pairing`, `SetupRows`, `ledger`), L11 (`HomeRepo`), L12 (the
+  ledger seam, its rules 25 and 26); L19 (`Holds`); L35 rule 7, L36 rules 4, 25 and 29, L37 rules 19 and 21
+
+## In scope
+
+- The backup run, the `Destination` interface with its folder implementation, retention, checks, health and cards.
+- The recovery key, made and checked in Xinu Host; the working key in the Keychain; the helper's `backup` namespace.
+- `ledger/revocations.jsonl` behind L12's `RevocationLedger` and L02's `LedgerPort`; its destination copy; replay.
+- Restore in steps 3, 6 and 8 of the start, with its journal and report; Xinu Host's two windows; the CLI commands.
+- The surfaces `re-pair` and `put-back` for both chat apps on L09a's framework.
+- The weekly light test, the owner's drill with its dates, and the answer whether a real account may be connected.
+- The first drill on a clean account; the loss checklist and `daemon.loss_list`.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| A remote destination client, incremental database backup, a second format, key escrow, sealing old sets again | nobody at launch |
+| The update snapshot and rollback, the drill repeated on the finished product, the "Print" window and loss walk-through | L33, with this code |
+| What a purge or forget removes and its screen; a client's outbox, `held` state and audit head check | L12; L09a |
+| Backing up `extensions/`, browser profiles or machine images | nobody; L28b disables an extension after a restore and offers it again |
+
+## Interfaces
+
+```
+<destination>/                                names show times and digests only; every .age file is sealed (see Keys)
+  format.json   { v: 1, fingerprint }         plain; holds nothing secret
+  claim.age     { installId, epoch, at }      the one install that may write here
+  ledger.age    the whole ledger and the public identity key of every install that wrote it; replaced after every change
+  sets/<UTC yyyymmddThhmmssZ>-e<epoch>-s<head seq>/   db.age, home.age, manifest.age (written last), kept.age (optional)
+  blobs/<SHA-256 of the sealed file>.age              shared by all sets
+<data folder>/                                0700 and 0600; `content` (contracts section 12), .json files `metadata`
+  backup/{staging,outbox,inbox}/              emptied after every run and at every start
+  backup-index.json                           names of the blobs at the destination; rebuilt from the manifests
+  restore/staging/, restore/journal.json, restore/report.json
+                journal: { v, kind: 'restore' | 'rollback', set, minEpoch, startedAt, step, error? }
+```
+
+**Keys.** The recovery key `M` is 32 random bytes made by Xinu Host, written as 52 Crockford base32 characters plus 4
+check characters in 14 groups of four. HKDF-SHA-256 gives `ageIdentity` (info `xinu-backup/age/v1`, an X25519 secret)
+and `macKey` (info `xinu-backup/mac/v1`); `fingerprint` is the first 16 hex characters of the SHA-256 of the age
+recipient. The helper keeps `{ ageIdentity, macKey, fingerprint }` as the Keychain item `backup.key`, a new name on the
+`secret_get` list. `M` is never stored. **Sealed** means an age file for that one recipient. The plain text of
+`manifest.age`, `claim.age`, `kept.age` and `ledger.age` ends with an HMAC-SHA-256 under `macKey` over what precedes
+it. Vectors: `proto/vectors/backup-v1.json`, in both languages. `ProofBody`, `Proof` and `ClientEntry` are contracts 7.
+
+```ts
+type TrustEntry = { v: 1; at: number } & (                                   // the rest of L12's LedgerEntry
+    { kind: 'device'; deviceId: string; keyIds: string[] }
+  | { kind: 'key'; keyId: string; deviceId: string; why: 'dropped' | 'replaced' }
+  | { kind: 'host_approval'; id: string });                                  // item id: approval at the host is off
+type LedgerLine = { n: number; prev: string; proof?: Proof } & LedgerEntry;  // prev: hash of the line before
+interface RevocationLedger {               // L12's port, widened here. L02's LedgerPort is implemented as it stands
+  append(e: LedgerEntry): Promise<void>;   // resolves when the line is synced and a running backup is stopped and wiped
+  lines(): LedgerLine[];  proof(id: string): Proof;        // a proof is made at append with L02's signProof
+  reconcile(): Promise<{ applied: number; remaining: string[]; unresolved: string[] }>;              // rule 20
+  copyOut(): Promise<'copied' | 'pending'> }
+interface Destination {                    // names are relative and checked against the layout above
+  stat(): Promise<{ present: boolean; freeBytes: number | null; sameVolumeAsData: boolean }>;
+  list(prefix: string): Promise<{ name: string; size: number }[]>;  remove(name: string): Promise<void>;
+  put(name: string, fromOutbox: string): Promise<Stored>;  get(name: string, toInbox: string): Promise<Stored> }
+type Stored = { sha256: string; size: number };  type Check = { name: string; ok: boolean; detail?: string };
+interface BackupManifest { v: 1; set: string; at: number; reason: 'nightly' | 'owner' | 'pre_update' | 'pre_prune';
+  installId: string; epoch: number; headSeq: number; schemaVersion: number; appVersion: string; homeCommit: string;
+  auditHead: { n: number; hash: string }; identityPub: string; ledgerN: number;     // ledger lines at the snapshot
+  files: { name: 'db.age' | 'home.age'; sha256: string; plainSha256: string; size: number }[];
+  blobs: { plain: string; stored: string; size: number }[] }
+interface BackupService { run(reason: BackupManifest['reason']): Promise<{ set: string; bytes: number; ms: number }>;
+  verify(set?: string): Promise<Check[]>;  keep(set: string, keep: boolean): Promise<void>;
+  olderSets(): { count: number; deleteBy: number | null; waitsForNewSet: boolean };   // for L12's purge screen
+  mayConnect(): 'restore_not_proven' | 'drill_overdue' | null;                        // rule 40, for L20a's guard
+  status(): { state: string; lastGoodAt?: number; lastTestAt?: number; lastDrillAt?: number; drillDueAt?: number;
+    sets: { name: string; at: number; kept: boolean; stale: boolean }[] } }
+function placeRestore(helper: Helper, dataDir: string): Promise<void>;       // step 3; at once when there is no journal
+interface RestoreService { test(mode: 'light' | 'drill', set?: string): Promise<RestoreReport> }
+interface RestoreReport { kind: 'restore' | 'rollback'; set: string; setAt: number; epoch: number; installId: string;
+  checks: Check[]; ledgerCopy: 'ok' | 'missing'; replayed: number; remaining: string[]; unresolved: string[];
+  devicesRevoked: number; olderThanPurges: number; expired: number; unconfirmed: string[]; draftsExpired: number;
+  grantsSuspended: string[]; automationsHeld: number; accountsToSignIn: string[] }
+type LossItem = { step: number; kind: string; name: string; where: string };   // a name, where to end it, never a value
+interface LossList { source(fn: () => LossItem[]): void; list(): LossItem[] }
+```
+
+**Modules** (R-101), in this order in `modules.ts`. `restore`, core, right after `store`: its `reconcile` runs the
+restore transaction; it requires the ports of L03 and L06 and, where it exists, L19a's `Holds`. `ledger`, core, after
+L06 and before L12's `purge`: it provides `revocationLedger` and L02's `LedgerPort`, requires `purger` and `devices`,
+and replays the ledger in `reconcile`. `backup`, not core, one of the modules that also work while paused: it provides
+`backupService` and `lossList`, fills the row `backup` through `SetupRows` and the date of the drill through `Dates`,
+and in `work` ends a restore, empties `backup/` and starts its jobs. `placeRestore` belongs to no module: `main.ts`
+calls it in step 3.
+
+| Route or command | Who | Does |
+|---|---|---|
+| `GET /backup` (new in section 4) | phone, mac, cli | `BackupService.status()` with the destination and ledger states |
+| `POST /backup/run`, `POST /backup/test` (new) | phone, mac, cli | Start a run; start `verify` or a light test. `conflict` while one runs |
+| `POST /sync/ledger` | phone, mac, cli | L02's route, `{entries: ClientEntry[]}`, answered `{applied[], open[]}`; this lane is its `LedgerPort` (rule 30). A `cli` hands in an empty list |
+| `xinu backup status`, `run`, `verify [set]` | cli | The routes above; exit 1 when the result is not good |
+| `xinu restore test`, `xinu restore status` | cli | A light test now; the journal step, then the report |
+| `xinu restore inspect <folder>` | cli, local | No daemon and no key: the sets by name, the format version and fingerprint |
+| `xinu restore start --from <folder> --set <name>` | development builds | Writes the journal for the next start, with the fake helper |
+
+No route or command takes or prints a key, keeps a set or resumes. **Helper.** New namespace `backup`: `stat`, `list`,
+`put(name)`, `get(name)`, `remove(name)`, between `backup/outbox/` or an inbox and the folder the owner chose in Xinu
+Host, and no other path. Xinu Host calls `daemon.backup_configure({ label, fingerprint })`, `daemon.backup_status`,
+`daemon.backup_keep({ set, keep })`, `daemon.restore_status` and `daemon.loss_list`, and uses L08's `local_auth`
+purposes `restore` and `backup_keep`. While the daemon is down it reads `restore/journal.json` itself. **Chat apps:**
+`Surface` `re-pair`, shown when the link is `notVerified`, and `Surface` `put-back` (rule 41).
+
+**State.** No new table. `meta` keys, all `metadata`: `install_id`, `backup_destination`, `backup_last_good_at`,
+`restore_last_tested_at` (with the set), `restore_last_drill_at`, `restore_drill_due_at`, `restored_from`, `ledger_n`,
+`ledger_synced`, `ledger_owed`. **System jobs:** `backup-nightly` (03:30 local), `backup-housekeeping` (hourly),
+`restore-test` (weekly). **Health:** `backup` (`ok`, `not_configured`, `running`, `late`, `destination_missing`,
+`destination_full`, `failed`, `prune_pending`, `superseded`), `ledger` (`ok`, `behind`, `corrupt`), `restore_test`
+(`ok`, `never`, `failed`, `drill_due`), `restore` (`none`, a journal step, `awaiting_owner`, `failed`). **`notice`
+codes:** `backup_failed`, `backup_same_disk`, `backup_sets_stale`, `backup_superseded`, `restore_report`,
+`restore_test_failed`, `restore_drill_due`, `ledger_from_client`. Errors use section 9 codes with `details.reason`.
+
+## Behaviour
+
+| # | Rule |
+|---|---|
+| 1 | **The set.** One run at a time; a second answers `conflict`. Order: space checks, ledger copy, snapshot, cache rows out, `home/` pack, blobs, `db.age`, `home.age`, manifest, check, mark good, prune. A run uses no model and no child process, and works while paused. |
+| 2 | **Snapshot.** L01 holds `xinu.db` in exclusive locking mode, so no second connection can read it. `snapshotInto` runs SQLite's online backup through the store's own connection, 256 pages a step, into `backup/staging/db.sqlite`. The daemon answers between steps; a step that meets an open write is tried again; commits made meanwhile are carried into the copy, so it never starts over. The copy is the database as it stood at the last step. |
+| 3 | **The copy is cleaned, then checked,** in a worker thread with its own connection to it, so the daemon keeps answering. With `secure_delete` on, the rows of `cache` are deleted there, the references they held are taken off `blobs.refs` in the copy, and blobs left at 0 are not in the set. Then the run syncs the copy and runs `integrity_check` and `foreign_key_check`; a failure writes no set. Past 15 minutes it stops with `snapshot_slow`. The online backup copies free pages too; L12's purge ends with `VACUUM`, so they hold no purged text. |
+| 4 | Epoch, head `seq`, schema version, audit head, `meta.home_commit` and the list of blobs with `refs` above 0 are read from the cleaned copy, never from the live database. `home.age` is `HomeRepo.exportAt` of that commit, run on the commit queue; L11 records a commit only after its objects exist. |
+| 5 | **Blobs.** Each blob that `backup-index.json` does not list is hashed, sealed into the outbox and `put` under the SHA-256 of the sealed file. The index lies outside `backup/`, so an unchanged blob is stored once and never sent again; a lost or unreadable index is built again from the manifests. A blob that is absent or fails its hash: if its live row is gone or has no reference (a sweep ran), the run starts once more from a new snapshot; otherwise it fails with `blob_missing` and publishes nothing. |
+| 6 | **Left out:** Keychain items (a key must not lie beside what it opens; each is made or entered again); `profiles/` (live sessions; the owner signs in again); `workspaces/`, `quarantine/`, `logs/`, the rows of `cache` and blobs only they use (scratch, untrusted downloads, copies); `runtimes/`, `vm/`, `extensions/` (installed again); `telegram/` when L37b is built (a session; signed in again); `run/`, `previous/`, `backup/`, `restore/`, `backup-index.json`; the ledger, which travels alone. |
+| 7 | **Purge during a run.** `append` of a `purge` stops the run, removes its partial set and empties `backup/` before it resolves, so L12 removes nothing while a plain copy exists. Just before the manifest the run reads the ledger again; a purge line beyond its `ledgerN` discards the set. The job runs again when the purge has finished. `backup/` and `restore/` are registered as `PurgePlace`s that clear only as a whole. |
+| 8 | **Publish.** Every file is written under a temporary name, synced and renamed; `manifest.age` is last. A folder without a manifest is not a set, and a later run removes such folders once they are a day old. |
+| 9 | **Check after writing.** `put` reads each file back and compares its SHA-256. After the manifest the run fetches it, opens it, checks the MAC, and lists every file and blob it names with its size. Only then is the set good, or **verified**, and `backup_last_good_at` moved. A set that fails is removed, manifest first, and nothing else is. |
+| 10 | Plain files exist only in `backup/staging/`. `backup/` is emptied after every run and at every start. |
+| 11 | **Key.** Xinu Host makes `M`, shows it once as text and as a code to print, and asks for three groups chosen at random. The window is kept out of screen capture and clears like the secure form; `M` reaches no disk, log or clipboard. A typed key is checked by its check characters and then by the fingerprint, before anything is opened. |
+| 12 | The daemon reads `backup.key` for one run and drops it; `host_locked` means try again each hour. The host can therefore open its own sets. The recovery key exists so that losing the host does not lose the key. |
+| 13 | **Destination.** The daemon holds no privacy grant, so in a release build every `Destination` call goes through the helper's `backup` namespace. Tests and development builds use direct file calls behind the same interface. A remote destination is a later second implementation and receives sealed files only. |
+| 14 | **Space.** A run needs twice the database size free on the data volume above the free disk floor, else `disk_low` and nothing written. At the destination it needs its new bytes plus 64 MB, else `destination_full`. It never removes a good set to make room. A destination on the data volume raises `backup_same_disk` once. |
+| 15 | **Missing destination.** Health says so at once and the job tries again each hour. After two nights without a good set a `backup_failed` notice is raised. Ledger copies wait. When it returns, however long it was away: first the ledger, then a run, and only once that set is verified the stale sets go. If the run fails, every older set stays, `backup` is `prune_pending`, and the next hour tries again. |
+| 16 | **Retention** runs only after a new good set. Sets are ordered by epoch, then head `seq`. Kept: the newest set of each of the 14 most recent local days that have one, and of each of the 8 most recent weeks before those. It counts sets, never ages, so a wrong clock cannot empty the destination. Sets with `kept.age` are outside the count. The last verified set is never among those removed. Then blobs that no remaining manifest names are removed; if any manifest cannot be read, none is. |
+| 17 | **The ledger.** L12 commits the tombstone, calls `append`, then removes or hides; an undo appends `forget_undone` before the tombstone goes. A line is one write, then a sync of the file and its folder; an id the ledger holds under that kind adds no second line. A crash before the sync: nothing was removed, and L12 calls again at start. After it: L12 resumes from the tombstone. `deviceRevoked`, `keyRetired` and `hostApprovalOff` write and sync their line inside the caller's transaction, and nothing is added in `onRevoked`. After a crash such a line can exist without its row change; `reconcile` then makes the change. Nothing is ever removed, hidden, revoked, retired or switched off unrecorded. |
+| 18 | A line holds ids, digests, key ids and times, and no text, reason, name or path. A `purge`, `device` or `key` line also gets its `proof` when it is written: the daemon's identity key over `ProofBody`. L12 puts it in `purge.applied`, L02 in `device.changed`, and clients keep it with the ids. With no ledger file on a start that is not a restore (normal when L12 purged before this lane existed) the file is built from `Purger.entries()`, the revoked rows of `devices` and the retired rows of `approval_keys`, without pausing. At the end of each `reconcile` and with each append `meta.ledger_n` takes the line count. A torn last line is dropped and entries the file lacks are appended. A break in `prev`, or fewer lines than `meta.ledger_n`, sets `ledger` to `corrupt`: the daemon starts paused and rebuilds it as the union of file, destination copy and database. |
+| 19 | `copyOut` follows every append and opens every run. It reads the claim (rule 34), fetches `ledger.age`, checks its MAC, joins both sides by kind and id, applies what the host lacked, adds this install's public identity key to the list in it, and replaces the file. The ledger only grows. While the destination is missing, `ledger` is `behind` and the purge answer says so; the purge itself does not wait. |
+| 20 | **Replay.** `reconcile` runs in step 6 at every start, restore or not. It goes through the file in ledger order: each `purge`, `forget`, `forget_undone` and `service_delete` line goes to `Purger.reapply`, so a later undo wins and L12 skips what is done; trust lines follow rule 39. Nothing replays by `seq`: a number above the set's head now names another event. **A purge that meets a send** in `dispatched` or `unconfirmed`, or its `sending` draft, is not an error and never waits: L12 blanks the text and its copies through `ActionPurge.blank`, and id, state, `intent_id`, `target_key` and `text_digest` stay, so a second send still answers `duplicate_unresolved`. `unresolved` names each such action, and the report shows it as "A message whose text you purged may have been sent. Did it go out?" with the owner's two answers. |
+| 21 | **Sets older than a purge.** A set whose `ledgerN` is below a purge line is stale. It goes 7 days after the purge, and only once a newer verified set holds that purge: housekeeping runs `pre_prune` on day 5 and then each hour until one succeeds. The last verified set is never deleted without the owner's word. When day 7 passes without a new set, `backup_sets_stale` says which sets still hold purged content and why no new one exists. In Xinu Host, after `local_auth` (`backup_keep`), the owner may delete such a set now, the last one included (`keep: false`), or keep it. `keepOldSets` and "Keep" write `kept.age` with those purges; a later purge makes the set stale again. |
+| 22 | **Restore: before the daemon starts,** in Xinu Host: the data folder is empty apart from `restore/`; no daemon runs here; the format version is known; the typed key passes rule 11; the clock is not earlier than the set; the owner ticks that the old host is stopped, erased or lost; `local_auth` (`restore`). It then deletes `daemon.identity`, the approval keys and every `connector.`, `mcp.` and `hook.` secret, stores `backup.key`, writes the journal, `minEpoch` one above the helper's epoch, and starts the daemon, whose step 2 makes one new identity key. A restore from a set has no other path. |
+| 23 | **The journal** moves through the steps of the first table below, spread over the start as R-101 orders it: step 3 only checks and places files; the database is opened and migrated once, by L01 in step 4; everything that changes a row waits for step 6. Each step can run twice, and the journal moves only after a step is synced, so a kill anywhere ends, after the next start, in the same finished restore. An error in step 3 is written to `error` and stops the start; Xinu Host shows it, does not restart by itself, and offers "Try again" or the next older set. A missing or unreadable `ledger.age` is rebuilt from the set's database, as in rule 18, and the report says `ledgerCopy` `missing`. |
+| 24 | **The restore transaction** is the second table below, in one transaction, the first act of step 6, skipped when `meta.restored_from` already names this journal. The epoch becomes the larger of the Unix time in seconds and one more than the highest of the set, the claim and `minEpoch`, so no two restores share one. **Rollback:** L33 writes a journal of kind `rollback` over `previous/snapshot/` after its own local authentication. Before it is written, L33 notes in it, from the live database, each account's id, `space`, `kind`, `identity_key`, `state`, `paused`, `binding`, `generation`, slot in force, suite and `localOnly`, without a label or a secret. The same steps and the same transaction run, except that the accounts follow rule 42, that identity key, `install_id`, approval keys, paired devices and push tokens stay, the ledger file in the data folder is never replaced, and the claim is only read. What was revoked, retired or switched off since the snapshot comes back into force by rule 39, before the gateway listens and so before any signature is taken. A device or key enrolled since is unknown and enrols again. |
+| 25 | **Nothing repeats.** A send needs an `approved` action: none is left, and an `unconfirmed` one is never sent again. A missing cursor is a baseline: the first poll records the position and fires nothing, so mail that arrived before the owner resumed fires no trigger. Automations and grants return only through a signature under the new epoch (rule 41). No look-up runs before the owner resumes. For Telegram the position is gone too: L37 gives its gap notice, and what the service no longer holds is missing. |
+| 26 | Xinu Host shows the report. Accepting it asks `local_auth` (`restore`) again; the helper takes the report's epoch. The system stays paused until `POST /resume` under the new epoch or `daemon.resume` at the host. The first new set is made as soon as the claim is written, still paused, so a second loss does not fall back to the old set. |
+| 27 | **What the report admits.** A set older than any purge sets `olderThanPurges`: those purges were applied again by id and by digest, and a copy inside other text, deleted before the purge, may be back. With `ledgerCopy` `missing`: only the ids a client brings can still be applied, text in files no index covers cannot be found by id, and a forget made after the set is lost (R-043). Always: spending between the set and the loss is not booked; a purge a client brings later takes effect only then; a connection removed after the set is back as "Sign in again" and works only if the owner signs in; a Telegram message deleted at the service is back only if this system never saw that deletion, and then until its 90 days end. |
+| 28 | **The light test** takes the newest good set into `backup/inbox/`, and runs the very functions of `verified` to `replayed` on that copy, with a sample of the blobs as their one parameter: MAC, `integrity_check`, audit chain, every `home/` object and the ledger in full; every blob named by the manifest is listed with its size at the destination, and 20 chosen at random are fetched, opened and hashed. The migration, the restore transaction with `epochChanged` and the replay run in full on the copy, with a `PurgePlace` root inside it. Only the drill hashes every blob. It builds no gateway, engine or connector, opens no socket, writes nothing at the destination, and deletes the copy. The live database is untouched. It runs each week, and by itself right after the first good set made with a new key. |
+| 29 | **The drill** is the owner's: Xinu Host derives the bundle from the key typed from paper and compares it with `backup.key`, then runs the test with every blob. It is due within 7 days of the first real account and then every 90 days; within the first 7 days further accounts may be added. `restore_drill_due_at` is set once, 7 days ahead, in the transaction that puts the first real account in force (L36 rule 49), and by each drill 90 days ahead. Housekeeping gives it to `Dates` and raises `restore_drill_due` when it is reached. Xinu Host and `GET /backup` show the last good set, the last test, the last drill and the next date. |
+| 30 | **Clients.** After a restore a phone, a device that can approve, pairs first at Xinu Host; a Mac client pairs after it through `/devices/enrol`, or at Xinu Host (SEC-158). `Pairing.begin(.afterRestore)`, on the phone and on the Mac, keeps the device signing key and the local ledger, makes a new approval key, since the old key id is retired for good, and sends `rePair` where it pairs at Xinu Host; the device id is new (R-135). Each brings its own entries, perhaps days apart. `LedgerPort.revoked` is true for a device or key a ledger line names. `pending` is true for each client but a `node`, which holds no ledger, enrolled after the restore until its `/sync/ledger` call has succeeded and what was taken is applied; until then L02 answers it `conflict` on every other route. `apply` works once for each enrolment and takes an entry only when its `proof` checks, over its own ids, against the present identity key or one in `meta.former_identity_keys`. An entry with a forged, altered, missing or unknown proof is `open`: it changes nothing, is never counted as merged, is audited, and is named to the owner on that client and in a `ledger_from_client` notice, with "Purge it now" where the id still exists. A device key alone therefore removes and revokes nothing. What is taken is recorded in `meta.ledger_owed`; a `purge` goes through `Purger.reapply`, a `device` or `key` through rule 39. `since(n)` gives the signed entries of all `purge`, `device` and `key` lines after `n`, all of them to a client that paired again. |
+| 31 | A client that was away during the restore may pair days later and bring a proven purge the daemon lacks. It is applied then, before that client's first snapshot and while the system runs: L12 cancels the runs that hold the item, the line joins the ledger, sets taken since the restore become stale (rule 21), and a `ledger_from_client` notice says the item was in use again from the restore until now and lists what `reapply` left as `remaining`. `apply` also copies the `client_ops` rows of a revoked device with the same `sign_pub` to the new device id, so a message the old daemon had accepted returns its stored answer and is not taken twice. |
+| 32 | The surface `re-pair`, one for both apps, shows before anything is sent: the six digits; that the mirror goes and the outbox, ledger ids and audit head stay; how many `held` messages there are; the set's time; and the gap between the stored audit head and the restored one. Each `held` item has "Send" and "Delete"; a decision shows as void, with "Delete" only. When the QR code names another host than before, the client calls `/hello` on the old one; a valid answer under the old key shows "Your earlier host still answers" and one button that sends it `POST /pause`. |
+| 33 | **Two hosts.** A restore cannot see a Mac it cannot reach. Four things bound the harm: the owner's tick (rule 22); the claim; the client's check (rule 32), after which it signs nothing for the old host; and the loss checklist. |
+| 34 | Every run and every `copyOut` reads `claim.age` first. Another `installId` with an equal or higher epoch means this install was replaced: it pauses, sets `backup` to `superseded`, raises `backup_superseded` and stops writing there. |
+| 35 | **Loss checklist (SEC-125).** `docs/operations/loss-checklist.md` is public and generic: steps only, each done from another device, no real name. Lost host, in order: stop it if it still answers; take it off the private network; end the agent's web sessions; revoke each suite once, then every other mail, calendar, chat and connector token and the Telegram bot token; revoke model and search keys and the push key; change the logins in the agent's vault; end vendor logins and unpair nodes; erase the Mac remotely; restore elsewhere. |
+| 36 | Lost phone, or lost Mac that ran the chat app (R-097): revoke the device at the host, from another paired client or with `xinu revoke`, which also ends its approval key; read the audit log since it was last held; erase it remotely; pair a new one. Such a Mac holds no secret of a provider or an account, and its sealed mirror is destroyed when it next hears the signed revocation. If it was also the host, the host list comes first. |
+| 37 | `daemon.loss_list` returns `LossList.list()`: every name to end, in checklist order, never a value. This lane's sources are `accounts` (a suite once, not its parts), `devices` and the secret names the daemon uses. L30 adds nodes and L32 vendor logins; any lane that adds an account type, key or web session adds a source. The backup window shows the list; printing it is L33's. |
+| 38 | **A proof that outlives its host.** The restore transaction adds the set's `identityPub` and every key listed in `ledger.age` to `meta.former_identity_keys`. So when the same old set is restored a second time, an entry a client got from the host in between still checks. |
+| 39 | **Trust lines** (SEC-172). `device` revokes the row and retires its keys as `revoked`; `key` retires that key id with its `why`; both are true for good, so a repeat changes nothing, and an id the database does not know stays refused by `LedgerPort.revoked`. `host_approval` takes the item `mac_approval_on_host` out of force, but only when the line's `n` is above the `meta.ledger_n` the database came with: a switch the owner signed on again after that line stands. L06's `onRevoked` hook suspends the grants of each key in the same transaction, and L02 sends the retirements to the helper after its attach. All of this is done in step 6, so the first request a client signs already meets it. A line that cannot be applied stops the start by name, and nothing listens. |
+| 40 | **Before a real account** (R-118, SEC-124, SEC-150). `mayConnect()` answers `restore_not_proven` until all three hold for the present recovery key: a verified set exists; the owner has typed the three groups back, which is what lets Xinu Host call `daemon.backup_configure`; the light test has passed on such a set. To make that one sitting, `backup_configure` starts a run and the run is followed by a light test. From the first real account on, further ones may be added until `restore_drill_due_at`. When that time is over and no drill has ever passed, `mayConnect()` answers `drill_overdue`. After the first drill a late one only reminds. A real account is an `accounts` row of any kind but `provider`; a model key is never held back, and signing in again is not a new account. L20a's guard calls this function and holds no rule of its own. It reads local rows only, so L36 can ask it again inside the transaction that puts a new identity in force: a row begun on day 6 and finished on day 8 is refused. The `backup` row of `GET /setup` is `done` once the first answer no longer applies, else `next` with what is missing: destination, key, first set, or the test and its failed check. |
+| 41 | **One sheet to put things back.** After the resume both apps offer the surface `put-back` from the report notice and in Settings, until nothing is left or the owner closes it for good. Its first list has the connections to sign in to and the model and service keys to enter, a suite once, each with one button of L36a's screens and a count of how many are done. Its second list has every suspended standing grant and every automation with the hold `restore`, each with its full contents and ticked. One Face ID or Touch ID signs what stays ticked: a new `GrantBody` each to `/policy/confirm`, one `automation` body with `purpose: 'restore'` to `/automations/enable`, which ends that hold and no other (R-132). A task grant is not offered; a grant for one thread is a standing grant and is listed after the others. Before it asks for the signature the app reads the list again: an item whose digest or policy version has moved is unticked, with the reason. When one moves after that, the automations' body is refused as a whole, the sheet is drawn again and the owner signs the rest once more. An automation that has another hold, or was switched off, shows it and keeps it. What is not ticked stays suspended or held. The sheet is drawn from the tables each time and stores nothing; a list whose lane does not exist yet is absent. |
+| 42 | **Connections after a rollback** (R-134). The snapshot is older than the Keychain, so the journal's note decides, inside the restore transaction and before any slot is looked at or any renewal starts. For an account in both: `paused` is on when either says so, also for each part; `binding` and the slot in force are the note's, `generation` one above it, and `state` the note's. One the note has as `removing` stays so, with its `localOnly`, and rule 24 of L36 finishes it. One the note lacks had been removed or moved to the end: it becomes `removing` and `localOnly`, so what is left of it goes here and nothing is asked of the service, where the same account may be connected under another id. A suite is settled as one: a part the note lacks loses its row and positions only, and the suite's bundle and other parts stay (R-141). One the snapshot lacks was connected since: its bundle is deleted and the report names it as one to connect again. When the live database could not be read, there is no note: every account is `needs_sign_in`, `paused` stays as in the snapshot, and each row is marked `slotsUnknown`, so that no slot is taken out until the owner has signed in. |
+
+| Step (rule 23) | Start step | Does | A crash here |
+|---|---|---|---|
+| `fetched` | 3, lock held | Gets `format.json`, the claim, the ledger, the set and its blobs into `restore/staging/`. A rollback reads `previous/snapshot/` | Files with the right digest are kept |
+| `verified` | 3 | MAC, every digest, `integrity_check`, the audit chain against `auditHead`, every `home/` object and blob hashed again, schema not newer than the binary; `importInto` a folder in staging | Runs again. A failure empties staging and stops; the data folder stays as it was |
+| `placed` | 3 | An old `-wal` and `-shm` go first; then database, `home/`, blobs and ledger are renamed into place, one by one. No row is written and nothing is migrated | A file already in place with the right digest is skipped |
+| `committed` | 6, first | The one transaction of rule 24, after L01's one open and migration in step 4 | All or nothing, and never twice |
+| `replayed` | 6, after L06's check of the audit chain | Rule 20 over the whole ledger, then the report is written. No network | Runs again; `reapply` skips what is done; no listener until it ends |
+| `claimed` | 8, `work` of `backup`, paused | Writes `claim.age`, copies the ledger out, makes the first new set | Runs again. A missing destination is a failed check in the report, not a stop: the next run that finds it does all three |
+| `done` | 8 | Empties staging and removes the journal | The next start is a normal one |
+
+| What (rule 24) | Becomes |
+|---|---|
+| `meta` | The new epoch through `bumpEpoch('restore', atLeast)`, which also sets `paused`; a new `install_id`; `restored_from`; `former_identity_keys` by rule 38. `ledger_n` stays the set's until `replayed` ends |
+| Devices, approval keys, push tokens | Every device `revoked` and its keys `retired` (`revoked`), with no ledger line; tokens deleted. A rollback leaves all three |
+| Actions, approvals, runs, leases, reservations | L03's `epochChanged`: `proposed` and `approved` to `expired`, those inside their undo time included; `dispatched` to `unconfirmed`, with no look-up; active runs `failed`, reason `restore`, or `outcome_unknown`; leases deleted; open reservations settled in full, usage `estimated` (R-070). An old approval fails as `stale_epoch`. Unread owner messages are marked read, so nothing starts by itself |
+| Drafts, cards | `open` and `prepared` drafts `expired`; `sending` stays with its action, and `handed_off` stays until the owner says sent or not sent; L13b's `work` makes a fresh card for each (L13 rule 35). Open `approval`, `question`, `draft` and `sign_in` cards `expired`; `challenge` `lost` |
+| Grants | L06's `Grants.suspendAll(t)`: `in_force` to `suspended`; task grants `revoked` |
+| Automations, occurrences, system jobs | `Holds.add(t, 'all', 'restore')`; `enabled` and `approved_digest` stay, so the signed enable has only to end the hold; no `next_due_at`; `due` and `running` to `skipped`; jobs due from now, with no catch-up |
+| Accounts, cursors | Every `ok` account becomes `needs_sign_in`, a `suite` and its parts alike, so one sign-in restores a suite; `paused` stays as it was and still needs its signed resume; `generation` rises, so a sign-in begun before is refused. A rollback on the same Mac follows rule 42, because the bundles are still in the Keychain. Every `cursors` row deleted |
+| `owner_state`, `telegram_messages` | Left as in the set. Clients put their read marks, unsent text and roster again once paired and after clearing what was purged (R-112): a mark is only raised, and unsent text is offered beside the stored one. Telegram rows keep their age and leave by `keepDays`. A deletion the ledger holds is applied before the daemon serves; only one that never reached the host returns, and it leaves at 90 days |
+| Sessions, `cache`, `breakers` | Every thread starts a new session at its next turn; both tables emptied |
+| Audit, events | Audit row `restore`: the set, its time, the head resumed from, the epoch. Event `system.paused` |
+
+| Failure | Result |
+|---|---|
+| Disk full, either side; the first new set fails after a long absence | Rules 14 and 15. No partial set, no older set removed |
+| Corrupt or changed set; a set from another key; a wrong key | Refused at `verified`, where a manifest without a valid MAC is not a set; rule 23 offers the next older set. A wrong key is refused by rule 11 before anything is opened |
+| Partial set | No manifest: not listed, not restorable, removed after a day |
+| Schema newer than the binary; a missing blob | Refused at `verified` with `schema_newer` or `blob_missing`, nothing in place; in a run, rule 5 |
+| Clock jump | Retention counts sets; a job whose last run lies in the future is due now; rule 22 checks the clock |
+| Kill at any point | Runs: the last good set stays and `backup/` is emptied at start. Restores: rule 23, also between two files of `placed` and inside one purge |
+| Old daemon alive on this Mac; on another | Xinu Host refuses while its daemon runs or the data folder holds a database; rules 33 and 34 |
+
+## Files
+
+```
+daemon/src/backup/{module,service,snapshot,set,manifest,seal,destination,folder-destination,retention,index}.ts
+daemon/src/backup/{jobs,health,may-connect,claim,loss-list}.ts   daemon/src/ledger/{module,ledger,port,trust}.ts
+daemon/src/restore/{module,place,transaction,report,test}.ts   daemon/test/{backup,ledger,restore}/**
+daemon/src/gateway/routes/backup.ts   cli/src/commands/{backup,restore}.ts   daemon/test/support/fake-destination.ts
+apps/mac/Packages/Backup/ (RecoveryKey, RecoveryKeyView, BackupWindow, RestoreFlow, BackupNamespace)   evals/restore/**
+apps/shared/Packages/XinuFeatures/Sources/{RePair,PutBack}/   proto/vectors/
+docs/operations/{restore-drill,loss-checklist}.md
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `snapshot.under_writes`, `set.consistency`, `set.allowlist`, `set.no_cache` | integration | 200 snapshots under a busy writer each pass both checks and an invariant across tables, no commit waits over 100 ms, none starts over; with commits, new blobs and a sweep during a run the restored set has the recorded commit and every referenced blob; a canary in each place of rule 6 is in no set, one in a `cache` row and one in a blob only it uses also not in the raw bytes of the opened copy. Emptying `backup/` sends no unchanged blob again, and the next set is complete |
+| `backup.crash_matrix` | integration | A kill at L03-style fault points `before_` and `after_` each of `snapshot`, `home_pack`, `blob_put`, `db_put`, `manifest_put`, `verify`, `prune`: the last good set restores, no manifest names a missing file, `backup/` is empty after start |
+| `seal.vectors`, `seal.forged` | unit | Key text, derivation and MAC equal the vectors in both languages; a set sealed to the right recipient without `macKey` is refused; a wrong key opens nothing |
+| `retention.table`, `space.floors`, `destination.missing`, `prune.new_set_first` | integration | 120 days on the fake clock with clock jumps; rules 14 and 15. ST-81: the destination is away for 40 days with a purge in between, returns, and the first new set fails: every old set is still there; the next succeeds and only then do the stale ones go. With no new set at all the last one outlives day 7 and goes only on the owner's word |
+| `ledger.order`, `ledger.no_content`, `ledger.first_start`, `ledger.union` | integration | A kill around `ledger_append` and `ledger_copy` leaves nothing removed, hidden, revoked, retired or switched off unrecorded; one revocation gives one line; canary text is in no ledger byte; a missing file is built without a pause; a torn tail, a shortened file and a short destination copy all heal |
+| `ledger.trust_lines` | integration | ST-80: drop a key, replace one, revoke a device and switch approval off at the host, then roll back to a snapshot from before. All are in force before the listener opens, and a body signed with each old key is refused. A switch signed on again after its line survives an ordinary restart |
+| `purge.during_backup`, `sets.stale` | integration | A purge at each step of a run: no published set and no file under `backup/` holds the canary; with a newer verified set stale ones go on day 7, and kept ones stay |
+| `restore.rehearsal` | journey | The rehearsal of `06-verification.md` 4.10 and both variants of ST-48, with the fake helper and two scripted clients, a phone and a Mac |
+| `restore.crash_matrix`, `restore.refusals` | integration | ST-81: a kill before and after each step of rule 23, between any two files of `placed`, during migration and inside a purge ends in the same final state and one report, with one epoch change, one open and one migration in a start, and no listener before `replayed`; every row of the failure table |
+| `restore.purge_unconfirmed` | integration | A set taken while an action was `dispatched` and its draft `sending`, purged later: the replay ends, the text is in no place of the inventory, the report names the send, and the same intent or the same text answers `duplicate_unresolved`. Killed inside the replay and run again |
+| `gate.first_account`, `restore.put_back` | integration, UI | Rule 40, one missing condition at a time; the first account and a second on day 2 accepted, one on day 8 refused until the drill passes, as are one begun on day 6 and finished on day 8 and an account switch on day 8, while a renewed sign-in and an added part of a connected suite pass; a light test and a drill on the same set differ only in the number of blobs hashed; a provider key always taken; the `backup` row of `/setup`. Rule 41 on both apps: two grants, one of them for a thread, and three automations return with one signature; one whose digest moved before the signature is left out with its reason, and one that moves after it refuses the automations' body, after which the rest goes through; one unticked stays held; ones that also had `owner`, `budget`, `failures` or `account:` keep it; none is active before |
+| `restore.nothing_sent` | integration | Seeded approved, dispatched and due work, an action inside its undo time and a held message: the counting service sees zero effects, also after resume; seeded scheduler rows, holds, cursors, `owner_state` and accounts (one paused, one suite) end as rule 24 says |
+| `rollback.connections` | integration (Mac) | After the snapshot: one account paused, one part of a suite paused, one removed, one connected, one signed in again so that the slot changed and the old one is gone. After the rollback and the resume: nothing paused polls or renews, the removed one is gone, the rotated one works without a sign-in, the new one is listed. Also one moved to the other space, with the source row still there and already gone, and one part removed from a suite whose mail goes on working: the fake counts no revocation in any of these. The same without a readable live database: each asks for a sign-in and no slot was deleted, also after L36's first repair and a second start; after the sign-in only its slot is left. After a purge, which removed the snapshot, the rollback uses a backup set and rule 24's row |
+| `restore.replay_order`, `restore.old_set`, `restore.epoch_fresh` | integration | A later purge, forget, undone forget, deletion seen at a service and revocation all hold, in ledger order; a kept set warns; with no ledger copy the report says what is lost; one set restored twice gives two epochs, and an entry proven by the host in between is applied |
+| `ledger_port.clients`, `ledger_port.proofs` | integration | ST-70 (d): a phone pairs at once and a Mac two days later. An entry the destination copy lacks is applied before that client's first snapshot; a second client that pairs after resume brings another, and rule 31 holds; a revoked key cannot pair; a held message is not taken twice; a real phone and an approving Mac that are both in the set come back with their old signing keys and new approval keys, an item each had sent before the set is answered from its stored result, and their old approval keys are refused; `since` returns every purge, revoked device and retired key with its proof. A forged, altered, missing or unknown proof is `open`, changes nothing and is shown, for a purge and for a revocation; a proof from the key before the restore is accepted; a stolen client with its device key purges and revokes nothing the owner did not |
+| `restore_test.isolated`, `claim.two_hosts`, `loss.list` | integration | With sockets patched to throw the light test passes, the live database is byte-identical and the copy is gone; the older install pauses itself. Seeded accounts, devices and secrets all appear by name, a suite once, and a canary secret value does not; every `kind` has a step in the document; the document holds no name from the seed |
+| `RecoveryKeyTests`, `RestoreFlowTests`, `RePairUITests` | unit and UI (Swift) | Rules 11, 22 and 30 to 32, the surface on both platforms, the error and "Try again" of rule 23 with the daemon down; a canary key is in no file, log, pasteboard or screenshot |
+
+## Gate
+
+| Command or step | Passes when |
+|---|---|
+| `pnpm check`; `pnpm codegen:check`; `pnpm test:area backup`; `pnpm test:area restore`; `pnpm --filter evals test restore` | All green; both crash matrices print their seeds; every line of the rehearsal passes with zero effects recorded |
+| `mac.yml` | Swift tests green; `pnpm test:area backup` green on macOS with the real helper namespace |
+| A 1 GB database with 2,000 blobs on the CI runner, as a guide | A run ends within 10 minutes and delays no answer over 100 ms; an idle hour makes no model call and no child process |
+| One full restore on a clean macOS account of a development Mac, on trial data, before any real account exists, by `docs/operations/restore-drill.md`: seed, back up to an external disk, purge one item, forget one, revoke one device, restore with the typed key | Report all `ok`; threads, bots and facts match the seed; the purge, the forget and the revocation hold; nothing dispatched; a phone and a Mac client pair again and a `held` message waits |
+| The owner, on the host, before L20a connects an account | A verified nightly set, the three groups typed back and a passed light test, shown by the `backup` row of "Set up"; the loss checklist read and the list copied off the host. The owner's own drill with the key from paper follows within 7 days of the first account; both are recorded in `PROGRESS.md` |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-005, SEC-147, SEC-172 | Rules 17 to 21, 30, 31, 38 and 39; every purge, forget, revocation, retired key and switched-off host approval is a ledger line before it takes effect elsewhere and is applied before a signature is taken; a client's entry counts only with the daemon's proof. ST-80 |
+| SEC-101 | Rules 7, 20, 21 and 27; ST-41's restore half |
+| SEC-100, SEC-115 to SEC-117 | Manifests, journal, report, ledger and logs hold ids, counts and digests, and no key or text. Each run, prune, keep, test and restore is an audit row; the chain is checked at `verified`; row `restore` |
+| SEC-122 | Rules 2 to 12, 15, 16 and 21. The recovery key is on paper only; the working key is in the Keychain and in no set; no cache row is in a set; the last verified set goes only on the owner's word. ST-81 |
+| SEC-123, SEC-126, SEC-158, SEC-159 | Rules 22 to 26, 30 to 32, 39 and 41; ST-48, ST-70 (e). Pairing again wipes nothing on a client. After a rollback a key ended because Xinu Host appeared stays ended |
+| SEC-173 | Rules 20, 23 and 24; ST-81 |
+| SEC-124, SEC-150 | Rules 28, 29 and 40; the last two rows of the gate |
+| SEC-125 | Rules 35 to 37; the restore report names every account and secret to enter again |
+
+## Audit notes
+
+1. Restore an old set beside a live copy and resume both. Try to get one message sent twice or one trigger fired twice.
+2. Purge during a run; look for the canary in every set, in `backup/`, in the ledger and after a kept set's restore.
+3. Truncate, reorder and forge the ledger and a manifest at the destination. Forge a proof from a stolen client.
+4. Look for `M`, the bundle or a plain snapshot on disk after a run, a crash, a failed restore and a drill.
+5. Kill the restore around rule 24: look for a second epoch change, a second migration, an early listener.
+6. Roll back over a dropped key and try to get one signature of it accepted, at xinud and at the helper.
+7. Make every new set fail for 40 days and try to lose the last good one.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| The host can open its own sets | Needed by rules 9 and 28. SEC-122 is read as: the recovery key never rests on the host |
+| Sealing | `age`, one X25519 recipient, through a permissive streaming library; a MAC because age alone proves no origin |
+| Drafts after a restore | Open ones expire: one may have been sent after the set was taken |
+| Spending between the set and the loss | Not booked, and the report names the gap |
+| A deletion at the service that this system never saw | The message returns with the set and leaves when its 90 days end; the service cannot be asked. The report says so, and the owner can purge the chat |
+| Triggers missed in the gap | Lost, by rule 25; R-084's "never dropped" does not cover a restore. L19b and L20a treat a missing cursor as a baseline |
+| Key change; light test time | A new key means a new destination folder and rule 40 afresh for further accounts; Sunday 04:30 local |
+| "Keep" in Xinu Host | Local authentication, purpose `backup_keep`: a kept set holds what a purge removed |

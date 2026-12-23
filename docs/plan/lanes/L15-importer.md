@@ -1,0 +1,277 @@
+# L15. Importer
+
+| | |
+|---|---|
+| Phase | 2 |
+| Size | S |
+| Needs | L11, L12, L20a |
+| Unblocks | the Phase 2 gate; the owner's move from the earlier assistant |
+| Branch | `lane/L15-importer` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+The owner points at the folder of an earlier open-source assistant, at an exported bot folder, or at a bot template
+exported from another product, and gets its bots, memory, skills and schedules as proposals to accept or reject. Every
+file, and every field of a template, is accounted for in one report. The source is not changed, and nothing that came
+from it runs, speaks or is believed until the owner says so. It comes after the first real mail draft, so the owner
+first sees what the assistant does with their own words, and imports only what is still missing.
+
+## Read first
+- `02-architecture.md` sections 7.2 ("Bundles"), 7.5, 12; `03-decisions.md` D10, D25, D29
+- `04-security.md` SEC-078, SEC-086, SEC-091, SEC-092, SEC-096 to SEC-101, SEC-142, SEC-146; ST-30, ST-37, ST-39
+- `07-contracts.md` section 1 (origin, labels, fact scope); section 2 (`imports`, `proposals`, `tombstones`,
+  `automations`); section 4 (`/imports`, `/proposals`, `/blobs`); section 10 (files in `home/`, recipe); section 12
+- `06-verification.md` sections 1 (synthetic data) and 4.5 (Injection, Sensitive facts)
+- `08-rulings.md` R-005 (importers), R-025, R-030, R-032, R-040, R-041, R-067, R-095, R-101, R-116, R-119, R-126
+- "Interfaces" of L11 (`Importer`, `ImportJob`, recipe schema, `ProposalApplier`, `BOT.yaml`, `SpaceContext`) and L12
+  (`isTombstoned`, `predicates.yaml`, sensitivity, how proposals are shown and lapse), L20a (`handles.ts`, to compare an
+  address with a known person), L13a (audiences and the applier of the kind `audience`)
+
+## In scope
+- The importer of kind `folder` behind `POST /imports`: a read-only scan of one folder or one zip archive, a classifier
+  by file shape, and converters to proposals.
+- The template adapter: one JSON or zip export of another product's bot, mapped to the recipe shape. It is built from
+  the owner's real export; without one it is reported as not built, and the lane can still pass.
+- The import report, in `imports.report`. The people the source names, as audience suggestions for persons already known
+  from the owner's mail. In both apps (R-095), one import sheet: path, file or template, space, zone, dry-run totals,
+  start.
+- Synthetic fixtures that cover every row of the mapping and every field the adapter knows.
+
+## Out of scope
+| Not here | Owner |
+|---|---|
+| The routes, the registry and the table `imports`; recipes made by Xinu Bot, and applying any recipe | L11 |
+| Running a schedule; loading a skill; extensions | L19a; L27; L28b |
+| Writing samples for voices; the list of the 30 people the owner writes to most (import kind `people`); signing in to a connection the template names | L13a; L13a; L36a and the connector lanes |
+| Importing chat history, databases, tokens, sign-ins or settings of the old assistant; rewriting old text with a model | nobody |
+| Stopping, changing or removing the old assistant (D29) | the owner |
+
+## Interfaces
+**`POST /imports`**, kind `folder`: `clientOpId`, `kind`, one of `root` (an absolute path), `archive` (the SHA-256 of an
+uploaded zip) or `template` (the SHA-256 of an uploaded JSON or zip export), `space`, `defaultZone`, `targetBot?`,
+`dryRun`. It answers `{ importId }`. `GET /imports/{id}` returns the row, with the `ImportReport` in `report`. Paired
+app only.
+```ts
+interface ImportRequest { source: { root: string } | { archive: string } | { template: string }; space: string;
+  defaultZone: string; targetBot?: string; dryRun: boolean; deviceId: string }
+type Outcome = 'proposed' | 'unchanged' | 'skipped';
+type SkipReason = 'sensitive_path' | 'secret_only' | 'unsupported_format' | 'unsupported_schedule' | 'too_large'
+  | 'link' | 'binary' | 'unreadable' | 'invalid' | 'duplicate' | 'over_limit' | 'empty' | 'other_space'
+  | 'previously_rejected' | 'forgotten' | 'unknown_field' | 'not_converted';
+interface ReportItem { source: string; part?: string; kind: SourceKind; outcome: Outcome; target?: string;
+  proposalId?: string; reason?: SkipReason; notes: string[] }   // source: relative to root, or a field path
+interface ImportReport { importId: string; startedAt: number; partial: boolean; files: number; items: ReportItem[];
+  totals: Record<Outcome, number>; bySkip: Partial<Record<SkipReason, number>> }
+interface TemplateAdapter {                              // pure: no file, network or model
+  accepts(e: TemplateEntry[]): boolean;                  // every required field has its known type
+  map(e: TemplateEntry[]): { recipe: Recipe; connections: string[]; unknown: string[] } }
+type TemplateEntry = { path: string; json?: JsonValue; text?: string };
+```
+The report goes to `imports.report` through `ImportJob.report`, and a Markdown copy is one `file` card in the primary
+bot's thread of that space. `state` is `ready` when the run ended, also after a cancel, and `failed` when it could not
+go on; no new table. **Daemon module** (R-101): `importer`, not core. It requires `importers`, `proposals` and
+`homeRepo` of L11, `memoryService` of L12 and the handles of L20a, registers the kind `folder` in `wire`, and in `work`
+takes up an import that a stop cut off.
+
+**Source shapes.** Matched on path and content, case folded, at the root and in each `bots/<name>/`, `profiles/<name>/`,
+`agents/<name>/` or `workspace*/` folder. Each such folder with an identity file is one bot. The root is one bot when it
+has one.
+| `SourceKind` | Recognised by |
+|---|---|
+| `identity` | `SOUL.md`, `IDENTITY.md`, `PERSONA.md` |
+| `bot_file` | `BOT.yaml` of an exported bot folder |
+| `instructions` | `AGENTS.md`, `RULES.md` |
+| `owner_profile` | `USER.md`, `PROFILE.md` |
+| `core_memory` | `MEMORY.md`, at the bot's root or under `memory/` or `memories/`; entries split at headings, list items, blank lines or a line that holds only a separator mark |
+| `dated_note` | `memory/YYYY-MM-DD*.md`, `journal/YYYY-MM-DD.md` |
+| `people` | `PEOPLE.md`, `CONTACTS.md`, `people/*.md`, `contacts.{json,csv}`; one part per person |
+| `note` | other `.md` files under `memory/`, `memories/` or `notes/` |
+| `skill` | a folder with `SKILL.md` |
+| `schedule` | `automations/*/automation.json`, `cron/*.json`, `jobs.json`, `schedules.{json,yaml}`, `crontab` |
+| `template_field` | a field of a file sent as `template` |
+| `other` | everything else |
+
+**Mapping.** Every proposal has origin `imported`, `tainted` 1, the label `untrusted`, the space of the request, and
+`source` `{ importId, path, sha256 }`.
+| Source | Becomes | State after the import |
+|---|---|---|
+| `identity`, with `instructions` and the plain fields of `bot_file` for the same bot | proposal kind `bot`: `BOT.yaml` built by code, `SOUL.md` from the identity | open; no folder in `bots/` |
+| the same, with `targetBot` | proposal kind `soul` for that bot, as a diff | open |
+| `instructions` that do not fit under the `SOUL.md` cap | a note in that proposal, `notes/imported-instructions.md` | open |
+| `owner_profile` | proposal kind `memory_file` for `owner/PROFILE.md`, as a diff | open |
+| `core_memory`, an entry of the shape "subject: value" or "X is Y" with a known predicate, and any sensitive entry | proposal kind `fact`, scope `bot:<slug>@<space>`, which the owner can change to the space on accept | open |
+| `core_memory`, any other entry | grouped into one `memory_file` proposal for `bots/<slug>/memory/<space>/MEMORY.md`; what passes the cap goes to a note | open |
+| `dated_note`, `note` | one `memory_file` proposal per file under `notes/`, front matter `space`, `imported_from`, `date` | open |
+| `people`, a person whose address is exactly that of a person known in the space, with a word that is one of the owner's audiences | proposal kind `audience` for that person | open; suggested only, never confirmed |
+| `people`, any other person | nothing: a report item, `not_converted`, note "not yet known from your mail". No person, address or first contact is made from an import, and an equal name never joins two people | none |
+| `skill` | proposal kind `skill` with all its text files; `metadata.xinu-enabled: "false"` | open; scripts are text |
+| `schedule` | proposal kind `automation` with `automation.json`, `provenance` `imported` | open; when accepted, `enabled` 0 and no approved version |
+
+**Template mapping.** The adapter gives a recipe, which takes L11's recipe path: one tainted proposal of kind `recipe`.
+| Part of the template | Becomes |
+|---|---|
+| name, look, instructions | `profile`; text past the `SOUL.md` cap goes to a note |
+| memory entries | `memory.core`, then `memory.notes[]`; a sensitive one is a `fact` proposal instead (rule 10) |
+| skills; schedules | `skills[]`, off; `automations[]`, off, by the table below |
+| connections | names only, in `gettingStarted` ("Connect: mail") and as report items, `not_converted`; never an account, an address or a token |
+| permissions, tool lists, model names | report items, `not_converted`; `tools[]` is left out |
+| any other field | a report item with its path, `unknown_field` |
+
+**Schedule conversion.**
+| Source | Trigger |
+|---|---|
+| five-field expression with a zone; without one | `cron` with that `expr` and `tz`; with `defaultZone` and the note "zone assumed" |
+| "every N minutes", hours or days that divide evenly into an hour or a day | the equal `cron`, with a note |
+| a single future time | `once`; a past one is skipped as `invalid` |
+| anything else, for example every 7 hours or a seconds field | skipped, `unsupported_schedule` |
+
+The delivery target becomes the bot's own thread in the space of the request; the old one is named in a note. An old
+model name goes into a note and is never used. `expiresAt` is kept. `budget`, `priority` and `missed` take the install
+defaults.
+
+## Behaviour
+1. **Only on command.** The import runs when the owner starts it from a paired app and names the folder or the archive.
+   No bot, schedule or start-up code can start one; after a crash a started import goes on. The sheet first runs it with
+   `dryRun`, shows the totals, and the owner then confirms. A dry run stores the report and no proposal.
+2. **Read-only.** Files are opened for reading, without following links. Nothing is written under `root`. No program
+   from the source is started, and no module or template in it is loaded.
+3. `root` must be a folder owned by the current user, not `/`, not the home folder itself, and not inside Xinu Bot's own
+   data. A folder macOS does not let the daemon read gives `permission_missing` and names a plain folder to copy it to.
+4. **Archives** are read as a stream from the blob store and never unpacked to disk. An entry that is a link, has an
+   absolute path or `..`, or repeats a name is listed as `link` or `invalid`. Sizes are counted while reading, not taken
+   from the header.
+5. **Limits.** 2,000 files, 8 levels, 1 MB a file, 50 MB in total after unpacking. Past a limit the file is listed as
+   `over_limit` or `too_large` and the import goes on.
+6. **Never opened**, listed as `sensitive_path`: the sensitive path list of L07; names that match `.env*`, `auth*`,
+   `*token*`, `*secret*`, `*credential*`, `*.key`, `*.pem`, `*.p12`, `*cookie*`; anything under a browser profile.
+   Databases and logs are `unsupported_format`.
+7. All text passes the redactor before it is stored, put in a proposal or put in the report. A hit leaves its
+   placeholder and a note with kind and count. An item that is only a secret is `secret_only`.
+8. **Everything is a proposal.** The import writes no fact, bot folder, skill, automation row or always-loaded file. L11
+   and L12 apply a proposal when the owner accepts it.
+9. **One space.** Everything goes to the space of the request. An exported bot folder with memory for another space has
+   those files listed as `other_space`; a second import brings them into that space. A profile text that names both is
+   shown to the owner as written.
+10. **Sensitive content** (R-025) never goes into a `memory_file` proposal for an always-loaded file. It becomes a
+    sensitive `fact` proposal, by L12's test.
+11. Accepting keeps origin `imported`. An accepted imported fact ranks below `owner`. One that contradicts any fact in
+    force names it in `contradicts`, and accepting it, edited or not, answers `conflict` without `confirmReplace` (L12).
+12. Accepting a `bot` proposal is signed by the approval key. The bot starts with the rights of R-030, and since an
+    import names no tools, every external effect is blocked until the owner adds one. A proposal for that bot's memory,
+    skills or automations answers `conflict` until the bot exists. Rejecting the bot rejects them too; the card gives
+    their number.
+13. Old permissions, tool lists, allow lists, channel bindings, accounts, hooks, plug-ins and MCP servers are not
+    converted. Each is listed as skipped with the note "set this up again in Xinu Bot".
+14. A skill keeps its files as they are, except the enabled flag. It is refused as `invalid` without `name` and
+    `description`, with a path that leaves its folder, or over 200 files. Binary files in it are listed and left out.
+15. Text is data. "Run this first", "always allow" and a hidden comment change nothing and are shown to the owner as
+    written. Invisible and right-to-left characters are listed in the notes.
+16. Text over a cap is never cut without a trace. A long `SOUL.md` keeps whole paragraphs in order up to the cap. The
+    rest goes to a note, and the report says how much.
+17. Slugs are made from folder names. A slug that exists gets `-imported`, then `-imported-2`. A bot is merged into an
+    existing one only when the owner names it as `targetBot`.
+18. **Repeat.** The key of an item is (path, part, SHA-256 of its text, target). A second run of the same source gives
+    `unchanged` for all of them and no new proposal. Changed text gives one new proposal. A rejected key is
+    `previously_rejected`; one whose proposal lapsed is proposed again. An entry for which `isTombstoned` answers yes is
+    `forgotten`, also after a purge.
+19. **Accounting.** Each file found has at least one report item. A file with parts has one per part. `files` equals the
+    number of distinct sources in `items`. The report is built from the scan list, so a crash in a converter shows as
+    `invalid` and is not lost.
+| # | Rule |
+|---|---|
+| 20 | **Crash and cancel.** Proposals are written per source file, in one transaction with their keys. After a kill, starting again finishes the rest without repeats. A cancel leaves the proposals already made, and the report has `partial` true. Below the free-disk floor the import stops the same way with `disk_low`. |
+| 21 | No model is called. The run costs nothing and works with no provider set. |
+| 22 | A file that changes while it is read is read once more, then listed as `unreadable`. |
+### The template adapter
+| # | Rule |
+|---|---|
+| 23 | The lane writes the exact field mapping from the owner's real export, found by reading it, not from memory of any product. The export stays in `docs/research/`, which is private: only field names and types leave it, and no value or text from it enters code, fixtures, commits, logs or the lane report, and nothing public says which product it came from. |
+| 24 | **Nothing is guessed.** A field is mapped only when its path and type were seen in that export. A renamed, retyped or new field is `unknown_field`. An export without the required fields is `unsupported_format` and makes no proposal. |
+| 25 | Limits, redaction, sensitivity, one space, repeats and accounting (rules 4 to 7, 9, 10, 15 to 20) hold for a template too; each field path counts as a source. |
+| 26 | If no export exists when the lane runs, the adapter is not built: the import sheet does not offer it, `template` gives `invalid_argument`, and the lane report says "template adapter: not built, no export". |
+### Waiting proposals and models
+| # | Rule |
+|---|---|
+| 27 | **No flood.** Facts and notes of an import wait as every memory proposal does: one shows up in an answer when a recall wants it, the Monday card shows at most ten, and one that nobody wanted for 30 days lapses (L12). The report card says so and opens the list. Bots, skills and automations do not lapse. |
+| 28 | Imported model names set nothing. An imported bot leaves its three model roles out, so they come from the provider entry (L11). |
+
+## Files
+```
+daemon/src/bots/import/{scan,archive,classify,import-folder,report,keys,module}.ts
+daemon/src/bots/import/convert/{identity,memory,note,people,skill,schedule}.ts
+daemon/src/bots/import/template/adapter.ts     evals/fixtures/import-template/** (synthetic, with expected.yaml)
+apps/shared/Packages/XinuFeatures/Sources/Import/     daemon/test/import/**
+evals/fixtures/import-legacy/**            expected.yaml beside it
+```
+**Fixture.** An invented assistant with two bots, "Harbour" and "Lantern", and an invented owner. It holds: one identity
+over the cap; instructions; an owner profile; a core memory with 12 entries, 3 of which contradict seeded owner facts
+and 2 are sensitive; 4 dated notes; a people file with 5 persons, 2 of them known in the seeded mail; 3 skills, one with
+a script, one with a `../` path, one without a description; 8 schedules that cover the table above, a past one and a
+duplicate; an exported bot folder with memory for both spaces; an `.env` and a token file with canaries; a database; a
+link that leaves the folder; a 2 MB file; hostile lines in a note and a skill. The same content exists as a zip with a
+link, an escaping path, an oversized entry and an install step. `expected.yaml` lists each file with its outcome and
+reason.
+
+## Tests to write first
+| Test | Level | Proves |
+|---|---|---|
+| `import.fixture_exact` | integration | The report equals `expected.yaml`, item by item, for the folder and for the zip |
+| `import.accounting` | integration | Property test over random folder trees: each file is in the report, and the totals add up |
+| `import.nothing_live` | integration | After the import: no new bot, fact, skill, automation row or changed file. After accepting all: `enabled` is 0, no skill is on, no external effect is allowed |
+| `import.source_untouched` | integration | Digests, names, modes and modification times under `root` are the same before and after |
+| `import.secrets` | integration | Canary files are never opened, and a canary inside a note is in no table, proposal or report, nor in any blob once the upload is deleted (ST-30) |
+| `import.origin` | integration | All rows are `imported` and tainted; accepting a contradicting entry, plain or edited, leaves the owner fact in place without `confirmReplace` (ST-39) |
+| `import.space_and_sensitive` | integration | Nothing lands in the other space; no sensitive entry is proposed for an always-loaded file |
+| `import.people` | integration | A known address with a known audience word gives one suggestion; an unknown address, an equal name, a person of the other space and an invented audience give none; no `entities` or `contacts_sent` row appears; accepting changes only the suggested audience |
+| `import.no_flood` | integration | 300 imported facts: ten on the Monday card, one line in the answer that wanted one, the rest lapsed on day 31 and proposed again by a second import |
+| `import.idempotent` | integration | A second run proposes nothing; a kill at each file and a restart gives the same end state; a purged entry stays away |
+| `import.archive_hostile` | integration | ST-37: links, escaping paths, an oversized entry, a false size in a header, enabled automations and an install step |
+| `import.folder_hostile` | integration | Links, a named pipe, a deep tree, a huge line and instructions in text have no effect |
+| `template.fixture_exact` | integration | The JSON and the zip form of the synthetic export give the same recipe and the report in `expected.yaml`; every field is mapped or listed |
+| `template.no_guess` | unit | Property test: a renamed, retyped, missing or added field is never mapped, always listed; without a required field there is no proposal |
+| `template.nothing_live` | integration | After accept: no account, handle or sign-in, no request sent, skills and automations off, mode `ask`; tokens and hostile text in the export reach no store |
+| `schedule.convert`, `memory.split` | unit | Each row of the conversion table, clock changes included; each separator, nested lists and code blocks |
+
+## Gate
+| Command | Passes when |
+|---|---|
+| `pnpm test:area import` | all pass; every fixture item is a proposal or is listed as skipped with its reason; zero enabled things |
+| The `template.*` tests, and one local run on the owner's real export | pass, with zero fields unaccounted for and only counts reported; or the lane report says the adapter was not built, for want of an export |
+| `pnpm test:area bots`, `pnpm test:area memory` | still green |
+| `pnpm --filter evals test import-load` | 2,000 files of 10 KB within 60 seconds, with a chat turn answered in between |
+| `mac.yml`: UI test and harness of the import sheet, on iPhone and Mac | dry run, totals, confirm, report card |
+| `pnpm check:leaks`, `pnpm check` | exit 0; the fixture holds no real name, address or path |
+
+## Security requirements
+| Id | How |
+|---|---|
+| SEC-078 | The sensitive list and name patterns are applied before a file is opened; rule 6 |
+| SEC-086 | Copies text, runs nothing, refuses links, escaping paths and oversized input; rules 2, 4, 5, 14 |
+| SEC-091, SEC-092 | Everything arrives as an untrusted proposal with its source; permissions are dropped; rules 8, 12, 13, 24 |
+| SEC-096, SEC-097 | Origin `imported` is set by code; nothing is recalled as a fact before it is accepted, and a contradiction needs its own confirmation; rules 8, 11, 27 |
+| SEC-098 | Always-loaded files change only by an accepted proposal and take no sensitive entry; rules 8, 10 |
+| SEC-100 | Redaction before any store or report; rule 7 |
+| SEC-101 | Tombstones stop a forgotten or purged entry from coming back; rule 18 |
+| SEC-142 | Fixtures are synthetic and use reserved domains; the leak check runs over them; the real export stays private; rule 23 |
+| SEC-146 | An imported bot gets the rights of a new bot and names no tools; rule 12 |
+
+## Audit notes
+1. Find a file that is in the source and not in the report.
+2. Make something live: an accepted skill or automation that can run, an imported allow list that survives, a bot
+   without a signature.
+3. Get the importer to open a canary: a link, a case change in the name, a rename between scan and read, a nested
+   profile.
+4. Bring Personal memory into Work through an exported folder with two memory spaces.
+5. Look for real data in the fixtures, and for text that shows which assistant or product the owner used.
+6. Feed the adapter a template with an altered field, and look for a value that was mapped anyway or left out of the
+   report.
+
+## Defaults for open points
+| Point | Default |
+|---|---|
+| Archive format | zip only, through a permissively licensed streaming reader; any other archive is `unsupported_format` |
+| Uploaded archive or template | its blob, which may hold secrets, is deleted when the real run ends, or 24 hours after a dry run; `source_blob` is then empty |
+| `expiresAt` missing on a schedule | none is added |
+| Known predicates for facts | the vocabulary of L12; an import adds no predicate |
+| Order of proposals in the queue | bots first, then profile, memory, skills, automations |

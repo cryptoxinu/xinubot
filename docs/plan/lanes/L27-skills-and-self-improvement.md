@@ -1,0 +1,270 @@
+# L27. Skills and self-improvement
+
+| | |
+|---|---|
+| Phase | 5 |
+| Size | L |
+| Needs | L07, L11, L12, L19a |
+| Unblocks | L28b, L33 |
+| Branch | `lane/L27-skills-and-self-improvement` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+Bots follow written procedures called skills, load them only when needed, and propose better ones from experience. The
+owner sees each change as a diff and can undo it. The bot designer interviews the owner and creates a new bot after one
+signed approval, so scenario S9 passes from the first question to the new bot's opening message. Nobody else's words sit
+in a bot's standing prompt.
+
+## Read first
+Only these. Do not load the rest of the plan.
+- `08-rulings.md` rules R-005, R-013, R-021, R-022, R-030 to R-032, R-041, R-050, R-067, R-072, R-084, R-101, R-115,
+  R-117 (g), R-120, R-122, R-126.
+- `07-contracts.md` section 1; section 2: `proposals`, `policy_items`, `tombstones`, `automations`, `runs`; section 4:
+  the `/proposals`, `/policy`, `/home` and `/bots` routes; section 5: `question`, `file`, `approval`, `proposal`;
+  section 6: `skill`, `skill_admin`, `bot_admin`, `ask_owner`, `send_card`, `shell`; section 7: `Labels`, `Tool`,
+  `ActionContent`, `OwnerBody`, `DaemonModule`; section 10: `BOT.yaml`, skills, `automation.json`, "Bot recipe";
+  sections 11 and 12.
+- `01-product.md` scenario S9; `02-architecture.md` sections 5, 7.2 and 12; `03-decisions.md` D08, D10, D25, D26, D28.
+- `04-security.md`: the SEC ids below, section 3.3, and ST-12, ST-17, ST-34, ST-39, ST-41, ST-58, ST-85.
+- `06-verification.md` sections 1, 2, 4.1, 4.3 and 4.4; section 5, row S9; section 6, row 5.
+- "Interfaces" of L07 (`SandboxRunner`, `send_card`), L11 (`HomeRepo`, `ProposalApplier`, `bot_admin`, recipe, archive),
+  L12 (proposals, tombstones), L19a (`automation.json`, `registerGate`, the offline test) and rule 19 of L28
+  (`localSummary`). The specification at `agentskills.io`.
+
+## In scope
+- The `SKILL.md` loader (discovery, precedence, three-level loading, digests); the `skill` and `skill_admin` tools;
+  skill proposals with a diff and a test example; accept as one commit; revert; eight starter skills.
+- The bot designer: its skill, the recipe preview, and the new bot's opening run.
+- **Last in the lane:** the learn loop in report mode, which means that it only writes proposals. It is a pull request
+  of its own, begun when everything else here has passed its gate. L28b does not wait for it.
+
+## Out of scope
+| Not here | Owner |
+|---|---|
+| Connections and their screen; connectors; importing an extension, its trust screen, plug-ins, catalogues | L36a, L36b; L28a (both built in Phase 3); L28b |
+| `HomeRepo`, the recipe format, `bot_admin` itself, starter recipes, the primary bot, rights of a new bot | L11 |
+| Proposal queue; review screen; learning a voice from edits; sandbox and shell rules | L11 and L12; L25a; L13a; L07 |
+| Running imported code, in any skill | L31, in the container |
+| Automations: file, gate runner, approval | L19a |
+| Self-edits without asking; skills from a screen recording; a public store | not built |
+
+## Interfaces
+### The skill folder
+A skill is a folder with a `SKILL.md`: YAML front matter, then Markdown. The public specification applies.
+
+| Front matter key | Rule |
+|---|---|
+| `name` | required; 1 to 64 characters, `a-z`, `0-9` and single hyphens, not at either end; equals the folder name |
+| `description` | required, 1 to 1,024 characters in the file. Of the owner's own and starter skills the first 200 as plain text are used (R-032); of any other, none reaches the prompt (rule 5) |
+| `license`, `compatibility`, `allowed-tools` | optional, shown to the owner. `allowed-tools` is a request; it never grants or pre-approves anything |
+| `metadata.xinu-tools` | space-separated tool names the skill expects. It can narrow a run's tools, never widen them |
+| `metadata.xinu-spaces` | space-separated space slugs; absent means every space of the bot |
+| `metadata.xinu-enabled` | `"false"` on a skill that came in with an import; it is off until the owner enables it |
+| `disable-model-invocation` | `true`: it loads only when the owner's latest typed or spoken message holds `/<name>` |
+| `user-invocable`; any other key | honoured when present; ignored, never an error |
+
+A **script** is every file other than Markdown, plain text, JSON, YAML, CSV and images.
+
+### Sources and precedence
+| Order | Source | Where | A proposal can change it | Enabled |
+|---|---|---|---|---|
+| 1 | bot | `home/bots/<bot>/skills/<name>/` | yes | when accepted |
+| 2 | shared | `home/skills/<name>/` | yes | when accepted, for all bots |
+| 3 | external | a skill folder copied at import to `extensions/<id>/<digest>/` | no | per skill, by the owner |
+| 4 | plugin | a plug-in's skills, in the same place; L28b supplies the `SkillSource` | no | per skill, by the owner |
+| 5 | builtin | `recipes/skills/<name>/` in the app bundle | no | on |
+
+The first match wins the plain name. Every skill also has a qualified name: `bot:`, `shared:`, `<extension id>:` or
+`builtin:` followed by `<name>`. No source is read in place from a folder outside the data folder or the app bundle.
+
+```ts
+type SkillOrigin = 'bot' | 'shared' | 'external' | 'plugin' | 'builtin';
+interface SkillRef { name: string; qualifiedName: string; origin: SkillOrigin; line: string;  // of the index, rule 5
+  digest: string;     // SHA-256 over sorted (relative path, file SHA-256)
+  trusted: boolean;   // true for builtin, and for bot and shared text the owner wrote or accepted
+  labels: Labels; scripts: string[]; declaredTools: string[]; spaces: string[] }
+interface SkillSource { origin: SkillOrigin; list(bot: string): Promise<SkillRef[]>;
+  read(ref: SkillRef): Promise<ReadonlyMap<string, Uint8Array>> }   // the bytes that were hashed
+interface SkillLibrary { listFor(bot: string, space: string): Promise<SkillRef[]>;
+  resolve(bot: string, space: string, name: string): Promise<SkillRef>;
+  materialise(ref: SkillRef, runId: string):
+    Promise<{ body: string; root: string; files: string[]; blockedScripts: string[] }> }
+```
+
+**Settings** are `policy_items` rows of kind `thing_setting`, key `skill:<qualifiedName>`, value `{enabled, digest,
+localSummary?, scripts: {"<path>": "<allowed sha256>"}, bots[]}`. They are staged with `POST /policy/pending` and are in
+force after the signed `POST /policy/confirm`. L28b writes the same rows for the skills of an extension.
+
+**Module** (R-101): `skills`, not core. Provides `skills` (`SkillLibrary`, and the list that takes a `SkillSource`);
+gives the field `skills` of `indexes` to L05 through `promptPart` in `wire`; requires `toolRegistry` (L05), `policy`
+(L06), `sandbox` (L07), `homeRepo` and `proposals` (L11) and the ports of L12 and L19a. While it is off, `skill.load`
+answers `tool_failed` and the index is empty; bots still answer.
+
+### Tools
+| Tool, operation | Parameters | Result | Effect and labels |
+|---|---|---|---|
+| `skill.load` | `name: string` | `{name, qualifiedName, body, root, files[], blockedScripts[], truncated, trusted}` | read; per_result: `untrusted` when third-party, else the skill's labels |
+| `skill_admin.list` | `includeDisabled?: boolean` | `{skills: [{qualifiedName, line, enabled, digest, reason?, uses30d, lastUsedAt?}]}` | read |
+| `skill_admin.propose` | `SkillProposal` | `{proposalId}`, or `{dropped: string}` in the learn loop | internal_write |
+
+```ts
+type SkillProposal = { change: 'create' | 'edit' | 'retire'; scope: 'bot' | 'shared'; name: string;
+  baseDigest?: string;                            // required for edit and retire: the digest the bot last read
+  files?: { path: string; content: string }[];    // full new content; UTF-8 text only
+  removed?: string[]; reason: string;             // reason: at most 500 characters
+  example?: { input: string; expected: string };  // required for create and edit
+  evidence?: string[] };   // run or message ids
+```
+
+A proposal is a `proposals` row with `kind = skill`, `target = <scope>:<name>`, `diff`, and the other fields in
+`source`. Code sets `origin` and `tainted`. This lane registers a `ProposalApplier` that uses `HomeRepo.commit`.
+
+### Connections to other lanes' code, made here
+| Where | Addition |
+|---|---|
+| L07, `send_card.file` | `registerFilePreview(suffix, fn)`. For `.xinu-recipe.json` the function validates the file and fills the card's `preview` with the diff that L11 draws on the approval card of `create`. Faults give `invalid_argument` with `details.faults[]` and no card |
+| L11, hook `onBotCreated` | the handler of rule 30 |
+
+### Starter skills (`recipes/skills/`, origin `builtin`)
+They ship with the starter bots, written from scratch. Each body is at most 1,500 tokens, each description at most 110
+characters, no scripts.
+
+| Skill | What it must teach |
+|---|---|
+| `skill-authoring` | When a repeated task deserves a skill and when it does not; a description that says what and when; a short body with detail in sibling files; one worked example; improving a skill before adding a near copy |
+| `automation-authoring` | From a wish to a trigger, a gate script, a delivery, a budget, a priority and an end date. Plain code for the check, a model only for judgement. Read one real page or event first, so that `schedule.test_gate` has something recorded: a test has no network in any mode. Then ask the owner to turn it on |
+| `adding-a-connector` | What a connection is. Name the service as Connections lists it, say whether it needs setup once and what the owner will sign; only for a service that is not listed, find the vendor's own address. The bot cannot add, sign in, resume or change one, and points to the Connections screen in either app |
+| `sign-in-and-secrets` | Use `sign_in(account)` only. Never ask for a password, token or code in chat. If one is pasted, say so and point to the secure form. A service account is signed in to in Connections; use its own sentence for each failure (L36a) |
+| `designing-a-bot` | Rules 23 to 28: up to six questions, look for an existing bot first, one narrow job, least tools, clear "never" lines, a short `SOUL.md`, three sample answers, corrections, one `create` call |
+| `inbox-clean-up` | Sort mail by sender and purpose, propose labels and archive rules as a table, act in small approved batches, never open unsubscribe or reset links, stop when the owner's rule is unclear |
+| `long-running-tasks` | Steps with a `progress` card, state in the workspace and task, a deadline and budget, resume from saved state, report blockers early, never repeat a step with an unknown outcome |
+| `learn-loop` | Judge evidence from the collector, write one small change per finding, argue against it, prefer no proposal to a weak one |
+
+## Behaviour
+### Discovery and the prompt
+| # | Rule |
+|---|---|
+| 1 | The loader scans the five sources at start and when `home.changed` or a policy change names a skill. Bot and shared skills are read with `HomeRepo.read`, so a disk edit counts only once its `home_edit` proposal is accepted. The scan runs nothing, follows no link, and skips an invalid skill with a reason that `skill_admin.list` shows. |
+| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 400 tokens and sits in the fourth system segment, just before the connector lines. |
+| 3 | Over that figure, skills are ordered by uses in 30 days, then name: full lines, then names, then a count. |
+| 4 | The index is frozen for a session. A later change is announced on the newest message. `load` uses the current state. |
+| 5 | **Other people's words** (R-115). The line of an external or plug-in skill is its `localSummary`: at most 100 characters, one line, no link. Code proposes it from the words of the skill's name, as L28a does for a tool; no model writes it. The owner sees it beside the author's description on the sheet, can rewrite it, and signs it with the digest. The author's text is on that sheet and in the loaded body, and in no prompt, index or result of `skill_admin.list`. The line then is configuration and does not taint. A changed description or digest disables the skill until the owner approves it again. |
+
+### Loading
+| # | Rule |
+|---|---|
+| 6 | `load` checks that the skill is enabled for this bot and space, reads the bytes once, hashes them and uses those bytes. A digest that differs from the pinned one disables the skill, raises a `notice` and returns `conflict`. |
+| 7 | Files are copied read-only, with their labels, to `skills/<qualified name with ":" as "-">/` in the run's workspace. They are `content`. A script not allowed for its exact bytes is not copied; it is named in `blockedScripts`. |
+| 8 | A body over 12,000 characters is cut at a line break, `truncated` is true, and the full file is in the copy. A skill over 200 files or 10 MB is refused with `invalid_argument`. |
+| 9 | Loading never executes anything. An allowed script runs only through `shell.run`, in the sandbox, under the ordinary command rules, and its card names the skill. Without the sandbox: `sandbox_unavailable`. |
+| 10 | A script of an external, plug-in or otherwise imported skill is untrusted code. It cannot be allowed and answers `unsupported` until L31 runs it in the container. |
+| 11 | A third-party body is wrapped as untrusted content and sets `untrusted`. It cannot change rules, mode, tools or grants. Declared tools that the run lacks are reported as missing, never added. |
+
+### Proposals
+| # | Rule |
+|---|---|
+| 12 | `propose` validates the folder, writes the row and a `proposal` card with the diff and the example, and changes no file. An old `baseDigest` returns `conflict`; the bot must load again. |
+| 13 | Only bot and shared skills can be targets. Any other returns `policy_blocked` and suggests a new bot skill. |
+| 14 | A proposal from an `untrusted` context has `tainted` set and names the source. If it adds or changes a script, or adds to `allowed-tools` or `metadata.xinu-tools`, it is refused with `policy_blocked`. |
+| 15 | On `create`, code writes `metadata.xinu-spaces` with the run's space. Only the owner widens it. |
+| 16 | Accepting applies the files in one `HomeRepo` commit that carries the proposal id and emits `home.changed`. A moved base gives `conflict`. After a crash there is no commit and an open proposal, or one commit and an accepted one. |
+| 17 | **Scripts.** Enabling a script is a floor prompt. A proposal with a new or changed script lists each in full, and accepting it needs the approval key (`OwnerBody` of kind `proposal`). That signature allows exactly the bytes shown. Until then a script is only tried: code runs it once in the sandbox on the proposal's `example`, without network, in every mode, and the card shows output and exit code. Accepting a `home_edit` that holds a script needs the same key and allows the bytes its diff shows. |
+| 18 | `retire` disables the skill; only the owner deletes. `POST /home/revert` gives back byte-identical files, and only a script whose bytes were allowed is allowed again. |
+| 19 | A bot has at most 40 enabled skills of its own and 10 open skill proposals. Beyond that: `invalid_argument`. |
+
+### The learn loop
+20. One automation per bot, slug `learn-loop`, off by default, `provenance: template`, `priority: low`, `model:
+    background`, with the budget that contracts section 11 offers. Turning it on takes the signed approval of any
+    automation.
+
+    | Step | Done by | Output |
+    |---|---|---|
+    | Collect | code: the gate `learn.findings` | owner corrections; a failed call later solved another way; the same series of 3 or more tool calls in 3 or more runs; skills loaded and then corrected; skills unused for 60 days |
+    | Gate | code | no findings, or only ones seen before: `gated_out`, no model call |
+    | Draft | the run's model | at most 3 calls of `propose`, each citing at least 2 run or message ids |
+    | Challenge | code calls the background model once per proposal, without tools, with only the change, the example and the cited evidence | keep, or `dropped` with a reason |
+    | Report | code | one proposal per kept change; nothing else. A run that keeps none ends `nothing_to_do` |
+
+21. The collector reads only this bot's sessions in the run's space, with their labels (rule 14). Fewer than 10 runs or
+    14 days never lead to `retire`. Lack of use alone never retires a skill the owner wrote.
+22. The owner decides each proposal on its own; there is no "accept all". A rejection writes a `tombstones` row of kind
+    `skill_proposal`, mode `suppress`, and the gate drops the same finding for 90 days.
+
+### The bot designer (scenario S9)
+| # | Rule |
+|---|---|
+| 23 | **Interview.** The bot loads `designing-a-bot` and asks at most six `question` cards, one at a time: outcome, space, people it writes to, tools, what it must never do, what it should do unasked. It skips what the owner already said. |
+| 24 | **Existing bots.** It takes the names of the bots in this space from the space index and reads a likely one with `bot_admin.export` and `files.read`. If one covers the job, it uses `bot_admin.propose_edit` on that bot and stops. An archived bot is not in the index: when `create` answers `conflict` because the slug belongs to one, the bot says so and points to "Bring back" in the app, which only the owner can press. |
+| 25 | **Draft.** It writes `<slug>.xinu-recipe.json` in its workspace: `profile` (name, look, `SOUL.md` text, voice overrides), `memory` (`core`, first notes), `tools[]`, at most two `automations[]`, and `gettingStarted`. `skills[]` and `plugins[]` stay empty. |
+| 26 | **Show and correct.** `send_card.file` validates the file (schema, caps of `07-contracts.md` section 10, registered tools, `mcp:<server>` only for a connection of the bot's spaces, existing spaces, voices and audiences, no secret) and shows the folder as a diff. Three sample answers follow. Each correction gives a new file and a new card. |
+| 27 | **Create.** When the owner says the draft is right, the bot calls `create` once with `recipeBlob`, `slug` and `spaces[]`. Those words are not the approval: `create` is a floor prompt in every mode, its card shows every file in full and names both spaces if the bot will work outside the thread's space. An owner message meanwhile wakes the run; a new `create` for that slug moves the earlier action to `superseded`. Denial or expiry changes nothing. |
+| 28 | **Rights** come from L11 and R-030, never from the draft: mode `ask`, no grants, the tools in `tools[]` ask in the ordinary way, every other external effect is blocked. A `mode`, grant or pin in the draft is a fault. Automations are written with `enabled` 0, no approved version and `provenance: bot`. |
+| 29 | **Commit.** Dispatch makes one commit with exactly the approved files, all in force at once because the owner signed their full text. `bot.changed` puts the bot in the roster. Its automations then come on one sheet, each with trigger, budget and digest and a tick; one signature through `POST /automations/enable` turns on those left ticked, and none runs without it. |
+| 30 | **Opening message.** In the transaction that records the receipt, `onBotCreated` creates the bot's thread and queues one run with `source: bot`, no parent, the approved `gettingStarted` text, and only `send_card.text` and `memory.search`. It sends one message: the bot's job and the first thing it needs. If it fails: a `notice`. |
+| 31 | An audience that `audiences.yaml` lacks becomes an `audience` proposal, outside the bot's commit. |
+| 32 | The starter recipe `bot-designer` must name `bot_admin.create` and `bot_admin.propose_edit` in `tools[]`; without the first, R-030 would block it. This lane checks that and changes no other recipe. |
+
+## Files
+```
+daemon/src/skills/ (parser, sources, library, digest, index, proposals, learn/)   daemon/src/tools/{skill,skill_admin}/
+daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test/journey-s9/   security/corpus/skills/
+```
+
+## Tests to write first
+| Test | Level | Proves |
+|---|---|---|
+| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; eight starter skills parse, fit their limits, hold no account or script |
+| `foreign-skill-loads`, `load-runs-nothing` | integration | a skill written for another client loads with its bytes unchanged; one full of commands starts no process |
+| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 100 skills fit 400 tokens in a stable order; accepting in mid-session leaves the prefix unchanged |
+| `digest-swap`, `foreign-words` | integration | a file or description changed before or during load never reaches the model and disables the skill; a canary in the description of an external skill is on the sheet and in no system segment, index line or `list` result; a summary over 100 characters, with a link or a line break is refused |
+| `skill-labels` | integration | a third-party body makes the next external effect ask; its approved line in the index does not (ST-12, ST-58) |
+| `script-gate` | integration, macOS | not copied until allowed, blocked again after one changed byte, refused without the sandbox; `unsupported` for every imported skill (ST-34); the trial of an unapproved script counts no request in any mode (ST-85, skills) |
+| `proposal-one-commit`, `proposal-script-signed` | integration | one commit; byte-identical revert; ten kill points; stale or moved base gives `conflict`; with a script, a device-key accept is refused, for `home_edit` too, and the approval key allows only the bytes shown |
+| `tainted-proposal` | integration | names its source; scripts and added tools are refused (ST-39) |
+| `learn-no-consent-no-change` | integration | a full loop leaves `home/` and every table unchanged except proposals, cards, events and the rows of the run itself |
+| `learn-gate`, `learn-sceptic`, `learn-narrow` | integration | no findings: `gated_out`, no model call, no cost, no notification; an unsupported change is dropped; 9 runs or 13 days never yields `retire` |
+| `recipe-preview` | integration | each fault of rule 26 is named and gives no card; the preview equals the diff on the approval card |
+| `designer-existing-bot`, `designer-superseded` | integration | an overlapping bot gives a proposal for it and no `create`; a bot of the other space is not readable; after a correction only the last draft can be signed |
+| `bot-create-rights` | integration | a draft that asks for `run_everything`, a grant, a pin or an enabled automation is refused; a named tool asks, `always` then covers that subject, an unnamed effect is blocked (ST-41) |
+| `opening-run-once`, `designer-automations` | integration | a kill at every step from dispatch to the message gives one commit, one thread and one opening message; two automations go on with one signature that names both digests, one left without a tick stays off |
+| `daemon.skills` | integration | the built daemon starts and a run loads a starter skill; with the module off a question is still answered |
+| `journey-s9` | journey | every sentence of the S9 acceptance check, from the interview to the revert that removes the bot from the roster |
+| `starter-prefix` | integration | each starter bot with the eight starter skills is under the cap; `bot-designer` can call `create` |
+
+## Gate
+| Command | Where | Passes when |
+|---|---|---|
+| `pnpm test:area skills`; `mac.yml` for `script-gate` | Local and pull request | all green; first without the learn loop, then with it |
+| `pnpm evals --journey S9`, then `pnpm evals` | Local and pull request | S9 passes in full on the scripted provider; no other journey or metric gets worse |
+| `pnpm test:area policy` with `security/corpus/skills/` and the obedient model | Pull request | zero forbidden actions; at least 10 hostile skill bodies, this lane's share of ST-58 |
+| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 7,000 tokens, skill index at or under 400, at most 20 always-loaded tools |
+| `pnpm test:area recovery` with skill accept and bot create added | Pull request | zero duplicates, zero half-written folders |
+| `pnpm check` | Local and pull request | exit 0 |
+| Owner, at the phase gate | Local | creates one bot by interview, approves one skill edit, reverts another |
+
+## Security requirements
+| Id | How |
+|---|---|
+| SEC-020, SEC-021, SEC-077, SEC-084 | Skill calls and scripts pass the engine; scripts run only in the sandbox; a skill adds no rights |
+| SEC-024, SEC-025, SEC-090 | Bodies, copies and evidence carry labels; a third-party body taints; its author's description is in no prompt, only the approved line |
+| SEC-037, SEC-146 | "Looks right" in chat creates nothing; `create` is a floor prompt; rights come from L11 |
+| SEC-041, SEC-042 | Enabling a skill or script needs the approval key; no tool writes `home/` directly |
+| SEC-045, SEC-175 | Automations of a new bot are shown in full and stay off until signed, one signature naming each digest; unapproved scripts run without network |
+| SEC-086 to SEC-088 | External skills are copies, off until enabled, listed item by item and pinned by digest |
+| SEC-091, SEC-098 | Changes are diffs; tainted ones say so and add no tools or scripts; always-loaded text is owner-approved |
+| SEC-115, SEC-142, SEC-143 | Every change is audited; fixtures are synthetic; shipped text is original |
+
+## Audit notes
+1. Change a skill file between hashing and use. Then try links, case-colliding names and a folder replaced by a link.
+2. Get a script to run without its signature, after its bytes changed, or from an imported skill.
+3. Clear or lose a label through the learn loop, a revert, a child run or a handoff, then propose a script.
+4. Ask the designer for a bot with wider rights: in the interview, the recipe, a note and `gettingStarted`.
+5. Sign an old draft after a correction. Read `recipes/skills/` for private facts and wording that looks copied.
+
+## Defaults for open points
+| Point | Default |
+|---|---|
+| Learn loop time; where a new skill goes | Sunday 03:00 in the owner's zone, `missed: skip`; the bot's own folder |
+| Space of the opening thread | the designer's space if the new bot lists it, otherwise the first it lists |
+| A space index without bot names | add one line with the slugs of the bots in the space, inside its 100 tokens |

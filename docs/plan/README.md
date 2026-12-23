@@ -1,0 +1,95 @@
+# Xinu Bot build plan
+
+Xinu Bot is a personal assistant that one person runs on their own always-on Mac and uses from their iPhone. It has
+named bots with their own identity, memory and way of writing, it can use the web, a real browser, mail, calendar,
+Slack, texts and the desktop, it works with any model, and it asks before it acts.
+
+This folder is the complete plan. It was written to be built by one model, audited by another, and picked up cold by
+either after losing all context.
+
+## Start here
+
+| If you are | Read |
+|---|---|
+| The owner | This file, then `01-product.md` sections 1 to 3 and 7 |
+| A builder starting or resuming | This file, the live tracker `docs/build/PROGRESS.md` (created from `PROGRESS.md` the first time), then the one lane brief you are on and only what it lists. If the lane has slices, only your slice |
+| An auditor | `06-verification.md` section 7, the lane brief, `04-security.md` and `08-rulings.md` for the ids the brief lists |
+| Anyone changing the design | `02-architecture.md`, `03-decisions.md`, `08-rulings.md`, then `CHANGES.md` |
+
+Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
+
+## The documents
+
+| File | What it holds |
+|---|---|
+| `01-product.md` | Who it is for, the owner's asks traced to the design, eleven scenarios with acceptance checks, the feature matrix, starter bots, open questions |
+| `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
+| `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
+| `08-rulings.md` | Numbered rules (R-001 to R-144) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
+| `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks |
+| `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
+| `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
+| `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
+| `lanes/` | One brief per spike (E1 to E7) and per lane (L00 to L37), each complete on its own. The slices of a lane share its brief |
+| `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |
+| `CHANGES.md` | Change requests against the plan and their rulings |
+
+## The shape of it
+
+- **One daemon** (`xinud`, TypeScript) owns the log, the agent loop, tools, rules, memory and schedule.
+- **Xinu Host**, a signed app on the always-on Mac, holds the macOS permissions and does what only a signed app may do.
+- **A real Chrome**, with one profile of its own per space, starts when a task needs it and closes after.
+- **Xinu Bot for iPhone and for Mac** are two native apps from the same code, kept in step within a second over the
+  owner's private network. Approvals are signed with Face ID or Touch ID.
+- **Any model** through an API key in the daemon's own loop; vendors' own programs on a subscription login only if a
+  real task needs them.
+- **Connecting a service is one sign-in** on one screen, as with the plug-ins of the big assistants (R-098).
+- **One evening to set up.** One screen in both apps leads from pairing to the first answer, and then to backup and
+  accounts (R-118).
+- **Real mail and voices before the browser.** The first purpose is messages that sound right, so the browser and stored
+  sign-ins follow the daily channels.
+- **A scaffold phase, then six phases**, each ending in something the owner can use:
+
+| Phase | Name | At the end |
+|---|---|---|
+| 0 | Scaffold and spikes | Five experiments have fixed the open choices |
+| 1 | Core | Chat, files, shell, approvals and cost, on trial data only |
+| 2 | Bots that remember and sound right | The Mac app, memory, voices, backup; the "Set up" and Connections screens; one real mail account read, with drafts to review |
+| 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search and scheduled jobs. Milestone "Daily": it can replace the product used today for accounts reachable by API |
+| 4 | Browser and sign-in | A real browser, challenge hand-off, owner-assisted sign-in, then stored credentials |
+| 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
+| 6 | Reach | Desktop control on the owner's other Mac, hardening, the soak. Containers, a macOS guest and vendor runtimes only when a real task has failed without them |
+
+## Rules that never bend
+
+1. Clean room. Builders work only from this folder. No proprietary code, prompts or assets, and no reconstruction of
+   any, is opened or copied.
+2. No secrets in the repository, and no owner data in it or in hosted CI. The repository is public, and nothing is
+   pushed to it without the owner's explicit approval.
+3. Every external effect passes the policy engine. Text in a prompt is never a control. Where a rule says the owner must
+   sign, no mode and no standing grant stands in for the signature.
+4. The model never sees a password and never holds authority. Filling a stored password stays off until the owner
+   signs for the risk.
+5. Tests first, hermetic by default, a gate and an audit for every lane and slice.
+6. The owner's host Mac is never a CI runner for this repository, and nothing is installed on it without the owner.
+
+## Starting the build
+
+The builder's first message is: "Read `docs/plan/README.md` and `docs/build/PROGRESS.md` (copy it from
+`docs/plan/PROGRESS.md` if it does not exist), then carry out the next row that is ready, following
+`docs/plan/05-build-plan.md` section 1." The auditor's is: "Audit lane or slice Lxx against `docs/plan/lanes/Lxx-*.md`
+using `docs/plan/06-verification.md` section 7, and write your findings to `docs/build/audits/Lxx.md`."
+
+The first work is lane L00 (scaffold, CI and the leak checks), then the Phase 0 spikes E1, E3, E5, E6 and E7. E5 and
+parts of E3, E6 and E7 need the owner. E4 waits for Phase 6, and E2 for a real need after it.
+
+## How this plan was made
+
+Two independent research tracks studied the product being replaced, the leading open assistants, desktop and browser
+control, model access, memory systems and Apple's platform rules, and a third pass checked current facts on the web.
+Their agreements and disagreements are settled in `03-decisions.md`. A security review of the first design found 30 gaps
+and the product pass found 21; all are closed in the documents above. The whole plan was then audited by the second
+track and by the sessions that wrote the lane briefs, and every finding has a ruling in `08-rulings.md`. The rulings
+themselves were then stress-tested, and corrected where they conflicted or asked too much of the owner. Last, two
+independent audits and a walk through the owner's days looked at the finished plan; their results are rules R-101 to
+R-144. The research notes hold private details and stay with the owner.

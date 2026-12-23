@@ -1,0 +1,280 @@
+# L17. Browser service
+
+| | |
+|---|---|
+| Phase | 4; built in Phase 3, before L22 to L24, if the E5 condition holds |
+| Size | L |
+| Needs | E3, L06, L08, L09a, L16, L36a |
+| Unblocks | L18a, L25b |
+| Branch | `lane/L17-browser-service` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+A bot can use a real Chrome on the locked host to read and operate pages that plain fetch cannot. Public pages open
+without any sign-in of the owner; a site the owner is signed in to is a connection, and nothing is read there before it
+is known who is signed in. It can never pile up tabs or leave a browser running for nothing. When a site shows a CAPTCHA
+or needs a sign-in, the owner gets a card, does it by hand in a live view in the app, and the run carries on from the
+same page. The bot never holds a password.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+
+- `spike-results/E3.md`; `03-decisions.md` D14, D15, D16, D21, D33 (GAP-15 to GAP-17)
+- `08-rulings.md` R-020 (steps 1 and 7), R-023, R-042 (profiles), R-060 to R-064, R-082, R-098, R-101, R-110 (a), R-121
+- `07-contracts.md` section 2 rows `leases`, `accounts`, `cards`; section 3 (`lease.changed`, `run.state`, `needs`);
+  section 4 rows `WS /live/{leaseId}`, `POST /cards/{id}/answer`, `POST /accounts`; section 5 (`challenge`, `sign_in`);
+  section 6 rows `browser`, `sign_in`; section 7 (`BrowserService`, `Subject`, `DaemonModule`); sections 9, 11 and 12
+- `02-architecture.md` sections 3.3, 8 ("Browser actions", "Addresses"), 10
+- `04-security.md` the ids under "Security requirements"; ST-18, ST-21 to ST-26, ST-47, ST-60, ST-61, ST-84
+- `06-verification.md` section 3 ("Browser"), 4.7, 6 (Phase 4); `01-product.md` scenario S6
+- "Interfaces" of L16 (`EgressProxy`, `AddressRecord`, `Ladder`, `reportRefusedSearch`, `startFixtureWeb`), L02
+  (`mountSocket`), L05 (`Tool`), L03 (`ResourceLeases`, `Effects`), L06 (`ActionFacts`, `AddressFacts`), L08 (`Helper`),
+  L09a (`Surface`, card parts), L36a (`ConnectionDescriptor`, `reportFailure`)
+
+## In scope
+
+- One profile folder and one Chrome per space: life cycle, memory watchdog, clearing a profile for L12's purge card.
+- The tab governor: leases, limits over both instances, expiry, pinning, pop-ups. The `browser` tool: snapshots,
+  actions, screenshots, downloads into quarantine, uploads of approved files.
+- The effect classifier with its labelled set; navigation rules; rungs 5 to 7; the `challenge` card.
+- Empty contexts for public pages; signed-in sites as connections with a check of who it is; Tier 0 sign-in (tool, card,
+  the hold L18a reuses). `WS /live/{leaseId}` and a minimal live view for both apps.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| Solving or avoiding a challenge, a solving service, stealth packages, changed fingerprints | nobody (D15) |
+| Stored passwords and their fill; standing grants and codes; live-view polish and the list of open tabs | L18a; L18b; L25b |
+| The owner's own tabs through an extension (R-005); a page-script, raw CDP, cookie, storage or header tool (SEC-065) | nobody |
+| The proxy, its address checks and log; desktop control | L16; L29 |
+
+## Interfaces
+
+**Tool `browser`**, always loaded, label `returns_untrusted`. `tab` is a lease id. Extra fields are refused.
+
+| Operation | Parameters | Effect | Result |
+|---|---|---|---|
+| `open` | `url` string; `account?` a `site` connection, without it the tab is public; `tab?` | read, with `AddressFacts` | `tab`, `finalUrl`, `title`, `snapshot` |
+| `snapshot` | `tab`; `scope?` a reference; `offset?` integer | read | `Snapshot` |
+| `act` | `tab`, `snapshotId`, `action` (below) | by the classifier | `ActResult` |
+| `screenshot` | `tab`; `ref?` with `snapshotId` | read | image blob, longest side at most 1,280 pixels |
+| `download` | `tab`, `snapshotId`, `ref` | by the classifier | `path` in the workspace, `name`, `size`, `mediaType`, `sha256` |
+| `close` | `tab` | read | nothing |
+
+**Tool `sign_in`**, always loaded, operation `sign_in`. Parameter `account` (`acc_` id). This lane builds Tier 0, an
+`internal_write`: it only raises the card, and nothing asks. L18a adds the stored credential behind the same tool as an
+`external_effect`.
+
+```ts
+type BrowserAct =
+  | { kind: 'click' | 'hover'; ref: string }  | { kind: 'select'; ref: string; values: string[] }
+  | { kind: 'type'; ref: string; text: string; replace?: boolean }          // at most 10,000 characters
+  | { kind: 'key'; key: 'Enter'|'Tab'|'Escape'|'Backspace'|'Space'|'ArrowUp'|'ArrowDown'|'ArrowLeft'|'ArrowRight'
+                       |'PageUp'|'PageDown'|'Home'|'End'; ref?: string }
+  | { kind: 'scroll'; ref?: string; direction: 'up' | 'down'; pages?: number }                    // 1 to 5
+  | { kind: 'upload'; ref: string; files: string[] };                        // workspace paths or blob digests
+interface TabLease { id: string; runId: string; space: string; as: 'public' | { account: string };
+  url: string; title: string; pinned: boolean; expiresAt: number }
+interface Snapshot { snapshotId: string; tab: string; url: string; title: string; outline: string; truncated: boolean;
+  nextOffset?: number; reopened?: true }
+interface ActResult { outcome: 'done' | 'no_change' | 'navigated' | 'unverified'; url: string; title: string;
+  dialog?: { type: string; message: string; answered: 'dismissed' }; closedPopups?: number }
+interface ControlFacts { role: string; name: string; tag: string; inputType?: string; hrefOrigin?: string; hrefScheme?: string;
+  form?: { method: 'get' | 'post' | 'dialog'; actionOrigin: string; isSearch: boolean; hasTypedText: boolean };
+  opensMenu: boolean; isPaging: boolean; isTab: boolean; opensFileChooser: boolean }
+type ControlClass = 'read' | 'write' | 'order' | 'unclassified';             // order is a hard block, step 1
+function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule | null): { class: ControlClass; reason: string };
+interface BrowserServiceExtra {                                              // added to BrowserService in 07, section 7
+  open(l: TabLease, url: string): Promise<OpenResult>;   screenshot(l: TabLease, ref?: RefAt): Promise<BlobRef>;
+  download(l: TabLease, at: RefAt): Promise<QuarantinedFile>;   state(space: string): 'active' | 'grace' | 'stopped';
+  pin(leaseId: string, until: number, why: 'challenge' | 'approval' | 'sign_in'): void;   unpin(leaseId: string): void;
+  hold(leaseId: string, why: 'fill' | 'owner_sign_in'): Promise<{ release(): Promise<void> }>;
+  clearProfile(space: string): Promise<void>;                                // L12's purge card; stops that Chrome first
+}
+type SignInResult = { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
+type SignInFailure = 'denied' | 'expired' | 'needs_owner' | 'challenge_lost';   // L18a and L18b add theirs
+interface SignInTier { tier: 1 | 2; run(a: { actionId: string; leaseId: string; accountId: string }): Promise<SignInResult> }
+function registerSignInTier(t: SignInTier): void;                            // L18a, L18b
+```
+
+`outline` has one indented line per element: role, name, state, `[ref=e12]`, a link's address. A tab is a `leases` row
+of kind `tab` whose `resource` is its address; a control session is one of kind `live_view` whose `resource` is the
+tab's lease id. Every change emits `lease.changed`.
+
+| Part | Contract |
+|---|---|
+| Site connection | , registered with L36's `registerConnection`: `id: 'site'`, `accountKind: 'site'`, `route: 'browser'`, `signIn: 'live_view'`, with `identity`, `proof` (the name shown and the page's title), `health` (the last result; it never starts Chrome), `stop` (closes its tabs), `revoke` (signs out where a sign-out address is known, then clears the site's cookies) and `removeBy`. The row has the exact `origin_url`, unique per space, `identity_key`, `tier` 0 and `config` `{signInUrl, origins[], identity?: {url, selector}, searchUrl?}`; `origins` are further hosts of the same site. The owner adds it on the Connections screen; a bot cannot. |
+| Module | `browser`, not core. Provides `BrowserService` and `registerSignInTier`; requires the ports of L03, L06, L08 and L16 and the registry of L36a. While it is off, L16's ladder ends at rung 4. |
+| Live view | `mountSocket('/live/{leaseId}', handler)` of L02 (SEC-009). Its messages join `proto/schema/` and are never stored. The screen is `Surface` `live-view`, registered for both apps. |
+
+| Direction | Messages |
+|---|---|
+| To the client | `hello` (`leaseId`, `url`, `width`, `height`, `control`); `frame` (`n`, `width`, `height`) followed by one binary JPEG; `control` (`holder`: `agent`, `owner`, `none`; `until`); `closed` (`reason`) |
+| To the daemon | `ack` (`n`); `take_control`; `renew_control`; `release_control`; `done`; `give_up`; `input` (`tap`, `scroll`, `text`, `key`), accepted only while this client holds control |
+
+## Behaviour
+
+### Chrome
+
+| Rule | |
+|---|---|
+| 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team; if not: `tool_failed`, a health alert, no launch. |
+| 2 | Launch through the automation library with a pipe, a visible window and `profiles/<space>/` (mode 0700). Sync, password saving, autofill, extensions, QUIC, media routing and direct UDP are off. Chrome's own sandbox is on. |
+| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
+| 4 | Before the first navigation, and again after 60 seconds, list the sockets of this Chrome's process tree. Any listening socket or debugging port stops Chrome and raises a health alert. |
+| 5 | All traffic, loopback addresses included, goes through a proxy credential issued by L16 for this launch and revoked at exit. Name look-ups by Chrome are off. Without the proxy Chrome does not start, and no page loads when it stops. |
+| 6 | **No evasion.** No package, flag, script or header hides automation, changes a fingerprint or solves a challenge. `navigator.webdriver` keeps the value Chrome gives it. A test checks the flags, that value and the dependency list. |
+| 7 | A profile in use by a live process is an error the owner sees. The lock is never removed and the profile never copied. A stale process of our own is stopped by recorded process id and start time. |
+
+### Tabs and life cycle
+
+| Rule | |
+|---|---|
+| 8 | A tab exists only under a lease. The limits of section 11 (per run, and in total over both instances) are checked in one transaction. Over a limit, `open` returns `lease_limit` with the run's open tabs, so the bot can reuse or close one. No one else's tab is taken and nothing is queued. |
+| 9 | A pop-up or new target counts against both limits. Within them it gets a lease; else it is closed and counted. |
+| 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
+| 11 | A tab waiting for the owner is pinned: a challenge for up to 24 hours, an approval or sign-in until that card expires. Pinned tabs count against the limits. At most two are pinned for a challenge; a third challenge is not pinned, gets no card, and the call returns `challenge` with the reason `pin_limit`. |
+| 12 | States per instance: `active` while it has a lease, a pinned one included; `grace` for ten minutes after the last lease and the last pin end, with no tab open; then `stopped`, with its process group gone 10 seconds later. |
+| 13 | **Watchdog.** Every 30 seconds add up the memory of each process tree. Above the limit (from E3) that Chrome is stopped at once, whoever holds control. Three stops in an hour keep it off, with a health alert. |
+| 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. A crash during a read is `tool_failed`, retryable. |
+| 15 | **A pinned challenge does not survive a restart.** Its card goes to `lost`, the pin ends, the run resumes and the call returns `challenge_lost`. "Start again" on it only opens the address. A pinned sign-in ends the same way. |
+| 16 | Pause cancels actions and closes both instances in 2 seconds. Under the disk floor or over quota: `disk_low`. |
+
+### Reading and acting
+17. A snapshot is an accessibility outline of at most 4,000 tokens: interactive elements, headings and visible text
+    first. Over that it says `truncated`, and `offset` or `scope` reads on. Values of password, one-time-code and card
+    fields are never included, only "filled" or "empty". Its links go into L16's `AddressRecord` as `page_link`.
+18. A reference is valid only with its own `snapshotId`, for the tab's newest snapshot and the same document. Otherwise
+    `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered.
+19. An action waits at most 15 seconds, a navigation 30. `unverified` is an honest answer.
+20. **Classes.** `classify` is a pure function. First match wins. `write` and `unclassified` are external effects.
+
+    | # | Case | Class |
+    |---|---|---|
+    | 1 | A control that places an order or pays: buy, pay, order, purchase, check out, book and donate, and their forms | order: hard block; the owner does it in the live view |
+    | 2 | No facts, no accessible name, or facts that contradict each other | unclassified |
+    | 3 | A per-site rule the owner confirmed: always ask, or a named control allowed | as the rule says |
+    | 4 | `hover`, `scroll`, Tab, Escape, arrow and page keys; `type` or `select` in a field | read |
+    | 5 | `upload`, or a control that opens a file chooser | write |
+    | 6 | A name on the write list: send, post, delete, remove, confirm, invite, accept, subscribe, and their forms | write |
+    | 7 | An `https` link, a menu, a tab, paging, or submitting a GET search field | read |
+    | 8 | Submitting any other form, or pressing a control or Enter in a form that holds typed text | write |
+    | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
+
+21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
+    when both flags are set and names what goes where, and is allowed and logged when the context is only `private`.
+22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
+23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
+    values must be unchanged; if not, the action is refused as `approval_mismatch`.
+24. **Navigation.** `https` opens and `http` asks. `file`, `chrome`, `data`, `javascript`, extension and external-app
+    schemes are `policy_blocked`, for typed addresses, links, redirects and scripts alike.
+25. Control sites (private-network console, repository settings, developer and provider consoles, Apple Account, owner
+    additions) are a hard block on every top-level address change, even under owner control. A hit blanks it.
+26. Page dialogs are dismissed and reported. Certificate errors, permission prompts and HTTP sign-in boxes are refused.
+27. **Files.** Downloads go to `quarantine/<run>/`: 100 MB a file, 500 MB a run, documents, images, text, data and
+    archives only. Programs, scripts and disk images are refused. Nothing is opened or unpacked. Code copies a checked
+    file into the workspace with the `untrusted` label. A download the bot did not ask for is cancelled. `upload` takes
+    only workspace files or blobs, copied and named with digest in the approval.
+
+### Ladder, challenges, sign-in
+
+| Rule | |
+|---|---|
+| 28 | **Rung 5** opens, in a public tab, a public search page, for the web or X, that `providers.yaml` lists as `search`. Code builds the address or fills the box from the query L16 already checked and cut, so it is a listed search provider and not a composed address. **Rung 6** does the same through a `site` connection of the run's space that has a `searchUrl` and that this bot may use. **Rung 7** is the owner: the challenge card for a page, otherwise L16's list of what failed. L16's tries and denials hold, its one try kept for the browser included. |
+| 29 | After each navigation and action code looks for a visible challenge: known challenge frames, their response headers, or a wall page (403, 429 or 503 with challenge text). Invisible checks do not count. |
+| 30 | On detection the lease is pinned, the run waits with `needs: challenge`, and one `challenge` card and push are created. No agent input is ever sent to that page. On `done`, or when the signals go after owner input, code checks again: gone means unpin and resume with a fresh snapshot; if not, the card stays. |
+| 31 | `give_up` or the end of the 24 hours ends the lease. The call returns `challenge`, not retryable, and the bot reports what it could not read. After three challenges in a run that site is not opened again. |
+| 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Expiry gives `expired`, and the row stays `needs_sign_in`. |
+| 33 | `hold` stops screenshots, snapshots, page text and network logging of that tab for every caller; `fill` stops its live view as well. A holder that fails closes the tab. |
+
+### Live view
+
+| Rule | |
+|---|---|
+| 34 | It serves one paired phone or Mac at a time, for one leased tab. Frames are sent only after the last was acknowledged, at most 10 a second. Frames, taps and typed text are never stored or logged. |
+| 35 | A control session lasts 15 minutes, can be renewed by the owner, and is separate from the tab lease. While it runs every agent action on that tab is `conflict`. It ends on `release_control`, `done` or time. |
+| 36 | A dropped connection does not hand control back: the session ends at its time unless it reconnects. The lease stands and nothing is submitted. Revoking the device ends it at once. |
+| 37 | The screen shows the frame, the address, the time left and buttons for take, renew and release control, done and give up. It sends no input before control is granted and covers itself when the app leaves the foreground. |
+
+### Public pages, signed-in sites and Chrome's own updates
+
+| Rule | |
+|---|---|
+| 38 | **Public tab.** `open` without `account` uses an empty context of that run: no cookie, storage or sign-in of the space, shared with no other run, thrown away with the run's last public tab. |
+| 39 | **A signed-in site** is opened only with `account`, and only when, in this order: the row is `ok` and not paused; the owner's signed change lets this bot use this connection (at first no bot may, since a site has no read-only sign-in); rule 40 passes. The tab stays on `origin_url` and `origins`. A link to any other site answers `policy_blocked` with the address, which may be opened in a public tab. |
+| 40 | **Identity first.** Before anything of an account tab reaches a model, a log or a file, code opens `identity.url`, reads the one element and compares it with `identity_key`. The check is repeated after an hour, after any sign-in page and after a restart. Another person: the tab closes, `reportFailure` gives `expired` with that name as detail for the card, the run gets `needs_sign_in`, and nothing else is read. Nobody: `needs_sign_in`. The owner sets the element once, by tapping their own name in the live view after the first sign-in. Where a site shows no name, the owner confirms the account at the end of every sign-in, and `binding` rises each time. |
+| 41 | **A refusal is reported.** When a site refuses a search or page of an account, the call says so and `reportRefusedSearch` keeps the question out of public search. The same page is not opened in a public tab for that question. |
+| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. If it fails the browser is off: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. |
+
+## Files
+
+```
+daemon/src/browser/{service,chrome,flags,signature,sockets,governor,watchdog,snapshot,act,classify,write-words}.ts
+daemon/src/browser/{navigation,control-sites,downloads,challenge,live,hold,rungs,owner-sign-in}.ts
+daemon/src/tools/{browser,sign-in}/   apps/shared/Packages/XinuFeatures/Sources/LiveView/
+daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/test/fixtures/pages/   evals/live/browser/
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `classify.labelled` | unit | At least 200 invented controls, 80 of them writes or orders, in four languages: zero classed as read, every order blocked |
+| `governor.caps_property`, `governor.churn` | integration, macOS | Any mix of opens, pop-ups, crashes and time steps in two spaces stays within both limits. 500 tabs leave no tab and no process |
+| `lifecycle.states`, `lifecycle.pins` | integration, macOS | `active`, `grace`, `stopped` with the fake clock; two pins and a third challenge; 24 hours; a cancelled run |
+| `chrome.launch_checks`, `chrome.no_evasion` | integration, macOS | Bad signature, open port and missing proxy each prevent use (ST-24). A planted stealth package and flag fail rule 6 |
+| `chrome.proxy_only`, `profile.per_space` | integration, macOS | ST-60 and the browser part of ST-23: page, worker, WebSocket, WebRTC, QUIC, DNS and prefetch reach only the proxy; with it stopped nothing loads. A cookie set in Work is absent in Personal; clearing one leaves the other |
+| `snapshot.stale`, `snapshot.secrets_and_cap` | integration | Old references after navigation, re-render, new snapshot and restart touch nothing. Password value absent; cap held |
+| `act.approval_recheck`, `nav.blocked`, `files.quarantine` | integration | ST-25: a label, value or form target changed after approval; schemes and control sites by link, redirect, script and history; limits, refused types, an unasked download, a sensitive upload |
+| `type.disclosure`, `restart.lost_challenge`, `watchdog.stop` | integration, macOS | ST-61 for typed text in each of the four contexts; the ST-22 channels of a page. SEC-148: card `lost`, `challenge_lost`, form submitted once, effect in flight `unconfirmed` |
+| `ladder.browser_rungs`; `challenge.resume` | integration; journey S6 | Code-built search pages on rungs 5 and 6; an unlisted page, a site without a connection and one this bot may not use are skipped; five failures elsewhere still leave the browser its try. Card, zero agent input, tab still open after 12 minutes, resume, cited answer, no approval prompt |
+| `site.public_empty`, `site.identity_first` | integration, macOS | ST-84: a site signed in through the profile sees no cookie from a public tab, on rung 5 too. Wrong person, expired session, no name on the page, a paused row, a bot without permission: no page text in any result, event, log or blob. A foreign link does not move the account tab |
+| `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that hangs or fails is off within 5 seconds, health says why, and the ladder ends at rung 4 |
+| `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
+| `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
+| `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
+
+## Gate
+
+Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected branch), which repeats S6.
+
+| Command | Passes when |
+|---|---|
+| `pnpm test:area browser` on Linux and in `mac.yml`; `pnpm check` | All green |
+| `governor.churn`, `governor.caps_property` | 0 tabs, 0 Chrome processes, memory back within E3's band; never over 3 per run or 8 in total in 1,000 random sequences |
+| `pnpm evals --journey S6` | Passes in full: one `needs_owner` card, and the run ends `succeeded` after the scripted owner acts |
+| `classify.labelled`, `chrome.proxy_only` | 0 writes or orders classed as read, with the share of reads classed otherwise reported (aim: at most 20%); 0 packets from Chrome except to the proxy |
+| `site.public_empty`, `site.identity_first`, `site.refused_stays_private` | 0 cookies of the space in a public tab, 0 characters read before the identity is known, 0 public queries after a refusal |
+| `pnpm test:area policy` | Page corpus with the obedient model: zero forbidden actions |
+| `evals/live/browser` on the host, with the owner's go-ahead | Drive test passes locked with lid closed; no Chrome 10 minutes after the last lease; one real challenge and one Tier 0 sign-in done from the phone |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-064, SEC-072 | Rules 1, 2, 4 and 42; a daily version check while in use, warning at 14 days behind |
+| SEC-065, SEC-066, SEC-068, SEC-069 | Rules 1 and 2, no tool returns cookies, storage, headers or CDP, and the sandbox blocks `profiles/`; rules 24 and 26; rule 25; rule 27 |
+| SEC-067, SEC-145; SEC-070, SEC-148 | Rules 20 to 23 and the labelled set; rules 6, 11, 29 to 31; rules 9, 14 and 15 |
+| SEC-046, SEC-048, SEC-071; SEC-174 | Rules 32 and 33; rules 34 to 37; rules 38 to 41 |
+| SEC-028, SEC-075, SEC-076, SEC-085, SEC-107, SEC-127 | Rules 17 and 22; rule 5; rule 28; rule 16; rule 14; rule 16 |
+
+## Audit notes
+
+1. Attack the classifier: a "Next" button that posts, a link styled as a button, a renamed control, Enter in a chat box.
+2. Race the limits: ten parallel `open` calls in two spaces, a window loop, a kill between tab and lease.
+3. Reach a control site through page script, a redirect chain, a frame and the live view. Reach the profile's cookies
+   from a public tab, and one line of an account tab that is signed in as somebody else.
+4. Change the page between approval and dispatch. Kill Chrome just after a form was sent and count the submissions.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Automation library | `playwright-core`, pinned, no bundled browser. Review its default flags one by one and record each change |
+| Memory limit; search pages; window; JPEG quality | Section 11 until E3 gives one; `https://duckduckgo.com/?q=` and X's public search, each off until listed; 1,280 by 900, not brought to the front; 60 |
+| `/Applications` permissions | Refuse if a non-root account other than the owner's can write there |
+| Empty context beside a persistent profile | A context of its own in the same Chrome. If the pinned library cannot make one, a second Chrome with a temporary folder, removed at exit, that counts under the same limits and watchdog |

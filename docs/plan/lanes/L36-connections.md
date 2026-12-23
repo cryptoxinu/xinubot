@@ -1,0 +1,349 @@
+# L36. Connections
+
+| | |
+|---|---|
+| Phase | L36a: 2. L36b: 3 |
+| Size | L36a: L. L36b: S |
+| Needs | L36a: E5, L09b, L11, L35a. L36b: L28a, L36a |
+| Unblocks | L36a: L20a, L36b, L37, and every connector lane of Phase 3. L36b: L33 |
+| Branch | `lane/L36a-connections`, `lane/L36b-directory` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+The owner connects mail, calendars, chat, files, Apple data, model providers and any other service from one screen,
+**Connections**, in both apps: pick the service, pick Work or Personal, sign in on the service's own page, see
+"Connected" with proof. Every connector registers one descriptor; the screen, the sign-in flow, renewal, health,
+catch-up and removal are built once here and never again for each connector (R-098). L36b adds the shipped directory of
+official MCP servers that were checked to work, so a service is found by name and never by address (R-099).
+
+## Slices
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L36a, connections | 2 | E5, L09b, L11, L35a | 1 to 30, 41 to 51 | group A | table A | list A |
+| L36b, directory | 3 | L28a, L36a | 31 to 40 | group B | table B | list B |
+
+## Read first
+- `08-rulings.md` rules R-005, R-018, R-020 to R-029, R-061, R-065, R-095 to R-101, R-105, R-110, R-114, R-115, R-118,
+  R-120, R-124, R-126.
+- `07-contracts.md` section 2: `accounts`, `client_ops`, `cursors`, `policy_items`, `automations`; section 3:
+  `connection.changed`, `health.changed`; section 4: "Transient routes", `GET /setup`, the `/accounts`, `/policy`,
+  `/secrets` and `/cards` routes; section 5: `sign_in`, `notice`; section 7: `Connector`, `ConnectionView`,
+  `DaemonModule`, `registerSystemJob`; section 8: the `secret_` operations, "Secret names"; sections 9, 11, 12.
+- `04-security.md` SEC-041, SEC-047, SEC-075, SEC-086, SEC-088, SEC-090, SEC-110, SEC-125, SEC-142, SEC-145, SEC-149 to
+  SEC-154, SEC-156, SEC-170, SEC-171; section 5.2, the row "Connector needs sign-in again"; tests ST-10, ST-30, ST-58,
+  ST-61, ST-62, ST-65, ST-66, ST-77, ST-78, ST-79.
+- `06-verification.md` sections 4.9 and 6, and S11. `03-decisions.md` D20, D25, D26, D32, D37.
+- "Interfaces" of L09 (`CardModule`, `CardPart`, `SystemAction`, `CardHarness`, rule 35 for the secure form, the screen
+  "Set up"), L11 (spaces, `bot_permission`), L35 (`KeyVault`, `LinkOpener.consent`, the parity test and its one listener
+  file); for L36b, L28 (`stageServer`, `ToolsSheet`, a connector's `policy_items`, rules 4, 16 and 32) and L16
+  (`EgressProxy`).
+- `spike-results/E5.md`: the redirect each provider accepted, whether scopes and `iss` come back, and whether one
+  registration serves several accounts.
+
+## In scope
+- **L36a.** The descriptor registry and its build check; the `oauth` module and the account routes; the Connections
+  screen and connect flow in `XinuFeatures`, for iPhone and Mac; the guide runner with the guides for the owner's suite
+  and Slack; the root of that suite; identity claim, proof, health, renewal, catch-up, pause, remove and revoke; the one
+  "needs you" card; the row `accounts` of "Set up"; descriptors for model providers (key); the fake authorisation
+  server.
+- **L36b.** `directory.json` with its tools and probe, search by name, one-tap connect, the client metadata document.
+
+## Out of scope
+| Not here | Owner |
+|---|---|
+| What a connector reads, sends or triggers on; its scopes; its descriptor's content | L20a, L20b, L21, L22, L23, L37 |
+| The MCP client, tool rules, the two-signature flow for a pasted server, local servers | L28a |
+| Site accounts and stored passwords (they register a descriptor with `signIn: 'live_view'`) | L17, L18 |
+| The secure form, the card framework, the seams, the signer; the screen "Set up"; purging what a connection read | L09, L35; L09b; L12 |
+| The second suite, Google or Microsoft 365 | Built here, in L20a and in L21 when the owner has such an account (R-126) |
+
+## Interfaces
+No table, event, route, card kind or signed body is added. What the routes of 07 section 4 carry is fixed here.
+
+```ts
+// daemon/src/connections/registry.ts (L36a). A connector kind without a descriptor fails `pnpm check`.
+interface ConnectionDescriptor {
+  id: string; name: string; aliases?: string[]; suite?: string;     // 'google_mail', 'Mail'; suite: its Suite
+  group: 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';  accountKind: string;
+  route: 'built_in' | 'mcp' | 'plug_in' | 'browser';   // R-099, first that works
+  signIn: 'oauth' | 'key' | 'code' | 'mac_permission' | 'live_view' | 'none';       // none: a server without sign-in
+  redirect?: 'app_scheme' | 'loopback';  registration?: string;     // oauth only; id of the SetupGuide, 'google'
+  can: { reads: string[]; asks: string[] };            // owner's words: 'Read and search mail', 'Send mail'
+  signInLasts?: SignInLasts;  keyPage?: string;        // signIn 'key': the page that makes the key
+  entries?: { name: string; label: string; secret: boolean; default?: string; optional?: boolean }[];   // 'key' fields
+  oauth?(a: Account, use: 'read' | 'read_write'): OAuthRequest;
+  granted?(a: Account, c: Credentials, scopes: string[] | null): Promise<'yes' | 'no' | 'unknown'>;     // rule 43
+  identity?(a: Account, c: Credentials): Promise<Identity | null>;     // null: the service names no account
+  proof(a: Account, c: Credentials): Promise<Proof>;
+  health(a: Account, c: Credentials): Promise<ConnectionReason | null>;          // one cheap read; null is healthy
+  catchUp?(a: Account): Promise<void>;                 // resume from `cursors`; called on every return to ok
+  ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;      // L37a
+  revoke?(a: Account, c: Credentials): Promise<void>;  // end the access at the service
+  stop?(a: Account, reason: string): Promise<void>;  forget?(a: Account): Promise<void>;     // before a pause answers;
+                                                       // when the row goes. choices: chats the owner may list
+  choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
+  removeBy?: string }                                  // words: where the owner ends the access by hand
+// What is being tried, or what is in force. A descriptor never picks a bundle itself.
+interface Credentials { token(): Promise<string>; entry(name: string): string | undefined }
+type SignInLasts = { days: number; counted: 'from_sign_in' | 'from_last_renewal' };      // the second moves at rotation
+// A suite ('google', 'microsoft'): one entry, one consent, one bundle, registered here (rule 50). A part's descriptor
+// names it in `suite` and gives `oauth`, `granted`, `proof`, `health`; the rest is the suite's. L20a, L21: their parts.
+interface Suite { id: string; name: string; aliases?: string[]; registration?: string;
+  redirect: 'app_scheme' | 'loopback'; signInLasts?: SignInLasts; removeBy: string;
+  identity(a: Account, c: Credentials): Promise<Identity>;  revoke?(a: Account, c: Credentials): Promise<void> }
+interface Identity { service: string; tenant?: string; principal: string;     // hashed into accounts.identity_key;
+  shown: string; managed?: boolean; organisation?: string }      // key service: server and login. managed: if known
+interface Proof { account: string; item: string }      // plain text for the owner; not stored, never sent to a model
+interface SetupGuide { id: string; name: string; ownedBy: 'personal_account' | 'organisation'; minutes: number;
+  place: string; steps: SetupStep[] }                  // place: "Google's developer console"
+type SetupStep = { say: string } & (
+  | { kind: 'open'; url: string }                      // a page of the service, in the system browser; url or run
+  | { kind: 'copy'; value: string }                    // 'own': the descriptor's ownStep answers. copy: to paste there
+  | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }     // into the secure form
+  | { kind: 'check'; run: 'registration' | 'reachable' | 'own' } | { kind: 'sign'; key: string }     // rule 14
+  | { kind: 'admin'; request: string });               // a message to copy and send to an administrator
+type SignInFailure = 'expired' | 'revoked' | 'denied_by_owner' | 'more_access_needed' | 'client_not_accepted'
+  | 'issuer_changed' | 'server_unreachable' | 'key_missing' | 'key_rejected' | 'not_supported';      // L28a uses these
+type ConnectionReason = SignInFailure | 'admin_must_approve' | 'already_connected' | 'setup_incomplete'
+  | 'restore_not_proven' | 'drill_overdue' | 'host_permission';
+function registerConnection(d: ConnectionDescriptor): void;  function registerSuite(s: Suite): void;   // in `wire`
+function registerConnectionSource(kind: string, s: { list(): ConnectionDescriptor[];           // offered: the directory
+  get(a: Account): Promise<ConnectionDescriptor | null> }): void;      // of a row that exists: L28a, rule 1
+function registerGuide(g: SetupGuide): void;  function registerConnectGuard(name: string, g: ConnectGuard): void;
+function reportFailure(accountId: string, reason: ConnectionReason, detail?: string): void;   // a connector's only way
+type ConnectGuard = (space: string, d: ConnectionDescriptor) => ConnectionReason | null;
+// daemon/src/connections/oauth.ts
+interface OAuthRequest { use?: 'read' | 'read_write'; scopes?: string[]; issuer?: string; resource?: string;
+  issAdvertised?: boolean;                             // the server says that it sends `iss` (rule 7)
+  client?: { kind: 'metadata_document'; url: string } | { kind: 'dynamic' } | { kind: 'own_app' } }  // else the guide's
+type Redirect = { kind: 'app_scheme' } | { kind: 'loopback'; port: number };     // reserved by the app before `start`
+interface OAuthStart { url: string; state: string; expiresAt: number; show: 'open' | 'code' }    // code: L37b
+type Choice = 'move' | 'keep' | 'cancel';  type SignInAnswer = { status: 'connected'; proof: Proof } | {
+  status: 'pending_identity'; choiceId: string; why: 'space' | 'other_account'; shown: string; until: number;
+  choices: Choice[] };                                 // choiceId: 16 random bytes, rule 47
+interface OAuth { start(accountId: string, q: OAuthRequest, r: Redirect): Promise<OAuthStart>;
+  finish(accountId: string, r: { state: string; code: string; iss?: string } | { state: string; error: string }
+    | { choiceId: string; choice: Choice }): Promise<SignInAnswer>;
+  token(accountId: string): Promise<string>;  credentials(accountId: string): Promise<Credentials> }     // in force
+// The bundle connector.<account id>, and the entry `oauth` of mcp.<server id>. Only the slot that the row names counts.
+interface Bundle { registration?: Record<string, string>; entered?: Record<string, string>;   // entered: not tried yet
+  slots: Record<number, { tokens?: JsonObject; entries?: Record<string, string> }> }
+// accounts.config.connection (no secrets). State, pause flag, identity key, binding and generation are columns.
+interface ConnectionState { service: string; inForce: number;       // number of the slot in force; 0: never connected
+  reason?: ConnectionReason; shown?: string; guide?: string; setupStep?: number; since: number;
+  deadlines: { kind: 'sign_in' | 'grant'; at: number }[]; lastSync?: number; lastCheck?: number;
+  suite?: string;                                      // on a part's row: the id of its row of kind `suite`
+  localOnly?: true;                                    // on a `removing` row: rule 24 without the service, R-141
+  slotsUnknown?: true }                                // set by a rollback without a note: no slot is cleaned, R-141
+interface ServiceView { id: string; name: string; aliases: string[]; group: string; route: string;      // beside 07's
+  setup: 'none' | 'once' | 'done'; minutes?: number; place?: string; signInLasts?: number;      // ConnectionView
+  available: boolean; note?: string }
+// daemon/src/connections/directory.ts (L36b). directory.json is an array of these, shipped inside the signed build.
+interface DirectoryEntry { id: string; name: string; aliases: string[]; group: string; origin: string; path: string;
+  kind: 'oauth' | 'key' | 'closed'; issuer?: string; issAdvertised?: boolean;                    // issuer: oauth only
+  registration?: 'metadata_document' | 'dynamic' | 'own_app'; guide?: SetupGuide; signInLasts?: SignInLasts;
+  tools: { name: string; toolDigest: string; summary: string; description: string; schema: JSONSchema;   // our words
+    effect: 'read' | 'external_effect'; readsPrivate: boolean }[];
+  source: string; recorded: string; note?: string }    // source: the vendor's own page; recorded: a date
+```
+
+**Module** (R-101): `{ name: 'connections', core: false }`. It provides the port `connections` (`OAuth`, the views, the
+row of "Set up"). It requires L08's helper client, L11's spaces, L06's policy engine and L03's action states; L19a's
+holds and L09b's `setupRows` are optional until those lanes exist. `work` repairs rows first (rules 24, 26 and 49), then
+renews, then checks health. L36b adds no module of its own.
+
+| Route of 07 | Body and answer fixed here |
+|---|---|
+| `GET /accounts` | `{accounts: ConnectionView[], services: ServiceView[]}`. `services` is every descriptor and, from L36b, every directory entry. The apps search it locally. With `choices=<account id>` it adds that descriptor's `choices`, at most 200, as plain text for the owner only |
+| `POST /accounts` | `{clientOpId, service, space, label?, parts?, suite?, definition?}`. `service` is a descriptor or a suite; `definition` is L28a's, for a server added by address or by a plug-in; `parts` are the parts switched on (all by default); `suite` is the id of an existing suite row, to add one part. Creates the rows as `needs_sign_in`; answers them and `next` as in `ConnectionView`. For a server added by address the first is `signature` (L28a's sheet) |
+| `POST /accounts/{id}/oauth/start` | `{clientOpId, redirect: Redirect, use?}`; answers `OAuthStart`. A later start for the same account ends the earlier one |
+| `/oauth/finish` | `{clientOpId, state}` with `code` and `iss?` or with `error`, or `{clientOpId, choiceId, choice}`; answers `SignInAnswer`, or an error with `details.reason` |
+| `/reauth` | `{clientOpId, mode: 'check' \| 'sign_in', use?, redirect?}`. `check` tries values just entered (rule 12), else runs `health` and `proof` now; it answers `SignInAnswer`. `sign_in` answers `OAuthStart` |
+| `POST /secrets/{name}` | For `connector.<account id>`: one entry of a guide or one key, as `{entry, value}`. It lands under `entered` and changes nothing else in the bundle. L36a adds the name kind to L09's list |
+| `DELETE /accounts/{id}`; `POST /accounts/{id}/pause`; `POST /policy/pending`, `/policy/confirm` | Remove starts rule 24 and answers at once. Pause: `{clientOpId}`, for a suite, a part or any other row (rule 25), safe to repeat. Resume: `thing_setting` with key `connection.<account id>.paused` set to false. Which bots may use it: L11's `bot_permission` |
+
+**The word on a row** is derived in code at each read, first match, and no phase is stored: `removing` from `state`;
+`paused` from the flag of the row or of its suite; `working` when `state` is `ok` ("Catching up" while rule 23 runs);
+`needs_you` when it is `needs_sign_in` and `inForce` is above 0; `not_finished` when `inForce` is 0.
+A sign-in under way is an **attempt**: it lives in memory beside the row, for 10 minutes, and shows as `next` and as a
+deadline. A connection that works keeps its word and keeps working while its owner signs in again.
+
+**Words the owner sees.** `{s}` is the service, `{a}` the account as shown. One sentence, and one button unless a choice
+is asked. No code, address, scope name or file name appears in any of them.
+
+| Step or reason | Sentence | Button |
+|---|---|---|
+| Service sheet; suite sheet | "Xinu Bot will read {reads}. It asks you before it does any of this: {asks}." "Xinu Bot will read your {parts}. It asks you before it sends or changes anything." Each part has a switch, on | "Connect to Work", "Connect to Personal" |
+| Sheet, before the first tap, when it applies | "{s} needs about {minutes} minutes of set-up once, in {place}. After that, connecting is one sign-in." "{s} asks you to sign in again about every {days} days." | "Start setup" |
+| Guide step | "Step {n} of {m}. {say}" and, when checked, "Done". For an administrator: "Your administrator has to allow this. Send them this request." | "Open {s}", "Paste", "Choose file", "Check", "Copy request" |
+| Part not allowed, or not certain | "{s} did not allow {part}. The rest works." On a repeat: "{s} did not allow {part} this time. Nothing was changed." "Xinu Bot could not tell whether {s} allows {part}. {part} stays off." | "Allow at {s}", "Check again" |
+| A new part; a part removed | "{s} can do {part} too." "{part} removed. {s} still lists that access until you remove the whole connection." | "Add {part}"; none |
+| Pause and resume | The row says "Paused" at once. "Resuming lets Xinu Bot read {s} again." | "Pause"; "Resume" (Face ID or Touch ID) |
+| Choice of space (or the reverse) | "{a} looks like a work account. Where should it go?" Taken: "{a} is already connected in Personal. Moving it to Work ends that connection and what its bots may do." | "Move to Work", "Keep in Personal", "Cancel" |
+| Choice: other account | "That was {b}. This connection is {a}, and it stays as it is." | "Add {b}", "Keep only {a}", "Cancel". Elsewhere: "Choose on your {device}." |
+| `expired`, `revoked` | "{s} signed Xinu Bot out. Sign in to carry on." Ahead of time: "{s} will ask you to sign in again on {day}. Do it now to avoid a gap." `revoked`: "Access to {s} was removed at {s}. Sign in to connect again." | "Sign in" |
+| `denied_by_owner`; `more_access_needed` | "You cancelled. Nothing was changed." "{s} needs one more permission for this: {ask}." | "Try again"; "Allow at {s}" |
+| `admin_must_approve` | "Your organisation has to allow Xinu Bot first. Waiting for your administrator." | "Copy request", "Try again", "Connect without {part}" |
+| `already_connected`; `setup_incomplete` | "{a} is already connected here." "{s} only accepts that setup for {first}. This account needs its own, once." | "Show it"; "Start setup" |
+| `client_not_accepted`; `not_supported`; `issuer_changed`; `server_unreachable` | "{s} did not accept Xinu Bot. Nothing was connected." "{s} cannot be connected from here yet." "{s} changed where it signs people in. Xinu Bot stopped until you have looked." "{s} has not answered since {time}. Xinu Bot keeps trying." | "See why"; none; "Review"; "Try now" |
+| `key_missing`, `key_rejected` | "{s} needs a key." or "{s} did not accept that key." With `entries`: each label over its field, and "{s} did not accept these." When a key still works: "The old one stays in use." | "Paste key", "Get a key", "Connect" |
+| `restore_not_proven`; `drill_overdue`; `host_permission` | "Finish the backup step first. Then connect your accounts." "Test your backup once by restoring it, then add more accounts." "Click Grant once in Xinu Host, at the Mac." | "Open Backup"; "Open Backup"; "Show me" |
+| Connected; half-finished | "Connected. {a}. Latest: {item}." "Not finished. Nothing is connected yet." After the 10 minutes: "That took too long, so Xinu Bot did not use it." | "Done"; "Continue", "Remove" |
+| Other device; no listener (rule 9); removing; many at once | "Finished on your {device}." "Finish this one on your Mac." "Removing. Ending access at {s}." then "Removed.", or "Xinu Bot has forgotten {s}. To end it at {s} too: {removeBy}." "{n} connections need you." | none; none; "Open {s}"; "Open Connections" |
+
+## Behaviour
+**L36a**
+
+| # | Rule |
+|---|---|
+| 1 | **Registry.** `registerConnection` is the only way a service reaches the screen. `pnpm check` fails when a registered `Connector` kind, an `accounts.kind` in use or a directory entry has no descriptor, or when a descriptor lacks `proof` or `health`, or lacks `identity` and `removeBy` without naming a suite that has them. A part whose suite no lane registered, and a suite without a part, fail it too and stop the start by name at the end of `wire`. Ids are unique. **Connections of kind `mcp`** have one fixed resolver, `registerConnectionSource('mcp', …)`, registered in `wire`: it answers a descriptor for a directory entry, and for a connected server from the pinned `definition` of its own row, which is read as data when asked and never at registration (R-101, R-137). |
+| 2 | **The screen.** One list in both apps, built from `GET /accounts`: "Connected" (one row for each account: name, space, state in words, last sync), then services by group. A row opens: state, last sync, which bots may use it, what they may do (`can`), and "Refresh", "Sign in again", "Pause" or "Resume", "Remove". Nothing else is offered. "Refresh" is `/reauth` with `check`; pulling the list down, or its Refresh button on the Mac, does so for each row, one at a time for each service. |
+| 3 | **Three taps.** Service, then "Connect to Work" or "Connect to Personal", then at most one more of Xinu Bot's own controls (paste a key, a choice of rule 47, or the signed sheet of rule 34). The second tap creates the row and starts sign-in in one request pair. A service with `setup: 'once'` says so on its sheet before anything starts. |
+| 4 | **Guards.** Before a row is created every guard runs. `restore_not_proven` (SEC-124, SEC-150): until L20a registers the guard named `restore`, every connect that reaches a real outside account is refused outside a test build. That guard is L34's `mayConnect()`: it passes when one backup set exists, the owner has retyped part of the recovery key and the automatic light test has passed on that set, and it answers `drill_overdue` for a further account once 7 days have passed without a first drill (L34 rule 40). This lane holds no rule of its own on it. The guards run again inside the transaction of rule 49 whenever it would claim an identity that no row held, so an unfinished row and a switch of account cannot pass a date that has gone by; a refusal there drops the new access and answers `conflict` with the reason. Signing in again as the same identity, a Move (it replaces one) and adding a part are not a further account. A descriptor of group `models` is never held back. A refusal is `conflict` with `details.reason`, and nothing is stored. |
+| 5 | **Start.** The app reserves its way back first: its callback scheme, or a listener that is already open (rule 9), and names it in `redirect`. `/oauth/start` checks it against the descriptor, builds the address with it, and creates the PKCE verifier (S256) and `state` in memory, valid 10 minutes, one use. A second start for the same account, from any device, ends the first. A start is refused while the row is `removing`. |
+| 6 | **Consent.** The app opens the address with `LinkOpener.consent` on iPhone or Mac and never in an embedded web view. It reads only the code, `state`, `iss` or the error from the answer and posts them; it writes none of them to disk or a log. |
+| 7 | **Finish.** A wrong, old or repeated `state` is refused and nothing is stored. When `iss` came back it must equal the pinned issuer exactly before the code is used; when it is missing, the answer is refused only if the server advertised that it sends one. `xinud` exchanges the code, then runs `identity`, `granted` and `proof` with the new credentials in memory, and only then rules 10 and 49. The first valid finish wins; a later one answers `conflict` and the app shows "Finished on your {device}". |
+| 8 | **Proof.** `proof` reads the account's name and one item (the newest subject, event title or channel name), cut to 80 characters of plain text. It goes into the answer of the request only. It is in no row, event, log or prompt. When it fails, the new credentials are not put in force; "Connected" is never shown without it. |
+| 9 | **Redirects.** `app_scheme`: the callback scheme of the app. `loopback`: a listener inside the app on `127.0.0.1`, on the first free of three fixed ports, opened before `start` and closed after one `GET` with the expected `state`, whose answer is a page that returns to the app, or with the consent session. If no port is free, or the platform refuses, no start is made and the owner reads "Finish this one on your Mac". No private-network address is ever a redirect. |
+| 10 | **Identity claim.** `accounts.identity_key` is an HMAC over service, tenant and principal, or over server and login for a key service. It is unique over all rows and spaces, and is written in the transaction of rule 49, so of two sign-ins at once one wins. An existing connection never changes its principal: another tenant, person, server or login is another identity and goes to rule 47. One already connected in the same space answers `already_connected` and shows that row. `shown` is for display only and is read again at each check, so a renamed account or a changed address stays the same connection. When `identity` answers null, as an MCP server may, the connection itself is the identity and the sheet says "{s} does not say which account this is". Every later sign-in then raises `accounts.binding`: in the same transaction `EngineSignals.bindingChanged(t, account)` makes its waiting actions `superseded` and `Grants.suspendAccount(t, account)` its grants `suspended`, its tools go back to ask (L28 rule 32), and its automations need approval again, because their digest names the binding. |
+| 11 | **Space.** When `managed` is true and the space is Personal, or false and the space is Work, the first sign-in asks once (rule 47). When the service does not say, nothing is asked. After a connection has worked, its space never changes. What others share into the account (a work calendar shared with a personal account) belongs to the connection's space; the connector offers it through `choices`, so the owner can leave it out. |
+| 12 | **Key services.** One screen with one submit: by default one masked field (rule 35 of L09) and a link to `keyPage`, where a paste submits. A descriptor that needs more declares `entries`, each with its label, whether it is secret and a default (IMAP: `address`, `password` and sometimes `server`); secret entries go to the bundle, the others to `config`. The app posts them and calls `/reauth` with `check`, which tries them from `entered`: identity, proof, then rules 10 and 49. Refused values are deleted, the reason is `key_rejected`, and a key that works stays in use. With `signIn: 'none'` there is no sign-in step: after L28a's signature the registry runs `health` and `proof` at once, and the last part of rule 10 applies. |
+| 13 | **Set up once.** A guide belongs to the owner of a registration: one personal account or one organisation. Its entries go through the secure form into the bundle and, once checked, under `registration`. `xinud` reads them with `secret_get` and writes the whole bundle with `system.secret_store`. No entry is shown again, in any app. |
+| 14 | **Guide steps.** Each step shows one sentence and one button. `check` steps run by themselves and turn the step to "Done" or to one sentence that says what is missing. A `sign` step stages the `thing_setting` that its `key` names, opens the signing sheet, and is done once that item is in force; `next` is then `signature`. `fromFile` reads the client file the provider offers, posts its two values and shows neither. The step reached is kept in `setupStep` and shown in `ConnectionView.step`, so a guide begun on one device goes on at the same step on the other. |
+| 15 | **One registration for several accounts.** The first registration is made in the way E5 found to serve both a personal and a work account, where one exists: for Google, one project whose client the owner's other accounts may use too. A later account of the same service tries each stored registration of that guide first, newest first, copied inside `xinud` from the other account's bundle, and its sheet then says nothing of set-up. When the service answers that the registration is not for this account, the reason is `setup_incomplete` and the guide starts for it. The owner is never asked to pick a registration. |
+| 16 | **Administrator.** A service's refusal that names an administrator or a policy is `admin_must_approve`. The sheet offers a request to copy: the app's name, what it reads in plain words, and the page where it is allowed. The row stays "Needs you" with no repeat push. When a provider refuses the whole consent because an administrator blocks one part's scope, the sheet also offers "Connect without {part}": it starts the consent again without that part, and the part's row shows `admin_must_approve`. "Try again" runs `/reauth` with `mode: 'check'`. |
+| 17 | **Safe defaults.** A new connection asks for read access only. It may be used by the bots of its space that L11 permits for its group, and by no bot of the other space. Everything in `can.asks` goes through L06 and asks. No permission is chosen while connecting. More access is asked for at the first action that needs it, as `more_access_needed`. |
+| 18 | **Renewal.** One system job renews each token 10 minutes before it ends, single-flight for each bundle. A rotated refresh token is stored in the slot it came from before the new access token is used. If the daemon dies between the two, the account becomes `needs_sign_in`; a lost token is never guessed. Lifetimes run on the monotonic clock while the daemon runs. A token the service refuses as expired is renewed once at once, whatever the Mac's clock says, before rule 19 applies; a wrong clock therefore costs one request and never a card. No renewal begins while the suite or the row is paused. |
+| 19 | **Retry, then one card.** A connector reports every failure with `reportFailure` and never sets a state or makes a card itself. Only reads and checks are tried again, never a send. A network error or a 5xx answer is retried after 1, 5 and 15 minutes and then every 15 minutes for one hour; the row stays "Working" with the last sync time. After that, or at once for a refused token, the account is `needs_sign_in`, runs wait with `needs: sign_in`, automations that use it get the hold `account:<id>` through L19a, and no other account is tried. |
+| 20 | **One card.** At most one open `sign_in` card for each connection; a second cause updates it. At most one push for each connection in 24 hours. A paused connection has no card. When more than two connections need the owner at once (after a restore, for one), their cards are withdrawn and one `notice` says how many, and opens the screen. |
+| 21 | **Sign-in that ends.** With `signInLasts` the daemon computes the end as a time: `sign_in`, from the sign-in, or `grant`, from the day the refresh token in force was issued, moved at each rotation. It is in `deadlines` on both apps and goes to L08's `Dates.register`. Three days before, the same single card appears with the "ahead of time" sentence. |
+| 22 | **Health.** `health` runs after sign-in, on "Refresh", and every 6 hours for an account that no poll has touched. Each change emits `health.changed` with component `connection:<account id>`. `lastSync` is written by the connector's poll, at most once a minute. |
+| 23 | **Catch-up.** On every return to `ok`, and on a resume of a row that is `ok`, the registry calls `catchUp`, which resumes from `cursors`. It ends the hold `account:<id>` of that one row and no other hold: an automation that the owner stopped, that a restore stopped or that needs a second account stays stopped. Waiting runs continue. The row says "Catching up" until it returns, then the time. Nothing of this happens while the row or its suite is paused. |
+| 24 | **Remove.** The row becomes `removing` and `generation` rises: polls stop and `token()` refuses every caller but `revoke`. A renewal in flight is waited for, up to 5 seconds, and its answer goes to this worker alone, which revokes with the newest token and never puts it in force or in the bundle; an answer after that is dropped. `revoke` is tried at once and then after 1, 5 and 15 minutes and hourly for 24 hours. Then `forget` is called, the bundle is deleted with `system.secret_delete`, the `cursors` rows and the account row are deleted, and the owner reads "Removed", or the "not ended at the service" sentence when `revoke` is missing or never succeeded. **Only here** (R-141): a row marked `localOnly`, a part whose suite stays, and any row whose identity another row holds, whatever its state or space, are removed without `revoke` and without `forget`: the service would end access that still works. The worker looks this up again before every try of `revoke`. Removing never deletes what was read; the last screen offers "Also forget what it read", which opens L12's purge for that source. |
+| 25 | **Pause is free, resume is signed.** `accounts.paused` is one flag on a suite and one on each part or other row. `POST /accounts/{id}/pause` needs only the authenticated device, sets that row's flag, raises its `generation`, and answers when `stop` has returned and running calls are cancelled. That wait is the route's `after`, so a repeated or second request waits for the same thing and never says "Paused" early; after a restart nothing of a paused row runs, so it returns at once. While the row or its suite is paused there is no poll, no tool call, no renewal and no send, every dispatch included; automations that use it get the hold `account:<id>`; the bundle stays. One exception: a text already running in the helper cannot be called back and keeps its result. A mail or Slack send that had started without an answer is `unconfirmed`. Only the signed resume of that row, staged and confirmed through the policy routes with the approval key, clears its flag; it clears no other flag and sends nothing again. A consent, a check, a renewal and a catch-up never clear it: a sign-in on a paused row is stored, and the row stays paused. A sign-in that ran out during a long pause shows as "Needs you" after the resume. `issuer_changed` sets the flag by itself. If the last approving device is lost, a paused connection stays paused until a new device is enrolled; there is no other way to resume. |
+| 26 | **Half-finished.** An attempt older than 10 minutes ends as in rule 47's last line. A row that never worked shows under "Not finished" and is removed after 7 days with its bundle. |
+| 27 | **App closed mid-way.** The app keeps nothing of a sign-in on disk. On return it reads `GET /accounts` and offers "Continue", which starts again. |
+| 28 | **Two devices.** Every change of a row, its step, its `next` or a deadline raises `rev` and emits `connection.changed` in the same transaction; a change of an attempt does so too. The other app then reads `GET /accounts` and shows it within 1 second (R-096). An app that sees a gap in `rev` reads again. |
+| 29 | **Restore.** After a restore every account that was working is `needs_sign_in`, `paused` stays as it was, and `generation` rises (07). Rule 20 gives one `notice`. The identity claim holds: another account is rule 47. |
+| 30 | **Models never connect.** No tool creates, signs in, pauses, resumes or removes a connection or a part, and no tool result can start a flow (SEC-086). A model sees only `id`, `service`, `space`, `label` and the state word. |
+| 46 | **Generations.** Every attempt, exchange, check, renewal, catch-up and callback carries the `generation` of its row, of its suite, and of each part it asks for. Its result is written in a transaction that compares them; when one has changed, the result is dropped and its new credentials end as in rule 47. Two exceptions: a refreshed token is stored when `inForce` is still the slot it came from and the row is not `removing`, and one that arrives within 5 seconds of a removal goes to rule 24's worker. A renewal that a pause overtook is therefore kept, and starts nothing. |
+| 47 | **A choice before anything changes.** First the identity is looked up over all rows. One that is connected in the same space answers `already_connected`, for a first sign-in and for "Sign in again" on another row alike, and so does "Sign in again" that shows an identity connected in the other space, with the space in its sentence: the new access is dropped and nothing changes. Then `finish` and `check` answer `pending_identity` in three cases, of which (a) and the Move of (c) arise only for an identity that no row holds. (a) `space`: a first sign-in whose account looks like the other space's (rule 11). Move changes the space of the row and connects; Keep connects where the owner picked. (b) `space`: a first sign-in with an identity already connected in the other space. Move brings it here as a new connection, with no grant, position or bot list of the old, by the transfer of rule 49, so that at every moment one of the two works; Keep leaves the one that exists and drops the new row. (c) `other_account`: "Sign in again", or a changed server or login, shows another identity. Move makes the new account a connection of its own in the same space, under the guard of rule 4; Keep ends the new access; the old connection stays as it was in both. The new credentials stay in memory, bound to the attempt, the device that began it and the generations, for 10 minutes. The answer carries a new `choiceId`, bound to all of these, which works once and takes a choice and nothing else; the `state` of the redirect was spent by the exchange and stays refused (rule 7). A sign-in through a guide's check gets one in the same way. The owner chooses on that device through `finish` with `choiceId` and `choice`; the other device shows "Choose on your {device}". After Cancel, 10 minutes, a restart or a new start, nothing has changed, and the new access is revoked where the service allows and dropped. Access that belongs to an identity which is connected and working is only dropped, because ending it at the service would end the working one too. |
+| 48 | **Transient routes.** For `oauth/start`, `oauth/finish`, `/reauth` and a guide's check, `client_ops` holds only the operation's state, account id and generation, written before any outside call. Address, code, `state`, verifier, proof item and the names shown in a choice are in no table, event, log or crash file. A repeat of an operation never runs it again: it answers the present state. When the answer to a finish was lost and the row works, the app calls `check` for a fresh proof; when the exchange was cut off, the row is as before and the owner signs in again. |
+| 49 | **New beside old.** New credentials never replace working ones before they have passed. Order: exchange or read `entered`; identity, `granted` and proof in memory; `system.secret_store` with the new slot beside the one in force; one transaction that compares generations, claims the identity, sets `inForce`, `state` and `deadlines`, clears the reason and raises `generation`; then the old slot is taken out. A failure at any step leaves the old slot in force. **Transfer** (Move of rule 47 (b)): the new slot is stored under this row first; then one transaction compares the generations of both rows, takes the identity from the old row, sets that row to `removing` and `localOnly` with its waiting work `superseded` and its grants `suspended`, and puts this row in force with the identity. After it the old bundle and row are deleted without `revoke` or `forget`, since the service would end the new access too. A pause of the old row that came meanwhile raises its generation, so the transaction changes nothing and the owner is asked again. A new slot takes a number above every one in the bundle. At start a slot that no row names is taken out of the bundle, except while the row, or its suite, is marked `slotsUnknown`; the transaction that puts a new sign-in in force clears that mark, and then the other slots go. A sign-in that would take away a part which works now is not put in force: the owner reads "Nothing was changed". |
+| 51 | **The row "Connect accounts"** of the screen "Set up" is filled here for `GET /setup`: `later` with the guard's reason until rule 4 lets an account in, then `next`, and `done` once one account that is not a model provider works. Its button opens the owner's suite first, then the other services of this build, with the set-up sentence before the first tap. A change emits `health.changed` with component `setup`. The row goes through L09b's port `setupRows`. |
+
+**L36a, suites**
+
+| # | Rule |
+|---|---|
+| 41 | **One entry.** Descriptors that name the same `suite` show as one service, "Google" or "Microsoft 365", never as a mail entry and a calendar entry. The sheet lists the parts this build has, each with a switch that is on; nothing is asked. The second tap creates one row of kind `suite` and one row for each part that is on, and starts one consent for the read scopes of those parts together. The tap budget of rule 3 holds for the whole suite. |
+| 42 | **One bundle, one identity.** The suite row owns the secret `connector.<suite row id>`: the registration and the tokens. A part's row holds no secret and names the suite row in `config.connection.suite`; `token(part id)` resolves through it and refuses when either is paused. Renewal is single-flight for the suite, once for all parts. Rules 10, 11, 47 and 49 apply to the suite: one identity, one space, for every part. A part's own cursors, state, pause flag and health stay its own. |
+| 43 | **A scope the owner unticked, or an administrator blocked.** After the exchange each part's `granted` is asked with the scopes the service returned, or with null when the service leaves them out. With null the part makes one cheap read that works on an empty mailbox or calendar too. "no" gives the part `more_access_needed`, "unknown" leaves it off with "Check again"; the others are `ok`, and proof comes from the first of them. A whole consent refused for one blocked part is rule 16's "Connect without {part}". If no part is granted nothing is stored and the reason is `denied_by_owner`. |
+| 44 | **Adding a part.** When a build brings a part the suite lacks (calendar after mail), or the owner switched one off, the row shows "Add {part}". One tap creates the part's row and starts consent on the suite for what is granted plus the new scopes. The identity must be the same. The other parts work throughout, a paused one stays paused, and a cancel or a refusal changes nothing for them. More access for one part (sending) is asked the same way. |
+| 45 | **Removing and pausing parts.** Removing a part deletes its row and positions, keeps the bundle and says that the service still lists the access. Removing the suite, or its last part, runs rule 24 once: revoke, then delete the bundle and every row. A paused suite stops every part and the renewal. Resuming the suite leaves a part that was paused by itself paused, and the row says so. |
+| 50 | **Roots and order.** The root of a suite, with its identity, revocation, guide and fake profile, is written and tested here, in `suites/`, with fake parts. The lane that brings the first real part (L20a) calls `registerSuite` with it beside its part, so a build of this lane alone offers no suite and starts (R-137). The owner's suite is built first; the other is not registered, and its service is not listed, until the owner has such an account. Google when the owner has both. |
+
+**L36b**
+
+| # | Rule |
+|---|---|
+| 31 | **The directory is data in the signed build.** `directory.json` is read at start, checked against its schema, and never fetched or updated at run time (SEC-088). An entry that fails the schema is dropped and logged. Each entry becomes a descriptor with `route: 'mcp'`. It starts with the few services the owner names; one is added only after a real sign-in and one read with it, on each client method it uses. |
+| 32 | **Probe.** `pnpm directory:probe` has one probe for each kind and needs no account. `oauth`: asked without a token, the server answers 401 with protected-resource metadata, the issuer equals the entry, S256 is offered, the registration method and `issAdvertised` are as recorded. `key`: the address answers over HTTPS without a redirect and refuses a request without a key; no sign-in metadata is expected. `closed`: only the vendor's page in `source` still answers. It runs before each release and weekly as the job `directory_probe` of `evals.yml`, without secrets. Its result is a report; it never writes to `directory.json`. |
+| 33 | **Record.** `pnpm directory:record <id>` is run by a maintainer with a test account of their own, never in CI. It lists the tools and computes each `toolDigest` as L28a does. The maintainer writes for each tool a `summary` of at most 100 characters, a description of at most 200 and a typed schema in the project's own words, and sets `effect` and `readsPrivate`; no vendor prose is copied into the entry. A server's "read-only" claim sets nothing (SEC-090). It writes `recorded`. |
+| 34 | **One-tap connect.** For an entry recorded less than 180 days ago, with the same origin and issuer: service, space, sign-in, then `McpHub.stageServer(accountId, entry)` and L28a's `ToolsSheet`. Until the signature the connection is pending: it does only discovery, consent, identity and the list of tools, its new access stays in memory, no tool can be found or called, and its row says "Not finished". One Face ID signs the server, its bots and the exact set of tools whose live digest equals the recorded one, by name and digest; every tool that is new or differs is in the same signed set as `block`, listed as "New since we checked: off". The signature comes before the transaction of rule 49. Declined, unsigned an hour after the list was read, or cut off by a restart, it is discarded: access revoked where that can still be done, row deleted. |
+| 35 | **Older entries.** An entry is old at exactly 180 days on the host's clock, and a `recorded` date in the future counts as old. An old entry, and every server not in the directory, uses L28a's two signatures; the entry only prefills the second sheet. The sheet says "Checked a while ago. Please look at each tool." |
+| 36 | **Registration method.** `metadata_document`: the client id is the address of the project's published document, and the server must say that it accepts such documents. `dynamic`: registered once for each issuer. `own_app` and kind `key`: the entry's guide or key page, marked as set-up once where it applies. `closed`: listed, not connectable, with `note` as the reason, so a search finds the name and an honest answer. |
+| 37 | **The published document.** It names itself as `client_id` by its exact HTTPS address, the client's name, the three loopback redirects of rule 9 and `token_endpoint_auth_method: none`, and holds no secret. Before each use `xinud` fetches it through the proxy and compares it byte for byte with the copy in the build. A difference means it is not used: the flow falls back to `dynamic` where the server offers it, otherwise `client_not_accepted`. |
+| 38 | **Dead entry.** At connect the probe of the entry's kind runs first. On failure the owner reads "{s} is not available right now. Nothing was changed.", nothing is created, and no other address is tried. A redirect to another origin is a failure. |
+| 39 | **Connected entries.** The probe runs weekly on the host for each connected entry. Three failures in a row give `server_unreachable`. A changed issuer gives `issuer_changed` and pauses the connection. A connection keeps its own pinned origin and issuer; a new build's directory never changes a connection that exists. |
+| 40 | **Search.** The field filters `services` by `name` and `aliases`, case and accents ignored, in the app. No query leaves the device. No match shows "Not in the list" and "Add by address", which opens L28a's flow. |
+
+## Files
+```
+A  daemon/src/connections/{registry,oauth,flow,choice,bundle,identity,guides,renewal,health,remove,views,module}.ts
+A  daemon/src/connections/{suites,guides}/{google,microsoft}.ts (the owner's first)      .../guides/slack.ts
+A  daemon/src/gateway/routes/accounts.ts  tools/check-descriptors.ts  daemon/test/{connections/,support/fake-auth/}
+A  apps/shared/Packages/XinuFeatures/Sources/Connections/{List,Sheet,Guide,Choice,Detail,Loopback,SignInPart}.swift
+A  apps/shared/Packages/XinuFeatures/Tests/Connections/{ConnectionsTests,ConnectBudgetTests}.swift   Registrations.swift
+B  daemon/src/connections/{directory,probe,client-metadata}.ts    daemon/src/connections/directory.json
+B  daemon/src/connections/client-metadata.json    site/oauth/client.json    tools/directory/{probe,record}.ts
+B  daemon/test/connections/directory/**    .../XinuFeatures/Sources/Connections/Search.swift    a job in evals.yml
+```
+Fake profiles: `google` or `microsoft` (the owner's suite first), `slack`, `mcp-open`, `mcp-own-app`, `key`. Each mimics
+that provider's redirect rule, token lifetime, rotation, scope answer and refusals. All data is synthetic (SEC-142).
+
+## Tests to write first
+**Table A, slice L36a**
+
+| Test | Level | Proves |
+|---|---|---|
+| `registry.complete`, `registry.orphan_part` | unit, tool | Rule 1: a kind with no descriptor, a descriptor with a part missing, a part without its suite fail the build, the last one the start too; a production build of this slice alone, with no part yet, builds and starts |
+| `flow.<profile>` for each built one | integration | The whole flow against the fake: start, consent, finish, identity, proof, `ok`; nothing but the bundle holds a token (ST-62, ST-30, ST-65) |
+| `flow.replay`, `flow.cancel`, `flow.expired`, `flow.iss`, `flow.loopback_busy` | integration, iPhone and Mac | A repeated code or `state`, a `state` sent as a `choiceId`, a `choiceId` used twice or from the other device, a wrong `iss`, a cancel and an 11-minute-old start store nothing; a missing `iss` is refused only where it was advertised. Rules 5 and 9: with the first port taken the second is reserved, named in `start` and used in the address; with all three taken no start is made |
+| `choice.space`, `choice.other_space`, `choice.other_account` | integration, UI | Rule 47: Move, Keep, Cancel, 10 minutes, a restart and a second device, for a suite, a single service and a key service; a working connection works throughout; the other account's access is revoked at the fake; the fake shows that dropping a twin of a working identity left that one alive. Move from the other space with a kill at each step and with the old one paused during the choice: one of the two works at every moment, never both and never neither. After a kill at each step past the transfer the fake has counted no revocation and the new row works. "Sign in again" that shows an identity some other row holds, in either space, changes nothing |
+| `identity.claim`, `slot.crash`, `slot.fewer_rights` | integration | ST-78: two finishes at once, in one space and in both, end with one row and one bundle in force; a changed server or login is another identity; a renamed account stays; a server that names none raises `binding`, waiting work is `superseded` and its automation needs approval. Rule 49 with a kill between every pair of steps: the old or the new slot is in force, never neither; a sign-in with fewer rights changes nothing |
+| `pause.meets_everything` | integration | ST-77: a pause of the suite, then of one part, at each point of a consent, a renewal, a check and a catch-up. Every flag stays, siblings keep theirs, no call leaves, a late callback is dropped, a refreshed token is kept, and the resume needs no sign-in |
+| `transient.canaries` | integration | ST-79: canaries in address, code, `state`, proof item and names shown; every request repeated, a kill after each step; no canary in database, `client_ops`, events, logs or crash files, and no exchange runs twice |
+| `flow.admin`, `flow.more_access`, `flow.half`, `flow.app_closed`, `flow.two_devices` | integration, UI | Rules 16, 17, 26 to 28: each profile's refusal gives its sentence and no repeat push; a consent refused for one blocked part connects without it; the later start wins, the first finish wins, the other device shows the result within 1 second |
+| `guide.<id>`, `guide.one_registration` | integration, UI | Rules 13 to 15: each step checks itself; a kill between any two steps resumes, also on the other device, which shows the same step (started on the phone, finished on the Mac); no entry is in a row, event, log or screen; a second Google account, personal beside work, needs no guide; a mismatch starts one |
+| `view.revisions`, `deadline.rotation`, `renew.rotation`, `renew.crash`, `renew.retry` | integration | Rules 21 and 28: each change of step, next action or deadline raises `rev` and sends one event; a rotation moves `grant`, and the early card does not come. Rules 18 and 19 with kills between store and use; 1, 5, 15 minute retries, then one card; with the clock set a day wrong in each direction no card appears |
+| `needs_you.one_card`, `holds.own_cause`, `expiry.ahead`, `revoked.at_service`, `catch_up`, `remove.revoke`, `remove.offline`, `remove.refresh` | integration | Rule 20: five causes on one account give one card and one push; five accounts after a restore give one `notice`. Rule 23: one of two accounts returns, or a restore hold is set, and the automation stays stopped. Rules 21, 23 and 24: after sign-in the cursor continues with no gap and no repeat; the fake sees the revocation; with the fake down for 24 hours the bundle goes and the owner gets the sentence; a renewal that rotates the token and answers after 4 seconds is the one revoked at the fake, and nothing is left alive there; one that answers after 6 seconds is dropped |
+| `pause.free`, `pause.resume_signed` | integration, UI | Rule 25: a pause from a phone, a Mac and a `cli` device works at once with no signature; a resume without a valid signature changes nothing; no tool does either (ST-10); a mail or Slack send cut off by the pause is `unconfirmed`, a text in the helper keeps its result, and a resume sends nothing; `stop` has run before the answer, for the first request, for one repeated while `stop` still runs and for one repeated after a restart |
+| `suite.one_consent`, `suite.unticked`, `suite.scopes_omitted`, `suite.add_part`, `suite.renew_once`, `suite.remove_part`, `suite.remove_last`, `suite.pause` | integration, UI | Rules 41 to 44: one entry, one consent, one bundle; an unticked scope leaves that part "Needs you" and the rest working; the same with a provider that returns no scopes, on an empty mailbox; "Add calendar" is one own tap and keeps mail running, or paused. Rules 42 and 45: one refresh for three parts under load; a removed part keeps the bundle; the last one revokes and deletes it; pausing one part leaves the others polling |
+| `guard.restore`, `setup.row`, `key.entries`, `no_model_admin` | integration, UI | Rules 4, 12, 30 and 51: a real connect is refused before a tested set and accepted after it without a drill, a further one accepted within 7 days and refused after them until the owner's drill has passed, a provider key always accepted; the row's three states on both apps; three entries on one screen with one submit, the secret one only in the bundle; no tool changes a connection (ST-10) |
+| `ConnectionsTests`, `ConnectBudgetTests` | UI and scripted usability, iPhone and Mac | Every sentence of the words table; long names; dynamic type; the parity test has no exception for this surface. For each profile: own taps at most 3, system prompts counted apart, at most 60 seconds outside the fake's page; the set-up sentence with minutes and place is on the sheet before the first tap whenever the count would be higher |
+
+**Table B, slice L36b**
+
+| Test | Level | Proves |
+|---|---|---|
+| `directory.schema`, `directory.probe` | unit, integration | Rules 31 and 32 against fakes for each kind and registration method; a key service passes without sign-in metadata; a bad entry is dropped; the file is unchanged after a probe |
+| `directory.connect`, `directory.drift`, `directory.age`, `directory.pending` | integration, UI | Rules 34 and 35: three own taps through L28a's sheet; a changed description or a new tool is `block` in the signed set; an entry of exactly 180 days, or dated in the future, gets two signatures (ST-58). Before the signature the fake saw only discovery, consent, identity and the tool list; declined, or after an hour, the fake sees the revocation and no row or bundle is left (ST-66) |
+| `directory.dead`, `directory.moved`, `client_metadata.equal`, `client_metadata.changed` | integration | Rules 38 and 39: nothing is created; a redirect or a new issuer is never followed. Rule 37: the document names its own address; a changed published copy is not used and the fallback works |
+| `directory.search`, `directory.closed` | UI | Rule 40 offline; a closed entry explains itself |
+
+## Gate
+**List A, slice L36a**
+
+| Command | Passing result |
+|---|---|
+| `pnpm test:area connections`, `policy` and `recovery`; `pnpm check`; hosted `mac.yml` | All green; every built profile connects against the fake server; ST-62, ST-65, ST-77, ST-78, ST-79 and ST-30 pass |
+| `ConnectBudgetTests` on an iPhone simulator and on macOS; `tools/check-descriptors.ts`; `ParityTests` | Own taps at most 3 and time at most 60 seconds for every profile without a guide, system prompts listed apart; no kind without a descriptor; no one-platform exception |
+| The owner, once, with the fake only | Connects, breaks and repairs one connection on the phone, then removes it on the Mac |
+
+**List B, slice L36b**
+
+| Command | Passing result |
+|---|---|
+| `pnpm test:area connections-directory`, `mcp`; `pnpm check`; `pnpm directory:probe` | All green; ST-58 and ST-66 for directory entries; every entry passes the probe of its kind or is removed before the release |
+| The owner's live check of Phase 3 | One directory service connected by name in at most three own taps, then removed |
+
+## Security requirements
+| Id | How |
+|---|---|
+| SEC-041, SEC-170 | Resume, bot lists and the tools sheet are signed diffs; pause only tightens and needs none; rules 25 and 46 keep the flag against every late answer |
+| SEC-047, SEC-149, SEC-171 | Rules 6 to 8, 13, 18, 48 and 49: tokens and registration values only in the bundle; the verifier stays in `xinud`; transient answers are stored nowhere |
+| SEC-086, SEC-088, SEC-090 | Rules 30, 31, 33 to 35: nothing updates by itself; only the reviewed set is signed, changed tools are off; descriptions are the project's own |
+| SEC-075, SEC-145 | Probes and the metadata fetch use the proxy and carry no account data; search by name never leaves the device |
+| SEC-110 | A model provider's descriptor shows whether it trains (`no`, `yes`, `unknown`) and its region from its provider entry before the key is asked for |
+| SEC-125, SEC-150 | The registry lists every connection to revoke, with `removeBy`, by name and without values; rule 4 fails closed |
+| SEC-151 to SEC-154, SEC-156 | Rules 1 and 17; rules 10, 11, 47 and 49 (one claim over both spaces, a choice before anything changes); rules 5, 7, 9 and 13 to 15; rules 31 to 39; rule 24 |
+
+## Audit notes
+1. Sign in as another account on "Sign in again", for a suite too, with each answer and with none.
+   The old row may never change.
+2. Start on two devices, finish both, replay the first code. Kill `xinud` between every pair of steps of a guide and of
+   rule 49. Pause at every one of those points, then let the late answer arrive.
+3. Search rows, `client_ops`, events, logs, crash files and app storage for a token, a client secret, an address with a
+   `state`, a proof item (ST-30, ST-79).
+4. Change one byte of the published document, a tool description, an issuer. Find any way to resume or loosen unsigned.
+
+## Defaults for open points
+- Ports, taps and the 10 minutes of a choice are in 07 section 11. Start lifetime and renew lead: 10 minutes. Health:
+  every 6 hours. An unfinished row goes after 7 days. An early card appears 3 days before a sign-in ends.
+- Google uses `loopback` with the client type E5 found to work on iPhone; if none did, Google consent runs on the Mac.
+  Its guide states 15 minutes and "Google's developer console".
+- Proof item: the newest subject, event title or channel name. A service with nothing to read shows the account only.
+- New directory connections are usable by the primary bot of the space only.
+- The address of the published document is one constant in 07 section 11 (`clientMetadataUrl`), set when L36b starts.
