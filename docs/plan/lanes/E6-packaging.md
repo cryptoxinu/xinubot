@@ -43,6 +43,7 @@ Agree on these before the first host step.
 | Q9 | Can the private-network client forward to a private socket, and who can change its settings? | `serve` |
 | Q10 | Do the system protections that the Mac chat app relies on hold? Five parts, M1 to M5 | `macapp` |
 | Q11 | Does the system's share service open Messages on this Mac with recipient and text filled in, from a sandboxed app? | `compose` |
+| Q13 | In the bot's own standard account, with another account at the screen, then locked, then after a restart and its login: do the helper, the Keychain, screen capture, Apple events and Messages (signed in to Messages only) work? Can the shared account reach anything of it (ST-04)? Does the private-network client of another account answer it? | `lifecycle`, `keychain`, the capability table |
 | Q12 | Can the helper recognise the owner's own message in the Messages store, wherever it was sent? | `own_message` |
 
 The helper holds every macOS privacy grant: a program that can make our signed daemon run its code gains them too.
@@ -166,6 +167,7 @@ the owner's go-ahead for each step.
 | Test | How often |
 |---|---|
 | Host unlocked; locked with the lid closed, after 10 minutes and again after 60 | Every operation |
+| The bot's own account behind another account at the screen, unlocked and locked | Every operation, and one screen capture |
 | After a reboot, before login | One probe: nothing answers, which settles every operation. Repeat one read in the first minute after login |
 | Grant refused; grant revoked while running | Once for each permission: Full Disk Access, Automation of Messages, Automation of Notes, Calendars, Reminders, Contacts |
 | Upgraded signed install | Once for each namespace |

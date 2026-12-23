@@ -51,10 +51,19 @@ case "$*" in
 esac`,
   );
   program('gh', `[ "$(cat '${at('bad')}' 2>/dev/null)" != provenance ] && [[ "$*" == *${COMMIT}* ]]`);
+  // An account of a test may be no administrator, and gives nothing to root.
+  program(
+    'sudo',
+    `[ "$(cat '${at('bad')}' 2>/dev/null)" != administrator ] || exit 1
+echo "$*" >> '${at('sudo.log')}'
+case "$1" in -v | */chown) exit 0 ;; esac
+exec "$@"`,
+  );
   for (const name of ['verify-release.sh', 'install-mac.sh']) {
     const text = readFileSync(join(ROOT, 'scripts', name), 'utf8')
       .replace(/^CODESIGN=.*$/m, `CODESIGN='${at('bin/codesign')}'`)
       .replace(/^GH=.*$/m, `GH='${at('bin/gh')}'`)
+      .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
       .replace(/^APPLICATIONS=.*$/m, `APPLICATIONS='${at('Applications')}'`);
     writeFileSync(at('scripts', name), text);
     chmodSync(at('scripts', name), 0o755);
@@ -108,6 +117,9 @@ for (const kind of ['host', 'clientMac'] as const) {
       assert.match(r.text, new RegExp(`verify-release: ${check}: `));
       assert.deepEqual(readdirSync(app), ['old'], 'nothing was replaced');
     }
+    l.bad('administrator');
+    assert.match(l.run('install-mac.sh', image).text, /not an administrator/);
+    assert.deepEqual(readdirSync(app), ['old']);
     l.bad('');
     const altered = l.at('altered.dmg');
     cpSync(image, altered);
@@ -119,6 +131,12 @@ for (const kind of ['host', 'clientMac'] as const) {
     assert.equal(good.status, 0, good.text);
     assert.deepEqual(readdirSync(app), ['Contents']);
     assert.deepEqual(readdirSync(l.at('Applications')), [`${APPS[kind].name}.app`]);
+    // It belongs to root before it stands at its place.
+    const steps = readFileSync(l.at('sudo.log'), 'utf8').split('\n');
+    const owned = steps.findIndex((s) => s.startsWith('/usr/sbin/chown -R root:wheel '));
+    const placed = steps.findIndex((s) => s.endsWith(`.new ${app}`));
+    assert.ok(owned >= 0 && placed > owned, steps.join('\n'));
+    assert.equal(statSync(app).mode & 0o022, 0);
   });
 }
 

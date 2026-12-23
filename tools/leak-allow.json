@@ -8,5 +8,10 @@
     "rule": "email",
     "path": "tools/src/leaks.ts",
     "reason": "The attribution trailers that commit messages may carry"
+  },
+  {
+    "rule": "home-path",
+    "path": "apps/mac/Tests/XinuHostTests.swift",
+    "reason": "An invented path outside the Applications folder, which the app must refuse"
   }
 ]

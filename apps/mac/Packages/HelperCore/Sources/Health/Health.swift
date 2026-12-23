@@ -36,6 +36,8 @@ public struct HealthInputs: Sendable {
   public var daemon: DaemonCondition = .running
   public var restarted = false
   public var locked = false
+  /// False while another account of this Mac is at the screen.
+  public var atScreen = true
   public var signatureFault = false
   public var epoch: Int?
   public var daemonEpoch: Int?
@@ -44,6 +46,8 @@ public struct HealthInputs: Sendable {
   public var lastGood: [String: String] = [:]
   public var version = ""
   public var posture: [PostureFinding] = []
+  /// Who may administer this Mac now. Nil when it could not be read.
+  public var administrators: Set<String>?
   public var dates = HostDates()
   public var address = HostAddress()
   /// The address the running daemon was told.
@@ -84,6 +88,13 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
     rows.append(
       .init("session", "locked", "This Mac is locked. What needs the screen waits.", .notice))
   }
+  if !i.locked && !i.atScreen {
+    rows.append(
+      .init(
+        "session", "behind",
+        "Another account is at the screen of this Mac. Xinu Bot goes on. Whether it can use its own "
+          + "screen then has not been measured.", .notice))
+  }
   rows.append(addressRow(i))
   rows += i.permissions.compactMap { permissionRow($0, i) }
   rows += i.posture.compactMap(postureRow)
@@ -119,7 +130,7 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
     "\(name) is off, because macOS does not allow it. Needs you at the Mac: click Grant.", .fault)
 }
 
-private func addressRow(_ i: HealthInputs) -> HealthRow {
+func addressRow(_ i: HealthInputs) -> HealthRow {
   if let name = i.address.name, let told = i.startedWith, told.name != name {
     return .init(
       "address", "changed",
@@ -132,11 +143,18 @@ private func addressRow(_ i: HealthInputs) -> HealthRow {
   case .notPublished:
     return .init(
       "address", "not_published",
-      "Your phone cannot reach this Mac yet. Run this in Terminal: \(i.address.command)", .fault)
+      "Your phone cannot reach this Mac yet. Run this in Terminal, in the account that runs the "
+        + "private network: \(i.address.command)", .fault)
+  case .entered(let name):
+    return .init(
+      "address", "entered",
+      "Your devices use \(name). Whether it leads to this Mac cannot be checked from this account.",
+      .notice)
   case .notKnown:
     return .init(
       "address", "unknown",
-      "Whether your phone can reach this Mac could not be checked. Is the private network on?",
+      "Whether your phone can reach this Mac could not be checked. Is the private network on? "
+        + "If another account runs it, enter the name of this Mac in Setup.",
       .notice)
   }
 }

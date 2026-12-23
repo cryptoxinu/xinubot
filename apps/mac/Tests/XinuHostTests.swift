@@ -74,6 +74,9 @@ import Testing
     }
     await model.refresh()
     #expect(model.rows.contains { $0.weight == .critical })
+    // Nothing could be read here, so no step of the setup that depends on it counts as done.
+    #expect(model.setup.map(\.id).contains("own_account"))
+    #expect(model.setup.first { $0.id == "own_account" }?.isDone == false)
     #expect(model.symbol == "exclamationmark.triangle.fill")
     await model.pause()
     #expect(model.pauseFailed)

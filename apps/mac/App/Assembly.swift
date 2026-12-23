@@ -42,12 +42,15 @@ struct Assembly {
     let files = DaemonFiles(folder: bundle.resourceURL!.appending(path: "daemon"))
     let path = { @Sendable (url: URL) in url.path(percentEncoded: false) }
     let posture = Posture(
-      commands: commands, privateFolders: [path(data), path(data.appending(path: "run"))],
-      programs: [HostConfig.hostPath, path(files.folder), files.runtime, files.script])
+      commands: commands, home: path(.homeDirectory),
+      privateFolders: [path(data), path(data.appending(path: "run"))],
+      programs: [HostConfig.hostPath, path(files.folder), files.runtime, files.script],
+      browsers: HostConfig.browserPaths, administrators: { state.now.administrators })
     let profile = bundle.bundleURL.appending(path: "Contents/embedded.provisionprofile")
     let monitor = HealthMonitor(
       state: state, posture: posture, commands: commands, permissions: permissions, mac: mac,
       clock: clock, version: config.version, port: config.port,
+      enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [:]
     let service = HelperService(

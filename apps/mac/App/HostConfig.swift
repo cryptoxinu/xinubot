@@ -9,6 +9,13 @@ struct HostConfig: Sendable, Equatable {
   /// The job of launchd, in the app's `Contents/Library/LaunchAgents`.
   static let agentFile = "agent.plist"
 
+  /// One in the home folder goes first. L17 starts the same one.
+  static var browserPaths: [String] {
+    [URL.homeDirectory.path(percentEncoded: false) + "/Applications", "/Applications"].map {
+      $0.replacing("//", with: "/") + "/Google Chrome.app"
+    }
+  }
+
   let team: String
   let hostId: String
   let daemonId: String
@@ -21,6 +28,12 @@ struct HostConfig: Sendable, Equatable {
   var port: Int {
     let own = UserDefaults.standard.integer(forKey: "Port")
     return (1024...65_535).contains(own) ? own : HostAddress.usualPort
+  }
+
+  /// The name of this Mac on the private network, typed in Setup. It counts only where the client does not answer us.
+  static var enteredName: String? {
+    get { UserDefaults.standard.string(forKey: "Name") }
+    set { UserDefaults.standard.set(newValue, forKey: "Name") }
   }
 
   init?(_ info: [String: Any]) {

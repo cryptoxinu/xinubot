@@ -38,6 +38,30 @@ public struct SystemProcesses: ProcessTable {
   public func signal(_ pid: Int32, _ signal: Int32) {
     if pid > 1 { kill(pid, signal) }
   }
+
+  /// The accounts that run a program at this path or below it, ours or not.
+  public func accounts(running path: String) -> Set<UInt32> {
+    var pids = [Int32](repeating: 0, count: 16_384)
+    let size = Int32(pids.count * MemoryLayout<Int32>.stride)
+    let got = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, size)
+    let found = pids.prefix(max(0, Int(got)) / MemoryLayout<Int32>.stride).compactMap { pid in
+      program(pid).flatMap { $0 == path || $0.hasPrefix(path + "/") ? owner(pid) : nil }
+    }
+    return Set(found)
+  }
+
+  private func program(_ pid: Int32) -> String? {
+    var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(pid, &bytes, UInt32(bytes.count)) > 0 else { return nil }
+    return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+  }
+  private func owner(_ pid: Int32) -> UInt32? {
+    var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    return info.kp_eproc.e_ucred.cr_uid
+  }
 }
 
 /// One process of ours, written down when it starts, so that Stop can find it without asking anybody.

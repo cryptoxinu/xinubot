@@ -73,8 +73,7 @@ struct HealthWindow: View {
   private func check() async {
     isChecking = true
     defer { isChecking = false }
-    await model.core.monitor.check()
-    await model.refresh()
+    await model.look()
     devices = (try? await model.core.devices()) ?? []
   }
 

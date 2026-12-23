@@ -6,9 +6,9 @@ work that is already running on the Mac.
 
 ## 1. Stop
 
-At the Mac, choose **Stop Everything…** in the menu of Xinu Host.
+At the Mac, go to the account that Xinu Bot runs in and choose **Stop Everything…** in the menu of Xinu Host.
 
-If the menu does not open, or the Mac is out of reach but you can sign in to it over SSH, run:
+If the menu does not open, or the Mac is out of reach but you can sign in to **that same account** over SSH, run:
 
 ```sh
 "/Applications/Xinu Host.app/Contents/MacOS/xinu-stop"
@@ -17,6 +17,9 @@ If the menu does not open, or the Mac is out of reach but you can sign in to it 
 It ends the daemon, its browser, its containers and its jobs, also when the daemon hangs, and it turns the start at login
 off. It says "stopped" and answers 0 when nothing runs any more. If it says anything else, restart the Mac: nothing
 starts by itself after a Stop.
+
+From another account the command stops nothing and says so. If you cannot get into the account of Xinu Bot, restart the
+Mac and leave that account logged out: Xinu Bot does not run before somebody logs in to it.
 
 **Pause** in the menu or on your phone is for less serious moments. It holds back new work and lets you read on.
 

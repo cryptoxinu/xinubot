@@ -1,0 +1,95 @@
+import HelperCore
+import ServiceManagement
+import SwiftUI
+
+/// What makes this installation safe, step by step. It tells the owner what to do and changes no account itself.
+struct SetupWindow: View {
+  let model: HostModel
+  @State private var name = HostConfig.enteredName ?? ""
+  @State private var isChecking = false
+
+  var body: some View {
+    Form {
+      Section {
+        ForEach(model.setup) { step in
+          SetupLine(step: step)
+          if !step.isDone || step.id == "address" { action(step.id) }
+        }
+      } header: {
+        Text(model.stepsLeft == 0 ? "All Set" : "\(model.stepsLeft) Left")
+      } footer: {
+        Text(
+          "Use this account for Xinu Bot only, and leave it logged in behind the lock. It does not have to be the one "
+            + "at the screen. An update needs an administrator, so Xinu Bot can never replace itself."
+        )
+      }
+    }
+    .formStyle(.grouped)
+    .frame(minWidth: 480, minHeight: 460)
+    .toolbar {
+      Button("Check Again", systemImage: "arrow.clockwise") { Task { await check() } }
+        .disabled(isChecking)
+    }
+    .task { await check() }
+  }
+
+  @ViewBuilder private func action(_ step: String) -> some View {
+    switch step {
+    case "admins":
+      if let names = model.core.monitor.inputs().administrators {
+        Button("Confirm \(listed(names))…") {
+          Task {
+            await model.attempt { _ = try await model.core.service.confirmAdministrators(names) }
+            await check()
+          }
+        }
+      }
+    case "login":
+      Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+    case "address" where takesName:
+      LabeledContent("Name of this Mac") {
+        TextField("Name of this Mac", text: $name, prompt: Text("mac.example.net"))
+          .labelsHidden()
+          .onSubmit(remember)
+        Button("Use", action: remember).disabled(!HostAddress.isName(name))
+      }
+    default: EmptyView()
+    }
+  }
+
+  /// Only where the private-network client does not answer this account itself.
+  private var takesName: Bool {
+    switch model.core.monitor.inputs().address.route {
+    case .notKnown, .entered: true
+    case .published, .notPublished: false
+    }
+  }
+
+  private func remember() {
+    guard HostAddress.isName(name) else { return }
+    HostConfig.enteredName = name
+    Task { await check() }
+  }
+
+  private func check() async {
+    isChecking = true
+    defer { isChecking = false }
+    await model.look()
+  }
+}
+
+struct SetupLine: View {
+  let step: SetupStep
+
+  var body: some View {
+    Label {
+      Text(step.title)
+      // Selectable, as some of them hold a command to copy.
+      if !step.isDone { Text(step.sentence).foregroundStyle(.secondary).textSelection(.enabled) }
+    } icon: {
+      Image(systemName: step.isDone ? "checkmark.circle" : "circle")
+        .foregroundStyle(step.isDone ? .green : .orange)
+        .accessibilityLabel(step.isDone ? "Done" : "To do")
+    }
+  }
+}

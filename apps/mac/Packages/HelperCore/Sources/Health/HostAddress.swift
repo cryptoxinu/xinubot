@@ -8,6 +8,8 @@ public struct HostAddress: Sendable, Equatable {
   public enum Route: Sendable, Equatable {
     /// The name, with a port when it is not the usual one of the web.
     case published(String)
+    /// Typed by the owner, as the client runs under another account and tells us nothing.
+    case entered(String)
     case notPublished, notKnown
   }
   public var port: Int
@@ -21,7 +23,10 @@ public struct HostAddress: Sendable, Equatable {
   }
 
   public var name: String? {
-    if case .published(let name) = route { name } else { nil }
+    switch route {
+    case .published(let name), .entered(let name): name
+    case .notPublished, .notKnown: nil
+    }
   }
 
   /// What the owner runs once. The app shows it and never runs it.
@@ -31,12 +36,20 @@ public struct HostAddress: Sendable, Equatable {
     return "\(Posture.network) serve --bg \(own)\(port)"
   }
 
+  /// A full name, with a port when it is not the usual one of the web.
+  public static func isName(_ text: String) -> Bool {
+    text.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?/) != nil
+  }
+
   /// `status` is what the private-network client says of its published ports.
-  static func read(_ status: CommandResult?, port: Int) -> Self {
+  static func read(_ status: CommandResult?, port: Int, entered: String? = nil) -> Self {
     guard let status, status.status == 0,
       case .object(let fields)? = try? JSONDecoder().decode(
         JSONValue.self, from: Data(status.output.utf8))
-    else { return Self(port: port) }
+    else {
+      let name = entered.flatMap { isName($0) ? $0 : nil }
+      return Self(port: port, route: name.map(Route.entered) ?? .notKnown)
+    }
     guard case .object(let sites)? = fields["Web"] else {
       return Self(port: port, route: .notPublished)
     }

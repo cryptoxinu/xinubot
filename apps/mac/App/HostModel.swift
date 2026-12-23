@@ -16,6 +16,8 @@ final class HostModel {
   private(set) var waiting = 0
   private(set) var rows: [HealthRow] = []
   private(set) var needsLoginApproval = false
+  private(set) var setup: [SetupStep] = []
+  var stepsLeft: Int { setup.count { !$0.isDone } }
   var fault: String?
 
   @ObservationIgnored let core: HostCore
@@ -57,8 +59,16 @@ final class HostModel {
     }
     if self.rows != rows { self.rows = rows }
     isStopped = core.isStopped
-    needsLoginApproval =
-      SMAppService.agent(plistName: HostConfig.agentFile).status == .requiresApproval
+    let login = SMAppService.agent(plistName: HostConfig.agentFile).status
+    needsLoginApproval = login == .requiresApproval
+    let steps = setupSteps(core.monitor.inputs(), startsAtLogin: login == .enabled)
+    if setup != steps { setup = steps }
+  }
+
+  /// Looks at the Mac again and shows what it found.
+  func look() async {
+    await core.monitor.check()
+    await refresh()
   }
 
   var headline: String {

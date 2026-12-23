@@ -197,6 +197,14 @@ private final class Bench: Sendable {
     StopCore(run: run, labels: ["our.job"], launchd: launchd, table: table, clock: clock)
   }
 
+  @Test func theAccountsBehindAProgramAreSeen() throws {
+    let table = SystemProcesses()
+    // It belongs to root, so this looks past our own account.
+    #expect(table.accounts(running: "/sbin/launchd").contains(0))
+    #expect(table.accounts(running: "/sbin").contains(0))
+    #expect(table.accounts(running: "/sbin/launch").isEmpty)
+  }
+
   @Test func onlyRecordedProcessesEnd() async throws {
     let scratch = try Scratch()
     let run = RunFolder(data: scratch.url)

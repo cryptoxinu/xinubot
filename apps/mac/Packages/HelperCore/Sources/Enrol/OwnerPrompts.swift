@@ -7,6 +7,7 @@ public enum OwnerQuestion: Sendable, Equatable {
   case resume
   case start
   case switchOn(namespace: String)
+  case administrators(Set<String>)
 }
 
 /// A window that needs "Confirm" and then Touch ID, Apple Watch or the account password.

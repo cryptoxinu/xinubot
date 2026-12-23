@@ -17,6 +17,7 @@ struct XinuHostApp: App {
       Image(systemName: delegate.assembly?.model.symbol ?? "server.rack")
         .accessibilityLabel(Self.title)
     }
+    window(.setup, "Setup") { SetupWindow(model: $0) }
     window(.pairing, "Pair a Device") { PairingWindow(model: $0) }
       .windowResizability(.contentSize)
     window(.health, "Health") { HealthWindow(model: $0) }
@@ -85,8 +86,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
       let center = NSWorkspace.shared.notificationCenter
       async let _: Void = {
         for await _ in center.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
-          await model.core.monitor.check()
-          await model.refresh()
+          await model.look()
         }
       }()
       await model.run()

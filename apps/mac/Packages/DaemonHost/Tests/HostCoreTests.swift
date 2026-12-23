@@ -64,7 +64,9 @@ private struct Bench {
     let quiet = Quiet(yes: yes)
     let memory = Memory()
     let state = try StateBox(storage: memory)
-    let posture = Posture(commands: quiet, privateFolders: [], programs: [])
+    let posture = Posture(
+      commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
+      administrators: { nil })
     let monitor = HealthMonitor(
       state: state, posture: posture, commands: quiet, permissions: quiet, mac: quiet, clock: clock,
       version: "1", profile: { nil })

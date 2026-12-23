@@ -5,7 +5,7 @@ import ServiceManagement
 import SwiftUI
 
 enum HostWindow: String {
-  case pairing, health, permissions, secrets
+  case setup, pairing, health, permissions, secrets
 }
 
 struct HostMenu: View {
@@ -23,6 +23,9 @@ struct HostMenu: View {
       Button("Allow at Login…") { SMAppService.openSystemSettingsLoginItems() }
     }
     Divider()
+    Button(model.stepsLeft == 0 ? "Setup…" : "Finish Setup (\(model.stepsLeft) left)…") {
+      open(.setup)
+    }
     Button("Pair a Device…") { open(.pairing) }.disabled(model.condition != .running)
     Button("Health…") { open(.health) }
     Button("Permissions…") { open(.permissions) }

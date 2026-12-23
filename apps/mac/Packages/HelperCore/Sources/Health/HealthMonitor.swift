@@ -14,13 +14,14 @@ public final class HealthMonitor: Sendable {
   private let clock: any HostClock
   private let version: String
   private let port: Int
+  private let enteredName: @Sendable () -> String?
   private let profile: @Sendable () -> Data?
   private let last = Mutex(HealthInputs())
 
   public init(
     state: StateBox, posture: Posture, commands: any CommandRunner, permissions: any Permissions,
     mac: any MacFacts, clock: any HostClock, version: String,
-    port: Int = HostAddress.usualPort,
+    port: Int = HostAddress.usualPort, enteredName: @escaping @Sendable () -> String? = { nil },
     profile: @escaping @Sendable () -> Data?
   ) {
     self.state = state
@@ -31,6 +32,7 @@ public final class HealthMonitor: Sendable {
     self.clock = clock
     self.version = version
     self.port = port
+    self.enteredName = enteredName
     self.profile = profile
     // The start of the Mac is compared once, for as long as the app runs.
     let boot = mac.bootTime()
@@ -45,6 +47,7 @@ public final class HealthMonitor: Sendable {
     let findings = await posture.read()
     let network = await commands.run(Posture.network, ["status", "--json"])
     let served = await commands.run(Posture.network, ["serve", "status", "--json"])
+    let administrators = await posture.administratorNames()
     let now = state.now
     let dates = HostDates.read(
       profile: profile(), network: network, membershipEnds: now.membershipEnds)
@@ -54,8 +57,9 @@ public final class HealthMonitor: Sendable {
     try? AuthorityVerifier(state: state).prune(now: clock.now())
     last.withLock { last in
       last.posture = findings
+      last.administrators = administrators
       last.dates = dates
-      last.address = HostAddress.read(served, port: port)
+      last.address = HostAddress.read(served, port: port, entered: enteredName())
     }
   }
 
@@ -82,7 +86,9 @@ public final class HealthMonitor: Sendable {
   public func inputs() -> HealthInputs {
     var inputs = last.withLock { $0 }
     let now = state.now
-    inputs.locked = mac.session().locked
+    let session = mac.session()
+    inputs.locked = session.locked
+    inputs.atScreen = session.onConsole
     inputs.epoch = now.epoch
     inputs.lastGood = now.lastGood
     inputs.version = version

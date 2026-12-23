@@ -73,6 +73,7 @@ extension OwnerQuestion {
     case .pair(let name, _, _), .offer(let name, _, _): "pair \(name)"
     case .resume: "resume Xinu Bot"
     case .start: "start Xinu Bot again"
+    case .administrators(let names): "remember who may administer this Mac: \(listed(names))"
     case .switchOn(let namespace): "turn on \(namespaceTitle(namespace))"
     }
   }

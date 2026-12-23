@@ -30,11 +30,21 @@ umask(0o077)
 signal(SIGHUP, SIG_IGN)
 setsid()
 let data = URL.applicationSupportDirectory.appending(path: "XinuBot", directoryHint: .isDirectory)
+let app = contents.deletingLastPathComponent().path(percentEncoded: false)
+let others = SystemProcesses().accounts(running: app.hasSuffix("/") ? String(app.dropLast()) : app)
+  .subtracting([getuid()])
+// An installation belongs to one account, and only that one can end it.
+let isElsewhere = !others.isEmpty
+if isElsewhere && !FileManager.default.fileExists(atPath: data.path(percentEncoded: false)) {
+  say("nothing was stopped. Xinu Bot runs in another account of this Mac: run this command there.")
+  exit(1)
+}
 let core = StopCore(
   run: RunFolder(data: data), labels: [label], launchd: SystemLaunchd(), table: SystemProcesses(),
   clock: SystemClock())
 if await core.stop() {
   say("stopped. Nothing starts at login until you open Xinu Host and start it.")
+  if isElsewhere { say("The Xinu Bot of another account of this Mac goes on.") }
   exit(0)
 }
 say("something still runs, or the mark could not be written. Restart the Mac to be sure.")

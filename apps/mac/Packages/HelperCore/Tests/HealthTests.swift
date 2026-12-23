@@ -17,8 +17,10 @@ final class FakeCommands: CommandRunner {
       "sysadminctl": .init(status: 0, output: "screenLock delay is immediate\n"),
       "autoLoginUser": .init(status: 1, output: "Could not find key 'autoLoginUser'"),
       "launchctl": .init(status: 113, output: "Could not find service"),
-      "/Groups/admin": .init(status: 0, output: "GroupMembership: root one\n"),
-      "/Groups/com.apple.access_ssh": .init(status: 0, output: "GroupMembership: one\n"),
+      // The server as it is: two people, an account of macOS, and root. Xinu Bot has an account of its own.
+      "/Groups/admin": .init(status: 0, output: "GroupMembership: root one two _mbsetupuser\n"),
+      "checkmembership": .init(status: 0, output: "user is not a member of the group\n"),
+      "/Groups/com.apple.access_ssh": .init(status: 0, output: "GroupMembership: one two\n"),
       "funnel": .init(status: 0, output: "{}"),
       "AutomaticallyInstallMacOSUpdates": .init(status: 0, output: "0\n"),
       "--json": .init(status: 0, output: #"{"Self":{"HostName":"a"}}"#),
@@ -38,23 +40,27 @@ final class FakeCommands: CommandRunner {
 
 private let folder = "/data"
 private let goodFiles: [String: FileFacts] = [
-  "/data": .init(mode: 0o700, owner: 501), "/Applications/X.app": .init(mode: 0o755, owner: 501),
-  "/Applications": .init(mode: 0o775, owner: 0),
+  "/data": .init(mode: 0o700, owner: 503), "/Applications/X.app": .init(mode: 0o755, owner: 0),
+  "/Applications": .init(mode: 0o775, owner: 0), "/home": .init(mode: 0o700, owner: 503),
+  "/Applications/B.app": .init(mode: 0o775, owner: 0, group: 80),
 ]
 
-private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = goodFiles) async
-  -> [String: PostureFinding]
-{
+private func findings(
+  _ commands: FakeCommands, _ files: [String: FileFacts] = goodFiles,
+  administrators: Set<String>? = ["one", "two"]
+) async -> [String: PostureFinding] {
   let posture = Posture(
-    commands: commands, files: { files[$0] }, privateFolders: [folder],
-    programs: ["/Applications/X.app", "/Applications"], user: 501)
+    commands: commands, files: { files[$0] }, home: "/home", privateFolders: [folder],
+    programs: ["/Applications/X.app", "/Applications"],
+    browsers: ["/home/B.app", "/Applications/B.app"], user: 503, userName: "bot",
+    administrators: { administrators })
   return Dictionary(uniqueKeysWithValues: await posture.read().map { ($0.check, $0) })
 }
 
 @Suite("posture") struct PostureTests {
   @Test func aWellKeptMacHasNoFault() async {
     let all = await findings(FakeCommands())
-    #expect(all.count == 11)
+    #expect(all.count == 14)
     #expect(all.values.allSatisfy { $0.state == .ok })
   }
 
@@ -64,7 +70,8 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     ("firewall", "socketfilterfw", 0, "Firewall is disabled. (State = 0)"),
     ("screen_lock", "sysadminctl", 0, "screenLock is off"),
     ("auto_login", "autoLoginUser", 0, "someone"),
-    ("admins", "/Groups/admin", 0, "GroupMembership: root one two"),
+    ("admins", "/Groups/admin", 0, "GroupMembership: root one two three"),
+    ("own_account", "checkmembership", 0, "user is a member of the group"),
     ("public_route", "funnel", 0, #"{"Foreground":{"a":{"AllowFunnel":{"a:443":true}}}}"#),
   ])
   func eachProtectionThatIsOffIsNamed(check: String, tool: String, status: Int32, output: String)
@@ -88,7 +95,7 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     let commands = FakeCommands()
     commands.set("launchctl", 0, "running")
     #expect(await findings(commands)["remote_login"]?.state == .unknown)
-    commands.set("/Groups/com.apple.access_ssh", 0, "GroupMembership: one two")
+    commands.set("/Groups/com.apple.access_ssh", 0, "GroupMembership: one two bot three")
     #expect(await findings(commands)["remote_login"]?.state == .fault)
     commands.set("/Groups/com.apple.access_ssh", 56, "not found")
     #expect(await findings(commands)["remote_login"]?.state == .fault)
@@ -104,24 +111,97 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
 
   @Test func foldersThatOthersMayUseAreNamed() async {
     for bad in [
-      FileFacts(mode: 0o755, owner: 501), .init(mode: 0o700, owner: 502),
-      .init(mode: 0o700, owner: 501, hasExtraAccess: true),
+      FileFacts(mode: 0o755, owner: 503), .init(mode: 0o700, owner: 502),
+      .init(mode: 0o700, owner: 503, hasExtraAccess: true),
     ] {
-      let files = goodFiles.merging([folder: bad]) { $1 }
-      #expect(await findings(FakeCommands(), files)["data_folder"]?.state == .fault)
+      for (path, check) in [(folder, "data_folder"), ("/home", "home_folder")] {
+        let row = await findings(FakeCommands(), goodFiles.merging([path: bad]) { $1 })[check]
+        #expect(row?.state == .fault && row?.critical == true)
+      }
     }
-    let files = goodFiles.merging(["/Applications/X.app": .init(mode: 0o775, owner: 501)]) { $1 }
-    #expect(await findings(FakeCommands(), files)["group_write"]?.state == .fault)
+    // An app that the installing administrator owns can be changed by that account.
+    for bad in [FileFacts(mode: 0o775, owner: 0), .init(mode: 0o755, owner: 501)] {
+      let files = goodFiles.merging(["/Applications/X.app": bad]) { $1 }
+      #expect(await findings(FakeCommands(), files)["group_write"]?.state == .fault)
+    }
     #expect(await findings(FakeCommands(), [:])["data_folder"]?.state == .unknown)
+  }
+
+  @Test func theListOfAdministratorsIsConfirmedOnce() async {
+    // Never confirmed is not yet a fault, and nobody of macOS itself is named.
+    let first = await findings(FakeCommands(), administrators: nil)["admins"]
+    #expect(first?.state == .unknown)
+    #expect(first?.sentence.contains("one and two") == true)
+    #expect(first?.sentence.contains("_mbsetupuser") == false)
+    let grown = await findings(FakeCommands(), administrators: ["one"])["admins"]
+    #expect(grown?.state == .fault && grown?.critical == true)
+    #expect(grown?.sentence.contains("two") == true && grown?.sentence.contains("one") == false)
+    // One less is no fault.
+    #expect(
+      await findings(FakeCommands(), administrators: ["one", "two", "x"])["admins"]?.state == .ok)
+  }
+
+  @Test func theBrowserBelongsToRootOrToThisAccount() async {
+    let browser = { (facts: [String: FileFacts]) in
+      await findings(FakeCommands(), goodFiles.merging(facts) { $1 })["browser"]
+    }
+    let shared = FileFacts(mode: 0o775, owner: 501, group: 80)
+    #expect(await browser(["/Applications/B.app": shared])?.state == .fault)
+    #expect(
+      await browser(["/Applications/B.app": .init(mode: 0o777, owner: 0, group: 80)])?.state
+        == .fault)
+    #expect(
+      await browser(["/Applications/B.app": .init(mode: 0o775, owner: 0, group: 20)])?.state
+        == .fault)
+    // One in the home folder goes first, so another account keeps its own.
+    let own = FileFacts(mode: 0o755, owner: 503)
+    #expect(await browser(["/home/B.app": own, "/Applications/B.app": shared])?.state == .ok)
+    let files = goodFiles.filter { $0.key != "/Applications/B.app" }
+    #expect(await findings(FakeCommands(), files)["browser"]?.state == .unknown)
+  }
+
+  @Test func onlyTheListThatWasShownIsConfirmed() async throws {
+    let host = try TestHost()
+    host.prompts.says { false }
+    #expect(try await host.service.confirmAdministrators(["two", "one"]) == false)
+    #expect(host.state.now.administrators == nil)
+    host.prompts.says { true }
+    #expect(try await host.service.confirmAdministrators(["two", "one"]))
+    #expect(host.state.now.administrators == ["one", "two"])
+    #expect(host.prompts.asked.withLock { $0.last } == .administrators(["one", "two"]))
+  }
+
+  @Test func aStateFromBeforeTheListIsStillRead() throws {
+    let old = try JSONEncoder().encode(HelperState())
+    #expect(!String(decoding: old, as: UTF8.self).contains("administrators"))
+    #expect(try JSONDecoder().decode(HelperState.self, from: old).administrators == nil)
   }
 
   @Test func realFilesAreRead() throws {
     let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(
       at: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-    defer { try? FileManager.default.removeItem(at: path) }
-    #expect(fileFacts(path.path()) == FileFacts(mode: 0o700, owner: getuid()))
+    defer {
+      _ = chmod(path, "-N")
+      try? FileManager.default.removeItem(at: path)
+    }
+    let facts = try #require(fileFacts(path.path()))
+    #expect(facts.mode == 0o700 && facts.owner == getuid() && !facts.hasExtraAccess)
+    // macOS puts "nobody may delete this" on each home folder. That opens nothing.
+    try #require(chmod(path, "+a", "everyone deny delete") == 0)
+    #expect(fileFacts(path.path())?.hasExtraAccess == false)
+    try #require(chmod(path, "+a", "everyone allow list") == 0)
+    #expect(fileFacts(path.path())?.hasExtraAccess == true)
     #expect(fileFacts("/no/such/path") == nil)
+  }
+
+  private func chmod(_ path: URL, _ words: String...) -> Int32 {
+    let tool = Process()
+    tool.executableURL = URL(filePath: "/bin/chmod")
+    tool.arguments = words + [path.path()]
+    try? tool.run()
+    tool.waitUntilExit()
+    return tool.terminationStatus
   }
 
   @Test func aCriticalFaultHoldsCredentialsBack() async throws {
@@ -162,6 +242,22 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     #expect(address.command.hasSuffix("serve --bg --https=8443 47616"))
   }
 
+  @Test func aNameTheOwnerEnteredServesWhereTheClientBelongsToAnotherAccount() {
+    let entered = HostAddress.read(nil, port: 47615, entered: "mac.example.net")
+    #expect(entered.route == .entered("mac.example.net") && entered.name == "mac.example.net")
+    // What the client itself says goes first.
+    let ours = CommandResult(
+      status: 0, output: site("mac.example.net:8443", "/", "http://127.0.0.1:47615"))
+    #expect(
+      HostAddress.read(ours, port: 47615, entered: "x.example.net").name == "mac.example.net:8443")
+    let none = CommandResult(status: 0, output: "{}")
+    #expect(
+      HostAddress.read(none, port: 47615, entered: "x.example.net").route == .notPublished)
+    for bad in ["", "--data", "a b", "https://mac.example.net", "mac.example.net:123456", "mac"] {
+      #expect(HostAddress.read(nil, port: 47615, entered: bad).route == .notKnown)
+    }
+  }
+
   @Test func theOwnerIsShownTheCommandAndTheChange() {
     var inputs = HealthInputs()
     let row = { (inputs: HealthInputs) in healthRows(inputs).first { $0.component == "address" } }
@@ -194,6 +290,8 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     #expect(row("daemon") { $0.daemon = .down("It failed.") }?.sentence == "It failed.")
     #expect(row("daemon") { $0.daemon = .stopped }?.state == "stopped")
     #expect(row("session") { $0.locked = true }?.state == "locked")
+    // Another account at the screen is how it usually is, and nothing the owner must see to.
+    #expect(row("session") { $0.atScreen = false }?.weight == .notice)
     #expect(row("helper_signature") { $0.signatureFault = true }?.weight == .critical)
     let calendar = "permission.apple.calendar"
     #expect(row(calendar) { $0.permissions = [namespace(.missing)] }?.state == "missing")
@@ -240,7 +338,8 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     host.permissions.states.withLock { $0["apple.calendar"] = .ok }
     let commands = FakeCommands()
     let posture = Posture(
-      commands: commands, files: { goodFiles[$0] }, privateFolders: [], programs: [])
+      commands: commands, files: { goodFiles[$0] }, home: "/home", privateFolders: [], programs: [],
+      browsers: [], administrators: { nil })
     let monitor = { @Sendable () in
       HealthMonitor(
         state: host.state, posture: posture, commands: commands, permissions: host.permissions,
@@ -250,7 +349,7 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     await first.check()
     #expect(first.inputs().restarted == false)
     #expect(host.state.now.lastGood == ["apple.calendar": "1"])
-    #expect(first.postureRows().count == 11)
+    #expect(first.postureRows().count == 14)
     host.mac.boot.withLock { $0 += 1000 }
     #expect(monitor().inputs().restarted == false)
     host.mac.boot.withLock { $0 += 3_600_000 }

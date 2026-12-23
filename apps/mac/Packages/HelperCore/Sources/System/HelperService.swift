@@ -243,6 +243,13 @@ extension HelperService {
     try parts.state.change { $0.membershipEnds = date.millis }
   }
 
+  /// Keeps the list the owner was shown, not what the Mac says by the time of the answer.
+  public func confirmAdministrators(_ names: Set<String>) async throws -> Bool {
+    guard try await confirm(.administrators(names)) else { return false }
+    try parts.state.change { $0.administrators = names }
+    return true
+  }
+
   /// Asks for local authentication, for as long as the daemon would wait.
   public func confirm(_ question: OwnerQuestion) async throws -> Bool {
     let parts = parts

@@ -40,6 +40,7 @@ Agree on these before the first host step.
 | Q7 | Can one tab be watched and controlled from the phone? | `live_view` |
 | Q8 | How does a page open in an empty context beside a space's profile, with none of its cookies? | `empty_context` |
 | Q9 | Can the identity a site shows be read before anything else on it? | `identity` |
+| Q11 | Do pages render, and can they be driven and captured, in the bot's own standard account while another account is at the screen, then locked, then after a restart and its login? A visible Chrome included. Unknown: reports conflict and Apple's pages do not settle it | `drive` in those states |
 | Q10 | Does a five-second check catch a Chrome update that breaks the control? | `update_check` |
 
 macOS refuses synthetic input to native apps while it is locked. Browser control goes through CDP (the Chrome DevTools
@@ -110,7 +111,8 @@ and facts for L17. Raw readings of the host (load, disk, memory series, timings)
 8. Fixture pages: text and links, a long list, a form, a canvas, an animation with a frame counter, timers, a video, a
    page that opens pop-ups, a mock challenge.
 9. **State matrix.** Unlocked with the lid open; locked with the lid open; locked with the lid closed; locked for over
-   60 minutes; locked while other jobs load the machine. In each, the drive test opens every fixture and three ordinary
+   60 minutes; locked while other jobs load the machine; the bot's account behind another one at the screen, and that one
+   locked. In each, the drive test opens every fixture and three ordinary
    public pages, takes a snapshot, clicks, types, scrolls, submits the fixture form and takes a screenshot.
 10. **Snapshots.** Use `page.ariaSnapshot({ mode: 'ai' })` and `page.getByRef()`. Act on a current reference, then on
     one from an older snapshot after the page changed. The second must fail cleanly and touch nothing.
