@@ -1,6 +1,6 @@
 # Contracts: the names every lane shares
 
-Status: version 3 (2026-12-23). `08-rulings.md` records why each rule here is as it is; rule numbers such as R-013 point
+Status: version 4 (2026-12-23). `08-rulings.md` records why each rule here is as it is; rule numbers such as R-013 point
 to it. This file fixes the names of tables, events, routes, cards, tools, interfaces, helper operations and files, so
 that lanes built in separate sessions fit together. Lane L01 turns sections 2 to 5 into the schema in `proto/` and the
 first migrations. From then on `proto/` and the migrations are the source of truth, and this file is updated in the same
@@ -15,7 +15,7 @@ and this file is brought into line when that lane merges.
 - **Ids.** `<prefix>_<ULID>`: `thr` thread, `msg` message, `run` run, `stp` step, `act` action, `apr` approval, `crd`
   card, `drf` draft, `dev` device, `occ` occurrence, `fct` fact, `chk` chunk, `ent` entity, `prp` proposal, `tmb`
   tombstone, `sty` style event, `tsk` task, `rec` tracker record, `wks` wiki source, `wkp` wiki page, `wkl` wiki line,
-  `lse` lease, `grt` grant, `acc` account, `fld` folder. Bots, spaces, voices, automations, skills and trackers use
+  `lse` lease, `grt` grant, `mnd` mandate, `acc` account, `fld` folder. Bots, spaces, voices, automations, skills and trackers use
   slugs (`^[a-z0-9][a-z0-9-]{0,63}$`). Blobs are named by SHA-256. The primary bot has the slug `primary`.
 - **Time.** UTC milliseconds in the database. Schedules store the IANA zone beside the expression.
 - **Money.** Cost is integer micro-dollars. A tracker field of type `money` is an integer in minor units plus an ISO
@@ -32,14 +32,17 @@ and this file is brought into line when that lane merges.
   set `private` (R-025).
 - **Fact scope.** One string: `owner`, `space:<space>`, `bot:<bot>@<space>` or `thread:<id>` (R-040).
 - **Channel.** `mail`, `slack`, `text`.
-- **Mode.** `read_only`, `ask`, `run_everything` (R-126).
+- **Mode.** `read_only`, `ask`, `run_everything` (R-126). The apps call the last one "Full access" (R-163).
 - **Handles.** A mail address keeps its local part exactly as given; only the domain is lower-cased. A telephone number
   is in E.164 form. A message found by a search over several accounts is always named by a `MailRef` or by its account
   and id together, never by the service's id alone.
 - **Intent.** `intent_id` names what was wanted and never changes over draft revisions, continuations, retries and later
   runs. Code forms it: `item:<source ref>:<kind of answer>` for an answer to one item, `occ:<occurrence id>` for an
   automation with no item, `msg:<message id>` for the owner's request (R-102).
-- **Effect class** of a tool operation: `read`, `internal_write`, `external_effect`. Two more flags describe data:
+- **Effect class** of a tool operation: `read`, `internal_write`, `external_effect`. An external effect also states its
+  **reach**: `own` (it changes only the owner's own accounts, stores, files and machines, and no other person receives
+  anything), `others` (a person or a service receives something in the owner's name) or `money`; one that states none
+  counts as `others` (R-163). An operation marked `undoable` offers Undo through its lane. Two more flags describe data:
   `reads_private` (sets the `private` label) and `returns_untrusted` (sets the `untrusted` label). `labels: per_result`
   means code takes `untrusted`, `spaces` and `privateSources` from the rows returned; `private` is always set by the
   sources R-025 names, or carried by the labels of the row.
@@ -75,17 +78,18 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
 | `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
 | `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs` |
-| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?`, `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015) |
+| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mandate?` (the mandate whose balance the run counts under, R-157), `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?`, `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015) |
 | `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `started_at`, `ended_at?` |
 | `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
 | `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
-| `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?` |
+| `grants` | `id`, `mandate_id?` (set for every standing grant: it is a term of that mandate, R-153), `tool`, `operation`, `subject` (json: a `Subject` or a `SubjectClass`), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `covers` (json: the conditions of R-154 it names), `per_day?`, `same_text?`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?` |
+| `mandates` | `id`, `version`, `bot`, `space`, `everyday` (the one that takes the terms added from cards; at most one for a bot and space), `purpose`, `reach` (json: hosts, the digest of the package lock, secret names, disk), `balance` (json: `MandateBalance`), `report` (each, brief, weekly, failures), `away_days`, `state` (in_force, stopped, ended, suspended), `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `stopped_at?`. A row is one version; a wider version replaces the row before it in one transaction, and a narrower one changes it in place with an audit row (R-153). Money used is counted from `actions`, model money from `usage` |
 | `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
-| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary`, `full_access` (on: R-163), `send.<kind>` for each kind of recipient of R-163 (`show` or `send`) and `spaces.joined` (all thing_setting). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
-| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
+| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `attended` (of the run), `automation?`, `mandate?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
 | `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` (R-070) |
 | `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`. A price of zero exists only with source `owner` (R-117) |
 | `credits` | `provider`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance. The rest is that sum less the usage since the first row |
@@ -212,6 +216,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `approval.requested` | `actionId`, card |
 | `approval.resolved` | `actionId`, `decision`, `deviceId` |
 | `grant.changed` | `grantId`, `state`, `uses`, `notAfter` |
+| `mandate.changed` | `mandateId`, `version`, `state`, `notAfter`, the three meters (used and left) |
 | `task.changed` | task |
 | `usage.recorded` | `runId`, `costMicro`, totals for run, bot-day, day, month |
 | `budget.warning`, `budget.reached` | `limit`, `scope`, `spent`, `ceiling` |
@@ -285,13 +290,15 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /cards/{id}/notify` | Push an open card again to the devices that can answer it, at most once in 30 seconds; answers which devices and when |
 | `POST /cards/{id}/seen` | The client reports that a card was shown to the owner; this is the read signal that ends the hold `unread`. On a `draft` the daemon also reads the thread again and sets the flags of section 5 (R-109) |
 | `POST /drafts/{id}/prepare` | The owner's final text and target, with the `rev` the device saw. The engine reads the thread again, freezes text and target, creates the action and returns its id, the `ActionContent`, the expiry, the `epoch` and the `policyVersion`. The phone then signs and calls `/actions/{id}/decision`. The owner taps Send once. A later edit moves that action to `superseded`; once it is dispatched the answer is `conflict` (R-017) |
-| `POST /actions/{id}/decision` **K** | Approval (once, task, always) or "never"; `task` and `always` also carry the signed `GrantBody`, both under one Face ID (R-106). An approval on a card that shows earlier copies names them in `despite`. Answers `undoUntil` for a send. A plain deny needs only the authenticated device request |
+| `POST /actions/{id}/decision` **K** | Approval (once, task, always) or "never"; `task` and `always` also carry the signed `GrantBody`, both under one Face ID (R-106). `always` is "From now on": its grant is a term of the bot's everyday mandate, and when that does not exist yet the request also carries its signed `mandate` body (R-153). An approval on a card that shows earlier copies names them in `despite`. Answers `undoUntil` for a send. A plain deny needs only the authenticated device request |
 | `POST /actions/{id}/resolve` **K** | The owner states whether an `unconfirmed` action took effect |
 | `POST /grants/{id}/revoke` | Revoke a grant; the authenticated device request is enough |
+| `GET /mandates`, `POST /mandates/pending`, `POST /mandates/confirm` **K** | Every mandate with its terms, its three meters (used and left) and its last acts; stage a sheet, from a bot's proposal or from the owner's editor, which answers `{ pendingId, body, grants[], changes[] }`; confirm it with the signed `mandate` body and the signed `GrantBody` of each term, under one Face ID, all rows or none (R-153). A sheet that only renews carries the ids left ticked |
+| `POST /mandates/{id}/stop`, `POST /mandates/{id}/shrink` | Stop a mandate, which also ends its runs and holds its automations and systems; remove a term, lower a number or bring the end forward. The authenticated device request is enough. Shrink refuses a body that widens anything |
 | `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
 | `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
 | `GET /inbox` | Everything waiting on the owner |
-| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118) |
+| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `access`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `access` is the choice between "Full access" and "Ask first" (R-163), done when the item `full_access` has a signed value |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
@@ -299,7 +306,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /imports`, `GET /imports/{id}` | Import a bot recipe, an exported folder, an extension, samples of the owner's writing or the list of people the owner writes to most (L13a); read its report. An import is data and arrives as proposals; imported code runs only in the container tier, except a local MCP server the owner installed and approved (R-005, R-067) |
 | `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
 | `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116) |
-| `GET /policy`, `POST /policy/pending`, `POST /policy/confirm` **K** | Read policy; stage a change; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, and the `folder` body of a folder the owner adds |
+| `GET /policy`, `POST /policy/pending`, `POST /policy/confirm` **K** | Read policy; stage a change; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). **K** applies to `confirm`. `confirm` also takes the `folder` body of a folder the owner adds. The items `full_access`, `send.<kind>` and `spaces.joined` are staged and confirmed here (R-163); narrowing one needs only the device |
 | `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge` |
 | `GET /entities?space=&q=` | People, organisations and places of one space |
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
@@ -316,7 +323,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /accounts`, `POST /accounts`, `DELETE /accounts/{id}` | List connections as `ConnectionView` (section 7) and the services that can be connected (`choices=<account id>` adds what the owner may list for one account); add one (`service`, space, label; for a suite its `parts`, or `suite` to add one part; for a server added by address or by a plug-in its `definition`), which starts as `needs_sign_in`; remove one: access is ended at the service where it allows, then the stored secret is deleted; removing one part of a suite keeps the suite's secret (R-098) |
 | `POST /accounts/{id}/oauth/start`, `/oauth/finish`, `/reauth` **T** | Sign in to an account. The consent screen runs in the system browser session of either app; the daemon keeps the PKCE verifier and exchanges the code (R-065). The app reserves its loopback port or link first and names it in `start` as `redirect`: `{kind: 'app_scheme'}` or `{kind: 'loopback', port}`. For a sign-in by code, `start` answers the code to show. `finish` takes `{state, code, iss?}`, `{state, error}` or `{choiceId, choice}` and answers `connected`, or `pending_identity` with a fresh `choiceId`, `why` (`space`, `other_account`) and the choices `move`, `keep` and `cancel` (R-110). `state` is spent by the first `finish`; `choiceId` works once, for a choice only. `/reauth` takes `mode` (`check`, `sign_in`); a guide's check goes the same way |
 | `POST /accounts/{id}/pause` | Pause a connection or one part of a suite. An ordinary device request, also from a `cli` device; no signature; takes effect at once: the connector is stopped before the answer and running calls are cancelled. A mail or Slack send cut off without an answer is `unconfirmed`; a text already in the helper keeps its result. Resume is a signed policy change for that row alone, never sends again, and is the only thing that clears the flag (R-110) |
-| `GET /usage` | Cost by day, bot, automation, provider; money left; credit left with each provider; the date a limit is reached at this week's pace; the possible overrun of the calls in flight; the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
+| `GET /usage` | Takes `from?`, `to?` and `attended?`, so it answers "what used this while I was away" (R-157). Cost by day, bot, automation, mandate, provider, and by attended and unattended work; money left; credit left with each provider; the date a limit is reached at this week's pace; the possible overrun of the calls in flight; the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
 | `GET /models?provider=&spaces=` | The catalogue of a provider whose key is stored, each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
 | `GET /prices`, `POST /prices` | Prices in force and their source; the owner enters a price for a model or a unit that has none, zero included, which ends `price_unknown` (R-070), the accepted "up to about X" of a service billed by the item, or the credit loaded with a provider |
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, private-network key, sign-ins, grants, restore drill) (R-122) |
@@ -355,7 +362,7 @@ of its draft (R-144).
 | `challenge` | lease id, site, reason, pinned until | engine | open live view, give up |
 | `sign_in` | account, reason (a `ConnectionReason`, L36) | engine | open form, consent screen or live view; done at the Mac. At most one open for each account |
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
-| `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
+| `mandate` | the sheet of R-153, drawn by code: bot, space, purpose (marked as words), each term in words with its count, reach, the three balances, report, end, `changes[]` when it widens or renews one, the source when it was staged in an `untrusted` context, and for a money sheet the line "can lose up to" (R-158). Renewal is one card for all that end within 7 days, each with what it used | engine | sign, edit, decline; on a renewal: renew those ticked (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
@@ -375,7 +382,9 @@ stays identical across bots. The always-loaded schemas and the pins share 3,200 
 lane that needs more for one tool takes it from another.
 
 The effect of every operation is listed (R-026). "By zone" means `internal_write` in the run's workspace and
-`external_effect` elsewhere. "Floor" means the operation always needs a signed approval of that exact action (R-021). In
+`external_effect` elsewhere. "Floor" means the operation meets a condition of R-154: a term of a mandate that names it
+covers it where R-154 allows that, full access covers it where its reach is `own` (R-163), and otherwise it needs a
+signed approval of that exact action. In
 the Labels column, `private` stands for `reads_private`, `untrusted` for `returns_untrusted`, and `per_result` for
 `labels: per_result` (R-022).
 
@@ -386,7 +395,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `draft_message` | A | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
-| `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
+| `shell` | A | by what the job can reach (R-154): `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
 | `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, checked for contact details and long numbers (R-023) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
 | `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
@@ -401,7 +410,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
-| `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
+| `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect with the condition `automation` (R-154): `create`, `update`, `enable`. For an automation that is free by R-155 these three are internal writes | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
@@ -410,24 +419,31 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
 | `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
 | `notes` | deferred | read: `list`. external_effect: `create`, `append` | per_result; private | L23 |
-| `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
+| `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect with the condition `new_bot` (R-154): `create` | none | L11, L27 |
 | `skill_admin` | deferred | read: `list`. internal_write: `propose` | none | L27 |
+| `mandate` | deferred | read: `status` (the bot's mandates, their terms and what is left of each meter). internal_write: `propose`, which only stages a sheet for the owner (R-153); nothing is in force before the signature | none | L11 |
 | `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
+
+R-155 makes these internal writes, each `undoable`: `reminders.create`, `notes.create` and `notes.append`,
+`calendar.create` of an event with no other person, `mail.label` and `mail.archive`. The reach of every other external
+effect is stated by its lane in code (R-163); the rules from R-190 on list them.
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (the engine sends
 without asking when policy allows it or a grant covers that exact kind of send) (R-018). Sends never have their own
 tool. A message to another person exists only as a draft, and its send is the action `tool: draft_message`,
 `operation: send`. A rewrite carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112).
 
-**Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
+**Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7). A function returns
+its reason as a `Condition` where R-154 lets a term cover it, and then a term that names it and matches the action
+meets it; any other reason is met only by a signed approval of that action:
 
 | Lane | Tool and operation | Floor |
 |---|---|---|
-| L23 | `draft_message.send` from `apple_messages` | every text until `text_grants` is in force |
-| L37a | `draft_message.send` from `telegram` | every send, always |
-| L13b | `draft_message.send` | a group text, always; a new mail to more than one person; a reply whose recipients differ from its thread's; an unattended send to a handle the owner has never written to, even when it wrote first |
-| L21 | `calendar` | `respond`, and any `create`, `update` or `delete` with attendees |
+| L23 | `draft_message.send` from `apple_messages` | every text (`text`); a term for one contact or one chat covers it once the audit of L23 has passed |
+| L37a | `draft_message.send` from `telegram` | every send (`text`); a term for one chat covers it |
+| L13b | `draft_message.send` | a group text (`group`); a new mail to more than one person, and a reply whose recipients differ from its thread's (`several_people`); an unattended send to a handle the owner has never written to, even when it wrote first (`first_contact`). Under full access the owner's choice for that kind of recipient decides (R-163) |
+| L21 | `calendar` | `respond`, and any `create`, `update` or `delete` with attendees (`invitation`) |
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -466,6 +482,13 @@ type Subject =                                                               // 
   | { kind: 'site'; origin: string } | { kind: 'folder'; folderId: string }  // a row of the folders table
   | { kind: 'command'; prefix: string[] } | { kind: 'account'; account: string }
   | { kind: 'app'; bundleId: string; nodeId: string };                       // nodeId: 'host' or a device id
+// A class is resolved by code from data the owner controls, never from text that was read (R-156).
+type SubjectClass = { kind: 'people'; account: string; handles: string[] }   // at most 200, written on the sheet
+  | { kind: 'domain'; account: string; domain: string } | { kind: 'contacts_group'; account: string; group: string }
+  | { kind: 'wrote_first'; account: string };                                // the people of the message answered
+type Condition = 'automation' | 'package' | 'first_contact' | 'group' | 'several_people' | 'invitation' | 'text'
+  | 'same_text' | 'desktop_commit' | 'bulk_trash' | 'new_bot';              // what a term may cover, R-154
+type RecipientKind = 'known' | 'wrote_first' | 'new' | 'group' | 'public' | 'site';      // R-163
 type Attachment = { name: string; sha256: string };
 type MailRef = { account: string; threadId: string; messageId: string };     // the service's ids are unique per account
 type ThreadRef = ({ channel: 'mail' } & MailRef)                             // what a reply answers, R-138
@@ -493,7 +516,8 @@ type SignedAuthority = { kind: 'approval' | 'grant'; body: string; keyId: string
 type ApprovalBody = { v: 1; kind: 'approval'; actionId: string; digest: string;
   decision: 'once' | 'task' | 'always' | 'never'; expiresAt: number; epoch: number; policyVersion: number;
   deviceId: string; nonce: string; despite?: string[] };                     // earlier sends the card showed, R-102
-type GrantBody = { v: 1; kind: 'grant'; grantId: string; tool: string; operation: string; subject: Subject;
+type GrantBody = { v: 1; kind: 'grant'; grantId: string; tool: string; operation: string; subject: Subject | SubjectClass;
+  mandateId?: string; covers?: Condition[]; perDay?: number; sameText?: number;          // a term, R-153; no class for a helper-gated tool
   binding: number; bot: string; space: string; coversTainted: boolean; coversDisclosure: boolean;
   scope: 'standing' | 'task'; runId?: string; maxUses?: number; issuedAt: number; notAfter: number; epoch: number;
   codeSource?: string;                                   // the account a sign-in may read its code from, R-064, R-106
@@ -510,11 +534,20 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'proposal'; proposalId: string; diffDigest: string; confirmReplace: boolean; automations?: AutomationRef[] }
   | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
+  | { kind: 'mandate'; mandateId: string; version: number; bot: string; space: string; everyday: boolean;
+      purpose: string; grants: string[];                 // the digest of each term's GrantBody, signed in the same act
+      reach: { hosts: string[]; packages?: string; secrets: string[]; diskMb: number };
+      balance: MandateBalance; report: 'each' | 'brief' | 'weekly' | 'failures'; awayDays: number; notAfter: number }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
+type MandateBalance = { modelDayMicro: number; modelMonthMicro: number;      // R-157; purpose is at most 200 characters
+  plan?: { plan: string; percent: number };              // none unless set; no lane offers a route today
+  money?: { account: string; mode: 'paper' | 'real'; perOrderMinor: number; perDayMinor: number; atRiskMinor: number;
+    currency: string; allowed: string[];                 // exact instruments or merchants, R-158
+    from: ('owner_words' | `system:${string}@${string}`)[]; askEach: boolean } };      // a system at one version
 // A new device shows this as a QR code, with 32 random bytes (secret) that never leave the two screens (SEC-158).
 // proof is a signature by signPub over the other fields, the two times included (R-111).
 // hostTag = HMAC-SHA256(secret, canonicalJSON({ daemonKeyHash, offerId })).
@@ -564,7 +597,8 @@ interface Decision { answer: 'allow' | 'ask' | 'block';
   rules: { step: 1 | 2 | 3 | 4 | 5 | 6 | 7; ruleId: string }[];          // every rule that fired, R-020
   covers: ('tainted' | 'disclosure')[];                  // the switches a grant made from this ask shows, off, R-106
   earlier: string[];                                     // actions and hand-offs the duplicate check found
-  grantId?: string;  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[] }
+  grantId?: string;  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[];
+  beyond?: { mandateId?: string; add: 'term' | 'number' | 'reach' } }   // what "From now on" would add to which sheet
 interface PolicyEngine {
   evaluate(p: ProposedAction): Promise<Decision>;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;              // for any ask, read or write
@@ -853,7 +887,10 @@ default that one lane alone uses is stated in that lane's brief.
 | Hand-off to Messages | recorded by itself when the store shows the text in that chat within 10 minutes |
 | Slack `delete_own` | a message Xinu Bot posted within the last hour |
 | Same text to several people | the fifth recipient within 24 hours is a floor prompt |
-| Length of a standing grant | 30 days when the helper checks it, 90 days otherwise; one renewal card for all of them comes 7 days before |
+| Mandate (R-153) | 90 days by default and 365 at most; a money sheet 30 and 90; a term the helper checks 30; one renewal card for all that end comes 7 days before; purpose at most 200 characters; at most 40 terms; `awayDays` 3; the first 5 uses of a new term are each shown |
+| Free things a bot may make (R-155) | 20 a day for each bot; one made in an `untrusted` context raises a `notice` with undo |
+| Full access (R-163) | offered at set-up and recommended; "send" for people the owner has written to and "show me first" for the other five kinds; a package must be pinned by digest and at least 7 days old |
+| Real money (R-158) | none until a money sheet is in force; 14 days on paper before a bot may stage a real one; each order asks at first; the account is compared with the ledger once a day |
 | Sends under a grant; Tier 2 credential uses | 5 a recipient an hour and 30 a day; 4 a day |
 | Approvals before a run pauses with one summary | 10 a run, 30 an hour |
 | Bulk delete | above 20 items |
@@ -882,7 +919,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Prefix budget | cap 7,000 tokens; the parts sum to 6,600: tools 3,200 (pins included), harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
-| Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
+| Ask gates | at most 2 asks beside the drafts the owner reads in week 1, and at most 6 in all, sends included, in week 6 (`asks.week1`, `asks.week6`, R-161) |
 | Recall items; recall block | 6; 900 tokens |
 | Style gate (R-052) | 30 drafts, 5 for each of 6 audiences: at least 24 sendable with no style edit, at least 3 of 5 for each audience, none in the wrong register, none with an invented fact |
 | Exemplars | at least 5 accepted before a grant may send in that voice; offered while a voice has fewer than 8 |
@@ -892,7 +929,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Auto-pause | 3 unread results |
 | Automation priority | `normal`, which pauses at 90 percent of a limit; `low` pauses at 80; `high` runs to the limit |
 | Group window | 60 seconds |
-| Silence limit for unattended effects | 72 hours since the owner's last message, card answer, `seen` report or decision from a paired device |
+| Silence limit for unattended effects | 72 hours since the owner's last message, card answer, `seen` report or decision from a paired device; under a mandate, its `awayDays` |
 | Quiet-host notice on the phone; notice of a date in `dates[]` | the earlier of 26 hours and 30 minutes after `nextExpectedAt`; 14 days before |
 | Start; one module's `work`; its new tries; stop | 3 seconds to `serve`; 10 seconds; after 1, 5 and 30 minutes; 10 seconds |
 | Storage quotas | blobs 20 GB, each browser profile 6 GB, logs 2 GB |

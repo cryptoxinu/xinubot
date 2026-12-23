@@ -1,7 +1,7 @@
 # Decisions
 
-Status: version 4 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146). Each decision is fixed for the
-build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
+Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146 and R-153 to R-163). Each decision
+is fixed for the build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
 `docs/plan/CHANGES.md`, and the designer rules on it.
 
 Two independent research tracks fed this record. **Track F** was a set of research lanes run by Claude Fable sub-agents.
@@ -59,6 +59,8 @@ no automatic login and other workloads under another account. Where an entry say
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
 | D42 | A wiki the bots keep, beside facts and messages | new |
+| D45 | Freedom inside a balance: full access, the mandate and a short list that nothing covers | owner's instruction |
+| D46 | Real money through a connected account, on paper first, inside a signed money balance | owner's instruction |
 
 ---
 
@@ -931,8 +933,8 @@ with a narrow subject and the floor give the owner the same control and can be t
 **Rejected.** A bounded call without tools whose answers are cached. It was designed and then cut: no owner journey
 needed it.
 
-**Revisit when.** The usage screen shows many prompts that the owner always answers in the same way and that no grant
-can express.
+**Revisit when.** The usage screen shows many prompts that the owner always answers in the same way and that no term
+of a mandate can express (D45).
 
 ## D41. What was signed is what goes out
 
@@ -995,3 +997,104 @@ PDF and office files; pages on topics; undo; a weekly check by a model; mail old
 the reason for each.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
+
+## D45. Freedom inside a balance
+
+D43 and D44 are kept free for a lane that is designed on another branch.
+
+**Decision.** The owner decides once how much a bot may do, and the bot then works without asking. There are three
+levels, and each is one deliberate act (R-153 to R-163):
+
+1. **Day one.** With nothing signed a bot already does everyday harmless work: it reads, writes in its workspace, runs
+   sandboxed code that reaches nothing, sets reminders, keeps trackers, makes automations and systems that cost nothing
+   and only tell the owner, and adds things to the owner's own stores that can be undone. Each is listed with Undo.
+2. **Full access.** One signed choice at set-up, recommended for a single owner. Nothing inside the owner's own
+   accounts, stores, files and machines is asked about. For what reaches other people the owner chooses once, for each
+   of six kinds of recipient, between "show me first" and "send".
+3. **A mandate.** One sheet for one piece of work: what the bot will do, where it may act, what it may spend, how it
+   reports and when it ends. One signature. Inside it the bot builds, schedules, changes, repairs and acts. It asks
+   only to go beyond the sheet. A standing permission exists only as a term of a mandate.
+
+What no level covers is one short list, and each item is there for a harm that a number cannot bound or that cannot be
+taken back: the owner's own "always ask"; a crossing between Work and Personal; a send or an order that may repeat an
+earlier one; a draft that failed the lint twice; a permanent delete, a rewrite of history and a purge; a stored
+password at Tier 1; an extension or a new connection; any change that widens a mandate, a limit or a balance; and real
+money without a money sheet.
+
+**Why.** The earlier design asked for a signature for every new automation, every script, every package, every first
+contact and every text, for good reasons one at a time. Together they made a product that asks all day, and an owner
+who is asked all day stops reading. The owner is the only user and wants the tools on. Three things make that safe
+without questions. Content from outside gives no orders and can never create, widen or trigger a permission. Every
+limit is counted in code in the same transaction that dispatches the action, so a fooled model can spend what was
+signed and no more. And what is done is logged, listed and undone where it can be. The question that remains is the
+one the owner alone can answer: may it go further?
+
+**Rejected.**
+
+- **A model that reviews each action.** D40 stands. It adds a call and a delay, and the text it judges can talk it
+  round.
+- **A signature for each new thing**, as before. It was safe on paper. It fails in use: 8 signatures on a scripted day
+  was the gate, and the owner's own judgement was that this is not an assistant.
+- **`run_everything` alone, with no sheet and no balance.** This is what open agents do. A loop or an injected page
+  can then spend without bound, and nothing says what a job was meant to do.
+- **Scopes by tool** (this bot may use mail, that one the calendar) as the main control. It is kept as the per-thing
+  setting, but it does not say how much, to whom or until when, which is what bounds harm.
+- **A mandate that the bot may renew or widen for itself when its work needs it.** The one thing a mandate cannot
+  give is more mandate.
+
+**Consequence.** The policy engine keeps its eight steps. Step 4 splits into conditions a term may cover and
+conditions only a signature meets. Step 5 reads the reach of an effect: `own`, `others` or `money`. The gates for
+"too many questions" become asks, not signatures: at most 2 beside the drafts read on a scripted day in week 1, at
+most 6 in all in week 6, and none on a realistic morning. Accepted risks 23 and 25 in `04-security.md` say plainly what
+full access gives up.
+
+**Revisit when.** The audit log shows an action inside a mandate that the owner undid or regretted more than once a
+month: then the term that allowed it was too wide and the sheet needs a better way to say it. Or the owner answers
+the same ask the same way three times in a week: then a term is missing.
+
+## D46. Real money through a connected account, on paper first
+
+**Decision.** Buying, booking and trading are no longer excluded. They are off until the owner signs a **money sheet**
+(R-158). The sheet names one account, the mode (`paper` or `real`), a limit for each order, a limit for each day, the
+most that may be at risk in all, the exact merchants or instruments, and who may place an order: the owner's own
+words in the turn, or the code of one named system at one named version. Paper comes first and needs no money sheet.
+Real is a separate signature, and a bot may propose it only after 14 days on paper and never from a context that
+holds outside content. Every order carries its intent id as the client order id. An unknown outcome is looked up and
+never sent again. Fills are read back, the account is compared with the book each day, and a difference holds the
+mandate. Stop is one tap with no signature: it cancels open orders and leaves positions as they are.
+
+Out, with no sheet that changes it: paying a person, bank transfers, withdrawals, crypto transfers, margin, options,
+short selling and leverage. A bank is only read. No sentence a bot writes promises a return, and a backtest is shown
+as past data.
+
+**Why.** The owner asked for an assistant that can pick stocks and act as a quant, and for one that can buy and book.
+A system that stops at a report is half of that. The harm is real and of a different kind from a wrong mail: money
+that is gone does not come back. So the bound is a number signed by the owner, counted in code before the order goes
+out, and set again at the instrument where the provider offers it, so that a fault in this program is not the only
+thing between a bot and the account.
+
+**How providers allow this (examples, not choices).** A broker's API takes a client order id on each order and lets a
+client look an order up by it, and offers a paper environment with the same calls:
+https://docs.alpaca.markets/us/docs/working-with-orders and
+https://docs.alpaca.markets/us/reference/getorderbyclientorderid (read 2026-12-23). A card issuer lets a virtual card
+carry limits for each authorisation and each day, and allowed merchant categories:
+https://docs.stripe.com/issuing/controls/spending-controls (read 2026-12-23). The lane that builds this picks its
+providers by a spike and cites what it finds. Whether the example broker refuses a repeated client order id is stated
+only in the documentation of its command-line tool, so the spike tests it and the design does not rely on it: the
+look-up comes before any retry.
+
+**Rejected.**
+
+- **Keeping the hard block.** Safe and simple, and it leaves the owner's largest ask unmet.
+- **The owner's own card or broker password in a browser.** No limit that the provider enforces, a login that sites
+  challenge, and a secret in a page.
+- **Real orders from the first day, with a small limit.** A system that has never run has bugs that paper finds for
+  nothing.
+- **A model deciding each order.** Orders come from the owner's words or from code at a signed version. A model may
+  write that code; it does not place an order by judgement.
+- **Transfers and withdrawals with a limit.** An order inside an account can be seen and often reversed by selling.
+  Money that leaves the account to someone else cannot.
+
+**Revisit when.** A provider offers per-order limits that it enforces for an API key: then that replaces the count in
+code as the outer bound. Or 90 days of real use show no reconciliation difference: then the 14 days on paper may be
+shortened for a new version of a system that already trades.
