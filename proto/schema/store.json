@@ -413,6 +413,9 @@
         "receipt_level": { "type": "text", "optional": true, "values": ["submitted", "read_back"], "mark": "metadata" },
         "expires_at": { "type": "integer", "mark": "metadata" },
         "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "dispatched_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "confirmed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "offer": { "type": "json", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -455,6 +458,7 @@
         "signature": { "type": "text", "mark": "metadata" },
         "binding": { "type": "integer", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -483,7 +487,7 @@
         "value": { "type": "json", "mark": "content" },
         "state": { "type": "text", "values": ["in_force", "pending"], "mark": "metadata" },
         "confirmed_by": { "type": "text", "optional": true, "mark": "metadata" },
-        "signature": { "type": "text", "optional": true, "mark": "metadata" },
+        "signature": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -497,6 +501,18 @@
         "rule_id": { "type": "text", "mark": "metadata" },
         "answer": { "type": "text", "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "outward_text": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "step_id": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "mark": "content" },
+        "named": { "type": "flag", "mark": "metadata" },
+        "characters": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

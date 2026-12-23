@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { registerEffect } from '../../src/engine/module.ts';
+import { idMaker } from '../../src/ids.ts';
 import { modules } from '../../src/modules.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import {
@@ -149,7 +150,7 @@ test('policy.reachable: the daemon as it ships asks this policy', async (t) => {
        VALUES (?, 'primary', 'work', 'A thread', 1, '{}', '[]', 0)`,
     ).run([threadId]);
     return t.acceptOwnerMessage({
-      ...{ deviceId: 'dev_1', clientOpId: 'op1', threadId, blocks: typed('Go on') },
+      ...{ deviceId: idMaker(f.clock)('dev'), clientOpId: 'op1', threadId, blocks: typed('Go on') },
     });
   });
   const judge = (call: Call): Promise<unknown> =>

@@ -256,7 +256,7 @@ test('run.cli', async (t) => {
     assert.deepEqual(ruleIds(await judge(call, NO_LABELS, EVERY)), ['cli_cap']);
     // A device that nobody knows is no better.
     const x = await table(t);
-    x.p.say(x.w.run.threadId, 'Now send it', newSigner('dev_unknown'));
+    x.p.say(x.w.run.threadId, 'Now send it', newSigner(x.p.newId('dev')));
     x.p.tx((t) => t.prepare('UPDATE messages SET run_id = ? WHERE run_id IS NULL').run([x.w.run.id]));
     assert.deepEqual(ruleIds(await x.judge(send(post(x.p.slack)), NO_LABELS, EVERY)), ['cli_cap']);
 

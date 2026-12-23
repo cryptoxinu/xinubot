@@ -29,4 +29,4 @@ with the manifests. A version must be at least seven days old; an exception name
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
-| `yaml` | 2.9.1 | ISC | the checks in `tools/src/` | no | L00 | 2026-12-23 |
+| `yaml` | 2.9.1 | ISC | the checks in `tools/src/`; in the daemon `policy/rules-files.ts`, for `rules.yaml` and `grants.yaml` (plain data only: no alias, no tag, no key twice) | yes | L00, L06 | 2026-12-23 |

@@ -380,8 +380,10 @@ R-021 has the full list, and a lane registers further conditions for its own ope
 exactly the known people of its thread is not on it.
 
 **Addresses.** An address taken unchanged from the owner, a search result, or a page, mail, message or file already read
-is never tightened, and a new site is not a case of its own. In an untrusted context that is not private, a composed
-address asks, unless its site was already given and its query string is at most 128 characters. When the context is both
+is never tightened, and a new site is not a case of its own. In an untrusted context that is not private, what the model
+composes is limited: 128 characters for one address and 512 for one run on a site that the owner named, 16 on any other,
+counted over sub-domain, path, query and fragment. More is refused with `use_search`. Text typed into a page has the
+same limits and asks once beyond them. When the context is both
 untrusted and private it is refused with `use_search`, because an owner cannot judge an address on a card: the bot takes
 a search result or asks the owner for the address. Without untrusted content it is allowed, and logged if the context is
 private.
@@ -747,7 +749,7 @@ section 7.1). The rulings below include the changes made after the audit and the
 | GAP-01 evaluation order | Accepted, amended. The table of D13 replaces "first decisive rule wins" (R-020). |
 | GAP-02 taint per context | Accepted. Taint belongs to the session context and travels with derived text, as labels (R-022). |
 | GAP-03 scratch writes | Accepted, widened: workspace, messages to the owner, memory proposals and tracker rows are internal writes. Without this a watcher that fills a tracker from mail would ask for every row. A protected tracker field changed from an untrusted source is still a proposal; R-054 sets the one exception, a booking change that matches its reference and sender. |
-| GAP-04 leaking reads | Accepted with a change, amended. An address the model composed asks in a context that is untrusted and not private, unless the owner, a search result or a page already read gave the site and the query string is at most 128 characters. With both flags it is refused with `use_search`. Without untrusted content it is allowed, and logged when the context is private (R-020, step 7(b)). Clients load no remote content. |
+| GAP-04 leaking reads | Accepted with a change, amended. An address the model composed is refused with `use_search` in a context that is untrusted and not private when it holds more than 16 characters of its own, or more than 128 on a site that the owner named. With both flags it is refused with `use_search`. Without untrusted content it is allowed, and logged when the context is private (R-020, step 7(b)). Clients load no remote content. |
 | GAP-05 signed approvals | Accepted. A Face ID key on the phone signs approvals and grants; the helper re-checks for credentials and texts. Mail and Slack sends are checked by the daemon only, an accepted risk (R-016, R-018). |
 | GAP-06 "for this task" | Accepted as a temporary grant for one subject and one run. It is never offered for a floor condition (R-021, R-027). |
 | GAP-07 draft and approval | Accepted with a change: the draft card's Send control freezes the text and target, creates the action and asks for its approval in one owner decision. A later edit supersedes that action until it is dispatched; after that, edits are refused (R-017). |

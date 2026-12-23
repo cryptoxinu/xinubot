@@ -182,8 +182,9 @@ interface CircuitBreaker {
     pages, mail, messages and files already read. Comparison is on the parsed URL without its fragment. Any other
     difference makes it `composed`. `siteGiven` compares the full origin, so a new sub-domain is a new site.
     `queryLength` counts the characters between `?` and `#` as they would be sent.
-26. L06 decides with these facts: unchanged is never tightened; composed follows step 7 (b), with 128 characters as the
-    limit. With both flags a composed address is **refused with `use_search`**, directly and through a reader: no card,
+26. L06 decides with these facts: unchanged is never tightened; composed follows step 7 (b) with the limits of 07
+    section 11, over the whole address: L06 counts it and finds whether the owner named the site. With both flags or
+    beyond a limit a composed address is **refused with `use_search`**, directly and through a reader: no card,
     no request, and an `error` item that tells the model to search for the page or to ask the owner for the address. One
     the owner then types is given. An address without a record is `composed`, the stricter answer.
 27. The record belongs to the thread. It is rebuilt after a restart from messages and step results, and a session that

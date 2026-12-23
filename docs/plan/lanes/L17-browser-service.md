@@ -166,7 +166,9 @@ tab's lease id. Every change emits `lease.changed`.
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
 
 21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
-    when both flags are set and names what goes where, and is allowed and logged when the context is only `private`.
+    when both flags are set and names what goes where, and is allowed and logged when the context is only `private`. They
+    state it as `typed`, with the same origin in the target; in a context that is only `untrusted` the limits of R-020,
+    step 7 (b), hold, and beyond them one approval names the site for the task.
 22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
 23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
     values must be unchanged; if not, the action is refused as `approval_mismatch`.

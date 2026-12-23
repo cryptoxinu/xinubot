@@ -256,13 +256,22 @@ result is never sent again. The send action is `tool: draft_message`, `operation
 | 4 | **Floor.** Any of the conditions in R-021 | At least ask. Only a signed approval of this exact action satisfies it. No grant and no mode does |
 | 5 | Mode and the per-thing setting | Starting answer |
 | 6 | A matching grant | Turns an ordinary ask into allow. It counts under step 7 only if it covers that case |
-| 7 | Tighteners, each with its scope: (a) an `untrusted` context, for external effects only; (b) an address the model composed or altered, for fetch and navigation, in a context that is `untrusted` and not `private`, unless the site was already given by one of the sources named below and the query string is at most 128 characters (with both flags it is refused with `use_search`, R-121; without `untrusted` it is allowed, and logged when the context is `private`); (c) a disclosure (R-023); (d) a browser control that code cannot classify | Turns allow into ask |
+| 7 | Tighteners, each with its scope: (a) an `untrusted` context, for external effects only; (b) what the model itself writes to a site, as an address or as text for a field of a page, in a context that is `untrusted` and not `private`, when it is more than the limits below allow: an address is then refused with `use_search` and never asked about, and typed text asks once (with both flags an address is refused with `use_search`, R-121, and typed text is a disclosure; without `untrusted` both are allowed, and logged when the context is `private`); (c) a disclosure (R-023); (d) a browser control that code cannot classify | Turns allow into ask |
 | 8 | Empty. A reviewing model may be added here later (R-126) | It could only turn allow into ask or block |
 
 An address taken unchanged from the owner, a search result, or a page, mail, message or file already read is never
 tightened, and a new site is not a case of its own. A link that was masked because it signs someone in or resets a
 password is not opened this way. A grant with `coversTainted` covers (a) for its own subject; one with
-`coversDisclosure` covers (c) for its own subject; nothing covers (b) or (d). When `task` or `always` is offered on an
+`coversDisclosure` covers (c) for its own subject; nothing covers (b) or (d).
+
+**The limits of (b)** (amended by entry 50 of `CHANGES.md`). In a composed address the sub-domain, path, query and
+fragment count together; a host that stood in one of the sources above is not composed. On a site that the owner named,
+one address or field has at most 128 characters and the run with its children at most 512; on every other site 16, and
+512 for all of them together. Only code finds that a site was named: its origin stands in the owner's own words in the
+thread where the run or its task began (an address that was pasted alone counts, other pasted or quoted text and any
+message of a `cli` device do not), in a standing grant that is good, or in an approval of typed text in this task, whose
+card says "use this site for this task". The word of the model or of a page never names one. What goes out is logged by
+origin and number of characters, never by its text. When `task` or `always` is offered on an
 ask raised by (a) or (c), the grant it mints covers the cases that raised it, and the confirmation says so in words. The
 two are separate sentences on the card, so the owner can grant replies without granting disclosure.
 

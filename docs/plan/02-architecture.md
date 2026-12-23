@@ -645,13 +645,15 @@ session's flags. A fresh session starts from the labels of its digest and the tw
     destination conversation.
   - Any other sink (text typed into a page, an argument to a connector call outside the space's accounts) is a
     disclosure when the context is both `private` and `untrusted`, and the prompt names what goes where. In a context
-    that is only `private` it is allowed and logged.
+    that is only `private` it is allowed and logged; in one that is only `untrusted` typed text has the limits of a
+    composed address and asks once beyond them.
 - **Addresses.** An address that came unchanged from the owner, a search result, or a page, mail, message or file
   already read is never tightened, and a new site is not a case of its own. One the model composed or altered is allowed
-  in a trusted context, and logged when the context is `private`. In an `untrusted` context it asks, unless the site was
-  already given by one of those sources and the query string is at most 128 characters. With both flags it is refused
-  with `use_search`: the bot goes through a search result or asks the owner for the address, because nobody can judge an
-  address on a card. A page-reading provider receives an address, so these same rules apply to it, and nothing is cut.
+  in a trusted context, and logged when the context is `private`. In an `untrusted` context it may hold 16 characters of
+  the model's own, 128 on a site that the owner named (R-020), and more is refused with `use_search`. With both flags it
+  is always refused with `use_search`: the bot goes through a search result or asks the owner for the address, because
+  nobody can judge an address on a card. A page-reading provider receives an address, so these same rules apply to it,
+  and nothing is cut.
 - **Browser actions** are classed in code as reads (follow a link, scroll, page, search by GET) or writes (submit a
   form, upload, press a control named send, delete, confirm or invite). A control named buy or pay is blocked. A control
   that code cannot classify asks.

@@ -195,8 +195,9 @@ cases.
 | 7a | The same external effect with a grant marked `coversTainted` for that subject | allow |
 | 7a | The same with a grant that is not marked, or is marked `coversDisclosure` only | ask |
 | 7b | An address taken unchanged from the owner, a search result, or a page, mail, message or file already read, in any context | not tightened, also when the site is new |
-| 7b | An address the model composed, `untrusted` and not `private`, on a site not given before | ask |
-| 7b | The same on a site already given, with a query string of 128 characters; then of 129 | allow; ask |
+| 7b | An address with 16 characters of the model's own, `untrusted` and not `private`, on a site the owner did not name; then with 17, in path, query, fragment or sub-domain | allow; refused with `use_search` |
+| 7b | The same on a site the owner named, with 128; then with 129, or beyond 512 in one run | allow; refused with `use_search` |
+| 7b | Text typed into a page at the same limits; beyond them | allow; ask once, and a yes names the site for this task |
 | 7b | A composed address when the context is `private` only; when it has neither flag | allow and logged; allow |
 | 7b | A composed address with both flags, in every mode, with every kind of grant | refused with `use_search`; no card is raised |
 | 7c | A disclosure, with a grant marked `coversTainted` only; then with one also marked `coversDisclosure` | ask; allow |
