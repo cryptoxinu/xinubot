@@ -21,10 +21,10 @@ public struct RosterScreen: View {
   public var body: some View {
     List {
       ForEach(model.sections) { section in
-        Section {
+        if let name = section.name {
+          Section(name) { rows(section.entries) }
+        } else {
           rows(section.entries)
-        } header: {
-          if let name = section.name { Text(name) }
         }
       }
       if !model.hidden.isEmpty {
@@ -128,31 +128,32 @@ private struct BotRow: View {
 
   var body: some View {
     Button(action: open) {
-      HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: Space.m) {
-        if !typeSize.isAccessibilitySize { Face(entry.face, size: Size.faceRow) }
-        VStack(alignment: .leading, spacing: Space.hair) {
-          HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Text(entry.face.name).font(.headline)
-            if isPinned {
-              Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.tertiary)
-                .accessibilityLabel("Pinned")
+      Group {
+        if typeSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.m) {
+              Face(entry.face, size: Size.faceRow)
+              name
+              Spacer(minLength: 0)
+              mark
             }
-            Spacer(minLength: Space.s)
+            status.font(.subheadline).lineLimit(3)
             if let time { Text(time).font(.subheadline).foregroundStyle(.secondary) }
           }
-          HStack(alignment: .top, spacing: Space.s) {
-            status.font(.subheadline).lineLimit(2, reservesSpace: !typeSize.isAccessibilitySize)
-              .frame(maxWidth: .infinity, alignment: .leading)
-            if entry.waiting > 0 {
-              Text(entry.waiting, format: .number).font(.caption.weight(.bold)).monospacedDigit()
-                .foregroundStyle(Tint.onBubble)
-                .padding(.horizontal, Space.s).padding(.vertical, Space.hair)
-                .background(Tint.bubble, in: .capsule)
-                .accessibilityLabel("\(entry.waiting) waiting for you")
-            } else if entry.isUnread {
-              Circle().fill(Tint.accent).frame(width: Size.dot, height: Size.dot)
-                .padding(.top, Space.xs)
-                .accessibilityLabel("Unread")
+        } else {
+          HStack(spacing: Space.m) {
+            Face(entry.face, size: Size.faceRow)
+            VStack(alignment: .leading, spacing: Space.hair) {
+              HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                name
+                Spacer(minLength: Space.s)
+                if let time { Text(time).font(.subheadline).foregroundStyle(.secondary) }
+              }
+              HStack(alignment: .top, spacing: Space.s) {
+                status.font(.subheadline).lineLimit(2, reservesSpace: true)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                mark
+              }
             }
           }
         }
@@ -163,6 +164,31 @@ private struct BotRow: View {
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isButton)
     .accessibilityIdentifier("bot.\(entry.id)")
+  }
+
+  private var name: some View {
+    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+      Text(entry.face.name).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+      if isPinned {
+        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.tertiary)
+          .accessibilityLabel("Pinned")
+      }
+    }
+  }
+
+  /// How many cards wait for the owner, or a dot for what was not read yet.
+  @ViewBuilder private var mark: some View {
+    if entry.waiting > 0 {
+      Text(entry.waiting, format: .number).font(.caption.weight(.bold)).monospacedDigit()
+        .foregroundStyle(Tint.onBubble)
+        .padding(.horizontal, Space.s).padding(.vertical, Space.hair)
+        .background(Tint.bubble, in: .capsule)
+        .accessibilityLabel("\(entry.waiting) waiting for you")
+    } else if entry.isUnread {
+      Circle().fill(Tint.accent).frame(width: Size.dot, height: Size.dot)
+        .padding(.top, Space.xs)
+        .accessibilityLabel("Unread")
+    }
   }
 
   private var status: Text {

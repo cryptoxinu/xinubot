@@ -274,7 +274,7 @@ private struct DraftEditor: View {
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text(name).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-      TextField(name, text: value, axis: .vertical).textFieldStyle(.plain)
+      TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
       Divider()
     }
   }

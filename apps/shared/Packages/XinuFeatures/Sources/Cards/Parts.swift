@@ -34,7 +34,7 @@ struct FieldLine: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
       Text(name).font(.caption).foregroundStyle(.secondary)
-      Text(value).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+      Text(value).font(.subheadline).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)

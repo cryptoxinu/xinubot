@@ -65,7 +65,11 @@ private struct ApprovalRow: View {
       VStack(alignment: .leading, spacing: Space.s) {
         Text(ActionWords.title(approval.content)).font(.headline)
         if let line = ActionWords.brief(approval.content.target) {
-          Text(MarkedText.attributed(line)).font(.subheadline).lineLimit(2)
+          Text(MarkedText.attributed(line)).font(.subheadline).lineLimit(2).exactly()
+        }
+        if let words = ActionWords.excerpt(approval.payloadText) {
+          Text(MarkedText.attributed(words)).font(.subheadline).foregroundStyle(.secondary)
+            .lineLimit(3)
         }
         if !approval.earlier.isEmpty {
           NoteLine(
@@ -110,7 +114,7 @@ public enum GrantRenewalModule: CardModule {
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("\(model.grants.count) permissions end soon").font(.headline)
+      Text("^[\(model.grants.count) permission](inflect: true) ending soon").font(.headline)
       ForEach(Array(model.grants.enumerated()), id: \.offset) { _, grant in
         NoteLine(
           symbol: "clock.arrow.circlepath",

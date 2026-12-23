@@ -66,6 +66,7 @@ enum ActionWords {
     ("conversation", "Conversation"), ("chat", "Chat"), ("subject", "Subject"), ("url", "Address"),
     ("origin", "Website"), ("path", "File"), ("from", "From"), ("command", "Command"),
     ("title", "Title"), ("start", "Start"), ("end", "End"), ("attendees", "Guests"),
+    ("calendar", "Calendar"), ("location", "Place"), ("list", "List"), ("folder", "Folder"),
   ]
 
   /// Every field of the target, the known ones first and with their names. None is left out.
@@ -77,7 +78,9 @@ enum ActionWords {
     let rest = target.keys.sorted()
       .filter { key in !shownElsewhere.contains(key) && !names.contains { $0.key == key } }
       .compactMap { key in
-        target[key].flatMap { value($0) }.map { Field(id: key, name: key, value: $0) }
+        target[key].flatMap { value($0) }.map {
+          Field(id: key, name: key.prefix(1).uppercased() + key.dropFirst(), value: $0)
+        }
       }
     return known + rest
   }
@@ -115,7 +118,21 @@ enum ActionWords {
   }
 
   /// The one line of a target that tells most, for a row in a thread.
-  static func brief(_ target: JSONObject) -> String? { fields(target).first?.value }
+  static func brief(_ target: JSONObject) -> String? {
+    guard let field = fields(target).first else { return nil }
+    let speaksForItself = ["to", "participants", "url", "origin", "path", "command", "title"]
+    return speaksForItself.contains(field.id) ? field.value : "\(field.name): \(field.value)"
+  }
+
+  /// The first words of what would be written or sent.
+  static func excerpt(_ payload: String?) -> String? {
+    let lines = payload?.split(whereSeparator: \.isNewline).prefix(3).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }
+    return lines.flatMap { $0.isEmpty ? nil : $0.joined(separator: "\n") }
+  }
+
+  static func machine(_ name: String) -> String { name == "host" ? "Your Mac" : name }
 
   /// Hosts in the target, to warn about look-alike letters.
   static func hosts(_ target: JSONObject) -> [String] {

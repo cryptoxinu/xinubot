@@ -89,7 +89,7 @@ public final class Stage {
         if let request { sign(request, card) }
       }
     case .sign(let request): sign(request, card)
-    case .open(Self.cardSurface, let parameters): opened = parameters["id"]
+    case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)

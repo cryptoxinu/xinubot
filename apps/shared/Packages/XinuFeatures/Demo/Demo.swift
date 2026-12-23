@@ -20,13 +20,42 @@
       /// One thread with the cards of a kind.
       case cards(CardKind)
 
-      public init(_ name: String) {
+      /// Nil when nobody asked for the demo.
+      public init?(_ name: String) {
         switch name {
+        case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
         case _ where name.hasPrefix("cards."):
           self = .cards(CardKind(rawValue: String(name.dropFirst(6))))
-        default: self = .talks
+        default: return nil
+        }
+      }
+    }
+
+    /// What goes wrong from the start, by the names that a UI test puts into the environment.
+    public struct Trouble: OptionSet, Sendable {
+      public let rawValue: Int
+      public init(rawValue: Int) { self.rawValue = rawValue }
+      /// The person at the Mac says no to the six digits, or nothing.
+      public static let macSaysNo = Trouble(rawValue: 1)
+      public static let macIsSilent = Trouble(rawValue: 2)
+      /// Another program answers in place of the daemon.
+      public static let impostor = Trouble(rawValue: 4)
+      public static let offNetwork = Trouble(rawValue: 8)
+      /// The first answers get lost after the daemon did what was asked.
+      public static let lostAnswers = Trouble(rawValue: 16)
+      /// The enrolled face changed.
+      public static let otherFace = Trouble(rawValue: 32)
+
+      private static let names: [String: Trouble] = [
+        "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
+        "off-network": .offNetwork, "lost-answers": .lostAnswers, "other-face": .otherFace,
+      ]
+
+      public init(_ text: String) {
+        self = text.split(separator: ",").reduce(into: []) {
+          $0.formUnion(Self.names[String($1)] ?? [])
         }
       }
     }
@@ -39,7 +68,8 @@
     private static let device = "dev_01JZ0000000000000000000001"
 
     public init(
-      _ scenario: Scenario = .talks, session: any SessionGuard = TestSession(),
+      _ scenario: Scenario = .talks, trouble: Trouble = [],
+      session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(), biometry: Biometry = .faceID,
       pace: Duration = .milliseconds(60)
     ) async throws {
@@ -65,9 +95,15 @@
       case .talks, .unpaired: await DemoTalks(daemon).fill()
       case .cards(let kind): await DemoTalks(daemon).show(kind)
       }
+      if trouble.contains(.otherFace) { vault.state.withLock { $0.facesChanged = true } }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }
+        daemon.macSaysYes =
+          trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
+        daemon.impostor = trouble.contains(.impostor)
+        daemon.unreachable = trouble.contains(.offNetwork) ? .offNetwork : nil
+        daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
     }
   }

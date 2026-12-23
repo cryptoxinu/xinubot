@@ -32,6 +32,8 @@
     public var impostor = false
     /// The request is carried out and its answer is lost.
     public var loseAnswers = 0
+    /// The same for the routes that end like this.
+    public var lostRoutes: [String: Int] = [:]
     /// The Mac's answer to the six digits. Nil keeps the device waiting.
     public var macSaysYes: Bool? = true
     public var refusals: [String: ErrorBody] = [:]
@@ -96,7 +98,7 @@
       cut()
     }
 
-    public func revoke(_ id: DeviceId, signed: Bool = true) {
+    public func revoke(signed: Bool = true) {
       let body = ErrorBody(code: .deviceRevoked, message: "revoked", retryable: false)
       refusalsAreSigned = signed
       for path in ["/hello", "/sync", "/snapshot", "/stream"] where path != "/hello" {
@@ -221,6 +223,10 @@
         let body = try await answer(request.method, path, request.body, device)
         if loseAnswers > 0 {
           loseAnswers -= 1
+          throw TransportError.hostSilent
+        }
+        if let route = lostRoutes.first(where: { $0.value > 0 && path.hasSuffix($0.key) })?.key {
+          lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
         return try signed(200, body, nonce)

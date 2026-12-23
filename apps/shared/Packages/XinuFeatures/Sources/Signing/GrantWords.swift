@@ -28,10 +28,10 @@ enum GrantWords {
     }
   }
 
-  static func lines(_ grant: GrantBody, now: Date) -> [String] {
+  static func lines(_ grant: GrantBody, bot: String?, now: Date) -> [String] {
     var lines = [
       "\(what(grant)) \(subject(grant.subject))",
-      "Only \(grant.bot), in \(Words.space(grant.space))",
+      "Only \(bot ?? grant.bot), in \(Words.space(grant.space))",
       grant.scope == .task
         ? "For this task only" : "Until \(Words.moment(Date(millis: grant.notAfter), now: now))",
     ]

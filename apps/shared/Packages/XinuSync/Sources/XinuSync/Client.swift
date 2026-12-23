@@ -34,6 +34,8 @@ public final class Client {
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
   @ObservationIgnored private var asking = false
+  /// Closing the Face ID prompt makes the app active again. That must not bring the next prompt.
+  @ObservationIgnored private var hasAsked = false
   @ObservationIgnored private var watching: Task<Void, Never>?
 
   public init(
@@ -70,6 +72,7 @@ public final class Client {
   public func unlock() async {
     guard case .locked = phase, !asking else { return }
     asking = true
+    hasAsked = true
     defer { asking = false }
     guard await platform.session.authenticateOwner(reason: "Open Xinu Bot") else { return }
     do { try await openWorkspace() } catch { phase = .broken }
@@ -93,6 +96,7 @@ public final class Client {
   private func closeWorkspace() async {
     guard case .open(let workspace) = phase else { return }
     phase = .locked
+    hasAsked = false
     await workspace.close()
     platform.mirror.lock()
   }
@@ -101,10 +105,11 @@ public final class Client {
     switch event {
     case .inactive:
       // Face ID itself makes the app inactive for a moment.
-      if !asking { isCovered = true }
+      if !asking, !isSigning { isCovered = true }
     case .sleep:
       isCovered = true
       leftAt = leftAt ?? now()
+      hasAsked = false
       if case .open(let workspace) = phase { await workspace.pauseSync() }
     case .active, .wake:
       await comeBack()
@@ -114,12 +119,16 @@ public final class Client {
     }
   }
 
+  private var isSigning: Bool {
+    if case .open(let workspace) = phase { workspace.isAskingOwner } else { false }
+  }
+
   private func comeBack() async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     switch phase {
     case .open(let workspace): await workspace.resumeSync()
-    case .locked: await unlock()
+    case .locked where !hasAsked: await unlock()
     default: break
     }
   }

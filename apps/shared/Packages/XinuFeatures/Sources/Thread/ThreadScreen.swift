@@ -14,6 +14,9 @@ public struct ThreadScreen: View {
   private let workspace: Workspace
   private let openThread: (ThreadId) -> Void
   @State private var isAtEnd = true
+  /// The end stays in view while the thread grows. Only the owner's own finger stops that.
+  @State private var follows = true
+  @State private var isScrolling = false
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
 
@@ -35,9 +38,7 @@ public struct ThreadScreen: View {
       .overlay { if model.isLoaded, model.rows.isEmpty, live == nil { empty } }
       .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: workspace) }
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        Composer(model: model, botName: bot.name, openThread: openThread) {
-          position.scrollTo(edge: .bottom)
-        }
+        Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
       }
       .background(Compat.canvas)
       .toolbar { bar }
@@ -76,7 +77,6 @@ public struct ThreadScreen: View {
             .transition(.opacity)
         }
       }
-      .scrollTargetLayout()
       .padding(.horizontal, Space.l)
       .padding(.vertical, Space.m)
       .frame(maxWidth: Size.reading + Space.xxl)
@@ -84,15 +84,28 @@ public struct ThreadScreen: View {
     }
     .scrollPosition($position)
     .defaultScrollAnchor(.bottom)
+    // A short talk starts at the top.
+    .defaultScrollAnchor(.top, for: .alignment)
     // New words push the text up only while the end is in view. Whoever reads further up is left alone.
-    .defaultScrollAnchor(isAtEnd ? .bottom : .top, for: .sizeChanges)
+    .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
+    .onScrollPhaseChange { _, phase in
+      isScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+      if phase == .idle { follows = isAtEnd }
+    }
     .scrollDismissesKeyboard(.interactively)
     .onScrollGeometryChange(for: Edges.self) { geometry in
       Edges(
         isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
-        isAtStart: geometry.contentOffset.y < Size.reading)
-    } action: { _, edges in
+        isAtStart: geometry.contentOffset.y < Size.reading,
+        room: geometry.containerSize.height - geometry.contentInsets.bottom,
+        length: geometry.contentSize.height)
+    } action: { old, edges in
       isAtEnd = edges.isAtEnd
+      if isScrolling {
+        follows = edges.isAtEnd
+      } else if follows, old.room != edges.room || old.length != edges.length {
+        position.scrollTo(edge: .bottom)
+      }
       if edges.isAtStart, !edges.isAtEnd { Task { await model.loadOlder() } }
     }
     .environment(
@@ -108,6 +121,13 @@ public struct ThreadScreen: View {
   private struct Edges: Equatable {
     let isAtEnd: Bool
     let isAtStart: Bool
+    let room: CGFloat
+    let length: CGFloat
+  }
+
+  private func toEnd() {
+    follows = true
+    withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
   }
 
   /// The last thing in the thread was not this bot's, so its next words need its name.
@@ -120,9 +140,7 @@ public struct ThreadScreen: View {
   }
 
   private var toTheEnd: some View {
-    Button {
-      withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
-    } label: {
+    Button(action: toEnd) {
       Label("Go to the end", systemImage: "chevron.down").labelStyle(.iconOnly)
         .font(.body.weight(.semibold)).frame(width: Size.touch, height: Size.touch)
     }
@@ -153,7 +171,10 @@ public struct ThreadScreen: View {
           Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
       }
-      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      .padding(.leading, Space.xs).padding(.trailing, Space.m).padding(.vertical, Space.xs)
+      // Words of the thread pass below it.
+      .glassEffect(.regular, in: .capsule)
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
       .accessibilityIdentifier("thread.title")

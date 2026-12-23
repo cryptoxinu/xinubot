@@ -139,10 +139,10 @@ import XinuStore
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     device.notifier.show(.init(id: "crd_1", title: "", body: ""))
-    await daemon.revoke("dev_1", signed: false)
+    await daemon.revoke(signed: false)
     try await eventually("the link stops") { !workspace.link.isLive }
     #expect(device.identities.load() != nil)
-    await daemon.revoke("dev_1")
+    await daemon.revoke()
     try await eventually("wiped") { device.client.wasRevoked }
     guard case .unpaired = device.client.phase else {
       Issue.record("still open")

@@ -15,18 +15,16 @@ public struct AppView: View {
   }
 
   public var body: some View {
-    ZStack {
-      phase
-      if client.isCovered { Cover().transition(.identity) }
-    }
-    .tint(Tint.accent)
-    .cover(item: pairing) { item in
-      PairingScreen(pairing: item.pairing, scanner: scanner) {
-        Task { await client.endPairing() }
-      }
+    phase
       .tint(Tint.accent)
-    }
-    .task { await client.start() }
+      .curtain(isDown: client.isCovered) { Cover() }
+      .cover(item: pairing) { item in
+        PairingScreen(pairing: item.pairing, scanner: scanner) {
+          Task { await client.endPairing() }
+        }
+        .tint(Tint.accent)
+      }
+      .task { await client.start() }
   }
 
   private struct PairingItem: Identifiable {
@@ -83,7 +81,7 @@ struct LockScreen: View {
     } buttons: {
       MainButton("Unlock", id: "lock.unlock", action: unlock)
     }
-    .accessibilityIdentifier("lock")
+    .accessibilityElement(children: .contain).accessibilityIdentifier("lock")
   }
 }
 

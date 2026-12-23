@@ -38,7 +38,7 @@ public struct CardFrame: View {
       }
       footer
       ActionBar(
-        actions: stage.catalog.actions(card, status), status: status,
+        actions: actions, status: status,
         busy: stage.busy.contains(card.id)
       ) { context.perform($0) }
     }
@@ -49,6 +49,13 @@ public struct CardFrame: View {
     .contain(fullScreen ? nil : Corner.card)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("card.\(card.kind)")
+  }
+
+  /// On the full screen itself there is nothing left to open.
+  private var actions: [CardAction] {
+    stage.catalog.actions(card, status).filter { action in
+      if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
+    }
   }
 
   /// Its content belongs on the signing sheet, never on a second full screen that looks like one.
@@ -135,10 +142,7 @@ struct ActionBar: View {
         if actions.contains(where: { $0.style == .choice }) {
           VStack(spacing: Space.s) { ForEach(actions) { choice($0) } }
         } else {
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.s) { buttons }
-            VStack(spacing: Space.s) { buttons }
-          }
+          ButtonRow { buttons }
         }
         if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
           Text(reason).font(.footnote).foregroundStyle(.secondary)

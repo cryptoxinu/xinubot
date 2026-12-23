@@ -88,14 +88,20 @@ public final class RosterModel {
       for entry in entries { left[entry.id] = nil }
       if !entries.isEmpty { sections.append(Section(id: id, name: name, entries: entries)) }
     }
-    add("pinned", nil, roster.pinned.compactMap { left[$0] })
+    let pinned = roster.pinned.compactMap { left[$0] }
+    guard !roster.sections.isEmpty else {
+      for entry in pinned { left[entry.id] = nil }
+      add("rest", nil, pinned + ordered.filter { left[$0.id] != nil })
+      return (sections, entries.filter { hidden.contains($0.id) })
+    }
+    add("pinned", nil, pinned)
     for section in roster.sections {
       let members = Set(section.bots)
       add(
         "section.\(section.id)", section.name,
         ordered.filter { members.contains($0.id) && left[$0.id] != nil })
     }
-    add("rest", sections.isEmpty ? nil : "Bots", ordered.filter { left[$0.id] != nil })
+    add("rest", "Others", ordered.filter { left[$0.id] != nil })
     return (sections, entries.filter { hidden.contains($0.id) })
   }
 

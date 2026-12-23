@@ -9,6 +9,19 @@
   struct DemoAnswers: Sendable {
     let pace: Duration
 
+    private static let troubles: [String: @Sendable (FakeDaemon) async -> Void] = [
+      "off": {
+        await $0.turn { $0.unreachable = .offNetwork }
+        await $0.cut()
+      },
+      "impostor": {
+        await $0.turn { $0.impostor = true }
+        await $0.cut()
+      },
+      "revoke": { await $0.revoke() },
+      "revoke unsigned": { await $0.revoke(signed: false) },
+    ]
+
     private static let long = """
       Good question. Here is how I would do it.
 
@@ -41,9 +54,8 @@
           try? await Task.sleep(for: pace)
         }
       }
-      if words == "off" {
-        await daemon.turn { $0.unreachable = .offNetwork }
-        await daemon.cut()
+      if let trouble = Self.troubles[words] {
+        await trouble(daemon)
         return
       }
       if words == "think" {

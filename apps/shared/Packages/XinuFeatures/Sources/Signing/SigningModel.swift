@@ -145,9 +145,9 @@ final class SigningModel {
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
           reason: ActionWords.title(approval.content), thread: item.card?.threadId,
           card: item.card?.id)
-      case .renewal(let grants):
+      case .renewal:
         guard let card = item.card ?? self.renewalCard else { return }
-        try await workspace.renew(card, reason: "Renew \(grants.count) permissions")
+        try await workspace.renew(card, reason: "Renew these permissions")
       case .owner(let body, _):
         try await workspace.submit(body, reason: OwnerWords.title(body))
       case .loading, .refused: return

@@ -104,6 +104,7 @@ public struct TableGrid: View {
             GridRow {
               ForEach(0..<width, id: \.self) { column in
                 cell(column < row.count ? row[column] : "", title: index == 0)
+                  .gridColumnAlignment(isNumeric(column) ? .trailing : .leading)
               }
             }
             .accessibilityElement(children: .ignore)
@@ -118,6 +119,15 @@ public struct TableGrid: View {
         Text("\(more) more rows").font(.footnote).foregroundStyle(.secondary)
       }
     }
+  }
+
+  /// Numbers under each other are easier to compare from the right.
+  private func isNumeric(_ column: Int) -> Bool {
+    let cells = rows.dropFirst().compactMap { column < $0.count ? $0[column] : nil }
+    return !cells.isEmpty
+      && cells.allSatisfy { cell in
+        cell.contains(where: \.isNumber) && !cell.contains(where: \.isLetter)
+      }
   }
 
   private func cell(_ text: String, title: Bool) -> some View {

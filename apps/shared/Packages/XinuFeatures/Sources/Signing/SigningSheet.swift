@@ -64,10 +64,12 @@ struct SigningSheet: View {
         model: model, approval: approval, differences: differences, stage: stage,
         bot: bots.first { $0.slug == approval.content.bot }, now: workspace.now)
     case .renewal(let grants):
-      heading("Renew \(grants.count) permissions")
+      heading("Renew ^[\(grants.count) permission](inflect: true)")
       Text("One signature renews all of them. Anything not listed here ends on its date.")
       ForEach(Array(grants.enumerated()), id: \.offset) { _, grant in
-        GrantPanel(grant: grant.body, now: workspace.now())
+        GrantPanel(
+          grant: grant.body, bot: bots.first { $0.slug == grant.body.bot }?.name,
+          now: workspace.now())
       }
     case .owner(let body, let change): OwnerContent(body: body, change: change)
     }
@@ -135,7 +137,7 @@ private struct DecisionContent: View {
     }
     Panel {
       if let account = ActionWords.account(content.target) { fact("Account", account) }
-      fact("Machine", content.machine)
+      fact("Machine", ActionWords.machine(content.machine))
       fact("Bot", "\(bot?.name ?? content.bot), in \(Words.space(content.space))")
     }
     payload
@@ -166,7 +168,7 @@ private struct DecisionContent: View {
           if text.hasPrefix("--- ") || text.hasPrefix("@@") {
             DiffView(diff: text)
           } else {
-            Text(MarkedText.attributed(text)).textSelection(.enabled)
+            Text(MarkedText.attributed(text)).exactly().textSelection(.enabled)
               .frame(maxWidth: .infinity, alignment: .leading)
               .accessibilityIdentifier("signing.payload")
           }
@@ -231,7 +233,7 @@ private struct DecisionContent: View {
   private func grantPanel(_ grant: GrantBody) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text("The permission you would sign too").font(.headline).accessibilityAddTraits(.isHeader)
-      GrantPanel(grant: grant, now: now()) {
+      GrantPanel(grant: grant, bot: bot?.name, now: now()) {
         ForEach([GrantSwitch.tainted, .disclosure], id: \.self) { kind in
           VStack(alignment: .leading, spacing: Space.xs) {
             Toggle(
@@ -293,7 +295,7 @@ private struct SignedField: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
       name.font(.caption).foregroundStyle(.secondary)
-      Text(MarkedText.attributed(value)).fixedSize(horizontal: false, vertical: true)
+      Text(MarkedText.attributed(value)).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
@@ -323,19 +325,22 @@ private struct Panel<Content: View>: View {
 
 private struct GrantPanel<More: View>: View {
   let grant: GrantBody
+  let bot: String?
   let now: Date
   @ViewBuilder var more: More
 
-  init(grant: GrantBody, now: Date, @ViewBuilder more: () -> More = { EmptyView() }) {
+  init(grant: GrantBody, bot: String?, now: Date, @ViewBuilder more: () -> More = { EmptyView() }) {
     self.grant = grant
+    self.bot = bot
     self.now = now
     self.more = more()
   }
 
   var body: some View {
     Panel {
-      ForEach(Array(GrantWords.lines(grant, now: now).enumerated()), id: \.offset) { index, line in
-        Text(MarkedText.attributed(line)).font(index == 0 ? .headline : .subheadline)
+      ForEach(Array(GrantWords.lines(grant, bot: bot, now: now).enumerated()), id: \.offset) {
+        index, line in
+        Text(MarkedText.attributed(line)).exactly().font(index == 0 ? .headline : .subheadline)
       }
       more
     }
@@ -370,10 +375,7 @@ private struct SigningBar: View {
           .accessibilityIdentifier("signing.scroll")
         }
       }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: Space.m) { buttons }
-        VStack(spacing: Space.s) { buttons }
-      }
+      ButtonRow(spacing: Space.m) { buttons }
     }
     .padding(.horizontal, Space.l)
     .padding(.vertical, Space.m)
@@ -395,14 +397,14 @@ private struct SigningBar: View {
           if model.isSigning {
             ProgressView()
           } else {
-            Label(title, systemImage: "faceid")
+            Label(title, systemImage: "faceid").lineLimit(1)
           }
         }
         .frame(maxWidth: .infinity, minHeight: Space.xl + Space.s)
       }
       .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
       .font(.body.weight(.semibold))
-      .foregroundStyle(Tint.onSeal)
+      .foregroundStyle(model.canSign ? Tint.onSeal : Color.secondary)
       .disabled(!model.canSign)
       .accessibilityIdentifier("signing.approve")
     }

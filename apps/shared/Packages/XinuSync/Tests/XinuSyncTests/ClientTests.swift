@@ -132,7 +132,12 @@ private func newClient(
     await client.start()
     #expect(client.isLocked)
     session.set(opens: true)
-    await client.unlock()
+    // The prompt itself takes the app out of front. Closing it must not bring the next one.
+    await client.take(.inactive)
+    await client.take(.active)
+    #expect(client.isLocked)
+    await client.take(.sleep)
+    await client.take(.active)
     #expect(!client.isLocked)
     await client.take(.inactive)
     #expect(client.isCovered)

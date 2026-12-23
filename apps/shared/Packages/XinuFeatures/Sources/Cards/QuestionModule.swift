@@ -12,31 +12,38 @@ public enum QuestionModule: CardModule {
   }
 
   public static func actions(_ model: QuestionCard, _ status: CardStatus) -> [CardAction] {
-    (model.options ?? []).enumerated().map { index, option in
+    let options = (model.options ?? []).enumerated().map { index, option in
       CardAction(
         id: "choice.\(index)", title: "\(option)", style: .choice,
         effect: .answer(CardAnswerBody(.object(["choice": .string(option)]))))
     }
+    guard model.allowFreeText, !options.isEmpty, status.state == .open else { return options }
+    let own = CardAction(
+      id: "own", title: "Something else…", style: .choice,
+      effect: .open(surface: Stage.cardSurface, [:]))
+    return options + [own]
   }
 
   public static func row(_ model: QuestionCard, _ context: CardContext) -> some View {
-    QuestionView(question: model, context: context)
+    QuestionView(question: model, context: context, hasField: (model.options ?? []).isEmpty)
   }
 
   public static func detail(_ model: QuestionCard, _ context: CardContext) -> some View {
-    QuestionView(question: model, context: context)
+    QuestionView(question: model, context: context, hasField: true)
   }
 }
 
 private struct QuestionView: View {
   let question: QuestionCard
   let context: CardContext
+  /// Beside options the field waits on the full screen, so that a tap on an option stays the first thing.
+  let hasField: Bool
   @State private var words = ""
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       MarkdownView(question.prompt).font(.body.weight(.medium))
-      if question.allowFreeText, context.isOpen {
+      if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {
           TextField("Your answer", text: $words, axis: .vertical).lineLimit(1...5)
             .textFieldStyle(.plain)

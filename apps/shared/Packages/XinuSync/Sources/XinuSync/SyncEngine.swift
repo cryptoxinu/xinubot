@@ -117,11 +117,23 @@ public actor SyncEngine {
         failures += 1
       } catch {
         failures += 1
-        if await report(error) { break }
+        // A connection that was cut comes back at once most of the time. Only a second failure says that the Mac is away.
+        if failures == 1, Self.isCut(error) {
+          set(.connecting)
+        } else if await report(error) {
+          break
+        }
       }
       await live.endAll()
       let delay = Self.delays[min(max(failures, 1), Self.delays.count) - 1]
       try? await clock.sleep(for: .seconds(delay * .random(in: 0.8...1.2)))
+    }
+  }
+
+  private static func isCut(_ error: any Error) -> Bool {
+    switch error {
+    case TransportError.hostSilent, TransportError.closed: true
+    default: false
     }
   }
 
@@ -146,7 +158,7 @@ public actor SyncEngine {
   }
 
   private func connect(_ connected: () -> Void) async throws {
-    if !current.isLive { set(.connecting) }
+    // What was said last stays on the screen until a try succeeds, so it does not flicker.
     try await daemon.hello()
     try await catchUp()
     let link = try await store.link()

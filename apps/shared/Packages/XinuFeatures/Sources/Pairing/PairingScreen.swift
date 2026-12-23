@@ -83,7 +83,7 @@ public struct PairingScreen: View {
         Text("Nothing is paired until both sides have said yes.").foregroundStyle(.secondary)
       } buttons: {
       }
-      .accessibilityIdentifier("pairing.waiting")
+      .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.waiting")
     case .done:
       Steps {
         Image(systemName: "checkmark.circle.fill").font(.largeTitle).imageScale(.large)
@@ -111,7 +111,7 @@ public struct PairingScreen: View {
       .multilineTextAlignment(.center)
     }
     .padding(Space.l)
-    .accessibilityIdentifier("pairing.scan")
+    .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.scan")
   }
 
   private func match(_ digits: String) -> some View {

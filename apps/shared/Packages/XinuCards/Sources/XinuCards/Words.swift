@@ -53,9 +53,13 @@ public enum Words {
 
   /// The hour today, and the day too when it was earlier.
   public static func moment(_ date: Date, now: Date) -> String {
-    Calendar.current.isDate(date, inSameDayAs: now)
-      ? date.formatted(date: .omitted, time: .shortened)
-      : date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    let calendar = Calendar.current
+    if calendar.isDate(date, inSameDayAs: now) {
+      return date.formatted(date: .omitted, time: .shortened)
+    }
+    let day = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute()
+    return date.formatted(
+      calendar.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year())
   }
 
   // MARK: Failures

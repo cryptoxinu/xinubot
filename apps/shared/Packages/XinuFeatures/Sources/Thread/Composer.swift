@@ -66,6 +66,7 @@ struct Composer: View {
         .contentShape(.circle)
     }
     .buttonStyle(.plain)
+    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .glassEffect(.regular.interactive(), in: .circle)
     .accessibilityIdentifier("composer.add")
   }

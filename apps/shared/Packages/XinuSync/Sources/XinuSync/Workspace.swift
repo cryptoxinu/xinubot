@@ -31,6 +31,8 @@ public final class Workspace {
   public private(set) var lastContact: Date?
   /// False when there is no approval key or when the enrolled face changed.
   public private(set) var canApprove: Bool
+  /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
+  @ObservationIgnored private(set) var isAskingOwner = false
 
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
@@ -177,6 +179,8 @@ public final class Workspace {
 
   /// Screens know no error of the key vault, so its two that matter get a name here.
   private func signing<T>(_ sign: (ApprovalGate) async throws -> T) async throws -> T {
+    isAskingOwner = true
+    defer { isAskingOwner = false }
     do { return try await sign(gate()) } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {

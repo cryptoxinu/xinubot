@@ -130,8 +130,8 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     defer { follow.cancel() }
     try await eventually("five bots") { roster.faces.count == 5 }
     try await eventually("pinned") { roster.sections.first?.entries.first?.id == "sage" }
-    #expect(roster.sections.map(\.id) == ["pinned", "rest"])
-    let quill = try #require(roster.sections[1].entries.first { $0.id == "quill" })
+    #expect(roster.sections.map(\.id) == ["rest"])
+    let quill = try #require(roster.sections[0].entries.first { $0.id == "quill" })
     #expect(quill.waiting == 1)
     await roster.hide("pixel", true)
     #expect(roster.hidden.map(\.id) == ["pixel"])
