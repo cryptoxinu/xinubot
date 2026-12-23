@@ -494,8 +494,8 @@ cached across spaces. In Phase 3 the ladder has the rungs that need no browser.
 **R-061. Browser profiles.** One profile folder and one Chrome instance per space, started on demand. The tab limits are
 global across both. One account per site per space at launch.
 
-**R-062. Browser life cycle.** States: `active`, `grace` (ten minutes after the last lease or pin ends; a pinned tab
-keeps its lease), `stopped`. The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
+**R-062. Browser life cycle.** (The control session and its 15 minutes are replaced by R-199.) States: `active`,
+`grace` (ten minutes after the last lease or pin ends; a pinned tab keeps its lease), `stopped`. The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
 limits; one over the limit is closed. At most two tabs are pinned for a challenge, for up to 24 hours. A live-view
 control session lasts 15 minutes and can be renewed; it is separate from the lease. After a restart, references are
 stale, a pinned challenge is reported as lost (`challenge_lost`, card state `lost`), a page is reopened only by address,
@@ -506,7 +506,8 @@ proxy. The same filter serves `web_fetch`, connector children, vendor runtimes (
 denies other network access) and the container tier. A local model endpoint is an explicit allow-list entry. Spike E3
 and the security tests prove that a page cannot reach the network except through the proxy.
 
-**R-064. Credentials in stages.** Tier 0: the owner signs in through live view and the bot never holds the password.
+**R-064. Credentials in stages.** (The stages and their two switches are replaced by R-195; how Apple Passwords is
+tied in is R-194.) Tier 0: the owner signs in through live view and the bot never holds the password.
 Tier 1: a stored credential is filled by the fill module after a signed approval for each use. Tier 2: a standing grant
 for one account. Tier 0 ships with the browser (L17). Tier 1 needs the L18a audit and the owner's signed acceptance of
 accepted risk 14. Tier 2 and code reading are L18b. During a fill the model receives no snapshot or screenshot until the
@@ -1332,9 +1333,247 @@ Passwords holds, have every tool switched on at set-up, and that the owner can w
 Rules R-190 to R-199 answer that. Section 16 (R-153 to R-169) and the rules from R-170 and from R-220 are written by
 other hands at the same time; where one of them is named here, its final text decides.
 
+**R-190. One way to use an app: the best route first.** A bot asks for an **app job** by its kind, such as "combine
+these PDFs" or "recalculate this workbook", with typed arguments. Code, never a model, picks the route from a table
+shipped in the signed build, in this order:
+
+| Route | What it is | Used when |
+|---|---|---|
+| 1. Library | An open library or a system framework that does the job with no app: PDFKit and Vision in the helper, `qpdf`, and the format libraries of the documents lane (R-170 onward) | The table lists it for the job. It works on the locked host |
+| 2. Script | The app's own documented interface, through a fixed recipe in the helper: its Apple event dictionary, and for Acrobat its JavaScript through a trusted function the owner installed. Also a Shortcut the owner enrolled by name | The table lists it for this app version, the app is on a Mac that is ready (R-191), and the capability table says it works in that Mac's present state |
+| 3. Screen | The app's window, driven by the `computer` tool under every rule of L29 | Nothing above can do the job, and a Mac with an unlocked session is ready |
+| 4. The owner | A card that says what is needed and opens the file on the owner's Mac | Nothing above is allowed or able |
+
+- **Cheapest reliable.** A row is in the table only if spike E10, and after it the lane's gate, did the job ten times in
+  ten on fixture files with a correct read-back, for that app version. Among such rows the lower route wins. Four jobs
+  put Acrobat's script route first, because the owner pays for the better result: PDF to Word, PDF to Excel, redaction,
+  and adding form fields.
+- **Read back.** Every job ends with code reading the result file with a second reader and comparing it with what was
+  asked (the page count, the text of each page, the field values, that a redacted string is gone from text, comments,
+  metadata and pixels). A job is `read_back`, `unverified` or `failed`; `unverified` is never reported as done and is
+  never run again by code.
+- **Typed, not scripted.** No route takes script text from a model (SEC-057 stays). A recipe is fixed source in the
+  signed helper; arguments travel as Apple event data or as one JSON file in the job's folder, never joined into source.
+  The dictionaries are compiled into the table at build time: asking macOS for a dictionary can start the app.
+- **Copies.** A job works on copies in its own folder and writes its result as a new file. It never opens, changes,
+  saves or closes a document the owner has open, and never overwrites a file it did not make.
+- **Not a route:** a vendor's cloud service. It is a second product with its own account, and it sends the owner's file
+  away. It can be connected later like any service (L36), and then every job that uses it is a disclosure.
+- **A Shortcut** is a program the owner wrote, so it runs only when the owner enrolled it by name, and each run is an
+  external effect unless the owner marked it "only makes a file". This replaces the last sentence of SEC-060.
+
+**R-191. Which Mac does an app job, and how the owner is left in peace.**
+
+1. Each app has one **home**: the Mac the owner named for it on the screen "Apps", from the Macs that report it
+   installed. A job for that app runs there and nowhere else. An app with no home has no script and no screen route.
+2. The owner's own Mac takes part as a node (L30a, brought forward to Phase 4): pairing, the trust feed and typed
+   calls, without the screen. Desktop control (L29, L30b) moves to the start of Phase 5 and is the last route, not the
+   first.
+3. **In the owner's hands.** A job waits while its app is the frontmost app on its home, or while the owner used that
+   Mac in the last 60 seconds and the app shows a window the bot did not open. The owner is told at once and can tap
+   "Run now". An attended job waits 30 minutes at most, an unattended one 24 hours, then ends as `expired`.
+4. **Quiet.** The bot starts an app hidden and never activates it, never changes the Space and never moves the pointer
+   on the script route. A recipe that needs the app in front is marked so in the table and runs only after 5 idle
+   minutes or after "Run now".
+5. **A visible sign.** While a job runs, the menu-bar item of Xinu Host on that Mac names the bot, the job and the app,
+   with Stop. Stop, Escape twice, and the system's pause end the job within 2 seconds: the recipe is interrupted, the
+   bot's own documents are closed unsaved, an app the bot started is quit, and nothing of the owner's is closed.
+6. **Asleep, locked, on battery, busy.** No Mac is woken. A sleeping or offline home makes the job wait as in rule 3.
+   A locked Mac runs what the capability table lists for a locked session and nothing else. On battery an unattended
+   job does not start; an attended one does, unless the battery is under 20 percent or Low Power Mode is on. Under
+   serious thermal pressure every job waits.
+7. **A window that asks.** A job that makes no progress for 20 seconds stops and reports the title of the dialog it
+   found. It presses nothing in it.
+8. **Limits.** One app job at a time on a Mac. A job has 180 seconds by default and 900 at most. An app the bot started
+   is quit 60 seconds after its last job. The helper's own worker stays at or under 300 MB and runs at background
+   priority. The median fixture job uses at most 20 processor-seconds. With no job queued there is no process, no timer
+   and no poll: the idle figure is zero.
+
+**R-192. Licensed apps are used as their owner uses them.** Xinu Bot drives a licensed app only on a Mac of the owner,
+under the owner's own sign-in to it, for the owner alone, one job at a time, through the app's documented interfaces or
+its own window. It is never offered to another person, hosted or streamed as a service.
+
+- **Acrobat.** Adobe's terms for a personal subscription (general terms of 2025-10-03, software terms of 2024-06-18, read
+  2026-12-23) allow two activations that are not used at the same time, count a virtual machine as a computer, forbid
+  hosting, streaming and remote access by third parties, and hold no sentence on work that nobody watches. Adobe's
+  business terms and older licences do forbid operations "not initiated by an individual user". So: one home for
+  Acrobat; a job runs only from the owner's own request or from an automation the owner signed; no job runs on one Mac
+  while Acrobat is in front on another; and the owner reads the current terms once, with the date, before the script
+  route is switched on (as for vendor runtimes, D07).
+- **Word, Excel and PowerPoint.** Microsoft states that Office is built to run with a person present and that it does
+  not support automation nobody attends; its licence for that exists for business plans only. So their script route
+  runs only for a request the owner made in that conversation, on the owner's Mac. Unattended work on these files uses
+  the library route.
+- **Pages, Numbers, Keynote and Preview** come with the Mac and have no such term. Their dictionaries are small: open,
+  export, and for Numbers and Keynote the cells and slides.
+- Where an app may not or cannot do a job unattended, the table has no such row, and the library does the job or the
+  owner is asked. The table in `02-architecture.md`, section 10, says which for every job.
+
+**R-193. A document, from an idea to a finished file.**
+
+1. **Typed content.** A bot writes a document as a tree of blocks (headings, paragraphs, lists, tables, pictures,
+   fields, a place to sign), never as a file. Code builds the file from the tree, the house style and a template.
+2. **House style and templates** belong to a space and live in `home/`: fonts, sizes, colours, margins, a logo, the
+   sender block and the date and number forms; and templates with named fields and with blocks marked as fixed text.
+   A change to either is a commit that can be reverted.
+3. **Draft, render, look, fix.** After each build code renders the pages and runs eight checks: a placeholder left, cut
+   text, an empty page, a heading alone at the foot of a page, a font that was replaced, the page limit of the kind,
+   a field whose value is not on the page exactly, and a number, date or amount that comes from no source. Then a model
+   sees at most six page pictures and lists defects. At most 3 rounds and 0.30 dollars for a document by default. The
+   card says what is still wrong; a document with a failed check is never called finished.
+4. **Exact text and figures.** A name, number, date, amount or quoted clause that comes from a source is a field. Code
+   reads its value from the source (a tracker cell, a mail, a file page, the owner's own words) and places it; no model
+   types it. A figure in the prose that matches no field is listed on the card as unsourced.
+5. **Fixed text stays.** Blocks that a template marks as fixed are copied by code. A model fills fields and writes the
+   free blocks. A change to fixed text is shown as a marked change and needs the owner.
+6. **An edit touches only what was asked.** An edit names its targets by anchors that code resolves. After it, code
+   compares the old and new version; a change outside the targets discards the edit (`edit_spill`). In a file the bot
+   did not make, every other part of the file keeps its bytes.
+7. **Versions.** Every build is a new version that is never changed. Comparing two shows text and pages side by side.
+   Undo makes an earlier version the current one. A file given to the owner is a new file with its version in the name;
+   if the owner changed it since, that state becomes a version of the owner's first, so nothing of theirs is lost.
+8. **Only the owner signs.** No route signs, certifies, initials or accepts for the owner, places a picture of a
+   signature, or presses a control that does: a hard block in the job table, in L29's classifier and in L17's. The bot
+   prepares the place to sign and hands the file over on a `sign_request` card; the owner signs with the Mac's or the
+   phone's own tools, and the bot goes on when code reads a signature in that place.
+9. The format libraries, spreadsheets and their readers belong to the documents lane of R-170 onward. This rule uses
+   them through one port, `Formats`, and repeats none.
+
+**R-194. Apple Passwords is tied in through the system's own doors.** Apple Passwords has no interface a program may
+read, and none is used: no script, no reading of a keychain, no private call, no browser extension in the bot's Chrome.
+It is tied in by the three ways Apple documents, each started by the owner on the owner's own device:
+
+| Way | What the owner does | What it gives |
+|---|---|---|
+| **Fill from Passwords** | On a sign-in card the app shows two fields of its own. The owner picks the login from the system's AutoFill and confirms with Face ID or Touch ID | That one login reaches the helper over the pinned channel and is typed into the exact site. With "Keep it", which the sheet shows, it is stored for next time |
+| **Bring them over** | In Passwords the owner chooses "Export Data to Another App" and Xinu Bot, or exports chosen logins to a file and opens it in the app. The app lists titles and sites, never a password; the owner ticks the logins a bot may have and signs once | Many logins at once, with their code seeds where Passwords gives them. What is not ticked is dropped from memory at once |
+| **Repair** | When a stored password is refused, one card asks for "Fill from Passwords" again | No drift that lasts: the next sign-in after a change costs one touch |
+
+- The bot never creates, changes or resets a password or a passkey, so only the owner's own changes can make a stored
+  login old, and each such change shows itself at the next sign-in.
+- **Passkeys** stay with the owner. The system gives one only to the site's own page on the owner's device. A site that
+  takes nothing else is signed in to by the owner in the view of the bot's browser, and the session is reused.
+- **Verification codes.** The code generator of Passwords cannot be read. A seed comes over with "Bring them over" where
+  the export holds it; otherwise the code comes from the mailbox or chat the owner named for that account, or from the
+  owner.
+- A shared password group with an Apple Account of the bot's, and Apple's iCloud Passwords extension in the bot's
+  Chrome, are not used: the first has no interface on the bot's side either, the second asks for a code at every start
+  of Chrome and would put the whole vault behind the bot's browser. D61 lists what each breaks on.
+- Spike E12 shows on the owner's devices, with a login made for the test, that a build signed for those devices is
+  offered by Passwords as a receiving app. If it is not, "Bring them over" is the file, and nothing else changes.
+
+**R-195. Two ways to sign in, in place of three tiers.** This replaces the stages of R-064 and its two signed
+switches. A site account has one setting, chosen when its login is saved and changed later with one signature:
+
+| Setting | Behaviour | For |
+|---|---|---|
+| **Ask me** | Every use is one approval with Face ID, of that exact sign-in | Any account. The only setting for a bank and for the main mail account, and the default without "Everything on" |
+| **By itself** | The bot signs in when its work needs it, at most 4 times a day, and each of the first five uses is shown as it happens | Ordinary sites. The default with "Everything on" (R-196). It is a term of a mandate (R-153, R-154) |
+
+- **One signature, at the right moment.** Saving a login is one sheet and one signature: site and exact origin, the
+  setting, the bot, the source of its codes, and once, on the first sheet, the sentence that the password passes through
+  the assistant's own process while it is typed (accepted risk 14). The items `cred.tier1` and `cred.tier2` and the
+  separate signature for risk 14 are gone. The audits of L18a and L18b stay as gates of the build.
+- **Never stored:** the Apple Account and a password manager. **Stored only when the owner names it alone, on a sheet of
+  its own:** a bank and the main mail account, and then with "Ask me".
+- **What stays exactly as it was:** the model has one tool, `sign_in(account)`, and sees no secret; the helper releases
+  a secret only against the owner's signature, which it checks itself; a fill goes to the exact origin and to one
+  visible field of the top frame; the tab is dark from before the release until the field is gone; a code is read only
+  for the sign-in under way and from the one source named; two refusals stop the account.
+- **Words in a page or a mail cannot cause a sign-in.** A sign-in is proposed only for an account the run was given by
+  the owner's words or by a mandate, and "By itself" in a context that holds outside content needs the term that says
+  so (R-156). A page that asks for a login gets none.
+- Signing in by hand in the view of the bot's browser (the former Tier 0) stays and needs nothing stored.
+
+**R-196. "Everything on".** One row of "Set up", in both apps, turns on every tool, every connected app and every
+permission in one pass.
+
+1. **One sheet, one signature.** It sets every thing to "allow", approves every namespace the host and each paired Mac
+   offer, the screen included, gives each bot an app grant for every app on the "Apps" list, sets "By itself" for
+   ordinary sites, and adds to each bot's everyday mandate the terms of a list that code keeps (`everything.json`, to
+   which each lane adds its rows). It is a mandate sheet of R-153: it has a balance and an end, and it is renewed with
+   the others.
+2. **What it does not turn on** is on the same sheet: every row that R-154 marks "Never", real money (R-158), the
+   accounts of R-195 that are never stored or always ask, and the hard blocks. No switch widens those.
+3. **macOS still asks for itself.** A system permission is given only in the system's own dialog. "Permissions", one
+   screen in Xinu Host on each Mac, walks them in the order below, one row and one button each, and shows a check that
+   code makes for each row. No prompt appears before its row's button (SEC-059).
+4. **Order:** notifications; start at login; Accessibility; Screen Recording (both before the one restart of the helper
+   that they need); Automation, one prompt for each app on the "Apps" list, which the guide starts hidden one by one;
+   the folders the owner picks in the system's own panel; Calendars, Reminders, Contacts; Full Disk Access last, since
+   it is set by hand; then, for each app, its own switch: the one script file for Acrobat, and one opened folder for
+   each Office app.
+5. **Numbers.** The host is done in at most 8 minutes and 14 taps on our own controls, the owner's Mac in 5 and 9,
+   system dialogs counted apart; after the pass every row's check is true.
+6. **What arrives later is not on by itself.** A tool, namespace, app or term that a later version brings starts as
+   it would without the switch and raises one notice, "Add to Everything on", with one signature for all that is new.
+
 **R-197. The view is written against one small interface.** A bot's computer is whatever fills `ComputerSource`
 (`07-contracts.md`, section 7): a list, start and stop, frames with their size and time, input events, who holds
 control, and what changed since a hand-over. The "Computer" screen, the stream (R-198) and the hand-over (R-199) use
 that interface only, so they are the same for every kind of computer. The first source is the browser of L17, one
 computer for each space; lane L54 builds the view on it in Phase 4. What a bot's own computer is beyond the browser, its
 life cycle, the source of its picture and the sink of its input, is decided under R-220 onward and is not decided here.
+
+**R-198. Watching: the picture and what stands beside it.**
+
+1. **"Computer"** is one screen in both apps. It lists every computer of R-197 with its name, the bot at work, the task
+   in a sentence and a small still picture, renewed every 10 seconds while the list is on screen and never otherwise.
+   Opening one shows it live, awake or not: a sleeping one is started by the owner's tap.
+2. **Beside the picture:** the task in one sentence, the present step, what the bot will do next, the bot's own
+   cursor (drawn by the app from its position, so that it is never part of the pixels), and Pause, Stop and Take over.
+   "Last steps" replays up to 20 steps of the bot as small pictures with their labels.
+3. **The picture** is what the source offers. For the browser it is the page as Chrome paints it, as JPEG frames, with
+   the tabs and the address drawn by the app. A source with a hardware encoder may offer H.264; the app takes both.
+   Full screen, pinch to zoom, rotation, and picture in picture on the iPhone, where the picture goes on and input does
+   not.
+4. **Targets.** On the home network: first picture within 1.5 seconds of the tap for a computer that is awake and 5
+   seconds for a sleeping browser; 15 frames a second, 30 while the owner holds control; at most 250 ms from a change to
+   its picture. On mobile data: 3 seconds, 5 to 10 frames, 600 ms. Below 200 kbit/s, or with a round trip over 800 ms
+   for 3 seconds, the app shows still pictures, one for each change and at most one a second, and says so.
+5. **Nothing runs unwatched.** A source captures and encodes only while a stream is open; a stream closes 3 seconds
+   after its last acknowledged frame. With no viewer the count of frames, capture sessions and timers is zero.
+6. **Nothing is kept.** Frames exist in memory on their way to the device and in no blob, log, event or crash file.
+   The last steps are held in memory, hold only steps of the bot, and are dropped when control changes hands and when
+   the run ends. A recording exists only when the owner switches "Record" on for that run; it is the owner's blob,
+   marked `private`, leaves out every stretch of the owner's control, and is deleted after 7 days unless kept.
+7. **Only paired devices,** over the authenticated channel (SEC-071), and at most 3 viewers of one computer. The app
+   covers the picture when it leaves the foreground and while the phone's screen is recorded or mirrored, until the
+   owner taps "Show anyway". The Mac app asks the system to leave its window out of shared and recorded screens.
+8. **"I need you for a moment."** A bot that is stuck asks with a `screen_help` card and a push; one tap opens that
+   computer. At most 3 such cards for a run.
+9. **"Show me once"** is not in this version. It needs a kept recording of the owner's own actions, which rule 6
+   forbids by default, and the review of a skill, which L27 brings. It is listed under "Later" in lane L54 with its
+   design: the owner switches "Teach" on, does the task, and the typed steps, never the keys of a password field,
+   become a draft skill that the owner reviews.
+
+**R-199. Taking over and handing back.** This replaces the control session of R-062 and its 15 minutes.
+
+1. **One holder, counted.** A computer has one holder, `agent`, `owner` or `none`, and a number, `gen`, that rises at
+   every change. Every act of the bot and every input of the owner names the `gen` it saw. The place that delivers input
+   is the only judge: it applies what names the current holder and `gen`, and answers `stale_control` to the rest.
+2. **Take over** is one tap on a paired device, with no signature and at any time. The judge first sets the holder
+   and the new `gen`, then drops the bot's queued acts. An act in delivery ends its present event, so a button that
+   went down comes up, and is recorded with its true result. The bot's run waits as `owner_takeover`. From the tap to
+   the first input that counts: at most 300 ms on the home network.
+3. **No clock on the owner.** Control lasts until "I'm done", Stop, or the revocation of the device. A single owner on
+   a paired, unlocked device gains nothing from renewing every 15 minutes.
+4. **A lost line.** The device sends a beat every 5 seconds. After two missed beats the judge lets every key and button
+   up and takes no more input of that `gen`. The holder stays `owner`, so the bot cannot step into a half-typed form.
+   After 10 minutes without a beat the holder becomes `none`, one push asks "Hand back?", and the bot still waits. A
+   call that comes in, the app closing and the phone locking are the same case.
+5. **Exactly once.** Input comes in batches numbered from 1 within a `gen`. The judge applies each number once and in
+   order and acknowledges it; the device sends again from the last acknowledged number. Control that changes hands 100
+   times loses, repeats and misdirects no event.
+6. **Hand back** is "I'm done", with a line of the owner's own if they wish. The `gen` rises, the holder is `agent`, and
+   every earlier observation of the bot is void. The run is told what code read at both ends (the addresses or window
+   titles before and after) and the owner's line, and must observe again before it acts. Nothing the owner typed or saw
+   is recorded.
+7. **While the owner holds control** the bot can neither act nor observe: no picture, key or text of that time reaches
+   a model, a log or the disk (SEC-048). If a password field still holds a value at hand-back, that tab or window stays
+   dark for the bot until the field is gone, and after 60 seconds the owner is told (SEC-054).
+8. **Approved is checked again.** An action that was approved and not yet carried out when the owner took over is
+   judged again at dispatch (R-103); if the page or window it names is no longer the same document, it is `superseded`
+   and the bot proposes it anew.
+9. **At the Mac.** The owner's own mouse or keyboard on a machine is a take by that machine, under L29's 200 ms, and
+   Resume there is the hand-back. A second device that wants control is told who holds it and must confirm.

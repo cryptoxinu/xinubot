@@ -59,6 +59,9 @@ no automatic login and other workloads under another account. Where an entry say
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
 | D42 | A wiki the bots keep, beside facts and messages | new |
+| D60 | An app is used by the cheapest route that is proven: library, the app's own interface, its window | new |
+| D61 | Apple Passwords is tied in by AutoFill into our own fields and by the system's export; two sign-in settings replace three tiers | new, amends D21 |
+| D62 | The view of a bot's computer is one interface; control is one holder with a counter and no clock | new, amends D15 |
 
 ---
 
@@ -428,6 +431,8 @@ host. There is no fallback to a TCP debugging port; that case is a change reques
 
 ## D15. The owner solves challenges
 
+**Amended by D62 and R-199:** control has no 15-minute session any more.
+
 **Decision.** When a page shows a CAPTCHA or a bot wall the run pauses as `needs_owner` and the phone shows a live
 view of that tab. No solving services, no fingerprint spoofing, no stealth patches. At most two tabs are pinned for a
 challenge, for up to 24 hours. A live-view control session lasts 15 minutes and can be renewed. After a restart a pinned
@@ -455,6 +460,9 @@ the ladder has the rungs that need no browser; the browser rungs arrive in Phase
 has already refused, paid providers tried first, and pages read one at a time. The ladder answers each.
 
 ## D17. Desktop control runs on a node or a virtual machine; engine by bake-off
+
+**Amended by D60 and R-191:** desktop control is the last of three routes to an app. The node itself (L30a) comes in
+Phase 4, and desktop control with spike E4 moves to the start of Phase 5.
 
 **Decision (amended, R-033).** The `computer` tool targets, in order: a node (a Mac paired for the purpose), the agent's
 own macOS virtual machine if it exists (D31), and the host's session only when the owner leaves it unlocked. The owner's
@@ -565,6 +573,9 @@ ends. Its send checks use test accounts. The fallback for an account that cannot
 the owner depends on such an account, lane L17 moves into Phase 3 (R-001).
 
 ## D21. A credential broker
+
+**Amended by D61, R-194 and R-195:** the broker, its one tool and its fill stay. The three stages and their two signed
+switches become two settings for each account, and Apple Passwords is tied in through the system's own doors.
 
 **Decision (amended, R-002, R-064).** As specified in the architecture, section 9. The model's only tool is
 `sign_in(account)`. The broker fills fields itself after checking the origin, and the model receives no snapshot or
@@ -995,3 +1006,113 @@ PDF and office files; pages on topics; undo; a weekly check by a model; mail old
 the reason for each.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
+
+## D60. An app is used by the cheapest route that is proven
+
+**Decision (R-190 to R-192).** A bot names a job, code picks the route: a library with no app, then the app's own
+documented interface through a fixed recipe in the helper, then the app's window through the `computer` tool, then the
+owner. A row is in the route table only after it did the job ten times in ten on fixtures with a correct read-back, for
+that app version. Each app has one home Mac. The owner's own Mac joins as a node in Phase 4, without the screen.
+
+**What was found** (2026-12-23; the dictionaries were read on a Mac with the apps installed, without opening a
+document; Adobe's and Microsoft's public pages were read the same day).
+
+- **Acrobat Pro** has an Apple event dictionary of 40 commands: open, close, save with a conversion, insert, replace and
+  delete pages, print, find text, document information, bookmarks, text and link annotations, running a menu item, and
+  `do script`, which runs JavaScript. Its JavaScript interface covers pages, forms and their data, comments, watermarks,
+  redaction (`applyRedactions`), flattening, saving as Word, Excel and other formats, and Preflight profiles. Saving in
+  another format, and several other calls, work only from a privileged context: the console, a batch, or a trusted
+  function in a script file the owner placed in Acrobat's own folder.
+- **Acrobat has no documented call** for recognising text, "Compare Files", "Optimize PDF", editing the text of a page,
+  "Sanitize", finding form fields by itself, running a saved Action, or asking for e-signatures. Those need its window.
+- **Word and Excel** have very large dictionaries (over 400 and 370 commands): open, save in another format, PDF,
+  compare, accept and reject changes, data merge, recalculate, refresh, protect. **PowerPoint** has 134. **Pages,
+  Numbers and Keynote** have 11, 16 and 28: mainly open, export and, for the last two, cells and slides. **Preview** has
+  the standard suite only. **Shortcuts** has one command: run a shortcut by name.
+- **Asking macOS for a dictionary can start the app.** It started two apps during this reading. So the table is compiled
+  at build time and nothing probes at run time.
+- **Licences:** R-192 states them. In short: Acrobat, one home, the owner's own requests and signed automations;
+  Office's interface only for a request the owner made in that conversation.
+
+**Rejected.**
+- **The screen first, for everything** (what a pure computer-use product does). It needs an unlocked session and the
+  owner's screen, costs a model call for each step, and cannot say that a job was done right.
+- **Let the model write AppleScript or JavaScript.** One injected sentence would then script any app the owner has.
+  SEC-057 stays: recipes are fixed, arguments are data.
+- **Adobe's cloud interface for PDF work.** It is not part of an Acrobat subscription, needs its own account and sends
+  the file to Adobe. It can be connected later as a service, and is then a disclosure for each job.
+- **Acrobat on the host as well as on the owner's Mac.** Two activations may not be used at once, and code on one Mac
+  cannot be sure what happens on the other. One home is the rule that can be tested.
+- **Wake the owner's Mac for a job.** A machine that starts by itself is a surprise; the job waits or the library does
+  it.
+- **Desktop control first in Phase 6, as before.** It stays the last route, and still moves to Phase 5, because the
+  window is the only way to seven Acrobat jobs.
+
+**Weak.** Whether a script route works on a locked Mac, starts hidden every time, and is spared the Office file-access
+prompt is not documented anywhere and is measured by spike E10. A row that fails is not in the table.
+
+**Revisit when.** A vendor publishes an interface for a window-only job, or forbids the script route in plain words.
+
+## D61. Apple Passwords through the system's own doors; two sign-in settings
+
+**Decision (R-194, R-195).** Nothing reads Apple Passwords. The owner fills a login from it into two fields of our own
+app with the system's AutoFill, brings chosen logins over with the system's export, and repairs a stored login the same
+way. A site account is "Ask me" or "By itself". The broker of D21, its fill and its checks stay.
+
+**What each way breaks on.**
+
+| Way | State on current iOS and macOS | Breaks on |
+|---|---|---|
+| A public interface to Passwords | None. The app has no dictionary; the command-line keychain tool does not reach these items; the password request of an app is limited to that app's own associated domains | It does not exist |
+| AutoFill into our own fields | Documented and stable: a field marked as user name or password offers the system's picker after Face ID or Touch ID | The owner must be there. The system suggests the right login at once only for an app's own domains, so the owner searches by a few letters |
+| Credential exchange (`ASCredentialImportManager`, version 26 and later of both systems) | Documented. The receiving app needs a credential provider extension that declares the exchange. It is started in Passwords, by the owner, and writes no file | Each time is the owner's act. A report on Apple's forum says a third-party app was not offered in the list; whether a build signed for the owner's devices is offered is spike E12 |
+| Export to a file, then import | Works today, for one login or all | The file is not encrypted, so the app reads it once and asks to delete it. No passkeys |
+| A shared group with an Apple Account of the bot's | Sharing between two Apple Accounts works | The bot's side still has nothing to read it with, and it needs a second Apple Account with a session of its own |
+| Apple's extension in the bot's Chrome | Works for a person | Asks for a six-digit code, shown by the system, at each start of Chrome or every few hours; needs an unlocked session; its fill needs a click in its own window; and it opens the whole vault to the bot's browser |
+| AutoFill in the owner's own browser with Touch ID | Works for the owner | The session is then in the owner's browser, which the bot does not use and must not copy from |
+| Passkeys | Bound to the system and the site | Not usable by a bot. Signing in across devices needs the phone near the Mac that shows the page |
+| Verification codes of Passwords | Shown to the owner only | A seed is readable only if the export holds it |
+
+**Compared with the three tiers.** They cost the owner a signed acceptance of a risk, a second signed switch, an
+approval for every use at the middle stage, a sheet for each account at the last one, and a notice after every use.
+What protected was none of that: it was the fill that no model sees, the exact origin, the helper's own check of the
+owner's signature, the daily count and the refused accounts. Those stay. The signatures shrink to one, at the moment a
+login is saved.
+
+**Rejected.**
+- **Script the Passwords app, or read its store.** Every login behind one injected sentence, on an interface that the
+  next system version may close.
+- **Make Xinu Bot the owner's password manager.** The system saves a new password in one place. The owner keeps
+  Passwords.
+- **Import passkeys.** A copied passkey is the owner's own key in a second place.
+- **Keep a separate signed switch for unattended use.** The owner already decides for each account.
+
+**Weak.** Drift is repaired and not prevented: the first sign-in after the owner changed a password fails once.
+"Bring them over" by exchange rests on E12. A site that only takes a passkey needs the owner each time its session ends.
+
+**Revisit when.** Apple publishes a delegated or read interface for Passwords, or E12 fails on both systems.
+
+## D62. One interface for the view; one holder with a counter
+
+**Decision (R-197 to R-199).** The view of a bot's computer is written against `ComputerSource` and the browser is its
+first source. Control has one holder and a counter that the place delivering input judges. Taking over needs one tap and
+has no time limit; handing back makes the bot look again. Nothing of the owner's time in control is kept.
+
+**What comparable products do** (their public help pages, read 2026-12-23): the view only watches at first; taking over
+stops the agent's own actions; handing back makes the agent take a fresh look at the screen before it goes on.
+
+**Rejected.**
+- **The 15-minute control session of D15.** It protected against a forgotten session. The beat and the push "Hand
+  back?" do that without interrupting the owner in the middle of a form.
+- **Resume by a timer when the line drops.** The bot would step into a half-typed form.
+- **A real-time media stack for the picture.** A large dependency for one viewer on a private network. Frames go over
+  the socket that exists; a source may offer H.264 where it has a hardware encoder.
+- **The agent's cursor in the pixels.** Drawing it in the app costs nothing and lets it be hidden.
+- **A recording by default, to replay or to teach.** It would hold what the owner typed.
+- **A signature to take control.** The owner's own hand on the owner's own paired device is the owner.
+
+**Weak.** The figures of R-198 are targets until measured on the host and on mobile data. On a Mac, leaving the window
+out of shared screens depends on the system version. What a computer other than the browser costs is decided elsewhere
+(R-220 onward).
+
+**Revisit when.** A measured figure misses its target twice, or a second kind of computer cannot fill the interface.
