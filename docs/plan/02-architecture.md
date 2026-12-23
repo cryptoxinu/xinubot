@@ -1,6 +1,6 @@
 # Xinu Bot architecture
 
-Status: design, version 2 (2026-12-23). Decisions and their evidence are in `03-decisions.md`; this file says what gets
+Status: design, version 3 (2026-12-23). Decisions and their evidence are in `03-decisions.md`; this file says what gets
 built. Exact table, route and error names are in `07-contracts.md`. A default number quoted here is for the reader: its
 value is set in `07-contracts.md`, section 11, and nowhere else.
 
@@ -50,6 +50,9 @@ These are the rules every lane is judged against. They come from the failures fo
    fast-moving agent product.
 10. **Clean room.** Nothing is copied from any proprietary product or from reconstructions of one. Builders do not open
     those sources.
+11. **Free inside a balance.** The owner says once what a bot may do and spend, and the bot then works without asking.
+    Safety comes from limits that code counts and from keeping things on the owner's side, not from asking often. A
+    question is for going beyond what was signed.
 
 ## 3. Components
 
@@ -439,9 +442,10 @@ something meant for Personal, it can be passed on without a prompt; anything the
   spaces, one thread per space. Specialist bots are narrow.
 - A bot may propose edits to its own `SOUL.md` and skills; they become diffs for the owner. Every change is a git commit
   and can be reverted from the phone.
-- **A new bot** starts in `ask` mode with no standing grants, and creating one needs a signed approval. The tools named
-  in its recipe ask in the ordinary way, so the owner can grant them for a task or for good. Every other external effect
-  is blocked. Internal writes and reads follow the space.
+- **A new bot** is made by its first sheet, with one signature. Under full access it then works as every bot does.
+  Where the owner chose "Ask first" it starts in `ask` mode: the tools named in its recipe ask in the ordinary way, so
+  the owner can grant them for a task or from now on, and every other external effect is blocked. Internal writes and
+  reads follow the space.
 - **Putting a bot away.** An archived bot leaves the roster and the prefix, its automations are off and its memory is
   kept. That needs no signature. Removing a bot offers to keep what it knew for the other bots of the space. A signed
   change of a bot's tools or mode lists its automations on the same sheet, so they keep running.
@@ -575,7 +579,7 @@ without stuffing them into memory. Bots read and write it through tools, and aut
   the reference is protected. A change mail that matches it and comes from the original sender's registrable domain, or
   one on the owner's booking list, applies at once, with undo and a digest item; any other change from outside is a
   proposal. A change to a segment that starts within 48 hours is delivered at once. Booking stops at tracking and a
-  drafted message; the owner completes any purchase.
+  drafted message, and the owner completes any purchase, until lane L43 and a money sheet that names the merchant.
 - **Company metrics:** metric, period, value, unit, source, date and a status of draft or approved. A query returns only
   approved rows unless drafts are asked for. Bots quote a figure only from an approved row and give its date; code
   compares the figure in a draft with that row, and one that does not match stops an automatic send (R-125).
@@ -726,6 +730,23 @@ so stop comes first. Separately, after 72 hours without a sign of the owner, una
 external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
 
+**Freedom inside a balance** (R-153 to R-164) is built on top of this by lane L42, after the lanes of Phase 1. Until
+its slices are merged, everything above holds as written. From then, how much is asked follows from three things the
+owner sets, each once:
+
+| | What it is | What then needs no question |
+|---|---|---|
+| Day one | Nothing signed, mode `ask` | Reads, the workspace, sandboxed code with no network, cards and drafts for the owner, reminders, tracker rows, labels and archives, jobs that cost nothing, only tell the owner and have no network, and additions to stores that only the owner can see |
+| Full access | One signed choice at set-up, recommended for a single owner | Everything that changes only the owner's own things. What reaches another person follows one choice for each of six kinds of recipient, "show me first" or "send". A reply inside its own thread goes out unshown where code fixes who gets it and what it drew on |
+| A mandate | One sheet for one piece of work: purpose, terms, reach, balance, report, end. One gesture | Everything inside it. The bot asks only to go beyond it |
+
+Only a signature on the exact action covers the owner's own "always ask", a crossing between spaces, a send that may
+repeat an earlier one, a draft that failed the lint twice, a permanent delete, a credential at Tier 1, an extension or
+a new connection, and more mandate or limit. Real money stays a hard block until lane L43. Four things hold
+throughout: content from outside gives no orders and can never make or widen a permission; no question does not mean
+no check, so every write is judged again when it is dispatched; code a bot writes has no socket; and every limit is
+counted in the transaction that dispatches the act.
+
 ## 9. Credentials
 
 - The only tool a model has is `sign_in(account)`, which returns success or failure.
@@ -817,14 +838,26 @@ tier exists.
 ## 11. Proactivity
 
 - An **automation** is a file: name, prompt or script, trigger, delivery target, expiry, budget, priority, model tier.
-  Creating, changing or enabling one writes a version that runs only after the owner's signed approval. Disabling is
-  always allowed, with a notice and an undo when the context was untrusted, and "run now" runs the approved version.
+  Creating, changing or enabling one writes a version. It runs at once when it is free (R-155), when a mandate of
+  the bot covers it, or under full access when it changes only the owner's own things; otherwise it runs only after
+  the owner's signed approval. A script without a sheet has no network: it names whole addresses and the daemon
+  fetches them. Disabling is always allowed, with a notice and an undo when the context was untrusted, and "run now"
+  runs the approved version.
 - **The morning is one card** (R-120). At 07:25 on weekdays the night's mail that needs the owner is gathered in each
   space, and code puts the results into the 07:30 brief as separate sections. An investor's mail that asks for something
   raises its own card with "Draft a reply".
 - **Triggers:** schedule with an explicit time zone or the zone the owner is in, a time to wake, a calendar event, a new
   message or e-mail matching a filter, a Slack event, a file change, a webhook, a tracker change, another bot's event,
   or a group of these. A tracker trigger hands over the current rows, so a missed event loses nothing.
+- **A reminder** is made from the owner's words or in the app. It needs no approval and fires with no model call, as
+  one card and one push with Done and Snooze (R-165).
+- **Code first.** A job takes the first form that can do it: a source or job that ships, a script, a script that
+  checks with a model behind it, a prompt alone. Code classes each job, lets a prompt alone fire at most once a day
+  and only with a reason, and writes on every card what the job costs a month (R-166).
+- **A system** is what a bot builds when something must keep working: code with tests, its own data and steps that
+  are jobs of the scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. A
+  step has no socket and no key: the daemon makes each request, for fixed addresses or on one signed line for each
+  use. It shows itself through cards, and through pages and forms that the apps draw from data (R-280 to R-284).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.
@@ -833,6 +866,11 @@ tier exists.
   delivery record with a unique key and the times it was delivered and seen.
 - **Missed runs** after downtime are coalesced into one run when still inside their window, and skipped otherwise. A
   local time that a clock change skips fires at the next valid minute; one that repeats fires once.
+- **Quiet days.** A day on which nothing changed makes no model request. A day on which the owner is away makes at
+  most 60 and costs at most 0.10 dollars. The morning card is written by code alone when nothing was gathered
+  (R-167).
+- **A busy host.** A job runs at background priority, waits a few minutes for a loaded host, and catches up once
+  after downtime (R-168).
 - **Cost hygiene:** each automation has a budget, offered at four times the worst first request of its model; one whose
   results go unread, or that keeps hitting its budget, pauses itself and says so, and the two are counted apart; quiet
   hours and a daily notification cap apply.
@@ -877,6 +915,7 @@ tier exists.
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
 | Signatures other than sends | at most 8 on a scripted day in week 1 and 3 in week 6 |
+| Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
@@ -896,13 +935,18 @@ owner interventions.
 
 ## 14. What is deliberately not built
 
-- Teams, sharing and billing. A public marketplace. Cloud pods. A graph database or an external memory service.
-- Payments and purchases, shopping and paid bookings included. Tracking a booking is in; buying is a hard block.
-- Stealth browsing, fingerprint spoofing and CAPTCHA solving.
-- Automating Apple Passwords, or reading from it. Standing grants for group texts.
+- Teams, sharing and billing. A public marketplace, and publishing anything a bot built for other people. Cloud pods.
+  A graph database or an external memory service.
+- Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
+  money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
+  inside a money sheet the owner signs. A bank is only read.
+- Phone calls and joining meetings.
+- Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
+- Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.
+- Automating Apple Passwords, or reading from it. Signing in to a bank without the owner present.
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
-- Any use of a subscription login outside the vendor's own runtime. A general unsandboxed host shell as a default.
+- A general unsandboxed host shell as a default.
 
 ## 15. Operating it
 
