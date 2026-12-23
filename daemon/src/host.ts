@@ -258,7 +258,11 @@ export async function start(o: StartOptions): Promise<Running> {
           log.error('start.undo', failure, { step: name });
         }
       }
-      throw new XinuError(codeOf(e), `The start stopped at the step ${name}. ${sentence(e)}`, { step: name });
+      throw new XinuError(
+        codeOf(e),
+        `The start stopped at the step ${name}. ${sentence(e)}`,
+        e instanceof XinuError ? e.details : undefined,
+      );
     }
   };
   const keep = async (made: Undo | void | Promise<Undo | void>): Promise<void> => {

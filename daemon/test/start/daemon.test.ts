@@ -4,7 +4,9 @@ import { once } from 'node:events';
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Duplex, Readable } from 'node:stream';
 import { type TestContext, test } from 'node:test';
+import { FakeHelper } from '../support/fake-helper.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
@@ -39,12 +41,13 @@ function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
   delete env['NODE_TEST_CONTEXT'];
   const p = spawn(process.execPath, [...flags, MAIN, '--data', root], {
     env,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   });
+  new FakeHelper({ fixtures: {}, stream: p.stdio[3] as Duplex });
   t.after(() => p.kill('SIGKILL'));
   const lines: string[] = [];
   const waiting = new Map(STEPS.map((s) => [s, Promise.withResolvers<void>()]));
-  createInterface(p.stderr).on('line', (l) => {
+  createInterface(p.stderr as Readable).on('line', (l) => {
     lines.push(l);
     const step = /"event":"start\.step","step":"(\w+)"/.exec(l)?.[1];
     waiting.get(step ?? '')?.resolve();

@@ -12,6 +12,7 @@ import {
   type SessionState,
 } from '@xinu/proto';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
+import { keyIdOf } from '../../src/helper/identity.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 
 type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
@@ -187,7 +188,7 @@ export class FakeHelper {
     throw new Refusal('unsupported', `${name} is not in this build`);
   }
 
-  #system(method: HelperMethod, p: JsonObject): Json {
+  #system(method: HelperMethod, p: JsonObject): Json | Promise<Json> {
     const name = str(p['name']);
     switch (method as string) {
       case 'system.health':
@@ -222,7 +223,7 @@ export class FakeHelper {
         this.secrets.delete(name);
         return { deleted: true };
       case 'system.local_auth':
-        return { ok: true };
+        return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
       case 'system.device_revoked':
         return { removed: true };
       case 'system.key_retired':
@@ -234,6 +235,17 @@ export class FakeHelper {
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
     }
+  }
+
+  /** The owner says yes at once. For a pairing the daemon hears it first, and its answer is the answer. */
+  async #agrees(purpose: JsonObject): Promise<boolean> {
+    if (purpose['kind'] !== 'pair') return true;
+    const { body } = purpose['request'] as { body: string };
+    const { approvePub } = JSON.parse(body) as { approvePub?: string };
+    const deviceId = str(purpose['deviceId']);
+    const keyId = approvePub === undefined ? {} : { keyId: keyIdOf(approvePub) };
+    const { state } = await this.call('daemon.pairing_confirm', { deviceId, ...keyId });
+    return state === 'active';
   }
 
   #entered(name: string, value: Json): string {

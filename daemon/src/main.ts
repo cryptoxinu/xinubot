@@ -43,8 +43,8 @@ async function run(data: string | undefined): Promise<void> {
   let daemon: Running | null = null;
   let stopping = false;
   const stop = (code: number): void => {
-    if (daemon === null) process.exit(code);
     if (stopping) return;
+    if (daemon === null) process.exit(code);
     stopping = true;
     daemon.stop().then(
       () => process.exit(code),
@@ -75,7 +75,10 @@ async function run(data: string | undefined): Promise<void> {
       },
       helper: async () => {
         link = await connectHelper({ transport, clock: systemClock, log });
-        return () => link?.client.close();
+        return () => {
+          stopping = true; // The end of the channel is ours, so the program lives to say why the start failed.
+          link?.client.close();
+        };
       },
       restore: () => {
         const lock = takeWriterLock(dir); // L34 puts the files of a restore in place after it
