@@ -4,6 +4,12 @@ The exact screen spec a Swift builder follows to build the Models screen on the 
 navigation framework of L09a/L35a. It shows and edits what L40 owns; it reads the model layer through L40's routes and
 never holds a key or a login token. No em or en dashes anywhere in this file (plan prose rule).
 
+> **State (round-A audit, L40-A9/A11).** This is a **specification of the intended screen, not a built surface.** The
+> routes, protocol fixtures (the `model_picker` card kind and the per-action schemas), the durable selection store and
+> the module that would back these sections do not exist yet; they are built and verified in Part 2, after L04/L05/L06/
+> L11 are merged, against real callers. Where a field or action below has no backing route today it is marked **(Part
+> 2)**. Nothing here is proven by a running screen.
+
 ## Where it lives
 
 - Phone: a row "Models" in Settings, below "Usage". Mac: a "Models" tab in the main window sidebar.

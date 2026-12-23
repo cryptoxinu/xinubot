@@ -51,7 +51,7 @@ Trial data only. No real account is connected.
 | L04 | Model layer | todo | | | | | | | | |
 | L05 | Native agent loop | todo | | | | | | | | |
 | L06 | Policy engine | todo | | | | | | | | |
-| L39 | Claude on the owner's subscription | todo | | | | | Needs L03-L06; terms read 2026-12-23; parity proven by ≤15 real calls | | | Attended owner turns only on the plan; unattended stays native-only; drives unmodified Claude Code via the Agent SDK behind AgentRuntime |
+| L39 | Claude on the owner's subscription | changes_requested | | | | | Needs L03-L06; terms read 2026-12-23; CLI spike informs the design but proves no parity row (L39-A11); engine-wired in Part 2 | | | Attended owner turns only on the plan; unattended stays native-only as a Xinu rule; drives unmodified Claude Code via the Agent SDK behind AgentRuntime; round-A audit fixes in progress |
 | L07 | Core tools | todo | | | | | | | | |
 | L08 | Mac app shell | todo | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | todo | | | | | | | | |
@@ -64,7 +64,7 @@ Trial data only. No real account is connected.
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
 | L11 | Bots and spaces | todo | | | | | | | | |
-| L40 | Model control | todo | | | | | Needs L04, L05, L06, L11; terms read 2026-12-23 | | | Profiles per provider, one resolver, per-bot and change-for-everyone, Fixed/Balanced switching; auto account-switch only where terms allow (R-148), else one-tap |
+| L40 | Model control | changes_requested | | | | | Needs L04, L05, L06, L11; terms read 2026-12-23; core logic only, wired in Part 2 | | | Profiles per provider, one resolver, per-bot and change-for-everyone, Fixed/Balanced switching; a reached limit never switches within a vendor (R-148, `not_allowed`), choosing an account is a setting; round-A audit fixes in progress |
 | L12 | Memory | todo | | | | | | | | |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |

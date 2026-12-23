@@ -18,9 +18,11 @@ subscription limits, not a metered key, with no surprise bill. The engine is Cla
 Claude Agent SDK (or `claude -p`); every built-in tool, setting source, hook, memory file and plug-in of Claude Code is
 off, Xinu's own 18 tools reach it through one in-process MCP server, and every tool call passes Xinu's policy engine and
 audit - the same rules as the native lane. It sits behind the existing `AgentRuntime` interface, as the run's `runtime`
-lane (L03's `runs.lane`), so nothing downstream is re-architected. This gives a bot everything the owner's server proxy gave their earlier
-assistants, proven row by row (the parity table below), except the rows the current terms do not allow, which are left
-unmet and named.
+lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is to give a bot what the owner's server
+proxy gave their earlier assistants; the parity table below states, row by row, what is proven by a test against the
+real adapter or engine, what is only partial, and what is not yet reached, plus the rows a conservative Xinu rule or the
+vendor's terms leave out. It is not all done: the lane is wired to the real loop, executor, policy and budget only when
+L05/L06 are merged (Part 2).
 
 ## What was read, and when (the terms this lane rests on)
 
@@ -240,28 +242,32 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 Budgets this lane can affect: it adds `plan_turn` usage rows at price 0; it must not add a dollar cost path. The prefix
 stays inside the 7,000-token cap (R-072); a desktop cap does not apply (no vendor computer tools here).
 
-## The parity table (proven row by row)
+## The parity table (what is proven, and what is not yet)
 
-What the owner's server proxy gave a bot, each row with how L39 meets it and the evidence. "Measured" rows cite the
-spike (`docs/plan/spike-results/L39.md`, ≤15 real `claude -p` calls on this Mac, 2026-12-23); the rest cite a test.
+What the owner's server proxy gave a bot, each row with how L39 is meant to meet it and the honest state after the
+round-A audit (L39-A11). A row is **met** only where a test drives the real adapter or engine for it. The six spike
+calls C1-C6 (`docs/plan/spike-results/L39.md`, 2026-12-23) are CLI observations of Claude Code itself; **they are not
+executions of this adapter** and do not prove a row. No row is engine-wired in Part 1: the real loop, executor, policy,
+budget and store arrive when L05/L06 are merged (Part 2, A2-A4). "What the owner would notice" says what still does not
+work for them.
 
-| # | What the proxy gave | How L39 does it | Evidence | Verdict |
-|---|---|---|---|---|
-| 1 | A local endpoint always up under launchd | The runtime lives inside the always-on daemon (`xinud` under Xinu Host's launchd); a bot reaches it in-process through the engine, with no separate endpoint or socket (rule 14) | daemon start (Part 2) | **Not yet (wired at merge)** - the in-process call is the intended equivalent of the proxy's always-up endpoint, but no bot drives it until L05 is merged; the owner would see a `claude-plan` bot answer only after wiring |
-| 2 | Any Claude model by name, switchable per bot | The resolver's model arrives as `SessionSpec.model` and is passed to the SDK `query()` options (`lockdown.model`), so each session runs the bot's chosen model; the session also exposes `setModel`; the Claude catalogue is L04's, L40 resolves the per-bot choice | `claude-plan.lockdown` and `claude-plan.runtime` assert the model is carried to the options; measured sonnet (C1) and opus (C3) draw from the plan | **Met** |
-| 3 | The assistant's own system prompt | `systemPrompt` custom string = Xinu's frozen prefix; never the `claude_code` preset | Measured: C1 ran with our prepended prefix and `apiKeySource:"none"`; `prefix_is_ours` | **Met** |
-| 4 | The assistant's own tools, with calls and results, every built-in off, every call through policy | In-process MCP server of Xinu's 18 tools + pins; `canUseTool` gate to the one executor; `disallowedTools`; tool-list check that stops the session on any non-Xinu tool | Measured: custom MCP tool `mcp__xinutest__echo` connected and appeared in the tool list (C5); built-ins survive flags, so the gate is load-bearing (C1, C2); `toollist_match`, `builtins_denied`, `all_calls_through_policy` | **Met** |
-| 5 | Streaming | `includePartialMessages`; partial deltas → `text` events | Measured: C1 streamed, first token ~2.6 s, total ~5.8 s; `stream_events` | **Met** |
-| 6 | Images | The model's `images` capability; image content blocks in `TurnInput`; a model without it is refused | Measured: sonnet/opus are vision-capable; the live inline-image probe (C4) did not load the image over the CLI's stream-json input, so delivery is verified in code via the SDK image-block shape (`image_input`) and flagged for the live eval | **Met** (capability present; live inline-image delivery to be reconfirmed in the live eval) |
-| 7 | Long conversations with prompt caching | Claude Code caches the frozen prefix automatically; sessions + 30-minute digest (R-117) | Measured: C1 `cache_read_input_tokens` 10,013; C6 `cache_creation_input_tokens` 30,420 | **Met** |
-| 8 | Background and scheduled jobs as well as live chat | Live chat: **met** (attended owner turns). Background/scheduled: **not met** on this lane | Behaviour rule 1; the terms read above; `lane_eligibility` | **Not met (by terms)** - unattended work stays native-only; the closest allowed path is the plan's monthly API credit spent through an API key on the native lane |
-| 9 | Usage drawn from the plan, extra usage off, no surprise bill | Clean env with no API key → draws from the plan (`apiKeySource:"none"`); refuse any paid-credit continuation; price row 0, books `plan_turn`, not dollars | Measured: C1/C6 `apiKeySource:"none"`; `subscription_only`, `usage_maps` | **Met** |
-| 10 | A readiness check | Off `initialize`/`initializationResult`; a health component | `readiness_and_limits`; measured `initialize` carried model, tools and `apiKeySource` | **Met** |
-| 11 | A clear signal at a plan limit, with fallback to the next model in the chain | Limit/rate/auth results mapped to error codes + a `notice`; L40's switching takes the chain | Measured: the result carries subtypes and the SDK exposes `rate_limit`/`authentication_failed`/`billing_error`; `readiness_and_limits` | **Met** (the signal; the chain is L40) |
-| 12 | A view of remaining quota | The plan reports no absolute remaining subscription quota; L39 surfaces per-turn tokens, an estimated cost, and the reset time **when a limit is hit** | Measured: `usage`/`modelUsage` carry tokens and an estimated `total_cost_usd`; no remaining-plan figure is reported | **Met differently** - usage and reset-on-limit are shown; absolute remaining plan quota is not available from Anthropic for a subscription, so it reads "estimated/unknown" |
-| L1 | The login token is never read, copied, stored or refreshed | Claude Code owns the login in its own settings folder; the daemon never opens it | `no_token_touch` | **Met (fixed limit)** |
-| L2 | No direct API call on a subscription login; no header or client-identity rewriting; program unmodified | The SDK runs Claude Code unmodified; we set only documented options and identify honestly via `CLAUDE_AGENT_SDK_CLIENT_APP`; no header is rewritten | `lockdown_golden`, `subscription_only` | **Met (fixed limit)** |
-| L3 | No automatic rotation between accounts | Never on this lane; a plan→plan move is a one-tap card (R-147); the owner may pick a login per bot by hand | `lane_eligibility`; L40 matrix | **Met (fixed limit)** |
+| # | What the proxy gave | State | Evidence, and what the owner would notice |
+|---|---|---|---|
+| 1 | A local endpoint always up under launchd | **Not yet** | The runtime is meant to be reached in-process through the engine (no socket, rule 14), but no bot drives it until L05 is merged. Owner: a `claude-plan` bot does not answer yet. |
+| 2 | Any Claude model by name, switchable per bot | **Partial (option boundary)** | `lockdown`/`runtime` tests assert the model string is carried into the options; there is no chosen-profile round trip and no reachable `setModel`. Owner: cannot change a running bot's model. |
+| 3 | The assistant's own system prompt | **Partial (option boundary)** | `lockdown` checks a custom prompt string and that an empty one is refused. No 20-turn byte identity and no native-prefix equivalence. Owner: the prefix is set, not yet proven identical to the native lane's. |
+| 4 | Its own tools, calls and results, built-ins off, every call through policy | **Not yet** | `gate`/`tool-server` tests cover selected names and fake outcomes. No real 18 tools plus pins, shared approval or recorded effect (those need L05's executor). Owner: tool calls are not proven to go through Xinu's policy end to end. |
+| 5 | Streaming | **Partial (adapter, documented fixtures)** | `runtime` and the SDK-adapter tests map documented partial-message shapes to ordered `text` then `usage` then `done`. No real gateway delivery or restart. Owner: streaming is proven only against scripted messages. |
+| 6 | Images | **Not yet** | Only a base64 mapping exists; the live probe C4 failed to load an image over the CLI. No image test, capability refusal or real blob conversion. Owner: cannot rely on photo answers. |
+| 7 | Long conversations with prompt caching | **Not yet** | Cache counters were seen on the CLI only. No cache-hit attribution to this prefix, no digest, restart or cross-session continuity here. Owner: long-conversation caching is unproven in this lane. |
+| 8 | Background and scheduled jobs as well as live chat | **Not met (Xinu rule)** | Live chat is the intended use; background/scheduled stay native-only as a conservative rule of Xinu, not a claim about the vendor's terms (R-147, L39-A1). `module`/eligibility enforcement lands with L05. Owner: scheduled work runs on the native lane. |
+| 9 | Usage drawn from the plan, extra usage off, no surprise bill | **Not yet** | The key-source check and fake token counts are tested, but a `none` key source does not by itself certify plan-only billing with overage off (L39-A7). No price, ledger or overage refusal yet (the admission gate is added in Part 1 against small ports; real settlement is L03). Owner: zero-dollar use is not yet guaranteed. |
+| 10 | A readiness check | **Not yet** | The module tests check transport presence on a fake host; a signed-out installation can still appear ready. Real readiness (pinned SDK, model, account mode, server availability) is added in Part 1 against the real SDK declarations and confirmed on the pinned build (owner-present). Owner: readiness is not yet trustworthy. |
+| 11 | A clear signal at a plan limit, with fallback to the next model | **Not yet** | Private fake fields were tested. Part 1 normalizes the real documented message union (rate, capacity, billing, auth, overage) by type; the resets, cards and cross-lane continuity are L40 plus L05. Owner: a limit does not yet surface a correct reset and switch. |
+| 12 | A view of remaining quota | **Met differently (estimates only)** | Usage estimates exist; there is no displayed reset, no limit utilization and no trustworthy absolute remaining (Anthropic reports none for a subscription). Shown as "unknown" when unavailable. Owner: sees estimates, not a remaining balance. |
+| L1 | The login token is never read, copied, stored or refreshed | **Consistent by inspection; test to come** | No login-file or Keychain reader exists in the lane. The env must be built from only the allowed subset at source, not spread then deleted (L39-A8); a canary `no_token_touch` test is added with that change. |
+| L2 | No direct API call; no header or client-identity rewrite; program unmodified | **Consistent by inspection** | The dynamic SDK runs Claude Code unmodified, with a declared app name and no header rewrite; `lockdown` tests the app name and options. A pinned adapter-level test is added in Part 1. |
+| L3 | No rotation between accounts to bypass a limit | **Held by policy; matrix tested** | `matrix.test` proves a reached limit returns `not_allowed` for a same-vendor or shared-allowance hop (R-148). No attempt-path enforcement yet; that arrives with the switch logic and L05. |
 
 ## Security requirements
 
