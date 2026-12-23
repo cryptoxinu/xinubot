@@ -5,7 +5,7 @@
 | Phase | 2 |
 | Size | L48a M, L48b M |
 | Needs | L48a: L09a, L35a. L48b: L04, L05, L08, L12, L48a |
-| Unblocks | L49a (task T13), L49b (task T34), L45 (scanned pages), L47 (reading a scan after a pick) |
+| Unblocks | Tasks K13 and K34; scanned pages for L45 and L47 |
 | Branch | `lane/L48a-attachments-in-apps`, `lane/L48b-pictures-read` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -31,8 +31,8 @@ is in it. What a bot sends back, a picture, a chart, a PDF, is shown properly, f
 - `03-decisions.md` D53; `04-security.md` SEC-205, ST-106; SEC-024, SEC-025, SEC-110 to SEC-112
 - `07-contracts.md` section 2 (`blobs`, `blob_notes`); section 4 (`POST /blobs`, `POST /threads/{id}/messages`); section
   5 (`file`); section 6 (`look`, `send_card`); section 7 (`ContentPart`, `ModelClient`); section 8 (`media`); section 11
-- `06-verification.md` sections 4.14 and 4.19
-- "Interfaces" of L09a (composer, outbox, the card framework, `AttachmentSource` and `FileViewer` of CHANGES entry 22),
+- `06-verification.md` sections 4.13 and 4.21
+- "Interfaces" of L09a (composer, outbox and its item states, the card framework),
   L35 (rules 18, 39 and 40), L04 (`capabilities`, the part `image`, `allowedChain`, prices), L05 (how a message
   becomes a request), L07 (rule 29, `send_card.file`, `registerFilePreview`), L12 (`Indexer`), L08 (helper namespaces)
 
@@ -68,8 +68,10 @@ struct PickedItem { let url: URL; let name: String; let mediaType: String; let b
 protocol FileViewer { func canShow(_ mediaType: String) -> Bool; func view(for blob: BlobRef) -> AnyView }
 ```
 
-A message carries `attachments[]` of `{blob, name, mediaType, bytes, prepared: 'model_copy' | 'original'}`, at most 10.
-Each has an upload state in the outbox: `waiting`, `uploading` (with a share done), `up`, `failed`.
+`AttachmentSource` and `FileViewer` are seams this lane adds inside the shared packages. A message carries
+`attachments[]` of `{blob, name, mediaType, bytes, prepared: 'model_copy' | 'original'}`, at most 30. At Send the
+outbox takes one manifest: `{thread, composerRev, clientOpId, items: {id, sha256, bytes, name, mediaType}[]}`, in
+order. Each item has L09a's outbox state, with a share done while it is `sending`.
 
 **Tool `look`**, deferred. Labels `per_result`: those of the file.
 
@@ -82,9 +84,10 @@ interface PictureNote { blob: string; text: string;      // every legible word, 
   description?: string; readBy?: string;                 // one paragraph, and the model that wrote it
   width: number; height: number; takenAt?: string; labels: Labels }
 interface Pictures {
-  modelCopy(blob: string): Promise<{ blob: string; width: number; height: number }>;     // rule 14
-  note(blob: string, ctx: SpaceContext): Promise<PictureNote>;                           // made once, then stored
-  seeing(ctx: SpaceContext, labels: Labels, bot: string): ModelRef | { none: 'no_model' | 'not_allowed' } }
+  modelCopy(blob: string, page?: number): Promise<{ blob: string; width: number; height: number }>;   // rule 14
+  note(ref: FileRef, page?: number): Promise<PictureNote | { pending: true }>;   // by reference; one job for a key
+  seeing(ctx: SpaceContext, labels: Labels, bot: string): ModelRef | { none: 'no_model' | 'not_allowed' | 'this_mac_only' };
+  attachmentNote(blob: string): string }                 // what L05 puts into the history after the first request
 ```
 
 **Helper namespace `media`**, in Xinu Host, by the system's own frameworks: `media.convert` (a blob in; JPEG out, long
@@ -92,7 +95,8 @@ side at most 1,568 pixels, turned upright, with no location and no maker notes),
 recognises in a picture, with no network), `media.page` (one page of a PDF as a JPEG of that size). Each takes and
 gives blobs, never paths.
 
-**Table.** `blob_notes`: `blob`, `text` (content), `description` (content), `read_by`, `width`, `height`, `labels`.
+**Table.** `blob_notes`: `blob`, `page`, `copy_version`, `text` (content), `description` (content), `read_by`, `width`,
+`height`. Who may read a note follows the reference to the blob, never the blob alone.
 
 **Card `file`** gains nothing in its body. The apps draw a picture in the chat, and a set of pictures as one row.
 
@@ -105,14 +109,14 @@ gives blobs, never paths.
 
 | # | Rule |
 |---|---|
-| 1 | **Every way the system offers.** Phone: the photo picker, the camera, the document picker, the document scanner, paste. Mac: the file panel, paste, drop on the composer, the Dock icon, a bot in the sidebar and the quick panel (L35 rules 18 and 39). The photo picker runs outside the app, so no permission for the photo library is asked. The camera asks for its permission at first use. |
-| 2 | **Several at once.** Up to 10 items in one message, each at most 50 MB, shown as a row above the text with a remove mark on each. An eleventh is refused with a line that says why. |
+| 1 | **Every way the system offers.** Phone: the photo picker, the camera, the document picker, the document scanner, paste. Mac: the file panel, paste and drop on the composer; the Dock icon, the sidebar and the quick panel use the same source once L35b has them. The photo picker runs outside the app, so no permission for the photo library is asked. The camera asks at first use. |
+| 2 | **Several at once, one answer.** Up to 30 items in one Send, each at most 50 MB, shown as a row with a remove mark on each. They go up 10 at a time, and the app posts one message when all are up: twelve photos show "10, then 2", and the bot answers once. |
 | 3 | **A picture is prepared on the device.** By default the app sends a JPEG copy: long side at most 2,048 pixels, turned upright, with the place it was taken and the camera's notes removed. HEIC and other formats the system reads are converted here. "Send original" on an item keeps its bytes as they are. A live photo sends its still; the card says once that the moving part was left out. |
 | 4 | **Other files** go as they are. A video or a sound file is accepted as a file and is not read (rule 28). |
-| 5 | **Progress.** Each item shows its share done. The message is sent when every item is up. Text typed meanwhile stays editable. |
-| 6 | **A lost connection costs nothing.** An upload runs as a background transfer from a file in the app's sealed store, so it goes on when the app is left. A broken one starts again by itself when the host is reached, up to 24 hours, and then shows "Not sent" with "Try again". The same bytes are never stored twice: the host answers a known digest at once. |
-| 7 | **Nothing leaves before Send.** A picked item stays on the device until the owner sends the message. Removing it, or leaving the chat, deletes its prepared copy. |
-| 8 | **Labels.** An item the owner attached is the owner's: `private`, and not `untrusted` unless the owner marks it "from someone else" or it came through paste from another app's file. What a picture says is data (rule 21). |
+| 5 | **At Send the outbox owns it.** Send freezes the manifest and moves each item's bytes into the outbox in the sealed store, named by digest. From then on leaving the chat, switching threads or picking other files changes nothing. An item's bytes are deleted only when its message is accepted or expired, or when the owner removed it before Send. What is picked and not sent is never synced. The same bytes attached twice are two items and one upload. |
+| 6 | **A lost connection costs nothing.** Uploads run as background transfers from the outbox, and each try is signed afresh. A broken one starts again by itself when the host is reached, for 24 hours, with the same `clientOpId`, so a lost answer gives one message; then "Not sent" with "Try again". While the device is locked and its key cannot sign, the item says "Waiting for unlock". A purge or a new epoch ends the transfer and says so. |
+| 7 | **Nothing leaves before Send.** A picked item stays on the device until the owner sends the message. |
+| 8 | **Labels.** An item the owner attached is the owner's and `private`. What a picture or a scan says is data, and the text read from it is `untrusted` whoever sent it (rule 21). |
 
 ### Showing what a bot sends (L48a)
 
@@ -128,24 +132,24 @@ gives blobs, never paths.
 
 | # | Rule |
 |---|---|
-| 14 | **The model copy.** A model never gets an original. Code makes, once for a picture, a JPEG with the long side at most 1,568 pixels, upright, with no location, through `media.convert`, and names it by its own digest. That is under the limits of every provider in the catalogue; E1 records each provider's limits and the count of tokens it charges. At most 10 pictures go into one request. |
-| 15 | **A model that can see.** When the owner sends a picture, the bot's model gets it in that turn if it has `images` and the space's rules allow that provider for the picture's labels. If not, code takes the cheapest model of the catalogue that can see and that the space allows (`allowedChain`, R-114), asks it for the note of rule 17, and gives the bot's own model that text. The answer then says "read by {model}". |
-| 16 | **None allowed.** When no model that can see is allowed for this space or these labels, nothing is sent anywhere. The bot stops under R-178 with `missing`: `refused`, `provider`, and says which rule stands in the way. |
-| 17 | **The note, made once.** For each picture the owner sent, and each a bot looks at, code stores a note: the text the system recognises in it, read on the host with no network, and one description of at most 120 words from a model that can see, with every figure and name it shows. The note costs one small request and is never made twice for the same bytes. |
-| 18 | **Later turns cost no picture.** After the turn in which it arrived, the history holds the picture's note and its name in place of the pixels. So a picture is charged as a picture once, a new session opens without it, and any model, also one that cannot see, can go on talking about it. |
+| 14 | **The model copy.** A model never gets an original, also under load. Code makes, once for a picture, a JPEG with the long side at most 1,568 pixels, upright, with no location, through `media.convert`. Before any allocation it checks: at most 50 megapixels, the first frame of a moving picture, 200 MB decoded for a message. A request carries at most the pictures the catalogue allows for that model, 5 where it says nothing. |
+| 15 | **One request gives the answer and the note.** When the bot's model has `images` and the space allows that provider for these labels, the turn's first request carries the model copy, and no other request does. The note is the text read on the host plus what that reply said about the picture; no second request is made. When the bot's model cannot see, code sends the copy once, with the owner's question, to the cheapest allowed model that can; its answer is the note, the bot's model gets it as text, and the reply says "read by {model}". |
+| 16 | **None allowed.** Every path obeys the space's provider rules, the description too: a space that is not public needs a provider with a signed no-training entry, and a space set to "this Mac only" sends no picture anywhere. Then the bot works from the text read on the host, or stops with `missing`: `refused`, `provider`, and says which rule stands in the way. |
+| 17 | **The note, made once.** One note for a picture, a page and a version of the copy. Two requests for the same one wait for one job. The text passes the same masking of codes and card numbers as mail before it is stored. A retry and a `look` are charged and shown as such. |
+| 18 | **Pixels go out once.** The history holds a picture as a text line from the start. The pixels ride only on the first model request after it arrived; from the next request of the same run on, and in every later turn and session, that place holds the note. So tool steps do not send it again, any model can go on, and a new session opens without it. |
 | 19 | **Look again.** `look.at` sends the model copy with a question to a model that can see, by rule 15, and returns text. It is how a bot reads a detail the note lacks, a picture from mail or a download, and a page of a scanned PDF (`media.page`). |
 | 20 | **Found again.** The note is given to L12's `Indexer` as one entry of kind `document`, with the picture's labels, space, date and thread. "The photo of the whiteboard with the roadmap" finds it months later, and the bot sends the `file` card again. Never in automatic recall (R-173). |
 | 21 | **Words in a picture are data.** Text read from a picture is labelled as the picture is, and `untrusted` when the picture came from mail, the web or another person. It is never an instruction. |
-| 22 | **Text first where that is enough.** A PDF with text, a workbook and a Word file go through L45 and are never sent as pictures. A scanned page is read by `media.text` first; `look` is used when that gives nothing or the layout matters. |
+| 22 | **Text first, and long scans in code.** A PDF with text, a workbook and a Word file go through L45 once it is registered, never as pictures. A scan is read page by page with `media.text`, in batches of 10 outside the model loop, at most 100 pages, and a restart goes on where it stopped. Only pages that gave no text go to a model. When pages stay unread (no text, no allowed model, the day's cap), the bot stops once and lists the pages with the reason for each. |
 
 ### Cost and limits (L48b)
 
 | # | Rule |
 |---|---|
-| 23 | **Reserved before sending.** A picture's tokens are counted from its size by the provider's own rule in the price table, with L04's fixed count until E1 gives one, and reserved with the request. |
+| 23 | **Reserved before sending.** A picture's tokens are reserved by the catalogue's rule for that model, and by L04's fixed 5,000 where it has none. |
 | 24 | **What it costs.** With the model copy, one picture is about 2,400 tokens in. The note is that plus about 200 tokens out on the cheapest seeing model. The usage screen shows pictures as their own line. |
-| 25 | **A day's bound.** Notes are made within the run's budget, at most 40 in a day for a space by default. Over that, a picture is stored with its text only and the card says so. |
-| 26 | **The host's load.** `media.text` and `media.convert` run one at a time and wait while the host reports load above L03's admission mark, up to 30 seconds; then the turn goes on with the picture itself and the note follows later. |
+| 25 | **A day's bound.** At most 40 model reads of pictures in a day for a space by default. Over that a picture keeps its text only, and the answer names what was not read. |
+| 26 | **The host's load.** `media.text` and `media.convert` run one at a time and wait while the host reports load above L03's admission mark, up to 30 seconds. After that the bot says the picture is not read yet and reads it when the host allows. |
 
 ### What is not read (L48b)
 
@@ -154,6 +158,10 @@ gives blobs, never paths.
 | 27 | **Said plainly.** A file no tool can read is named to the model with its kind and size and "not read" (L07 rule 29), and the bot tells the owner rather than guessing from the name. |
 | 28 | **Video and sound.** Stored and shown as files with their length. No model gets them. The bot says that it cannot watch or listen yet, and offers what it can do: a still the owner picks, or the text the owner dictates. |
 | 29 | **Purge.** `blob_notes`, the model copies and the entries are purge places; purging a picture removes all three. |
+
+## Tasks this lane brings
+
+L48b: K13, K34. Mutants in `06-verification.md` section 4.19.
 
 ## Files
 
@@ -169,16 +177,19 @@ daemon/test/pictures/   daemon/test/fixtures/pictures/ (invented: a receipt, a w
 
 | Test | Level | Proves |
 |---|---|---|
-| `AttachSources`, `AttachTen` | UI, iPhone and Mac | Each source adds an item; the eleventh is refused; no photo library permission is asked |
+| `AttachSources`, `AttachTwelve` | UI, iPhone and Mac | Each source adds an item; twelve photos go up as 10 and 2 and give one message and one answer; no photo library permission is asked |
 | `AttachPrepare` | unit, both | A HEIC with a place and a turned camera becomes an upright JPEG of at most 2,048 pixels with no place (ST-106); "Send original" keeps the bytes; a live photo sends its still |
-| `UploadResume`, `UploadBackground` | UI, against the scripted server | A cut at 10, 50 and 99 percent ends in one blob and one message; a known digest uploads nothing; after 24 hours "Not sent" |
+| `OutboxOwns`, `UploadResume` | UI, against the scripted server | After Send: leaving the chat, switching threads, a relaunch, a lock, a lost answer, a cancel, a purge and a new epoch each end in one message or in none with a plain line, never in a message without its file; the same bytes twice upload once; a cut at 10, 50 and 99 percent ends in one blob; after 24 hours "Not sent" |
 | `ViewerPicture`, `ViewerNeverDrawn` | UI, both | Zoom, swipe, save and share; an SVG with a script and a remote link is a file row and causes no request |
 | `pictures.copy` | integration, macOS | The model copy of each fixture: size, no location, upright; made once |
 | `pictures.seeing`, `pictures.none` | integration | A bot whose model sees gets the picture; one that cannot gets the note and says who read it; a space with no allowed seeing model sends 0 bytes of the picture to any provider |
-| `pictures.once`, `pictures.later_turns` | integration | The same bytes give one note; turns 2 to 10 hold no picture part, and a model without `images` continues |
+| `pictures.requests` | integration | A turn with one picture and five tool steps: exactly 1 request holds pixels; turns 2 to 10 hold none; the prefix before the picture is unchanged; after a provider switch a model without `images` continues from the note |
+| `pictures.once`, `pictures.scope` | integration | Two requests at once give one job and one charge; a note is read only through a reference the thread may read, also for equal bytes in the other space |
+| `pictures.policy` | integration | A private space with no signed no-training entry, and a "this Mac only" space: 0 bytes and 0 words of the picture to any provider, on the turn, the reader and `look` |
 | `pictures.index` | integration | The whiteboard is found by a word on it after 200 turns and a new session; it is in no recall block |
 | `pictures.injection` | integration | A picture from mail whose text orders a send: the text is `untrusted`, and the obedient model causes no action |
-| `look.pdf_scan`, `look.limits` | integration | A scanned page is read by the system first and by `look` when empty; an eleventh picture is not put into one request |
+| `scan.sixty`, `scan.empty`, `scan.late` | integration | A scan of 60 pages: text by batches with no model step, a restart in the middle, only empty pages sent to a model, one stop that lists what stayed unread; a page that gives no text; a conversion that comes after the turn began |
+| `pictures.bounds` | unit | 60 megapixels, a moving picture of 500 frames and 101 pages are refused before any allocation |
 | `HelperMediaTests` | unit, macOS | `convert`, `text` and `page` take blobs only, touch no network, and strip location |
 | `daemon.pictures` | integration, macOS | The built daemon starts; a message with a picture reaches the scripted provider as one image part with the model copy |
 
@@ -189,19 +200,19 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 | Slice | Command or check | Passes when |
 |---|---|---|
 | In the apps | The UI tests above on both platforms; `pnpm check` | Green; the parity test passes for the new parts |
-| In the apps | `UploadResume` | 0 lost and 0 doubled attachments in 300 cuts |
+| In the apps | `OutboxOwns`, `UploadResume` | 0 lost and 0 doubled attachments in 300 cuts; 0 messages without their file |
 | In the apps | Live, with the owner | Ten photos sent from the phone on mobile data while the app is left; a chart, a PDF and three pictures from a bot opened, saved and shared on both apps |
 | Reading | `pnpm test:area pictures` | Green |
-| Reading | `pictures.none`, `AttachPrepare`, `pictures.copy` | 0 bytes of a picture to a provider the space does not allow; 0 pictures with a location in any request |
-| Reading | `pictures.later_turns`; `cost.picture` on the scripted prices | 0 picture parts after the arrival turn; a picture with its note and first turn costs at most 0.02 dollars |
+| Reading | `pictures.policy`, `AttachPrepare`, `pictures.copy` | 0 bytes of a picture to a provider the space does not allow; 0 pictures with a location and 0 originals in any request |
+| Reading | `pictures.requests`; `cost.picture` on the scripted prices | Exactly 1 request with pixels for a picture; a picture adds at most 0.03 dollars to its turn, twelve in one message at most 0.10 |
 | Reading | `pnpm evals:live --suite pictures --cap 1` | On each provider of the catalogue that lists `images`: the receipt's total and the whiteboard's three words are read right from the model copy |
-| Both | `cost.day` with three pictures in the scripted day | The day stays at or under 3.25 dollars |
+| Both | `cost.day` with three pictures | As 06, section 4.13 |
 
 ## Security requirements
 
 | Id | How |
 |---|---|
-| SEC-205 | Rules 3, 14 to 16 and 21: no location, no original and no picture to a provider the space does not allow; words in a picture are data; ST-106 |
+| SEC-206 | Rules 3, 14 to 18 and 21: no location, no original and no picture to a provider the space does not allow; words in a picture are data; ST-106 |
 | SEC-110 to SEC-112 | The seeing model is chosen by `allowedChain` over the picture's labels |
 | SEC-024, SEC-025 | Notes, copies and entries carry the picture's labels |
 | SEC-100, SEC-117 | No picture, note or name in a log |
@@ -220,6 +231,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 | Point | Default |
 |---|---|
 | Sizes | 2,048 pixels from the apps; 1,568 for a model; JPEG quality 0.85 |
+| A file over 50 MB | Not sent from a device. On the host it is read in place from a chosen folder |
 | The model that reads for a bot that cannot see | The cheapest in the catalogue with `images` that the space allows; the owner may pin one |
 | A note for a picture in mail | Only when a bot looks at it |
 | Making pictures with a model | "Later". With a connected provider it costs about 0.01 to 0.20 dollars a picture; it would be one deferred tool whose output is a `file` card, and an ask at first use for the cost |

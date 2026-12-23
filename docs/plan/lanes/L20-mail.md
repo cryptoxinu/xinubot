@@ -95,6 +95,8 @@ interface MailConnector extends Connector { kind: 'mail';                  // co
   search(a: Account, q: MailQuery, limit: number): Promise<MailSummary[]>;
   read(a: Account, ref: MailRef): Promise<MailMessage>;
   thread(a: Account, ref: MailRef, limit: number): Promise<MailMessage[]>;
+  attachments(a: Account, q: MailQuery & { name?: string }, limit: number): Promise<{ ref: MailRef; id: string;
+    name: string; mediaType: string; size: number; date: number; from: string }[]>;   // facts only, no body (L47)
   sample(a: Account, since: number, limit: number): AsyncIterable<SampleItem> }    // latestCode from L20b
 interface SampleItem { text: string; at: number; conversation: string; recipients: Handle[]; reply: boolean }
 interface MailQuery { text?: string; from?: string; to?: string; subject?: string; after?: string; before?: string;
