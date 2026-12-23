@@ -52,8 +52,10 @@ Only these. Do not load the rest of the plan.
 ```ts
 // Capability, ModelInfo, ToolSchema and ModelClient are as in contracts section 7
 type DataClass = 'public' | 'personal' | 'work' | 'restricted';
-interface ModelRef { provider: string; model: string }                 // provider is a slug from configuration
+interface ModelRef { provider: string; model: string;                  // provider is a slug from configuration
+  profile?: string }                      // an accounts row of kind provider; missing: the first enabled one
 interface ModelEntry extends ModelInfo { verified: boolean;            // inside models/ only
+  structured: boolean;                                                 // holds an answer to a schema by itself
   cache?: { kind: 'explicit' | 'automatic'; maxMarks: number; minTokens: number } }
 
 type ContentBlock =
@@ -70,7 +72,7 @@ interface ModelRequest {
   chain: ModelRef[];                                    // in order of preference
   policy: ContextPolicy;                                // set by code from labels (L05), never by a model
   tools: ToolSchema[]; system: SystemBlock[]; messages: CanonicalMessage[];
-  maxOutputTokens: number; effort?: 'low' | 'medium' | 'high'; cacheTtl: 'short' | 'long';
+  maxOutputTokens: number; effort?: Effort; cacheTtl: 'short' | 'long';
   output?: JSONSchema;                                  // the answer must be data of this shape, rule 28
   attempts: AttemptGate;
 }
@@ -102,13 +104,14 @@ type Cost = { micro: number; priceVersion: number; estimated: boolean };   // bo
 `TokenUsage.input` is fresh input only. Cache share is `cachedRead / (input + cachedRead + cacheWrite)`, and "unknown"
 where the provider does not report cached tokens.
 
-**Module** (R-101): `models`, not core. It provides `modelClient`, `prices` and `allowedChain`, and requires
-`secretSource` (L08; a file in development). `wire` mounts the routes; `work` fetches the catalogues. While it is off a
+**Module** (R-101): `models`, not core. It provides `modelClient`, `prices`, `allowedChain` and `modelControl`,
+and requires `secretSource` (L08; a file in development). It uses the port `audit` when there is one. `wire` mounts the routes; `work` fetches the catalogues. While it is off a
 run ends with `provider_error`, and nothing else of the daemon stops.
 
-**Provider configuration** (local, no secrets): `{ slug, wire, baseUrl, auth: "api_key" | "none", keyName?, models?: [{
+**Provider configuration** (`config.provider` of an `accounts` row, one for each profile; no secrets): `{ slug, wire, baseUrl, auth: "api_key" | "none", keyName?, models?: [{
 id, contextTokens, maxOutputTokens, capabilities }] }`. `wire` is `anthropic`, `openai`, `google` or
-`openai_compatible`. No other `auth` value exists. `keyName` is a secret name `provider.<slug>`.
+`openai_compatible`. No other `auth` value exists. `keyName` is a secret name,
+`provider.<slug>.<account id>` when it is not stated.
 
 **Provider policy entry** (`policy_items`, `kind = 'provider_entry'`, `key` = `<space>/<provider>`, `value`): the
 provider entry of contracts section 10 (`slug`, `kind`, `dataClasses[]`, `trains`, `billing?`, `models[]` with `role?`),
@@ -140,10 +143,12 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    with a 10-second limit. A failure marks that provider's models unverified and is retried after 1, 5, then every 30
    minutes. It is fetched again when a provider says a model does not exist.
 3. No third-party model id appears in source or tests that ship. Ids come from the catalogue or configuration. A
-   configured id missing from a fetched catalogue gives a health warning and is skipped in a chain.
+   configured id missing from a fetched catalogue gets the health state `retired` and is skipped in a chain, never
+   replaced. The published models and prices of the vendors are data with a date, `daemon/data/vendor-models.json`.
 4. **Capabilities.** Every route does text, tool calls and streaming; one that fails any of them is not offered. An
    optional capability is used only where the model lists it. A request with an image skips models without `images`, and
-   answers `unsupported` when none is left. `effort` is sent only with `reasoning`. A `vendorTool` goes only to its own
+   answers `unsupported` when none is left. `effort` is sent only with `reasoning`; a level that
+   the model lacks becomes the nearest below it. A `vendorTool` goes only to its own
    provider and is `unsupported` elsewhere. An adapter that fails its suite is switched off and the others stay.
 5. **Filter first.** Before any byte is sent, the chain is cut to providers with an entry in force, in every space of
    the context, that lists the data class. With `private` set, any provider whose `trains` is not `no` is cut as well.
@@ -156,9 +161,10 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 
    | From the provider | Code | Then |
    |---|---|---|
-   | 429, 503, 529, "overloaded" | `provider_capacity` | cool the provider, next in chain |
-   | 402, credit or quota used up | `provider_quota` | cool for 15 minutes, next in chain, health warning |
-   | 401, 403 | `provider_auth` | next in chain, health warning |
+   | 429 | `provider_capacity` | cool the profile, next in chain |
+   | 503, 529, "overloaded", no connection | `provider_capacity` | cool the vendor, next in chain |
+   | 402, credit or quota used up | `provider_quota` | cool the profile for 15 minutes or until the stated time, next in chain, health warning |
+   | 401, 403, Google's 400 `API_KEY_INVALID` | `provider_auth` | next in chain, health warning |
    | Request longer than the window | `context_too_long` | stop; L05 compacts |
    | Any other 400 | `invalid_argument` | stop; another model is not tried |
    | Refusal | `stop` with reason `refused` | stop |
@@ -169,11 +175,12 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The same model
    is retried once only when the provider gives a wait of 5 seconds or less.
 9. **Cooling.** A capacity error opens a `breakers` row until the provider's stated time, or 60 seconds doubling to 15
-   minutes. A cooling provider is skipped. If every allowed provider is cooling, the error is `provider_capacity` with
+   minutes. A row is for one profile or, after an outage, for the vendor's address. An entry whose profile or vendor
+   is cooling is skipped, so the same model with another profile can answer. If every allowed entry is cooling, the error is `provider_capacity` with
    the earliest time in `detail`.
 10. A chain never picks a provider or model that is not in it.
 11. **Provider state** goes back unchanged, only within the run that produced it, and only to the same provider,
-    endpoint, key and model. For any other target the adapter drops it. It is stored in blobs, never logged or shown.
+    endpoint, profile, key and model. For any other target the adapter drops it. It is stored in blobs, never logged or shown.
 12. **Cache marks.** An adapter applies marks from the first to the last, up to `maxMarks`; when there are too many it
     drops system marks from the first onward and always keeps the last system mark and the message marks. Providers with
     automatic caching get none. Marks never change the text.
@@ -201,8 +208,9 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 19. **Exact cost** is computed per part (fresh, cached, cache write, output, each unit) in micro-dollars, each rounded
     up. A missing cache-write price counts as twice the input price.
 20. `attempts.before` runs for every attempt, after the filter and before sending. `after` runs exactly once for each:
-    with usage when reported, with the worst case and `estimated` when a request was sent and no usage came, and with
-    `null` when nothing was sent.
+    with usage when reported, with no tokens, no cost and `estimated` when the provider refused with a status, with the
+    worst case and `estimated` when a request was sent and no usage came otherwise, and with `null` when nothing was
+    sent.
 21. **Redaction.** L01's redactor, place `provider`, runs over all system text, message text, tool arguments, tool
     results and tool descriptions just before sending. It is deterministic, so it does not break the cached prefix. Hits
     are counted in the audit log by kind, never with the value. If it throws, nothing is sent.
@@ -212,7 +220,8 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 23. **Transport.** `baseUrl` must be `https`, or `http` on loopback. Redirects are not followed.
 24. Logs hold provider, model, token counts, cost, duration, status code. Never request text, response text or headers.
 25. Local model servers run outside the daemon. An unreachable one is `provider_capacity`; the daemon never starts it.
-26. An answer that is refused, cut at `length` or empty is a normal end and is costed. Callers read `stop` first.
+26. An answer that is refused, cut at `length` or empty is a normal end and is costed. Callers read `stop` first. The
+    exception: reasoning used up the output limit and nothing else came. That is `provider_error` and may move on.
 27. **What current vendor interfaces force.** E1 confirms each row per provider; one it disproves is dropped here.
 
     | # | Some current models | So the harness |
@@ -238,10 +247,13 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 ## Files
 ```
 daemon/src/models/{types,client,catalogue,chain,policy-filter,breakers,errors,prices,secrets}.ts
-daemon/src/models/adapters/{index,anthropic,openai,google,openai-compatible}.ts
+daemon/src/models/{profiles,health,listing,vendor-list,transport,outbound,wire,schema,suggest,control,routes,module}.ts
+daemon/src/models/adapters/{index,library,anthropic,openai,google,openai-compatible}.ts
+daemon/data/vendor-models.json      daemon/src/store/migrations/0005_provider_profiles.sql
 daemon/test/models/      daemon/test/support/scripted-provider/{script,in-process,wire-server}.ts
 daemon/test/scripts/*.json
-evals/live/models/contract.live.ts                      .github/workflows/live.yml (suite `models`)
+evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
+.github/workflows/live.yml (suite `models`)
 ```
 
 ## Tests to write first
@@ -256,6 +268,8 @@ evals/live/models/contract.live.ts                      .github/workflows/live.y
 | `cost.price_unknown`, `prices.routes`, `prices.zero_stated` | integration | ST-46, this lane's part: no request leaves for an unpriced model, a loopback server without a key and a catalogue price of zero included, and one does after `POST /prices`, zero stated; a priced one answers `conflict`. A per-item service with neither cap nor accepted X is refused; X is reserved |
 | `cost.table`, `cost.units`, `cost.ratio`, `cost.worst_case_bounds_exact` | unit, property | Hand-computed costs for cached, written, tiered, per-unit and free cases. With no history 1.5 times the estimate is held; after a request at twice the estimate, that ratio. For any usage at or below the held ratio the exact cost never passes the worst case; above it the overrun is the difference and no more |
 | `attempts.exactly_once`, `redaction.outbound` | integration | Success, error, abort, timeout and fail-over each settle every ticket once. ST-30, request part: 30 canaries in every field never reach the wire server; two runs give equal bytes |
+| `profiles.*` | integration | The same model with two profiles: an empty or limited one is skipped and the other answers, an outage stops both; state never crosses; quota, credit and sign-in are told for each; the order hook never adds an entry; levels of effort, pictures and retired models as in rules 3 and 4 |
+| `probe.*`, `ledger.cap` | integration | Every case of the live suite can pass, fail and stop at the cap, on the fakes |
 | `subscription_token.refused`, `keys.not_in_environment` | integration | With the library's token variables set in the environment and in configuration, no request is made with them. Key canaries are absent from environment, arguments, logs and errors |
 | `adapters.lazy`, `render.stable_bytes`, `ids.none_in_source` | integration, unit | No adapter module is loaded at start; the gateway serves while every catalogue hangs. Rule 13 for each adapter, 100 repeats; no model id pattern in `daemon/src` |
 | `fake.cache_life`, `fake.binds_history`, `structured.output` | integration | An entry read at 4:59 lives on and one left for 5:01 is written again, at the three price classes. An edited history is refused with provider state and accepted without. Rule 28: a valid answer, a refusal, a cut and two bad shapes |
@@ -284,6 +298,6 @@ evals/live/models/contract.live.ts                      .github/workflows/live.y
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Library | What D06 records after E1. The candidates are `@earendil-works/pi-ai` (MIT) and `ai`, the Vercel AI SDK (Apache-2.0) |
+| Library | The provider packages of the Vercel AI SDK (entry 9 of `CHANGES.md`), until the live run of E1 confirms them |
 | Data class before L11; `cacheTtl`; `effort`; tokens held for one image | `personal` in the Personal space, `work` in the Work space, never `public`; `short`; `medium`, unless the bot's configuration states another; 5,000, until E1 gives a figure for each provider |
 | Catalogue between restarts; key source in development; live cap | Not stored; a 0600 file outside the repository, and `live.yml` passes its secrets only to the live test process; a running total in the test and the limit set at each provider |
