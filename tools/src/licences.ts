@@ -17,6 +17,10 @@ export interface ResolvedPackage {
   licence: string | null;
 }
 
+/** The two kinds of name in an SPDX expression. Only a licence may end in a plus, for "or later". */
+const LICENCE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*\+?$/;
+const EXCEPTION_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
+
 /**
  * Whether an SPDX expression can be met with allowed licences alone: one side of each OR, both sides of each AND.
  * Null when it is missing or is no valid expression.
@@ -25,10 +29,9 @@ export function licenceAllowed(expression: string | null): boolean | null {
   const tokens = expression?.match(/[()]|[^\s()]+/g) ?? [];
   let at = 0;
   let valid = tokens.length > 0;
-  const word = (): string | null => {
+  const word = (form: RegExp): string | null => {
     const token = tokens[at++];
-    if (token !== undefined && /^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(token) && !/^(AND|OR|WITH)$/.test(token))
-      return token;
+    if (token !== undefined && form.test(token) && !/^(AND|OR|WITH)$/.test(token)) return token;
     valid = false;
     return null;
   };
@@ -39,11 +42,11 @@ export function licenceAllowed(expression: string | null): boolean | null {
       if (tokens[at++] !== ')') valid = false;
       return inner;
     }
-    const licence = word();
+    const licence = word(LICENCE_ID);
     if (tokens[at] !== 'WITH') return licence !== null && ALLOWED.has(licence);
     // No exception to a licence is on the list, so an expression with one is refused, not unreadable.
     at++;
-    word();
+    word(EXCEPTION_ID);
     return false;
   };
   const both = (): boolean => {

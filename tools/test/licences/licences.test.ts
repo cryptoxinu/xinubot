@@ -51,6 +51,9 @@ test('licences.table: allowed, refused, and missing or unreadable', () => {
     'MIT OR GPL-2.0-only WITH )',
     '(MIT) WITH x',
     'MIT WITH OR ISC',
+    'MIT OR GPL-2.0-only WITH Classpath-exception-2.0+',
+    'M+IT OR ISC',
+    'ISC++ OR MIT',
   ];
   for (const l of unreadable) assert.equal(licenceAllowed(l), null, String(l));
 });
@@ -68,6 +71,7 @@ test('licences.table: exceptions', () => {
   );
   assert.deepEqual(rules(pkg('MIT OR )', false)), ['licence-missing']);
   assert.deepEqual(rules(pkg('GPL-2.0-only WITH )', false)), ['licence-missing']);
+  assert.deepEqual(rules(pkg('GPL-2.0-only WITH Classpath-exception-2.0+', false)), ['licence-missing']);
   assert.deepEqual(rules(pkg('MPL-2.0', false), [exception], '2027-01-01'), ['licence-refused']);
   assert.deepEqual(rules(pkg('MPL-2.0', false), [{ ...exception, reason: '' }]), ['licence-refused']);
   assert.deepEqual(rules(pkg('MPL-2.0', false), [{ ...exception, version: '1.0.1' }]), ['licence-refused']);
