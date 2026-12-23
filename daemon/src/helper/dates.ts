@@ -68,8 +68,8 @@ export function raiseNotices(o: { store: Store; dates: Dates; now: number }): nu
     }
     const now: JsonObject = { ...before, ...Object.fromEntries(due.map((r) => [nameOf(r), r.at])) };
     t.prepare(
-      'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
-    ).run([META_KEY, JSON.stringify(now)]);
+      'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+    ).run([META_KEY, JSON.stringify(now), o.now]);
     return due.length;
   });
 }
