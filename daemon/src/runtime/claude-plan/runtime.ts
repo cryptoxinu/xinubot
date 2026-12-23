@@ -19,8 +19,10 @@ import type {
   TurnInput,
   TurnUsage,
 } from './contracts.ts';
+import { admit, type AdmitDeps, type TurnFacts } from './admission.ts';
 import { toolGate } from './gate.ts';
 import { lockdown } from './lockdown.ts';
+import { TurnSpend } from './spend.ts';
 import { buildToolServer } from './tool-server.ts';
 import type {
   SdkMessage,
@@ -45,6 +47,8 @@ export interface RuntimeDeps {
   executable?: string | undefined;
   /** How long to wait for the init frame before giving up on a session that never becomes ready (A5). Default 10s. */
   startupMs?: number | undefined;
+  /** What makes a turn admissible on the subscription: provider, space policy and live billing (A4, A7). */
+  admit: AdmitDeps;
 }
 
 /**
@@ -139,9 +143,29 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #broken = false;
   /** The last rejected rate/plan limit of this turn, kept so its reset time reaches the terminal event (A6). */
   #limit: LimitInfo | null = null;
+  #spec: SessionSpec | null = null;
+  /** The running cumulative total, so each turn books its own delta, not the raw total (A7). */
+  readonly #spend = new TurnSpend();
 
   constructor(deps: RuntimeDeps) {
     this.#deps = deps;
+  }
+
+  /** The facts admission reads for this turn, from the bound run and the session spec. */
+  #factsFor(spec: SessionSpec, run: RunRef): TurnFacts {
+    const provider = this.#deps.admit.subscriptionProvider;
+    return {
+      attended: run.attended,
+      parentId: run.parentId,
+      provider,
+      refs: [{ provider, model: spec.model }],
+      // L04 supplies the true data class at merge; until then a private context is treated as the strictest.
+      policy: {
+        spaces: spec.labels.spaces,
+        dataClass: spec.labels.private ? 'restricted' : 'personal',
+        private: spec.labels.private,
+      },
+    };
   }
 
   /** Binds the run that every tool call is charged to; set by the module before `start`. */
@@ -152,6 +176,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
   async start(spec: SessionSpec): Promise<SessionHandle> {
     if (this.#run === null) throw new XinuError('invalid_argument', 'claude-plan runtime has no bound run');
     const run = this.#run;
+    // R-147: decide the turn may run on the plan before anything starts; a refusal keeps the lane off (fall back native).
+    const decision = admit(this.#factsFor(spec, run), this.#deps.admit);
+    if (!decision.ok) throw new XinuError('unsupported', `claude-plan refused the turn: ${decision.reason}`);
+    this.#spec = spec;
     const { server, expected } = buildToolServer(this.#deps.executor.toolset(spec.bot), {
       run: () => run,
       executor: this.#deps.executor,
@@ -303,10 +331,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       case 'assistant':
         return; // Text arrives via stream_event; tool_use is handled by the gate/handler callbacks.
-      case 'result':
-        this.#queue.push({ kind: 'usage', usage: mapUsage(msg) });
+      case 'result': {
+        const usage = mapUsage(msg);
+        // The reported total is cumulative across the query() call; bill this turn its delta only (A7).
+        usage.estimatedCostUsd = this.#spend.turn({ totalCostUsd: msg.total_cost_usd ?? 0 }).estimatedMicro / 1_000_000;
+        this.#queue.push({ kind: 'usage', usage });
         this.#emitDone(msg);
         return;
+      }
     }
   }
 
@@ -369,6 +401,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (session === null) throw new XinuError('conflict', 'send before start');
     // One turn at a time: an event is never routed to a turn that has not been drained (A9).
     if (this.#turnActive) throw new XinuError('conflict', 'a turn is already in flight');
+    // Attendance, the space policy and the billing status can change between turns, so admission runs again (A4).
+    if (this.#run !== null && this.#spec !== null) {
+      const decision = admit(this.#factsFor(this.#spec, this.#run), this.#deps.admit);
+      if (!decision.ok) return refusalTurn(`claude-plan refused the turn: ${decision.reason}`);
+    }
     this.#turnActive = true;
     this.#queue = new EventQueue(); // a fresh queue per turn, so nothing leaks across turns
     this.#pendingApproval = null;
@@ -378,7 +415,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#cancelled = false;
     this.#limit = null;
     const queue = this.#queue;
-    session.push(toUserMessage(input));
+    // Redact every outbound text part before it leaves the daemon (A4).
+    session.push(toUserMessage(input, this.#deps.redactor));
     return this.#drainTurn(queue);
   }
 
@@ -394,7 +432,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const session = this.#session;
     if (session === null) return;
     this.#cancelled = true;
-    void session.interrupt().then(() => session.push(toUserMessage({ parts: [{ kind: 'text', text }] })));
+    const redactor = this.#deps.redactor;
+    void session
+      .interrupt()
+      .then(() => session.push(toUserMessage({ parts: [{ kind: 'text', text }] }, redactor)));
   }
 
   interrupt(): void {
@@ -411,14 +452,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 }
 
-function toUserMessage(input: TurnInput): SdkUserMessage {
+function toUserMessage(input: TurnInput, redactor: Redactor): SdkUserMessage {
   return {
     type: 'user',
     message: {
       role: 'user',
       content: input.parts.map((p) =>
         p.kind === 'text'
-          ? { type: 'text' as const, text: p.text }
+          ? { type: 'text' as const, text: redactor.redact(p.text, 'provider').text }
           : {
               type: 'image' as const,
               source: { type: 'base64' as const, media_type: p.mediaType, data: p.base64 },
@@ -426,6 +467,12 @@ function toUserMessage(input: TurnInput): SdkUserMessage {
       ),
     },
   };
+}
+
+/** A standalone one-turn stream that only refuses: a notice then a provider_not_allowed done, nothing sent to the SDK. */
+async function* refusalTurn(reason: string): AsyncIterable<RuntimeEvent> {
+  yield { kind: 'notice', code: 'claude_plan_not_admitted', text: reason };
+  yield { kind: 'done', reason: 'provider_not_allowed' };
 }
 
 export { emptyUsage };

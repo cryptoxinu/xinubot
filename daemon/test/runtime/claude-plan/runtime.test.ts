@@ -12,9 +12,12 @@ import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
 import type { SdkInitMessage, SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
+import type { Redactor } from '../../../src/ports.ts';
+import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import {
   FakeExecutor,
   MarkingRedactor,
+  fakeAdmit,
   fakePolicy,
   fakeRun,
   okText,
@@ -44,7 +47,15 @@ function makeRuntime(o: {
   preInit?: SdkMessage[];
   onCall?: (c: { tool: string }) => ToolOutcome;
   log?: Logger;
-}): { rt: ClaudePlanRuntime; transport: FakeTransport; executor: FakeExecutor; clock: FakeClock } {
+  admit?: AdmitDeps;
+  redactor?: Redactor;
+}): {
+  rt: ClaudePlanRuntime;
+  transport: FakeTransport;
+  executor: FakeExecutor;
+  clock: FakeClock;
+  redactor: Redactor;
+} {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
     ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
@@ -52,18 +63,20 @@ function makeRuntime(o: {
   });
   const executor = new FakeExecutor(TOOLS, o.onCall ?? (() => okText('x')));
   const clock = new FakeClock();
+  const redactor = o.redactor ?? new MarkingRedactor();
   const deps: RuntimeDeps = {
     transport,
     executor,
     policy: fakePolicy,
-    redactor: new MarkingRedactor(),
+    redactor,
     clock,
     log: o.log ?? silentLog,
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
     startupMs: 10_000,
+    admit: o.admit ?? fakeAdmit(),
   };
-  return { rt: new ClaudePlanRuntime(deps), transport, executor, clock };
+  return { rt: new ClaudePlanRuntime(deps), transport, executor, clock, redactor };
 }
 
 const text = (t: string): SdkMessage => ({
@@ -389,6 +402,63 @@ test('claude-plan.runtime: an interrupted turn ends as cancelled and interrupts 
   const collected = await drain(events);
   assert.deepEqual(collected.at(-1), { kind: 'done', reason: 'cancelled' });
   assert.equal(transport.sessions[0]!.interrupts, 1);
+  await rt.stop();
+});
+
+test('claude-plan.runtime: start refuses an unattended turn before anything opens (A4, falls back native)', async () => {
+  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
+  rt.bind(fakeRun({ attended: false }));
+  await assert.rejects(() => rt.start(spec()), /refused the turn/);
+  assert.equal(transport.sessions.length, 0, 'no session was even opened');
+});
+
+test('claude-plan.runtime: a turn is re-checked, and overage turning on mid-session refuses the next turn (A4/A7)', async () => {
+  let overage = false;
+  const admit: AdmitDeps = {
+    subscriptionProvider: 'anthropic',
+    allowed: (chain) => chain,
+    billing: () => ({ planOnly: true, overageEnabled: overage }),
+  };
+  const { rt, transport } = makeRuntime({ onTurn: () => [text('ok'), result()], admit });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  assert.deepEqual((await drain(rt.send(hi))).at(-1), { kind: 'done', reason: 'succeeded' });
+  overage = true; // the owner turns on paid overage between turns
+  const refused = await drain(rt.send(hi));
+  assert.deepEqual(refused, [
+    { kind: 'notice', code: 'claude_plan_not_admitted', text: 'claude-plan refused the turn: paid overage is on, so the plan could spend real dollars' },
+    { kind: 'done', reason: 'provider_not_allowed' },
+  ]);
+  assert.equal(transport.sessions[0]!.pushed.length, 1, 'the refused turn sent nothing to the SDK');
+  await rt.stop();
+});
+
+test('claude-plan.runtime: outbound prompt text is redacted at the provider boundary before it is pushed (A4)', async () => {
+  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  await drain(rt.send({ parts: [{ kind: 'text', text: 'hello' }] }));
+  const content = transport.sessions[0]!.pushed[0]!.message.content[0]!;
+  assert.deepEqual(content, { type: 'text', text: '[provider]hello' }, 'the marking redactor ran on the way out');
+  await rt.stop();
+});
+
+test('claude-plan.runtime: a turn is billed its own cost delta, not the cumulative total (A7)', async () => {
+  let total = 0.1;
+  const { rt } = makeRuntime({ onTurn: () => [result({ total_cost_usd: total })] });
+  rt.bind(fakeRun());
+  await rt.start(spec());
+  const first = await drain(rt.send(hi));
+  const firstUsage = first.find((e) => e.kind === 'usage');
+  assert.equal(firstUsage?.kind === 'usage' && firstUsage.usage.estimatedCostUsd, 0.1);
+  total = 0.3; // the SDK total is cumulative across the query() call
+  const second = await drain(rt.send(hi));
+  const secondUsage = second.find((e) => e.kind === 'usage');
+  assert.equal(
+    secondUsage?.kind === 'usage' && Number(secondUsage.usage.estimatedCostUsd.toFixed(2)),
+    0.2,
+    'the second turn is 0.30 - 0.10 = 0.20, not 0.30',
+  );
   await rt.stop();
 });
 

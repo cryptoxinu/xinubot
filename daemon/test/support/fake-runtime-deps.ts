@@ -5,6 +5,7 @@
  */
 import type { Json } from '@xinu/proto';
 import type { RedactPlace, Redactor } from '../../src/ports.ts';
+import type { AdmitDeps, BillingStatus } from '../../src/runtime/claude-plan/admission.ts';
 import type {
   Decision,
   JsonObject,
@@ -73,6 +74,16 @@ export const fakePolicy: PolicyEngine = {
   evaluate: (): Promise<Decision> => Promise.resolve({ answer: 'allow', floor: false }),
   requestApproval: () => Promise.resolve({ outcome: 'denied' as const }),
 };
+
+/** Admission deps that admit a plan turn by default; a test overrides the allow filter or the billing status. */
+export function fakeAdmit(over: Partial<AdmitDeps> = {}, billing: Partial<BillingStatus> = {}): AdmitDeps {
+  return {
+    subscriptionProvider: 'anthropic',
+    allowed: (chain) => chain,
+    billing: () => ({ planOnly: true, overageEnabled: false, ...billing }),
+    ...over,
+  };
+}
 
 /**
  * A redactor that wraps any text it is given with a marker naming the place, so a test can assert the provider boundary

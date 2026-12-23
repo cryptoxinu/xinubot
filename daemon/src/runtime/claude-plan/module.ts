@@ -7,6 +7,7 @@
  */
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host } from '../../host.ts';
+import type { AdmitDeps, AllowedChain, BillingStatus } from './admission.ts';
 import type { PolicyEngine, RunRef, ToolExecutor } from './contracts.ts';
 import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime } from './runtime.ts';
@@ -34,6 +35,15 @@ export interface ClaudePlanOptions {
   baseEnv?: Readonly<Record<string, string | undefined>>;
   maxTurns?: number;
   executable?: string;
+  /** The provider this lane serves. Default `anthropic`. */
+  subscriptionProvider?: string;
+  /**
+   * The space policy filter and live billing status that admission reads (A4, A7). L04 and L05 supply the real ones at
+   * merge; until then the defaults allow every space and report a plan-only login with overage off. Attendance, the
+   * parent and the provider are always taken from the real run and spec, so those four are enforced now.
+   */
+  allowed?: AllowedChain;
+  billing?: () => BillingStatus;
 }
 
 const DEFAULT_MAX_TURNS = 24;
@@ -50,6 +60,11 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   const baseEnv = cleanEnv(o.baseEnv ?? process.env);
   const maxTurns = o.maxTurns ?? DEFAULT_MAX_TURNS;
   let host: Host | null = null;
+  const admit: AdmitDeps = {
+    subscriptionProvider: o.subscriptionProvider ?? 'anthropic',
+    allowed: o.allowed ?? ((chain) => chain),
+    billing: o.billing ?? (() => ({ planOnly: true, overageEnabled: false })),
+  };
 
   const provider: ClaudePlanProvider = {
     provider: 'claude-plan',
@@ -67,6 +82,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         log: h.log,
         baseEnv,
         maxTurns,
+        admit,
         ...(o.executable === undefined ? {} : { executable: o.executable }),
       });
       rt.bind(run);
