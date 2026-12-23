@@ -672,7 +672,6 @@
         "closed_by": { "type": "text", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "mark": "metadata" },
         "written_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "read_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"],
