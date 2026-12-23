@@ -1046,8 +1046,8 @@ third person and for anyone who must not be readable by the operator (R-251).
 | Memory, disk and load on the sizing profile | 1.5 GB signed in and idle, 4 GB working, 40 GB of disk | 8 GB and 4 cores at all times, 60 to 80 GB of disk | 2 to 4 GB, 20 GB | None on the host; a machine to buy once | A fee each month |
 | What must be built | The slot and one command (L70) | That, and the image tools of the bot's own computer | A second platform: secrets, signature checks, browser | Nothing | A second platform, or nothing |
 
-**Why the account.** It is enforced by the system, it is light enough for a host whose memory is nearly all in use
-at busy times, it has no limit of two, and it needs no new platform. The shared-host security review reached the same
+**Why the account.** It is enforced by the system, it is light enough for a host that shares its memory with heavy
+builds, it has no limit of two, and it needs no new platform. The shared-host security review reached the same
 boundary for the owner's own installation, so both follow one rule. A virtual Mac is the right home for a bot's
 *desktop* (R-220 onward), which runs only while a task needs it; as the home of a whole installation it would hold 8
 GB at all times and use up both guests.

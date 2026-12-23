@@ -1327,8 +1327,8 @@ spike E5 until the owner has it.
 
 ## 16. Rules for a second person on the same host
 
-The owner wants to give the app to another person, who then has a bot of their own that the owner hosts, with nothing
-mixed between the two. These rules settle how. The reasons and the alternatives are in `03-decisions.md`, D80 to D85.
+A second person can have a bot of their own on a host that already carries one, with nothing mixed between the two.
+These rules settle how. The reasons and the alternatives are in `03-decisions.md`, D80 to D85.
 Each rule names the test that proves it; the tests are in lanes L70 and L71.
 
 **R-240. One owner for each installation.** An installation is one person's whole Xinu Bot: one account of the
@@ -1490,8 +1490,9 @@ Google and Microsoft connections, their browser and their workspace. Test: ST-17
 host. It is no hosting service: there is no sign-up, no billing and no directory of installations. Lanes L70 and L71
 come after the owner's own Phase 1 gate and never before a lane of the owner's own phase that is ready. The first
 slice, L70a, is a second installation on one host on trial data: the person chats with their own bot from their own
-phone on their own model key. A sizing profile of 48 GB and 14 cores that also carries heavy builds holds the owner's
-installation and one hosted one when the operator has reserved 10 GB for them, and two hosted ones at 14 GB; the
+phone on their own model key. The sizing profile is a host that also carries heavy builds and has little memory
+free. It holds the owner's installation and one hosted one when the operator has reserved 10 GB of memory for them,
+and two hosted ones at 14 GB; the
 figures are those of R-246 and are replaced by what E13 measures. From the third person on, and for anyone who must
 not be readable by the operator, the answer is a Mac of their own, where the same app is the ordinary product and
 nothing here is needed.

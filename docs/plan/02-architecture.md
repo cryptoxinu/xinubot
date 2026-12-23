@@ -11,7 +11,8 @@ loop, the tools, the rules, the memory and the schedule. A signed Mac app holds 
 things only a signed app may do. A real Chrome with a profile of its own for each space is started when a task needs a
 browser and closed when it does not. The iPhone app and the Mac app are clients of the daemon over the owner's private
 network. Any model can drive a bot, either through an API key in the daemon's own loop or through a vendor's own
-unmodified runtime running as a child process. No part of Xinu Bot runs in anyone's cloud.
+unmodified runtime running as a child process. No part of Xinu Bot runs in anyone's cloud. All of this is one
+installation, with one owner; a second person gets a second installation and never a place in this one (section 16).
 
 Data does leave the host. These are all the outside parties that receive some:
 
@@ -220,7 +221,8 @@ These are the rules every lane is judged against. They come from the failures fo
 
 The workspace is the one path in this folder that tools may touch; the rest is on the sensitive path list. A download
 lands in quarantine and is data, not something to run. Secrets are never here: they live in the macOS data-protection
-Keychain in an access group only the signed app can read.
+Keychain in an access group only the signed app can read. On a host with slots this folder is the root of the
+installation's own data volume (section 16).
 
 A change made to `home/` outside the app is shown as a diff card and takes effect when the owner accepts it. The commit
 then carries origin `owner`.
@@ -239,7 +241,7 @@ before the daemon accepts a connection.
 
 | Group | Tables | Invariants |
 |---|---|---|
-| Devices | `devices`, `push_tokens`, `client_ops` | One owner. A device is a set of public keys, a role and a state. Pairing codes live in memory only. |
+| Devices | `devices`, `push_tokens`, `client_ops` | One owner for each installation, and no row names a person (R-240). A device is a set of public keys, a role and a state. Pairing codes live in memory only. |
 | Conversation | `threads`, `sessions`, `events`, `messages`, `cards`, `blobs` | `events` is append-only with a global `seq` and a per-thread `tseq`. A thread has one space for life. A client message is unique on (`device_id`, `client_op_id`). |
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
@@ -894,6 +896,8 @@ owner interventions.
 ## 14. What is deliberately not built
 
 - Teams, sharing and billing. A public marketplace. Cloud pods. A graph database or an external memory service.
+- A second person inside an installation, and a hosting service for many. Another person gets an installation of
+  their own, added by hand, and at most two hosted ones on a host (section 16, R-251).
 - Payments and purchases, shopping and paid bookings included. Tracking a booking is in; buying is a hard block.
 - Stealth browsing, fingerprint spoofing and CAPTCHA solving.
 - Automating Apple Passwords, or reading from it. Standing grants for group texts.
@@ -904,7 +908,8 @@ owner interventions.
 ## 15. Operating it
 
 - **The deployment profile.** The design assumes a shared, always-on Mac that is normally locked, with disk encryption,
-  no automatic login and other workloads under another account. `xinud` lowers the priority of its own background work
+  no automatic login and other workloads under another account, which may include another installation (section
+  16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
 - **After a reboot** such a host shows its disk-unlock screen and nothing runs until the owner logs in once. The daemon
   cannot report this itself, so the phone keeps a pending local notification. It fires 30 minutes after the next
@@ -947,3 +952,56 @@ owner interventions.
 - **The phone build.** TestFlight carries beta builds. Continued personal use rests on a build signed for the owner's
   registered devices, which lasts a year. The daemon, not a hosted schedule, tracks when the installed build expires and
   raises a card 14 days before. If the host is down, the phone's own local notification covers it.
+
+## 16. More than one installation on one host
+
+Everything above describes one installation. A machine may carry more than one, each for one owner (R-240, D80 to D85).
+An installation is the whole of sections 3 and 4 once more, in a standard account of its own. Nothing is added inside
+the daemon to tell people apart, because a daemon never holds more than one.
+
+```
+the host
+  /Applications/Xinu Host.app          one copy, owned by root, code only
+  /Library/Application Support/XinuHost/
+    slots/<uid>.json                   one record for each installation, written by the operator's command
+    acts/<uid>.jsonl                   what the operator did, for that installation to read
+
+  account A (the operator's own)       account B (a hosted person)
+    Xinu Host, as a login item           Xinu Host, as a login item
+      xinud  127.0.0.1:47615               xinud  127.0.0.1:47616
+    Keychain of A                        Keychain of B
+    data volume A, encrypted, limited    data volume B, encrypted, limited
+      xinu.db, home/, blobs/, profiles/, workspaces/, logs/, run/, tmp/
+```
+
+- **The slot.** One record for each installation holds what differs: the account, whether it is hosted, the port, the
+  name on the private network, the data volume, the limits, the hour of the nightly jobs, and whether it may start a
+  container machine or a macOS guest. The helper reads it and hands it to the daemon at start. A machine with no slot
+  holds one installation with the defaults of this file (R-242).
+- **Data.** With a slot, the folder of section 4.1 is the root of that installation's data volume and not a path in
+  the home folder. Temporary files, caches, named sockets and locks are there too. The helper checks the volume, its
+  owner and its encryption before any writer starts, and stops when one is wrong (R-243).
+- **Keys.** Each account has its own Keychain, so the same access group holds different items in each. A data
+  volume is unlocked when its account signs in; spike E13 settles whether the helper does that itself or the operator
+  does it in the same step.
+- **Reach.** Each daemon listens on its own loopback port and the operator publishes that port on the private network.
+  A hosted person has a private network of their own; the host is shared with it as one machine, with a rule for the
+  one port. A device is known to one installation and pins one daemon key (R-244).
+- **Limits.** The volume's size is enforced by the system. Memory and processor are budgets kept by the daemon's
+  watchdogs, the helper and the priority it gives its children; a hosted installation runs below the operator's own
+  (R-246).
+- **The operator** adds, lists, stops, starts, limits, updates, exports and removes installations with `xinu-install`,
+  a command inside the signed app. It talks to no daemon. It writes slots and acts, and reads a status file of fixed
+  fields that it treats as untrusted input. Each act becomes an audit row and a push in the installation it touched
+  (R-247, R-249).
+- **A hosted installation** asks its owner to sign the notice of R-247 before it accepts anything, and answers
+  `unsupported` for the host's screen, the Mac's own stores and the host's folders (R-250).
+- **After a restart** each account is signed in once before its installation runs. The reminder of section 15 works
+  for each installation by itself.
+- **Updates** replace the one app copy while every installation is stopped, then start the operator's own first and
+  the others one after another (R-249).
+
+Two installations share the program files, the processor, the memory, loopback and the list of processes, and nothing
+else (R-243). What the operator could read of a hosted installation is everything, and its owner is told so first
+(D84). The contracts are in `07-contracts.md`, section 13, and the proof is the isolation suite of
+`06-verification.md`, section 4.15.

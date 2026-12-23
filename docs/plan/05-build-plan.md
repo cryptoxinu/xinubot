@@ -12,7 +12,7 @@ the form R-nnn are rules in `08-rulings.md`. Where this file disagrees with one,
 | Builder | Claude Opus 5.6 | Builds one lane or slice at a time from its brief, tests first, on a branch. | Its branch, its own row in the live tracker (1.3), new entries in `CHANGES.md` |
 | Auditor | GPT-6.3 Astra | Reviews the diff of each lane or slice against its brief, the rulings and the security requirements. Runs the gate itself. | Its own findings file, `docs/build/audits/<id>.md`, and nothing else |
 | Designer | Claude Fable 5.2 | Owns this plan. Rules on change requests. Records phase gates. Re-plans at phase ends. | The plan documents, the briefs, the rulings in `CHANGES.md`, the phase gate table |
-| Owner | the one user | Approves pushes and phase gates, supplies accounts and keys, does the checks only a person can do. | Nothing has to be written by hand |
+| Owner | the one user of the installation that is being built | Approves pushes and phase gates, supplies accounts and keys, does the checks only a person can do. | Nothing has to be written by hand |
 
 Eight lanes (L09, L13, L18, L19, L20, L25, L28, L38) are built in slices, such as L09a and L09b. A slice is treated as a lane
 everywhere in this section: it has its own row, branch, gate, audit and merge. All slices of a lane share one brief,
