@@ -48,7 +48,7 @@ test('ops.repeat: nothing is stored when the work throws', (t) => {
   );
 });
 
-test('ops.transient: only the state is kept, and a repeat after a kill gives it', (t) => {
+test('ops.transient: only the state is kept, and a repeat after a restart gives it', (t) => {
   const s = tempStore(t);
   const op = { deviceId: s.newId('dev'), clientOpId: 'op-1', route: START } as const;
   assert.deepEqual(s.store.claimOp(op), { claimed: true, op: { status: 'claimed' } });
