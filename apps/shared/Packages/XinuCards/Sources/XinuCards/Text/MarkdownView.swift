@@ -4,14 +4,21 @@ import SwiftUI
 /// written costs one paragraph per frame.
 public struct MarkdownView: View {
   private let blocks: [Markdown.Block]
+  private let isCut: Bool
 
-  public init(_ text: String) { blocks = Markdown.blocks(text) }
+  /// With a limit, a long text ends after so many blocks and says that there is more.
+  public init(_ text: String, limit: Int? = nil) {
+    let all = Markdown.blocks(text)
+    blocks = limit.map { Array(all.prefix($0)) } ?? all
+    isCut = blocks.count < all.count
+  }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         BlockView(block: block).equatable()
       }
+      if isCut { Text("Open full screen for the rest").font(.footnote).foregroundStyle(.secondary) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .textSelection(.enabled)

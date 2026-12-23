@@ -44,7 +44,7 @@ public struct LinkPrompt: Identifiable, Equatable {
 /// Runs what an action asks for and holds what lies over the thread: the signing sheet, a screen, a question.
 @MainActor @Observable
 public final class Stage {
-  public static let cardSurface = "card"
+  public nonisolated static let cardSurface = "card"
 
   public let catalog: Catalog
   @ObservationIgnored public let host: any StageHost
@@ -82,9 +82,13 @@ public final class Stage {
           kind: .answer, route: "POST /cards/\(card.id)/answer", body: ["answer": body.answer],
           threadId: card.threadId, cardId: card.id))
     case .queue(let mutation): try await host.queue(mutation)
-    case .now(let mutation): _ = try await host.now(mutation)
-    case .sign(let request):
-      if signing == nil { signing = SigningItem(request: request, card: card) }
+    case .now(let mutation, let request):
+      do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
+        where body.code == .needsApproval && request != nil
+      {
+        if let request { sign(request, card) }
+      }
+    case .sign(let request): sign(request, card)
     case .open(Self.cardSurface, let parameters): opened = parameters["id"]
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
@@ -95,6 +99,10 @@ public final class Stage {
       if case .system = next { return }
       try await run(next, card: card)
     }
+  }
+
+  private func sign(_ request: SigningRequest, _ card: CardRecord?) {
+    if signing == nil { signing = SigningItem(request: request, card: card) }
   }
 
   public func endSigning() { signing = nil }

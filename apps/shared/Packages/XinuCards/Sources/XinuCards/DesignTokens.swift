@@ -49,6 +49,7 @@ public enum Tint {
   /// Kept for the signing sheet. No card, bot or button has this colour, and a test looks for it.
   public static let seal = Compat.colour(light: sealLight, dark: sealDark)
   public static let sealPage = Compat.colour(light: 0xF6F2FE, dark: 0x17122A)
+  public static let sealPaper = Compat.colour(light: 0xFFFFFF, dark: 0x241C40)
   public static let onSeal = Compat.colour(light: 0xFFFFFF, dark: 0x17122A)
   static let sealLight: UInt32 = 0x5B2DC4
   static let sealDark: UInt32 = 0xB79CFF

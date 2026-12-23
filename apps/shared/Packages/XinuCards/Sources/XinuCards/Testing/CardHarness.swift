@@ -124,14 +124,31 @@
         ).map { $0.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height)) } != nil
       }
       guard drawn else { return false }
-      let seals = [Tint.sealLight, Tint.sealDark].map { value in
-        [value >> 16, value >> 8, value].map { Int($0 & 255) }
-      }
+      // Plain loops over 32-bit words: a debug build runs this for some hundred pictures.
+      let seals = [Tint.sealLight, Tint.sealDark]
+      let red = seals.map { Int32($0 >> 16 & 255) }
+      let green = seals.map { Int32($0 >> 8 & 255) }
+      let blue = seals.map { Int32($0 & 255) }
       var hits = 0
-      for start in stride(from: 0, to: bytes.count, by: 4) {
-        for seal in seals
-        where (0..<3).allSatisfy({ abs(Int(bytes[start + $0]) - seal[$0]) < 10 }) {
-          hits += 1
+      bytes.withUnsafeBytes { raw in
+        let pixels = raw.bindMemory(to: UInt32.self)
+        var last: UInt32 = 0
+        var lastHit = false
+        var index = 0
+        while index < pixels.count {
+          let pixel = pixels[index]
+          index += 1
+          // Most neighbours are the same.
+          if pixel != last {
+            last = pixel
+            let (r, g, b) = (
+              Int32(pixel & 255), Int32(pixel >> 8 & 255), Int32(pixel >> 16 & 255)
+            )
+            lastHit =
+              (abs(r - red[0]) < 10 && abs(g - green[0]) < 10 && abs(b - blue[0]) < 10)
+              || (abs(r - red[1]) < 10 && abs(g - green[1]) < 10 && abs(b - blue[1]) < 10)
+          }
+          if lastHit { hits += 1 }
         }
       }
       return hits > 12

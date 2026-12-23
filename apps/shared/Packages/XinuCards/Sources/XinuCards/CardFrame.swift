@@ -132,9 +132,13 @@ struct ActionBar: View {
   var body: some View {
     if !actions.isEmpty {
       VStack(alignment: .leading, spacing: Space.s) {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: Space.s) { buttons }
-          VStack(spacing: Space.s) { buttons }
+        if actions.contains(where: { $0.style == .choice }) {
+          VStack(spacing: Space.s) { ForEach(actions) { choice($0) } }
+        } else {
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s) { buttons }
+            VStack(spacing: Space.s) { buttons }
+          }
         }
         if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
           Text(reason).font(.footnote).foregroundStyle(.secondary)
@@ -176,6 +180,24 @@ struct ActionBar: View {
       .buttonBorderShape(.capsule)
       .accessibilityIdentifier("action.more")
     }
+  }
+
+  private func choice(_ action: CardAction) -> some View {
+    Button {
+      tap(action)
+    } label: {
+      HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+        Image(systemName: "circle").foregroundStyle(Tint.accent).accessibilityHidden(true)
+        Text(action.title).multilineTextAlignment(.leading)
+        Spacer(minLength: 0)
+      }
+      .padding(Space.m)
+      .frame(minHeight: Size.touch)
+      .background(Tint.well, in: .rect(cornerRadius: Corner.small))
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("action.\(action.id)")
   }
 
   private func button(_ action: CardAction) -> some View {

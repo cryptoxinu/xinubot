@@ -76,7 +76,11 @@ public struct CardStatus: Sendable, Equatable {
   }
 }
 
-public enum ActionStyle: Sendable, Equatable { case main, plain, destructive }
+public enum ActionStyle: Sendable, Equatable {
+  case main, plain, destructive
+  /// One answer of several, drawn as a list.
+  case choice
+}
 
 public struct CardAction: Sendable, Identifiable {
   public let id: String
@@ -115,7 +119,8 @@ public enum ActionEffect: Sendable {
   case answer(CardAnswerBody)
   /// Another route: through the outbox, or only on a live, verified link.
   case queue(Mutation)
-  case now(Mutation)
+  /// With `orSign`, the sheet opens when the daemon says that this needs a signature.
+  case now(Mutation, orSign: SigningRequest? = nil)
   /// The signing sheet, the only way to the approval key.
   case sign(SigningRequest)
   case open(surface: String, [String: String])
