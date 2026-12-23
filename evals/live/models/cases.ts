@@ -10,9 +10,17 @@ import type {
   ModelRequest,
   ToolSchema,
 } from '../../../daemon/src/models/types.ts';
+import { XinuError } from '../../../daemon/src/errors.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { LiveLab } from './lab.ts';
 import { numberPicture } from './picture.ts';
+
+/** Nothing was learned: no request left, or an outage, a limit or silence came in place of an answer. */
+export class Incomplete extends XinuError {
+  constructor(what: string) {
+    super('provider_error', what);
+  }
+}
 
 export interface Case {
   id: string;
@@ -20,6 +28,10 @@ export interface Case {
   /** `baseline` must pass everywhere; `optional` where the model has what it needs; `study` only records. */
   kind: 'baseline' | 'optional' | 'study';
   needs?: Capability;
+  /** It reads what is there already and sends nothing to a model. */
+  offline?: true;
+  /** It has no meaning at a server that takes no key. */
+  withKey?: true;
   /** Also run on the middle and the strongest model. */
   short?: true;
   /** What the scripted provider answers when the case runs against it. */
@@ -102,12 +114,31 @@ export async function collect(c: Try, r: Partial<ModelRequest>, signal?: AbortSi
   }
   return events;
 }
+/** The provider was not there to be judged. */
+const AWAY: readonly string[] = ['provider_capacity', 'provider_quota', 'timeout'];
 /** The same, for a request that must be accepted. */
 async function ask(c: Try, r: Partial<ModelRequest>): Promise<ModelEvent[]> {
   const events = await collect(c, r);
   const last = events.at(-1);
-  if (last?.type === 'error') assert.fail(`${last.code}: ${last.detail}`);
+  if (last?.type === 'error') {
+    if (AWAY.includes(last.code)) throw new Incomplete(`${last.code}: ${last.detail}`);
+    assert.fail(`${last.code}: ${last.detail}`);
+  }
   assert.equal(last?.type, 'stop');
+  return events;
+}
+
+/** Answers, and refusals that speak of this very request. */
+const TELLING = ['end', 'tool_calls', 'length', 'refused', 'invalid_argument', 'context_too_long'];
+const NO_ROOM = /reasoning used up the output limit/;
+/** The same, for a request whose refusal is a finding too. Throws `Incomplete` when it tells nothing. */
+async function probe(c: Try, r: Partial<ModelRequest>): Promise<ModelEvent[]> {
+  const before = c.lab.sent;
+  const events = await collect(c, r);
+  const last = events.at(-1);
+  if (c.lab.sent === before) throw new Incomplete(`no request was sent: ${codeOf(events)}`);
+  if (!TELLING.includes(codeOf(events)) && !(last?.type === 'error' && NO_ROOM.test(last.detail)))
+    throw new Incomplete(`a request ended with ${codeOf(events)}`);
   return events;
 }
 
@@ -254,16 +285,20 @@ export const CASES: readonly Case[] = [
     },
   },
   {
-    ...{ id: 'B08', what: 'a key that nobody gave out is refused as such', kind: 'baseline' },
+    ...{ id: 'B08', what: 'a key that nobody gave out is refused as such', kind: 'baseline', withKey: true },
     fake: () => [{ events: [{ error: { code: 'provider_auth' } }] }],
     async run(c) {
-      if (c.lab.spec.auth === 'none') return { skipped: 'it takes no key' };
       const events = await collect(c, { chain: [c.lab.strange(c.model.model)], messages: [said('Hello')] });
       assert.equal(codeOf(events), 'provider_auth');
     },
   },
   {
-    ...{ id: 'B10', what: 'the catalogue names the model, its limits and its price', kind: 'baseline' },
+    ...{
+      id: 'B10',
+      what: 'the catalogue names the model, its limits and its price',
+      kind: 'baseline',
+      offline: true,
+    },
     fake: () => [],
     async run(c) {
       const all = await c.lab.host.port('modelClient').catalogue();
@@ -359,10 +394,10 @@ export const CASES: readonly Case[] = [
         ...messages.slice(1),
         end,
       ];
-      const first = await collect(c, { ...more, tools: [STEP], messages: edited });
+      const first = await probe(c, { ...more, tools: [STEP], messages: edited });
       const at = messages.findIndex(hasState);
       const thinner = [...messages.map((m, i) => (i === at ? withoutState(m) : m)), end];
-      const second = at < 0 ? null : await collect(c, { ...more, tools: [STEP], messages: thinner });
+      const second = at < 0 ? null : await probe(c, { ...more, tools: [STEP], messages: thinner });
       return {
         ...{ states, afterEdit: codeOf(first) },
         withoutOneState: second === null ? 'there was none' : codeOf(second),
@@ -382,17 +417,17 @@ export const CASES: readonly Case[] = [
       const seen: Record<string, string | number> = {};
       const messages = [said('What is 17 times 23? Answer with the number alone.')];
       for (const effort of c.model.efforts) {
-        const events = await collect(c, { messages, effort, maxOutputTokens: 4_000 });
+        const events = await probe(c, { messages, effort, maxOutputTokens: 4_000 });
         const output = events.find((e) => e.type === 'usage')?.usage.output ?? 0;
         seen[effort] = `${codeOf(events)}, ${output} output tokens`;
       }
       const [low, high] = [c.model.efforts[0], c.model.efforts.at(-1)];
-      if (low === undefined || high === undefined) return { levels: 'none are stated' };
-      const first = await collect(c, { messages, effort: low, maxOutputTokens: 4_000 });
+      if (low === undefined || high === undefined) throw new Incomplete('no level of effort is stated');
+      const first = await probe(c, { messages, effort: low, maxOutputTokens: 4_000 });
       const next = [...messages, kept(first), said('And 18 times 23?')];
-      seen['changed'] = codeOf(await collect(c, { messages: next, effort: high, maxOutputTokens: 4_000 }));
+      seen['changed'] = codeOf(await probe(c, { messages: next, effort: high, maxOutputTokens: 4_000 }));
       const hard = [said('Plan a seating order for nine guests with six rules of your own, and prove it.')];
-      const tight = await collect(c, { messages: hard, effort: high, maxOutputTokens: 200 });
+      const tight = await probe(c, { messages: hard, effort: high, maxOutputTokens: 200 });
       seen['limit200'] = `${codeOf(tight)}, ${textOf(tight) === '' ? 'no text' : 'some text'}`;
       return seen;
     },

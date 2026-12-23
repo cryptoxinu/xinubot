@@ -82,7 +82,7 @@ export async function liveLab(
 ): Promise<LiveLab> {
   const { key, ledger } = o;
   const baseUrl = o.spec.baseUrl ?? OWN_ADDRESS[o.spec.wire];
-  if (baseUrl === undefined) throw new Error(`${o.spec.slug} needs a base address`);
+  if (baseUrl === undefined) throw new XinuError('invalid_argument', `${o.spec.slug} needs a base address`);
   const spec = { ...o.spec, baseUrl };
   const { slug } = spec;
   const clock = systemClock;
@@ -106,7 +106,7 @@ export async function liveLab(
   });
   const daemon = await f.start([stand, modelsModule()], { clock });
   const { host, store } = f;
-  if (host === null || store === null) throw new Error('the daemon did not start');
+  if (host === null || store === null) throw new XinuError('conflict', 'the daemon did not start');
   const provider: ConfiguredProvider = {
     ...{ slug, wire: spec.wire, baseUrl, auth: spec.auth ?? 'api_key', models: spec.models ?? [] },
   };
@@ -137,7 +137,8 @@ export async function liveLab(
       });
     }
   });
-  if ((await daemon.need('models')) !== 'ready') throw new Error('the model layer did not start');
+  if ((await daemon.need('models')) !== 'ready')
+    throw new XinuError('conflict', 'the model layer did not start');
 
   // The product's own way to a first entry: it reads the catalogue and names a model for each role (rule 29).
   const route = routes.get('GET /models') as RouteHandler<
@@ -159,7 +160,7 @@ export async function liveLab(
     const found = models.find((m) => m.model === wanted[role]);
     if (found !== undefined) roles[role] = found;
     else if (spec.roles?.[role] !== undefined)
-      throw new Error(`${slug} does not list the model ${spec.roles[role]} for ${role}`);
+      throw new XinuError('not_found', `${slug} does not list the model ${spec.roles[role]} for ${role}`);
   }
   profile(strange, 1);
 
@@ -175,6 +176,8 @@ export async function liveLab(
       return Promise.resolve(ticket);
     },
     after(ticket, r) {
+      // It was handed back, so nothing left.
+      if (r === null) lab.sent -= 1;
       ledger.settle(ticket, r?.costMicro ?? 0, r?.assumedFreeMicro);
       const { bytes: size, model } = under.get(ticket) ?? { bytes: 0, model: '' };
       const all = r === null ? 0 : r.usage.input + r.usage.cachedRead + r.usage.cacheWrite;

@@ -28,8 +28,9 @@ It drives the product's own client and adapters, so a case that passes here pass
 | `--settings` | A JSON file with other models, prices or servers. A key in it is refused |
 | `--out` | Writes the results. Ids, numbers and codes only; no prompt, answer, header or key |
 
-Exit code 0: every case that was asked for ran and passed on every provider. 1: something failed, is missing, was not
-run or had no key. At the cap nothing more is sent, also nothing cheaper. 2: it could
+Exit code 0: every case that was asked for ran and passed on every provider. A case counts only when a request left and
+a meaningful answer, or the refusal it expects, came back. An outage, a silence, a skipped case and an answer that says
+nothing are `incomplete`. 1: something failed, is incomplete, is missing, was not run or had no key. At the cap nothing more is sent, also nothing cheaper. 2: it could
 not start.
 
 ## Settings file
@@ -56,6 +57,7 @@ a price). Prices are dollars for a million tokens, in and out, for models that t
 | Q4 cache share, life, recovery | `O02`; the marks and least sizes themselves come from the vendors' pages |
 | Q5 growing, changed and rebuilt history | `H01`, `H02`, `H03` |
 | Q6 forced tool choice, reasoning off, levels, tight limits | `K01`, `K02` |
+| The longest single answer: whether one request reaches the published output limit. No case asks this yet, since it is dear; until it is shown, the limit in `vendor-models.json` is the vendor's word | by hand, see Afterwards |
 | Rule 27 of L04 | row 1 `H02`; 2, 3 and 4 `K01` and `K02`; 5 `B03`; 6 `K01` (`five_marks`) and `O02` |
 
 It tries only the Vercel AI SDK packages, which D06 names. A provider's own search (O03) is
@@ -66,6 +68,9 @@ does not document as free, at their worst case.
 
 The last line counts the refusals that were taken as free and what they would have cost. If an invoice charges for them,
 empty `TAKEN_AS_FREE` in `daemon/src/models/vendor-list.ts`.
+
+If a vendor's single answer ends below its published output limit, cap `maxOutputTokens` to what one answer gives in
+`daemon/data/vendor-models.json`.
 
 Write `docs/plan/spike-results/E1.md` from the table, correct `daemon/data/vendor-models.json` and rule 27 where a row is
 disproved, delete the Keychain items (`security delete-generic-password -s xinu-spike-e1 -a <provider>`), and delete

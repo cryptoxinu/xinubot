@@ -1,3 +1,4 @@
+import { classify, knownCode } from '../../../daemon/src/models/errors.ts';
 import { SHIPPED, assumedFree, unbilled } from '../../../daemon/src/models/vendor-list.ts';
 import type { JSONSchema, ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -145,15 +146,21 @@ function headers(wire: Wire, key: string | null): Record<string, string> {
   return wire === 'google' ? { ...json, 'x-goog-api-key': key } : { ...json, authorization: `Bearer ${key}` };
 }
 
-/** The provider's short code of a refusal; never its message, which can quote the request. */
-const shortCode = (body: string): string =>
-  /"(?:code|type|status)"\s*:\s*"(?!error")([a-zA-Z][\w.-]{2,50})"/.exec(body)?.[1] ?? 'no code';
+const shortCode = (body: string): string => knownCode(body) ?? 'no code';
+
+/** `telling`: an answer, or a refusal of what was asked for. An outage, a limit or silence says nothing about it. */
+export interface Heard {
+  said: string;
+  telling: boolean;
+}
+/** Each format's own sign that an answer is over. */
+const OVER = /"(?:stop_reason|finish_reason|finishReason)"\s*:\s*"|"response\.(?:completed|incomplete)"/;
 
 /**
  * One such request. The most it can cost is booked, because its usage is not read; nothing is booked for a refusal that
  * the vendor's own pages call free, and one at the door is counted apart.
  */
-export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<string> {
+export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<Heard> {
   const { wire, baseUrl } = lab.spec;
   const body = JSON.stringify(bodyOf(wire, m, a));
   const u = { requestBytes: Buffer.byteLength(body), ratio: lab.ratio(m.model), maxOutputTokens: LIMIT };
@@ -170,14 +177,19 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<string
     if (!res.ok) {
       if (unbilled(SHIPPED, lab.spec, { status: res.status })) cost = 0;
       else if (assumedFree(res.status)) [cost, free] = [0, worst.micro];
-      return `refused: ${res.status} ${shortCode(text)}`;
+      return {
+        said: `refused: ${res.status} ${shortCode(text)}`,
+        telling:
+          classify({ status: res.status, headers: res.headers, body: text }, 0).code === 'invalid_argument',
+      };
     }
     if (/"type"\s*:\s*"error"|"error"\s*:\s*\{/.test(text))
-      return `refused in the stream: ${shortCode(text)}`;
+      return { said: `refused in the stream: ${shortCode(text)}`, telling: false };
+    if (!OVER.test(text)) return { said: 'an answer without an end', telling: false };
     const call = /"tool_use"|"function_call"|"functionCall"|"tool_calls"\s*:\s*\[\s*\{/.test(text);
-    return `accepted, ${call ? 'called the tool' : 'no call'}`;
+    return { said: `accepted, ${call ? 'called the tool' : 'no call'}`, telling: true };
   } catch (e) {
-    return `no answer: ${e instanceof Error ? e.name : 'unknown'}`;
+    return { said: `no answer: ${e instanceof Error ? e.name : 'unknown'}`, telling: false };
   } finally {
     lab.ledger.settle(ticket, cost, free);
   }
