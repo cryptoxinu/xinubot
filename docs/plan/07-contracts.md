@@ -961,7 +961,8 @@ the account and holds only its small records.
 |---|---|---|
 | `/Library/Application Support/XinuHost/acts/<uid>.jsonl` | `xinu-install` | One line for each act of the operator: `{ n, kind, at }`, `kind` one of `stopped`, `started`, `updated`, `limits`, `exported`, `removed`. The helper reads it and hands new lines to the daemon |
 | `<dataRoot>/run/status.json` | The helper | What `list` shows: `{ state, appVersion, startedAt, lastBackupAt?, lastSet?, needsSignIn, actsWritten }`, where `actsWritten` is the number of the last operator act in the audit log and `lastSet` the name of the newest backup set. `state` is one of `running`, `starting`, `stopped`, `locked`, `needs_operator`, `fault:<health component>`. The command reads it as untrusted input and prints only values from these lists and well-formed times and versions |
-| `/Library/Application Support/XinuHost/host.json` | `xinu-install` | `{ reserveMB, diskFloorGB, accepted: string[] }`: the memory the operator reserved for all installations, the host's disk floor, and the listeners the operator accepted at `add` |
+| `/Library/Application Support/XinuHost/host.json` | `xinu-install` | `{ reserveMB, diskFloorGB, accepted: string[], ownPushKeyId? }`: the memory the operator reserved for all installations, the host's disk floor, the listeners the operator accepted at `add`, and the id of the push key of the operator's own installation, which a hosted one refuses to store. Readable by every account; it holds nothing secret |
+| `/Library/Application Support/XinuHost/previous/` | `xinu-install update` | With slots, the last good build of the apps, kept once and owned by root. `previous/snapshot/` of section 12 stays under each `dataRoot` |
 
 **The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator. It is part of the
 signed app and talks to no daemon.

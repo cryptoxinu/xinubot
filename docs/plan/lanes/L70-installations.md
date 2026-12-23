@@ -37,6 +37,8 @@ own model key. No lane of the owner's own phase that is ready waits for a slice 
 - `07-contracts.md` section 13 in full; section 12; section 11, the rows on quotas and the free disk floor.
 - `06-verification.md` section 4.15 and journey S30; `ST-160` to `ST-173`.
 - `spike-results/E13.md`.
+- `CHANGES.md`, entries 80 to 89: what the earlier lanes left open for this one. Where one was not taken up, this
+  lane makes that change itself and says so in its hand-over.
 - "Interfaces" of L01 (`Host.health`, the data folder check), L02 (rule 1, the port; `Host` list; the QR payload), L08
   (`system` operations, rules 1 to 4, 19 and 23, `xinu-stop`, the posture check), L09 (rules 1, 28 and 30; "Set up"),
   L34 (`Destination`, `claim.age`, rule 22), and for L70c of L33 (the update flow, the snapshot).
@@ -106,7 +108,7 @@ No new table. `meta.hosted_notice` and `meta.operator_acts_n` are `metadata`.
 
 | # | Rule |
 |---|---|
-| 1 | **Slot or defaults** (R-242). The helper reads `system.slot` once at start and gives it to the daemon in the start arguments it already checks. With no slot file on the machine the defaults hold. With slot files for other accounts and none for this one, nothing starts and Xinu Host says "This installation is not set up for this account". |
+| 1 | **Slot or defaults** (R-242). The helper reads the slot file once at start and gives the data root, the port and the published name to the daemon in the start arguments it already checks; the daemon reads the rest through `system.slot`. With no slot file on the machine the defaults hold. With slot files for other accounts and none for this one, nothing starts and Xinu Host says "This installation is not set up for this account". |
 | 2 | **Mismatch.** A slot whose `uid` is not the running account, or whose `dataVolume` is not the volume that holds `dataRoot`, stops the start with the reason `slot`. It is not counted as a crash and not tried again until the file changes. |
 | 3 | **The installation cannot write its slot.** The file belongs to root. The helper never asks for more rights, and a slot that the account itself can write is a posture fault. |
 | 4 | **Port.** The gateway listens on `slot.port` and accepts the `Host` values `127.0.0.1:<port>`, `localhost:<port>` and `slot.serveName` only. A taken port stops the start as today (SEC-010). The QR payload's `host` is `slot.serveName`. |
@@ -135,7 +137,7 @@ No new table. `meta.hosted_notice` and `meta.operator_acts_n` are `metadata`.
 | 27 | **Backups apart** (SEC-279). A destination whose claim names another install id is refused, and a restore whose set names another install id than the slot's installation expects, or into a data folder that is not empty, is refused before a file is placed. This is L34's rule 22 with the slot added. |
 | 28 | **`update`** (R-249 rule 4), after the checks of SEC-144: write the act for every slot; stop all; each takes its snapshot; replace the one copy of the app; start slot 1 and wait for health; then start the others in slot order, each waiting for the one before. |
 | 29 | **A failed update.** If slot 1 is not healthy within 3 minutes, the previous app is put back and every installation starts on it; no hosted one has started on the new build. If a later one fails, it is restored from its snapshot, stays down as `needs_operator`, and the rest go on. |
-| 30 | **One previous build.** With slots, the previous build of the app is kept once, by root, beside the slots. Each installation keeps only its own snapshot. |
+| 30 | **One previous build.** With slots, the previous build of the app is kept once, by root, in `/Library/Application Support/XinuHost/previous/`. Each installation keeps only its own snapshot. |
 | 31 | **Move.** `export` here; `add` on the other machine; the restore of L34 there, typed in by the person with their recovery key; `remove` here. The person pairs again and signs in to every account again, as after any restore. |
 | 32 | **`remove`** (R-249 rule 6). Write the act and wait up to 30 seconds for the push; stop; ask the daemon's own removal of each connection to finish for up to 5 minutes (SEC-156); delete the volume, the account with its Keychain and home, the slot, the acts file, the login item, the snapshot and the sets in folders the command made; print the published port, the share and the rule for the operator to end, and what remains with other parties. |
 | 33 | **Apart** (R-249 rule 7). No route, event, card or tool takes or returns an install id other than its own, and no tool can name another installation's port or address: the proxy refuses the host's own addresses. |
