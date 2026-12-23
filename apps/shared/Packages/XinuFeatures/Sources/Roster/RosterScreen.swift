@@ -24,7 +24,7 @@ public struct RosterScreen: View {
         if let name = section.name {
           Section(name) { rows(section.entries) }
         } else {
-          rows(section.entries)
+          Section { rows(section.entries) }.listSectionSeparator(.hidden)
         }
       }
       if !model.hidden.isEmpty {
@@ -41,6 +41,8 @@ public struct RosterScreen: View {
       }
     }
     .listStyle(.plain)
+    // On the list alone: further out it would take the place of the banner's.
+    .accessibilityIdentifier("roster")
     .overlay { if model.isLoaded, model.sections.isEmpty, model.hidden.isEmpty { empty } }
     .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: model.workspace) }
     .navigationTitle("Bots")
@@ -49,7 +51,6 @@ public struct RosterScreen: View {
     } message: {
       Text("Here is the newest one. Make your change again if you still want it.")
     }
-    .accessibilityIdentifier("roster")
   }
 
   private var lost: Binding<Bool> {
