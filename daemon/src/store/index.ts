@@ -191,33 +191,17 @@ function txOf(o: Open): Tx {
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
-    savepoint: (fn) => (o.live ? part(o, fn) : fail('conflict', 'the transaction has ended')),
+    savepoint: (fn) => {
+      usable(o);
+      return whole(o, () => {
+        const result = fn();
+        if (result instanceof Promise) throw new TypeError('the work of a transaction must be synchronous');
+        return result;
+      });
+    },
   };
   OPEN.set(t, o);
   return t;
-}
-
-/** A part of a transaction that can fail alone: its rows, its events and what it left for the commit go together. */
-function part<T>(o: Open, fn: () => T): T {
-  const events = o.events.length;
-  const states = o.states.length;
-  const commits = o.afterCommit.length;
-  const rollbacks = o.afterRollback.length;
-  o.db.exec('SAVEPOINT part');
-  try {
-    const result = fn();
-    if (result instanceof Promise) throw new TypeError('the work of a transaction must be synchronous');
-    o.db.exec('RELEASE part');
-    return result;
-  } catch (e) {
-    o.db.exec('ROLLBACK TO part');
-    o.db.exec('RELEASE part');
-    o.events.length = events;
-    o.states.length = states;
-    o.afterCommit.length = commits;
-    for (const undo of o.afterRollback.splice(rollbacks)) undo();
-    throw e;
-  }
 }
 
 class SqliteStore implements OpenedStore {

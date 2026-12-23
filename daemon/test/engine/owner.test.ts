@@ -175,7 +175,7 @@ test('wait.unknown_send', async (t) => {
 
       const read = readNext(x);
       if (how === 'the wait ends') {
-        await x.clock.advance(24 * HOUR);
+        await x.clock.jump(24 * HOUR);
         await rest();
         assert.equal(x.worker.seen.at(-1)?.resumed?.by, 'expired');
         assert.equal(x.state(action.id), 'unconfirmed');
