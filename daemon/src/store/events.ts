@@ -38,7 +38,7 @@ export function append(o: Open, e: NewEvent): EventRow {
   return row;
 }
 
-const toEvent = (r: Row): EventRow => ({
+export const eventRow = (r: Row): EventRow => ({
   seq: num(r, 'seq'),
   ...(r['thread_id'] === null ? {} : { threadId: text(r, 'thread_id'), tseq: num(r, 'tseq') }),
   type: text(r, 'type') as EventType,
@@ -56,5 +56,5 @@ export function readEvents(
       : db
           .prepare('SELECT * FROM events WHERE thread_id = ? AND seq > ? ORDER BY tseq LIMIT ?')
           .all([q.threadId, q.after, q.limit]);
-  return rows.map(toEvent);
+  return rows.map(eventRow);
 }

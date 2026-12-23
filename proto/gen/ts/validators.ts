@@ -11668,7 +11668,7 @@ validate297.errors = vErrors;
 return errors === 0;
 }
 
-const schema131 = {"type":"object","additionalProperties":false,"required":["prompt","allowFreeText"],"properties":{"prompt":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"allowFreeText":{"type":"boolean"}}};
+const schema131 = {"type":"object","additionalProperties":false,"required":["prompt","allowFreeText"],"properties":{"prompt":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"allowFreeText":{"type":"boolean"},"answer":{"type":"string"}}};
 
 function validate305(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -11683,7 +11683,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "prompt") || (key0 === "options")) || (key0 === "allowFreeText"))){
+if(!((((key0 === "prompt") || (key0 === "options")) || (key0 === "allowFreeText")) || (key0 === "answer"))){
 validate305.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -11742,6 +11742,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.answer !== undefined){
+const _errs10 = errors;
+if(typeof data.answer !== "string"){
+validate305.errors = [{instancePath:instancePath+"/answer",schemaPath:"#/properties/answer/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -18617,7 +18630,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "prompt") || (key0 === "options")) || (key0 === "allowFreeText"))){
+if(!((((key0 === "prompt") || (key0 === "options")) || (key0 === "allowFreeText")) || (key0 === "answer"))){
 validate536.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -18676,6 +18689,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.answer !== undefined){
+const _errs10 = errors;
+if(typeof data.answer !== "string"){
+validate536.errors = [{instancePath:instancePath+"/answer",schemaPath:"#/properties/answer/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

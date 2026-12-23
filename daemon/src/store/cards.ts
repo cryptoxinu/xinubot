@@ -31,7 +31,7 @@ const ENGINE_ONLY: readonly CardKind[] = [
 ];
 
 /** A card as clients see it. */
-function wire(r: Row): CardRecord {
+export function cardRecord(r: Row): CardRecord {
   return {
     ...{ id: text(r, 'id'), threadId: text(r, 'thread_id'), kind: text(r, 'kind'), state: text(r, 'state') },
     ...{ body: json(r, 'body'), createdBy: text(r, 'created_by') },
@@ -45,7 +45,7 @@ function announce(o: Open, type: 'card.created' | 'card.updated', id: string): v
   const row = o.db.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
   if (row === undefined) return fail('not_found', 'no such card');
   o.inboxTouched = true;
-  append(o, { type, threadId: text(row, 'thread_id'), payload: { card: wire(row) } });
+  append(o, { type, threadId: text(row, 'thread_id'), payload: { card: cardRecord(row) } });
 }
 
 export function putCard(o: Open, c: NewCard): string {

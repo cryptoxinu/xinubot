@@ -9,7 +9,7 @@ import { type DataDir, touchPrivate } from './datadir.ts';
 import type { SqlDriver, Statement } from './driver.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
 import { type NewEvent, append, readEvents } from './events.ts';
-import { noteInbox } from './inbox.ts';
+import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
@@ -26,10 +26,14 @@ import {
 } from './tx.ts';
 
 export type { BlobStore } from './blobs.ts';
+export { cardRecord } from './cards.ts';
+export { eventRow } from './events.ts';
+export { cardWaits } from './inbox.ts';
 export type { CardContent, CardPatch, NewCard } from './cards.ts';
 export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
+export type { InboxCounts } from './inbox.ts';
 export type { NewMessage, OwnerMessage } from './messages.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
@@ -63,6 +67,8 @@ export interface Store {
   onCommit(fn: (events: EventRow[]) => void): () => void;
   ownerState(q: { after: number } | { key: string }): OwnerStateRow[];
   onState(fn: (rows: OwnerStateRow[]) => void): () => void;
+  /** What waits for the owner, as this device may see it (R-127). */
+  inbox(deviceId: string): InboxCounts;
 }
 export interface OpenedStore extends Store {
   close(): void;
@@ -333,6 +339,10 @@ class SqliteStore implements OpenedStore {
   onState(fn: (rows: OwnerStateRow[]) => void): () => void {
     this.#states.add(fn);
     return () => this.#states.delete(fn);
+  }
+
+  inbox(deviceId: string): InboxCounts {
+    return countInbox(this.#db, deviceId);
   }
 
   close(): void {

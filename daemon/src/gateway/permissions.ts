@@ -1,0 +1,127 @@
+import type { DeviceKind, RouteId } from '@xinu/proto';
+
+/**
+ * What a route is for. `read` and `talk` are open to a command line, `less` is what takes power away, `key` needs an
+ * approval key, `write` is every other change.
+ */
+type Use = 'open' | 'read' | 'talk' | 'less' | 'write' | 'key' | 'ledger' | 'node';
+
+/** Every route by name, so that a new one does not compile before somebody has decided. */
+const USES: Readonly<Record<RouteId, Use>> = {
+  'POST /pair/complete': 'open',
+  'GET /pair/status': 'open',
+  'POST /hello': 'open',
+  'POST /hooks/{hook}': 'open',
+  'GET /snapshot': 'read',
+  'GET /sync': 'read',
+  'POST /sync/ledger': 'ledger',
+  'GET /state': 'read',
+  'PUT /state/{key}': 'write',
+  'GET /backup': 'read',
+  'POST /backup/run': 'write',
+  'POST /backup/test': 'write',
+  'WS /stream': 'read',
+  'WS /node': 'node',
+  'POST /threads': 'talk',
+  'GET /threads/{id}/events': 'read',
+  'POST /threads/{id}/reset': 'talk',
+  'PUT /threads/{id}/model': 'write',
+  'POST /threads/{id}/messages': 'talk',
+  'POST /runs/{id}/steer': 'talk',
+  'POST /runs/{id}/cancel': 'talk',
+  // A command line answers a `question` or a `notice` only: `mayAnswer`.
+  'POST /cards/{id}/answer': 'talk',
+  'POST /cards/{id}/notify': 'write',
+  'POST /cards/{id}/seen': 'talk',
+  'POST /drafts/{id}/prepare': 'write',
+  // A deny needs no key; any other decision does, and the gateway looks for it in the body.
+  'POST /actions/{id}/decision': 'less',
+  'POST /actions/{id}/resolve': 'key',
+  'POST /grants/{id}/revoke': 'less',
+  'POST /limits/raise': 'key',
+  'GET /audit': 'read',
+  'GET /audit/head': 'read',
+  'GET /inbox': 'read',
+  'GET /setup': 'read',
+  'GET /tasks': 'read',
+  'POST /tasks/{id}/cancel': 'write',
+  'GET /bots': 'read',
+  'GET /bots/{slug}': 'read',
+  'POST /bots/{slug}/files': 'write',
+  'POST /bots/{slug}/archive': 'write',
+  'DELETE /bots/{slug}': 'write',
+  'GET /home/file': 'read',
+  'POST /home/file': 'write',
+  'GET /home/history': 'read',
+  'POST /home/revert': 'write',
+  'POST /imports': 'write',
+  'GET /imports/{id}': 'read',
+  'GET /extensions': 'read',
+  'DELETE /extensions/{id}': 'write',
+  'GET /proposals': 'read',
+  'POST /proposals/{id}/resolve': 'write',
+  'GET /policy': 'read',
+  'POST /policy/pending': 'write',
+  'POST /policy/confirm': 'key',
+  'GET /memory/search': 'read',
+  'POST /memory/forget': 'write',
+  'POST /memory/purge': 'key',
+  'GET /entities': 'read',
+  'POST /entities/{id}/merge': 'write',
+  'POST /entities/{id}/split': 'write',
+  'POST /entities/{id}/voice': 'write',
+  'GET /trackers/{space}/{slug}': 'read',
+  'POST /trackers/{space}/{slug}/records': 'write',
+  'GET /wiki/{space}': 'read',
+  'GET /wiki/{space}/{kind}/{slug}': 'read',
+  'POST /wiki/{space}/sources': 'write',
+  'PUT /wiki/{space}/{kind}/{slug}': 'write',
+  'POST /wiki/{space}/{kind}/{slug}/undo': 'write',
+  'POST /records/{id}/undo': 'write',
+  'GET /records/{id}/history': 'read',
+  'GET /automations': 'read',
+  'PUT /automations/{bot}/{slug}': 'write',
+  'POST /automations/{bot}/{slug}/state': 'write',
+  'POST /automations/enable': 'key',
+  'POST /automations/{bot}/{slug}/run': 'write',
+  'GET /accounts': 'read',
+  'POST /accounts': 'write',
+  'DELETE /accounts/{id}': 'write',
+  'POST /accounts/{id}/oauth/start': 'write',
+  'POST /accounts/{id}/oauth/finish': 'write',
+  'POST /accounts/{id}/reauth': 'write',
+  'POST /accounts/{id}/pause': 'less',
+  'GET /usage': 'read',
+  'GET /models': 'read',
+  'GET /prices': 'read',
+  'POST /prices': 'write',
+  'GET /health': 'read',
+  'POST /pause': 'less',
+  'POST /resume': 'key',
+  // Blobs stand with the read routes in the table of L02, uploads included.
+  'POST /blobs': 'read',
+  'GET /blobs/{sha}': 'read',
+  'POST /push/register': 'write',
+  'WS /live/{leaseId}': 'write',
+  'POST /secrets/{name}': 'write',
+  'GET /devices': 'read',
+  'POST /devices/enrol': 'key',
+  'POST /devices/{id}/revoke': 'less',
+  'POST /devices/{id}/drop-approval': 'less',
+};
+
+const APP: ReadonlySet<Use> = new Set<Use>(['read', 'talk', 'less', 'write', 'key', 'ledger']);
+const KINDS: Readonly<Record<DeviceKind, ReadonlySet<Use>>> = {
+  phone: APP,
+  mac: APP,
+  cli: new Set<Use>(['read', 'talk', 'less', 'ledger']),
+  node: new Set<Use>(['node']),
+};
+
+/** Whether a device of this kind may call the route at all. The default is to refuse. */
+export function mayCall(kind: DeviceKind, route: RouteId): boolean {
+  return KINDS[kind].has(USES[route]);
+}
+
+/** Phone and Mac show the owner what they sign and report presence; a command line does neither. */
+export const isApp = (kind: DeviceKind): boolean => kind === 'phone' || kind === 'mac';

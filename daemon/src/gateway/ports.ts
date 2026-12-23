@@ -1,0 +1,201 @@
+import type {
+  ApprovalBody,
+  CardKind,
+  CardRecord,
+  ClientEntry,
+  DateRow,
+  DeviceRecord,
+  HealthComponent,
+  Json,
+  MissedEntry,
+  OwnerBody,
+  OwnerSigned,
+  PairingOffer,
+  Proof,
+  SignedAuthority,
+  SignedPairing,
+} from '@xinu/proto';
+import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
+import { Registry } from '../registry.ts';
+import type { OpAnswer, TransientOp, Tx } from '../store/index.ts';
+
+/** The daemon's own key, loaded at the start. */
+export interface IdentityKey {
+  /** The 65-byte point as base64url. */
+  publicKey(): string;
+  /** ECDSA P-256 with SHA-256: `r` and `s`, 64 bytes. */
+  sign(data: Uint8Array): Uint8Array;
+}
+
+/** Built in L08. `confirm` is true once its key is active. */
+export interface PairingHost {
+  confirm(p: {
+    request: SignedPairing;
+    deviceId: string;
+    daemonPub: string;
+    sixDigits: string;
+  }): Promise<boolean>;
+  enrol(p: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }): Promise<boolean>;
+  forget(deviceId: string, keyIds: string[]): Promise<void>;
+  /** `activates`: the replacement whose sign-in is complete. */
+  retire(keyId: string, activates?: string): Promise<void>;
+}
+
+export interface PairingService {
+  begin(): { code: string; qr: string; expiresAt: number };
+  cancel(deviceId?: string): void;
+  openOffer(o: PairingOffer): { deviceId: string; daemonPub: string; sixDigits: string; expiresAt: number };
+  /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
+  hostSaidYes(deviceId: string, keyId?: string): Promise<'active' | 'declined'>;
+  /** Null: the owner declined. */
+  confirmOffer(deviceId: string, hostTag: string | null): Promise<'active' | 'declined'>;
+}
+
+/** L06; runs in the transaction of `Store.runOp`. */
+export interface DecisionPort {
+  decide(
+    t: Tx,
+    d: {
+      deviceId: string;
+      actionId: string;
+      decision: ApprovalBody['decision'];
+      authority: SignedAuthority;
+      grant?: SignedAuthority;
+    },
+  ): DecidedAction;
+  deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
+}
+/** What the gateway reads of the row that a decision returns. */
+export interface DecidedAction {
+  id: string;
+  undoUntil?: number;
+}
+
+/** L08: `system.secret_put`. */
+export interface SecretCarrier {
+  put(name: string, value: string): Promise<void>;
+}
+
+/** L34. Until then nothing is pending, nothing is recorded and `/sync/ledger` is `unsupported`. */
+export interface LedgerPort {
+  pending(deviceId: string): boolean;
+  deviceRevoked(t: Tx, deviceId: string, keyIds: string[]): void;
+  revoked(deviceId: string, keyId: string): boolean;
+  keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void;
+  /** L06, when `mac_approval_on_host` goes out of force. */
+  hostApprovalOff(t: Tx, itemId: string): void;
+  apply(t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] };
+  since(n: number): { ledgerN: number; missed: MissedEntry[] };
+  proof(id: string): Proof | null;
+}
+
+export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
+export interface DeviceService {
+  list(): DeviceRecord[];
+  revoke(deviceId: string, by: string): void;
+  dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
+  /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
+  onRevoked(fn: OnRevoked): void;
+}
+
+export interface OwnerSignedCheck {
+  /** The one check of an `OwnerSigned` body, also for one that came on no route (L06). */
+  check<K extends OwnerBody['kind']>(
+    t: Tx,
+    s: OwnerSigned,
+    kinds: readonly K[],
+    callerId?: string,
+  ): Extract<OwnerBody, { kind: K }>;
+}
+
+/** L19a. Null: nothing is certain to come. */
+export interface NextDelivery {
+  at(): number | null;
+}
+/** L06. False until then. */
+export interface HostApproval {
+  allowed(): boolean;
+}
+export interface Presence {
+  active(): { deviceId: string; canApprove: boolean; since: number }[];
+}
+/** L09b. */
+export interface NotifyPort {
+  cardAgain(cardId: string): Promise<{ deviceId: string; at: number }[]>;
+}
+/** L03: `GET /usage`. */
+export interface UsagePort {
+  report(): Json;
+}
+/** L08: what only the helper knows, for `GET /health`. */
+export interface HealthParts {
+  components(): HealthComponent[];
+  dates(): DateRow[];
+}
+/** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
+export interface DeltaSink {
+  push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+}
+
+/** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat calls `present` alone. */
+export interface TransientHandler<Q> {
+  run(q: Q, c: CallContext): Promise<OpAnswer>;
+  present(op: TransientOp, c: CallContext): OpAnswer;
+}
+
+/** A socket after its signed challenge. */
+export interface NodeSocket {
+  readonly params: Readonly<Record<string, string>>;
+  send(text: string): void;
+  onMessage(fn: (text: string) => void): void;
+  onClose(fn: () => void): void;
+  close(code: number): void;
+}
+export interface SocketHandler {
+  open(s: NodeSocket, c: CallContext): void;
+}
+export type SocketRoute = '/node' | '/live/{leaseId}';
+
+/** What `client_ops` keeps of an answer that hands content back. */
+export type AnswerRef = { ref: string; id: string };
+export type CardAnswer = (
+  t: Tx,
+  card: CardRecord,
+  answer: Json,
+  c: CallContext,
+) => 'final' | 'stays' | { stays: AnswerRef };
+export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
+/** Does what a button of a `notice` asks, in the transaction of the answer. */
+export type NoticeAct = (t: Tx, card: CardRecord, action: 'undo' | 'raise', c: CallContext) => void;
+
+export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
+export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
+export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
+export const answerRefs = new Registry<string, ExpandRef>('answer reference');
+export const noticeActs = new Registry<string, NoticeAct>('notice');
+
+declare module '../host.ts' {
+  interface PortMap {
+    // Required.
+    identity: IdentityKey;
+    engine: EngineControl;
+    audit: AuditSink;
+    // Of later lanes. A route that needs one answers `unsupported` until it is there.
+    pairingHost: PairingHost;
+    secretCarrier: SecretCarrier;
+    decision: DecisionPort;
+    hostApproval: HostApproval;
+    ledgerPort: LedgerPort;
+    nextDelivery: NextDelivery;
+    notify: NotifyPort;
+    usage: UsagePort;
+    healthParts: HealthParts;
+    // Provided by the gateway.
+    devices: DeviceService;
+    ownerSigned: OwnerSignedCheck;
+    presence: Presence;
+    pairing: PairingService;
+    deltas: DeltaSink;
+    gateway: { listen(): Promise<() => Promise<void>> };
+  }
+}

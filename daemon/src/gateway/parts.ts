@@ -1,0 +1,36 @@
+import type { Json } from '@xinu/proto';
+import type { Host } from '../host.ts';
+import type { Mutations } from '../routes.ts';
+import type { Devices } from './devices.ts';
+import type { Offers } from './offers.ts';
+import type { OwnerSignedBodies } from './owner-signed.ts';
+import type { Pairing } from './pairing.ts';
+import type { PresenceBook } from './presence.ts';
+import type { Streams } from './stream.ts';
+import type { Sync } from './sync.ts';
+
+/** What the parts of the gateway share. The host is asked for only after `wire`. */
+export interface Parts {
+  host: () => Host;
+  devices: Devices;
+  offers: Offers;
+  ownerSigned: OwnerSignedBodies;
+  pairing: Pairing;
+  presence: PresenceBook;
+  sync: Sync;
+}
+
+/** What exists once the daemon serves. */
+export interface Serving extends Parts {
+  mutations: Mutations;
+  streams: Streams;
+}
+
+/** Where the gateway listens and under which names it is reached. */
+export interface Address {
+  port: number;
+  /** The name of this Mac on the private network, from Xinu Host. */
+  name?: string;
+}
+
+export const asJson = (v: object): Json => v as unknown as Json;

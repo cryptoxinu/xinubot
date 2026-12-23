@@ -5,9 +5,20 @@ import type { CallContext, Clock } from './ports.ts';
 import { Registry } from './registry.ts';
 import type { ClientOp, OpAnswer, Store, Tx } from './store/index.ts';
 
+/** What the gateway hands to a handler as `q`, checked against the schema of the route. */
+export interface RouteInput<B = unknown, Q = unknown> {
+  params: Readonly<Record<string, string>>;
+  query: Q;
+  body: B;
+}
+
 export interface RouteHandler<Q, R> {
   /** Slow work before the transaction. */
   prepare?(q: Q, c: CallContext): Promise<unknown>;
+  /** Takes back what `prepare` did when the transaction did not commit. */
+  undo?(prepared: unknown, c: CallContext): Promise<void> | void;
+  /** What the client gets for a stored response, at the first answer and at each repeat. It only reads. */
+  present?(t: Tx, r: R, c: CallContext): Json;
   /** After the commit. The answer waits for it, a repeated one too, so it does nothing when its work is done. */
   after?(r: R, c: CallContext): Promise<void> | void;
   /** For a mutation this runs inside `runOp`. */
@@ -37,7 +48,13 @@ export class Mutations {
     this.#need = o.need;
   }
 
-  async answer(op: ClientOp, q: unknown, c: CallContext): Promise<OpAnswer & { repeated: boolean }> {
+  /** `first` runs in the transaction before the handler, and not for a repeat. */
+  async answer(
+    op: ClientOp,
+    q: unknown,
+    c: CallContext,
+    first: (t: Tx) => void = () => undefined,
+  ): Promise<OpAnswer & { repeated: boolean }> {
     const h = routes.get(op.route);
     const module = routes.moduleOf(op.route);
     if (h === undefined || module === null) throw new XinuError('not_found', 'no such route');
@@ -46,10 +63,17 @@ export class Mutations {
     if ((before === null || h.after !== undefined) && (await this.#need(module)) === 'off')
       throw new XinuError('tool_failed', `${module} is switched off`);
     const prepared = before === null ? await h.prepare?.(q, c) : undefined;
-    const answer = this.#store.runOp(op, (t) => {
-      const { status, response } = h.handle(t, q, c, prepared);
-      return { status, response: response as Json };
-    });
+    let answer: OpAnswer & { repeated: boolean };
+    try {
+      answer = this.#store.runOp(op, (t) => {
+        first(t);
+        const { status, response } = h.handle(t, q, c, prepared);
+        return { status, response: response as Json };
+      });
+    } catch (e) {
+      if (before === null) await h.undo?.(prepared, c);
+      throw e;
+    }
     if (h.after !== undefined) await this.#finish(op, () => h.after?.(answer.response, c));
     return answer;
   }

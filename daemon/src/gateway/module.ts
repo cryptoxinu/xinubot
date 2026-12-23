@@ -1,0 +1,118 @@
+import { createServer } from 'node:net';
+import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { Mutations } from '../routes.ts';
+import { Devices } from './devices.ts';
+import { HostCalls } from './host-calls.ts';
+import { Offers } from './offers.ts';
+import { OwnerSignedBodies } from './owner-signed.ts';
+import { Pairing } from './pairing.ts';
+import type { Address, Parts, Serving } from './parts.ts';
+import { PresenceBook } from './presence.ts';
+import { mountCards } from './routes/cards.ts';
+import { mountDevices } from './routes/devices.ts';
+import { mountReads } from './routes/read.ts';
+import { mountSystem } from './routes/system.ts';
+import { mountTalk } from './routes/talk.ts';
+import { GatewayServer, portTaken } from './server.ts';
+import { Streams } from './stream.ts';
+import { Sync } from './sync.ts';
+
+/** Step `guard`: whether the port is free, before anything is touched. It is tried once more when the daemon serves. */
+export async function checkPort(port: number): Promise<void> {
+  const probe = createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once('error', (e: NodeJS.ErrnoException) => reject(e.code === 'EADDRINUSE' ? portTaken(port) : e));
+    probe.listen({ port, host: '127.0.0.1' }, resolve);
+  });
+  await new Promise((resolve) => probe.close(resolve));
+}
+
+/** The one way into the daemon from outside: devices, their requests and their streams. */
+export function gatewayModule(o: { address: Address; release: boolean }): DaemonModule {
+  let host: Host;
+  let startedAt = 0;
+  let calls: HostCalls;
+  let pairing: Pairing;
+  let devices: Devices;
+  let offers: Offers;
+  let parts: Parts;
+  let serving: Serving | null = null;
+  let server: GatewayServer | null = null;
+  const h = (): Host => host;
+
+  async function listen(): Promise<() => Promise<void>> {
+    const mutations = new Mutations({
+      ...{ store: host.store, clock: host.clock },
+      need: (m) => host.need(m),
+    });
+    const streams = new Streams({ host, devices, presence: parts.presence });
+    serving = { ...parts, mutations, streams };
+    server = new GatewayServer({ parts: serving, address: o.address, startedAt });
+    await server.listen();
+    const here = server;
+    devices.watchLate();
+    devices.sendHostCalls();
+    return async () => {
+      pairing.close();
+      await here.stop();
+      streams.close();
+    };
+  }
+
+  return {
+    name: 'gateway',
+    core: true,
+    requires: ['identity', 'engine', 'audit'],
+    wire(given) {
+      host = given;
+      startedAt = host.clock.now();
+      const newId = idMaker(host.clock);
+      const newDeviceId = (): string => newId('dev');
+      const ownerSigned = new OwnerSignedBodies({
+        clock: host.clock,
+        hostApproval: () => host.optional('hostApproval'),
+      });
+      const presence: PresenceBook = new PresenceBook({
+        clock: () => host.clock,
+        canApprove: (id) =>
+          host.store.readTx((r) => {
+            const d = devices.find(r, id);
+            return d !== null && devices.approvalKey(r, d) !== null;
+          }),
+      });
+      calls = new HostCalls(h);
+      devices = new Devices({ host: h, presence, calls });
+      offers = new Offers({ host: h, devices, newDeviceId });
+      const address = (): string => {
+        const port = server?.port ?? o.address.port;
+        return o.address.name ?? `127.0.0.1:${port}`;
+      };
+      pairing = new Pairing({ host: h, devices, offers, newDeviceId, address, release: o.release });
+      parts = { host: h, devices, offers, ownerSigned, pairing, presence, sync: new Sync(h) };
+
+      host.provide('devices', devices);
+      host.provide('ownerSigned', ownerSigned);
+      host.provide('presence', presence);
+      host.provide('pairing', pairing);
+      host.provide('deltas', { push: (d) => serving?.streams.push(d) });
+      host.provide('gateway', { listen });
+      mountReads(parts);
+      mountTalk(parts);
+      mountCards(parts);
+      mountDevices(parts);
+      mountSystem(parts);
+    },
+    /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
+    reconcile() {
+      offers.settle();
+      devices.dropLate();
+      return Promise.resolve();
+    },
+    stop() {
+      calls.close();
+      devices.close();
+      return Promise.resolve();
+    },
+  };
+}

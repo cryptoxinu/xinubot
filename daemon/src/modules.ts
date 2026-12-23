@@ -1,3 +1,7 @@
+import { BUILD_KIND } from './build-info.ts';
+import { development } from './dev/index.ts';
+import { gatewayModule } from './gateway/module.ts';
+import type { Address } from './gateway/parts.ts';
 import type { ModuleEntry } from './host.ts';
 import type { Redactor } from './ports.ts';
 import type { DataDir } from './store/datadir.ts';
@@ -7,6 +11,8 @@ import { storeModule } from './store/module.ts';
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
  * here does not exist (R-101).
  */
-export const modules = (o: { dir: DataDir; redactor: Redactor }): ModuleEntry[] => [
+export const modules = (o: { dir: DataDir; redactor: Redactor; address: Address }): ModuleEntry[] => [
   { module: storeModule(o) },
+  ...(development === null ? [] : [{ module: development.standIns(o) }]),
+  { module: gatewayModule({ address: o.address, release: BUILD_KIND === 'release' }) },
 ];
