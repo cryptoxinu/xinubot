@@ -41,6 +41,17 @@ test('redact.table: a header, a field, a command or a link gives its secret away
   assert.equal(redactor.redact(bot).text, 'https://api.telegram.org/bot[removed: token]/getMe');
 });
 
+test('redact.table: a random id is no card, also when its first digits would pass as one', () => {
+  for (const id of ['41380115-8469-4800-a59e-e62bf4b7ca90', '43585190-1383-4972-A05D-28a390fd4d62']) {
+    for (const text of [id, `see ${id}, please`]) assert.equal(redactor.redact(text).text, text);
+    const digits = id.slice(0, 18);
+    // The same digits without the rest of the id are a card, and so are they with something else behind them.
+    for (const rest of ['', ' ', '-a59e', `${id.slice(18)}-1`]) {
+      assert.equal(redactor.redact(digits + rest).text, `[removed: card_number]${rest}`);
+    }
+  }
+});
+
 test('redact.table: field names in every spelling, lists and numbers', () => {
   const { value } = redactor.redactJson({
     headers: { 'x-api-key': LETTERS, 'Proxy-Authorization': LETTERS, Cookie: `sid=${LETTERS}` },
