@@ -24,7 +24,7 @@ Agree on these before the first host step.
   24-hour run.
 - Locking the Mac, closing the lid, and opening the live view on the phone on mobile data.
 - Starting one packet capture on the development Mac, which asks for the administrator password.
-- A yes or no to one planned reboot of the host, agreed with its other users and shared with E6.
+- A yes or no to one planned reboot of the host, agreed with anyone else who uses it and shared with E6.
 - Approval of the push.
 
 ## Questions
@@ -137,8 +137,8 @@ and facts for L17. Raw readings of the host (load, disk, memory series, timings)
     ids. Read `tailscale serve status` first, leave its entries unchanged and never enable public access.
 19. **No evasion.** No stealth package, changed user agent, hidden automation flag, fingerprint change or challenge
     solver. If a public page shows a challenge, record it and leave.
-20. Stop if free disk drops below 10 GB, this Chrome passes 4 GB, or the owner reports trouble for other users. Spending
-    is 0 dollars.
+20. Stop if free disk drops below 10 GB, this Chrome passes 4 GB, or the owner reports trouble for other work on the
+    host. Spending is 0 dollars.
 21. **Empty context.** Try two ways in turn: a new browser context over the same pipe beside the persistent profile,
     then a second Chrome with a temporary profile that is deleted at the end. Set a cookie, local storage, a service
     worker and a cached page for one fixture site in the space's profile. The empty context must show none of them, use

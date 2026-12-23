@@ -1,6 +1,7 @@
 import { EVENT_TYPES, type EventPayloads, type EventType, type Json } from '@xinu/proto';
+import { validateEventFrame } from '@xinu/proto/validators';
 import type { Row, SqlDriver } from './driver.ts';
-import { type EventRow, type Open, cleaned, fail, json, num, text } from './tx.ts';
+import { type EventRow, type Open, cleaned, deepFreeze, fail, json, num, text } from './tx.ts';
 
 /** An event with the payload that belongs to its type. */
 export type NewEvent = {
@@ -26,7 +27,12 @@ export function append(o: Open, e: NewEvent): EventRow {
             'n',
           ),
         };
-  const row: EventRow = { seq, ...thread, type: e.type, payload, at };
+  const row: EventRow = deepFreeze({ seq, ...thread, type: e.type, payload, at });
+  // Every client has to be able to read what is stored.
+  if (!validateEventFrame(row)) {
+    const { path = '', rule = '' } = validateEventFrame.faults[0] ?? {};
+    fail('invalid_argument', `the event ${e.type} has the wrong form: ${rule} at ${path || 'the top'}`);
+  }
   o.db
     .prepare(
       'INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
