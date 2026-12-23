@@ -163,7 +163,7 @@ export type ModelEvent =
       retryable: boolean;
       hadOutput: boolean;
       detail: string;
-      /** When no entry of the chain answered: each of them once, in order. */
+      /** When no entry of the chain answered: those that were tried or passed over, in order, then those left out. */
       skipped?: Skipped[];
     };
 
