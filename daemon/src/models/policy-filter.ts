@@ -15,6 +15,9 @@ interface Entry {
   at: number;
 }
 
+/** A proof that is empty or blank is none. Whether it is a true one was checked before the entry came into force. */
+const says = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
+
 function readEntries(store: Store): Map<string, Entry> {
   const rows = store.readTx((r) =>
     r
@@ -27,7 +30,7 @@ function readEntries(store: Store): Map<string, Entry> {
   return new Map(
     rows.map((r) => {
       const v = JSON.parse(String(r['value'])) as Partial<Entry> | null;
-      const signed = r['signature'] !== null && r['confirmed_by'] !== null;
+      const signed = says(r['signature']) && says(r['confirmed_by']);
       return [
         String(r['key']),
         {

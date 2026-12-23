@@ -94,6 +94,32 @@ test('policy.trains: only a signed "no" lets anything but public data through, f
   lab.script.check();
 });
 
+test('policy.empty_proof: a signature or a signer that is missing, empty or blank is none', async (t) => {
+  const lab = await twoProviders(t, []);
+  await lab.ready();
+  const work: ContextPolicy = { spaces: ['personal', 'work'], dataClass: 'work', private: false };
+  const allowed = () => lab.host.port('allowedChain')([ONE], work).length;
+  assert.equal(allowed(), 1);
+  const put = (signature: string | null, by: string | null): void => {
+    lab.allow('work', 'one');
+    lab.f.store?.tx((tx) =>
+      tx
+        .prepare("UPDATE policy_items SET signature = ?, confirmed_by = ? WHERE key = 'work/one'")
+        .run([signature, by]),
+    );
+  };
+  for (const empty of [null, '', ' ', '\n\t', '\u00a0']) {
+    put(empty, 'dev_1');
+    assert.equal(allowed(), 0, `signature ${JSON.stringify(empty)}`);
+    put('sig', empty);
+    assert.equal(allowed(), 0, `signer ${JSON.stringify(empty)}`);
+    assert.equal(errorOf(await lab.ask({ chain: [ONE], policy: work }))?.code, 'provider_not_allowed');
+  }
+  assert.equal(lab.server.calls().length, 0);
+  put('sig', 'dev_1');
+  assert.equal(allowed(), 1);
+});
+
 test('policy.profile: a space says which profiles it may use, and the next allowed one takes over', async (t) => {
   const lab = await twoProviders(t, []);
   const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
