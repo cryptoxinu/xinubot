@@ -135,6 +135,40 @@ test('pairing.both_answers: a no, a silence, a cancel or a restart leaves no row
   }
 });
 
+test('pairing.cancel_by_id: a cancel ends the pairing it names and no other', async (t) => {
+  const { g, phone } = await unpaired(t);
+  g.mac.owner = 'silent';
+  const pairing = g.host.port('pairing');
+  const offered = pairing.openOffer(new ScriptedClients(t, g).device('mac').offer({ hostInstalled: true }));
+  const old = pairing.begin();
+  const now = pairing.begin();
+  assert.notEqual(now.deviceId, old.deviceId);
+  // Neither one that is over nor one that never was ends the code on the screen.
+  pairing.cancel(old.deviceId);
+  pairing.cancel('dev_00000000000000000000000000');
+  const claimed = await complete(phone, phone.claim(now.qr));
+  assert.equal(claimed.body['deviceId'], now.deviceId, 'the code and its claim have one id');
+  pairing.cancel(old.deviceId);
+  assert.equal(code(await phone.status()), 'pairing_pending');
+  const failures = (): number => g.rows("SELECT 1 FROM events WHERE type = 'health.changed'").length;
+  assert.equal(failures(), 0);
+
+  pairing.cancel(now.deviceId);
+  assert.equal(code(await phone.status()), 'not_found');
+  assert.equal(failures(), 1);
+  pairing.cancel(now.deviceId);
+  assert.equal(failures(), 1, 'a repeat changes nothing');
+
+  // The offer of the Mac was open all the time.
+  let ended = false;
+  const answer = pairing.confirmOffer(offered.deviceId, 'tag').then((a) => ((ended = true), a));
+  await settle();
+  assert.equal(ended, false);
+  pairing.cancel(offered.deviceId);
+  assert.equal(await answer, 'declined');
+  nothingLeft(g);
+});
+
 test('pairing.both_answers: the Mac says no, or names another key', async (t) => {
   const { g, phone } = await unpaired(t);
   g.mac.owner = 'no';
@@ -180,9 +214,9 @@ test('pairing.attacks: reuse, time, a restart, a cancel, other keys and other cl
   const lost = pairing().begin().qr;
   await g.restart();
   assert.equal(code(await complete(phone, phone.claim(lost))), 'not_found');
-  const cancelled = pairing().begin().qr;
-  pairing().cancel();
-  assert.equal(code(await complete(phone, phone.claim(cancelled))), 'not_found');
+  const cancelled = pairing().begin();
+  pairing().cancel(cancelled.deviceId);
+  assert.equal(code(await complete(phone, phone.claim(cancelled.qr))), 'not_found');
   const first = pairing().begin().qr;
   const { qr } = pairing().begin();
   assert.equal(code(await complete(phone, phone.claim(first))), 'unauthenticated', 'the newest code counts');
@@ -396,6 +430,33 @@ test('revoke.open_socket: closed at once, the next request refused with a signed
     add('cli').then((c) => c.change('POST', '/devices/dev_x/revoke')),
     { code: 'not_found' },
   );
+});
+
+test('revoke.repeat: the host sends it again after a restart, and the list says since when', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const cli = await add('cli');
+  const of = (id: string): { state?: string; revokedAt?: number } =>
+    g.host
+      .port('devices')
+      .list()
+      .find((d) => d.id === id) ?? {};
+  const at = g.clock.now();
+  g.host.port('devices').revoke(cli.id, 'host');
+  const traces = (): unknown[] => [
+    g.rows("SELECT seq FROM events WHERE type = 'device.changed'"),
+    g.audit.entries.length,
+    of(cli.id),
+  ];
+  const before = traces();
+  assert.deepEqual([of(cli.id).state, of(cli.id).revokedAt], ['revoked', at]);
+  assert.ok(of(phone.id).state === 'enrolled' && !('revokedAt' in of(phone.id)));
+  const listed = (await phone.raw('GET', '/devices')).body['devices'] as { id: string; revokedAt?: number }[];
+  assert.equal(listed.find((d) => d.id === cli.id)?.revokedAt, at);
+
+  await g.clock.advance(5000);
+  await g.restart();
+  g.host.port('devices').revoke(cli.id, 'host');
+  assert.deepEqual(traces(), before, 'done once, and answered as done');
 });
 
 test('revoke.open_socket: a change that waits for its work is refused when the device is revoked meanwhile', async (t) => {

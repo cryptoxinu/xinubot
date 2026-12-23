@@ -61,7 +61,8 @@ export class Pairing implements PairingService {
   readonly #newId: () => string;
   readonly #address: () => string;
   readonly #release: boolean;
-  #window: { code: Buffer; timer: { cancel(): void } } | null = null;
+  /** The open code. Its device id is the one that the device which claims it will have. */
+  #window: { deviceId: string; code: Buffer; timer: { cancel(): void } } | null = null;
   readonly #waiting = new Map<string, Waiting>();
   readonly #ended = new Map<string, number>();
   #wrong: number[] = [];
@@ -87,7 +88,7 @@ export class Pairing implements PairingService {
     this.#release = o.release;
   }
 
-  begin(): { code: string; qr: string; expiresAt: number } {
+  begin(): ReturnType<PairingService['begin']> {
     if (this.#h().optional('pairingHost') === null) {
       throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
     }
@@ -95,18 +96,19 @@ export class Pairing implements PairingService {
     for (const w of [...this.#waiting.values()]) if (w.request !== undefined) this.#end(w, 'declined');
     const code = randomBytes(16);
     const { clock } = this.#h();
-    this.#window = { code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
+    const deviceId = this.#newId();
+    this.#window = { deviceId, code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
     const text = code.toString('base64url');
     const hash = daemonKeyHash(this.#h().port('identity'));
     const qr = JSON.stringify({ v: 1, host: this.#address(), daemonKeyHash: hash, code: text });
-    return { code: text, qr, expiresAt: clock.now() + CODE_MS };
+    return { deviceId, code: text, qr, expiresAt: clock.now() + CODE_MS };
   }
 
-  cancel(deviceId?: string): void {
-    if (deviceId === undefined) this.#closeWindow();
-    for (const w of [...this.#waiting.values()]) {
-      if (deviceId === undefined || w.deviceId === deviceId) this.#end(w, 'declined');
-    }
+  /** An id that is unknown, or whose pairing is over, changes nothing. */
+  cancel(deviceId: string): void {
+    if (this.#window?.deviceId === deviceId) this.#closeWindow();
+    const w = this.#waiting.get(deviceId);
+    if (w !== undefined) this.#end(w, 'declined');
   }
 
   close(): void {
@@ -138,7 +140,7 @@ export class Pairing implements PairingService {
   #claim(signed: SignedPairing, b: PairingBody): PairCompleteAnswer {
     if (this.#window === null) throw new XinuError('not_found', 'no pairing is in progress');
     const given = Buffer.from(b.code, 'base64url');
-    const { code } = this.#window;
+    const { code, deviceId } = this.#window;
     if (given.length !== code.length || !timingSafeEqual(given, code)) this.#wrongCode();
     const identity = this.#h().port('identity');
     if (b.daemonKeyHash !== daemonKeyHash(identity)) {
@@ -147,7 +149,7 @@ export class Pairing implements PairingService {
     if (!isPublicKey(b.signPub) || !verifySignature(signed.body, signed.signature, b.signPub)) {
       throw new XinuError('bad_signature', 'the body is not signed by its own key');
     }
-    const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b));
+    const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b, deviceId));
     this.#closeWindow();
     this.#ended.delete(w.signKeyId);
     this.#waiting.set(w.deviceId, w);
@@ -157,12 +159,16 @@ export class Pairing implements PairingService {
     return { deviceId: w.deviceId, sixDigits: digits, daemonPub };
   }
 
-  #checkClaim(r: Parameters<Devices['find']>[0], signed: SignedPairing, b: PairingBody): Waiting {
+  #checkClaim(
+    r: Parameters<Devices['find']>[0],
+    signed: SignedPairing,
+    b: PairingBody,
+    deviceId: string,
+  ): Waiting {
     if (b.deviceKind === 'mac') {
       throw new XinuError('policy_blocked', 'a Mac pairs by its own offer, not by a code');
     }
     if (b.deviceKind === 'node') throw new XinuError('unsupported', 'a node cannot pair yet');
-    const deviceId = this.#newId();
     const signKeyId = keyIdOf(b.signPub);
     const there = this.#devices.bySignKey(r, signKeyId);
     if (

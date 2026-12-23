@@ -267,7 +267,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 
 | Route | Purpose |
 |---|---|
-| `GET /snapshot?ledger=<n>`, `GET /snapshot?part=<next>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ..., next}`: current threads, bots, inbox, open cards and owner state, as one cut in parts of about 1 MB; `next` names the following part and is `null` in the last one ("What a client may count as read", below). `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
+| `GET /snapshot?ledger=<n>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ..., next}`: current threads, bots, inbox, open cards and owner state, as one cut in parts of about 1 MB; `next` names the following part, asked for with `?part=<next>`, and is `null` in the last one ("What a client may count as read", below). `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
 | `GET /sync?after=<seq>&epoch=<n>` | Page of events after a cursor, at most 500 and about 1 MB, with `next`, `more` and `nextExpectedAt`, the time of the next delivery the phone may expect (R-122), or `snapshot_required`. A client whose `epoch` differs discards its mirror of the data first and keeps its outbox. Outbox items made under the earlier epoch are shown and go only when the owner taps them; a decision is never sent again |
 | `POST /sync/ledger` | `{entries[]}`, each a `ClientEntry` (section 7): the ledger entries a re-paired client holds, an empty list included; a `cli` device hands in an empty one. The daemon applies the union, also from a client that pairs later, and only entries whose proof checks against its present or a former key. Answers `{applied[], open[]}`: an entry whose proof cannot be checked is `open`, never merged. Until this call every other route answers that client `conflict` (R-044, R-112) |
 | `GET /state?after=<stateSeq>` | `{stateSeq, entries[], more}`: owner state changed after a counter value, about 1 MB a page; `after=0` gives all |
@@ -325,7 +325,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
 | `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
-| `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
+| `GET /devices` | Paired and revoked devices with kind, state, `revokedAt?`, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
@@ -747,7 +747,8 @@ refuses `site.` names.
 the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.
 
 The channel is two-way. The helper calls the daemon for the things the owner does at the Mac: `daemon.status`,
-`daemon.pairing_begin` (returns the one-time code and the QR payload), `daemon.pairing_cancel`,
+`daemon.pairing_begin` (returns the one-time code, the QR payload and the `deviceId` that names this pairing),
+`daemon.pairing_cancel(deviceId)` (ends that pairing or offer alone; an unknown or finished id changes nothing),
 `daemon.pairing_confirm(deviceId, keyId, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
 returns the six digits), `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and

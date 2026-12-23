@@ -312,6 +312,7 @@ export interface DeviceRecord {
   name: string;
   kind: DeviceKind;
   state: "enrolled" | "revoked" | "unknown";
+  revokedAt?: Millis;
   lastSeenAt?: Millis;
   canApprove: boolean;
   approvalKeyId?: string;
@@ -2149,14 +2150,16 @@ export interface NodeCapabilities {
   namespaces: NodeNamespace[];
 }
 
+/** deviceId names the pairing: the device that claims the code gets it, and pairing_cancel takes it. */
 export interface PairingBegun {
+  deviceId: DeviceId;
   code: string;
   qr: string;
   expiresAt: Millis;
 }
 
 export interface PairingCancelParams {
-  deviceId?: DeviceId;
+  deviceId: DeviceId;
 }
 
 /** For an offer, no hostTag means that the owner declined. */

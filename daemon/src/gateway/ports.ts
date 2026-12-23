@@ -44,8 +44,10 @@ export interface PairingHost {
 }
 
 export interface PairingService {
-  begin(): { code: string; qr: string; expiresAt: number };
-  cancel(deviceId?: string): void;
+  /** `deviceId` names the pairing from here on: the device that claims the code gets it. */
+  begin(): { deviceId: string; code: string; qr: string; expiresAt: number };
+  /** Ends the pairing with this id, begun or claimed or from an offer. Any other id changes nothing. */
+  cancel(deviceId: string): void;
   openOffer(o: PairingOffer): { deviceId: string; daemonPub: string; sixDigits: string; expiresAt: number };
   /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
   hostSaidYes(deviceId: string, keyId?: string): Promise<'active' | 'declined'>;
@@ -93,7 +95,9 @@ export interface LedgerPort {
 
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
 export interface DeviceService {
+  /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];
+  /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
@@ -138,6 +142,11 @@ export interface UsageReporter {
 /** The lane that keeps the bots: those of a snapshot, read in its transaction. */
 export interface BotList {
   list(t: Tx): BotRecord[];
+}
+/** L08: what `daemon.status` answers about the listener. */
+export interface HostStatus {
+  /** The port, once it is bound; null as soon as a stop begins. */
+  serving(port: number | null): void;
 }
 /** L08: what only the helper knows, for `GET /health`. */
 export interface HealthParts {
@@ -204,6 +213,7 @@ declare module '../host.ts' {
     budget: UsageReporter;
     botList: BotList;
     healthParts: HealthParts;
+    hostStatus: HostStatus;
     // Provided by the gateway.
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;

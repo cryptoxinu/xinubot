@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -8,9 +9,10 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
 import { EXIT_PORT_TAKEN } from '../../src/gateway/server.ts';
+import type { Host } from '../../src/host.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { type Program, freePort, program } from '../support/program.ts';
-import { ScriptedClients } from '../support/scripted-client.ts';
+import { ScriptedClients, until } from '../support/scripted-client.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 /** Another program on the port, that answers everything with a yes. */
@@ -53,6 +55,33 @@ test('port.taken: it is tried again when the daemon serves', async (t) => {
     code: 'conflict',
     details: { reason: 'port_taken', port },
   });
+});
+
+test('port.serving: said once the port is bound, and taken back as a stop begins', async (t) => {
+  const said: (number | null)[] = [];
+  const bound: boolean[] = [];
+  const serving = (port: number | null): void => {
+    said.push(port);
+    if (port === null) return;
+    // Whoever is told a port can connect to it.
+    const socket = connect({ port, host: '127.0.0.1' }, () => {
+      bound.push(true);
+      socket.destroy();
+    });
+  };
+  const wire = (h: Host): void => h.provide('hostStatus', { serving });
+  const g = await fakeGateway(t, { wire });
+  assert.deepEqual(said, [g.port]);
+  await until(() => bound.length === 1);
+  const stopped = g.stop();
+  assert.deepEqual(said, [g.port, null], 'before anything else of the stop');
+  await stopped;
+
+  const port = await freePort();
+  await impostor(t, port);
+  said.length = 0;
+  await assert.rejects(fakeGateway(t, { wire, address: { port } }), { code: 'conflict' });
+  assert.deepEqual(said, []);
 });
 
 test('port.taken: a client that knows the key of its daemon refuses an impostor', async (t) => {

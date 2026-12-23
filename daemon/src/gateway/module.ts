@@ -52,10 +52,13 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
     serving = { ...parts, mutations, streams };
     server = new GatewayServer({ parts: serving, address: o.address, startedAt });
     await server.listen();
+    const status = host.optional('hostStatus');
+    status?.serving(server.port);
     const here = server;
     devices.watchLate();
     devices.sendHostCalls();
     return async () => {
+      status?.serving(null);
       pairing.close();
       await here.stop();
       streams.close();

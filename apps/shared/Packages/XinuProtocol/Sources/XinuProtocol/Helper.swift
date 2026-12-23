@@ -1482,12 +1482,15 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
   }
 }
 
+/// deviceId names the pairing: the device that claims the code gets it, and pairing_cancel takes it.
 public struct PairingBegun: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
   public var code: String
   public var qr: String
   public var expiresAt: Millis
 
-  public init(code: String, qr: String, expiresAt: Millis) {
+  public init(deviceId: DeviceId, code: String, qr: String, expiresAt: Millis) {
+    self.deviceId = deviceId
     self.code = code
     self.qr = qr
     self.expiresAt = expiresAt
@@ -1495,9 +1498,9 @@ public struct PairingBegun: Codable, Sendable, Equatable {
 }
 
 public struct PairingCancelParams: Codable, Sendable, Equatable {
-  public var deviceId: DeviceId?
+  public var deviceId: DeviceId
 
-  public init(deviceId: DeviceId? = nil) {
+  public init(deviceId: DeviceId) {
     self.deviceId = deviceId
   }
 }

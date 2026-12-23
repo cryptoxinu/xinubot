@@ -846,10 +846,12 @@
       "properties": { "namespaces": { "type": "array", "items": { "$ref": "#/$defs/NodeNamespace" } } }
     },
     "PairingBegun": {
+      "description": "deviceId names the pairing: the device that claims the code gets it, and pairing_cancel takes it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["code", "qr", "expiresAt"],
+      "required": ["deviceId", "code", "qr", "expiresAt"],
       "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "code": { "type": "string" },
         "qr": { "type": "string" },
         "expiresAt": { "$ref": "common.json#/$defs/Millis" }
@@ -858,6 +860,7 @@
     "PairingCancelParams": {
       "type": "object",
       "additionalProperties": false,
+      "required": ["deviceId"],
       "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
     },
     "PairingConfirmParams": {

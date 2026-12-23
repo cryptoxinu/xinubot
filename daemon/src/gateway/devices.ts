@@ -15,6 +15,7 @@ export interface Device {
   kind: DeviceKind;
   hostInstalled: boolean;
   revoked: boolean;
+  revokedAt: number | null;
   signPub: string;
   signKeyId: string;
   hostTag: string | null;
@@ -28,6 +29,7 @@ const toDevice = (r: Row): Device => ({
   kind: r['kind'] as DeviceKind,
   hostInstalled: r['host_installed'] === 1,
   revoked: r['state'] === 'revoked',
+  revokedAt: r['revoked_at'] as number | null,
   signPub: String(r['sign_pub']),
   signKeyId: String(r['sign_key_id']),
   hostTag: r['host_tag'] as string | null,
@@ -121,6 +123,7 @@ export class Devices implements DeviceService {
     const key = this.approvalKey(r, d);
     return {
       ...{ id: d.id, name: d.name, kind: d.kind, state: d.revoked ? 'revoked' : 'enrolled' },
+      ...(d.revokedAt === null ? {} : { revokedAt: d.revokedAt }),
       lastSeenAt: Math.max(d.lastSeenAt, this.#seen.get(d.id) ?? 0),
       canApprove: key !== null,
       ...(key === null ? {} : { approvalKeyId: key }),
