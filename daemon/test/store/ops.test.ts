@@ -62,6 +62,7 @@ test('ops.transient: only the state is kept, and a repeat after a kill gives it'
   });
   const canary = 'https://login.example/?state=canary';
   assert.throws(() => s.store.setOp(op, { status: canary }), codeIs('invalid_argument'));
+  assert.throws(() => s.store.setOp(op, { accountId: canary }), codeIs('invalid_argument'));
   assert.throws(() => s.store.setOp({ ...op, clientOpId: 'op-2' }, { status: 'done' }), codeIs('not_found'));
   const other = { deviceId: op.deviceId, clientOpId: 'op-3', bodyDigest: 'd' };
   assert.throws(

@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { type TestContext, test } from 'node:test';
+import { tempRoot } from '../support/temp-store.ts';
+
+const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
+const STEPS = ['guard', 'helper', 'restore', 'store', 'wire', 'reconcile', 'serve', 'work'];
+
+interface Daemon {
+  process: ChildProcess;
+  lines: string[];
+  /** Resolves when the daemon has logged the end of this step. */
+  reached(step: string): Promise<void>;
+  ended: Promise<number | null>;
+}
+
+/** The real program, as Xinu Host starts it. */
+function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
+  const env = { ...process.env };
+  delete env['NODE_TEST_CONTEXT'];
+  const p = spawn(process.execPath, [...flags, MAIN, '--data', root], {
+    env,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  t.after(() => p.kill('SIGKILL'));
+  const lines: string[] = [];
+  const waiting = new Map(STEPS.map((s) => [s, Promise.withResolvers<void>()]));
+  createInterface(p.stderr).on('line', (l) => {
+    lines.push(l);
+    const step = /"event":"start\.step","step":"(\w+)"/.exec(l)?.[1];
+    waiting.get(step ?? '')?.resolve();
+  });
+  const ended = once(p, 'close').then(() => p.exitCode);
+  const early = ended.then(() => assert.fail(`the daemon ended early: ${lines.join('\n')}`));
+  early.catch(() => undefined);
+  const reached = (step: string): Promise<void> =>
+    Promise.race([waiting.get(step)?.promise ?? assert.fail(step), early]);
+  return { process: p, lines, reached, ended };
+}
+
+test('start.order: the program starts with its own list, refuses a second one, and stops when told', async (t) => {
+  const root = tempRoot(t);
+  const first = daemon(t, root);
+  await first.reached('work');
+  const second = daemon(t, root);
+  assert.equal(await second.ended, 1);
+  assert.match(second.lines.join('\n'), /stopped at the step restore\. another process holds the database/);
+  first.process.kill('SIGTERM');
+  assert.equal(await first.ended, 0);
+  assert.ok(first.lines.some((l) => l.includes('stop.done')));
+  assert.ok(!existsSync(join(root, 'xinu.db-wal')));
+
+  chmodSync(join(root, 'blobs'), 0o755);
+  const refused = daemon(t, root);
+  assert.equal(await refused.ended, 1);
+  assert.match(refused.lines.join('\n'), /stopped at the step guard\. .*blobs has the mode 755/);
+});
+
+test('start.order: killed at each step, the next start does the same steps and ends in the same state', async (t) => {
+  const root = tempRoot(t);
+  for (const step of STEPS) {
+    const d = daemon(t, root);
+    await d.reached(step);
+    d.process.kill('SIGKILL');
+    await d.ended;
+  }
+  const last = daemon(t, root);
+  await last.reached('work');
+  assert.equal(last.lines.filter((l) => l.includes('store.opened')).length, 1);
+  last.process.kill('SIGINT');
+  assert.equal(await last.ended, 0);
+});
+
+test('start.isolated: an error that nobody caught ends the program and is logged without its message', async (t) => {
+  const canary = 'the words of the owner';
+  const hook = `process.on('SIGUSR2', () => void Promise.reject(new RangeError('${canary}')))`;
+  const d = daemon(t, tempRoot(t), '--import', `data:text/javascript,${encodeURIComponent(hook)}`);
+  await d.reached('work');
+  d.process.kill('SIGUSR2');
+  assert.equal(await d.ended, 1);
+  const all = d.lines.join('\n');
+  assert.ok(all.includes('RangeError') && !all.includes(canary), all);
+});

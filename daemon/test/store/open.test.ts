@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { openDataDir } from '../../src/store/datadir.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import type { NewEvent } from '../../src/store/index.ts';
+import { fakeStart } from '../support/fake-start.ts';
 import { codeIs, tempRoot, tempStore, typed } from '../support/temp-store.ts';
 
 const paused: NewEvent = { type: 'system.paused', payload: { by: 'owner' } };
@@ -216,7 +217,7 @@ test('datadir.modes: folders and files are private, and each wrong one is refuse
 });
 
 for (const rows of [0, 100_000]) {
-  test(`store.startup: ready within half a second with ${rows} events`, (t) => {
+  test(`store.startup: ready within half a second with ${rows} events`, async (t) => {
     const s = tempStore(t);
     if (rows > 0) {
       s.raw((db) =>
@@ -228,10 +229,11 @@ for (const rows of [0, 100_000]) {
       s.close();
     }
     const began = performance.now();
-    openDataDir(s.dir.root);
-    const second = tempStore(t, { dir: s.dir });
-    assert.equal(second.store.head().seq, rows);
+    const f = fakeStart(t, s.dir);
+    await f.start([]);
+    assert.ok(f.serving);
     const took = performance.now() - began;
+    assert.equal(f.host?.store.head().seq, rows);
     t.diagnostic(`${Math.round(took)} ms`);
     assert.ok(took < 500, `${took} ms`);
   });
