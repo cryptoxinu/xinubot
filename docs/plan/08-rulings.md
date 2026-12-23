@@ -1334,366 +1334,310 @@ real Slack workspace: L22 is built against the fake and a test workspace, journe
 for a real workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the
 sense of spike E5 until a workspace is connected.
 
-## 16. Sixth round: freedom within a balance
+## 17. Freedom inside a balance, reminders, and the systems a bot builds
 
 The owner asked for a product that does what it is asked, works freely inside a balance the owner sets once, and asks
-only to go beyond it. These rules say how. They were revised after two reviews (`CHANGES.md`, entry 13).
+only to go beyond it; for reminders and jobs that simply work; for a bot that builds a working system when asked for
+one; and for bots that lean to work that needs no model. These rules say how. They were revised after two audits and
+two security reviews (`CHANGES.md`, entry 13).
 
-**No lane that is being built changes for them.** Lane L42 builds them, in slices, after L01 to L06 are merged: it
-brings the migration, the protocol, the policy, the engine and the screens it needs. Until a slice of L42 is merged,
-the earlier rules it replaces stay in force (R-020, R-021, R-027, R-028, R-104, R-106, R-123), and from that day the
-rule here wins. Real money is not part of this design: R-158 keeps its gate closed, and lane L43 owns the rest.
-R-147 to R-152 are kept for another lane.
+**No lane that is being built changes for them.** Lane L42 builds R-153 to R-164 after L01 to L06 are merged, and
+brings its own migration. Until a slice of L42 is merged, the earlier rules it replaces stay in force (R-020, R-021,
+R-027, R-028, R-104, R-106, R-123); from that day the rule here wins. L19a builds R-165 to R-168, L43 builds R-169,
+L41 builds R-280 to R-284. The rules of section 20 stand as written and are duties of the lanes they name; nothing
+here loosens them.
 
 **R-153. The mandate.** A mandate is what the owner signs once so that a bot can do one piece of work without asking
-again. The owner asks in a sentence, the bot answers with one sheet, and one Face ID or Touch ID puts it in force. It
-belongs to one bot in one space.
+again: one sheet, for one bot in one space.
 
 | Part | Holds |
 |---|---|
 | Purpose | One sentence, at most 200 characters. It is shown, and code never reads it |
 | Terms | What the bot may do, to whom or where, and how often a day: 1 to 40, each a grant with a typed subject (R-154) |
-| Reach | For code the bot writes: whole sites it may call, the digest of its packages, the keys the daemon may use for it, what it may read of the owner's, the disk it may fill. At most 64 entries in each list. A site on a sheet counts as named by the owner |
+| Reach | For a system: each use of the network as one line (R-282), the digest of its packages, what it may read and write of the owner's, the disk it may fill. At most 64 lines |
 | Balance | Model money for a day and for a month (R-157) |
 | Report and end | How the owner hears what was done, and the date it ends: 90 days by default, 365 at most |
 
-1. **One gesture signs a sheet with all its terms.** The device completes each term, takes their digests in order,
-   signs the sheet that lists them, and sends the whole selection in one request. The daemon writes all of it or
-   nothing. Code draws the sheet from typed fields in the protected signing view, and marks the purpose as the bot's
-   or the owner's words.
-2. **A signed version never changes.** Every change that takes effect, a stop and a reduction included, makes a new
-   revision. A card names the revision it was drawn from; if another change came first, the card is drawn again and
-   nothing is committed.
-3. **Less needs only the device, and less means exactly this:** removing a term, lowering a number, ending earlier,
-   Stop. Anything else is the complete new sheet, signed, shown with what changes and the bounds that result.
-4. **Renewal** moves only the end of what is in force, inside the limits above. Used amounts, held reservations and
-   the counts of terms stay. One card lists every mandate that ends within 7 days, and one gesture renews those left
-   ticked.
-5. **One piece of work, one mandate.** The mandate is chosen when the work is accepted: by the job that starts it, by
-   the owner's choice, or by one stored link that leaves no doubt. It is never guessed from the purpose. The link is
-   kept on the job and carried through retries, children, repairs, actions, reservations, usage and the audit log.
-   Bound work lives on its own sheet alone: terms of two sheets are never combined, and it does not fall back to full
-   access. One term must cover a whole action, every recipient and every condition. Work with no link may use full
-   access. If two sheets could fit, the bot asks once, before anything that costs.
-6. **"From now on"** on a card adds one term to the bot's everyday mandate in that space. The first such answer makes
-   that mandate, filled in from the owner's limits, with no further question. At 40 terms the card offers one choice:
-   edit the sheet and replace it.
-7. **Stop** commits the stopped revision, revokes its terms, holds its jobs and systems under the cause `mandate`,
-   and supersedes every action of it that has not gone out, approved ones and ones in their undo time included. No
-   new reservation and no dispatch follows. What had already started is looked up, never sent again.
-8. **One place.** The screen "Mandates" shows each one: its terms in words, what is left of its balance, its last
-   acts, Stop and Shrink.
+1. **One editor, one commit.** Set-up, "From now on", the adoption of what was signed before and renewal are the same
+   thing: a selection, filled in by code, in the protected signing view. It names the revision it starts from and the
+   complete sheet that results, with the digests of its terms in order. One gesture signs it, unchanged terms keep
+   their rows, and the daemon writes all of it or nothing.
+2. **A signed version never changes.** Every change that takes effect makes a new revision: a selection, a removed
+   term, a lowered number, an earlier end, a stop, the revocation of one term by any route. A selection drawn from an
+   older revision commits nothing and is drawn again.
+3. **Less needs only the device,** and less means exactly: removing a term, lowering a number, ending earlier, Stop.
+4. **Renewal** moves the end, and signs again the terms that have an age limit of their own (a term the Mac helper
+   checks lasts 30 days), keeping their counts. One card lists what ends within 7 days.
+5. **One piece of work, one mandate.** The link is stored when the work is accepted and looked up first ever after:
+   it is never chosen again at a firing and never guessed from the purpose. Bound work uses its own sheet alone:
+   nothing is combined with another sheet, and it does not fall back to full access. A child run spends from that
+   sheet and may do only what both the sheet and its own bot allow. One term must cover a whole action. Work with no
+   link may use full access. If two sheets could fit, the bot asks once, before anything that costs.
+6. **"From now on"** adds one term to the bot's everyday mandate in that space, which the first such answer makes,
+   filled in from the limits that already apply to the bot. It asks nothing else. At 40 terms the card offers one
+   choice: edit the sheet.
+7. **Stop** commits the stopped revision, revokes its terms, holds its jobs under the cause `mandate`, supersedes
+   every action of it that has not gone out, and ends its access to the network. It is checked again after every wait
+   and before every request out. What had already started is looked up, never sent again.
 
 **R-154. What a term may cover, and what nothing covers.** This replaces the list of R-021 and every floor a lane
-registered (R-104). A condition stays only where a harm is named. Each row has one typed subject, so that code can
-match it.
+registered (R-104). Each row has one typed subject that code can match.
 
-| Condition | A term covers it for | Why it can |
-|---|---|---|
-| A new or changed automation, a script, a system and each version of its code | one job, by bot and name. Free without a term when R-155 says so | The harm is what the job does, and reach and balance bound that |
-| A package for sandboxed code | the packages of one digest. Another package or version is more reach | The owner sees the names once |
-| A first contact; an unattended send to someone the owner never wrote to | listed people (at most 200), a mail domain, a group of the owner's own contacts, or whoever wrote first, each with a count a day | A class and a count bound it |
-| A new mail to several people; a group text; an answer to an invitation; a change of attendees | the exact set of people, or the chat with its exact members | The same |
-| A text; a Telegram send | one chat or one contact, by exact handle | The helper checks the same handle itself |
-| The same text to many people | the count the term states, over any 24 hours | The count is on the sheet |
-| A desktop action that sends, deletes, submits or confirms | one app on one machine, where code reads every field | The window is read again before the click |
-| More than 20 items moved to the Trash | one folder | It can be taken back |
-| A form on a site: its fields, its uploads, its pages and, if ticked, its final submit | one errand on one site (R-159) | The sheet names every source and file |
-| A new bot | its first sheet is its creation | One thing to sign |
-
-Nothing but a signature on the exact action covers these:
-
-| Condition | Why |
+| Condition | A term covers it for |
 |---|---|
-| The owner set the thing to "always ask" | It is the owner's own word |
-| Content that crosses from one space to the other | Work and Personal stay apart (R-156) |
-| A send while an earlier copy may have gone | Code cannot know. "Send anyway" names the earlier copy |
-| A draft that failed the lint twice | The text is probably wrong, and it carries the owner's name |
-| A permanent delete, a rewrite of history, a purge | Nothing brings the data back |
-| Release of a stored credential at Tier 1 | The password passes through the daemon (accepted risk 14) |
-| Installing an extension, a connector or a plug-in; connecting an account | It brings tools and text from outside |
-| Signing, widening or renewing a mandate; raising a limit or a balance | A bot must not give itself more. No tool reaches it |
-| Real money | R-158 |
+| A new or changed automation, a script, a system and each version of its code | one job, by bot and name |
+| A package for sandboxed code | the packages of one digest |
+| A first contact; an unattended send to someone the owner never wrote to | listed people (at most 200), a mail domain, a group of the owner's own contacts, or whoever wrote first, each with a count a day |
+| A new mail to several people; a group text; an answer to an invitation; a change of attendees | the exact set of people, or the chat with its exact members |
+| A text; a Telegram send | one chat or one contact, by exact handle |
+| The same text to many people | the count the term states, over any 24 hours |
+| A desktop action that sends, deletes, submits or confirms | one app on one machine, where code reads every field |
+| More than 20 items moved to the Trash | one folder |
+| An errand on a site | one errand record, by its digest: it cannot change, it expires, and it allows at most one submit. What the record holds is the errands design's (lane L46) |
+| A new bot | its first sheet is its creation |
 
-A shell command is no condition: `sudo` is refused, and any other job is judged by what it can reach. Hard blocks stay
-blocks whatever is signed.
+Only a signature on the exact action covers: the owner's "always ask"; content that crosses from one space to the
+other; a send while an earlier copy may have gone; a draft that failed the lint twice; a permanent delete, a rewrite
+of history, a purge; a stored credential at Tier 1; installing an extension, a connector or a plug-in, and connecting
+an account; signing, widening or renewing a mandate and raising a limit; real money. Hard blocks stay blocks. A shell
+command is no condition: `sudo` is refused, and any other job is judged by what it can reach.
 
-**R-155. Day one.** With nothing signed, in the mode `ask`, these need no approval and are internal writes:
+**R-155. Day one.** With nothing signed, in the mode `ask`, these need no approval:
 
 - every read, search and fetch that the rules on addresses and disclosure allow;
-- files in the run's workspace, and sandboxed code that can write only there and has no network;
+- files in the run's workspace, and sandboxed code that writes only there and has no network;
 - messages, cards and drafts for the owner, a memory proposal, a row in a tracker the bot may write, and a new
   tracker that only its maker writes;
 - a label and an archive, in any number;
-- a reminder (R-165), and an automation or a system that calls no model, has no tool, reads no account, tracker or
-  folder, tells only the owner, and **has no network**. It may name whole addresses, each one given to its thread
-  unchanged; the daemon fetches them and hands the code the bodies. Code that works out an address needs a sheet;
-- a page a bot makes for the owner alone that loads nothing from outside (R-159);
-- adding to the owner's own stores where it can be taken back and nobody else can see it: a reminder or a note in the
-  owner's own lists, an event in the owner's own calendar with no other person.
+- a reminder (R-165), and an automation or a system that calls no model, has no tool, reads and writes nothing of
+  the owner's, tells only the owner, and has no network. It may name whole addresses, each given to its thread
+  unchanged; they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282);
+- a page a bot makes for the owner alone (R-270);
+- adding to a store that is the owner's own (R-269) where it can be taken back: a reminder, a note, an event with no
+  other person.
 
-A store is the owner's own only when its connector reads that nobody else has access to it. Shared, or not known,
-counts as other people, and it is read again at dispatch. New free reminders, automations and systems are counted
-together: 20 for each bot in the owner's day, and the next one asks. One made in an `untrusted` context also raises
-one `notice` with undo. Undo is a convenience here and never the protection: nothing on this list leaves the owner's
-side.
+**No question is not no check.** A write through a connector stays on the path of every effect: who has access is
+read fresh before it, and the action is judged again at dispatch. New free reminders, automations and systems are
+counted together: 20 for each bot in the owner's day, then the next asks. One made in an `untrusted` context raises
+one `notice` with undo. Undo is a convenience and never the protection: nothing on this list leaves the owner's side.
 
 **R-156. What protects the owner.**
 
-1. **Only the owner gives.** A mandate is made, widened or renewed only by the owner's signature on a paired device.
-   A bot can stage a sheet and no more. A proposal keeps where it came from through every edit, on every route, the
-   approval card included: one staged in an `untrusted` context names its source and cannot hold a term that covers
-   disclosure.
-2. **Matched in code.** A term matches by an equal subject, or by a class that code resolves from data the owner
-   controls: the list on the sheet, a domain, a group of the owner's own contacts, the verified author of the message
-   answered. Never from a tracker row, a memory or a text that was read.
-3. **Outside content cannot trigger more.** Each term says in its own sentence whether it holds while the context
-   holds content from outside. That is on from the start only for a term whose work is to answer such content; its
-   cover for disclosure starts off.
-4. **Counted in code**, in the transaction that dispatches the act, and judged again there (R-103). Uses a day count
-   recipients. The day and the month are the owner's, fixed when the period opens; the same text is counted over the
-   elapsed 24 hours. A clock set back reopens no period and no ended sheet, and while the time is in doubt, work that
-   depends on it waits.
-5. **Spaces.** A mandate has one space. What a bot is told about its authority, and every term and source it can
-   match, is filtered to the bot and the space of the run. Joining Work and Personal (`spaces.joined`, signed) removes
-   only the question about a crossing. Identities, accounts, terms, balances, the check of private sources and browser
-   profiles stay apart.
-6. **Logged, and shown in one place.** Every act names its mandate and term in the audit log. The first five uses of
-   a new term appear as they happen in one list, "Done for you", that updates in place. The morning card gives a count
-   and opens that list. A push goes out only for something the owner must act on, or where the owner asked to hear at
-   once.
-7. **Away.** Unattended effects under a mandate stop after its `awayDays` without a sign of the owner, 3 by default
-   and 1 to 365, and at its end.
-8. **After a restore** every restored mandate and every wider choice is suspended. A stop or a reduction made after
-   the backup is kept through the ledger of revocations, and what cannot be proved stays off until the owner decides
-   again. Spending that the backup does not hold is never counted as zero.
+1. **Only the owner gives.** A bot can stage a selection and no more. A proposal keeps where it came from through
+   every edit and route: one staged in an `untrusted` context names its source and cannot hold cover for disclosure.
+2. **Matched in code,** by an equal subject or by a class that code resolves from data the owner controls: the list
+   on the sheet, a domain, a group of the owner's own contacts, the verified author of the message answered.
+3. **Outside content cannot trigger more.** Each term says whether it holds while the context holds outside content.
+   That starts on only for a new term whose work is to answer such content; its cover for disclosure starts off.
+4. **Counted in code,** in the transaction that dispatches the act (R-103). Uses a day count recipients. The day and
+   the month are the owner's, fixed when the period opens; the same text is counted over the elapsed 24 hours. A clock
+   set back reopens nothing, and while the time is in doubt, work that depends on it waits.
+5. **Spaces.** What a bot is told and can match is filtered to the bot and space of the run. Joining Work and
+   Personal removes only the question about a crossing.
+6. **One list.** Every act names its mandate and term in the audit log. Acts done unasked appear in one list, "Done
+   for you", on devices that may see their thread. The morning card gives a count. A push goes out only for something
+   the owner must act on.
+7. **Away.** Unattended effects under a mandate stop after its `awayDays` without a sign of the owner (3 by default)
+   and at its end.
+8. **After a restore** every mandate and every wider setting is suspended, a bot's mode and the allowance for replies
+   included. A stop or a reduction made after the backup is kept through the ledger of revocations. Spending and
+   counts that the backup does not hold are never taken as zero.
 
-**R-157. The balance.** A mandate has limits for a day and for a month of model money, below the system's limits,
-which stay the owner's alone. Every run bound to it reserves against them: its jobs, repairs and children. What is
-left is the ceiling less what is settled and less what is held. The tightest limit that applies decides, and the card
-names it. More balance is a new sheet. One notice goes out at 80 percent of a limit in each period. Unattended work
-never draws on a subscription plan: a route of that kind stays off for it until units, allowance, reset and a
-trustworthy reading of use are defined for that plan, and then only for a mandate that names it. `GET /usage` answers
-by mandate and by attended or unattended work for any stretch `[from, to)`.
+**R-157. The balance.** A mandate has limits for a day and a month of model money, below the system's. Every run
+bound to it reserves against them. What is left is the ceiling less what is settled and less what is held, under the
+tightest limit that applies, which the card names; a count on a term never exceeds a limit that encloses it, and the
+sheet shows the number that results. Each request is counted in the period in which it was made. More balance is a
+new selection. Unattended work never draws on a subscription plan. `GET /usage` answers by mandate and by attended or
+unattended work for any stretch `[from, to)`.
 
-**R-158. Real money is off.** A purchase, a payment and an order are hard blocks, as Phase 1 builds them. Only lane
-L43 may put a gate in their place. Its brief holds every rule of real money: the money sheet, paper before
-real for trading systems, the three figures, one order once. Nothing in this section gives money.
+**R-158. Real money is off.** A purchase, a payment and an order are hard blocks, as Phase 1 builds them, and in
+Phases 1 to 3 a connector or a system refuses any operation on a financial service that is not on a reviewed list of
+reads. ST-98 proves it through the real proxy and connector fakes. Only lane L43 may put a gate in that place (R-169).
 
-**R-159. What comes in and what stays out.** Every "Skip" row of `01-product.md`, its non-goals and section 14 of the
-architecture were decided again.
+**R-159. What comes in and what stays out.**
 
 | Thing | Now |
 |---|---|
-| A form on a site: an application, a sign-up, a request, a booking without payment | In. A reservation that code can see carries no payment, deposit or guarantee is an ordinary submit on a site; one it cannot see through waits. The owner signs one sheet before the run, on the errand's own card (lane L46): this site and this errand, where each field may come from, the named files, the pages, and the final submit if the owner ticks it. Then the run finishes without another question. A control or a challenge that code cannot resolve still waits |
+| A form on a site: an application, a sign-up, a request, a booking without payment | In, as an errand (lane L46). A booking is free of the word match for orders only on positive proof that it carries no payment, deposit, guarantee or cancellation charge; otherwise it waits |
 | Shopping, paid bookings, broker orders; read-only views of broker and bank accounts | In, in lane L43 |
-| Pages a bot builds, and small private apps with their own data | In, for the owner alone (lane L41). A page loads nothing from outside and navigates nowhere; its data comes over one typed bridge |
+| Pages a bot builds, and small private apps with their own data | In, for the owner alone (lane L41) |
 | Actions on the owner's own X account | In (lane L44): posts and replies are sends to the public |
-| Publishing for other people, a marketplace, teams, linking the bots of two people | Out: one owner, and no public server on the host |
+| Publishing for other people, a marketplace, teams, linking the bots of two people | Out |
 | Bank transfers, paying a person, margin, options, short selling, moving crypto assets | Out |
-| Phone calls by a bot; a bot that joins meetings | Out |
-| Cloud computers, cookies copied from the owner's browser | Out |
-| Solving or evading site challenges, stealth browsing | Out: the owner solves a challenge |
-| A vendor's login or billing identity; a subscription used outside the vendor's own program | Out (D07) |
-| Apple Passwords, the main vault, the Apple Account, a bank sign-in, unattended | Out |
-| A model that reviews actions | Out, "later" (D40) |
+| Phone calls by a bot; a bot that joins meetings; cloud computers; cookies copied from the owner's browser | Out |
+| Solving or evading site challenges; a vendor's login or billing identity; Apple Passwords, the main vault, a bank sign-in, unattended; a model that reviews actions | Out |
 
-**R-160. Three modes.** They stay `read_only`, `ask` and `run_everything`, and a thing stays allow, always ask or
-block. The apps call `run_everything` "Full access". "Always ask" and "block" win over every mode, choice and term.
+**R-160. Three modes.** They stay `read_only`, `ask` and `run_everything`, which the apps call "Full access". "Always
+ask" and "block" win over every mode, choice and term.
 
-**R-161. A normal day asks little.** An ask is a card that waits for the owner's decision and that the owner did not
-ask to see: an approval, a draft that could not go unshown, a sheet. These are gates, with full access signed at
-set-up and its recommended choices:
+**R-161. A normal day asks little, and the work gets done.** An ask is a card that waits for the owner's decision and
+that the owner did not ask to see. A day passes only when its work is finished: a refusal is not a zero.
 
-| Day | Asks |
-|---|---|
-| The scripted day of week 1, while the voices are new | at most 2 beside the drafts the owner reads; the script has 1 |
-| The scripted day of week 6 | at most 6, sends included; the script has 5, by the rules as written |
-| A: a reminder, a tracker with rows, a sheet of figures, a small private page | 0 |
-| B: tidy the mailbox, answer four mails, reserve a table without paying, edit a local document, install a small tool | at most 1, the reservation |
-| C: a stock research system is asked for, then goes real | 1 for the sheet, 1 for the money sheet |
-| D: apply through a form overnight | 1 before bed, 0 in the night |
-| The realistic morning | 0 |
+| Day | Asks | Under these assumptions |
+|---|---|---|
+| Week 1, scripted | at most 2; the script has 1 | Full access with its recommended choices. The 20 messages of the day are shown as drafts because no voice is qualified yet; they are counted and reported apart, each with that reason |
+| Week 6, scripted | at most 6; the script has 5 | Voices qualified; 4 people signed for texts, renewed on day 28 with one gesture outside this day; the Mac's own switch for texts on |
+| A: a reminder, a tracker with rows, a sheet of figures, a small private page | 0 | Nothing shared, nothing paid, nothing installed |
+| B: tidy the mailbox, answer four mails, reserve a table, edit a local document, install a small tool | 1 | The reservation is one errand and its one decision, whatever the choice for sites. The four are established correspondents; the folder keeps earlier versions; the package is pinned and proved old |
+| C: a stock research system, then real orders | 2 | The packages are resolved before the first signature, so one sheet names them. Then the money sheet, after 14 paper days of one version. A repair that changes the version starts the days again |
+| D: an application through a form, overnight | 1 before bed, 0 later | The errand's sheet covers every field, the upload, the pages and the submit, and no challenge or sign-in appears |
+| The realistic morning | 0 | As `06-verification.md`, section 4.3 |
 
-A rule that adds an ask to one of these days without protecting something named is deleted. This replaces the 8 and
-3 signatures of R-123 from the day L42 is merged.
+A rule that adds an ask to one of these days without protecting something named is deleted. From the day L42 is
+merged this replaces the 8 and 3 signatures of R-123.
 
-**R-162. Who builds it.** L42, in four slices, each shippable alone (its brief has the lists that `CHANGES.md`,
-entry 10, once held): the free list and the facts every tool states; full access; mandates, with the adoption of
-what was signed before; replies inside their thread. L46 owns the errand card and its sheet. L43 owns money, L41 systems
-and pages, L44 the X account. Which tools and permissions of the Mac full access turns on is ruled from R-190 on.
-**Gone** when L42 is merged: the floor for automations, scripts and their versions; the shell floor; the card
-`grant_renewal` and standing grants outside a mandate; the item `text_grants`; the ask for each package; the cap that
-held every unattended run at `ask`; the ask before `computer` in every mode; the gate of 8 and 3 signatures.
+**R-162. Gone when L42 is merged:** the floor for automations, scripts and their versions; the shell floor; the card
+`grant_renewal`, the grant made in Settings and every standing grant outside a mandate; the item `text_grants`; the
+ask for each package; the cap that held every unattended run at `ask`; the gate of 8 and 3 signatures.
 
-**R-163. Full access.** One owner who uses every tool is not asked about their own things. "Set up" offers one
-choice: "Full access", recommended for a single owner and signed once, or "Ask first", which is recorded as the
-owner's choice and turns nothing on. The choice, a bot's mode and `spaces.joined` are signed items, and their
-signature is checked at every use.
+**R-163. Full access.** "Set up" offers one choice: "Full access", recommended for a single owner and signed once,
+or "Ask first", which is recorded and turns nothing on. The choice joins the settings of R-265.
 
-1. **What it turns on.** Every bot works in `run_everything`, in runs the owner started and in unattended ones.
-   A run started from the command line stays at `ask` and sends no automatic reply.
-2. **Reach.** Each external effect states its reach in code: `own`, when it changes only the owner's own things
-   (R-155 says what is own); `others`, when a person or a service receives something; or `money`. None stated counts
-   as `others`.
-3. **`own` is not asked about.** For it the conditions that a term may cover are none: an automation, a script, a
-   system and its versions, items moved to the Trash, a new bot, and a package pinned by digest whose publication is
-   proved to be at least 7 days old; unknown age does not qualify. A script without a sheet still has no network
-   (R-155).
-4. **`others`: one choice for each kind of recipient, "show me first" or "send".** The kinds are set by code: people
-   the owner has written to; people who wrote first; new people; groups and lists; the public; sites and services.
-   The sheet comes with "send" for people the owner has written to and "show me first" for the rest. A signed "send"
-   meets, at step 4, the conditions about recipients of that kind and no other condition: not the same text to many,
-   not a changed audience, nothing that needs a signature. Every recipient is judged. A group, the public and a site
-   keep their own choice even when every member is known. A drafted message goes unshown only while SEC-177 holds;
-   that test applies to drafted messages alone.
-5. **Who the owner has written to** is proved by the owner's own sent messages in a connected account, read from its
-   Sent folder within bounds (12 months, 2,000 addresses for each account, headers only), by a send the owner
-   approved, or by the owner's word. What a bot sent unshown proves nothing. Who "wrote first" is the verified author
-   of the message answered. The connector works out the exact audience of a reply, copies and group members included,
-   and it is checked again at dispatch with the account's binding. An unknown identity, a changed target or an
-   unverified header is shown.
-6. **Texts.** The Mac helper keeps checking exact people for itself. At set-up, and later with "From now on" on any
-   text card, the owner picks people from their contacts and signs once; each is an ordinary term with an exact
-   handle, which the helper can verify. A person who is not on the list is asked about once.
-7. **A desktop action** asks only in a context that read content from outside, or in an app that can share or send.
-   In work the owner started, with nothing foreign in it, it does not.
-8. **What stays in force.** The conditions nothing covers; the hard blocks; the limits; the labels. In an `untrusted`
-   context an `own` effect runs only where it stays on the owner's side and can be taken back; a reply goes out only
-   as R-164 says; any other effect asks; disclosure and composed addresses are judged as their own rules say.
-9. **Narrower** needs only the device: a bot set to `ask` or `read_only`, a thing set to "always ask" or "block", a
-   kind moved back to "show me first". Wider is a signature.
-10. **A sheet is then needed only** for a balance of its own for one piece of work, for sends beyond the kinds chosen,
-    and for code that needs the network or reads something of the owner's and can call out.
+1. **What it turns on.** Every bot works in `run_everything`, attended or not. R-264 holds: a run started from a
+   `cli` device stays at `ask`, uses no standing grant for an effect outside, and sends no automatic reply.
+2. **Reach.** Each external effect states in code whether it changes only the owner's own things (R-269 says what is
+   own), reaches others, or is money. None stated counts as others.
+3. **The owner's own things are not asked about:** an automation, a script, a system and its versions, a new bot, a
+   package pinned by digest and proved at least 7 days old, and up to 20 items in one move to the Trash, 100 in the
+   owner's day, each move one that the service can take back. A script without a sheet still has no network.
+4. **For others, one choice for each kind of recipient, "show me first" or "send".** The kinds are set by code:
+   people the owner has written to; people who wrote first; new people; groups and lists; the public; sites and
+   services. The sheet comes with "send" for people the owner has written to. A signed "send" meets, at step 4, the
+   conditions about recipients of that kind and no other condition. Every recipient is judged. A group, the public
+   and a site keep their own choice even when every member is known. SEC-177 is asked of drafted messages only.
+5. **Who the owner has written to** is proved for each account and handle by the owner's own sent messages, read
+   from the Sent folder within bounds (12 months, 2,000 addresses, headers only), by a send the owner approved, or by
+   the owner's word. A copy of something a bot sent unshown is marked and proves nothing, and proof once given is not
+   lost to a later bot send. Who "wrote first" is the verified author of the message answered.
+6. **Texts.** The Mac helper is unchanged: it checks exact people and its own switch on that Mac. At set-up, and with
+   "From now on" on a text card, the owner picks people from their contacts; each is a term with an exact handle. The
+   set-up row says so when the Mac's switch is off. A person with no term is asked about once.
+7. **A desktop action** follows R-271.
+8. **What stays in force:** the conditions nothing covers; the hard blocks; the limits; the labels. In an `untrusted`
+   context an effect on the owner's own things runs only where it stays on the owner's side and the earlier state is
+   kept; a reply goes out only as R-164 says; any other effect asks.
+9. **Narrower** needs only the device. Wider is a signature.
 
 **R-164. A reply inside its own thread goes out unshown.** Under full access with "send" for people the owner has
-written to, an answer in a thread goes out unshown, from an `untrusted` context and in an unattended run too, when
-code finds all of this. The model's word counts for none of it.
+written to, an answer goes out unshown, also from a context with outside content and in an unattended run, when code
+finds all of this. The model's word counts for none of it.
 
-1. **A fresh context for each thread.** The reply is drafted in a context of its own, which gets the owner's request
-   and the thread, and what the list below allows. So "answer those four" after a tidy of the mailbox gives four
-   replies and no card.
-2. **Who.** Every recipient is in the audience the connector worked out for this thread and is someone the owner has
-   written to (R-163, point 5). Nobody is added.
-3. **What it may draw on,** each with a typed source: the thread; earlier threads of the account with exactly these
-   people; the owner's words in this conversation and files the owner gave in it; the contact entries of these people
-   and facts about them that are not sensitive; the voice; the owner's free and busy times, without titles. This list
-   stands in for the rules on outside content and on disclosure for this one send. Any other input, or one whose
-   origin code cannot prove, gives one draft that names the reason.
-4. **What goes with it.** Every attachment is a file of the thread or one the owner gave. Every link stands unchanged
-   in the thread or in the owner's words, checked after the signature text is added.
-5. **No money and no promise.** Code looks in the reply and in the message it answers for an amount of money and for
-   the words of the lint's list of commitments, in the languages the lint covers. It is a word list, and it can miss.
+1. **A fresh context for each reply,** which gets the owner's request, the message answered and what point 3 allows.
+2. **Who.** Exactly the visible people of the message answered: its verified author and those in its To and Cc, less
+   the owner. No hidden recipient, no address from the text, nobody added, and each one proved as written to.
+3. **What it may draw on,** each with a typed source: that thread, as far as every message in it had this same
+   audience; earlier threads of the account with exactly this audience; the owner's words in this conversation and
+   files the owner gave in it for this reply; contact entries of these people and facts about them that are not
+   sensitive; the voice; free and busy times without titles. Anything else, anything whose audience differs, or
+   anything whose origin code cannot prove, gives one draft that names the reason. Labels of sources are carried
+   through summaries and hand-offs.
+4. **What goes with it.** Attachments and links only from point 3, links unchanged, checked after the signature text.
+5. **Money and commitments.** Code looks in the reply and in the message answered for an amount of money and for the
+   words of the lint's list of commitments. It is a word list. Set-up says "no amount or commitment was detected",
+   never "no promise", and a short yes to terms discussed earlier can pass.
 6. **Quality.** SEC-177 holds.
-7. **The undo time.** The reply waits the undo time of every send, 10 seconds by default, and appears at once under
-   "Done for you" with Undo. At release code checks every point again and counts it against `send.replies_per_day`,
-   one number for the owner, 20 by default. After release the list shows the receipt.
+7. **One delayed release, for every path.** The reply waits the undo time, 10 seconds by default, and appears at once
+   in "Done for you" with its text and Undo. At release, in one transaction, code reads everything again (the
+   recipients, the account's binding, the members, whether a newer message or the owner's own answer has arrived, the
+   owner's choices) and counts it against `send.replies_per_day`, one number for the owner across bots and accounts,
+   20 by default. A text keeps the helper's signed term as its authority. After a kill or a pause it comes back as an
+   ordinary draft. After release the list shows "sent, not confirmed" until the receipt.
 
-A reply that fails a point is one draft card that names the point. Zero turns off this shortcut alone; a term the
-owner signed for a thread still sends. Lowering the number needs only the device, raising it a signature. Accepted
-risk 26 says what remains: words in a message can steer the wording of the answer to its own sender, and what point 3
-allows can reach that sender.
-
-**R-169. Real money, in lane L43 alone.** What a money sheet can allow: orders at a broker account the owner
-connected, and purchases and paid bookings at merchants the sheet names, through a payment instrument with a limit of
-its own. What no sheet allows: paying a person, bank transfers, withdrawals, transfers of crypto assets, margin,
-options, short selling and leverage. A sheet has one currency and four numbers that mean one thing each: for one
-order, committed today, at risk at one time, and lost in all, which is the only one called "can lose up to". The
-amount is reserved, fees included, before anything is sent. An order whose outcome is unknown is looked up and never
-sent again, and no card offers to send it anyway. A trading system runs 14 days on paper, version by version, before a
-real sheet can name it; a purchase needs no rehearsal: a merchant, a maximum and a signature. Inside the limits no
-order asks, unless the owner turns that on. A bank is only read. Nothing the product writes promises a return.
-
-## 17. Seventh round: reminders, code first, and the systems a bot builds
-
-The owner asked that reminders and scheduled jobs simply work, that a bot asked to research stocks builds a
-system that works, and that bots lean to work that needs no model call, because an assistant that spends while it
-idles uses up what the owner pays for. Section 16 gave the freedom. These rules give the machinery, as little as the
-examples need.
+A reply that fails a point is one draft that names the point. Zero turns off this shortcut alone: a term the owner
+signed for a thread still sends, and "always ask" still asks. Accepted risk 26 says what remains.
 
 **R-165. A reminder simply works.** "Remind me" makes a reminder from the owner's words. It is an automation that only
-code runs, so it costs no model call when it fires; it is free by R-155, so it needs no approval, no signature and no
-card to sign; the answer is one line with Undo and Edit; Done and Snooze work from the card and from the push. The
-owner can also make one in the app with no model at all. A reminder the owner worded keeps its time through quiet hours
-and the daily cap. One a bot made by itself follows both, counts among its 20 free things a day, and in an `untrusted`
-context raises one `notice` with undo. Restarts, sleep, clock changes and travel follow the scheduler's rules, with one
-addition: a single reminder that was missed is delivered when the host is back, up to 30 days late, and says when it
-was due. **One place for each.** Xinu Bot's reminders are L19a's. An item in the owner's Apple Reminders lists is L23's
-and is made only when the owner asks for that, by word or by the setting `reminders.store`; then Apple's app notifies
-and L19a makes nothing. A reminder that follows a tracker row, such as a rental car, is L24's. Nothing is copied
-between the three.
+code runs: no model call when it fires, no approval, one line with Undo and Edit, Done and Snooze from the card and
+the push. The owner can also make one in the app with no model. One the owner worded keeps its time through quiet
+hours and the daily cap and is not counted among the 20 free things; one a bot made by itself follows both and is
+counted. A single reminder that was missed is delivered when the host is back, up to 30 days late, and says when it
+was due. **One place for each.** Xinu Bot's reminders are L19a's. An item in the owner's Apple Reminders lists is
+L23's, made only when the owner asks for that. A reminder that follows a tracker row is L24's.
 
 **R-166. Code first, enforced by code.** A job that repeats takes the first form that can do it: a source or a job
-that ships with the product; a script; a script that checks, with a model behind it only when the check found
-something; a prompt alone. Code classes every automation and holds the line: a prompt alone needs a stated reason and
-fires at most once in 24 hours, where before it could fire every 15 minutes. Every card, sheet and list row carries
-one sentence, written by code, that says how the job runs and the most it can cost in a month. Once a day code looks
-at the run log, with no model call, for a job that found nothing 8 times in 10 or made the same calls 10 times, and
-offers to turn it into code. The guide a bot reads before it makes a job ships with the scheduler, as `schedule.guide`,
-and no longer waits for the skills of Phase 5.
+that ships; a script; a script that checks, with a model behind it only when the check found something; a prompt
+alone. Code classes every automation. A prompt alone needs a stated reason and fires at most once in any 24 hours,
+counted at each firing, a manual run included. Every card, sheet and list row carries one sentence, written by code,
+that says how the job runs and the most it can cost in a month. Once a day code looks at the run log, with no model
+call, for a job that found nothing 8 times in 10 or made the same calls 10 times, and offers to turn it into code. A
+script never has the network: it reads whole addresses the daemon fetched. The guide a bot reads before it makes a
+job ships with the scheduler.
 
-**R-167. A day on which nothing happens costs nothing.** Two gates join the idle hour. A **still day**, 24 hours with
-no act of the owner and no change at any source: 0 model requests and 0 dollars. An **away day**, 24 hours with no act
-of the owner and the inbound of the scripted normal day: at most 60 model requests and 0.10 dollars at the price list.
-The morning card is written by code alone when nothing was gathered, so a quiet morning calls no model, and each
-gather is gated in the same way. Unattended work never draws on a subscription plan unless a mandate in force names
-that plan (R-157); a test holds a fixture plan route to 0 requests. When the owner is back after a day or more, one
-line written by code says what was used meanwhile and by what, and `GET /usage` gives the same for any stretch of
-time.
+**R-167. A day on which nothing happens costs nothing.** A **still day**, 24 hours with no act of the owner and no
+change at any source: 0 model requests and 0 dollars. An **away day**, with the inbound of the scripted normal day:
+at most 60 model requests and 0.10 dollars. Both count every request, a check that woke a model for nothing included.
+Two kinds are shown apart in the meter and are outside the two numbers: a daily piece of writing the owner asked for
+with a reason, and a repair. The morning card is written by code alone when nothing was gathered. When the owner is
+back after a day or more, one line written by code says what was used meanwhile and by what.
 
-**R-168. Jobs on a host that is busy with other work.** The host also runs heavy builds, and at times has no idle core
-and little free memory. So every gate, script, job and step of a system:
+**R-168. Jobs on a host that is busy with other work.**
 
 | | Number |
 |---|---|
-| At rest | no process and no memory: a job starts, runs and ends, and nothing of a system stays resident |
-| Priority | background (`taskpolicy -b`), with at most 2 worker threads |
-| Start | only under the load mark of L03 and at normal memory pressure; otherwise it waits, at most 10 minutes for a gate, a script or a shipped job and at most its own `waitMinutes` (30 by default, 240 at most) for a step of a system, then starts anyway |
+| At rest | no process and no memory: a job starts, runs and ends |
+| Priority | background, with at most 2 worker threads named in its environment. This is no ceiling on processor time |
+| Start | under the load mark of L03 and at normal memory pressure; otherwise it waits at most 10 minutes and then starts anyway. A firing that would start later than its window is `skipped`; one still waiting when the next comes is folded. The mandate and the version are checked again after the wait |
 | At once | 2 gates or scripts, and 1 step of a system, on the whole host |
 | Time | a gate or script 30 seconds, 120 at most; a step of a system 5 minutes, 30 at most |
-| Memory | a gate or script 256 MB; a step of a system 1 GB, 4 GB at most. Over it the job is killed and the occurrence is `failed` with the limit named |
-| Late | after downtime, sleep or a long wait, what was missed runs once, the newest firing with the older ones folded into it, and never once for each. Catch-up begins 2 minutes after the daemon starts, one job at a time |
-| Too late | a firing later than its window is `skipped`, and a system then shows `late` in one line of the next morning card |
+| Memory | a gate or script 256 MB; a step of a system 1 GB, 4 GB at most. Over it the job is killed |
+| Late | what was missed runs once, the newest firing with the older ones folded into it. Catch-up begins 2 minutes after the daemon starts, one job at a time |
 
-The host sample of L03, which L08 reports, gains the memory pressure state (normal, warning, critical).
+A check that must alert within 15 minutes does so only while the host lets it start; the report says when a check was
+late. Resolving packages, running tests and repairs are jobs under the same numbers.
 
-**R-180. A system is code a bot builds, and it sleeps.** When the owner asks for something that must keep working, a
-bot builds a system: a folder in `home/` with a manifest, code, tests and the list of its packages, versioned like
-everything there. Its steps are jobs of the scheduler, so a system has no process, no socket and no memory between
-runs (R-168). Its data is a folder of its own under the data folder, which only its own steps write; this is the one
-addition to R-067's rule that tools touch only a run's workspace. A new version must pass its own tests before it
-replaces the old one, the old one can be put back in one tap, and removing a system can be undone for 30 days. Lane
-L41 builds it. A single check of one page is not a system: that is a free automation (R-166).
+**R-169. Real money, in lane L43 alone.** A money sheet can allow orders at a broker account the owner connected, and
+purchases and paid bookings at merchants it names, through a payment instrument with a limit of its own. No sheet
+allows paying a person, bank transfers, withdrawals, transfers of crypto assets, margin, options, short selling or
+leverage. A sheet has one currency and three numbers: the most for one order, the most committed in a day, and one
+limit on loss, which holds at every moment for what is already lost, plus fees, plus everything that could still be
+lost on what is held and on what is pending. Only that last number is called "can lose up to". An order is tied to
+the owner's exact instruction, price or total included, or to one version of one system, and is used once. Its amount
+is reserved before anything is sent. An order whose outcome is unknown is looked up and never sent again; only the
+service's own record settles it. A trading system keeps one paper book, with the daemon (R-284), and runs 14 days on
+it, version by version, before a real sheet can name it. A purchase needs no rehearsal: the item, the merchant, a
+maximum and a signature. Inside the limits no order asks, unless the owner turns that on. A bank is only read.
+Nothing the product writes promises a return.
 
-**R-181. Python is supplied, pinned and sandboxed, on the host and not in a container.** macOS ships no Python a job
-may rely on, so the daemon keeps one resolver and one build of Python, each pinned by digest in a reviewed file.
-Packages are wheels only, uploaded at least 7 days ago, each file checked by its digest before it is installed, and
-nothing is installed when a step runs. A package that would have to be built from source is refused. Steps run in the
-command sandbox of L07, with limits on time, memory, processes and disk. The container of L31 stays what it was: the
-place for code from outside, opened on demand. SEC-080 and SEC-083 already allow this: code the bot writes and
-packages the owner approved run in the sandboxed workspace; R-154 and R-163 say when a package counts as approved.
+**R-280. A system is code a bot builds, and it sleeps.** A system is a folder in `home/` with a manifest, code, tests
+and the list of its packages, versioned like everything there. One version cannot change. Its steps are jobs of the
+scheduler, made by code from that version, so a system has no life cycle of its own: occurrences, waits, holds,
+missed runs, delivery and budgets are the scheduler's. Its data is a folder of its own, which only its steps write,
+and a change to what it cannot rebuild is kept only when the step ends with a valid result. A new version must pass
+its tests before it replaces the old one, the old one can be put back in one tap, and removing a system can be undone
+for 30 days. A single check of one page is no system: that is a free automation.
 
-**R-182. A system reaches the network only as its sheet says, and never holds a key.** Without a sheet a step has no
-network: it names whole addresses that its thread was given, and the daemon fetches them (R-155). With a sheet it
-reaches the sites the sheet names, through the proxy. A key stays with the helper: the step asks the proxy for a
-keyed request by name, and the proxy adds the secret on the way out and masks it on the way back. A page or a small
-app a system makes is data that the apps draw: no HTML, nothing loaded from outside, no navigation, and a form can
-only start a step of its own system.
+**R-281. Python is supplied, pinned and sandboxed, on the host and not in a container.** The daemon keeps one resolver
+and one build of Python, each pinned by digest in a reviewed file. Packages are resolved before the owner is asked,
+so the sheet names their digest: wheels only, every one of them, also those pulled in by others, proved by the index
+to have been uploaded at least 7 days ago. Each file is checked by its digest when it is installed and after a
+restore, and nothing is installed when a step runs. A package that would have to be built, or whose age cannot be
+proved, is refused; no question replaces that proof. Steps run in the command sandbox of L07 with the limits of
+R-168. The container of L31 stays the place for code from outside.
 
-**R-183. Judgement is the exception, health is code, repair is bounded.** A system calls no model unless one step is
-marked as a judgement; then code runs first and a model runs only when the code asks, inside a budget on the sheet.
-Health is worked out from the run log: late, failing, held, paused, stopped, full. A system that is well says
-nothing; one that is not gets one line in the morning card. At the third failure in a row a system under a mandate
-gets one repair run, at most two a week and 0.50 dollars each, and the new version must pass its tests and stay
-inside the sheet. What a system builds from its sources is rebuilt after a purge or a restore; only what it cannot
-rebuild, at most 50 MB, is in the backup.
+**R-282. A system never has a socket and never holds a key.** A step asks the daemon for each request, and the daemon
+makes it. Without a sheet the daemon fetches only the whole addresses kept with the version. With a sheet, each use
+is one signed line: the credential, if any; the exact HTTPS origin; where the credential goes; and the read
+operation allowed. Anything else is refused: another origin, another method, a redirect elsewhere, the 2,001st
+request of a run. The answer passes the redactor before the step sees it. A version that changes a line, a tracker
+it writes, a tool of a judgement step or a form needs the sheet to cover it. The sheet says in words that whatever a
+system may read can reach the origins it may call (accepted risk 25). A page or a small app is data the apps draw
+(R-270): a form can only start a step of the version of the page it was shown on, and what the owner types is data.
 
-**R-184. A paper book, three checks, and no forecast.** A system may keep a paper book with the daemon: order intents
-with an id used once, limits counted as for real money, fills only from a later run, a cost on every trade. A version
-with a book goes in force only when its tests ran the kit's checks and passed: no signal uses data from after its
-day; every trade in a backtest carries a cost; and the universe of a past day is the one recorded then, or the report
-is stamped "survivors only". Every card and page of such a system carries the line "Past and paper results. Not a
-forecast.", added by code, and a text with a word of the forecast list is not delivered. Real orders are lane L43.
+**R-283. Judgement is the exception, health is code, repair is bounded.** A system calls no model unless one step is
+marked as a judgement; then the step's result asks, and the scheduler starts at most one run inside a budget on the
+sheet. Health is worked out from the run log. A system that is well says nothing; one that is not gets one line in
+the morning card. At the third failure in a row a system under a mandate gets one repair run, at most two a week and
+0.50 dollars each; the new version must pass its tests and stay inside the sheet. Labels of what a system read stay
+on what it stores, logs and repairs. A purge of a source removes what was made from it, also in rolled-back versions
+and removed copies, and leaves what the owner entered.
+
+**R-284. One paper book, three checks, and no forecast.** A system may keep a paper book with the daemon: order
+intents with an id used once, limits counted as for real money, fills only from a later run, a cost on every trade,
+and each day's mark recorded by the daemon for the exact version. A version with a book goes in force only when its
+tests ran the kit's checks and passed: no signal uses data from after its day; every trade in a backtest carries a
+cost; and the universe of a past day is the one recorded then, or the report is stamped "survivors only". Every card
+and page of such a system carries the line "Past and paper results. Not a forecast.", added by code after the text
+was checked against the list of forecast words. Real orders are lane L43.
 
 ## 20. Rules from the two security reviews
 
