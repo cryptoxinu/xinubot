@@ -194,7 +194,9 @@ function callOptions(c: WireCall, d: Dialect): LanguageModelV4CallOptions {
 
 const countAt = (v: unknown, path: string | undefined): number | null => {
   if (path === undefined) return null;
-  const n = path.split('.').reduce<unknown>((at, k) => (at as Record<string, unknown> | null)?.[k] ?? null, v);
+  const n = path
+    .split('.')
+    .reduce<unknown>((at, k) => (at as Record<string, unknown> | null)?.[k] ?? null, v);
   return Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null;
 };
 
@@ -349,7 +351,10 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
         const { unified, raw } = part.finishReason;
         const other = raw === 'schema_enforcement_failed' ? 'bad_shape' : 'broken';
         const reason = unified === 'other' ? other : REASONS[unified];
-        const meta = Object.assign({}, ...Object.values(part.providerMetadata ?? {})) as Record<string, unknown>;
+        const meta = Object.assign({}, ...Object.values(part.providerMetadata ?? {})) as Record<
+          string,
+          unknown
+        >;
         const early = begun || reason !== 'refused' ? null : (d.early?.(meta) ?? null);
         // Without the provider's own sign of the end, its counts are those of a moment.
         const ended = unified !== 'interrupted' && !(unified === 'error' && raw === undefined);

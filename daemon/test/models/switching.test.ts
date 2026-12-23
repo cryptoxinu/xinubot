@@ -36,7 +36,12 @@ test('switch.late_success: an old answer does not end a limit or an outage that 
       for (let i = 0; i < 3; i++) await lab.clock.advance(1_000);
     }
     assert.equal(stateOf(lab, lab.first)?.state, state, JSON.stringify(error));
-    if (state === 'quota') assert.ok(control(lab).health().some((h) => h.state === 'quota'));
+    if (state === 'quota')
+      assert.ok(
+        control(lab)
+          .health()
+          .some((h) => h.state === 'quota'),
+      );
   }
 });
 
@@ -114,7 +119,11 @@ test('switch.profiles: explicit refs in order take over from each other, and eac
     ],
   );
   // An entry without a profile may become several with one; that is how the part above switches accounts.
-  control(lab).orderChain((c) => control(lab).choices(c, PUBLIC).map((x) => x.ref));
+  control(lab).orderChain((c) =>
+    control(lab)
+      .choices(c, PUBLIC)
+      .map((x) => x.ref),
+  );
   const events = await lab.ask({ chain: [ONE] });
   assert.deepEqual([textOf(events), refOf(events)?.profile], ['second', second]);
   const now = control(lab).choices([ONE], PUBLIC);
@@ -152,25 +161,41 @@ test('order.nothing_left: a choice that leaves nothing says so, with the reasons
   control(lab).orderChain(() => []);
   const none = errorOf(await lab.ask({ chain: [ONE, TWO] }));
   assert.equal(none?.code, 'conflict');
-  assert.deepEqual(none.skipped?.map((s) => s.why), ['left_out', 'left_out']);
+  assert.deepEqual(
+    none.skipped?.map((s) => s.why),
+    ['left_out', 'left_out'],
+  );
   const back = lab.clock.now() + MINUTE;
-  const limit = { ref: at(ONE, lab.first), why: 'limit' as const, detail: '90 percent of its week is used', until: back };
+  const limit = {
+    ref: at(ONE, lab.first),
+    why: 'limit' as const,
+    detail: '90 percent of its week is used',
+    until: back,
+  };
   control(lab).orderChain(() => ({ refs: [], skipped: [limit] }));
   const stopped = errorOf(await lab.ask({ chain: [ONE] }));
   assert.equal(stopped?.code, 'provider_quota');
   assert.ok(stopped.detail.includes('90 percent') && stopped.detail.includes(iso(back)), stopped.detail);
   assert.deepEqual(stopped.skipped, [limit]);
-  assert.equal(errorOf(await lab.ask({ chain: [] }))?.code, 'invalid_argument');
+  assert.equal(errorOf(await lab.ask({ chain: [] }))?.code, 'provider_not_allowed');
   // A broken choice is a preference that is lost, not an outage; it is told.
   control(lab).orderChain(() => {
     throw new Error('no');
   });
   assert.equal(textOf(await lab.ask({ chain: [ONE] })), 'one');
-  assert.ok(control(lab).health().some((h) => h.component === 'order' && h.state === 'misconfigured'));
+  assert.ok(
+    control(lab)
+      .health()
+      .some((h) => h.component === 'order' && h.state === 'misconfigured'),
+  );
 });
 
 test('models.denied: a model the vendor denies is skipped until its list is read again', async (t) => {
-  const lab = await twoProviders(t, [fails({ code: 'model_missing' }), says('two', 'main'), says('two', 'main')]);
+  const lab = await twoProviders(t, [
+    fails({ code: 'model_missing' }),
+    says('two', 'main'),
+    says('two', 'main'),
+  ]);
   await lab.ready();
   const gets = (): number => lab.server.requests.filter((r) => r.method === 'GET').length;
   const before = gets();
@@ -209,7 +234,15 @@ test('models.per_profile: a suggestion works with the key that was asked for, an
     })) as { models: JsonObject[]; suggested: { entry: { models: JsonObject[] } }[] };
   assert.deepEqual((await ask()).suggested[0]?.entry.models, []);
   assert.equal((await ask(full)).suggested[0]?.entry.models.length, 3);
-  assert.deepEqual([control(lab).models(bare), control(lab).models(full).map((m) => m.model)], [[], ['main']]);
+  assert.deepEqual(
+    [
+      control(lab).models(bare),
+      control(lab)
+        .models(full)
+        .map((m) => m.model),
+    ],
+    [[], ['main']],
+  );
   await assert.rejects(ask('acc_nobody'), codeIs('not_found'));
   // The key that is being set up does not work, and its sibling's does.
   lab.secrets.delete(`provider.fake.${bare}`);

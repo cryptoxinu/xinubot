@@ -235,7 +235,10 @@ export class PriceBook implements Prices {
     const same = rows
       .filter((r) => r.source === p.source && r.endpoint === endpoint && r.validFrom <= p.validFrom)
       .sort((a, b) => b.validFrom - a.validFrom || b.version - a.version)[0];
-    if (p.source === 'catalogue' && priceOf(same ?? { ...set, ...NO_PRICE, version }) === priceOf({ ...set, version }))
+    if (
+      p.source === 'catalogue' &&
+      priceOf(same ?? { ...set, ...NO_PRICE, version }) === priceOf({ ...set, version })
+    )
       return;
     const { steps, upTo, writeLong } = set;
     t.prepare(

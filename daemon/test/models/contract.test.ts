@@ -200,15 +200,19 @@ for (const wire of WIRES) {
 
   test(`contract.usage: ${wire}`, async (t) => {
     const said = { input: 1_000, cachedRead: 500, cacheWrite: 200, output: 50 };
+    const counted = wire === 'anthropic' || wire === 'openai';
     const lab = await route(t, wire, [
       { events: [{ text: 'a' }, { usage: said }, { stop: 'end' }] },
       { events: [{ text: 'b' }, { usage: 'omit' }, { stop: 'end' }] },
     ]);
     const usage = (await lab.ask({ chain: MAIN })).find((e) => e.type === 'usage');
-    const written = wire === 'anthropic' || wire === 'openai' ? 200 : 0;
-    assert.deepEqual(usage?.usage, { ...said, cacheWrite: written, units: {} });
-    assert.equal(usage.costMicro, 2_000 + 50 + (written * 5) / 2 + 500);
-    assert.equal(usage.estimated, false);
+    // Where writes are not counted, each fresh token may have been one and is paid as one.
+    assert.deepEqual(usage?.usage, {
+      ...{ ...said, units: {} },
+      ...(counted ? {} : { cacheWrite: 0, unreported: ['cacheWrite'] }),
+    });
+    assert.equal(usage.costMicro, (counted ? 2_000 + 500 : 2_500) + 50 + 500);
+    assert.equal(usage.estimated, !counted);
     // Anthropic states the input when a stream begins, so its usage is never missing altogether.
     if (wire === 'anthropic') return;
     const none = (await lab.ask({ chain: MAIN })).find((e) => e.type === 'usage');
@@ -237,8 +241,9 @@ for (const wire of WIRES) {
       const name = `${wire} ${JSON.stringify(error)}`;
       assert.equal(e?.code, code, `${name}: ${e?.detail}`);
       assert.deepEqual([e.retryable, e.hadOutput, e.ref?.model], [again, false, 'main'], name);
+      // This server is no vendor whose pages call a refusal free, so all that was held counts.
       const cost = events.find((x) => x.type === 'usage')?.costMicro;
-      assert.equal(cost === 0, code !== 'provider_error' || error.code === 'model_missing', name);
+      assert.equal(cost, lab.gate.before_.at(-1)?.worstCaseMicro, name);
       await lab.clock.advance(20 * 60_000);
     }
     assert.equal(lab.server.calls().length, table.length);

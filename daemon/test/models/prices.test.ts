@@ -211,10 +211,15 @@ test('prices.routes: a price that the catalogue states is not overwritten, and w
   await lab.ready();
   const { store } = lab.f;
   assert.ok(store !== null);
-  const prices = new PriceBook(() => store, lab.clock);
+  const prices = new PriceBook(
+    () => store,
+    lab.clock,
+    () => endpoint,
+  );
   const row = { provider: 'one', model: 'new' };
+  const endpoint = lab.server.baseUrl('anthropic');
   store.tx((tx) =>
-    prices.put(tx, { ...NO_PRICE, input: 5, output: 6, ...row, source: 'catalogue', validFrom: 0 }),
+    prices.put(tx, { ...NO_PRICE, input: 5, output: 6, ...row, source: 'catalogue', endpoint, validFrom: 0 }),
   );
   await assert.rejects(post(lab, { kind: 'price', ...row, input: 1, output: 1 }), codeIs('conflict'));
   // A unit that the catalogue does not price is added, and the prices of tokens stay the catalogue's.
@@ -226,6 +231,7 @@ test('prices.routes: a price that the catalogue states is not overwritten, and w
       output: 8,
       ...row,
       source: 'catalogue',
+      endpoint,
       validFrom: lab.clock.now(),
     }),
   );

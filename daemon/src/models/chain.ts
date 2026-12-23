@@ -157,12 +157,12 @@ export class Chain {
   }
 
   /**
-   * The one error for a chain that gave no answer. The holds are read as they stand now, so that this answer and the
+   * The one error for a chain that gave no answer; `codes` has that of each request that failed. The holds are read as they stand now, so that this answer and the
    * next one name the same time: that of the entry that is back first.
    */
   exhausted(
     skips: readonly Skipped[],
-    last: { ref: ModelRef; code: ErrorCode } | null,
+    codes: ReadonlyMap<Skipped, ErrorCode>,
     req: ModelRequest,
   ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
     const { profiles, breakers, filter } = this.#o;
@@ -176,11 +176,9 @@ export class Chain {
     });
     const rest = skipped.filter((s) => s.why !== 'policy');
     if (rest.length === 0) {
-      if (req.chain.length === 0)
-        return { code: 'invalid_argument', detail: 'The request names no model.', skipped };
       const { spaces, dataClass, private: secret } = req.policy;
       const what = `${dataClass} data${secret ? ', private,' : ''} of ${spaces.join(', ') || 'no known space'}`;
-      const reasons = filter.reasons(req.chain, req.policy).join('; ');
+      const reasons = filter.reasons(req.chain, req.policy).join('; ') || 'the request names none';
       return { code: 'provider_not_allowed', detail: `No provider may see ${what}: ${reasons}.`, skipped };
     }
     const first = rest
@@ -188,8 +186,10 @@ export class Chain {
       .sort((a, b) => (a.until ?? 0) - (b.until ?? 0))[0];
     const free = rest.findLast((s) => s.why === 'failed' || (s.why === 'cooling' && s.until === undefined));
     const chosen = free ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
+    const from = chosen === undefined ? undefined : skips[skipped.indexOf(chosen)];
     const code =
-      chosen?.why === 'failed' ? (last?.code ?? 'provider_error') : CODES[chosen?.why ?? 'left_out'];
+      (chosen?.why === 'failed' && from !== undefined ? codes.get(from) : undefined) ??
+      CODES[chosen?.why ?? 'left_out'];
     const all = skipped.map((s) => {
       const till = s.until === undefined ? '' : ` until ${new Date(s.until).toISOString()}`;
       return `${nameOf(s.ref)} ${s.ref.model}: ${s.detail.replace(/\.$/, '')}${till}`;
@@ -206,11 +206,24 @@ export class Chain {
 }
 
 const nameOf = (r: ModelRef): string => (r.profile === undefined ? r.provider : `${r.provider}/${r.profile}`);
-const ORDER: readonly Skipped['why'][] = ['quota', 'limit', 'auth', 'paused', 'price', 'unsupported', 'model'];
+const ORDER: readonly Skipped['why'][] = [
+  'quota',
+  'limit',
+  'auth',
+  'paused',
+  'price',
+  'unsupported',
+  'model',
+];
 const CODES: Record<Skipped['why'], ErrorCode> = {
   ...{ policy: 'provider_not_allowed', paused: 'provider_auth', auth: 'provider_auth' },
   ...{ cooling: 'provider_capacity', quota: 'provider_quota', limit: 'provider_quota' },
   // The choice of the part above leaves nothing: neither a policy nor a provider is in the way.
   left_out: 'conflict',
-  ...{ price: 'price_unknown', unsupported: 'unsupported', model: 'provider_error', failed: 'provider_error' },
+  ...{
+    price: 'price_unknown',
+    unsupported: 'unsupported',
+    model: 'provider_error',
+    failed: 'provider_error',
+  },
 };

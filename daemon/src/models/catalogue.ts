@@ -21,7 +21,8 @@ const NOT_SOONER_MS = 60_000;
 /** A model that the provider denied is asked for again after this when its catalogue cannot be read either. */
 const DENIED_MS = 15 * 60_000;
 
-export type Lookup = { state: 'ok'; entry: ModelEntry } | { state: 'retired'; detail: string } | { state: 'unknown' };
+export type Lookup =
+  { state: 'ok'; entry: ModelEntry } | { state: 'retired'; detail: string } | { state: 'unknown' };
 
 interface Listed {
   models: Map<string, FoundModel>;

@@ -26,7 +26,16 @@ export function shapeCheck(schema: JSONSchema): ShapeCheck {
 }
 
 const TYPES = ['string', 'number', 'integer', 'boolean', 'null', 'object', 'array'];
-const KNOWN = ['type', 'title', 'description', 'properties', 'required', 'additionalProperties', 'items', 'enum'];
+const KNOWN = [
+  'type',
+  'title',
+  'description',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+];
 const DEEPEST = 10;
 const LONGEST = 15_000;
 
@@ -40,7 +49,8 @@ export function isPlain(schema: JSONSchema): boolean {
     const s = v as Record<string, unknown>;
     if (Object.keys(s).some((k) => !KNOWN.includes(k))) return false;
     if (typeof s['type'] !== 'string' || !TYPES.includes(s['type'])) return false;
-    if (s['enum'] !== undefined && !(s['enum'] as unknown[]).every((x) => typeof x === 'string')) return false;
+    if (s['enum'] !== undefined && !(s['enum'] as unknown[]).every((x) => typeof x === 'string'))
+      return false;
     if (s['type'] === 'array') return plain(s['items'], depth + 1);
     if (s['type'] !== 'object') return true;
     const fields = Object.entries((s['properties'] ?? {}) as Record<string, unknown>);

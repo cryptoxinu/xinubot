@@ -40,7 +40,12 @@ async function vendor(
   };
   const lab = await modelLab(
     t,
-    { models: [{ provider: 'fake', model: 'main', contextTokens: 200_000, capabilities: ['reasoning'], ...o.model }], turns },
+    {
+      models: [
+        { provider: 'fake', model: 'main', contextTokens: 200_000, capabilities: ['reasoning'], ...o.model },
+      ],
+      turns,
+    },
     { ...o, list },
   );
   const v = list.vendors[0];
@@ -75,7 +80,11 @@ test('prices.one_endpoint: one slug has one address, and a price of the address 
   assert.equal(lab.server.calls().length, 0);
   const health = lab.host.port('modelControl').health();
   assert.ok(health.some((h) => h.component === `fake/${second}` && h.state === 'misconfigured'));
-  assert.equal(lab.host.port('prices').exact(ref, { input: 0, cachedRead: 0, cacheWrite: 0, output: 1000, units: {} }).micro, 10_000);
+  assert.equal(
+    lab.host.port('prices').exact(ref, { input: 0, cachedRead: 0, cacheWrite: 0, output: 1000, units: {} })
+      .micro,
+    10_000,
+  );
   // The slug moves to the other address: what the first one charged says nothing about it.
   lab.f.store?.tx((tx) =>
     tx.prepare("UPDATE accounts SET config = replace(config, '127.0.0.1', 'localhost')").run([]),
@@ -144,7 +153,10 @@ test('abort.late_ticket: a reservation that comes after the end is given back on
 });
 
 test('abort.silent: nothing is delivered after the end, neither a bill nor what was held back', async (t) => {
-  const lab = await twoProviders(t, [says('a'), { events: [{ think: 'x' }, { text: 'b' }, { stop: 'end' }] }]);
+  const lab = await twoProviders(t, [
+    says('a'),
+    { events: [{ think: 'x' }, { text: 'b' }, { stop: 'end' }] },
+  ]);
   await lab.ready();
   const stop = new AbortController();
   lab.gate.onAfter = () => stop.abort();
@@ -275,7 +287,12 @@ test('refusal.billing: equal counts cost nothing or the full price, as the vendo
     assert.equal(bill?.usage.input, 143);
     costs.push([bill.costMicro, bill.estimated]);
   }
-  assert.deepEqual(costs, [[0, false], [0, false], [286, false], [286, false]]);
+  assert.deepEqual(costs, [
+    [0, false],
+    [0, false],
+    [286, false],
+    [286, false],
+  ]);
 });
 
 test('refusal.prompt_block: a prompt that Google blocks is free at Google and nowhere else', async (t) => {
@@ -292,7 +309,11 @@ test('refusal.prompt_block: a prompt that Google blocks is free at Google and no
     ],
   };
   const unbilled = { statuses: [400, 599] as [number, number], early: 'any' as const };
-  for (const [own, cost] of [[undefined, 0], [false, 286]] as const) {
+  for (const [own, cost] of [
+    [undefined, 0],
+    // As input that may have been written to a cache.
+    [false, 358],
+  ] as const) {
     const lab = await vendor(t, 'google', [blocked], { unbilled, ...(own === undefined ? {} : { own }) });
     const events = await lab.ask({ chain: MAIN });
     assert.equal(stopOf(events), 'refused');
@@ -341,7 +362,9 @@ test('prices.unusable: a catalogue price that is negative, broken or without a s
   // A price that turns into none ends the one before.
   put({ input: -1, output: 1 });
   assert.throws(() => b.exact(ref, usage), codeIs('price_unknown'));
-  const lab = await vendor(t, 'openai_compatible', [], { model: { pricing: { prompt: '-0.1', completion: '1' } } });
+  const lab = await vendor(t, 'openai_compatible', [], {
+    model: { pricing: { prompt: '-0.1', completion: '1' } },
+  });
   assert.equal(errorOf(await lab.ask({ chain: MAIN }))?.code, 'price_unknown');
 });
 
@@ -354,7 +377,9 @@ test('length.empty: an empty answer that was cut is an answer, unless reasoning 
           chunk({}, 'length'),
           compatUsage({
             ...{ prompt_tokens: 9, completion_tokens: 40, total_tokens: 49 },
-            ...(reasoning === undefined ? {} : { completion_tokens_details: { reasoning_tokens: reasoning } }),
+            ...(reasoning === undefined
+              ? {}
+              : { completion_tokens_details: { reasoning_tokens: reasoning } }),
           }),
         ],
       },
@@ -371,19 +396,34 @@ test('length.empty: an empty answer that was cut is an answer, unless reasoning 
 test('calls.ids: given, missing and repeated ids come out different, also from those of the history', async (t) => {
   const call = (index: number, id?: string): Json =>
     chunk({
-      tool_calls: [{ index, ...(id === undefined ? {} : { id }), type: 'function', function: { name: 'f', arguments: '{}' } }],
+      tool_calls: [
+        {
+          index,
+          ...(id === undefined ? {} : { id }),
+          type: 'function',
+          function: { name: 'f', arguments: '{}' },
+        },
+      ],
     });
   const turn = (...ids: (string | undefined)[]): Turn => ({
     events: [{ raw: [...ids.map((id, i) => call(i, id)), chunk({}, 'tool_calls')] }],
   });
-  const lab = await vendor(t, 'openai_compatible', [turn('call_1_1', undefined, 'call_1_1', undefined), turn('call_0', undefined), says('ok')]);
+  const lab = await vendor(t, 'openai_compatible', [
+    turn('call_1_1', undefined, 'call_1_1', undefined),
+    turn('call_0', undefined),
+    says('ok'),
+  ]);
   const tools = [{ name: 'f', description: 'f', parameters: { type: 'object' } }];
-  const ids = (events: ModelEvent[]): string[] => events.flatMap((e) => (e.type === 'tool_call' ? [e.id] : []));
+  const ids = (events: ModelEvent[]): string[] =>
+    events.flatMap((e) => (e.type === 'tool_call' ? [e.id] : []));
   const first = ids(await lab.ask({ chain: MAIN, tools }));
   assert.equal(new Set(first).size, 4, first.join());
   assert.equal(first[0], 'call_1_1');
   const use = (id: string) => ({ type: 'tool_call' as const, id, name: 'f', args: {} });
-  const back = (id: string) => ({ ...{ type: 'tool_result' as const, callId: id, isError: false }, content: [{ type: 'text' as const, text: `for ${id}` }] });
+  const back = (id: string) => ({
+    ...{ type: 'tool_result' as const, callId: id, isError: false },
+    content: [{ type: 'text' as const, text: `for ${id}` }],
+  });
   const messages = [
     { role: 'user' as const, content: [{ type: 'text' as const, text: 'go' }] },
     { role: 'assistant' as const, content: ['call_0', 'call_3_1'].map(use) },
@@ -394,8 +434,13 @@ test('calls.ids: given, missing and repeated ids come out different, also from t
   // Results that come back in the other order still find their calls.
   await lab.ask({ chain: MAIN, tools, messages });
   const sent = JSON.parse(lab.server.calls().at(-1)?.body ?? '{}') as { messages: JsonObject[] };
-  const results = sent.messages.filter((m) => m['role'] === 'tool').map((m) => [m['tool_call_id'], m['content']]);
-  assert.deepEqual(results, [['call_0', 'for call_0'], ['call_3_1', 'for call_3_1']]);
+  const results = sent.messages
+    .filter((m) => m['role'] === 'tool')
+    .map((m) => [m['tool_call_id'], m['content']]);
+  assert.deepEqual(results, [
+    ['call_0', 'for call_0'],
+    ['call_3_1', 'for call_3_1'],
+  ]);
 });
 
 test('structured.schema: a schema that cannot be checked costs nothing, and one the vendor lacks is asked in words', async (t) => {
@@ -431,6 +476,7 @@ test('cache.write_uncounted: from the day a write costs more, input that may hav
   await lab.clock.advance(DAY);
   const [after] = usageOf(await lab.ask({ chain: MAIN }));
   assert.deepEqual([after?.costMicro, after?.estimated], [5_000 + 20 + 200, true]);
+  assert.ok(after !== undefined);
   assert.ok((lab.gate.before_[1]?.worstCaseMicro ?? 0) >= after.costMicro);
 });
 

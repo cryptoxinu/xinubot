@@ -32,31 +32,28 @@ export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts
   mount<
     { provider: string; spaces: string; profile?: string },
     { models: ModelInfo[]; suggested: JsonObject[] }
-  >(
-    'GET /models',
-    {
-      // One profile alone: the list of another says nothing about this key, nor can this key use it.
-      async prepare({ provider, profile }): Promise<Profile> {
-        const p = profiles.find({ provider, model: '', ...(profile === undefined ? {} : { profile }) });
-        if (p === null) throw new XinuError('not_found', `there is no such profile in use for ${provider}`);
-        try {
-          await catalogue.refresh(p);
-        } catch (e) {
-          const why = e instanceof XinuError ? e.message : 'its catalogue could not be read';
-          throw new XinuError('provider_error', `${provider}: ${why}`);
-        }
-        return p;
-      },
-      handle(_t, { provider, spaces }, _c, prepared) {
-        const asked = [...new Set(spaces.split(',').map((s) => s.trim()))];
-        if (asked.some((s) => !SLUG.test(s)))
-          throw new XinuError('invalid_argument', 'a space is not named rightly');
-        const models = catalogue.modelsOf(prepared as Profile);
-        const suggested = asked.map((space) => suggestEntry({ provider, space, models }, prices));
-        return { status: 200, response: { models, suggested } };
-      },
+  >('GET /models', {
+    // One profile alone: the list of another says nothing about this key, nor can this key use it.
+    async prepare({ provider, profile }): Promise<Profile> {
+      const p = profiles.find({ provider, model: '', ...(profile === undefined ? {} : { profile }) });
+      if (p === null) throw new XinuError('not_found', `there is no such profile in use for ${provider}`);
+      try {
+        await catalogue.refresh(p);
+      } catch (e) {
+        const why = e instanceof XinuError ? e.message : 'its catalogue could not be read';
+        throw new XinuError('provider_error', `${provider}: ${why}`);
+      }
+      return p;
     },
-  );
+    handle(_t, { provider, spaces }, _c, prepared) {
+      const asked = [...new Set(spaces.split(',').map((s) => s.trim()))];
+      if (asked.some((s) => !SLUG.test(s)))
+        throw new XinuError('invalid_argument', 'a space is not named rightly');
+      const models = catalogue.modelsOf(prepared as Profile);
+      const suggested = asked.map((space) => suggestEntry({ provider, space, models }, prices));
+      return { status: 200, response: { models, suggested } };
+    },
+  });
 
   mount<unknown, JsonObject>('GET /prices', {
     handle() {
