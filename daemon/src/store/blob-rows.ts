@@ -35,6 +35,12 @@ export function addRef(db: SqlDriver, sha256: string): void {
   if (done.changes === 0) fail('not_found', 'no such file');
 }
 
+/** The labels a file was stored with. */
+export function labelsOf(db: SqlDriver, sha256: string): Labels {
+  const row = db.prepare('SELECT labels FROM blobs WHERE sha256 = ?').get([sha256]);
+  return row === undefined ? fail('not_found', 'no such file') : (json(row, 'labels') as unknown as Labels);
+}
+
 export function dropRef(db: SqlDriver, sha256: string): void {
   const done = db.prepare('UPDATE blobs SET refs = refs - 1 WHERE sha256 = ? AND refs > 0').run([sha256]);
   if (done.changes === 0) fail('conflict', 'the file has no reference to drop');

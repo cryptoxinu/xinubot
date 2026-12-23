@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import type { EventRow, OwnerStateRow } from '../../src/store/index.ts';
-import { NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
 
 test('owner_state.store: revisions rise, a cleared value stays listed, listeners hear after the commit', (t) => {
   const s = tempStore(t);
   const key = `unsent:${s.thread()}`;
   const put = (value: Json | null, k = key): OwnerStateRow =>
-    s.store.tx((tx) => tx.putState({ key: k, value, deviceId: 'd1' }));
+    s.store.tx((tx) => tx.putState({ key: k, value, deviceId: DEVICE }));
   const heard: OwnerStateRow[][] = [];
   s.store.onState((rows) => heard.push(rows));
   const before = s.store.head().seq;
   assert.throws(
     () =>
       s.store.tx((tx) => {
-        tx.putState({ key, value: { text: 'lost' }, deviceId: 'd1' });
+        tx.putState({ key, value: { text: 'lost' }, deviceId: DEVICE });
         assert.equal(heard.length, 0);
         throw new Error('no');
       }),
@@ -47,12 +47,12 @@ test('owner_state.store: sending clears the text it was made of, and leaves a ne
   const threadId = s.thread();
   const key = `unsent:${threadId}`;
   const put = (text: string): number =>
-    s.store.tx((tx) => tx.putState({ key, value: { text }, deviceId: 'd1' })).rev;
+    s.store.tx((tx) => tx.putState({ key, value: { text }, deviceId: DEVICE })).rev;
   let n = 0;
   const send = (composerRev?: number): void =>
     void s.store.tx((tx) =>
       tx.acceptOwnerMessage({
-        ...{ deviceId: 'd1', clientOpId: `op-${n++}`, threadId, blocks: typed('sent') },
+        ...{ deviceId: DEVICE, clientOpId: `op-${n++}`, threadId, blocks: typed('sent') },
         ...(composerRev === undefined ? {} : { composerRev }),
       }),
     );
@@ -74,7 +74,7 @@ test('owner_state.store: a canary is redacted, its ranges move along, and the wo
   const text = `use ${secret} for zebra`;
   const start = text.indexOf('zebra');
   const value = { text, ranges: [{ start, end: start + 5, kind: 'pasted' }] };
-  s.store.tx((tx) => tx.putState({ key, value, deviceId: 'd1' }));
+  s.store.tx((tx) => tx.putState({ key, value, deviceId: DEVICE }));
   const kept = s.store.ownerState({ key })[0]?.value as typeof value;
   const range = kept.ranges[0];
   assert.equal(kept.text.slice(range?.start, range?.end), 'zebra');
@@ -98,7 +98,7 @@ test('owner_state.store: a file in unsent text is held until the text goes', asy
     ...{ mediaType: 'image/png', origin: 'owner', labels: NO_LABELS, maxBytes: 100 },
   });
   const put = (value: Json | null): void =>
-    void s.store.tx((tx) => tx.putState({ key, value, deviceId: 'd1' }));
+    void s.store.tx((tx) => tx.putState({ key, value, deviceId: DEVICE }));
   const refs = (): unknown => s.store.readTx((r) => r.prepare('SELECT refs FROM blobs').get()?.['refs']);
   put({ text: '', attachments: [{ blob: sha256 }] });
   put({ text: 'more', attachments: [{ blob: sha256 }] });
@@ -127,8 +127,8 @@ test('inbox.badge: it follows a card, a new message and a read mark, and is told
     tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('and more') }),
   );
   const seq = s.store.head().seq;
-  s.store.tx((tx) => tx.putState({ key: `read:${threadId}`, value: { seq }, deviceId: 'd1' }));
-  s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: 'd1' }));
+  s.store.tx((tx) => tx.putState({ key: `read:${threadId}`, value: { seq }, deviceId: DEVICE }));
+  s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: DEVICE }));
   assert.deepEqual(heard, [
     { counts: { question: 1 }, badge: 1 },
     { counts: { question: 1 }, badge: 2 },
@@ -137,7 +137,7 @@ test('inbox.badge: it follows a card, a new message and a read mark, and is told
   ]);
   assert.throws(
     () => s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: 'd2' })),
-    (e: { details?: { resolvedBy?: string } }) => codeIs('conflict')(e) && e.details?.resolvedBy === 'd1',
+    (e: { details?: { resolvedBy?: string } }) => codeIs('conflict')(e) && e.details?.resolvedBy === DEVICE,
   );
 });
 

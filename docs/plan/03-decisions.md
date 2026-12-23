@@ -981,8 +981,9 @@ and acts, so these things differ:
   A page is derived text, and a row can be deleted for good; a file in git would have to be cut out of every earlier
   version, in words that no search can find.
 - A page is read on request and brings the labels of its mail. No line enters automatic recall.
-- A purge goes by source and empties every page the source was worked into; the page is then written again from the
-  other sources. This is blunt and it is provable.
+- A purge goes by source and empties every page the source was worked into, the owner's corrections on it too, which
+  the purge card lists first; the page is then written again from the other sources. This is blunt and it is provable.
+  A forget hides in place and its undo returns everything.
 - The tool only reads, and the owner switches the wiki on for each space.
 
 **Rejected.**
@@ -1001,8 +1002,9 @@ chats of the space, and a line the owner corrects. Without it this would be a di
 which its owner feeds and corrects.
 
 **Left for later**, each by a change request once the lane is used: what a bot wrote, calendar and trackers as sources;
-PDF and office files; pages on topics; undo; a weekly check by a model; mail older than 30 days. The brief of L38 gives
-the reason for each.
+PDF and office files; pages on topics; undo; a weekly check by a model; mail older than 30 days; a correction that
+outlives a purge of its page, since code cannot tell which correction rests on the purged source; and an export of the
+pages as files, which would be a copy that forget and purge cannot reach.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
 
