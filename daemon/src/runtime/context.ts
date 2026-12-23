@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { CanonicalMessage, ContentBlock, ModelRef } from '../models/types.ts';
 import { NOTES, withVolatile } from '../prompt/volatile.ts';
 import type { Clock } from '../ports.ts';
@@ -54,6 +55,10 @@ export const sameModel = (a: ModelRef | null, b: ModelRef | null): boolean =>
 /** Each entry once, where it stands first. */
 export const unique = (chain: readonly ModelRef[]): ModelRef[] =>
   chain.filter((r, i) => chain.findIndex((x) => sameModel(x, r)) === i);
+/** A blob that a purge has taken. */
+export const isGone = (e: unknown): boolean => e instanceof XinuError && e.code === 'not_found';
+/** What stands for a step that a purge has taken: that it was, and nothing of it. */
+const PURGED: StoredStep = { v: 1, sessionId: '', ref: null, input: [], volatile: '', output: null };
 const hasState = (m: CanonicalMessage): boolean => m.content.some((b) => b.type === 'provider_state');
 export const withoutState = (m: CanonicalMessage): CanonicalMessage =>
   hasState(m) ? { ...m, content: m.content.filter((b) => b.type !== 'provider_state') } : m;
@@ -142,7 +147,9 @@ export class Contexts {
     );
     const all: string[][] = [];
     for (const row of rows) {
-      const { aside, output } = await readJson<StoredStep>(this.#blobs(), String(row['result_blob']));
+      const step = await this.#read<StoredStep>(String(row['result_blob']));
+      if (step === null || step === 'gone') continue;
+      const { aside, output } = step;
       const texts = output?.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])) ?? [];
       if (aside === undefined && texts.some((x) => x.trim() !== '')) all.push(texts);
     }
@@ -155,16 +162,28 @@ export class Contexts {
     let tools: ToolStep[] = [];
     for (const row of rows) {
       if (row.kind === 'tool') {
-        const stored = row.blob === null ? null : await readJson<StoredCall>(this.#blobs(), row.blob);
-        tools.unshift({ id: row.id, stored });
+        const stored = await this.#read<StoredCall>(row.blob);
+        tools.unshift({ id: row.id, stored: stored === 'gone' ? null : stored });
         continue;
       }
-      const step = row.blob === null ? null : await readJson<StoredStep>(this.#blobs(), row.blob);
+      const step = await this.#read<StoredStep>(row.blob);
+      if (step === 'gone') return { runId: row.runId, step: PURGED, tools };
       if (step !== null && step.aside === undefined) return { runId: row.runId, step, tools };
       // Those of a turn aside belong to it alone.
       if (step?.aside !== undefined) tools = [];
     }
     return null;
+  }
+
+  /** Null: the step has not come so far as to keep anything. */
+  async #read<T>(blob: string | null): Promise<T | 'gone' | null> {
+    if (blob === null) return null;
+    try {
+      return await readJson<T>(this.#blobs(), blob);
+    } catch (e) {
+      if (isGone(e)) return 'gone';
+      throw e;
+    }
   }
 
   async #steps(session: Session): Promise<{ runId: string; at: number; step: StoredStep }[]> {

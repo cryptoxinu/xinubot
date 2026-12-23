@@ -196,3 +196,25 @@ test('session.purge: when something of the open session is gone, the next run st
   assert.doesNotMatch(wholeOf(seen), /walrus/);
   assert.match(textOf(seen), /question 2/);
 });
+
+test('session.purge: a run that waited meanwhile goes on with what it was asked and what the owner has answered', async (t) => {
+  const { x, thread } = await lab(t);
+  x.script.add(calls({ name: 'notes', args: { op: 'ask', text: 'walrus' } }));
+  const run = await x.ask(thread, 'note it down');
+  x.tx((tx) => {
+    const steps = tx.prepare("SELECT result_blob AS b FROM steps WHERE kind = 'model'").all([]);
+    for (const s of steps) x.h.port('blobs').dropRef(tx, String(s['b']));
+  });
+  await x.clock.advance(1_000);
+  await x.h.port('blobs').sweep(0);
+  x.script.add(says('noted'));
+  const [action] = x.store.readTx((r) => r.prepare('SELECT id FROM actions').all([]));
+  x.approve(String(action?.['id']));
+  await until('it goes on', () => x.run(run).state === 'succeeded');
+  x.script.check();
+  assert.deepEqual(reasons(x, thread), ['new', 'purge']);
+  const said = textOf(x.script.seen.at(-1));
+  assert.match(said, /note it down/);
+  assert.match(said, /notes\.ask did it/);
+  assert.equal(x.messages(thread).at(-1)?.text, 'noted');
+});

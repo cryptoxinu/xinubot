@@ -4,7 +4,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
-import type { Clock } from '../ports.ts';
+import type { Clock, Redactor } from '../ports.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -24,6 +24,7 @@ export interface OpeningParts {
   clock: Clock;
   log: () => Logger;
   store: () => Store;
+  redactor: () => Redactor;
   sources: () => PromptSources;
   labels: LabelStore;
   sessions: Sessions;
@@ -80,22 +81,24 @@ const lastEnd = (r: Reader, threadId: string, but: string): number =>
 
 /**
  * What a session starts with after a quiet time or a purge (rule 35): a digest, the last two exchanges word for word,
- * and the labels of both. `before` is null when a purge has taken a part of the old one.
+ * and the labels of both. `before` is null when a purge has taken a part of the old one. When the run has `begun`, what
+ * it was asked is one of the exchanges.
  */
 export async function openingAfter(
   p: OpeningParts,
-  o: { threadId: string; runId: string; before: Session | null },
+  o: { threadId: string; runId: string; before: Session | null; begun?: boolean },
 ): Promise<{ opening: Opening; labels: Labels }> {
   const { clock, store } = p;
   const from = p.sessions.since(o.threadId);
   const { exchanges, end } = store().readTx((r) => ({
-    exchanges: lastExchanges(r, o.threadId, from, o.runId),
+    exchanges: lastExchanges(r, o.threadId, from, o.begun === true ? '' : o.runId),
     end: lastEnd(r, o.threadId, o.runId),
   }));
   let given: Awaited<ReturnType<PromptSources['opening']>> | null = null;
   try {
     const late = (): Error => new XinuError('timeout', 'the digest took too long');
-    given = await withDeadline(clock, DIGEST_MS, p.sources().opening(o.threadId), late);
+    const got = await withDeadline(clock, DIGEST_MS, p.sources().opening(o.threadId), late);
+    given = { ...got, text: p.redactor().redact(got.text, 'store').text };
   } catch (e) {
     p.log().error('runtime.opening', e, { thread: o.threadId });
   }

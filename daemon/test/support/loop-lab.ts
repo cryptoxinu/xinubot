@@ -4,7 +4,7 @@ import type { DaemonModule, Host } from '../../src/host.ts';
 import type { RunWorker } from '../../src/engine/types.ts';
 import { modelsModule } from '../../src/models/module.ts';
 import { NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
-import type { CanonicalMessage, Wire } from '../../src/models/types.ts';
+import type { CanonicalMessage, ModelRequest, Wire } from '../../src/models/types.ts';
 import type { AdapterLoader } from '../../src/models/wire.ts';
 import { Contexts, type StoredStep } from '../../src/runtime/context.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
@@ -53,6 +53,8 @@ export interface LoopTest extends EngineTest {
   script: ScriptedProvider;
   labels: LabelStore;
   h: Host;
+  /** What went to the model layer, whether or not a provider got it. */
+  asked: ModelRequest[];
   deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
   /** Sets which providers may see a space, and the role of each model. */
   allow(space: string, provider: string, models: Partial<Record<string, Role | null>>, o?: JsonObject): void;
@@ -104,6 +106,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   const script = new ScriptedProvider({ models, turns }, clock);
   const providers = [...new Set(models.map((m) => m.provider))];
   const deltas: LoopTest['deltas'] = [];
+  const asked: ModelRequest[] = [];
   let worker: RunWorker | null = null;
   const stand = fakeModule('stand-ins-of-the-loop', {
     core: true,
@@ -132,6 +135,13 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
           },
         }),
       );
+      h.extend('modelClient', (c) => {
+        const stream = c.stream.bind(c);
+        c.stream = (req, signal) => {
+          asked.push(req);
+          return stream(req, signal);
+        };
+      });
       h.extend('toolRegistry', (r) => {
         for (const tool of o.tools ?? []) r.register(tool);
       });
@@ -182,9 +192,14 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     },
   });
   const y = x as LoopTest;
-  Object.assign(y, { policy, script, deltas });
+  Object.assign(y, { policy, script, asked, deltas });
   Object.defineProperty(y, 'h', { get: () => y.f.host });
   Object.defineProperty(y, 'labels', { get: () => y.h.port('labels') });
+  const { abandon } = y.f;
+  y.f.abandon = () => {
+    abandon();
+    y.clock.forget();
+  };
   y.worker.usual = (ctx) => {
     if (worker === null) throw new Error('no worker');
     return worker.execute(ctx);

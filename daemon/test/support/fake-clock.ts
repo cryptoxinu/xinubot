@@ -40,6 +40,11 @@ export class FakeClock implements Clock {
     await this.advance(0);
   }
 
+  /** Drops every timer, as the end of a process does. */
+  forget(): void {
+    this.#timers = [];
+  }
+
   get waiting(): number {
     return this.#timers.length;
   }

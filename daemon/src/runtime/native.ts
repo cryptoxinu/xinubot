@@ -173,6 +173,10 @@ export class NativeRuntime implements AgentRuntime {
         head?.role === 'user'
           ? [{ ...head, content: [...results, ...head.content] }, ...rest]
           : [{ role: 'user', content: results }, ...turn.next];
+    } else {
+      // A purge has taken the calls, and what came of them is still news.
+      const news = resumed.filter((r) => !r.late && r.result.wait === undefined);
+      for (const r of news) turn.next = joined(turn.next, lateNote(r));
     }
     // The answer was complete, and only the end of the run is missing.
     const answered = mine && this.#history.at(-1)?.role === 'assistant' && turn.next.length === 0;

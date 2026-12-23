@@ -6,13 +6,12 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { CanonicalMessage } from '../models/types.ts';
-import type { Redactor } from '../ports.ts';
 import { clockLine, volatileBlock } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
-import type { Contexts } from './context.ts';
+import { type Contexts, isGone } from './context.ts';
 import { type Unread, ownerContent, ownerLabels, plainText, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
@@ -28,7 +27,6 @@ const QUIET_MS = 30 * 60_000;
 const RECALL_MS = 5_000;
 
 export interface WorkerParts extends OpeningParts {
-  redactor: () => Redactor;
   executor: Executor;
   contexts: Contexts;
   need: (module: string) => Promise<'ready' | 'off'>;
@@ -221,11 +219,14 @@ export class Worker implements RunWorker {
   }
 
   async #open(ctx: RunContext, reason: SessionReason, before: Session | null): Promise<Session> {
-    const { sessions, labels } = this.#p;
+    const { sessions, labels, contexts } = this.#p;
     const { id: runId, threadId, bot, space } = ctx.run;
     const prefix = await sessions.build(bot, space);
     let after: { opening: Opening; labels: Labels } | null = null;
-    if (reason !== 'new') after = await openingAfter(this.#p, { threadId, runId, before });
+    if (reason !== 'new') {
+      const begun = (await contexts.tail(threadId))?.runId === runId;
+      after = await openingAfter(this.#p, { threadId, runId, before, begun });
+    }
     let session: Session | null = null;
     ctx.commit((t) => {
       if (after !== null) labels.startSession(t, threadId, after.labels);
@@ -240,22 +241,20 @@ export class Worker implements RunWorker {
   }
 
   async #volatile(run: Run, input: CanonicalMessage[]): Promise<Volatile> {
-    const { clock, store, sources, log } = this.#p;
+    const { clock, store, sources, log, redactor } = this.#p;
     const now = clockLine(clock.now(), store().readTx(ownerZone));
     try {
       const late = (): Error => new XinuError('timeout', 'recall took too long');
       const asked = sources().volatile({ runId: run.id, input });
       const { recall, openLoops, labels } = await withDeadline(clock, RECALL_MS, asked, late);
-      return { text: volatileBlock({ now, recall, openLoops }), labels };
+      // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
+      return { text: redactor().redact(volatileBlock({ now, recall, openLoops }), 'store').text, labels };
     } catch (e) {
       log().error('runtime.volatile', e, { run: run.id });
       return { text: volatileBlock({ now, recall: '', openLoops: '' }), labels: NONE };
     }
   }
 }
-
-/** A blob that a purge has taken. */
-const isGone = (e: unknown): boolean => e instanceof XinuError && e.code === 'not_found';
 
 const FAILED = 'This could not be finished, because the model did not answer as it should.';
 const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
