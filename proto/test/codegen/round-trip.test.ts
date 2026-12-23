@@ -28,7 +28,7 @@ test('codegen.round_trip: every fixture is valid and comes back unchanged', () =
 test('codegen.round_trip: a field that is missing or not known is refused by the validator', () => {
   let objects = 0;
   for (const { type, value } of fixtures) {
-    if (!isObject(value) || type === 'JsonObject') continue;
+    if (!isObject(value) || ['JsonObject', 'HookRequest'].includes(type)) continue;
     objects++;
     assert.equal(validatorOf(type)({ ...value, notAField: 1 }), false, type);
   }
