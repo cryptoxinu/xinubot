@@ -72,6 +72,10 @@ struct SigningTests {
       return try verifySignature(offerProofText(offer), offer.proof, offer.signPub)
     case "ProofBody":
       return (try? parseCanonical(text, as: ProofBody.self, whole: true)) != nil && signed
+    case "PairingBody":
+      return (try? parseCanonical(text, as: PairingBody.self, whole: true)) != nil && signed
+    case "PairingAnswer":
+      return (try? parseCanonical(text, as: PairingAnswer.self, whole: true)) != nil && signed
     case "ApprovalBody": return accepts([.approval])
     case "GrantBody": return accepts([.grant])
     case "OwnerBody": return accepts(ownerKinds)

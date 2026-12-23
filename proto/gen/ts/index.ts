@@ -381,6 +381,35 @@ export interface PairingOffer {
   proof: string;
 }
 
+/** After a restore: the id the device had and the epoch it last knew (R-044). */
+export interface RePair {
+  deviceId: string;
+  epoch: number;
+}
+
+/** Claims a pairing code. Signed by the key that signPub names. */
+export interface PairingBody {
+  v: 1;
+  kind: "pairing";
+  code: string;
+  daemonKeyHash: string;
+  name: string;
+  deviceKind: "phone" | "mac" | "cli" | "node";
+  signPub: string;
+  approvePub?: string;
+  approveKeyKind?: "enclave" | "software";
+  rePair?: RePair;
+}
+
+/** The answer of the new device's owner to the six digits. Signed by the claimed or offered key. */
+export interface PairingAnswer {
+  v: 1;
+  kind: "pairing_answer";
+  deviceId: string;
+  daemonKeyHash: string;
+  match: boolean;
+}
+
 export interface ProofBody {
   v: 1;
   kind: "purge" | "device" | "key";
