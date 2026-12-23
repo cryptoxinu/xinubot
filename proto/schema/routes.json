@@ -167,7 +167,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["baseRev", "value"],
-      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true } }
+      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true, "x-maxSize": 500000 } }
     },
     "StatePutAnswer": {
       "type": "object",
@@ -324,7 +324,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "answer"],
-      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true } }
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true, "x-maxSize": 200000 } }
     },
     "DeviceTime": {
       "type": "object",
@@ -597,7 +597,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "kind": { "$ref": "#/$defs/ImportKind" },
-        "input": { "$ref": "common.json#/$defs/JsonObject" }
+        "input": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 1000000 }
       }
     },
     "ImportStarted": {
@@ -668,7 +668,7 @@
       "required": ["clientOpId", "items"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "items": { "type": "array", "items": { "x-json": true }, "maxItems": 20 }
+        "items": { "type": "array", "items": { "x-json": true, "x-maxSize": 100000 }, "maxItems": 20 }
       }
     },
     "PolicyPendingAnswer": {
@@ -780,7 +780,7 @@
         "type": { "const": "upsert" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
         "rev": { "type": "integer", "minimum": 0 },
-        "values": { "$ref": "common.json#/$defs/JsonObject" }
+        "values": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
     "RecordRemove": {
@@ -808,48 +808,63 @@
       "additionalProperties": false,
       "properties": { "kind": { "type": "string", "maxLength": 32 }, "q": { "type": "string", "maxLength": 300 } }
     },
-    "WikiSourceRequest": {
-      "description": "Either blob or url.",
+    "WikiPageRequest": {
+      "description": "entityId for a person; title with domains for a company; title with aliases for a project or trip.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "title"],
+      "required": ["clientOpId", "kind"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "kind": { "type": "string", "enum": ["person", "company", "project", "trip"] },
+        "entityId": { "$ref": "common.json#/$defs/EntityId" },
+        "title": { "type": "string", "maxLength": 300 },
+        "domains": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 253 } },
+        "aliases": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } }
+      }
+    },
+    "WikiPageAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pageId"],
+      "properties": { "pageId": { "$ref": "common.json#/$defs/WikiPageId" } }
+    },
+    "WikiSourceRequest": {
+      "description": "One of blob, url or source.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "pages": { "type": "array", "maxItems": 20, "items": { "$ref": "common.json#/$defs/WikiPageId" } },
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "url": { "type": "string", "maxLength": 2048 },
-        "title": { "type": "string", "maxLength": 300 }
+        "source": { "$ref": "common.json#/$defs/WikiSourceId" }
       }
     },
     "WikiSourceAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["sourceId"],
-      "properties": { "sourceId": { "$ref": "common.json#/$defs/WikiSourceId" } }
-    },
-    "WikiEditRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["clientOpId", "base", "text"],
+      "required": ["sourceId", "state"],
       "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "base": { "type": "string", "maxLength": 64 },
-        "text": { "type": "string", "maxLength": 20000 }
+        "sourceId": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "state": { "type": "string", "enum": ["present", "gone", "refused", "blocked", "fetching"] }
       }
     },
-    "WikiUndoRequest": {
+    "WikiLineRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "commit"],
+      "required": ["clientOpId", "rev", "text"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "commit": { "type": "string", "maxLength": 64 }
+        "rev": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string", "maxLength": 200 }
       }
     },
-    "CommitAnswer": {
+    "WikiLineAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["commit"],
-      "properties": { "commit": { "type": "string" } }
+      "required": ["rev"],
+      "properties": { "rev": { "type": "integer", "minimum": 0 } }
     },
     "RecordUndoRequest": {
       "type": "object",
@@ -872,7 +887,7 @@
       "required": ["clientOpId", "automation"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "automation": { "$ref": "common.json#/$defs/JsonObject" }
+        "automation": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
     "AutomationStateRequest": {
@@ -1001,7 +1016,7 @@
         "label": { "type": "string", "maxLength": 200 },
         "parts": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 20 },
         "suite": { "$ref": "common.json#/$defs/AccountId" },
-        "definition": { "x-json": true }
+        "definition": { "x-json": true, "x-maxSize": 1000000 }
       }
     },
     "AccountAnswer": {
@@ -1138,7 +1153,7 @@
       "required": ["clientOpId", "entry"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "entry": { "$ref": "common.json#/$defs/JsonObject" }
+        "entry": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 20000 }
       }
     },
     "HealthComponent": {
@@ -1240,7 +1255,12 @@
       "request": { "$ref": "#/$defs/HelloRequest" },
       "response": { "$ref": "#/$defs/HelloAnswer" }
     },
-    "POST /hooks/{hook}": { "auth": "none", "mutation": false, "request": { "x-json": true }, "response": { "x-json": true } },
+    "POST /hooks/{hook}": {
+      "auth": "none",
+      "mutation": false,
+      "request": { "x-json": true, "x-maxSize": 1000000 },
+      "response": { "x-json": true }
+    },
     "GET /snapshot": {
       "auth": "device",
       "mutation": false,
@@ -1564,24 +1584,25 @@
       "query": { "$ref": "#/$defs/WikiQuery" },
       "response": { "x-json": true }
     },
-    "GET /wiki/{space}/{kind}/{slug}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /wiki/{space}/pages/{id}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /wiki/{space}/sources/{id}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /wiki/{space}/pages": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WikiPageRequest" },
+      "response": { "$ref": "#/$defs/WikiPageAnswer" }
+    },
     "POST /wiki/{space}/sources": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/WikiSourceRequest" },
       "response": { "$ref": "#/$defs/WikiSourceAnswer" }
     },
-    "PUT /wiki/{space}/{kind}/{slug}": {
+    "PUT /wiki/{space}/pages/{id}/lines/{line}": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/WikiEditRequest" },
-      "response": { "$ref": "#/$defs/CommitAnswer" }
-    },
-    "POST /wiki/{space}/{kind}/{slug}/undo": {
-      "auth": "device",
-      "mutation": true,
-      "request": { "$ref": "#/$defs/WikiUndoRequest" },
-      "response": { "$ref": "#/$defs/CommitAnswer" }
+      "request": { "$ref": "#/$defs/WikiLineRequest" },
+      "response": { "$ref": "#/$defs/WikiLineAnswer" }
     },
     "POST /records/{id}/undo": {
       "auth": "device",

@@ -233,7 +233,33 @@ test('datadir.modes: folders and files are private, and each wrong one is refuse
       rmSync(join(root, 'real'));
     },
   );
+  const nested = join(root, 'blobs', 'deep', 'nested');
+  mkdirSync(join(root, 'blobs', 'deep'), { mode: 0o700 });
+  mkdirSync(nested, { mode: 0o700 });
+  for (const name of ['blobs/a', 'blobs/deep/nested/b', 'logs/egress.jsonl', 'ledger/c', 'run/d']) {
+    writeFileSync(join(root, name), 'x', { mode: 0o600 });
+    refused(
+      name,
+      () => chmodSync(join(root, name), 0o644),
+      () => chmodSync(join(root, name), 0o600),
+    );
+    assert.equal(statSync(join(root, name)).mode & 0o777, 0o600);
+  }
+  refused(
+    'blobs/deep/nested',
+    () => chmodSync(nested, 0o755),
+    () => chmodSync(nested, 0o700),
+  );
+  // What programs write that the daemon starts has the modes they choose.
+  mkdirSync(join(root, 'workspaces', 'run_1'), { mode: 0o755 });
+  writeFileSync(join(root, 'workspaces', 'run_1', 'out.txt'), 'x', { mode: 0o644 });
+  openDataDir(root);
   if (process.platform === 'darwin') {
+    refused(
+      'blobs/deep/nested/b',
+      () => void execFileSync('/bin/chmod', ['+a', 'everyone allow read', join(nested, 'b')]),
+      () => void execFileSync('/bin/chmod', ['-N', join(nested, 'b')]),
+    );
     refused(
       'logs',
       () => void execFileSync('/bin/chmod', ['+a', 'everyone allow list', join(root, 'logs')]),

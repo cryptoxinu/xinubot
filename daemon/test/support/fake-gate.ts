@@ -71,9 +71,16 @@ export class FakeGate implements DispatchGate {
       const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([p.runId]);
       return t.putCard({
         ...{ kind: 'approval', threadId: String(run?.['thread_id']), runId: p.runId, actionId },
-        ...{ createdBy: 'engine', labels: NO_LABELS, body: { actionId } as unknown as ApprovalCard },
+        ...{ createdBy: 'engine', labels: NO_LABELS, body: cardFor(actionId) },
       });
     });
     return Promise.resolve({ actionId, cardId, expiresAt: 0 });
   }
 }
+
+/** A whole card; the engine reads none of it. */
+const cardFor = (actionId: string): ApprovalCard => ({
+  ...{ actionId, summary: 'Send it', target: {}, machine: 'host', payload: 'cA==', digestInput: '{}' },
+  ...{ expiresAt: 0, epoch: 1, policyVersion: 1, rule: 'test', floor: false },
+  ...{ earlier: [], choices: ['once'], covers: [] },
+});

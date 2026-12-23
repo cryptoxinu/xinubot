@@ -89,7 +89,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L28a | Connectors (MCP) | todo | | | | | | | | |
 | L36b | Connections: directory | todo | | | | | | | | |
 | L37a | Telegram: the connected bot | todo | | | | | | | | |
-| L38 | The wiki | todo | | | | | | | | Last in the phase. The auditor reads the brief before the first test is written |
+| L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written |
+| L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
 
 ## Phase 4: browser and sign-in
 

@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { test } from 'node:test';
+import type { MessageBlock } from '@xinu/proto';
+import { FileBlobStore } from '../../src/store/blobs.ts';
+import type { EventRow, OwnerStateRow, Tx } from '../../src/store/index.ts';
+import { NO_LABELS, type TempStore, codeIs, tempStore, typed } from '../support/temp-store.ts';
+
+const MAX_TEXT = 100_000;
+const TABLES = ['messages', 'messages_fts', 'runs', 'events', 'cards', 'blobs'];
+const counts = (s: TempStore): number[] =>
+  s.store.readTx((r) => TABLES.map((x) => Number(r.prepare(`SELECT count(*) AS n FROM ${x}`).get()?.['n'])));
+const missing: MessageBlock = {
+  ...{ type: 'attachment', blob: 'b'.repeat(64), name: 'gone', mediaType: 'text/plain', size: 1 },
+  inputKind: 'attached',
+};
+
+test('accept.limits: text that grows past the limit when it is cleaned is refused, and nothing is written', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const secret = ' code 4821';
+  const grown = s.store.tx((tx) => tx.clean(secret)).length;
+  assert.ok(grown > secret.length);
+  const text = (cleanLength: number): string => 'x'.repeat(cleanLength - grown) + secret;
+  let n = 0;
+  const send = (blocks: MessageBlock[]): unknown =>
+    s.store.tx((tx) => tx.acceptOwnerMessage({ deviceId: 'd1', clientOpId: `op-${n++}`, threadId, blocks }));
+  const before = counts(s);
+  assert.ok(text(MAX_TEXT + 1).length < MAX_TEXT);
+  assert.throws(() => send(typed(text(MAX_TEXT + 1))), codeIs('invalid_argument'));
+  assert.throws(
+    () =>
+      s.store.tx((tx) => {
+        const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+        tx.putMessage({ ...about, blocks: [{ type: 'text', text: text(MAX_TEXT + 1) }] });
+      }),
+    codeIs('invalid_argument'),
+  );
+  const key = `unsent:${threadId}`;
+  const keep = (value: { text: string; attachments?: MessageBlock[] }): unknown =>
+    s.store.tx((tx) => tx.putState({ key, value: value as never, deviceId: 'd1' }));
+  assert.throws(() => keep({ text: text(MAX_TEXT + 1) }), codeIs('invalid_argument'));
+  assert.throws(
+    () => keep({ text: '', attachments: new Array<MessageBlock>(101).fill(missing) }),
+    codeIs('invalid_argument'),
+  );
+  assert.deepEqual(counts(s), before);
+  assert.deepEqual(s.store.ownerState({ after: 0 }), []);
+  keep({ text: text(MAX_TEXT) });
+  send(typed(text(MAX_TEXT)));
+  const [created] = s.store.readEvents({ after: 0, limit: 1 });
+  const { message } = created?.payload as { message: { blocks: { text: string }[] } };
+  assert.equal(message.blocks[0]?.text.length, MAX_TEXT);
+});
+
+test('store.whole_operations: one that fails half-way leaves nothing, also when its error is caught', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+  const key = `unsent:${threadId}`;
+  const file = { mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS } as const;
+  const bad: [string, (tx: Tx) => unknown][] = [
+    [
+      'acceptOwnerMessage',
+      (tx) =>
+        tx.acceptOwnerMessage({
+          ...{ deviceId: 'd1', clientOpId: 'op-0', threadId },
+          blocks: [...typed('half'), missing],
+        }),
+    ],
+    ['putMessage', (tx) => tx.putMessage({ ...about, blocks: [...typed('half'), missing] })],
+    [
+      'putState',
+      (tx) => tx.putState({ key, value: { text: 'half', attachments: [missing] } as never, deviceId: 'd1' }),
+    ],
+    [
+      'putCard',
+      (tx) =>
+        tx.putCard({
+          ...{ threadId, createdBy: 'bot', labels: NO_LABELS },
+          ...{ kind: 'file', body: { blob: missing.blob, name: 'gone' } },
+        }),
+    ],
+  ];
+  const heard: EventRow[] = [];
+  const states: OwnerStateRow[] = [];
+  s.store.onCommit((events) => heard.push(...events));
+  s.store.onState((rows) => states.push(...rows));
+  const before = counts(s);
+  for (const [name, fn] of bad) {
+    assert.throws(() => s.store.tx(fn), codeIs('not_found'), name);
+    assert.deepEqual(counts(s), before, `${name}, uncaught`);
+    const op = { deviceId: 'd1', clientOpId: name, route: 'POST /threads', bodyDigest: 'd' } as const;
+    const answer = s.store.runOp(op, (tx) => {
+      assert.throws(() => fn(tx), codeIs('not_found'), name);
+      return { status: 404, response: {} };
+    });
+    assert.equal(answer.status, 404);
+    assert.deepEqual(counts(s), before, `${name}, caught`);
+  }
+  assert.deepEqual([heard, states], [[], []]);
+
+  // What came before the failed operation, and what comes after it, stays.
+  s.store.tx((tx) => {
+    tx.putMessage({ ...about, blocks: typed('first') });
+    s.blobs.putIn(tx, Buffer.from('first'), file);
+    for (const [, fn] of bad) assert.throws(() => fn(tx));
+    tx.putMessage({ ...about, blocks: typed('second') });
+  });
+  assert.deepEqual(
+    heard.map((e) => [e.seq, e.type]),
+    [
+      [1, 'message.created'],
+      [2, 'message.created'],
+      [3, 'inbox.changed'],
+    ],
+  );
+  assert.deepEqual(readdirSync(s.dir.blobs), [createHash('sha256').update('first').digest('hex')]);
+});
+
+test('store.whole_operations: a file that cannot be written leaves no row, also when the error is caught', (t) => {
+  const s = tempStore(t);
+  const file = { mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS } as const;
+  const elsewhere = new FileBlobStore({ dir: `${s.dir.blobs}/none`, store: () => s.store, clock: s.clock });
+  s.store.tx((tx) => assert.throws(() => elsewhere.putIn(tx, Buffer.from('lost'), file)));
+  assert.equal(counts(s)[TABLES.indexOf('blobs')], 0);
+});
+
+test('store.reserved: of a message a module changes only the run that read it, and never the epoch', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const { messageId, runId } = s.store.tx((tx) =>
+    tx.acceptOwnerMessage({ deviceId: 'd1', clientOpId: 'op-1', threadId, blocks: typed('hi') }),
+  );
+  const row = (): unknown => s.store.readTx((r) => ({ ...r.prepare('SELECT * FROM messages').get() }));
+  const before = row() as object;
+  for (const column of Object.keys(before).filter((c) => c !== 'run_id')) {
+    assert.throws(
+      () => s.store.tx((tx) => tx.prepare(`UPDATE messages SET ${column} = NULL`).run()),
+      codeIs('invalid_argument'),
+      column,
+    );
+  }
+  s.store.tx((tx) => tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]));
+  assert.deepEqual(row(), { ...before, run_id: runId });
+
+  const raise = "UPDATE meta SET value = '2' WHERE key = 'epoch'";
+  assert.throws(() => s.store.tx((tx) => tx.prepare(raise).run()), codeIs('invalid_argument'));
+  assert.throws(() => s.store.tx((tx) => tx.prepare("DELETE FROM meta WHERE key = 'epoch'").run()));
+  assert.equal(s.store.head().epoch, 1);
+  s.store.tx((tx) => tx.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run());
+  assert.equal(s.store.bumpEpoch('restore', Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);
+  assert.throws(() => s.store.bumpEpoch('restore', 0), codeIs('invalid_argument'));
+  assert.equal(s.store.head().epoch, Number.MAX_SAFE_INTEGER);
+  s.store.tx((tx) => tx.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run());
+});
+
+test('store.read: nothing writes while a read is under way, so it sees one version', (t) => {
+  const s = tempStore(t);
+  s.thread();
+  const threads = (r: Pick<Tx, 'prepare'>): unknown =>
+    r.prepare('SELECT count(*) AS n FROM threads').get()?.['n'];
+  s.store.readTx((r) => {
+    assert.equal(threads(r), 1);
+    s.store.readTx((inner) => assert.equal(threads(inner), 1));
+    assert.throws(() => s.thread(), codeIs('conflict'));
+    assert.equal(threads(r), 1);
+  });
+  s.store.tx((tx) => {
+    assert.throws(() => s.thread(), codeIs('conflict'));
+    s.store.readTx(() => assert.throws(() => tx.putMessage({} as never), codeIs('conflict')));
+    assert.equal(threads(tx), 1);
+  });
+  assert.throws(() => s.store.readTx(() => assert.fail('no')), /no/);
+  s.thread();
+  assert.equal(s.store.readTx(threads), 2);
+});
+
+test('events.commit_order: no listener can change what the next one hears', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const heard: string[] = [];
+  s.store.onCommit(([e]) => {
+    (e?.payload as { by: string }).by = 'changed';
+  });
+  s.store.onCommit(([e]) => heard.push((e?.payload as { by: string }).by));
+  s.store.onState(([r]) => {
+    (r?.value as { text: string }).text = 'changed';
+  });
+  s.store.onState(([r]) => heard.push((r?.value as { text: string }).text));
+  const { event, state } = s.store.tx((tx) => ({
+    event: tx.append({ type: 'system.paused', payload: { by: 'owner' } }),
+    state: tx.putState({ key: `unsent:${threadId}`, value: { text: 'words' }, deviceId: 'd1' }),
+  }));
+  assert.deepEqual(heard, ['owner', 'words']);
+  assert.deepEqual([event.payload, state.value], [{ by: 'owner' }, { text: 'words' }]);
+});

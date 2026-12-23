@@ -18,6 +18,21 @@ interface Daemon {
   ended: Promise<number | null>;
 }
 
+/** Makes the program kill itself the moment it has logged the end of a step, so that it does nothing after it. */
+function dyingAt(step: string): string {
+  const hook = `
+    import { writeSync } from 'node:fs';
+    process.stderr.write = (line) => {
+      writeSync(2, line);
+      if (!line.includes('"event":"start.step","step":"${step}"')) return true;
+      process.kill(process.pid, 'SIGKILL');
+      for (;;);
+    };`;
+  return `data:text/javascript,${encodeURIComponent(hook)}`;
+}
+const stepsIn = (lines: readonly string[]): string[] =>
+  lines.flatMap((l) => /"event":"start\.step","step":"(\w+)"/.exec(l)?.[1] ?? []);
+
 /** The real program, as Xinu Host starts it. */
 function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
   const env = { ...process.env };
@@ -62,14 +77,15 @@ test('start.order: the program starts with its own list, refuses a second one, a
 
 test('start.order: killed at each step, the next start does the same steps and ends in the same state', async (t) => {
   const root = tempRoot(t);
-  for (const step of STEPS) {
-    const d = daemon(t, root);
-    await d.reached(step);
-    d.process.kill('SIGKILL');
+  for (const [i, step] of STEPS.entries()) {
+    const d = daemon(t, root, '--import', dyingAt(step));
     await d.ended;
+    assert.equal(d.process.signalCode, 'SIGKILL', d.lines.join('\n'));
+    assert.deepEqual(stepsIn(d.lines), STEPS.slice(0, i + 1));
   }
   const last = daemon(t, root);
   await last.reached('work');
+  assert.deepEqual(stepsIn(last.lines), STEPS);
   assert.equal(last.lines.filter((l) => l.includes('store.opened')).length, 1);
   last.process.kill('SIGINT');
   assert.equal(await last.ended, 0);

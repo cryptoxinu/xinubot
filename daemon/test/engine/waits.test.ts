@@ -142,7 +142,7 @@ test('wait.paths', async (t) => {
           createdBy: 'bot',
           labels: NO_LABELS,
         },
-        body: { question: 'When?', options: [], allowText: true } as never,
+        body: { prompt: 'When?', allowFreeText: true },
       }),
     );
     await w.end(waitFor(x, 'question', card));
