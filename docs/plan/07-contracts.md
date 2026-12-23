@@ -15,7 +15,7 @@ and this file is brought into line when that lane merges.
 - **Ids.** `<prefix>_<ULID>`: `thr` thread, `msg` message, `run` run, `stp` step, `act` action, `apr` approval, `crd`
   card, `drf` draft, `dev` device, `occ` occurrence, `fct` fact, `chk` chunk, `ent` entity, `prp` proposal, `tmb`
   tombstone, `sty` style event, `tsk` task, `rec` tracker record, `wks` wiki source, `wkp` wiki page, `wkl` wiki line,
-  `lse` lease, `grt` grant, `acc` account, `fld` folder, `dfl` document file, `dce` document edit, `ern` errand. Bots, spaces, voices, automations, skills and trackers use
+  `lse` lease, `grt` grant, `acc` account, `fld` folder, `dfl` document file, `dce` document edit, `ern` errand, `fpk` file pick. Bots, spaces, voices, automations, skills and trackers use
   slugs (`^[a-z0-9][a-z0-9-]{0,63}$`). Blobs are named by SHA-256. The primary bot has the slug `primary`.
 - **Time.** UTC milliseconds in the database. Schedules store the IANA zone beside the expression.
 - **Money.** Cost is integer micro-dollars. A tracker field of type `money` is an integer in minor units plus an ISO
@@ -124,6 +124,9 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `doc_edits` | `id`, `file_id`, `rev`, `run_id`, `action_id?`, `before_tag`, `after_tag`, `diff` (blob), `state`, `undone_by?` (L45) |
 | `errands` | `id`, `space`, `bot`, `run_id`, `thread_id`, `form_key` (a digest of origin, path and `for`), `url`, `purpose`, `for?`, `state`, `lease_id?`, `sheet_rev`, `fill_action?`, `submit_action?`, `pressed_at?`, `outcome?`, `proof` (json of blobs), `record_id?` (L46b) |
 | `errand_answers` | `errand_id`, `rev`, `field`, `page`, `label`, `value`, `from` (json: the source of the line), `state`, `labels` (json) (L46b) |
+| `find_picks` | `id`, `space`, `words` (normalised), `file_key` (source and the file's identity there), `name`, `digest?`, `picked_at`, `uses` (L47) |
+| `find_pending` | `id`, `space`, `thread_id`, `query`, `device_id`, `until` (L47b) |
+| `blob_notes` | `blob`, `text` (read on the host), `description`, `read_by`, `width`, `height`, `labels` (json) (L48b) |
 
 **Action states** (R-012). Any other transition answers `conflict`.
 
@@ -328,6 +331,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
 | `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
+| `WS /files/{deviceId}` | The Mac app of a paired Mac whose owner switched file finding on (L47b). Same signed challenge; then `find`, `thumbnail` and `send` as requests from the daemon. It carries no conversation events and no file bytes: a sent file goes through `POST /blobs` |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
 | `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
@@ -362,6 +366,7 @@ of its draft (R-144).
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
 | `errand` | errand id, `step` (`gaps`, `start`, `preview`, `working`, `challenge`, `account`, `code`, `sent`, `unclear`, `refused`, `interrupted`, `handed_over`), site, `sendsTo[]`, purpose, the lines of the answer sheet each with its source and date, gaps, files, the challenge state, the sheet's facts (`ErrandSheetFacts`: origins, allowed sources, navigation, whether it may send, obligation, counts, end), `actionId?` with `digestInput` and `expiresAt`, outcome, proof, `earlier[]` (L46b) | engine | answer (gaps, held lines, a code or a link); sign (the sheet of this errand, once); send (a signed approval of `errand.submit`, only when the sheet did not cover it); edit, not now, open live view, keep an answer, start over, close; "It arrived" and "It did not" (a signed `resolve`) |
+| `files` | find id, the request, at most 3 candidates (name, kind, size, date, place, why it matched, state, versions, a thumbnail blob), `more`, `looked[]` (each place and what happened there), `pendingFor?` (L47) | engine | pick (a candidate and where it goes), more, none of these, look when the Mac is on. None is signed |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -421,6 +426,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `sheet` | deferred | read: `describe`, `sample`, `query`, `find`. by zone, and external_effect for an online sheet: `edit`, `create`, `undo` | per_result: the labels of the file | L45 |
 | `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` | per_result: the labels of the file | L45 |
 | `errand` | deferred | read: `open`, `read`, `status`. internal_write: `answer`, `ask`, `close`. external_effect: `fill`, `operate` (action `errand.fill`), `step` (action `errand.step`), `submit` (action `errand.submit`, one for an errand's intent). No operation takes text to type: only lines of the answer sheet are typed (R-174) | untrusted; private | L46b |
+| `find_file` | deferred | read: `search`. internal_write: `hand_over` (to the phone, the workspace, a draft, an errand, or opened on the Mac that has it) | per_result: private; names and senders untrusted | L47 |
+| `look` | deferred | read: `at` (a picture, or a page of a PDF, with a question; a model request) | per_result: the labels of the file | L48b |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (the engine sends
@@ -469,6 +476,11 @@ the destination conversation (R-023).
   (`ErrandSheetFacts`) and the mandate rules own its signed body. Typing a line of a signed sheet into its own form is
   covered by that sheet; nothing else types a `private` value into a page without the disclosure check of R-023 (R-175).
 - An act of `browser` or `errand` whose target is in a challenge's frame is refused with `challenge` (R-176).
+- `find_file.search` returns names and facts, never content; at most 8 candidates reach the model. `hand_over` copies
+  a picked file to the owner's own devices or workspace; attaching it sends nothing (R-180).
+- A message carries at most 10 attachments. A picture reaches a model as a copy of at most 1,568 pixels with no
+  location, in the turn it arrives; later turns hold its note (R-183). `look.at` is a model request under the
+  provider rules of the space (R-029, R-114).
 
 ## 7. Interfaces (TypeScript, in `daemon/src`)
 
@@ -689,7 +701,9 @@ interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Res
 Added by L45, L46 and L12 (their briefs have the full types): `Workbook` (`map`, `cells`, `apply`, `readBack`), one
 driver for a file and one for each service, behind `workbooks.open`; `FormulaEngine`; `Indexer` (`put`, `drop`), by
 which a lane gives text to memory's index, read only through `Retriever` as kind `document` (R-173); `Answers`
-(`find`, `value`, `learn`, `used`); `BrowserService` gains `form`, `capture` and `showChallenge`.
+(`find`, `value`, `learn`, `used`); `BrowserService` gains `form`, `capture` and `showChallenge`. From L47 and L48:
+`FileSource` with `registerFileSource` (one for each place a file can be), `MacFiles` (`find`, `thumbnail`, `send`,
+served by the Mac app and later by a node), `Pictures` (`modelCopy`, `note`, `seeing`).
 
 Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
 -> ActResult; func stop() async }`.
@@ -714,6 +728,8 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `apple.contacts` | `search`, `get` |
 | `apple.notes` | `list`, `get`, `create`, `append` (no other change to a note) |
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
+| `files` (L47a adds) | `find` (a folder, a typed query, at most 200 hits and 3 seconds; a Spotlight query inside that folder), `thumbnail` (made by the system, at most 512 pixels) |
+| `media` (L48b) | `convert` (a JPEG of at most 1,568 pixels, upright, with no location), `text` (the text the system recognises, with no network), `page` (one page of a PDF as such a JPEG). Blobs in and out, never paths |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
@@ -926,6 +942,8 @@ default that one lane alone uses is stated in that lane's brief.
 | Document entries in the index (R-173) | a table of at most 2,000 rows by row, a larger one by headers and keys; at most 200,000 entries |
 | Errands (R-174 to R-176) | at most 3 open for a run, 60 tool steps and 20 pages each; the answer card waits 24 hours; an answer older than 180 days is shown again; the outcome is read within 60 seconds of the press; the press follows a solved puzzle within 2 seconds; follow-up after 14 days |
 | Task suite (R-179) | live at a gate: 5 dollars for the suite, 0.10 for a task; at most 1 false done and 2 not measured |
+| Finding a file (R-180, R-181) | a source 20 hits and 4 seconds; a Spotlight query 3 seconds and 200 hits; a search 1 second of processor time and 30 MB in our processes; 3 candidates on the card, 8 to the model; the bar a score of 3; a copy at once up to 50 MB, after a question up to 2 GB; a kept search 7 days, 5 for a space |
+| Files and pictures (R-182, R-183) | 10 attachments a message, 50 MB each; 2,048 pixels from the apps, 1,568 for a model, 10 pictures a request; a note at most 120 words; 40 notes a day for a space; a picture over 20 MB or 50 megapixels is shown as a file |
 
 ## 12. The data folder
 

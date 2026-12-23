@@ -59,7 +59,7 @@ and after, and can undo it.
 | Inserting, deleting, sorting or moving rows and columns inside a local file | the service online (rule 34), or the app itself through L29 |
 | Charts, pivot tables and macros: making, changing or running them | nobody. They are kept and named, never read as truth |
 | A document editor or viewer in the apps; rendering a page to a picture | nobody; the system viewer opens a `file` card |
-| Reading a scanned page that has no text | L47b, on the owner's Mac |
+| Reading a scanned page that has no text | L48b (`look`, and the text the system reads on the host) |
 | Searching Drive or OneDrive for a file; the owner's own Mac | L47 |
 | Running a formula that calls the network, a macro or an add-in | nobody |
 | The typed tables of L24 themselves; the fetch of a CSV or PDF from the web | L24; L16 |

@@ -25,8 +25,8 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 **Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 4 (2026-12-23), rules R-001 to R-146.
 **Build authorised by the owner:** yes, 2026-12-23.
 **E5 condition:** not known yet.
-**Added by the design of documents, errands and tasks:** rules R-170 to R-179, lanes L45, L46 and L49 (`CHANGES.md`,
-entries 20 and 21).
+**Added by the design of documents, errands, tasks, finding and pictures:** rules R-170 to R-183, lanes L45 to L49
+(`CHANGES.md`, entries 20 to 22).
 
 ## Phase 0: scaffold and spikes
 
@@ -72,6 +72,8 @@ Trial data only. No real account is connected.
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a |
+| L48a | Files and pictures: in the apps | todo | | | | | | | | After L35a; needs the two seams of CHANGES entry 22 in L09a |
+| L48b | Files and pictures: reading | todo | | | | | | | | After L48a |
 | L49a | The task suite: frame and first tasks | todo | | | | | | | | Last in the phase; its live run is part of the Phase 2 gate |
 
 ## Phase 3: channels and schedule
@@ -97,6 +99,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Needs the owner's switch "Edit sheets" for the live check |
 | L45d | Workbooks and documents: linked trackers | todo | | | | | | | | After L24 |
 | L46a | Web errands: the owner's answers | todo | | | | | | | | After L24 |
+| L47a | Find a document: host and services | todo | | | | | | | | After L45c |
+| L47b | Find a document: the owner's Mac | todo | | | | | | | | Starts with the check of a Spotlight query from the sandboxed app |
 | L49b | The task suite: Phase 3 tasks | todo | | | | | | | | Its live run is part of the Phase 3 gate |
 | L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written |
 | L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
@@ -177,6 +181,8 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 20 | One real workbook of the owner's own choosing, opened in Excel and in Numbers after an edit; one sheet at each service, open in the owner's browser during an edit | L45b, L45c |
 | 21 | One real form with a test entry the owner chose, sent from the phone, and one real puzzle done with one thumb | L46b, the Phase 4 gate |
 | 22 | The live run of the task suite, started by the owner at each gate from Phase 2 on, with a cap of 5 dollars | L49, the gates of Phases 2 to 6 |
+| 23 | Which folders of the owner's own Mac the bots may search, chosen once in the Mac app, and five real requests to judge it | L47b |
+| 24 | Ten photos sent from the phone on mobile data, and a look at what a bot sends back on both apps | L48a |
 
 ## Notes for the next session
 

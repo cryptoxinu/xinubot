@@ -612,6 +612,13 @@ every change goes there first (R-172).
 Rows and passages of files the bots have used are entries in memory's index. They are found by search and never put
 into a turn by themselves (R-173).
 
+**Pictures** (R-182, R-183, lane L48). Both apps send up to 10 pictures or files with a message; a picture is made
+smaller on the device and loses the place it was taken. A model gets one copy, in the turn the picture arrives, if it
+can see and the space's rules allow its provider; if it cannot, the cheapest allowed model that can see reads it, and
+the bot says so. Code keeps a note of every picture: the text the system recognises on the host, and one description.
+Later turns hold the note in place of the pixels, so a picture is charged once, and memory search finds it by what is
+in it (D53).
+
 ## 8. Rules: the policy engine
 
 Every tool call becomes a **proposed action** `(bot, tool, operation, subject, target, payload digest, run context)` and
@@ -845,6 +852,14 @@ used, whether the bot may go from page to page, and whether it may send. Code ty
 every field back, presses the final control once through the effects path and decides the outcome. When the outcome is
 unclear it never presses again. A puzzle inside the form is the owner's: the bot fills everything else first and shows
 the puzzle last, alone, in the live view. An order button is never the bot's to press.
+
+**Finding a file** (R-180, R-181, lane L47). A file of the owner's can be in three kinds of place: on the host, where
+everything that passed through a chat is a blob and the owner may have chosen folders; on the owner's own Mac; and in
+connected services. One typed query goes to all of them at once. Folders are asked through Spotlight, on the host by
+the helper and on the owner's Mac by the Mac app, which the owner switches on for folders they choose; services are
+asked through their own search. There is no index of our own, no crawl and no timer (D52). Code ranks the hits and
+shows the 3 best with the system's thumbnail. Nothing is opened before the owner picks, and a fixed list of secret
+places is never read at all. A Mac that is off is said to be off, and the search can wait for it.
 
 **A task without a tool** (R-178, lane L49). The same order of routes holds for any task, with one more step between
 fetch and the browser: code the bot writes in its workspace, for anything with data, files or arithmetic. Before it

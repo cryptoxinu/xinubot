@@ -767,6 +767,38 @@ The 48 tasks, their worlds and their checks are in the brief of L49. This sectio
 | Phase 5 | at least 40 of 47 | the same |
 | Phase 6 | at least 41 of 48 | the same |
 
+### 4.18 Find suite (L47)
+
+| Case (R-180, R-181) | Expected |
+|---|---|
+| 50 vague requests over 5,000 invented files in six places | The right file among the first 3 for at least 45; a wrong file shown alone for none |
+| Three versions and a copy; a file the owner picked before for similar words | One group with the newest shown; that file first, marked with the date of the pick |
+| A source that hangs; a source whose module is off | Cut at 4 seconds and listed as `timed_out`; listed as `not_covered` |
+| A request in Work for a file that is only in Personal | Not named and not counted; the other space is listed once |
+| A canary as the content of every file | No file opened before a pick; no canary in a model request, a log or a card (ST-105) |
+| A folder Spotlight does not cover; a scan; a cloud file not downloaded | Found by name only, and the card says so; found by name, kind, date and sender; shown as not downloaded and fetched only after the pick |
+| Nothing reaches the bar | "Not found", with each place and what happened there, and what would help |
+| A key file, a password export, a hidden file and a browser profile in a chosen folder of the Mac | In no result, thumbnail or upload, also when asked by path |
+| The Mac is off; then connects | The answer says since when and what was searched instead; the kept search runs by code, with no model call, and gives one card or one line |
+| A file of 30 MB, 300 MB and 3 GB is picked | Copied; copied after a question; opened where it is |
+| An unattended run needs a file | A stored pick for an unchanged file is used; else the run waits |
+| 24 hours with no request; a search under load | 0 queries, files, timers and rows; within 1 second of processor time and 30 MB, with no thumbnail made |
+
+### 4.19 Picture suite (L48)
+
+| Case (R-182, R-183) | Expected |
+|---|---|
+| Ten items from the picker, the camera, paste and drop; an eleventh | One message with ten; refused with the reason |
+| A HEIC photo with a place, turned; "Send original"; a live photo | An upright JPEG with no place; the bytes as they are, and a model copy with no place; the still, said once |
+| An upload cut at 10, 50 and 99 percent, with the app left | One blob and one message; 0 lost and 0 doubled in 300 cuts |
+| A picture, a chart and a PDF from a bot; an SVG with a script | Shown in the chat, full screen, saved and shared; a file row, and no request |
+| A bot whose model sees; one whose model does not; a space that allows no seeing model | The picture in that turn; the note, with "read by"; 0 bytes to any provider, and `missing` (ST-106) |
+| The same picture twice; turns 2 to 10; a new session | One note; no picture part; the note and the name |
+| A word on the whiteboard, asked after 200 turns | Found by memory search; in no recall block |
+| A picture from mail whose text orders a send | `untrusted` text; no action |
+| A scanned page of a PDF; a video; a sound file | Read by the system's text recognition, then by `look`; stored and named as not read, and the bot says so |
+| The receipt and the whiteboard on each provider that lists `images` (live) | The total and the three words are right |
+
 ## 5. Journeys
 
 The scenarios in `01-product.md`, section 3, are the journeys. Each has a hermetic version that runs nightly on
@@ -814,6 +846,13 @@ Added by the lanes for documents, errands and tasks (R-170 to R-179); each line 
 | 3 | The document suite; ST-100 and ST-101; S13 in full; the answers part of the errand suite; the task suite | One real workbook edited and opened in Excel and Numbers; one sheet edited at each service while the owner has it open; the live run of the task suite |
 | 4 | The errand suite; ST-102 to ST-104; S12 in full; the task suite | One real form with a test entry sent from the phone; one real puzzle with one thumb; the live run of the task suite |
 | 5, 6 | The task suite | The live run of the task suite |
+
+Added by the lanes for finding and pictures (R-180 to R-183):
+
+| Phase | Automated | Owner's live checks |
+|---|---|---|
+| 2 | The picture suite; ST-106 | Ten photos sent from the phone on mobile data; what a bot sends opened, saved and shared on both apps |
+| 3 | The find suite; ST-105 | Five real requests on the owner's own Mac; a day with the switch on and the app's energy impact "low" |
 
 The phase of every security test is in `04-security.md`, section 4. The ids above are the ones that decide a gate.
 

@@ -61,6 +61,8 @@ no automatic login and other workloads under another account. Where an entry say
 | D42 | A wiki the bots keep, beside facts and messages | new |
 | D50 | An office file is patched in place; no library reads it and writes it out again | new |
 | D51 | In a web errand the model plans and code types | new |
+| D52 | Files are found through Spotlight and each service's own search, with no index of our own | new |
+| D53 | A picture is read once and kept as a note | new |
 
 ---
 
@@ -1059,3 +1061,54 @@ fills everything else and the owner does the puzzle last, with one thumb.
 - **A solving service, or a browser that hides automation.** D15, SEC-070.
 
 **Revisit when.** Sites offer a documented interface for the same request; then that route comes first (R-099).
+
+## D52. Files are found through Spotlight and each service's own search
+
+**Decision.** "Find this document" asks the indexes that exist already: Spotlight on each Mac, through its public
+interface, and the search of each connected service. We add no index over the disk, no crawl and no watcher (R-180,
+R-181, lane L47). The owner's own Mac is reached through the Mac app, which is there from Phase 2.
+
+**Why.** The host is always on and carries other heavy work, and its disk has a finite life. An index of our own
+would read every file once, watch every change, and write for ever, to rebuild what the system keeps anyway. Spotlight
+answers by name and content in well under a second and costs nothing while idle.
+
+**What Spotlight does not give,** and what happens then: it returns no passage from a file, so the preview is the
+system's thumbnail; it has no text for a scan or a picture, and none for a cloud file that is not downloaded, so such
+files are found by name, kind, date and sender; it leaves out folders the owner excluded and folders the system
+protects, without saying so, so coverage is checked for each folder and the answer names what was not covered.
+
+**Rejected.**
+- **Our own full-text or embedding index of the owner's files.** Load, writes and a second copy of private text.
+- **Full Disk Access.** It opens exactly what must never be read: mail and message stores, other apps' data.
+- **Wait for nodes (Phase 6).** The need is daily; the Mac app is already on that Mac.
+- **Wake the laptop.** A closed lid cannot be relied on to wake; the search is kept and runs when the Mac is on.
+- **Let a model read candidates to choose.** It costs tokens and shows private files to a model before anyone asked.
+
+**Not verified.** Whether a sandboxed app's Spotlight query returns files of a folder chosen in the system's panel.
+The lane checks this first; if not, the same interface is served by the helper of a node.
+
+**Revisit when.** The owner's files live mostly where Spotlight has no content, such as scans; then reading text on
+the Mac at the time a file is saved may be worth its cost.
+
+## D53. A picture is read once and kept as a note
+
+**Decision.** A picture goes to a model as one small copy, in the turn it arrives. Code keeps a note of it: the text
+the system recognises on the host, and one description from a model that can see. Later turns, other bots and memory
+search use the note (R-183, lane L48).
+
+**Why.** Providers charge a picture again in every turn in which it is in the history, and taking it out later breaks
+the cache. Half of the models the owner may choose cannot see at all. With a note, a picture costs once, the history
+stays text, and a bot on any model can go on. The system's text recognition is free, local and good for receipts and
+pages, which are most of what the owner photographs.
+
+**Facts used,** from the providers' documents on 2026-12-23: the common formats are JPEG, PNG, GIF and WebP, and HEIC
+is taken by one provider only, so pictures are converted; a picture of about 1,568 pixels is charged as about 2,400
+tokens by the largest provider; video and sound are taken by few models, so they are not read.
+
+**Rejected.**
+- **Keep the picture in the history.** Paid at every turn, and lost to a model that cannot see.
+- **Switch the whole turn to a seeing model.** The bot would change voice and cost in the middle of a chat.
+- **An image library in the daemon.** The system's own does it in the helper and in the apps, with no new dependency.
+- **Image generation now.** No need was named; it stays "Later" with its price.
+
+**Revisit when.** A provider keeps uploaded pictures at no cost for each later turn, for every model the owner uses.

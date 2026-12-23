@@ -99,6 +99,8 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 | 20 | Work on spreadsheets and documents without breaking them | A file is patched in place and checked before it replaces the old one; code does the arithmetic; each change is a list of cells with undo; online sheets are compared, written and read back; rows and passages are found again by search (lane L45) | 7.7 | S13; an edit of each of 12 fixture files changes no part it did not name; 0 wrong sums in 1,000 random tables |
 | 21 | Do the errands on the web: applications, sign-ups, requests, complaints, bookings without payment | A form is filled from the owner's approved answers, gaps are asked in one message, the owner sees what the page holds, it is sent once, and a puzzle is handed to the owner's thumb as the last step (lane L46) | 10 | S12; 0 double submissions in 1,000 runs with kills; 0 characters typed that the owner did not give |
 | 22 | Handle a task nobody wrote a rule for | One way of work for every task, and 48 tasks from real life scored by code at every phase gate (lane L49) | 10 | The pass marks of `06-verification.md`, section 4.17 |
+| 23 | "Find this document for me", wherever it is | One search over the host, the owner's own Mac, mail and cloud storage, through Spotlight and each service's own search, with no index of our own; the 3 best with a preview; one tap hands it over; a plain "not found, I looked here" (lane L47) | 10 | The right file among the first 3 for at least 45 of 50 fixture requests; 0 files opened before a pick; an idle day costs nothing |
+| 24 | Send pictures and files from both apps and get them back shown properly | Up to 10 items a message with progress and retry; a model that can see is used inside the space's rules, and said; a picture is charged once and found again by what is in it (lane L48) | 7.7 | 0 lost attachments in 300 cuts; 0 bytes of a picture to a provider the space does not allow; the fixtures read right on each provider that can see |
 
 ## 3. Day-in-the-life scenarios
 
@@ -526,7 +528,7 @@ Xinu Bot additions; rows from X40 on, in section 4.10, came with lanes L45 to L4
 | # | Feature | Mark | Reason | Xinu Bot equivalent |
 |---|---|---|---|---|
 | 19 | Lasting chat with threads; reset keeps memory | Must | Continuity is a main complaint | Threads and the event log |
-| 20 | Attachments | Must | Booking files, decks and photos are inputs | Blobs and the `file` card |
+| 20 | Attachments | Must | Booking files, decks and photos are inputs | Blobs and the `file` card; from both apps by lane L48 (rows X51 to X53) |
 | 21 | File viewers | Should | The phone's system viewer covers common types | `file` card opens the system viewer |
 | 22 | 3D, diagram and maths rendering | Later | Not needed for the stated uses | None yet |
 | 23 | Interactive visuals | Later | Tables cover the first uses | `table` card, tracker views |
@@ -710,6 +712,12 @@ guest and vendor runtimes are each opened only when a real task has failed witho
 | X46 | A puzzle handed to the owner's thumb as the last step | Must; Phase 4 | A form that ends in a puzzle must not end the errand | The live view cut to the puzzle, one push, the press by code; nothing solves or avoids it (R-176) |
 | X47 | A plain account of what is missing | Must | A bot that cannot finish must say why, in a way the owner can act on | `ask_owner` with `missing`, shown with the action that gives each item (R-178) |
 | X48 | A task suite that gates each phase | Must | "Can it handle anything" needs a number | 48 tasks scored by code; lane L49 (R-179) |
+| X49 | Find a file from a vague request, in three places at once | Must | The owner looks for papers every day, and they are on the host, on a laptop or in mail | The tool `find_file` and the `files` card; lane L47 (R-180) |
+| X50 | The owner's own Mac as a place to search | Must | Most of the owner's files are there, and the laptop is not the host | One switch in the Mac app, a list that is never read, no Full Disk Access; lane L47b (R-181) |
+| X51 | Pictures and files from both apps, several at once | Must; Phase 2 | A photo of a receipt or a page is the fastest way to tell a bot something | Pickers, camera, paste and drop, background upload; lane L48a (R-182) |
+| X52 | A picture read once, by a model that can see | Must; Phase 2 | Not every model sees, and a picture in the history is paid at every turn | The model copy, the note, `look`; lane L48b (R-183) |
+| X53 | What a bot sends shown properly | Must; Phase 2 | A chart or a scan must be looked at, kept and passed on | Pictures in the chat, full screen, save, share; lane L48a |
+| X54 | Making pictures with an image model | Later | No need was named; a bot can send pictures it has or makes with code | None. With a connected provider about 0.01 to 0.20 dollars a picture (R-183) |
 
 ## 5. Starter bots
 
@@ -786,6 +794,8 @@ its automations off. Each answers one fixed question about its job. The full pre
 - Making, changing or running charts, pivot tables and macros in a file; inserting, deleting or sorting rows in a
   local file. They are kept as they are, and the app or the online service does the rest.
 - Inventing an answer on a form. What the owner has not said is asked.
+- An index of the owner's disk, a crawl of it, or Full Disk Access to find a file.
+- Watching video or listening to sound files. They are stored and passed on, and the bot says it has not read them.
 
 ## 7. Open questions for the owner
 

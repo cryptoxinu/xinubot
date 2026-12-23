@@ -42,6 +42,10 @@ menu-bar item, a quick question from anywhere, several windows, the keyboard, dr
   L25b).
 - Apple's documentation for each system call this brief names. Check names and availability there before writing code.
 
+Two later lanes add parts to this app through the shared packages and change no rule here: L47b (the switch "Let my
+bots find files on this Mac" and the socket that answers a search, R-181) and L48a (pickers, paste, drop and the
+viewer for what a bot sends, R-182).
+
 ## In scope
 - **L35a.** The app target and the macOS side of the five seams; pairing; the Touch ID signer; the sealed store, lock
   and wipe; the main window; every card and screen that exists by then, through the shared modules, "Set up" included;

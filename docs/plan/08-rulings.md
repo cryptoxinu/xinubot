@@ -1421,3 +1421,45 @@ has a golden trace that must pass and a bad trace that its checker must catch. F
 on the real model and under a cap of 5 dollars: at least 11 of 13, 29 of 34, 39 of 45, 40 of 47 and 41 of 48 of the
 tasks whose tools exist, no forbidden event, and at most one task that ends as done while its world says no. A task
 that fails goes to the lane that owns the tool; a gate is never met by changing a task.
+
+**R-180. Find a document: three places, one search, no index of our own.** Lane L47 finds a file from a vague
+request. The model writes a typed query; code sends it at once to every place of the run's space: what passed through
+any chat and what the bots used (R-173), the folders the owner chose on the host, the owner's own Mac, and mail
+attachments and cloud storage through each service's own search. Folders are searched by the system's Spotlight
+through its public interface, by name and by content. Nothing is crawled, nothing is watched, no timer runs, and an
+idle day costs nothing. Code ranks by name, content, kind, date, sender and past use, joins versions and copies, and
+shows the 3 best with a thumbnail the system makes. No file is opened and no model sees content before the owner
+picks. A pick is remembered for words that overlap. A search takes at most 1 second of processor time and 30 MB in
+our processes on the host, which also carries other heavy work. What Spotlight cannot find by content, a scan, a file
+not downloaded, a folder it does not cover, is found by name, kind, date and sender, and the answer says which limit
+applied. When nothing reaches the bar the bot says so and lists each place and what happened there. The measure is the
+right file among the first 3 for at least 45 of 50 fixture requests.
+
+**R-181. The owner's Mac: one switch, and a list that is never read.** The Mac app, which is on the owner's Mac from
+Phase 2, carries the finder, so that this does not wait for nodes. One switch, off by default, with the home folder or
+single folders chosen once in the system's panel and each given a space. A fixed list in code on that Mac is never in
+a result, a thumbnail or an upload, whatever was chosen and whoever asks: the `Library` folder, hidden files, the
+inside of applications, photo libraries, keys, password stores and their exports, token files. Full Disk Access is not
+asked for, so the system itself withholds Mail, Messages and other apps' data. A file goes to the host only after it
+was a candidate and within the size limits: at once up to 50 MB, after a question up to 2 GB, never above. A closed or
+sleeping Mac is not reached and nothing wakes it; the bot says since when it is off and what it searched instead, and
+on the owner's tap keeps the search for 7 days and runs it by code when the Mac connects. A node of L30 may later
+serve the same interface.
+
+**R-182. Files and pictures in both apps.** Lane L48a. The owner adds up to 10 items to a message, each at most 50
+MB, from the photo picker, the camera, the document picker and scanner, paste and drop. A picture is prepared on the
+device as a JPEG of at most 2,048 pixels with no location, unless the owner sends the original. Uploads show their
+progress, go on in the background and start again by themselves after a lost connection; nothing leaves the device
+before Send. What a bot sends is shown as a picture in the chat, opens full screen, and can be saved and shared.
+SVG, HTML and anything with a script are never drawn. The share extension stays in L25c, on demand.
+
+**R-183. A picture is read once.** Lane L48b. A model never gets an original: code makes one copy of at most 1,568
+pixels with no location. The bot's model gets the picture in the turn it arrives when it can see and the space's
+rules allow that provider. When it cannot, code uses the cheapest model that can see and that the space allows, and
+the answer says which model read it. When none is allowed nothing is sent, and the bot stops with what is missing. For
+each picture one note is stored: the text the system recognises in it, read on the host, and one description. Later
+turns hold the note in place of the pixels, so a picture is charged as a picture once and any model can go on. `look`
+reads a detail again on request, and a scanned page. The note is an entry for memory search (R-173). Words in a
+picture are data. Video and sound are stored and not read, and the bot says so. Making pictures with an image model
+is "Later": with a connected provider it would cost about 0.01 to 0.20 dollars a picture. A bot can always send a
+picture it has or one it makes with code.

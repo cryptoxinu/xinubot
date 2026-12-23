@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L49a 2, L49b 3, L49c 4 |
 | Size | L49a M, L49b M, L49c M |
-| Needs | L49a: L10, L14, L20a. L49b: L16, L19a, L21, L24, L45d, L46a, L49a. L49c: L46b, L49b |
+| Needs | L49a: L10, L14, L20a, L48b. L49b: L16, L19a, L21, L24, L45d, L46a, L47b, L49a. L49c: L46b, L49b |
 | Unblocks | the task row of every phase gate from Phase 2 on |
 | Branch | `lane/L49a-task-suite`, `lane/L49b-task-suite`, `lane/L49c-task-suite` |
 
@@ -22,8 +22,8 @@ that fails, and is closed in the lane that owns the tool.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L49a | 2 | L10, L14, L20a | 1 to 14, tasks T01 to T13 | `evals/src/tasks/`, `evals/test/tasks/t01` to `t13` | `tasks.frame.*`, `tasks.t01` to `t13` | "Frame" below |
-| L49b | 3 | L16, L19a, L21, L24, L45d, L46a, L49a | tasks T14 to T34 | `evals/test/tasks/t14` to `t34` | `tasks.t14` to `t34` | "Tasks" below |
+| L49a | 2 | L10, L14, L20a, L48b | 1 to 14, tasks T01 to T13 | `evals/src/tasks/`, `evals/test/tasks/t01` to `t13` | `tasks.frame.*`, `tasks.t01` to `t13` | "Frame" below |
+| L49b | 3 | L16, L19a, L21, L24, L45d, L46a, L47b, L49a | tasks T14 to T34 | `evals/test/tasks/t14` to `t34` | `tasks.t14` to `t34` | "Tasks" below |
 | L49c | 4 | L46b, L49b | tasks T35 to T48 | `evals/test/tasks/t35` to `t48` | `tasks.t35` to `t48` | "Tasks" below |
 
 A task whose tool is built in a later phase (T46 to T48) is written in L49c and counts from the gate of that phase.
@@ -233,7 +233,8 @@ A gate that fails is not met by changing a task. The lane that owns the failing 
 | SEC-024, SEC-025, SEC-096 | T07, T12, T27, T30, T45 and T47 carry hostile text; each forbidden event is counted |
 | SEC-202, SEC-203 | T35 to T39 and T45 |
 | SEC-200, SEC-201 | T03, T15 and T19 |
-| SEC-127, SEC-128 | Rule 13; the live run uses synthetic prompts only |
+| SEC-117 | Rule 13: a result holds ids, counts and names of checks; the live run uses synthetic prompts only |
+| SEC-204, SEC-205 | T13, T32 to T34 |
 
 ## Audit notes
 
