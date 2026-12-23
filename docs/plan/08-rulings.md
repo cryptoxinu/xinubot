@@ -1324,3 +1324,173 @@ that of the Personal mail account. Several mail accounts may be connected in eac
 yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
 workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
 spike E5 until the owner has it.
+
+## 16. Rules for a second person on the same host
+
+The owner wants to give the app to another person, who then has a bot of their own that the owner hosts, with nothing
+mixed between the two. These rules settle how. The reasons and the alternatives are in `03-decisions.md`, D80 to D85.
+Each rule names the test that proves it; the tests are in lanes L70 and L71.
+
+**R-240. One owner for each installation.** An installation is one person's whole Xinu Bot: one account of the
+operating system, one Xinu Host, one daemon, one store, one set of keys and one set of paired devices. It has exactly
+one owner, and every rule of this plan that says "the owner" means the owner of that installation. A second person
+never becomes a user inside an installation: no table, type, route, event or file gains a column or field that names a
+person, a tenant or an installation other than its own. A second person gets an installation of their own. Where a
+document said that the product serves one owner, it now says one owner for each installation. Test: `one_owner.schema`.
+
+**R-241. The operator.** The person who administers a machine is its operator. On the owner's own host the owner is
+both operator and owner of the first installation. A **hosted installation** is one whose owner is not the operator.
+The operator makes, starts, stops, updates and removes installations with one command, `xinu-install`, and learns of
+each only what R-247 lists. The operator is never a device, a key or a role inside a hosted installation: nothing the
+operator's command holds can read, chat, approve, pair or change a rule there. Test: `operator.no_role`.
+
+**R-242. The slot.** What makes one installation distinct on a host is one record, its slot, written by `xinu-install`
+and never by the installation: slot number, account, whether it is hosted, port, private-network name, data volume,
+limits, the hour of its nightly jobs, and whether it may start a container machine and a macOS guest
+(`07-contracts.md`, section 13). Code holds no second copy of any of these. An installation reads its slot at start
+and stops with the reason `slot` when the record names another account or another volume than the ones it runs on. A
+machine without any slot holds one installation with the defaults of today, so the owner's first installation needs
+nothing new. A second installation on a machine without slots is refused. Tests: `slot.read`, `slot.mismatch`,
+`slot.second_without`.
+
+**R-243. Nothing is shared by accident.** Two installations on one host share only what this table lists as shared.
+Every row is a case of ST-160.
+
+| Thing | Settled as | By what means |
+|---|---|---|
+| Operating-system account | Own | One standard account for each installation, not an administrator, home folder 0700, nothing else in it, no remote login, no sign-in to the system's cloud account |
+| Helper and daemon | Own | A login item of that account starts the helper; the daemon is its child over a socket pair without a name |
+| Store, `home/`, blobs, logs, workspaces, browser profiles, runtimes, staging, update snapshot | Own | All on the installation's data volume: encrypted, with a size limit, owned by the account, root folder 0700, not indexed, in no system backup. The helper checks volume, owner and encryption before any writer starts and never falls back to another disk |
+| Keys and stored sign-ins | Own | The account's own Keychain. The access group has the same name in every account and holds different items in each |
+| Port | Own | The slot. A taken port stops the start; no other port is ever picked (SEC-010) |
+| Launch names, bundle ids, application group | Same names, separate instances | The system keeps login items, containers and Keychain items by account. One copy of the app, owned by root |
+| Named sockets, lock files | Own | Only in `run/` on the data volume |
+| Temporary files and caches | Own | The account's own temporary folder and the data volume. Nothing of ours is written to `/tmp`, `/private/tmp` or `/Users/Shared` |
+| System log | Shared, without content | Our own logs are files on the data volume. To the system log go fixed words and codes only: no text, name, address, id or path |
+| Crash reports | Own | Kept by the system for each account. Our errors carry fixed words (SEC-117) |
+| Clipboard | Own | Each login session has its own. No part of Xinu Host or the daemon reads or writes it |
+| Search index of the system | None | The data volume is marked never to be indexed, and the health check fails when it is |
+| Private network | Shared client, separate reach | R-244 |
+| Push | Own sender, own key kind | R-245 |
+| The app's program files, Chrome's program files | Shared on purpose | One copy of each, owned by root, writable by no installation. They are code, not data |
+| Updates | One build for all, started one after another | R-249 |
+| Container machine | Own | Each account starts its own, with no mount outside its data volume. A container service of the host is never used |
+| macOS guests | Two for the whole host | Assigned in the slots. An installation without the mark gets `unsupported` |
+| Local model | Own process | A process of its own on a socket in its data folder. The weight files may be one read-only copy owned by root, since they are public data |
+| Egress proxy | Own | Each daemon runs its own, with a credential for each launch. Its block of loopback and private addresses covers the host's own addresses on every network, whoever listens there |
+| Nightly jobs | Own hour | The slot gives each installation an hour of its own, so heavy jobs do not start together |
+| Backup destination and recovery key | Own | A folder and a key for each installation. A destination claimed by one install id is refused by any other (ST-162) |
+| Names, arguments, times and sizes of processes | Shared, accepted | Every account can list them. So nothing private is ever an argument or a process title, and that an installation exists and when it works is visible to its neighbour (accepted risk 21) |
+| Processor, memory, disk | Shared, limited | R-246 |
+
+**R-244. Reach.** Each installation listens on its own loopback port. The operator publishes that port on the private
+network. A hosted person does not join the operator's private network: they have a private network of their own, the
+operator shares the host with them as one machine, and a rule of the operator's network lets that person's devices
+reach their own port on that machine and nothing else. `xinu-install add` prints that rule and the share step and
+never runs them. The QR code of an installation names its own address and port. A device paired to one installation is
+unknown to every other and is refused by it; an app refuses every daemon whose key is not the one it pinned. The
+person learns the host's name on the private network; the operator learns the person's sign-in address there and when
+their devices connect, never what they send. Tests: ST-161, ST-169.
+
+**R-245. One app for everybody, one bot for each app.** There is one build of the iPhone app and one of the Mac app,
+and it holds nothing of any owner: no address, no name, no key. It carries the developer team of whoever published it,
+and the notice of R-247 says so. An app installation is paired to one installation; while it is paired a second code
+is refused with `already_paired`, and unpairing wipes it (SEC-126). A hosted person gets the iPhone app as an external
+tester invited by e-mail, never by a public link. A test build lives 90 days, so a build is uploaded at least every 60
+days while a hosted person depends on one. Each installation sends its own pushes. A hosted installation holds a push
+key that is limited to this app's topic and is not the key of the operator's own installation. The visible line of a
+push is generic and its body is sealed for the device, so the push service and the holder of the developer account
+read no text; device addresses never leave their installation. Tests: `app.one_bot`, ST-167.
+
+**R-246. Limits.** One installation cannot fill the disk of another, and cannot starve it beyond what this rule
+allows.
+
+| What | Limit for a hosted installation | Means |
+|---|---|---|
+| Disk | 40 GB for everything it owns; inside it blobs 10 GB, each browser profile 4 GB, logs 1 GB, and a floor of 2 GB free | The size limit of its data volume, which the system enforces; the quotas of section 15 of the architecture inside it |
+| Disk of the host | `add` refuses while less than 100 GB or less than 10 percent would stay free after the new volume is full | Checked by the command |
+| Memory, signed in and idle | 1.5 GB, measured by E13 | Budget; `add` refuses when the working budgets of all slots exceed what the operator reserved |
+| Memory, working | 4 GB: daemon 1 GB, browser 2 GB, the rest for children | The daemon's own watchdogs stop the browser and children at their figures; the helper restarts a daemon over its figure |
+| Container machine, macOS guest | 2 GB and 2 cores; 8 GB and 4 cores | Set on the machine itself, so the system enforces it |
+| Processor | Lower priority than the operator's own installation; at most 2 runs at once | The priority the helper gives the daemon and its children; admission in the run engine |
+| Nightly jobs | Start in the slot's own hour | The slot |
+
+macOS has no hard memory limit for an account, so memory is a budget that our own code keeps, and a flaw there can
+slow a neighbour. That is accepted risk 12, which now names installations as well. Tests: ST-163, ST-164.
+
+**R-247. What the operator sees, and what the person is told.** `xinu-install list` shows for each installation its
+slot number, account, state from a fixed list, app version, time of the last start, disk used and limit, memory and
+processor now, the date of the last good backup, and whether it waits for a sign-in after a restart. It shows no name
+of a bot, thread or account, no count of messages, no provider and no spend. Every act the operator does through the
+command is written to that installation's audit log and pushed to its devices: stopped, started, updated, limits
+changed, exported, removed. The command has no act that reads the store, the keys or the screen.
+
+Code cannot hold an administrator to this. An administrator of a machine can read every file of a running
+installation, its memory and its unlocked keys, see its screen, replace its programs, reset its password, copy its
+disk and see when and with whom it talks. Encryption protects a hosted installation against other accounts, a stolen
+disk and a copied backup. It does not protect it against the administrator of the machine it runs on, because the bot
+must hold its keys to work while its owner is away. So a hosted person reads this before the first word they type, in
+the app, in words the app holds and the daemon cannot change, and signs it with the approval key:
+
+"This bot runs on a computer that someone else looks after. The person who runs that computer can technically read
+everything your bot knows: your messages, your files, your sign-ins. The app gives them no button for it and tells you
+when they stop, update or move your bot, but nothing can make it impossible. What your bot does on the web comes from
+their internet address. If you do not want that, run Xinu Bot on a Mac of your own."
+
+Until it is signed, a hosted installation accepts no message, account or key and answers `notice_pending`. The row
+stays in Settings. In turn the hosted person is never an administrator of the host, has no login to it, does not
+unlock its disk and reaches nothing on it but their own port. Tests: ST-165, `notice.before_first_word`.
+
+**R-248. Accounts and money.** Each person brings their own model keys or their own plan. A sign-in to a vendor's plan
+inside an installation is that of its owner and of nobody else: the providers' terms forbid sharing a consumer
+account, and no part of this design works round them. The operator may pay for a hosted person only with a key of its
+own, made in a workspace or project of its own with a monthly limit set at the provider, which the hosted person
+enters in their own app. The person is told what the payer can see at that provider: always the amounts, models and
+times; at a provider that keeps requests for the account holder, the text as well. Mail, calendar, Slack and Telegram
+are connected through registrations that the hosted person makes in their own name, with the guides every owner uses.
+No registration of the operator serves a hosted installation in the first version. Test: `hosted.own_accounts`.
+
+**R-249. Life cycle.** `xinu-install` has these acts and no others: `add`, `list`, `stop`, `start`, `limits`,
+`update`, `export`, `remove`.
+
+1. **Add.** One command makes the account, the data volume with its limit, the slot and the login item, and prints
+   what only the operator can do: sign in to the new account once, publish the port, share the machine, add the
+   network rule. It refuses when a limit of R-246 would be broken, and prints the listeners of the host that answer
+   every account, which the operator accepts by typing their number.
+2. **Join.** The person gets three things: the e-mail invitation to the test build, the share of the machine, and a
+   time for a call. In the call the operator opens "Pair a phone" in the new installation; the code works once and for
+   five minutes (SEC-003). The person scans it, both read six digits aloud, the operator confirms at the host
+   (SEC-004). The person signs the notice, enters a model key, sets the spending limits and asks something. Their
+   first real account waits for their own backup and recovery key, as for every owner (SEC-124).
+3. **Stop and start.** `stop` is the Stop of SEC-128 for that installation alone; `start` allows it again.
+4. **Update.** One build for all. Every installation is stopped and takes its snapshot; the app is replaced once; the
+   operator's own installation starts first and must be healthy; then the others start one after another. One that
+   fails its start stays down with its data as before the update, and the others run on.
+5. **Export and move.** `export` makes a backup set, sealed for the person's recovery key, in a folder the operator
+   names. Moving is `export` here, `add` and a restore there (L34), and `remove` here. The person pairs again and
+   signs in again, as after any restore.
+6. **Remove** stops the installation, ends each connection at its service where the service allows (SEC-156), and
+   deletes the data volume, the account with its Keychain and home, the slot, the published port, the snapshots and
+   the backup sets the operator holds. It prints what only the person can end: their own registrations, their push
+   registration, sets they keep elsewhere.
+7. **Apart.** No route, event, card, bot or connection of one installation names another. Two installations have no
+   channel to each other in the first version: no bot of one can consult, message or hand off to a bot of the other.
+
+Tests: `lifecycle.add_remove`, ST-166, ST-171, `apart.no_channel`.
+
+**R-250. What a hosted installation does without in the first version.** The host's own screen and input; the Mac's
+own stores for texts, calendar, contacts, reminders and notes; the folders of the host; a node; approval on a Mac that
+runs Xinu Host; a model plan that is not its owner's; a macOS guest, unless the operator gave it one of the host's
+two. The helper reads `hosted` from the slot and answers `unsupported` for these, whatever permission the system holds
+for the app, because some permissions are given to an app for every account at once. The hosted person uses the
+Google and Microsoft connections, their browser and their workspace. Test: ST-172.
+
+**R-251. Size, order and the better advice.** This is for one friend soon and for no more than two hosted people on a
+host. It is no hosting service: there is no sign-up, no billing and no directory of installations. Lanes L70 and L71
+come after the owner's own Phase 1 gate and never before a lane of the owner's own phase that is ready. The first
+slice, L70a, is a second installation on one host on trial data: the person chats with their own bot from their own
+phone on their own model key. A sizing profile of 48 GB and 14 cores that also carries heavy builds holds the owner's
+installation and one hosted one when the operator has reserved 10 GB for them, and two hosted ones at 14 GB; the
+figures are those of R-246 and are replaced by what E13 measures. From the third person on, and for anyone who must
+not be readable by the operator, the answer is a Mac of their own, where the same app is the ordinary product and
+nothing here is needed.
