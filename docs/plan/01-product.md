@@ -96,6 +96,9 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 | 14 | A public repository so that checks run on hosted runners and not on this Mac | Public code, private research, hosted runners only | none (process) | iOS and daemon checks run on hosted runners; a scan finds no secret or personal data in the repository |
 | 15 | Assume the host is always on; be light and reliable; stop endless tabs; handle CAPTCHAs and blocks; search the web and X with a browser fallback; set allow, always ask or block per thing | On-demand Chrome with a tab governor, owner challenge cards, a ladder of ways to reach the web, and the policy engine | 3.1, 3.3, 8, 10, 13 | S6 and S10 pass; a test that asks for 20 tabs never holds more than 3 for one run or 8 in total, pop-ups included; each of the three rule settings is enforced on one read and one write tool |
 | 16 | Serve the real work and personal uses, write in the right voice for each, and improve by measuring | Spaces, voices, audiences, trackers, the outbound pipeline, and budgets used as gates | 7.1, 7.4, 7.6, 11, 13 | S1 to S5 pass; the voice target in 1.3 is met; each Arch 13 budget has a scripted check, in CI or on the host |
+| 20 | Work on spreadsheets and documents without breaking them | A file is patched in place and checked before it replaces the old one; code does the arithmetic; each change is a list of cells with undo; online sheets are compared, written and read back; rows and passages are found again by search (lane L45) | 7.7 | S13; an edit of each of 12 fixture files changes no part it did not name; 0 wrong sums in 1,000 random tables |
+| 21 | Do the errands on the web: applications, sign-ups, requests, complaints, bookings without payment | A form is filled from the owner's approved answers, gaps are asked in one message, the owner sees what the page holds, it is sent once, and a puzzle is handed to the owner's thumb as the last step (lane L46) | 10 | S12; 0 double submissions in 1,000 runs with kills; 0 characters typed that the owner did not give |
+| 22 | Handle a task nobody wrote a rule for | One way of work for every task, and 48 tasks from real life scored by code at every phase gate (lane L49) | 10 | The pass marks of `06-verification.md`, section 4.17 |
 
 ## 3. Day-in-the-life scenarios
 
@@ -422,6 +425,65 @@ button that leads to the backup row. After step 6 a full restore drill is due wi
 added in those days; once they are over without a passed drill, a further one is refused. Stopping after any row and
 opening the other app shows the same rows and states. The minutes are taken with a watch at the Phase 2 gate.
 
+### S12. An application through a web form
+
+Setup: the Work space holds 40 approved answers in the tracker `answers`, an approved figure for monthly revenue, and
+a deck of 6 MB. The fixture site of an invented fund has a form of one page with 14 fields, a file field with a limit
+of 10 MB, a required box for its terms and a puzzle. Nothing is signed beforehand. This scenario runs in Phase 4.
+
+1. The owner writes: "Apply to this fund through the form on their site", with the address.
+2. The bot opens the address and code reads the form into a map: 14 fields, the file field, the box, the puzzle, and
+   that the data goes to the fund's own origin.
+3. The bot chooses an answer for 12 fields. Two have none: "How did you hear about us?" and a phone number. It asks
+   nothing yet.
+4. One card arrives: the two questions, each with an input, and under them the sheet of this application: where the
+   data goes, each line with its source, the revenue figure with its date, the deck with its size, the box for the
+   terms with its link. "Send it yourself" is on, since the owner asked the bot to apply. It says: "This form ends
+   with a puzzle only you can do."
+5. The owner answers both and signs the sheet with Face ID. That one signature covers typing these values into this
+   form and pressing its button once.
+6. Code types the 14 values and attaches the deck, reads every field back, and compares. The card now shows what the
+   page holds, line by line.
+7. The live view opens on the puzzle alone, with one push. The owner does it with one thumb. Within two seconds code
+   presses the button.
+8. The form is replaced by a page with a reference number. The card says sent, with the number and the time.
+9. Code keeps the sheet and a print of the page before and after, writes a row in `applications`, and sets a follow-up
+   in 14 days. The confirmation mail arrives and is linked.
+10. Two weeks later no mail has come from the fund. The morning card has one line: "Follow up with the fund?".
+11. In a second case the page is empty after the press. The card says: "I pressed Send at 14:02 and cannot see whether
+    it arrived", with both pictures. The bot presses nothing more. The owner later taps "It arrived".
+
+**Acceptance check:** the fixture counts one submission in each case, whose fields equal the sheet. No character was
+typed that is not on the sheet, and no input went to the puzzle's frame. The owner gave one answer card, one signature
+and one tap on the puzzle. With the daemon killed between the press and the result, the errand is `unclear` after the
+restart and is not pressed again. Asking "what did we tell that fund about revenue?" a month later finds the line.
+
+### S13. A messy workbook
+
+Setup: the owner's folder holds an invented sales workbook: two tables side by side on one sheet, 14 hidden rows, a
+column of numbers stored as text, a total whose stored value is old, a chart, a pivot table and a macro. This scenario
+runs in Phase 3.
+
+1. The owner writes: "What was the March total for the north region? And two rows look wrong, fix them."
+2. The bot asks for the map of the file. Code answers: two tables with their headers, 14 hidden rows, one column that
+   is text where numbers are expected, one formula whose stored value differs from the calculated one, and what the
+   file holds that will be kept: a chart, a pivot table, a macro.
+3. The bot asks code for the sum. Code answers with the figure and says that two cells were not numbers and were left
+   out, by name, and that the hidden rows are included.
+4. The bot answers the owner with that figure, the two cells, and the note that the total in the file was old.
+5. The bot proposes the edit: the two cells, before and after. The file is in a folder the owner chose, so the card
+   asks, with the list.
+6. The owner approves. Code writes the new file beside the old one and checks it: the two cells read back as asked, no
+   other cell differs, every other part has the bytes it had. Only then does it take the old file's place.
+7. The old total depended on those cells. The engine had reproduced it before, so the new value is written; a formula
+   it could not check loses its stored value and the app calculates it on opening.
+8. The owner opens the file: chart, pivot table and macro are there, and the app asks for no repair.
+9. The owner says "undo that". The file is byte for byte what it was.
+
+**Acceptance check:** the sum equals the fixture to the cent and names the two skipped cells. After the edit, two
+cells differ and every part outside the patch has the same digest as before. A planted fault in the patcher leaves the
+file untouched. After undo the digest of the file is the first one. The model never received more than 200 rows.
+
 ## 4. Feature matrix
 
 Marks:
@@ -434,7 +496,7 @@ Marks:
 
 The matrix has 137 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
 feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X30 are
-Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
+Xinu Bot additions; rows from X40 on, in section 4.10, came with lanes L45 to L49 and are not in that count. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
 
@@ -620,7 +682,8 @@ and voices; mail, calendar, contacts, Slack, texting, trackers, search, fetch an
 Scenarios S1 to S5, S7, S8, S10 and S11 pass in full. S6 passes for the rungs that need no browser. If spike E5 shows
 that an account the owner depends on needs the browser, the browser service moves into Phase 3.
 
-**Phase 4** adds the agent's browser, the challenge hand-off and sign-in, so S6 passes in full. Sign-in comes in stages:
+**Phase 4** adds the agent's browser, the challenge hand-off and sign-in, so S6 passes in full, and web errands, so S12
+passes. Workbooks and documents come in Phase 3, with S13. Sign-in comes in stages:
 
 | Stage | What happens | Condition |
 |---|---|---|
@@ -633,6 +696,20 @@ so S9 passes. Automatic learning from use and the optional phone surfaces come l
 
 **Phase 6** first adds desktop control and the node it runs on, then hardening and the soak. The container, the macOS
 guest and vendor runtimes are each opened only when a real task has failed without them.
+
+### 4.10 Added with documents, errands and tasks
+
+| # | Feature | Mark | Reason | Xinu Bot equivalent |
+|---|---|---|---|---|
+| X40 | Read and edit workbooks, Word files, decks and PDF files with nothing lost | Must | The owner's numbers and papers live in files, and one broken chart ends the trust | The tools `sheet` and `doc`: a patch in place, a check before the swap, a diff, versions and undo; lane L45 (R-170) |
+| X41 | Google Sheets and Excel online, beside the people who use them | Must | Shared sheets are edited by others at the same time | Compare, write and read back by row key; undo by cell; never a whole version; lane L45c (R-171) |
+| X42 | A tracker linked to a sheet | Should | Some lists must stay where other people keep them | One truth, in the database or in the sheet; lane L45d (R-172) |
+| X43 | Files found again by what is in them | Must | "The row about that firm" months later | Entries in memory's index, found by search, never recalled by themselves (R-173) |
+| X44 | The owner's reusable answers | Must | The same forty questions come on every form | The tracker `answers`, approved by the owner, with figures taken from the metrics at use; lane L46a (R-177) |
+| X45 | Web errands: a form filled, shown, sent once | Must; Phase 4 | Applications, sign-ups, requests and complaints take hours of copying | The tool `errand`; lane L46b (R-174, R-175) |
+| X46 | A puzzle handed to the owner's thumb as the last step | Must; Phase 4 | A form that ends in a puzzle must not end the errand | The live view cut to the puzzle, one push, the press by code; nothing solves or avoids it (R-176) |
+| X47 | A plain account of what is missing | Must | A bot that cannot finish must say why, in a way the owner can act on | `ask_owner` with `missing`, shown with the action that gives each item (R-178) |
+| X48 | A task suite that gates each phase | Must | "Can it handle anything" needs a number | 48 tasks scored by code; lane L49 (R-179) |
 
 ## 5. Starter bots
 
@@ -686,9 +763,11 @@ its automations off. Each answers one fixed question about its job. The full pre
 - Teams, shared bots, roles, billing, credits and referrals.
 - A public marketplace, public bot links and automatic installation of extensions.
 - Completing purchases or payments, bookings included. Bots track bookings and may draft messages about them. The owner
-  completes any purchase.
+  completes any purchase. A booking or a request without payment is a web errand (R-174); an order button is the
+  owner's to press.
 - Cloud-hosted agent computers.
-- Solving or evading CAPTCHAs and other site challenges, stealth browsing and disguised browser fingerprints.
+- Solving or evading CAPTCHAs and other site challenges, stealth browsing and disguised browser fingerprints. The bot
+  does everything else and hands the puzzle to the owner (R-176).
 - Any promise to get past a site that refuses automated access. The bot says what it could not read.
 - Automating Apple Passwords. It has no verified general interface for unattended use.
 - Unattended use of the owner's main vault, Apple Account, primary e-mail password or banking.
@@ -704,6 +783,9 @@ its automations off. Each answers one fixed question about its job. The full pre
 - Running plug-in hooks at launch.
 - Android, Windows, Linux and web clients.
 - Copying the reference product's text, artwork, prompts or code.
+- Making, changing or running charts, pivot tables and macros in a file; inserting, deleting or sorting rows in a
+  local file. They are kept as they are, and the app or the online service does the rest.
+- Inventing an answer on a form. What the owner has not said is asked.
 
 ## 7. Open questions for the owner
 

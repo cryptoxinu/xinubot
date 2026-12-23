@@ -243,6 +243,7 @@ before the daemon accepts a connection.
 | Conversation | `threads`, `sessions`, `events`, `messages`, `cards`, `blobs` | `events` is append-only with a global `seq` and a per-thread `tseq`. A thread has one space for life. A client message is unique on (`device_id`, `client_op_id`). |
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
+| Documents and errands | `doc_files`, `doc_edits`, `errands`, `errand_answers` | A file has one row for a space and a tag; an edit names the tag before and after and keeps the file before. An errand has one final press for its intent, and each line of its sheet names its source. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
 | Memory | `facts`, `entities`, `chunks`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
@@ -586,6 +587,31 @@ labels and the evidence (one record a revision, and one for each protected field
 source. A tracker write is an internal write and needs no approval or grant, but a change to a protected field from an
 untrusted source is a proposal.
 
+### 7.7 Workbooks and documents
+
+Files are where much of the owner's work lives, and a bot must be able to change one without breaking it (R-170, lane
+L45). Three ideas carry the design.
+
+**Describe, sample, query, then act.** A file is never put into the prompt. Code opens it in a worker with limits and
+gives the model a map: sheets, the tables found on them, the type of each column, what is hidden, which stored values
+are old, and what the file holds that will be kept. The model then asks code for a few rows or for a result. Sums,
+counts and joins are computed by code on decimal numbers, and a cell that is not a number is listed, never counted as
+zero. A figure the bot states about a file comes from such a result.
+
+**Patch, check, swap.** An office file is a package of parts. An edit changes the cells it names inside the part that
+holds them and copies every other part as bytes, so a chart, a pivot table or a macro cannot be lost (D50). The new
+file is written beside the old one and compared with it before it takes its place. The file before is kept for undo.
+A formula's stored value is replaced only where the engine had reproduced the old one; elsewhere it is removed and the
+app calculates it. What would move cells is left to the app or to the online service.
+
+**Online, beside other people.** Google Sheets and Excel online sit behind the same interface. A row is named by its
+key. Code reads the cells again just before it writes and reads them back after, and undo touches only cells that
+still hold what the bot wrote (R-171). A tracker can have its rows in a sheet; then the sheet is the one truth and
+every change goes there first (R-172).
+
+Rows and passages of files the bots have used are entries in memory's index. They are found by search and never put
+into a turn by themselves (R-173).
+
 ## 8. Rules: the policy engine
 
 Every tool call becomes a **proposed action** `(bot, tool, operation, subject, target, payload digest, run context)` and
@@ -810,6 +836,22 @@ failed without them. Code the bot writes itself runs in the workspace. So does a
 first use asks, naming the package, version and source. **Untrusted code**, which is code from a file labelled untrusted
 or a third-party build the owner has not approved, runs only in the container and is refused as `unsupported` until that
 tier exists.
+
+**Web errands** (R-174 to R-176, lane L46). A form is not driven with the plain browser tool, where every typed field
+would be a disclosure to ask about. The model plans and code types (D51). Code reads the form into a map. The model
+chooses, for each question, one of the owner's approved answers, an approved figure or a file; what has no source is
+asked in one card. The owner signs one sheet for the application: where the data goes, which answers and files may be
+used, whether the bot may go from page to page, and whether it may send. Code types only lines of that sheet, reads
+every field back, presses the final control once through the effects path and decides the outcome. When the outcome is
+unclear it never presses again. A puzzle inside the form is the owner's: the bot fills everything else first and shows
+the puzzle last, alone, in the live view. An order button is never the bot's to press.
+
+**A task without a tool** (R-178, lane L49). The same order of routes holds for any task, with one more step between
+fetch and the browser: code the bot writes in its workspace, for anything with data, files or arithmetic. Before it
+acts the bot settles what it will read at the end, and it reads the result back by another operation than the one that
+wrote it. When no route works it stops through `ask_owner` with a typed list of what is missing, which the apps show
+with the action that gives each item. A new route that worked is proposed as a skill. None of this is a mechanism; a
+suite of 48 tasks scored by code measures it at every phase gate.
 
 ## 11. Proactivity
 

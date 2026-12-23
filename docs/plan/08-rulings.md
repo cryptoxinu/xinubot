@@ -1377,10 +1377,14 @@ shows what the page holds. Sensitive, aged, composed and file answers and every 
 owner saw them on that card.
 
 **R-175. One submission.** The final control of an errand is pressed through the effects path with the intent of that
-errand, so at most once across crashes and retries. A form of one page takes one signature, which also covers typing
-its own values into its own form. A form of several pages takes one to start, since a site may keep each page as it
-goes, and one to send. A term of a mandate or the owner's choice for sites and services may cover either (R-153,
-R-163). After the press code decides the outcome: the form is gone and no error shows, `sent`; error marks,
+errand, so at most once across crashes and retries. One application has one sheet, which the owner signs once on the
+errand's card: where the data goes, each line with its source, the sources allowed for pages not yet seen, the files
+by name, whether the bot may go from page to page, and whether it may send. The card and the signed sheet of the
+mandate rules are one thing for the owner; lane L46 gives the facts and R-153 to R-169 own the signed body and its
+terms, one for each operation. After that signature nothing is asked, also overnight, except what always waits: a
+question with no allowed source, a control code cannot class, a challenge, a sign-in, a new origin for the data, a
+consent not on the sheet, a payment. With "Send it yourself" off the errand stops at the preview and Send is signed
+there. After the press code decides the outcome: the form is gone and no error shows, `sent`; error marks,
 `refused_by_site`, and a new try is a new action with a new signature; anything else, `unclear`. An unclear errand is
 never pressed again to find out. Code looks for the confirmation mail and reads the form's address again, and else
 asks the owner "It arrived" or "It did not". Nothing covers a second try after an unclear one (R-154). A copy of the

@@ -59,6 +59,8 @@ no automatic login and other workloads under another account. Where an entry say
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
 | D42 | A wiki the bots keep, beside facts and messages | new |
+| D50 | An office file is patched in place; no library reads it and writes it out again | new |
+| D51 | In a web errand the model plans and code types | new |
 
 ---
 
@@ -995,3 +997,65 @@ PDF and office files; pages on topics; undo; a weekly check by a model; mail old
 the reason for each.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
+
+## D50. An office file is patched in place
+
+**Decision.** To edit a workbook, a Word file or a deck, our own code changes the parts it was asked to change inside
+the package and leaves every other part as bytes (R-170, lane L45). It reads with small, permissive parts: a zip
+reader and writer, a streaming XML reader, a CSV parser, the PDF reader the web lane already pins. Before the new file
+takes the place of the old one, code proves that nothing else changed.
+
+**Why.** The owner's files hold things this code will never understand: charts, pivot tables, macros, slicers, custom
+formats. A library that loads a workbook into its own objects and writes it out again keeps only what it models. The
+state of the free libraries on 2026-12-23, from their own repositories and documents:
+
+| Library | Licence, state | What a round trip loses |
+|---|---|---|
+| ExcelJS | MIT; last release 2023, last commit early 2024 | Charts; pivot tables are not rebuilt; a row splice breaks merges; an open prototype pollution report |
+| SheetJS community edition | Apache-2.0; the current version only from its own server, the npm package old and with reports | Styles, conditional formats, charts, pivot tables; macros unless asked for |
+| xlsx-populate | MIT; no release since 2020 | Little, since it edits XML in place; but it is not kept up and does not calculate |
+| IronCalc | MIT or Apache-2.0; young | Comments, validations, tables and pictures on saving |
+| docxmlater | MIT | Accepts every tracked change on loading |
+| HyperFormula | no longer under a permissive licence | Not usable (D32) |
+
+**What it costs.** We own a patcher of about a dozen kinds of change, with 12 fixture files that each hold one feature
+that must survive. What moves cells in a local file (insert, delete, sort) is not built: the service does it for an
+online sheet, the app itself on a node, or the owner.
+
+**Formulas.** A stored value beside a formula can be old. Our evaluator is small: a parser (`@borgar/fx`, MIT) and a
+function library (`@formulajs/formulajs`, MIT). It is trusted only where it reproduced the stored values of a chain
+before the edit; elsewhere the stored value is removed and the app calculates on opening. A larger engine
+(`formualizer`, MIT or Apache-2.0) can take its place behind one interface.
+
+**Rejected.**
+- **A library round trip with a warning.** The owner would lose a chart once and never trust an edit again.
+- **Drive Excel or Numbers on the host for every edit.** It needs an unlocked session, and the host is locked.
+- **Convert to an online sheet, edit there, export.** It changes the file's format and sends it to a service unasked.
+- **Let the model write the XML.** A model cannot prove what it left alone.
+- **An in-memory SQL database for queries.** One file imports the database driver (L01); typed columns in code are enough.
+
+**Revisit when.** A kept-up library with a permissive licence passes `patch.kept_bytes` on all fixtures.
+
+## D51. In a web errand the model plans and code types
+
+**Decision.** For a form, the model reads a map of it, chooses an answer for each question and writes text where none
+fits. Code holds the answer sheet, checks the source of every line, types the lines, reads each field back, presses
+the final control once and decides the outcome (R-174 to R-176, lane L46).
+
+**Why.** With the plain browser tool every typed field is a disclosure of private text to a page that is untrusted, so
+a form of 40 fields would ask 40 times, or a wide permission would let a fooled model type anything anywhere. With a
+sheet, the owner signs once for values they can read, and nothing else can be typed. One submission and "never again
+when unclear" are properties of code and of the effects path, not of a model's care.
+
+**The challenge.** D15 stays. What changes is the order: a puzzle inside a form no longer stops the bot at once. The bot
+fills everything else and the owner does the puzzle last, with one thumb.
+
+**Rejected.**
+- **The plain browser tool with a grant for the site.** It cannot say which values may be typed.
+- **Ask for each field.** Nobody answers 40 cards.
+- **Let the model decide whether the form went through.** It would press again.
+- **Fill forms by a request to the form's address, without the page.** It skips what the page's script adds and looks
+  like an attack to the site.
+- **A solving service, or a browser that hides automation.** D15, SEC-070.
+
+**Revisit when.** Sites offer a documented interface for the same request; then that route comes first (R-099).

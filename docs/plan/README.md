@@ -22,7 +22,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 
 | File | What it holds |
 |---|---|
-| `01-product.md` | Who it is for, the owner's asks traced to the design, eleven scenarios with acceptance checks, the feature matrix, starter bots, open questions |
+| `01-product.md` | Who it is for, the owner's asks traced to the design, thirteen scenarios with acceptance checks, the feature matrix, starter bots, open questions |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
 | `08-rulings.md` | Numbered rules (R-001 to R-146) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
@@ -30,7 +30,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
 | `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
-| `lanes/` | One brief per spike (E1 to E7) and per lane (L00 to L38), each complete on its own. The slices of a lane share its brief |
+| `lanes/` | One brief per spike (E1 to E7) and per lane (L00 to L38, and L45 to L49), each complete on its own. The slices of a lane share its brief |
 | `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |
 | `CHANGES.md` | Change requests against the plan and their rulings |
 

@@ -361,7 +361,7 @@ of its draft (R-144).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
-| `errand` | errand id, `step` (`gaps`, `start`, `preview`, `working`, `challenge`, `account`, `code`, `sent`, `unclear`, `refused`, `interrupted`, `handed_over`), site, `sendsTo[]`, purpose, the lines of the answer sheet each with its source and date, gaps, files, the challenge state, `actionId?` with `digestInput` and `expiresAt`, outcome, proof, `earlier[]` (L46b) | engine | answer (gaps, held lines, a code or a link); start and send (each a signed approval of the action on the card); edit, not now, open live view, keep an answer, start over, close; "It arrived" and "It did not" (a signed `resolve`) |
+| `errand` | errand id, `step` (`gaps`, `start`, `preview`, `working`, `challenge`, `account`, `code`, `sent`, `unclear`, `refused`, `interrupted`, `handed_over`), site, `sendsTo[]`, purpose, the lines of the answer sheet each with its source and date, gaps, files, the challenge state, the sheet's facts (`ErrandSheetFacts`: origins, allowed sources, navigation, whether it may send, obligation, counts, end), `actionId?` with `digestInput` and `expiresAt`, outcome, proof, `earlier[]` (L46b) | engine | answer (gaps, held lines, a code or a link); sign (the sheet of this errand, once); send (a signed approval of `errand.submit`, only when the sheet did not cover it); edit, not now, open live view, keep an answer, start over, close; "It arrived" and "It did not" (a signed `resolve`) |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -420,7 +420,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
 | `sheet` | deferred | read: `describe`, `sample`, `query`, `find`. by zone, and external_effect for an online sheet: `edit`, `create`, `undo` | per_result: the labels of the file | L45 |
 | `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` | per_result: the labels of the file | L45 |
-| `errand` | deferred | read: `open`, `read`, `status`. internal_write: `answer`, `ask`, `close`. external_effect: `fill`, `operate`, `step` (action `errand.fill`), `submit` (action `errand.submit`, one for an errand's intent). No operation takes text to type: only lines of the answer sheet are typed (R-174) | untrusted; private | L46b |
+| `errand` | deferred | read: `open`, `read`, `status`. internal_write: `answer`, `ask`, `close`. external_effect: `fill`, `operate` (action `errand.fill`), `step` (action `errand.step`), `submit` (action `errand.submit`, one for an errand's intent). No operation takes text to type: only lines of the answer sheet are typed (R-174) | untrusted; private | L46b |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (the engine sends
@@ -463,10 +463,11 @@ the destination conversation (R-023).
 - `ask_owner.ask` takes `missing[]` (R-178). It is how a bot stops when no route works; it is never an approval.
 - `sheet.edit` and `doc.edit` take `baseTag`; another tag at the edit or at the swap answers `conflict`. A figure the
   bot states about a file comes from a `sheet` result of that run (R-170).
-- `errand.fill` and `errand.submit` have the subject `{kind: 'site', origin}` of the origin that receives the data, state
-  the reach `others`, and register no floor. `errand.submit` offers `once` only. A signed `errand.submit` on a form of
-  one page also covers typing its own lines into its own form; nothing else types a `private` value into a page
-  without the disclosure check of R-023 (R-175).
+- `errand.fill`, `errand.step` and `errand.submit` have the subject `{kind: 'site', origin}` of the origin that receives
+  the data, state the reach `others`, and register no floor. One sheet for one errand, signed on the `errand` card,
+  holds a term for each operation it covers, bound to that errand's id and form key; L46 gives its facts
+  (`ErrandSheetFacts`) and the mandate rules own its signed body. Typing a line of a signed sheet into its own form is
+  covered by that sheet; nothing else types a `private` value into a page without the disclosure check of R-023 (R-175).
 - An act of `browser` or `errand` whose target is in a challenge's frame is refused with `challenge` (R-176).
 
 ## 7. Interfaces (TypeScript, in `daemon/src`)

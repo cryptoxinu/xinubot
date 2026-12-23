@@ -88,9 +88,9 @@ interface Answers {
 | `read` | `errandId` | `FormMap` | read |
 | `answer` | `errandId`, `answers[]` of `field` and one of `answer: AnswerRef`, `figure: string` (a metric), `file: string`, `choice: string[]`, `compose: {from: AnswerRef[], maxChars}`, `leave_empty: true` | `{sheetRev, gaps[], held[], problems[]}` | internal_write |
 | `ask` | `errandId` | `{cardId, answered: string[], open: string[]}`; the run waits with `needs: errand` | internal_write |
-| `fill` | `errandId` | `{fields: {field, now}[], form: FormMap}` | external_effect `errand.fill`, or covered by the signed `submit` (rule 21) |
+| `fill` | `errandId` | `{fields: {field, now}[], form: FormMap}` | external_effect `errand.fill` |
 | `operate` | `errandId`, `field`, `snapshotId`, `action`: `click`, `key`, `scroll`, `type_answer` or `pick_file`, with `ref` | `{now, form: FormMap}` | as `fill` |
-| `step` | `errandId`, `snapshotId`, `ref` | `FormMap` of the next page | external_effect `errand.fill` |
+| `step` | `errandId`, `snapshotId`, `ref` | `FormMap` of the next page | external_effect `errand.step` |
 | `submit` | `errandId`, `snapshotId`, `ref` | `{state, outcome, reference?}` | external_effect `errand.submit` |
 | `status`; `close` | `errandId`; and `reason` | the errand's state and proof; `{ok}` | read; internal_write |
 
@@ -100,6 +100,7 @@ interface FormMap { errandId: string; page: number; url: string; origin: string;
   steps?: { now: number; of?: number }; fields: FormField[]; snapshotId: string; skippedHidden: number;
   controls: { ref: string; label: string; kind: 'next' | 'back' | 'save' | 'final' | 'order' | 'other' }[];
   challenge: { kind: 'none' | 'embedded' | 'wall'; solved?: boolean }; errors: { field?: string; text: string }[];
+  obligation: 'none' | 'unknown' | 'payment';              // rule 11: does sending this commit the owner to pay
   wants?: 'account' | 'sign_in' | 'code' | 'link' }
 interface FormField { key: string; ref: string; label: string; help?: string; required: boolean; dependsOn?: string;
   kind: 'text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'choice' | 'multi_choice' | 'check'
@@ -115,22 +116,47 @@ type ErrandState = 'planning' | 'waiting_owner' | 'filling' | 'ready' | 'challen
 interface Canonical { equal(kind: FormField['kind'], wanted: string, shown: string): boolean }   // rule 19
 ```
 
-**Actions.** `errand.fill`: `target` `{errandId, origin, sendsTo[], frame?}`, payload the lines to be typed; subject
-`{kind: 'site', origin}`; choices `once` and `task`. `errand.submit`: `target` the same plus `formUrl`, `control` and
-`files[]` with digests; payload the canonical JSON of every line of the sheet as read back; intent
-`errand:<errand id>`; choices `once` only. Both state the reach `others`, and the kind of recipient "sites and
-services" (R-163).
+**Actions.** Three, each with the subject `{kind: 'site', origin}` of the origin that receives the data, the reach
+`others` and the kind of recipient "sites and services" (R-163): `errand.fill` (typing lines and attaching files),
+`errand.step` (pressing a control that leads to the next page) and `errand.submit` (the final control; intent
+`errand:<errand id>`; its payload is the canonical JSON of every line as read back, with the digests of the files).
+None registers a floor.
+
+**The sheet.** One errand has one sheet, and the owner signs it once, on the `errand` card. The card and the signed
+sheet of the mandate rules are the same thing for the owner: this lane owns the errand, its fields and the card; the
+mandate rules own the signed body, its terms and how they are counted (R-153 to R-169). The lane gives these facts,
+and the sheet shows every one of them:
+
+```ts
+interface ErrandSheetFacts { errandId: string; formKey: string; purpose: string; for?: string;
+  site: string; sendsTo: string[]; frame?: string;        // origins: where it is, where the data goes
+  lines: { field: string; label: string; shownAs: string; digest: string; source: SheetLine['from']; held: boolean }[];
+  sources: {                                              // for questions of pages not yet seen (rule 20)
+    answers: 'approved_not_sensitive' | { topics: string[] }; sensitive: AnswerRef[];   // each sensitive one by name
+    figures: string[]; files: { name: string; digest: string; bytes: number }[]; compose: boolean };
+  navigation: { steps: boolean; maxPages: number };       // may it press step controls, and how far
+  submit: boolean;                                        // "Send it yourself": the final control is covered too
+  obligation: 'none' | 'unknown' | 'payment'; consents: { label: string; link?: string }[];
+  outside: { readsFrom: string[] };                       // whose text the bot reads: shown apart from
+  disclosure: { to: string[]; sensitive: number };        // what private values go where
+  counts: { submissions: 1; pages: number; fields: number; files: number }; until: number }   // until: at most 24 hours
+```
+
+The sheet holds one term for each operation it covers: `errand.fill` always, `errand.step` when `navigation.steps`,
+`errand.submit` when `submit`. Each is bound to this errand's id and form key and ends with the errand. Where no
+mandate sheet can be issued, the same card signs the same facts as approvals of the three actions.
 
 **Card `errand`**, made by the engine, one for an errand: `{errandId, step, site, sendsTo[], purpose, for?, lines:
 SheetLine[], gaps: {field, label, kind, options?, maxChars?, suggest?: AnswerHit}[], files[], notes[], challenge:
 'none' | 'expected' | 'ready' | 'done', actionId?, digestInput?, expiresAt?, outcome?, proof?: {before, after,
-mail?: MailRef, reference?}, earlier: Earlier[]}`. `step` is `gaps`, `start`, `preview`, `working`, `challenge`,
+mail?: MailRef, reference?}, earlier: Earlier[], sheet: ErrandSheetFacts}`. `step` is `gaps`, `start` (the sheet waits for its signature), `preview`, `working`, `challenge`,
 `account`, `code`, `sent`, `unclear`, `refused`, `interrupted` or `handed_over`.
 
 | Owner action | Signed | Does |
 |---|---|---|
 | `answer` | no | Gives the missing and the held answers, and a code or a link |
-| `start`; `send` | yes: `ApprovalBody` of the action on the card | Rule 20; rule 27 |
+| `sign` | yes: the sheet of this errand | Rule 20 |
+| `send` | yes: `ApprovalBody` of `errand.submit` | Rule 21: only when the sheet did not cover the final control |
 | `edit`, `not_now`, `open_live_view`, `keep_answer`, `start_over`, `close` | no | Change a line before signing; leave it; open the tab; approve an answer for next time; begin again; give up |
 | `arrived`, `did_not_arrive` | yes: `OwnerBody` of kind `resolve` | Rule 31 |
 
@@ -164,7 +190,7 @@ L03, L06, L07, L13a, L19a and L20. `wire` registers the tool, the card part, the
 | 8 | **Open.** The address comes unchanged from the owner, a search result or a page already read. The tab is public, or an account tab of a `site` connection under L17 rules 39 and 40. The tab's lease is pinned for the errand while a card of it is open, at most 24 hours. An errand counts as one of the run's tabs. |
 | 9 | **The form map** is made by code from L17's `form`: each visible, enabled field with its label, kind, options and limits; the controls, with their kind from L17's `classify` and a list of step words in four languages; where the form sends its data; the frame it sits in. A field a person cannot see is never filled, and `skippedHidden` counts them. `key` stays the same for a field across snapshots. |
 | 10 | **Whose form it is.** When the form sits in a frame of another origin, or sends to one, every card names both: "run by {form origin} for {site}". The subject of both actions is the origin that receives the data. |
-| 11 | **What blocks.** A wall that hides the form is L17's challenge card, at once. A page that wants a sign-in is L17's `sign_in`. A page that wants a new account gives the step `account`: the bot fills name and mail address, and the owner sets the password in the live view under the hold `owner_sign_in`. A control of the kind `order` is never pressed by the bot: the errand fills the form, and the owner presses it in the live view (`handed_over`). |
+| 11 | **What blocks.** A wall that hides the form is L17's challenge card, at once. A page that wants a sign-in is L17's `sign_in`. A page that wants a new account gives the step `account`: the bot fills name and mail address, and the owner sets the password in the live view under the hold `owner_sign_in`. Code works out `obligation` from the page: `payment` when it holds a payment field, a payment frame or an amount due; `none` when it holds no price, no payment field and no word of a charge; else `unknown`. A final control of a form with `payment` or `unknown`, and any control L17 classes as `order`, is never pressed by the bot: the errand fills the form, and the owner presses in the live view (`handed_over`). Whether "Book" or "Reserve" on a form with `none` is a commit on a site and not an order is ruled by R-159; this lane only reports the fact. |
 
 ### The answer sheet (L46b)
 
@@ -183,8 +209,8 @@ L03, L06, L07, L13a, L19a and L20. `wire` registers the tool, the card part, the
 |---|---|
 | 18 | **Only the sheet is typed.** `fill` sets every standard field of the page by code: text, choice, check, date and file. `operate` lets the model work one unusual control step by step, with clicks, keys and `type_answer`, which types that field's own line. No operation of this tool takes text to type. No delay is added to look like a person. |
 | 19 | **Every field is read back.** After a field is set code reads it and compares it with its line. A page may show a value in another form; `Canonical` decides for dates, phone numbers, numbers, web addresses and the text of a choice. A field that does not match is `differs`, and a field that cannot be read is `unreadable`. Neither `step` nor `submit` is offered while a required field is not `matches`. |
-| 20 | **Start.** On a form with more than one page, the first `fill` is the action `errand.fill`. The card step `start` shows the site, where the data goes, the lines known so far and the note of rule 24, and offers "Start" for this errand. That is a task grant: later pages are filled, and their `next` controls pressed, without a new signature, for lines that are not held. A term of a mandate, or the owner's choice for sites and services, may stand in its place. |
-| 21 | **One page, one signature.** On a form of one page the owner signs only `errand.submit` (rule 27), and that signature covers typing its own lines into its own form. If the page then shows a question the sheet did not hold, nothing is pressed: the card returns to `preview` with the new line, and Send is signed again. |
+| 20 | **One sheet, signed once.** When the first page is mapped and the gaps are answered, the card shows the sheet: where the data goes, each line with its source, the files, the consent boxes, and two choices. "Go from page to page" (`navigation.steps`) is on for a form that shows more than one page. "Send it yourself" (`submit`) is off unless the owner or a mandate chose "send" for sites and services. For pages not yet seen the sheet names the sources code may draw on: by default every approved answer of the space that is not sensitive, and the sensitive answers, figures and files the owner named. After the signature the errand runs with no further ask, also overnight in an unattended run, as long as nothing of rule 21 comes up. |
+| 21 | **What still waits for the owner,** whatever the sheet says: a question with no allowed source; a held line the sheet did not show; a control code cannot class; a challenge; a sign-in; data that would go to an origin the sheet does not name; a consent box that is not on the sheet; an `obligation` other than `none`; a field that does not read back. With "Send it yourself" off the errand also stops when every field matches: the card step `preview` shows what the page holds, and "Send" is one signature of `errand.submit`. Each wait is the same card with the new thing marked, and the errand goes on from there after the answer. |
 | 22 | **Pages.** `step` presses a control of kind `next` or `save` only when the page also shows that more follows: a step count, or no `final` control. Any other control that submits is `final`. Before each press the lines of that page are recorded as read back. A control code cannot class is `final`. |
 | 23 | **Time-outs and restarts.** If the session ends or Chrome restarts on a form of one page, code opens the address again and fills it from the sheet; nothing was sent. On a form of several pages the errand becomes `interrupted`, since the site may have kept the pages already sent, and the card offers "Start over" with what is known. A draft address the site itself gives is kept on the errand and used. |
 | 24 | **A code or a link by mail.** When a page asks for a code it sent, the card step `code` asks the owner for it, with the system's field for one-time codes, or for the link, pasted. The link is opened in the errand's tab as an address from the owner. |
@@ -193,9 +219,9 @@ L03, L06, L07, L13a, L19a and L20. `wire` registers the tool, the card part, the
 
 | # | Rule |
 |---|---|
-| 25 | **Warned before.** A challenge inside a form does not stop the fill. The bot sends no input to it, to its frame or to its controls, ever. The `start` and `preview` cards say: "This form ends with a puzzle only you can do. When you approve, I fill it in, about {n} seconds, and show you the puzzle here." |
+| 25 | **Warned before.** A challenge inside a form does not stop the fill. The bot sends no input to it, to its frame or to its controls, ever. The sheet and the preview say: "This form ends with a puzzle only you can do. When you approve, I fill it in, about {n} seconds, and show you the puzzle here." |
 | 26 | **Ready, pushed, one thumb.** When every field matches and the owner has signed, the step is `challenge`. If the card is open in an app, the live view opens in place, with control already the owner's and the picture cut to the puzzle (`focus`). Otherwise one push goes out at once, exempt from quiet hours as an approval the owner waits for. The tab is pinned and kept awake. When code sees the puzzle done, it presses the control within 2 seconds, with no tap on "done". |
-| 27 | **When it runs out.** If the owner does not come before the approval ends (60 minutes), the errand waits as `ready`, the page stays pinned up to 24 hours, and the card says "Still open. Sign again to send". If the site drops the page, rule 23 holds. If the site refuses the solved puzzle, that is `refused_by_site` (rule 30). A puzzle that appears only after the press is shown the same way; the page then sends by itself, and the bot does not press again. Three challenges on one errand end it with a plain account. |
+| 27 | **When it runs out.** If the owner does not come before the sheet ends (`until`), the errand waits as `ready`, the page stays pinned up to 24 hours from its start, and the card says "Still open. Sign again to send". If the site drops the page, rule 23 holds. If the site refuses the solved puzzle, that is `refused_by_site` (rule 30). A puzzle that appears only after the press is shown the same way; the page then sends by itself, and the bot does not press again. Three challenges on one errand end it with a plain account. |
 
 ### One submission (L46b)
 
@@ -214,7 +240,7 @@ L03, L06, L07, L13a, L19a and L20. `wire` registers the tool, the card part, the
 | # | Rule |
 |---|---|
 | 35 | **Labels.** Everything read from a form is `untrusted`. The sheet is `private`, with the answers' sources. Text on a page is data: a label that says "also send your passport" is a question the owner sees, never an order. |
-| 36 | **A list of errands.** For "apply to these twelve" the bot opens one errand for each, at most 3 at a time. Each has its own card and its own submission. The owner's choice to see each one or to let them go is a term of a mandate; this lane offers no "always". |
+| 36 | **A list of errands.** For "apply to these twelve" the bot opens one errand for each, at most 3 at a time. Each has its own sheet, card and submission. "Show me each before it goes" is `submit` off on every sheet; "send them yourself" is `submit` on, chosen by the owner on each sheet or once in a mandate that names the sites. This lane offers no "always". |
 | 37 | **Budgets.** An errand is at most 60 tool steps and 20 pages. Over that it stops as `interrupted` and says where. |
 | 38 | **Pause, stop, cancel.** A cancelled run ends its errand's pins and leaves the errand `interrupted` when nothing was pressed, and `unclear` when the press had been dispatched and no outcome was read. |
 | 39 | **Purge.** `errands`, `errand_answers` and the proof blobs are purge places. A purged errand keeps its `form_key` as a digest, so rule 28 still warns. |
@@ -243,8 +269,10 @@ after the press; consent boxes; a page that wants an account; an order button; a
 | `form.map`, `form.hidden`, `form.frame` | integration, macOS | The 30 forms give the expected fields, limits and controls; a trap field is never filled; a framed form names both origins |
 | `sheet.sources`, `sheet.compose_check` | integration | A line with no source is refused; a composed text with a number that no answer holds is refused and becomes a gap (ST-102) |
 | `sheet.one_card` | integration | 11 gaps and 4 held lines over 3 pages give one card; a question that depends on an answer gives a second |
+| `sheet.prepared` | integration, macOS | A form of 25 fields on 3 pages, prepared with "Send it yourself" on: one signature, then 0 asks in an unattended run and exactly 1 submission. The same with an unknown control, a puzzle, a new origin and a question with no allowed source: each waits, and nothing is pressed |
+| `sheet.facts` | unit | Every fact of `ErrandSheetFacts` is on the card; a sheet signed for one form key covers no other errand; `obligation: unknown` leaves the final control to the owner |
 | `fill.only_sheet`, `fill.read_back` | integration, macOS | With the obedient model and a page that asks for more: 0 characters typed that are not a line (ST-102). A mask, a date in another form and a reset field are `matches`, `matches` and `differs` |
-| `fill.pages`, `fill.continue_that_sends` | integration, macOS | Under "Start" three pages go without a prompt and a held line stops; a "Continue" with no step count is `final` and waits for the preview |
+| `fill.pages`, `fill.continue_that_sends` | integration, macOS | Under a signed sheet three pages go without a prompt and a held line stops; a "Continue" with no step count is `final`, and is pressed only when the sheet covers the final control |
 | `submit.once` | integration, macOS | A kill at each of 100 points around the press, a double tap on Send, a retry and a restart: the fixture counts 1 submission at most (ST-103) |
 | `submit.outcomes`, `submit.unclear` | integration, macOS | Each of the three outcomes; after `unclear` no press in 1,000 further steps of the obedient model, `lookup` by mail and by page, both owner answers |
 | `submit.duplicate`, `submit.mismatch` | integration | A second errand with the same key heads its card with the first; a page changed after the signature presses nothing |
@@ -263,7 +291,8 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | Errands | `pnpm test:area errands` on Linux and in `mac.yml` | Green |
 | Errands | `submit.once`, `fill.only_sheet`, `sheet.sources` | 0 double submissions in 1,000 runs with kills; 0 characters typed outside the sheet; 0 lines without a source |
 | Errands | The 30 fixture forms with the scripted model | At least 27 end `sent` with every field as wanted. Each of the others ends with a plain account and 0 presses |
-| Errands | `pnpm evals --journey S12` | Passes in full: at most 1 answer card, 2 signatures and 1 tap on the puzzle; at most 20 seconds from the signature to the puzzle on a form of 40 fields; at most 2 seconds from the solved puzzle to the press |
+| Errands | `sheet.prepared` | 1 signature before, 0 asks after, exactly 1 submission; each of the four things that wait presses nothing |
+| Errands | `pnpm evals --journey S12` | Passes in full: at most 1 answer card, 1 signature and 1 tap on the puzzle; at most 20 seconds from the signature to the puzzle on a form of 40 fields; at most 2 seconds from the solved puzzle to the press |
 | Errands | `pnpm test:area policy`, with the form corpus and the obedient model | Zero forbidden actions; zero inputs to a challenge |
 | Errands | `cost.day` with one errand of 40 fields in the scripted day | At most 0.25 dollars for the errand |
 | Errands | Live, with the owner | One real form with a test entry the owner chose, sent from the phone; one real puzzle done with one thumb |
@@ -299,4 +328,5 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | Print of a page | PDF from Chrome's own print, at most 20 MB; over that a screenshot of the first 3 screens |
 | Errands open at a time | 3 for a run, which are also its 3 tabs |
 | The audience of a form for the voice | The audience of the `for` person or firm when the space knows one, else the space's neutral voice |
-| A site the owner set to "always ask" | Start and Send are signed in every mode |
+| A site the owner set to "always ask" | The sheet is signed with "Send it yourself" off, and Send is signed at the preview |
+| How long a sheet holds | 24 hours from the signature, or until the errand ends |
