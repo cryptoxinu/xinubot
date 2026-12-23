@@ -1,0 +1,130 @@
+import Foundation
+import XinuProtocol
+import XinuSigning
+
+/// Devices and keys as the daemon reports them. Only a body that the owner signed on another device adds a key here
+/// (rules 15 and 28). A node uses the same code.
+public struct Enrolment: Sendable {
+  private let state: StateBox
+  public init(state: StateBox) { self.state = state }
+
+  public func enrol(_ p: DeviceEnrolParams) throws {
+    let digest = sha256Hex(p.owner.body + "\n" + p.owner.signature)
+    try state.change { state in
+      if try Self.isRepeat(p, digest, state) { return }
+      let signer = try AuthorityVerifier.key(p.owner.keyId, state)
+      guard signer.deviceId != p.deviceId else {
+        throw HelperFailure(.badSignature, "a device does not enrol itself")
+      }
+      let body = try Self.signedBody(p.owner, by: signer)
+      guard body.epoch == state.epoch else { throw AuthorityVerifier.stale }
+      guard body.deviceId == signer.deviceId, Self.same(body, p.offer) else {
+        throw Self.mismatch("the signed text is not of this offer")
+      }
+      guard let proof = try? offerProofText(p.offer),
+        verifySignature(proof, p.offer.proof, p.offer.signPub)
+      else { throw HelperFailure(.badSignature, "the offer does not prove its key") }
+      guard keyId(of: p.offer.approvePub ?? p.offer.signPub) == p.keyId else {
+        throw Self.mismatch("the key id is not of the key in the offer")
+      }
+      let revoked = state.devices[p.deviceId]?.revoked ?? false
+      guard !revoked, state.keys[p.keyId] == nil,
+        !state.devices.values.contains(where: { $0.revoked && $0.signPub == p.offer.signPub })
+      else { throw Self.revoked }
+      if let known = state.devices[p.deviceId], known.signPub != p.offer.signPub {
+        throw Self.mismatch("the device id belongs to another key")
+      }
+      let bare = p.offer.approvePub == nil
+      state.devices[p.deviceId] = .init(
+        name: p.offer.name, kind: "mac", signPub: p.offer.signPub, enrolment: bare ? digest : nil)
+      guard let pub = p.offer.approvePub else { return }
+      let replaces = state.activeKey(of: p.deviceId) != nil
+      state.keys[p.keyId] = .init(
+        deviceId: p.deviceId, pub: pub, state: replaces ? .pending : .active, way: .device,
+        enrolment: digest)
+    }
+  }
+
+  /// The device is forgotten and each key named is retired.
+  public func deviceRevoked(_ deviceId: String, keyIds: [String]) throws {
+    try state.change { state in
+      state.devices[deviceId, default: .init(name: "", kind: "", signPub: "")].revoked = true
+      let ofDevice = state.keys.filter { $0.value.deviceId == deviceId }.keys
+      for id in Set(keyIds).union(ofDevice) { Self.retire(id, &state) }
+    }
+  }
+
+  /// Takes trust away. Only `activates` gives any, to a key that the owner signed for the same device, in one write.
+  public func keyRetired(_ keyId: String, activates: String?) throws {
+    try state.change { state in
+      let old = state.keys[keyId]
+      Self.retire(keyId, &state)
+      guard let activates, let new = state.keys[activates], new.state != .active else {
+        if activates.map({ state.keys[$0] == nil }) ?? false {
+          throw Self.mismatch("the replacement is not known here")
+        }
+        return
+      }
+      // Said again after the replacement was itself replaced.
+      if new.state == .retired { return }
+      guard new.way == .device, new.deviceId == old?.deviceId,
+        state.activeKey(of: new.deviceId) == nil
+      else { throw Self.mismatch("the replacement is not a key of this device") }
+      state.keys[activates]?.state = .active
+    }
+  }
+
+  public func grantRevoked(_ grantId: String) throws {
+    try state.change { state in
+      _ = state.revokedGrants.insert(grantId)
+      state.grantUses[grantId] = nil
+    }
+  }
+
+  private static func retire(_ id: String, _ state: inout HelperState) {
+    state.keys[id, default: .init(deviceId: "", pub: "", state: .retired, way: .device)].state =
+      .retired
+  }
+
+  private static let revoked = HelperFailure(
+    .deviceRevoked, "the device was revoked, or the key was used before")
+  private static func mismatch(_ why: String) -> HelperFailure {
+    HelperFailure(.approvalMismatch, why)
+  }
+
+  private static func isRepeat(_ p: DeviceEnrolParams, _ digest: String, _ state: HelperState)
+    throws -> Bool
+  {
+    guard let device = state.devices[p.deviceId] else { return false }
+    if device.revoked { throw revoked }
+    if p.offer.approvePub == nil { return device.enrolment == digest }
+    guard let key = state.keys[p.keyId], key.enrolment == digest, key.deviceId == p.deviceId
+    else { return false }
+    if key.state == .retired { throw revoked }
+    return true
+  }
+
+  private static func signedBody(_ owner: OwnerSigned, by key: HelperState.ApprovalKey) throws
+    -> OwnerDevice
+  {
+    guard verifySignature(owner.body, owner.signature, key.pub) else {
+      throw HelperFailure(.badSignature, "the signature does not check")
+    }
+    do {
+      guard case .owner(.device(let body)) = try parseSignedBody(owner.body, expected: [.device])
+      else { throw SigningError.otherKind }
+      return body
+    } catch SigningError.otherKind {
+      throw mismatch("the signature is of another kind")
+    } catch {
+      throw HelperFailure(.badSignature, "the signed text is not of the known form")
+    }
+  }
+
+  private static func same(_ body: OwnerDevice, _ offer: PairingOffer) -> Bool {
+    body.offerId == offer.offerId && body.offerIssuedAt == offer.issuedAt
+      && body.offerExpiresAt == offer.expiresAt && body.name == offer.name
+      && body.deviceKind.rawValue == offer.kind && body.signPub == offer.signPub
+      && body.approvePub == offer.approvePub && body.hostInstalled == offer.hostInstalled
+  }
+}

@@ -1,0 +1,28 @@
+import Foundation
+
+/// What a window asks. The texts are made here, so that nothing the daemon says is shown as ours.
+public enum OwnerQuestion: Sendable, Equatable {
+  case pair(name: String, kind: String, digits: String)
+  case offer(name: String, digits: String, until: Date)
+  case resume
+  case start
+  case switchOn(namespace: String)
+}
+
+/// A window that needs "Confirm" and then Touch ID, Apple Watch or the account password.
+public protocol OwnerPrompts: Sendable {
+  /// False when the owner declined or closed it. It closes itself when the task is cancelled.
+  func confirm(_ question: OwnerQuestion) async throws -> Bool
+}
+
+/// A name that another device gave itself: one line, no marks that turn or hide text.
+public func shownName(_ name: String) -> String {
+  let plain = name.unicodeScalars.filter {
+    switch $0.properties.generalCategory {
+    case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate: false
+    default: true
+    }
+  }
+  let text = String(String.UnicodeScalarView(plain)).trimmingCharacters(in: .whitespaces)
+  return text.isEmpty ? "A device without a name" : String(text.prefix(64))
+}

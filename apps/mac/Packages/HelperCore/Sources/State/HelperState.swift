@@ -1,0 +1,54 @@
+import Foundation
+
+/// What the helper knows by itself and takes from nobody. It lies in one Keychain item of the app.
+public struct HelperState: Codable, Sendable, Equatable {
+  public struct Device: Codable, Sendable, Equatable {
+    public var name: String
+    public var kind: String
+    public var signPub: String
+    public var revoked = false
+    /// The digest of the signed body that enrolled it without an approval key.
+    public var enrolment: String?
+  }
+
+  public struct ApprovalKey: Codable, Sendable, Equatable {
+    public enum State: String, Codable, Sendable { case pending, active, retired }
+    /// How it came: at Xinu Host with local authentication, or signed on another device.
+    public enum Way: String, Codable, Sendable { case host, device }
+    public var deviceId: String
+    public var pub: String
+    public var state: State
+    public var way: Way
+    /// The digest of the signed body that brought it, so that a repeat is known.
+    public var enrolment: String?
+  }
+
+  public struct UsedApproval: Codable, Sendable, Equatable {
+    public var expiresAt: Int
+    /// What it was used for: the digest of the content, and the operation.
+    public var digest: String
+    public var operation: String
+    public var followed = false
+  }
+
+  public var epoch: Int?
+  public var devices: [String: Device] = [:]
+  /// By key id. A record is never removed once the key was active, so no id comes back.
+  public var keys: [String: ApprovalKey] = [:]
+  public var switches: Set<String> = []
+  /// By `UsedApproval` name: key id and nonce.
+  public var used: [String: UsedApproval] = [:]
+  public var grantUses: [String: Int] = [:]
+  public var revokedGrants: Set<String> = []
+  /// The end of the developer membership, typed by the owner.
+  public var membershipEnds: Int?
+  /// The version of the app under which each permission was last seen to be there.
+  public var lastGood: [String: String] = [:]
+  public var bootTime: Int?
+
+  public init() {}
+
+  func activeKey(of deviceId: String) -> String? {
+    keys.first { $0.value.deviceId == deviceId && $0.value.state == .active }?.key
+  }
+}

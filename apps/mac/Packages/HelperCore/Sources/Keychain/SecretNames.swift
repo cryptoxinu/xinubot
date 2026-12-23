@@ -1,0 +1,43 @@
+import Foundation
+
+/// The forms of a secret's name (contracts, section 8). Any other name does not exist.
+public enum SecretName: Equatable, Sendable {
+  case identity, push, backup
+  case provider, hook, connector, mcp, site
+
+  public init?(_ name: String) {
+    switch name {
+    case "daemon.identity": self = .identity
+    case "push.apns": self = .push
+    case "backup.key": self = .backup
+    default:
+      let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+      guard parts.count >= 2, parts.dropFirst().allSatisfy(Self.isId) else { return nil }
+      switch (parts[0], parts.count) {
+      case ("provider", 2): self = .provider
+      case ("hook", 2): self = .hook
+      case ("connector", 2): self = .connector
+      case ("mcp", 2): self = .mcp
+      case ("site", 3): self = .site
+      default: return nil
+      }
+    }
+  }
+
+  private static func isId(_ text: Substring) -> Bool {
+    let plain = text.utf8.allSatisfy { byte in
+      switch byte {
+      case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+        UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"):
+        true
+      default: false
+      }
+    }
+    return plain && (1...128).contains(text.utf8.count) && text.first != "-" && text.first != "_"
+  }
+
+  var mayRead: Bool { self != .site }
+  var mayPut: Bool { self != .identity }
+  var isBundle: Bool { self == .connector || self == .mcp }
+  var mayDelete: Bool { ![.identity, .push, .backup].contains(self) }
+}
