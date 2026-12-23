@@ -160,6 +160,21 @@ test('leaks.rule_table: a trailer is allowed only by exact match', (t) => {
   assert.equal(scanCommits(repo.dir, ['HEAD']).length, 1);
 });
 
+test('leaks.rule_table: every allowed co-author trailer carries its true name through', (t) => {
+  // These trailers carry a no-reply address the email rule would otherwise catch.
+  // Each exact trailer names a real author and must pass as written, so an author's
+  // credit stays true rather than being altered to satisfy the check.
+  for (const trailer of ALLOWED_TRAILERS) {
+    const repo = scratchRepo(t);
+    repo.commit(`feat: a\n\n${trailer}`);
+    assert.deepEqual(scanCommits(repo.dir, ['HEAD']), [], `allowed trailer: ${trailer}`);
+  }
+  assert.ok(
+    ALLOWED_TRAILERS.some((trailer) => trailer.includes('Claude Opus 4.8')),
+    'the Opus 4.8 author is allowed',
+  );
+});
+
 test('leaks.rule_table: an allow entry works only for its own rule and path', () => {
   const found = [
     { rule: 'email', file: 'a.md', line: 1 },
