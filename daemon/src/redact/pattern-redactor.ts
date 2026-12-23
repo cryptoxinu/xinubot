@@ -1,0 +1,95 @@
+import type { Json } from '@xinu/proto';
+import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
+import { PATTERNS, SECRET_NAMES, placeholder } from './patterns.ts';
+
+interface Found {
+  start: number;
+  end: number;
+  kind: RedactKind;
+}
+
+function findAll(text: string): Found[] {
+  const found: Found[] = [];
+  for (const { kind, find, accept } of PATTERNS) {
+    for (const m of text.matchAll(find)) {
+      const secret = m.groups?.['s'] ?? m.groups?.['q'] ?? m.groups?.['a'] ?? m[0];
+      if (accept?.(secret, m) === false) continue;
+      const start = m.index + (secret === m[0] ? 0 : m[0].lastIndexOf(secret));
+      found.push({ start, end: start + secret.length, kind });
+    }
+  }
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  // Overlapping finds become one, so that no rest of a longer secret stays behind.
+  const merged: Found[] = [];
+  for (const f of found) {
+    const last = merged.at(-1);
+    if (last !== undefined && f.start < last.end) last.end = Math.max(last.end, f.end);
+    else merged.push({ ...f });
+  }
+  return merged;
+}
+
+/** Finds secrets by their form. The same input always gives the same output, and its output holds nothing to find. */
+export class PatternRedactor implements Redactor {
+  redact(text: string): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
+    const counts = new Map<RedactKind, number>();
+    const edits: RedactEdit[] = [];
+    let out = '';
+    let at = 0;
+    for (const { start, end, kind } of findAll(text)) {
+      const put = placeholder(kind);
+      out += text.slice(at, start) + put;
+      at = end;
+      edits.push({ start, end, length: put.length });
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+    return { text: out + text.slice(at), hits: hitList(counts), edits };
+  }
+
+  redactJson(v: Json): { value: Json; hits: RedactHit[] } {
+    const counts = new Map<RedactKind, number>();
+    const add = (kind: RedactKind, n = 1): void => {
+      counts.set(kind, (counts.get(kind) ?? 0) + n);
+    };
+    const text = (s: string): string => {
+      const r = this.redact(s);
+      for (const h of r.hits) add(h.kind, h.count);
+      return r.text;
+    };
+    const walk = (value: Json): Json => {
+      if (typeof value === 'string') return text(value);
+      if (typeof value === 'number') {
+        // A card number can arrive as a number.
+        const cleaned = Number.isInteger(value) && value >= 1e12 ? text(String(value)) : '';
+        return cleaned.startsWith('[') ? cleaned : value;
+      }
+      if (Array.isArray(value)) return value.map(walk);
+      if (value === null || typeof value !== 'object') return value;
+      return Object.fromEntries(
+        Object.entries(value).map(([name, inner]) => {
+          const secret = SECRET_NAMES.find(([names]) => names.test(name))?.[1];
+          if (secret === undefined || typeof inner !== 'string' || inner === '')
+            return [text(name), walk(inner)];
+          if (/^\[removed: \w+\]$/.test(inner)) return [name, inner];
+          add(secret);
+          return [name, placeholder(secret)];
+        }),
+      );
+    };
+    return { value: walk(v), hits: hitList(counts) };
+  }
+}
+
+const hitList = (counts: Map<RedactKind, number>): RedactHit[] =>
+  [...counts].map(([kind, count]) => ({ kind, count }));
+
+/** Moves an offset of the old text into the new one. One inside a removed part goes to that end of the placeholder. */
+export function moveOffset(offset: number, edits: readonly RedactEdit[], side: 'start' | 'end'): number {
+  let shift = 0;
+  for (const e of edits) {
+    if (offset >= e.end && !(offset === e.end && e.start === e.end)) shift += e.length - (e.end - e.start);
+    else if (offset > e.start) return e.start + shift + (side === 'end' ? e.length : 0);
+    else break;
+  }
+  return offset + shift;
+}

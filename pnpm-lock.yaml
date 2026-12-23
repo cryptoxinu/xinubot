@@ -33,7 +33,11 @@ importers:
         specifier: workspace:*
         version: link:../daemon
 
-  daemon: {}
+  daemon:
+    dependencies:
+      '@xinu/proto':
+        specifier: workspace:*
+        version: link:../proto
 
   evals: {}
 

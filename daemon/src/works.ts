@@ -1,0 +1,152 @@
+import { withDeadline } from './clock.ts';
+import { XinuError } from './errors.ts';
+import { type Host, type ModuleEntry, sentence } from './host.ts';
+
+const TRY_MS = 10_000;
+const SPREAD_MS = 60_000;
+/** How long a module that failed waits for its next try; the last wait repeats. */
+const RETRY_MS = [1, 5, 30].map((minutes) => minutes * 60_000);
+
+export interface Health {
+  module: string;
+  state: 'starting' | 'ready' | 'degraded';
+  reason?: string;
+}
+
+interface Part extends ModuleEntry {
+  state: Health['state'];
+  reason?: string;
+  gen: number;
+  failures: number;
+  abort: AbortController | null;
+  timer: { cancel(): void } | null;
+  /** The try under way. */
+  now: Promise<'ready' | 'off'> | null;
+  first: PromiseWithResolvers<'ready' | 'off'>;
+}
+
+/** Step 8 of a start: begins each module, switches off one that fails, and tries it again later. */
+export class Works {
+  readonly #host: Host;
+  readonly #parts: ReadonlyMap<string, Part>;
+  #paused = true;
+  #closed = false;
+
+  constructor(o: { host: Host; entries: readonly ModuleEntry[] }) {
+    this.#host = o.host;
+    this.#parts = new Map(
+      o.entries.map((e) => [
+        e.module.name,
+        {
+          ...e,
+          ...{ state: 'starting' as const, gen: 0, failures: 0, abort: null, timer: null, now: null },
+          first: Promise.withResolvers<'ready' | 'off'>(),
+        },
+      ]),
+    );
+  }
+
+  /** Core modules first, one after another; then the others, spread over the first minute. */
+  begin(o: { paused: boolean }): void {
+    this.#paused = o.paused;
+    const waiting = [...this.#parts.values()].filter(
+      (p) => p.gen === 0 && p.timer === null && this.#allowed(p),
+    );
+    const others = waiting.filter((p) => !p.module.core);
+    void (async () => {
+      for (const p of waiting.filter((w) => w.module.core))
+        if (!this.#closed && p.gen === 0) await this.#try(p);
+      for (const [i, p] of others.entries()) {
+        if (this.#closed || p.gen > 0) continue;
+        p.timer = this.#host.clock.setTimer((i * SPREAD_MS) / others.length, () => void this.#try(p));
+      }
+    })();
+  }
+
+  #allowed(p: Part): boolean {
+    return !this.#paused || p.whenPaused === true;
+  }
+
+  #part(name: string): Part {
+    const p = this.#parts.get(name);
+    if (p === undefined) throw new XinuError('not_found', `there is no module ${name}`);
+    return p;
+  }
+
+  need(name: string): Promise<'ready' | 'off'> {
+    const p = this.#part(name);
+    if (p.now !== null) return p.now;
+    if (p.gen > 0) return Promise.resolve(p.state === 'ready' ? 'ready' : 'off');
+    if (this.#closed) return Promise.resolve('off');
+    if (!this.#allowed(p)) return Promise.reject(new XinuError('paused', 'Xinu Bot is paused'));
+    return this.#try(p);
+  }
+
+  async settled(names: readonly string[]): Promise<Record<string, 'ready' | 'off'>> {
+    const parts = names.map((n) => this.#part(n));
+    return Object.fromEntries(
+      await Promise.all(parts.map(async (p) => [p.module.name, await p.first.promise] as const)),
+    );
+  }
+
+  health(): Health[] {
+    return [...this.#parts.values()].map(({ module, state, reason }) => ({
+      ...{ module: module.name, state },
+      ...(reason === undefined ? {} : { reason }),
+    }));
+  }
+
+  #try(p: Part): Promise<'ready' | 'off'> {
+    p.timer?.cancel();
+    p.timer = null;
+    p.now = this.#run(p).finally(() => (p.now = null));
+    return p.now;
+  }
+
+  async #run(p: Part): Promise<'ready' | 'off'> {
+    const { clock, log } = this.#host;
+    const { module } = p;
+    const gen = ++p.gen;
+    const abort = new AbortController();
+    p.abort = abort;
+    const live = (): boolean => p.gen === gen && !abort.signal.aborted;
+    let result: 'ready' | 'off';
+    try {
+      const work = (async () => module.work?.(this.#host, { gen, signal: abort.signal, live }))();
+      await withDeadline(
+        clock,
+        TRY_MS,
+        work,
+        () => new XinuError('timeout', 'it did not start within 10 seconds'),
+      );
+      p.state = 'ready';
+      delete p.reason;
+      p.failures = 0;
+      result = 'ready';
+      log.info('module.ready', { module: module.name, gen });
+    } catch (e) {
+      abort.abort();
+      p.state = 'degraded';
+      p.reason = `${module.name} is off: ${sentence(e)}.`;
+      result = 'off';
+      log.error('module.off', e, { module: module.name, gen });
+      if (!this.#closed) {
+        const wait = RETRY_MS[Math.min(p.failures, RETRY_MS.length - 1)] ?? 0;
+        p.failures += 1;
+        p.timer = clock.setTimer(wait, () => void this.#try(p));
+      }
+    }
+    p.first.resolve(result);
+    return result;
+  }
+
+  /** No new try from here on. */
+  close(): void {
+    this.#closed = true;
+    for (const p of this.#parts.values()) p.timer?.cancel();
+  }
+
+  abort(name: string): void {
+    this.#part(name).abort?.abort();
+  }
+}

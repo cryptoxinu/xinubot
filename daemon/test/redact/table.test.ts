@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { RedactKind } from '../../src/ports.ts';
+import { PatternRedactor, moveOffset } from '../../src/redact/pattern-redactor.ts';
+import { fake } from '../support/temp-store.ts';
+import { SECRETS } from '../support/secrets.ts';
+
+const redactor = new PatternRedactor();
+
+test('redact.table: each form is found by its kind, wherever it stands, and what is left holds nothing to find', () => {
+  for (const { name, kind, text, secret } of SECRETS) {
+    for (const around of [text, `Hi, ${text}`, `(${text})\nthanks`, `one\n${text} and more words`]) {
+      const { text: out, hits } = redactor.redact(around);
+      assert.ok(!out.includes(secret), `${name}: ${out.replace(secret, '<secret>')}`);
+      assert.deepEqual([...new Set(hits.map((h) => h.kind))], [kind], name);
+      assert.deepEqual(redactor.redact(out), { text: out, hits: [], edits: [] }, `${name}, twice`);
+    }
+  }
+  const kinds = new Set<RedactKind>(SECRETS.map((s) => s.kind));
+  assert.equal(kinds.size, 6);
+});
+
+test('redact.table: a secret that JSON names is removed whatever it looks like', () => {
+  const { value, hits } = redactor.redactJson({
+    ...{ password: 'horse', nested: [{ apiKey: 'x', refresh_token: 'abc', otp: '1' }] },
+    ...{
+      card: 4_111_111_111_111_111,
+      count: 1_700_000_000_000,
+      empty: '',
+      none: null,
+      passwordHint: 'a pet',
+    },
+  });
+  assert.deepEqual(value, {
+    ...{
+      password: '[removed: password]',
+      nested: [
+        { apiKey: '[removed: api_key]', refresh_token: '[removed: token]', otp: '[removed: one_time_code]' },
+      ],
+    },
+    ...{ card: '[removed: card_number]', count: 1_700_000_000_000, empty: '', none: null },
+    passwordHint: 'a pet',
+  });
+  assert.equal(
+    hits.reduce((n, h) => n + h.count, 0),
+    5,
+  );
+  assert.deepEqual(redactor.redactJson(value).hits, []);
+});
+
+test('redact.table: ordinary text is left alone', () => {
+  const hash = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+  for (const text of [
+    'Order number 4938 2210 7716 has shipped',
+    'order #1234567890123456 is on its way',
+    `commit ${hash.slice(0, 40)}`,
+    `sha256:${hash}`,
+    'Call +44 20 7946 0958 or (415) 555-0132 tomorrow',
+    'It costs $4,199.00, not €1299,50 or £12000',
+    'The code review is on 2026-12-23 at 14:30',
+    'area code 4155 and zip code 94107',
+    'error code 50001, exit code 1234',
+    'promo code 2024 gives 20% off',
+    'the token economy: a history',
+    'Password reset is on the settings page',
+    'my password is weak',
+    'The secret: patience',
+    'thr_01JABCDEFGHJKMNPQRSTVWXYZ0 and msg_01JABCDEFGHJKMNPQRSTVWXYZ1',
+    '550e8400-e29b-41d4-a716-446655440000',
+    'https://example.com/search?q=hello&page=2',
+    'https://example.com/post?code=welcome-everyone',
+    'IBAN DE89 3704 0044 0532 0130 00',
+    'Flight BA2490 leaves at 0815 from gate 42',
+    'We grew from 120000 to 450000 users in 2025',
+    'ssh://git@example.com:2222/repo',
+  ]) {
+    assert.deepEqual(redactor.redact(text), { text, hits: [], edits: [] });
+  }
+});
+
+test('redact.table: a range still covers the same words, and one inside a secret covers the note', () => {
+  const secret = fake('sk-ant-', 40);
+  const text = `first ${secret} middle ${secret} last`;
+  const { text: out, edits } = redactor.redact(text);
+  const cut = (start: number, end: number): string =>
+    out.slice(moveOffset(start, edits, 'start'), moveOffset(end, edits, 'end'));
+  for (const word of ['first', 'middle', 'last']) {
+    const at = text.indexOf(word);
+    assert.equal(cut(at, at + word.length), word);
+  }
+  const at = text.indexOf(secret);
+  assert.equal(cut(at, at + secret.length), '[removed: api_key]');
+  assert.equal(cut(at + 3, at + 9), '[removed: api_key]');
+  assert.equal(cut(0, text.length), out);
+});
+
+test('redact.table: long text and text made to be slow take no time', () => {
+  const began = process.hrtime.bigint();
+  for (const text of [
+    'a'.repeat(100_000),
+    'code '.repeat(20_000),
+    '1 '.repeat(50_000),
+    'password: '.repeat(10_000),
+    '-----BEGIN PRIVATE KEY-----'.repeat(3_500),
+    'a_'.repeat(50_000),
+    'x://'.repeat(25_000),
+    `eyJ${'a'.repeat(99_000)}`,
+    'token='.repeat(16_000),
+    '&key='.repeat(20_000),
+  ]) {
+    const start = process.hrtime.bigint();
+    redactor.redact(text);
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    assert.ok(ms < 1000, `${text.slice(0, 12)}: ${ms} ms`);
+  }
+  assert.ok(Number(process.hrtime.bigint() - began) / 1e6 < 4000);
+});

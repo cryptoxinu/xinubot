@@ -1,0 +1,84 @@
+import { ROUTES, type Json, type RouteId } from '@xinu/proto';
+import type { SqlDriver } from './driver.ts';
+import { type Open, cleaned, fail, json, num, text } from './tx.ts';
+
+export interface ClientOp {
+  deviceId: string;
+  clientOpId: string;
+  route: RouteId;
+  bodyDigest: string;
+}
+export interface OpAnswer {
+  status: number;
+  response: Json;
+}
+export interface TransientOp {
+  status: string;
+  accountId?: string;
+  generation?: number;
+}
+
+const FIND = 'SELECT * FROM client_ops WHERE device_id = ? AND client_op_id = ?';
+
+/** The stored answer of an operation that was accepted before; null when it is new. */
+export function findOp(db: SqlDriver, op: ClientOp): OpAnswer | null {
+  if (ROUTES[op.route].transient) fail('invalid_argument', 'a transient route keeps no answer');
+  const row = db.prepare(FIND).get([op.deviceId, op.clientOpId]);
+  if (row === undefined) return null;
+  if (row['route'] !== op.route || row['body_digest'] !== op.bodyDigest) {
+    fail('conflict', 'this operation id was used for another request');
+  }
+  return { status: Number(text(row, 'status')), response: json(row, 'response') };
+}
+
+export function storeOp(o: Open, op: ClientOp, answer: OpAnswer): OpAnswer {
+  const response = cleaned(o, answer.response);
+  o.db
+    .prepare(
+      'INSERT INTO client_ops (device_id, client_op_id, route, body_digest, status, response, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run([
+      ...[op.deviceId, op.clientOpId, op.route, op.bodyDigest],
+      ...[String(answer.status), JSON.stringify(response), o.clock.now()],
+    ]);
+  return { status: answer.status, response };
+}
+
+/** Takes a transient operation, or gives the present state of one that was taken before (SEC-171). */
+export function claimOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>): { claimed: boolean; op: TransientOp } {
+  if (!ROUTES[op.route].transient) fail('invalid_argument', 'only a transient route is claimed');
+  const row = o.db.prepare(FIND).get([op.deviceId, op.clientOpId]);
+  if (row !== undefined) {
+    if (row['route'] !== op.route) fail('conflict', 'this operation id was used for another request');
+    return {
+      claimed: false,
+      op: {
+        status: text(row, 'status'),
+        ...(row['account_id'] === null ? {} : { accountId: text(row, 'account_id') }),
+        ...(row['generation'] === null ? {} : { generation: num(row, 'generation') }),
+      },
+    };
+  }
+  o.db
+    .prepare(
+      'INSERT INTO client_ops (device_id, client_op_id, route, status, created_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run([op.deviceId, op.clientOpId, op.route, 'claimed', o.clock.now()]);
+  return { claimed: true, op: { status: 'claimed' } };
+}
+
+export function setOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>, patch: Partial<TransientOp>): void {
+  if (!ROUTES[op.route].transient) fail('invalid_argument', 'only a transient route has a state to set');
+  // A state is one of the caller's own words. Anything longer could carry what this table must never hold.
+  if (patch.status !== undefined && !/^[a-z_]{1,40}$/.test(patch.status))
+    fail('invalid_argument', 'not a state');
+  const done = o.db
+    .prepare(
+      'UPDATE client_ops SET status = ifnull(?, status), account_id = ifnull(?, account_id), generation = ifnull(?, generation) WHERE device_id = ? AND client_op_id = ? AND route = ?',
+    )
+    .run([
+      ...[patch.status ?? null, patch.accountId ?? null, patch.generation ?? null],
+      ...[op.deviceId, op.clientOpId, op.route],
+    ]);
+  if (done.changes === 0) fail('not_found', 'no such operation');
+}

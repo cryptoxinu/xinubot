@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
 import { scratchDir } from '../helpers.ts';
@@ -16,7 +16,7 @@ test('runner: every package needs a test that ran', (t) => {
   for (const p of PACKAGES) put(p, GOOD);
   const files = selectTests(root, {});
   assert.equal(files.length, PACKAGES.length);
-  assert.equal(runTests(root, files, 'ignore'), 0);
+  assert.equal(runTests(root, files, { stdio: 'ignore' }), 0);
   const useless = [
     'export {};',
     "import { test } from 'node:test'; test.skip('a', () => {});",
@@ -25,7 +25,7 @@ test('runner: every package needs a test that ran', (t) => {
   ];
   for (const text of useless) {
     put('proto', text);
-    assert.equal(runTests(root, files, 'ignore'), 1, text);
+    assert.equal(runTests(root, files, { stdio: 'ignore' }), 1, text);
   }
   writeFileSync(join(root, 'shared.ts'), GOOD);
   for (const text of [
@@ -33,10 +33,10 @@ test('runner: every package needs a test that ran', (t) => {
     "import '../../../shared.ts';",
   ]) {
     put('proto', text);
-    assert.equal(runTests(root, files, 'ignore'), 0, text);
+    assert.equal(runTests(root, files, { stdio: 'ignore' }), 0, text);
   }
   put('proto', "import { test } from 'node:test'; test('a', () => { throw new Error('x'); });");
-  assert.equal(runTests(root, files, 'ignore'), 1);
+  assert.equal(runTests(root, files, { stdio: 'ignore' }), 1);
 });
 
 test('runner: a package or an area without a test file, and a file left behind, are failures', (t) => {
@@ -48,5 +48,18 @@ test('runner: a package or an area without a test file, and a file left behind, 
   const leaves =
     "import { writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; writeFileSync(tmpdir() + '/x', '');";
   writeFileSync(join(root, 'proto/test/area/a.test.ts'), `${GOOD} ${leaves}`);
-  assert.equal(runTests(root, selectTests(root, { area: 'area' }), 'ignore'), 1);
+  assert.equal(runTests(root, selectTests(root, { area: 'area' }), { stdio: 'ignore' }), 1);
+});
+
+test('runner: a name picks tests, and one that no test has fails', (t) => {
+  const root = scratchDir(t);
+  const file = 'proto/test/area/a.test.ts';
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(
+    join(root, file),
+    "import { test } from 'node:test'; test('a.good: x', () => {}); test('b.bad', () => { throw new Error(); });",
+  );
+  assert.equal(runTests(root, [file], { stdio: 'ignore' }), 1);
+  assert.equal(runTests(root, [file], { stdio: 'ignore', name: 'a.good' }), 0);
+  assert.equal(runTests(root, [file], { stdio: 'ignore', name: 'c' }), 1);
 });

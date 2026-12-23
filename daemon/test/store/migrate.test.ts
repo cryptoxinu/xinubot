@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import contract from '@xinu/proto/store.json' with { type: 'json' };
+import { shippedMigrations } from '../../src/store/migrate.ts';
+import { codeIs, tempStore } from '../support/temp-store.ts';
+
+interface Column {
+  type: 'text' | 'integer' | 'json' | 'flag' | 'real';
+  optional?: boolean;
+  values?: (string | number)[];
+}
+interface Table {
+  columns: Record<string, Column>;
+  primaryKey?: string[];
+  unique?: string[][];
+}
+const TYPES = { text: 'TEXT', json: 'TEXT', integer: 'INTEGER', flag: 'INTEGER', real: 'REAL' };
+
+/** The values that a CHECK of this table allows in a column. */
+function allowed(sql: string, column: string): (string | number)[] | undefined {
+  const list = new RegExp(`\\b${column} IN \\(([^)]*)\\)`).exec(sql)?.[1];
+  return list?.split(',').map((v) => {
+    const value = v.trim();
+    return value.startsWith("'") ? value.slice(1, -1) : Number(value);
+  });
+}
+
+test('migrate.contract: the migrated database is what store.json says, column by column', (t) => {
+  const s = tempStore(t);
+  s.raw((db) => {
+    const sqlOf = (name: string): string =>
+      String(db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(name)?.['sql'] ?? '');
+    const there = db
+      .prepare(
+        "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual') ORDER BY name",
+      )
+      .all()
+      .map((r) => String(r['name']))
+      .filter((n) => !n.startsWith('sqlite_'));
+    assert.deepEqual(there, [...Object.keys(contract.tables), ...Object.keys(contract.fts)].sort());
+
+    for (const [name, table] of Object.entries(contract.tables) as [string, Table][]) {
+      const sql = sqlOf(name);
+      assert.match(sql, /STRICT$/, name);
+      const columns = db.prepare(`PRAGMA table_xinfo(${name})`).all();
+      const shape = columns.map((c) => [
+        c['name'],
+        { type: c['type'], optional: c['notnull'] === 0 && !(c['pk'] === 1 && c['type'] === 'INTEGER') },
+      ]);
+      assert.deepEqual(
+        Object.fromEntries(shape),
+        Object.fromEntries(
+          Object.entries(table.columns).map(([c, d]) => [
+            c,
+            { type: TYPES[d.type], optional: d.optional === true },
+          ]),
+        ),
+        name,
+      );
+      for (const [c, d] of Object.entries(table.columns)) {
+        const values = d.type === 'flag' ? [0, 1] : d.values;
+        assert.deepEqual(allowed(sql, c)?.sort(), values && [...values].sort(), `${name}.${c}`);
+        if (d.type === 'json') assert.ok(sql.includes(`json_valid(${c})`), `${name}.${c}`);
+      }
+      const key = columns
+        .filter((c) => Number(c['pk']) > 0)
+        .sort((a, b) => Number(a['pk']) - Number(b['pk']));
+      if (table.primaryKey !== undefined)
+        assert.deepEqual(
+          key.map((c) => c['name']),
+          table.primaryKey,
+          name,
+        );
+      const unique = db
+        .prepare('SELECT name FROM pragma_index_list(?) WHERE "unique" = 1')
+        .all(name)
+        .map((i) =>
+          db
+            .prepare('SELECT name FROM pragma_index_info(?)')
+            .all(i['name'] ?? '')
+            .map((c) => c['name']),
+        );
+      for (const u of table.unique ?? []) {
+        assert.ok(
+          unique.some((x) => JSON.stringify(x) === JSON.stringify(u)),
+          `${name} ${u.join()}`,
+        );
+      }
+    }
+    for (const [name, { columns }] of Object.entries(contract.fts)) {
+      // The words of a message lie inside its blocks.
+      const words = name === 'messages_fts' ? ['text'] : columns;
+      const own = db
+        .prepare(`PRAGMA table_info(${name})`)
+        .all()
+        .map((c) => String(c['name']));
+      assert.deepEqual(
+        own.filter((c) => c !== 'id'),
+        words,
+        name,
+      );
+      assert.match(sqlOf(name), /tokenize = 'porter unicode61 remove_diacritics 2'/);
+      const secure = db.prepare(`SELECT v FROM ${name}_config WHERE k = 'secure-delete'`).get();
+      assert.equal(secure?.['v'], 1, name);
+    }
+  });
+});
+
+test('migrate.constraints: the database itself refuses what no code may store', (t) => {
+  const s = tempStore(t);
+  s.raw((db) => {
+    db.exec('PRAGMA foreign_keys = OFF');
+    const key = db.prepare(
+      "INSERT INTO approval_keys (key_id, device_id, pub, state, created_at) VALUES (?, 'd1', 'p', ?, 1)",
+    );
+    key.run('k1', 'active');
+    assert.throws(() => key.run('k2', 'active'), /UNIQUE/);
+    key.run('k2', 'pending');
+    assert.throws(() => db.exec("DELETE FROM approval_keys WHERE key_id = 'k2'"), /never deleted/);
+
+    const account = db.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, identity_key, binding, generation, rev, config, created_at)
+       VALUES (?, 'work', 'mail', 'Mail', 'ok', 0, ?, 1, 1, 1, '{}', 1)`,
+    );
+    account.run(`acc_${'A'.repeat(26)}`, 'one');
+    assert.throws(() => account.run(`acc_${'B'.repeat(26)}`, 'one'), /UNIQUE/);
+    account.run(`acc_${'B'.repeat(26)}`, null);
+    account.run(`acc_${'C'.repeat(26)}`, null);
+
+    const price = db.prepare(
+      `INSERT INTO prices (provider, model, version, source, input_micro_per_m, unit_prices, tiers, valid_from, created_at)
+       VALUES ('p', 'm', ?, ?, ?, ?, ?, 1, 1)`,
+    );
+    price.run(1, 'catalogue', 5, '{"search":10}', null);
+    for (const [input, units, tiers] of [
+      [0, null, null],
+      [5, '{"search":0}', null],
+      [5, null, '[{"above":0,"input_micro_per_m":0}]'],
+    ] as const) {
+      assert.throws(() => price.run(2, 'catalogue', input, units, tiers), /CHECK|zero|price/i);
+    }
+    price.run(2, 'owner', 0, null, null);
+    assert.throws(() => db.exec('UPDATE prices SET input_micro_per_m = 1'), /new version/);
+  });
+});
+
+test('migrate.tampered_or_newer: a changed migration or a newer database stops the start and changes nothing', (t) => {
+  const s = tempStore(t);
+  s.close();
+  const before = readFileSync(s.dir.database);
+  const shipped = shippedMigrations();
+  const changed = shipped.map((m, i) => (i === 1 ? { ...m, sql: `${m.sql}\n-- one more line` } : m));
+  const open = (migrations: typeof shipped) => () => tempStore(t, { dir: s.dir, migrations });
+  assert.throws(
+    open(changed),
+    (e: Error) => codeIs('conflict')(e) && e.message.includes(changed[1]?.name ?? '-'),
+  );
+  assert.throws(open(shipped.slice(0, -1)), codeIs('conflict'));
+  assert.ok(readFileSync(s.dir.database).equals(before));
+
+  const next = (sql: string) => [...shipped, { version: shipped.length + 1, name: 'next.sql', sql }];
+  assert.throws(open(next('CREATE TABLE extra (a) STRICT; SELECT * FROM nothing')));
+  s.raw((db) =>
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'extra'").get(), undefined),
+  );
+  s.reopen();
+  s.close();
+  open(next('CREATE TABLE extra (a TEXT) STRICT'))();
+});
+
+test('migrate: a file of another program or a damaged one is refused', (t) => {
+  const other = tempStore(t);
+  other.close();
+  writeFileSync(other.dir.database, '');
+  const db = new DatabaseSync(other.dir.database);
+  db.exec('CREATE TABLE theirs (a)');
+  db.close();
+  assert.throws(() => other.reopen(), codeIs('conflict'));
+  writeFileSync(other.dir.database, 'not a database at all, but long enough to be read as one'.repeat(20));
+  assert.throws(() => other.reopen(), codeIs('tool_failed'));
+});
