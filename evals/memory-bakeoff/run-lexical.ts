@@ -9,11 +9,6 @@ const [dir = '', rows = '50000', split = 'tune'] = process.argv.slice(2);
 const w = buildWorld(Number(rows));
 const file = join(dir, 'run', `lex-${process.pid}.db`);
 const s = new Store(file, w.items, w.people, ['l12', 'plain', 'head', 'tri']);
-const rrf = (lists: Hit[][], k = 60): Hit[] => {
-  const m = new Map<number, number>();
-  for (const l of lists) l.forEach((h, r) => m.set(h.n, (m.get(h.n) ?? 0) + 1 / (k + r + 1)));
-  return [...m].map(([n, x]) => ({ n, score: x })).sort((a, b) => b.score - a.score);
-};
 const range = (q: { text: string }) => dateRange(q.text, TODAY);
 type Q = (typeof w.questions)[number];
 const OPTIONS: Record<string, (q: Q) => Hit[]> = {

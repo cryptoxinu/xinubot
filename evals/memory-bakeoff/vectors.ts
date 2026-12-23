@@ -69,7 +69,7 @@ export function centre(v: Float32Array, dim: number, sample = 5000): Float32Arra
   return out;
 }
 /** One bit for each number of a vector: above or below the centre. 48 bytes for 384 numbers. */
-export function toBits(v: Float32Array, dim: number, mid = new Float32Array(dim)): Uint32Array {
+export function toBits(v: Float32Array, dim: number, mid: Float32Array = new Float32Array(dim)): Uint32Array {
   const words = dim / 32;
   const n = v.length / dim;
   const out = new Uint32Array(n * words);

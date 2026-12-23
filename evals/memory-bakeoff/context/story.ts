@@ -167,12 +167,15 @@ export function buildStory({ weeks, seed }: Shape): Turn[] {
     due: number;
   }
   const open: Open[] = [];
-  const threads = Array.from({ length: 10 }, (_, i) => ({
-    topics: Array.from({ length: 4 }, (__, k) => TOPIC[(i * 5 + k * 7) % TOPIC.length] as string),
-    bot: i % 3,
-    space: (i % 2 === 0 ? 'work' : 'personal') as 'work' | 'personal',
-    weight: i < 4 ? 4 : 1,
-  }));
+  const threads = Array.from(
+    { length: 10 },
+    (_, i): { topics: string[]; bot: number; space: Turn['space']; weight: number } => ({
+      topics: Array.from({ length: 4 }, (__, k) => TOPIC[(i * 5 + k * 7) % TOPIC.length] as string),
+      bot: i % 3,
+      space: i % 2 === 0 ? 'work' : 'personal',
+      weight: i < 4 ? 4 : 1,
+    }),
+  );
   const pool = threads.flatMap((t, i) => Array.from({ length: t.weight }, () => i));
   const turns: Turn[] = [];
 

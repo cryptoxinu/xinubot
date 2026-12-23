@@ -1,4 +1,4 @@
-# Choices fixed before the held-out run (2026-12-23, 18:15)
+# Choices fixed before the held-out run (2026-12-23, 18:08)
 
 Made on the tuning part only. The held-out part is run once with exactly these, whatever it says.
 

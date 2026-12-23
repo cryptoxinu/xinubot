@@ -163,7 +163,11 @@ export function play(
         left -= tokens;
         lines.push({ key: `raw:${lines.length}`, text, tokens, at: e.turn, weight: 2 });
       }
-      for (const l of s.notes) if (l.tokens <= left) ((left -= l.tokens), lines.push(l));
+      for (const l of s.notes)
+        if (l.tokens <= left) {
+          left -= l.tokens;
+          lines.push(l);
+        }
       return lines;
     }
     const by = new Map<string, Line>();
@@ -188,7 +192,10 @@ export function play(
     const kept: Entry[] = [];
     let left = cap;
     for (const e of [...gone].reverse())
-      if (e.owner && e.tokens <= left) ((left -= e.tokens), kept.unshift(e));
+      if (e.owner && e.tokens <= left) {
+        left -= e.tokens;
+        kept.unshift(e);
+      }
     return kept;
   };
   const compact = (s: Session, l: Limits, m: ModelFacts, minEntries: number): void => {
