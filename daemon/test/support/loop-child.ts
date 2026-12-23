@@ -20,6 +20,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, mount } from '../../src/routes.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
+import type { SqlDriver } from '../../src/store/driver.ts';
 import { type OpenedStore, type Tx, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
@@ -336,7 +337,11 @@ const daemon = await start({
       return () => lock.release();
     },
     store() {
-      store = openStore({ dir, clock, redactor, log, openDriver: mortal.open });
+      let db: SqlDriver | undefined;
+      const openDriver: typeof mortal.open = (path, o) => (db = mortal.open(path, o));
+      store = openStore({ dir, clock, redactor, log, openDriver });
+      // The last one that was opened is the one in use.
+      db?.exec('PRAGMA synchronous = OFF');
       store.tx(prepare);
       mortal.armed = true;
       return store;
