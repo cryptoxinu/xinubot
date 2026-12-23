@@ -68,7 +68,7 @@ own model key. No lane of the owner's own phase that is ready waits for a slice 
 | A private-network client for each installation, a relay, a public address | D82 |
 | A push relay for the host | D83 |
 | Changing the host's network rules, sharing the machine or publishing the port | The operator, by hand: the command prints the steps and checks the result |
-| A virtual Mac as the home of an installation | D81. The bot's own computer is R-220 onward |
+| A virtual Mac as the home of an installation | D81. The bot's own computer has a design of its own |
 | A pairing done from a terminal | "Later". The first version uses "Pair a phone" in Xinu Host of that account |
 | Texts, calendar, contacts and notes of the Mac for a hosted person | R-250. They use the Google and Microsoft connections |
 
@@ -120,7 +120,7 @@ No new table. `meta.hosted_notice` and `meta.operator_acts_n` are `metadata`.
 | 10 | **Nightly hour.** Every job that section 11 puts "at night" starts in the hour `slot.nightlyHour`. |
 | 11 | **Status.** The helper writes `run/status.json` at each change of state and every 5 minutes: the fields of section 13 and the number of the last operator act that was written to the audit log. It holds no name, count or text. |
 | 12 | **`add`.** In this order, each step undone if a later one fails: check the host's disk floor and the reserved memory; make the standard account with a home of 0700; make the encrypted volume with its size limit, owned by the account; write the slot; register the login item; print the slot number, the four steps for the operator and the listeners of the host that answer every account. The operator accepts those by typing their number; the accepted list is kept in `host.json`. A second `add` while the limit of hosted installations is reached is refused. |
-| 13 | **`list`.** Reads the slots, each status file, each volume's size and use, and the memory and processor of each account's processes. It prints the fields of R-247. A value from a status file that is not on its list, not a well-formed time or version, or longer than 64 characters is printed as `?`. |
+| 13 | **`list`.** Reads the slots, each status file, each volume's size and use, and the memory and processor of each account's processes. It prints the fields of R-247. A value from a status file that is not on its list, not a well-formed time or version, or longer than 64 characters is printed as `?`. The command holds no device key and opens no connection to any gateway: each act leaves the `devices` rows of every installation as they were (R-241). |
 | 14 | **`stop` and `start`.** `stop` writes the act, waits up to 10 seconds for the status file to show it as written, then runs `xinu-stop` as that account. `start` removes the stopped marker and writes its act. Neither touches another slot. |
 | 15 | **`limits`.** Changes the slot and writes the act. A disk limit below the space in use is refused. The new limits hold from the next start. |
 | 16 | **One owner in the names** (R-240). A test reads the schema inventory, the protocol and the file formats and fails on a field, column or type for a person, a user, a tenant or another installation. |
@@ -159,6 +159,7 @@ No new table. `meta.hosted_notice` and `meta.operator_acts_n` are `metadata`.
 | a | `volume.guard` | integration, macOS | Rule 5: each wrong property gives `locked` and zero files written elsewhere |
 | a | `tmp.on_volume`, `lint.no_shared_paths` | unit | Rule 6 |
 | a | `disk.full`, `memory.restart`, `runs.limit`, `nightly.hour` | integration | Rules 7 to 10 |
+| a | `operator.no_role` | integration, macOS | Rule 13 (R-241): over all eight acts, zero connections to a gateway port and the same `devices` rows before and after |
 | a | `status.fixed_fields`, `list.hostile_status` | unit, Swift | Rules 11 and 13: markers, long strings, control characters and shell text print as `?` |
 | a | `add.undo`, `add.refuses`, `stop.one_slot` | integration, macOS, against a fake of the system calls | Rules 12, 14 and 15 |
 | a | `one_owner.schema` | unit | Rule 16 (ST-173) |

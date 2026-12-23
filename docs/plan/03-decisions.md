@@ -1049,7 +1049,7 @@ third person and for anyone who must not be readable by the operator (R-251).
 **Why the account.** It is enforced by the system, it is light enough for a host that shares its memory with heavy
 builds, it has no limit of two, and it needs no new platform. The shared-host security review reached the same
 boundary for the owner's own installation, so both follow one rule. A virtual Mac is the right home for a bot's
-*desktop* (R-220 onward), which runs only while a task needs it; as the home of a whole installation it would hold 8
+*desktop* (the design of the bot's own computer), which runs only while a task needs it; as the home of a whole installation it would hold 8
 GB at all times and use up both guests.
 
 **What the account does not give.** Loopback, the list of processes and the load are shared by every account of a

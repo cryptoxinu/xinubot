@@ -58,7 +58,7 @@ phone or laptop, the measurements above and the one-page result.
 |---|---|
 | `xinu-install`, the slot and anything that ships | L70 |
 | The isolation suite with marked data | L71 |
-| A virtual Mac as a home for an installation | Rejected in D81; the bot's own computer is decided under R-220 onward |
+| A virtual Mac as a home for an installation | Rejected in D81; the bot's own computer has a design of its own |
 | Any change to the host's other workloads, accounts or listeners | Never. They are counted, not touched |
 
 ## Interfaces
