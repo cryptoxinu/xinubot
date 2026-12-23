@@ -251,16 +251,13 @@ test('provider.whole_context: notes and log of a compaction are asked of one who
 });
 
 for (const trains of ['yes', 'unknown'] as const)
-  test(`provider.trains: a provider that says "${trains}" gets nothing of a private conversation`, async (t) => {
+  test(`provider.trains: a provider that says "${trains}" gets nothing of a conversation, before and after the private mail in it`, async (t) => {
     const { x, talk, digest } = await lab(t);
     const both = { main: 'primary', background: 'background' } as const;
     for (const space of BOTH) x.allow(space, 'fake', both, { trains });
+    // The words of the owner are of the class of their space, so they are not for it either.
     await talk('hello', says('hi'));
-    assert.deepEqual(seenBy(x, 0), ['fake/main']);
-    const from = x.script.seen.length;
-    // The first request is still clean; the one with the mail is not.
     await talk('read it', read, says('done'));
-    assert.deepEqual(seenBy(x, from), ['fake/main', 'other/main']);
     digest.give = { text: 'A mail was read.', labels: { ...MAIL }, throughTseq: 1_000_000 };
     await x.clock.advance(31 * MINUTE);
     await talk('and?', says('yes'));
@@ -275,8 +272,8 @@ for (const trains of ['yes', 'unknown'] as const)
     for (const n of [1, 2, 3]) await talk(filler(9_800, `q${n}`), says(`answer ${n}`));
     await talk(LONG, says(''), says('## Goal\n- go on'), says('ok'));
     assert.ok(
-      seenBy(x, from + 1).every((s) => s === 'other/main'),
-      seenBy(x, from).join(),
+      seenBy(x, 0).every((s) => s === 'other/main'),
+      seenBy(x, 0).join(),
     );
     // Nobody else in the chain: nothing leaves at all.
     for (const space of BOTH) x.allow(space, 'other', { main: 'primary' }, { trains });

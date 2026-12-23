@@ -1,7 +1,9 @@
+import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
-import { type CacheStudy, studyCache } from './cache.ts';
-import { CASES, type Case, type Try } from './cases.ts';
+import { XinuError } from '../../../daemon/src/errors.ts';
+import type { ModelInfo } from '../../../daemon/src/models/types.ts';
+import { type CacheStudy, studyCache, wholeStudy } from './cache.ts';
+import { CASES, type Case, Incomplete, type Try } from './cases.ts';
 import { type LiveLab, ROLES, type ProviderSpec, type Role, liveLab } from './lab.ts';
 import type { Ledger } from './ledger.ts';
 import { askRaw, asks } from './raw.ts';
@@ -10,8 +12,11 @@ export type Part = 'contract' | 'study' | 'cache';
 export const PARTS: readonly Part[] = ['contract', 'study', 'cache'];
 const ATTEMPTS = 3;
 
-/** `pending`: another lane owns the call, and its result comes from there. */
-type Result = 'pass' | 'fail' | 'unsupported' | 'recorded' | 'not run' | 'pending';
+/**
+ * `incomplete`: nothing was learned, because no request left or no telling answer came back. `unsupported`: the model
+ * or the server lacks what the case needs. `pending`: another lane owns the call, and its result comes from there.
+ */
+type Result = 'pass' | 'fail' | 'incomplete' | 'unsupported' | 'recorded' | 'not run' | 'pending';
 /** What is kept: ids, results, numbers and codes. No prompt, no answer, no header. */
 export interface Row {
   provider: string;
@@ -22,11 +27,20 @@ export interface Row {
   result: Result;
   /** One for each try. A case that passes only sometimes has failed. */
   tries: ('pass' | 'fail')[];
+  /** Requests that left for it. */
+  sent: number;
   seen?: Record<string, string | number>;
+}
+type Model = Pick<ModelInfo, 'model' | 'capabilities'>;
+interface Offered {
+  key: boolean;
+  roles: Partial<Record<Role, Model>>;
 }
 export interface ProviderReport {
   provider: string;
   models: Partial<Record<Role, string>>;
+  /** What the chosen model of each role can do, and whether the server takes a key. */
+  offered: Offered;
   rows: Row[];
   cache?: CacheStudy | { verdict: 'not run' };
   tokensPerByte?: { median: number; highest: number };
@@ -36,7 +50,29 @@ export interface ProviderReport {
 }
 
 const median = (v: number[]): number | undefined => v.toSorted((a, b) => a - b)[Math.floor(v.length / 2)];
-const words = (e: unknown): string => (e instanceof Error ? (e.message.split('\n')[0] ?? '') : 'unknown');
+/** Our own words alone: any other message can quote what a provider or a model said. */
+export function words(e: unknown): string {
+  if (e instanceof XinuError) return e.message;
+  if (e instanceof assert.AssertionError)
+    return e.generatedMessage ? 'the answer was not the expected one' : e.message;
+  return `an unexpected error (${e instanceof Error ? e.name : typeof e})`;
+}
+
+/**
+ * The model that a case runs on. The cheapest may lack a capability that another one has; the case then runs on the
+ * cheapest that has it. Null: none has it, or the server takes no key.
+ */
+function modelFor(k: Case, role: Role, { key, roles }: Offered): Model | null {
+  const has = (m: Model | undefined): boolean =>
+    m !== undefined && (k.needs === undefined || m.capabilities.includes(k.needs));
+  if (k.withKey === true && !key) return null;
+  const others = role === 'background' && k.short !== true ? [roles.main, roles.writing] : [];
+  return [roles[role], ...others].find(has) ?? null;
+}
+const casesOf = (parts: readonly Part[], role: Role): Case[] =>
+  CASES.filter((k) => parts.includes(k.kind === 'study' ? 'study' : 'contract')).filter(
+    (k) => role === 'background' || k.short === true,
+  );
 
 export interface RunOptions {
   t: Pick<TestContext, 'after'>;
@@ -57,10 +93,10 @@ async function one(o: RunOptions, c: Try, role: Role, k: Case): Promise<Row> {
   const { lab, model } = c;
   const row: Row = {
     ...{ provider: lab.spec.slug, role, model: model.model, id: k.id, kind: k.kind },
-    ...{ result: 'not run', tries: [] },
+    ...{ result: 'not run', tries: [], sent: 0 },
   };
-  if (k.needs !== undefined && !model.capabilities.includes(k.needs))
-    return { ...row, result: 'unsupported' };
+  const before = lab.sent;
+  let telling = true;
   const tries = k.kind === 'study' ? 1 : ATTEMPTS;
   for (let n = 1; n <= tries && !o.ledger.full; n++) {
     if (!(await lab.rested())) {
@@ -76,10 +112,13 @@ async function one(o: RunOptions, c: Try, role: Role, k: Case): Promise<Row> {
     } catch (e) {
       if (o.ledger.full) break;
       row.tries.push('fail');
+      if (e instanceof Incomplete) telling = false;
       o.tell(`${lab.spec.slug} ${model.model} ${k.id}, try ${n}: ${words(e)}`);
     }
   }
+  row.sent = lab.sent - before;
   if (o.ledger.full || row.tries.length === 0) row.result = 'not run';
+  else if (!telling || (row.sent === 0 && k.offline !== true)) row.result = 'incomplete';
   else if (row.tries.includes('fail')) row.result = 'fail';
   else row.result = k.kind === 'study' ? 'recorded' : 'pass';
   o.tell(`${lab.spec.slug} ${role} ${k.id}: ${row.result}`);
@@ -92,6 +131,7 @@ const SEARCH = {
   kind: 'optional',
   result: 'pending',
   tries: [],
+  sent: 0,
   seen: { from: 'L16' },
 } satisfies Partial<Row>;
 
@@ -101,36 +141,39 @@ async function provider(o: RunOptions, lab: LiveLab, report: ProviderReport, rol
   if (model === undefined) return;
   report.models[role] = model.model;
   const named = { provider: lab.spec.slug, role, model: model.model };
-  const run = async (c: Try, k: Case): Promise<void> => {
-    report.rows.push(await one(o, c, role, k));
-  };
   const c: Try = { lab, model, ref: { provider: lab.spec.slug, model: model.model } };
-  const cases = CASES.filter((k) => o.parts.includes(k.kind === 'study' ? 'study' : 'contract'));
-  for (const k of cases) {
-    if (role !== 'background' && k.short !== true) continue;
-    // The cheapest model may lack a capability that another one has; the case then runs on the cheapest that has it.
-    const has = (m: ModelInfo): boolean => k.needs === undefined || m.capabilities.includes(k.needs);
-    const other = has(model) ? undefined : [lab.roles.main, lab.roles.writing].find((m) => m && has(m));
-    const stands = role === 'background' && k.short !== true && other !== undefined;
-    await run(stands ? { ...c, model: other, ref: { ...c.ref, model: other.model } } : c, k);
+  for (const k of casesOf(o.parts, role)) {
+    const found = modelFor(k, role, report.offered);
+    const stand = ROLES.map((r) => lab.roles[r]).find((m) => m !== undefined && m.model === found?.model);
+    if (stand === undefined)
+      report.rows.push({ ...named, id: k.id, kind: k.kind, result: 'unsupported', tries: [], sent: 0 });
+    else
+      report.rows.push(await one(o, { ...c, model: stand, ref: { ...c.ref, model: stand.model } }, role, k));
   }
   if (role === 'background' && o.parts.includes('contract')) report.rows.push({ ...SEARCH, ...named });
   if (o.parts.includes('study')) {
     if (!o.ledger.full) o.before?.(lab, 'raw', model);
     const seen: Record<string, string> = {};
-    let answered = true;
-    for (const a of asks(lab.spec.wire, model.capabilities.includes('reasoning'))) {
+    const list = asks(lab.spec.wire, model.capabilities.includes('reasoning'));
+    const told: string[] = [];
+    let sent = 0;
+    for (const a of list) {
       try {
-        seen[a.id] = await askRaw(lab, model, a);
-        if (seen[a.id]?.startsWith('no answer') === true) answered = false;
+        const { said, telling } = await askRaw(lab, model, a);
+        seen[a.id] = said;
+        sent += 1;
+        if (telling) told.push(a.id);
       } catch (e) {
         seen[a.id] = `not sent: ${words(e)}`;
-        answered = false;
         if (o.ledger.full) break;
       }
     }
-    const result = answered ? ('recorded' as const) : ('not run' as const);
-    report.rows.push({ ...named, id: 'K01', kind: 'study', result, tries: answered ? ['pass'] : [], seen });
+    // The first one asks for nothing unusual: when it is refused too, the others say nothing about their controls.
+    const whole = told.length === list.length && seen['choice.auto']?.startsWith('accepted') === true;
+    const result = whole ? 'recorded' : 'incomplete';
+    report.rows.push({
+      ...{ ...named, id: 'K01', kind: 'study', result, tries: [whole ? 'pass' : 'fail'], sent, seen },
+    });
     o.tell(`${lab.spec.slug} ${role} K01: ${result}`);
   }
   if (role === 'background' && o.parts.includes('cache')) {
@@ -151,10 +194,13 @@ export async function runAll(o: RunOptions): Promise<ProviderReport[]> {
   const made: { lab: LiveLab | null; report: ProviderReport }[] = [];
   // One after the other: a daemon that starts replaces the routes of the process, and each lab asks for its own.
   for (const { spec, key } of o.providers) {
-    const report: ProviderReport = { provider: spec.slug, models: {}, rows: [] };
+    const offered: Offered = { key: spec.auth !== 'none', roles: {} };
+    const report: ProviderReport = { provider: spec.slug, models: {}, offered, rows: [] };
     let lab: LiveLab | null = null;
     try {
       lab = await liveLab(o.t, { spec, key, ledger: o.ledger });
+      for (const [role, { model, capabilities }] of Object.entries(lab.roles) as [Role, ModelInfo][])
+        offered.roles[role] = { model, capabilities };
       if (lab.roles.background === undefined)
         report.trouble = 'no model has a price; name its models and their prices in the settings file';
     } catch (e) {
@@ -186,41 +232,51 @@ export async function runAll(o: RunOptions): Promise<ProviderReport[]> {
 
 /** What a run was asked for. A release needs all parts on all roles of all providers. */
 export interface Wanted {
-  providers: readonly Pick<ProviderSpec, 'slug' | 'wire'>[];
+  providers: readonly Pick<ProviderSpec, 'slug'>[];
   parts: readonly Part[];
   roles: readonly Role[];
+  quietMinutes: readonly number[];
 }
 
 /** Whether each row that this run owes is there and good. What was not run, or not sent, is no evidence. */
 export function passed(reports: readonly ProviderReport[], want: Wanted): boolean {
   const { parts } = want;
-  const good = (r: ProviderReport, wire: Wire): boolean => {
-    const row = (role: Role, id: string, ...fine: Result[]): boolean => {
+  const good = (r: ProviderReport): boolean => {
+    const row = (role: Role, id: string, fine: (x: Row) => boolean): boolean => {
       const found = r.rows.filter((x) => x.role === role && x.id === id);
-      return found.length === 1 && found.every((x) => fine.includes(x.result));
+      return found.length === 1 && found.every(fine);
     };
+    const proven = (x: Row, model: string | undefined, result: Result): boolean =>
+      x.result === result && x.model === model && x.tries.length > 0 && !x.tries.includes('fail');
     const rows = want.roles.every((role) => {
-      if (r.models[role] === undefined) return false;
-      const cases = CASES.filter((k) => parts.includes(k.kind === 'study' ? 'study' : 'contract'))
-        .filter((k) => role === 'background' || k.short === true)
-        .every((k) => {
-          const lack: Result[] = k.needs === undefined ? [] : ['unsupported'];
-          return row(role, k.id, k.kind === 'study' ? 'recorded' : 'pass', ...lack);
-        });
-      const search = role !== 'background' || !parts.includes('contract') || row(role, 'O03', 'pending');
-      return cases && search && (!parts.includes('study') || row(role, 'K01', 'recorded'));
+      const own = r.offered.roles[role]?.model;
+      if (own === undefined || r.models[role] !== own) return false;
+      const cases = casesOf(parts, role).every((k) =>
+        row(role, k.id, (x) => {
+          const model = modelFor(k, role, r.offered);
+          if (model === null) return x.result === 'unsupported';
+          const result = k.kind === 'study' ? 'recorded' : 'pass';
+          return proven(x, model.model, result) && (k.offline === true || x.sent > 0);
+        }),
+      );
+      const search =
+        role !== 'background' ||
+        !parts.includes('contract') ||
+        row(role, 'O03', (x) => x.result === 'pending');
+      const raw = (x: Row): boolean => proven(x, own, 'recorded') && x.sent > 0;
+      return cases && search && (!parts.includes('study') || row(role, 'K01', raw));
     });
-    // Only a compatible endpoint may leave its count of cached tokens out.
-    const cache =
-      r.cache?.verdict === 'pass' || (r.cache?.verdict === 'unknown' && wire === 'openai_compatible');
+    // A provider that states no cached tokens cannot be judged by them, whatever its format.
+    const { cache } = r;
+    const kept = cache !== undefined && 'shares' in cache && wholeStudy(cache, want.quietMinutes);
     const owes = parts.includes('cache') && want.roles.includes('background');
-    return r.trouble === undefined && rows && (!owes || cache);
+    return r.trouble === undefined && rows && (!owes || (kept && cache.verdict !== 'fail'));
   };
   return (
     want.providers.length > 0 &&
-    want.providers.every(({ slug, wire }) => {
+    want.providers.every(({ slug }) => {
       const own = reports.filter((r) => r.provider === slug);
-      return own.length === 1 && own.every((r) => good(r, wire));
+      return own.length === 1 && own.every(good);
     })
   );
 }

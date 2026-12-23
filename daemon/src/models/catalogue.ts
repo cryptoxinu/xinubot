@@ -8,9 +8,10 @@ import { type Breakers, profileKey } from './breakers.ts';
 import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, type PriceBook, type PriceSet } from './prices.ts';
+import type { PolicyFilter } from './policy-filter.ts';
 import type { Profile, Profiles } from './profiles.ts';
 import type { ModelEntry, ModelInfo } from './types.ts';
-import { type VendorList, knownModels, publishedPrices } from './vendor-list.ts';
+import { type VendorList, agesOf, knownModels, publishedPrices } from './vendor-list.ts';
 
 const FETCH_MS = 10_000;
 /** After a failure; the last wait repeats. */
@@ -24,11 +25,18 @@ const DENIED_MS = 15 * 60_000;
 export type Lookup =
   { state: 'ok'; entry: ModelEntry } | { state: 'retired'; detail: string } | { state: 'unknown' };
 
+/** The provider said that it has no such model. One object for each time it did. */
+export interface Denial {
+  at: number;
+}
+
 interface Listed {
   models: Map<string, FoundModel>;
   at: number;
 }
 
+/** The list of a profile is told apart from the profile: an answer proves nothing about it. */
+const listOf = (p: Profile): string => `${profileKey(p)}#catalogue`;
 const unlisted = (p: Profile, id: string): string =>
   `${p.provider} no longer lists ${id}. Nothing was put in its place.`;
 const toSet = (p: StatedPrice): PriceSet => {
@@ -53,6 +61,7 @@ interface CatalogueOptions {
   prices: PriceBook;
   health: Health;
   list: VendorList;
+  filter: Pick<PolicyFilter, 'outdated'>;
   key: (p: Profile) => Promise<string | null>;
 }
 
@@ -62,8 +71,8 @@ export class Catalogue {
   readonly #running = new Map<string, Promise<void>>();
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #failures = new Map<string, number>();
-  /** Models that a provider said it does not have, by profile, with the time it said so. */
-  readonly #denied = new Map<string, Map<string, number>>();
+  /** Models that a provider said it does not have, by profile. */
+  readonly #denied = new Map<string, Map<string, Denial>>();
   #signal: AbortSignal = AbortSignal.abort();
 
   constructor(o: CatalogueOptions) {
@@ -83,12 +92,23 @@ export class Catalogue {
   deny(p: Profile, model: string): void {
     const key = profileKey(p);
     const { clock, health } = this.#o;
-    const denied = this.#denied.get(key) ?? new Map<string, number>();
-    this.#denied.set(key, denied.set(model, clock.now()));
+    const denied = this.#denied.get(key) ?? new Map<string, Denial>();
+    this.#denied.set(key, denied.set(model, { at: clock.now() }));
     health.set(`${key}/${model}`, 'retired', `${p.provider} says it has no model ${model}.`);
     const age = clock.now() - (this.#listed.get(key)?.at ?? 0);
     if (age >= NOT_SOONER_MS) this.soon(p);
     else this.#later(p, NOT_SOONER_MS - age);
+  }
+
+  denial(p: Profile, model: string): Denial | null {
+    return this.#denied.get(profileKey(p))?.get(model) ?? null;
+  }
+
+  /** The model answered, so what was said against it before that request began does not hold. */
+  confirm(p: Profile, model: string, before: Denial | null): void {
+    if (before === null || this.denial(p, model) !== before) return;
+    this.#denied.get(profileKey(p))?.delete(model);
+    this.#o.health.set(`${profileKey(p)}/${model}`, 'ok', '');
   }
 
   #later(p: Profile, ms: number): void {
@@ -129,6 +149,7 @@ export class Catalogue {
     const began = clock.now();
     this.#timers.get(key)?.cancel();
     this.#publish(p);
+    this.#review(p);
     const abort = new AbortController();
     const stop = (): void => abort.abort();
     this.#signal.addEventListener('abort', stop, { once: true });
@@ -145,22 +166,26 @@ export class Catalogue {
       this.#o
         .log()
         .info('models.catalogue', { provider: p.provider, profile: p.profile, models: found.length });
-      const denied = this.#denied.get(key) ?? new Map<string, number>();
-      for (const [model, at] of denied) {
+      const denied = this.#denied.get(key) ?? new Map<string, Denial>();
+      for (const [model, { at }] of denied) {
         if (at >= began) continue;
         denied.delete(model);
         if (this.#lists(p, model) === true) health.set(`${key}/${model}`, 'ok', '');
       }
       this.#state(p, found);
       // A list that can be read ends no limit and no refused sign-in of the requests.
-      if (breakers.open(key) === null && !breakers.signInLost(p)) health.set(key, 'ok', '');
+      if (breakers.clean(p)) health.set(key, 'ok', '');
+      health.set(listOf(p), 'ok', '');
       this.#later(p, denied.size > 0 ? NOT_SOONER_MS : AGAIN_MS);
     } catch (e) {
       const n = this.#failures.get(key) ?? 0;
       this.#failures.set(key, n + 1);
       if (!this.#signal.aborted) {
         const lost = e instanceof XinuError && e.code === 'provider_auth';
-        health.set(key, lost ? 'sign_in_lost' : 'unverified', `The catalogue was not read: ${sentence(e)}.`);
+        const [component, state] = lost
+          ? ([key, 'sign_in_lost'] as const)
+          : ([listOf(p), 'unverified'] as const);
+        health.set(component, state, `The catalogue was not read: ${sentence(e)}.`);
       }
       this.#later(p, RETRY_MS[Math.min(n, RETRY_MS.length - 1)] ?? AGAIN_MS);
       throw e;
@@ -176,15 +201,32 @@ export class Catalogue {
     if (p !== undefined && !p.paused) this.refresh(p).catch(() => undefined);
   }
 
+  /** Tells the owner what has not been looked at for long. It runs with each fetch, so once a day at least. */
+  #review(p: Profile): void {
+    const { clock, health, list, filter } = this.#o;
+    const tell = (component: string, words: string | null): void =>
+      health.set(component, words === null ? 'ok' : 'outdated', words ?? '');
+    const { limits, prices } = agesOf(list, p, clock.now());
+    tell(`${p.provider}#limits`, limits);
+    tell(`${p.provider}#prices`, prices);
+    for (const { key, old } of filter.outdated(clock.now()))
+      tell(
+        `${key}#entry`,
+        old
+          ? 'This provider was allowed more than a year ago. See whether its terms still say the same.'
+          : null,
+      );
+  }
+
   /** The published prices of the vendor's own address. */
   #publish(p: Profile): void {
     const rows = publishedPrices(this.#o.list, p);
     if (rows.length === 0) return;
     this.#o.store().tx((t) => {
-      for (const { model, validFrom, set } of rows)
+      for (const { model, validFrom, checkedAt, set } of rows)
         this.#o.prices.put(t, {
           ...{ ...set, provider: p.provider, model, source: 'catalogue', validFrom },
-          endpoint: p.baseUrl,
+          ...{ endpoint: p.baseUrl, checkedAt },
         });
     });
   }
@@ -226,8 +268,8 @@ export class Catalogue {
   lookup(p: Profile, id: string): Lookup {
     const listed = this.#lists(p, id);
     if (listed === false) return { state: 'retired', detail: unlisted(p, id) };
-    const denied = this.#denied.get(profileKey(p))?.get(id);
-    if (denied !== undefined && this.#o.clock.now() - denied < DENIED_MS)
+    const denied = this.denial(p, id);
+    if (denied !== null && this.#o.clock.now() - denied.at < DENIED_MS)
       return { state: 'retired', detail: `${p.provider} says it has no model ${id}.` };
     const entry = this.#entry(p, id, listed === true);
     return entry === null ? { state: 'unknown' } : { state: 'ok', entry };
@@ -238,7 +280,9 @@ export class Catalogue {
     const set = p.models.find((m) => m.id === id);
     const models = this.#listed.get(profileKey(p))?.models;
     const found = models?.get(id) ?? (models === undefined ? undefined : this.#dated(models, id));
-    const known = knownModels(this.#o.list, p).find((m) => m.id === id || id.replace(/-\d{8}$/, '') === m.id);
+    const known = knownModels(this.#o.list, p, this.#o.clock.now()).find(
+      (m) => m.id === id || id.replace(/-\d{8}$/, '') === m.id,
+    );
     if (set === undefined && known === undefined && found?.usable !== true) return null;
     const contextTokens = set?.contextTokens ?? found?.contextTokens ?? known?.contextTokens;
     const maxOutputTokens = set?.maxOutputTokens ?? found?.maxOutputTokens ?? known?.maxOutputTokens;

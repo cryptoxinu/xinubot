@@ -3,10 +3,11 @@ import { execFile } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
+import { XinuError } from '../../daemon/src/errors.ts';
 import { ROLES, type Role } from '../../evals/live/models/lab.ts';
 import { Ledger } from '../../evals/live/models/ledger.ts';
 import { providersWith } from '../../evals/live/models/providers.ts';
-import { PARTS, type Part, passed, runAll, table } from '../../evals/live/models/run.ts';
+import { PARTS, type Part, passed, runAll, table, words } from '../../evals/live/models/run.ts';
 
 const SERVICE = 'xinu-spike-e1';
 const { values: v } = parseArgs({
@@ -24,7 +25,7 @@ const { values: v } = parseArgs({
 
 function pick<T extends string>(what: string, all: readonly T[], given: string[] | undefined): T[] {
   for (const g of given ?? [])
-    if (!all.includes(g as T)) throw new Error(`${what} is one of ${all.join(', ')}`);
+    if (!all.includes(g as T)) throw new XinuError('invalid_argument', `${what} is one of ${all.join(', ')}`);
   return given === undefined ? [...all] : all.filter((a) => given.includes(a));
 }
 /** Straight from the Keychain into memory. macOS asks the owner whether this program may read it. */
@@ -41,13 +42,13 @@ function outFile(path: string): string {
   const full = resolve(path);
   const root = realpathSync(resolve(import.meta.dirname, '../..'));
   if (`${realpathSync(dirname(full))}${sep}`.startsWith(`${root}${sep}`))
-    throw new Error('give a file outside the repository');
+    throw new XinuError('invalid_argument', 'give a file outside the repository');
   return full;
 }
 
 async function main(): Promise<number> {
   const cap = Number(v.cap);
-  if (!(cap > 0 && cap <= 5)) throw new Error('--cap is more than 0 and at most 5 dollars');
+  if (!(cap > 0 && cap <= 5)) throw new XinuError('invalid_argument', '--cap is more than 0 and at most 5 dollars');
   const out = v.out === undefined ? null : outFile(v.out);
   const specs = providersWith(v.settings);
   const slugs = pick('--provider', specs.map((s) => s.slug), v.provider); // prettier-ignore
@@ -76,10 +77,11 @@ async function main(): Promise<number> {
   const ledger = new Ledger({ capMicro: cap * 1_000_000, warnMicro, warn: tell });
   try {
     const startedAt = new Date().toISOString();
+    const quietMinutes = v.quiet ? [4, 10] : [];
     const reports = await runAll({
       t: { after: (fn) => void clean.push(fn as () => unknown) },
       ...{ providers: ready, ledger, parts, roles, tell, salt: startedAt },
-      quietMinutes: v.quiet ? [4, 10] : [],
+      quietMinutes,
       pause: (minutes) => {
         tell(`waiting ${minutes} quiet minutes`);
         return new Promise((done) => setTimeout(done, minutes * 60_000));
@@ -91,7 +93,7 @@ async function main(): Promise<number> {
     if (missing.length > 0) console.log(`Not asked, for want of a key: ${missing.join(', ')}`);
     if (out !== null)
       writeFileSync(out, JSON.stringify({ startedAt, spent, assumedFree: { requests: ledger.assumedFree, micro: ledger.assumedFreeMicro }, missing, reports }, null, 2), { mode: 0o600 });
-    return passed(reports, { providers: chosen, parts, roles }) && missing.length === 0 ? 0 : 1;
+    return passed(reports, { providers: chosen, parts, roles, quietMinutes }) && missing.length === 0 ? 0 : 1;
   } finally {
     for (const fn of clean.reverse()) await fn();
   }
@@ -99,6 +101,6 @@ async function main(): Promise<number> {
 try {
   process.exitCode = await main();
 } catch (e) {
-  console.error(e instanceof Error ? e.message : 'it failed');
+  console.error(words(e));
   process.exitCode = 2;
 }

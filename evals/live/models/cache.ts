@@ -6,7 +6,7 @@ import type {
   ToolSchema,
 } from '../../../daemon/src/models/types.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
-import { type Try, codeOf, collect, kept, said } from './cases.ts';
+import { Incomplete, type Try, codeOf, collect, kept, said } from './cases.ts';
 
 /** `07-contracts.md`, section 11, "Cache-share gate". */
 export const SHARE_GATE = 0.7;
@@ -20,6 +20,14 @@ export function verdictOf(shares: (number | null)[]): Verdict {
   if (shares.every((s) => s === null)) return 'unknown';
   return shares.slice(2).every((s) => (s ?? 0) >= SHARE_GATE) ? 'pass' : 'fail';
 }
+
+/** Whether every turn that the study owes is in it, and its verdict is the one that its numbers give. */
+export function wholeStudy(s: CacheStudy, quietMinutes: readonly number[]): boolean {
+  const rested = quietMinutes.every((m) => s.quiet[quietName(m)] !== undefined);
+  const turns = s.shares.length === TURNS && s.changed.length === 2 && s.prefixTokens > 0;
+  return turns && rested && s.verdict === verdictOf(s.shares);
+}
+const quietName = (minutes: number): string => `${minutes} minutes`;
 
 export interface CacheStudy {
   /** Cached tokens over all input tokens, for each turn, not rounded; null where the provider stated no count. */
@@ -76,7 +84,7 @@ export async function studyCache(
     const { input, cachedRead, cacheWrite, unreported } = usage?.usage ?? NO_COUNT;
     const all = input + cachedRead + cacheWrite;
     if (all === 0 || events.at(-1)?.type === 'error')
-      throw new Error(`a turn of the cache study ended with ${codeOf(events)}`);
+      throw new Incomplete(`a turn of the cache study ended with ${codeOf(events)}`);
     messages.push(kept(events));
     if (prefixTokens === 0) prefixTokens = all;
     return unreported?.includes('cachedRead') === true ? null : cachedRead / all;
@@ -90,7 +98,7 @@ export async function studyCache(
   const quiet: CacheStudy['quiet'] = {};
   for (const minutes of o.quietMinutes) {
     await o.pause(minutes);
-    quiet[`${minutes} minutes`] = await turn(other);
+    quiet[quietName(minutes)] = await turn(other);
   }
   return { shares, verdict: verdictOf(shares), prefixTokens, changed, quiet };
 }

@@ -9,16 +9,26 @@ export const QUOTA_MS = 15 * 60_000;
 const MOST_MS = 32 * 24 * 60 * 60_000;
 
 export type BreakerState = 'cooling' | 'quota' | 'sign_in_lost';
-export interface Breaker {
-  state: BreakerState;
+/** What is held back: the address of the vendor, or one profile for its limit, its empty account or its sign-in. */
+export type Cause = 'vendor' | 'limit' | 'quota' | 'sign_in';
+export interface Hold {
+  cause: Exclude<Cause, 'sign_in'>;
   until: number;
 }
+const STATES: Record<Cause, BreakerState> = {
+  ...{ vendor: 'cooling', limit: 'cooling', quota: 'quota', sign_in: 'sign_in_lost' },
+};
 
-/** An outage belongs to the address, so that two servers under one slug do not cool each other. */
-export const vendorKey = (p: Profile): string => `${p.provider}@${new URL(p.baseUrl).host}`;
 export const profileKey = (p: Pick<Profile, 'provider' | 'profile'>): string => `${p.provider}/${p.profile}`;
+/** An outage belongs to the address, so that two servers under one slug do not cool each other. */
+const keyOf = (p: Profile, cause: Cause): string => {
+  if (cause === 'vendor') return `${p.provider}@${new URL(p.baseUrl).host}`;
+  return cause === 'limit' ? profileKey(p) : `${profileKey(p)}#${cause}`;
+};
+const HOLDS = ['vendor', 'limit', 'quota'] as const;
+const OWN = ['limit', 'quota', 'sign_in'] as const;
 
-/** The rows of `breakers` that this module owns. They outlive a restart. */
+/** The rows of `breakers` that this module owns, one for each cause. They outlive a restart. */
 export class Breakers {
   readonly #store: () => Store;
   readonly #clock: Clock;
@@ -30,50 +40,52 @@ export class Breakers {
     this.#clock = clock;
   }
 
-  #row(key: string): (Breaker & { opened: number }) | null {
+  #row(key: string): { until: number; opened: number } | null {
     const r = this.#store().readTx((q) =>
-      q.prepare('SELECT state, until, created_at FROM breakers WHERE provider = ?').get([key]),
+      q.prepare('SELECT until, created_at FROM breakers WHERE provider = ?').get([key]),
     );
-    if (r === undefined) return null;
-    return {
-      state: String(r['state']) as BreakerState,
-      until: Number(r['until']),
-      opened: Number(r['created_at']),
-    };
+    return r === undefined ? null : { until: Number(r['until']), opened: Number(r['created_at']) };
   }
 
-  /** The breaker that holds this key back now. A lost sign-in is shown and holds nothing back. */
-  open(key: string): Breaker | null {
-    const r = this.#row(key);
-    return r !== null && r.state !== 'sign_in_lost' && r.until > this.#clock.now() ? r : null;
-  }
-
+  /** It is shown and holds nothing back: the next good answer ends it. */
   signInLost(p: Profile): boolean {
-    return this.#row(profileKey(p))?.state === 'sign_in_lost';
+    return this.#row(keyOf(p, 'sign_in')) !== null;
   }
 
-  /** What holds a profile back now: its own breaker or that of its vendor, whichever ends later. */
-  hold(p: Profile): Breaker | null {
-    const open = [this.open(profileKey(p)), this.open(vendorKey(p))].filter((b) => b !== null);
-    return open.sort((a, b) => b.until - a.until)[0] ?? null;
+  /** What holds a profile back now; of several the one that ends last, with its own cause. */
+  hold(p: Profile): Hold | null {
+    const now = this.#clock.now();
+    return HOLDS.flatMap((cause): Hold[] => {
+      const until = this.#row(keyOf(p, cause))?.until ?? 0;
+      return until > now ? [{ cause, until }] : [];
+    }).reduce<Hold | null>((last, h) => (last === null || h.until > last.until ? h : last), null);
   }
 
-  heard(p: Profile): ReadonlyMap<string, number> {
-    return new Map([profileKey(p), vendorKey(p)].map((k) => [k, this.#heard.get(k) ?? 0]));
+  /** Whether nothing stands against the profile itself. */
+  clean(p: Profile): boolean {
+    const now = this.#clock.now();
+    return !this.signInLost(p) && OWN.every((c) => (this.#row(keyOf(p, c))?.until ?? 0) <= now);
   }
 
-  /** Opens it until the time the provider named, or for a minute, doubled at each failure in a row up to 15. */
-  trip(key: string, state: BreakerState, reason: string, stated?: number): void {
+  heard(p: Profile): ReadonlyMap<Cause, number> {
+    return new Map([...OWN, 'vendor' as const].map((c) => [c, this.#heard.get(keyOf(p, c)) ?? 0]));
+  }
+
+  /**
+   * Opens it until the time the provider named, or for a minute, doubled at each failure in a row up to 15. What is
+   * heard later never shortens it: that can be the answer to an older request.
+   */
+  trip(p: Profile, cause: Cause, reason: string, stated?: number): void {
+    const key = keyOf(p, cause);
     this.#heard.set(key, (this.#heard.get(key) ?? 0) + 1);
     const now = this.#clock.now();
     const before = this.#row(key);
-    let wait = state === 'quota' ? QUOTA_MS : FIRST_MS;
-    if (state === 'cooling' && before?.state === 'cooling')
+    let wait = cause === 'quota' ? QUOTA_MS : FIRST_MS;
+    if (cause !== 'quota' && before !== null)
       wait = Math.min(LONGEST_MS, Math.max(FIRST_MS, 2 * (before.until - before.opened)));
     let until = stated === undefined ? now + wait : Math.min(stated, now + MOST_MS);
-    if (state === 'sign_in_lost') until = now;
-    // A short pause does not end a longer one of an empty account.
-    else if (before !== null && before.state === 'quota' && before.until > until) return;
+    if (cause === 'sign_in') until = now;
+    else if (before !== null && before.until > now && before.until >= until) return;
     this.#store().tx((t) =>
       t
         .prepare(
@@ -81,22 +93,23 @@ export class Breakers {
            ON CONFLICT (provider) DO UPDATE SET state = excluded.state, until = excluded.until,
              reason = excluded.reason, created_at = excluded.created_at`,
         )
-        .run([key, state, until, reason, now]),
+        .run([key, STATES[cause], until, reason, now]),
     );
   }
 
-  /** A good answer closes what was open when its request began, and nothing that was heard since. Gives what stands. */
-  clear(then: ReadonlyMap<string, number>): { newer: string[] } {
-    const newer = [...then].filter(([k, n]) => (this.#heard.get(k) ?? 0) !== n).map(([k]) => k);
-    const open = [...then.keys()].filter((k) => !newer.includes(k) && this.#row(k) !== null);
-    if (open.length > 0) this.#drop(open);
-    return { newer };
-  }
-
-  #drop(open: string[]): void {
-    this.#store().tx((t) => {
-      const drop = t.prepare('DELETE FROM breakers WHERE provider = ?');
-      for (const k of open) drop.run([k]);
-    });
+  /**
+   * A good answer closes what was open when its request began, and nothing that was heard since. False when something
+   * newer stands against the profile itself.
+   */
+  clear(p: Profile, then: ReadonlyMap<Cause, number>): boolean {
+    const newer = (c: Cause): boolean => (this.#heard.get(keyOf(p, c)) ?? 0) !== then.get(c);
+    const open = [...then.keys()].filter((c) => !newer(c)).map((c) => keyOf(p, c));
+    const rows = open.filter((k) => this.#row(k) !== null);
+    if (rows.length > 0)
+      this.#store().tx((t) => {
+        const drop = t.prepare('DELETE FROM breakers WHERE provider = ?');
+        for (const k of rows) drop.run([k]);
+      });
+    return !OWN.some(newer);
   }
 }

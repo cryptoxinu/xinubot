@@ -1,6 +1,7 @@
 import { createGoogle } from '@ai-sdk/google';
 import type { Adapter } from '../wire.ts';
 import { type Dialect, play } from './library.ts';
+import { listOf, objOf } from './usage.ts';
 
 const NO_ID = 'made-up-';
 
@@ -18,6 +19,17 @@ const dialect: Dialect = {
   counts: {
     ...{ input: 'promptTokenCount', output: 'candidatesTokenCount', total: 'totalTokenCount' },
     cachedRead: 'cachedContentTokenCount',
+  },
+  frame(raw) {
+    const f = objOf(raw);
+    const [c = {}] = listOf(f['candidates']);
+    const parts = listOf(objOf(c['content'])['parts']);
+    const blocked = objOf(f['promptFeedback'])['blockReason'];
+    return {
+      content: parts.some((p) => p['text'] !== ''),
+      end: typeof c['finishReason'] === 'string' || typeof blocked === 'string',
+      usage: f['usageMetadata'],
+    };
   },
   early({ promptFeedback }) {
     const reason = (promptFeedback as { blockReason?: unknown } | null | undefined)?.blockReason;

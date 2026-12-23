@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { FIRST_RATIO, IMAGE_TOKENS, NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
-import { SHIPPED, publishedPrices } from '../../src/models/vendor-list.ts';
+import {
+  FIRST_RATIO,
+  IMAGE_TOKENS,
+  JOINED,
+  NO_PRICE,
+  PriceBook,
+  type PriceSet,
+} from '../../src/models/prices.ts';
+import { type KnownModel, SHIPPED, type VendorList, publishedPrices } from '../../src/models/vendor-list.ts';
 import type { ModelRef, TokenUsage } from '../../src/models/types.ts';
 import { type Lab, dayPrice, errorOf, modelLab, textOf } from '../support/model-lab.ts';
 import { codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
@@ -57,6 +64,25 @@ test('cost.table: cached, written, long-lived, tiered and free answers cost what
   assert.equal(cost(tiered, { input: 100_000, output: 10 }), 100_000 + 20);
   assert.equal(cost(tiered, { input: 1, cachedRead: 100_000, output: 10 }), 5 + 50_000 + 90);
   assert.equal(cost(book(t, { input: 0, output: 0 }), { input: 5_000, output: 900 }), 0);
+});
+
+test('cost.version: a price put together from two rows names both of them', async (t) => {
+  const s = tempStore(t);
+  const b = new PriceBook(() => s.store, s.clock);
+  const put = (set: Partial<typeof NO_PRICE>, source: 'owner' | 'catalogue', validFrom: number): void =>
+    s.store.tx((tx) => b.put(tx, { ...NO_PRICE, ...set, ...REF, source, validFrom }));
+  const now = s.clock.now();
+  put({ input: 2_000_000, output: 1 }, 'catalogue', now);
+  put({ input: 7_000_000, output: 1 }, 'catalogue', now + 1_000);
+  assert.equal(b.quote(REF).worst({ requestBytes: 0, ratio: 1, maxOutputTokens: 1 }).priceVersion, 1);
+  put({ units: { image: 9 } }, 'owner', now);
+  const seen = (): number[] => {
+    const c = b.exact(REF, used({ input: 100 }));
+    return [c.micro, Math.floor(c.priceVersion / JOINED), c.priceVersion % JOINED];
+  };
+  assert.deepEqual(seen(), [200, 3, 1]);
+  await s.clock.advance(1_000);
+  assert.deepEqual(seen(), [700, 3, 2]);
 });
 
 test('cost.units: a search, a post, a picture and a second have prices of their own', (t) => {
@@ -247,7 +273,7 @@ test('prices.published: the dated list prices the models at the vendor itself, f
   const at = (wire: 'google' | 'anthropic', baseUrl: string) =>
     publishedPrices(SHIPPED, {
       ...{ provider: 'v', profile: 'p', wire, baseUrl, auth: 'api_key', keyName: 'k', models: [] },
-      ...{ paused: false, signInLost: false },
+      ...{ paused: false, signInLost: false, rev: 1, binding: 1 },
     });
   assert.equal(at('anthropic', 'https://proxy.example.com/v1').length, 0);
   assert.ok(at('anthropic', 'https://api.anthropic.com/v1').length > 5);
@@ -258,12 +284,12 @@ test('prices.published: the dated list prices the models at the vendor itself, f
         m.prices.every((p) => p.input > 0 && p.output > 0),
         m.id,
       );
-  const later = rows.find((r) => r.validFrom > Date.parse(SHIPPED.checkedOn));
+  const later = rows.find((r) => r.validFrom > Date.parse('2026-12-23'));
   assert.ok(later !== undefined);
   const model = rows.filter((r) => r.model === later.model);
   s.store.tx((tx) => {
-    for (const { model: m, validFrom, set } of model)
-      b.put(tx, { ...set, provider: 'v', model: m, source: 'catalogue', validFrom });
+    for (const { model: m, validFrom, checkedAt, set } of model)
+      b.put(tx, { ...set, provider: 'v', model: m, source: 'catalogue', validFrom, checkedAt });
   });
   const ref = { provider: 'v', model: later.model };
   const newest = model
@@ -274,10 +300,86 @@ test('prices.published: the dated list prices the models at the vendor itself, f
   // Written again, they add no row.
   const count = b.rows().length;
   s.store.tx((tx) => {
-    for (const { model: m, validFrom, set } of model)
-      b.put(tx, { ...set, provider: 'v', model: m, source: 'catalogue', validFrom });
+    for (const { model: m, validFrom, checkedAt, set } of model)
+      b.put(tx, { ...set, provider: 'v', model: m, source: 'catalogue', validFrom, checkedAt });
   });
   assert.equal(b.rows().length, count);
+});
+
+const DAY = 24 * 60 * 60_000;
+const dated = (on: number, limits = on): VendorList => {
+  const at = (ms: number) => ({ on: new Date(ms).toISOString().slice(0, 10), sources: ['a page'] });
+  const model: KnownModel = {
+    ...{ id: 'main', contextTokens: 200_000, maxOutputTokens: 8_000, capabilities: [], efforts: [] },
+    prices: [{ input: 4, output: 20 }],
+  };
+  return {
+    vendors: [{ wire: 'openai', hosts: [], limitsFrom: at(limits), pricesFrom: at(on), models: [model] }],
+  };
+};
+/** A provider with nothing but the dated list and a catalogue of ids behind it. */
+async function listed(t: TestContext, list: VendorList, own = true): Promise<Lab> {
+  const model = { provider: 'fake', model: 'main', contextTokens: 9_000, capabilities: [] };
+  const lab = await modelLab(t, { models: [model], turns: [says('ok')] }, { list });
+  if (own) list.vendors[0]?.hosts.push(new URL(lab.server.baseUrl('openai')).host);
+  lab.profile('fake', 'openai');
+  lab.allow('personal', 'fake');
+  await lab.ready();
+  return lab;
+}
+const told = (lab: Lab): string[][] =>
+  lab.host
+    .port('modelControl')
+    .health()
+    .map((h) => [h.component, h.state]);
+
+test('published.age: old figures are told after 90 days and not used after 180, limits and prices each by their own date', async (t) => {
+  // The fake clock stands at 2027-01-15.
+  const now = Date.parse('2027-01-15');
+  const chain = [{ provider: 'fake', model: 'main' }];
+  const fresh = await listed(t, dated(now - 10 * DAY));
+  assert.deepEqual([textOf(await fresh.ask({ chain })), told(fresh)], ['ok', []]);
+  const old = await listed(t, dated(now - 100 * DAY));
+  assert.equal(textOf(await old.ask({ chain })), 'ok');
+  assert.deepEqual(told(old), [
+    ['fake#limits', 'outdated'],
+    ['fake#prices', 'outdated'],
+  ]);
+  const noLimits = await listed(t, dated(now - 10 * DAY, now - 200 * DAY));
+  assert.equal(errorOf(await noLimits.ask({ chain }))?.code, 'provider_error');
+  // The owner's settings give the limits; the price is too old until the owner confirms it.
+  const noPrice = await listed(t, dated(now - 200 * DAY, now - 10 * DAY));
+  assert.equal(errorOf(await noPrice.ask({ chain }))?.code, 'price_unknown');
+  await post(noPrice, { kind: 'price', provider: 'fake', model: 'main', input: 4, output: 20 });
+  assert.equal(textOf(await noPrice.ask({ chain })), 'ok');
+  for (const lab of [noLimits]) assert.equal(lab.server.calls().length, 0);
+});
+
+test('published.own_address: what a vendor publishes is nothing about another server that speaks its format', async (t) => {
+  const lab = await listed(t, dated(Date.parse('2027-01-10')), false);
+  const e = errorOf(await lab.ask({ chain: [{ provider: 'fake', model: 'main' }] }));
+  assert.equal(e?.skipped?.[0]?.why, 'model');
+});
+
+test('prices.age: a catalogue price that was not seen again for 180 days is none, and one that is seen stays', async (t) => {
+  const s = tempStore(t);
+  const b = new PriceBook(() => s.store, s.clock);
+  const see = (): void =>
+    s.store.tx((tx) =>
+      b.put(tx, { ...NO_PRICE, input: 4, output: 5, ...REF, source: 'catalogue', validFrom: s.clock.now() }),
+    );
+  see();
+  for (let i = 0; i < 100; i++) {
+    await s.clock.advance(3 * DAY);
+    see();
+  }
+  assert.equal(b.priced(REF), true);
+  // Seen a hundred times, written down every 30 days.
+  assert.equal(b.rows().length, 11);
+  await s.clock.advance(181 * DAY);
+  assert.equal(b.priced(REF), false);
+  see();
+  assert.equal(b.priced(REF), true);
 });
 
 test('models.suggested: the dearest writes, the cheapest works in the background, the middle one talks', async (t) => {

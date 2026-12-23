@@ -123,7 +123,10 @@ export interface AttemptGate {
 export interface Skipped {
   /** With its profile, when there is one. */
   ref: ModelRef;
-  /** `limit` and `left_out` come from the part that orders the chain; `failed` is a request that went wrong. */
+  /**
+   * `limit` and `left_out` come from the part that orders the chain; `too_long` is a request that does not fit into the
+   * window of this model; `failed` is a request that went wrong.
+   */
   why:
     | 'policy'
     | 'paused'
@@ -134,6 +137,7 @@ export interface Skipped {
     | 'left_out'
     | 'price'
     | 'unsupported'
+    | 'too_long'
     | 'model'
     | 'failed';
   detail: string;
@@ -206,20 +210,26 @@ export type AllowedChain = (chain: ModelRef[], p: ContextPolicy) => ModelRef[];
 
 /** What the provider last said about its limits, where it says anything. */
 export interface QuotaSeen {
-  requestsLeft?: number;
-  tokensLeft?: number;
-  resetsAt?: number;
+  requests?: QuotaCount;
+  tokens?: QuotaCount;
   seenAt: number;
+}
+export interface QuotaCount {
+  left: number;
+  resetsAt?: number;
+  /** Set when the provider named no time of reset: it was so at `seenAt`, and nothing says until when. */
+  snapshot?: true;
 }
 export interface ProfileState {
   provider: string;
   profile: string;
   /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
+  /** When the last hold ends, whatever the state. */
   until?: number;
-  /** Whether a request would be sent there now. True for a sign-in that was refused once: the next good answer ends that. */
+  /** Whether a request would be sent there now. True for a sign-in that was refused once, unless something else holds it back: the next good answer ends that. */
   usable: boolean;
-  /** Gone once its time of reset has passed. What a provider said, and no budget. */
+  /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */
   quota?: QuotaSeen;
   /** What is left of the credit that the owner entered for this profile. */
   creditLeftMicro?: number;
@@ -228,7 +238,9 @@ export interface ProfileState {
 }
 export interface ModelHealth {
   component: string;
-  state: 'ok' | 'retired' | 'unverified' | 'unpriced' | 'quota' | 'sign_in_lost' | 'misconfigured';
+  /** `outdated`: figures or an entry of the policy that somebody should look at again. */
+  state:
+    'ok' | 'retired' | 'unverified' | 'outdated' | 'unpriced' | 'quota' | 'sign_in_lost' | 'misconfigured';
   detail: string;
 }
 /**

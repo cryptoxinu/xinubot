@@ -38,27 +38,56 @@ const BUSY = /rate_limit|too many requests|resource_exhausted|quota/i;
 const BAD_KEY = /API_KEY_INVALID|API key not valid|invalid_api_key/i;
 const SIGN_IN = /authentication_error|invalid_api_key|permission_error|unauthenticated/i;
 
+/** In ms, of a text like `:59.25`; a time without seconds is that of the full minute. */
+const secondsOf = (text: string | undefined): number => Number(text?.slice(1) ?? 0) * 1000;
+
 /** When the provider will answer again: its header, the delay in its body, or the date in its sentence. */
 export function statedTime(f: HttpFailure, now: number): number | undefined {
   const header = f.headers?.get('retry-after')?.trim();
   if (header !== undefined && header !== '') {
     const at = /^\d+(\.\d+)?$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
-    if (Number.isFinite(at)) return Math.max(now, at);
+    if (Number.isFinite(at)) return Math.max(now, Math.ceil(at));
   }
   const delay = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(f.body)?.[1];
-  if (delay !== undefined) return now + Number(delay) * 1000;
-  const date = /(\d{4}-\d\d-\d\d)(?: at |T| )(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?\s?(?:UTC|Z)/.exec(f.body);
-  const at = date === null ? NaN : Date.parse(`${date[1]}T${date[2]}:00Z`);
+  if (delay !== undefined) return Math.ceil(now + Number(delay) * 1000);
+  const date = /(\d{4}-\d\d-\d\d)(?: at |T| )(\d\d:\d\d)(:\d\d(?:\.\d+)?)?\s?(?:UTC|Z)/.exec(f.body);
+  const at = date === null ? NaN : Math.ceil(secondsOf(date[3]) + Date.parse(`${date[1]}T${date[2]}:00Z`));
   return at > now ? at : undefined;
 }
 
-/** The provider's own short code, when it is one. */
-function tag(body: string): string {
-  const found = [...body.matchAll(/"(?:error_code|code|type|status)"\s*:\s*"([a-zA-Z][\w.-]{2,50})"/g)]
-    .map((m) => m[1])
-    .filter((t) => t !== 'error');
-  return found[0] === undefined ? '' : `, ${found[0]}`;
-}
+/** Codes from the vendors' public references. Any other word in that place could be a piece of the request. */
+const KNOWN_CODES = new Set([
+  ...[
+    'invalid_request_error',
+    'authentication_error',
+    'billing_error',
+    'permission_error',
+    'not_found_error',
+  ],
+  ...['request_too_large', 'rate_limit_error', 'timeout_error', 'api_error', 'overloaded_error'],
+  ...[
+    'enforced_spend_limit_reached',
+    'insufficient_quota',
+    'credit_balance_exhausted',
+    'rate_limit_exceeded',
+  ],
+  ...['organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded'],
+  ...['organization_usage_limit_exceeded', 'project_usage_limit_exceeded', 'api_key_usage_limit_exceeded'],
+  ...['billing_hard_limit_reached', 'invalid_api_key', 'model_not_found', 'context_length_exceeded'],
+  ...['server_error', 'unsupported_parameter', 'unsupported_value', 'invalid_value', 'unknown_parameter'],
+  ...['missing_required_parameter', 'invalid_type', 'invalid_json_schema'],
+  ...['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'PERMISSION_DENIED', 'UNAUTHENTICATED', 'NOT_FOUND'],
+  ...['RESOURCE_EXHAUSTED', 'INTERNAL', 'UNAVAILABLE', 'DEADLINE_EXCEEDED', 'CANCELLED'],
+]);
+/** The provider's own short code, when it is a known one. */
+export const knownCode = (body: string): string | null =>
+  [...body.matchAll(/"(?:error_code|code|type|status)"\s*:\s*"([a-zA-Z][\w.-]{2,50})"/g)]
+    .map((m) => m[1] ?? '')
+    .find((c) => KNOWN_CODES.has(c)) ?? null;
+const tag = (body: string): string => {
+  const code = knownCode(body);
+  return code === null ? '' : `, ${code}`;
+};
 
 export function classify(f: HttpFailure, now: number): Failure {
   const { status, body } = f;

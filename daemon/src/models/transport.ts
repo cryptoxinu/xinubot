@@ -32,33 +32,27 @@ function durationMs(text: string): number | null {
 
 /** What the headers say about the limits of this key. Null when they say nothing. */
 export function quotaIn(h: Headers, now: number): QuotaSeen | null {
-  const pick = (kind: 'requests' | 'tokens'): { left?: number; reset?: number } => {
+  const pick = (kind: 'requests' | 'tokens'): QuotaSeen => {
     const left = h.get(`anthropic-ratelimit-${kind}-remaining`) ?? h.get(`x-ratelimit-remaining-${kind}`);
+    if (left === null || !/^\d+$/.test(left)) return { seenAt: now };
     const date = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) ?? '');
     const wait = durationMs(h.get(`x-ratelimit-reset-${kind}`) ?? '');
-    const reset = Number.isFinite(date) ? date : wait === null ? undefined : now + wait;
-    return {
-      ...(left !== null && /^\d+$/.test(left) ? { left: Number(left) } : {}),
-      ...(reset === undefined ? {} : { reset }),
-    };
+    const resetsAt = Number.isFinite(date) ? date : wait === null ? null : now + wait;
+    const count = { left: Number(left), ...(resetsAt === null ? { snapshot: true as const } : { resetsAt }) };
+    return { [kind]: count, seenAt: now };
   };
-  const [requests, tokens] = [pick('requests'), pick('tokens')];
-  if (requests.left === undefined && tokens.left === undefined) return null;
-  const resets = [requests.reset, tokens.reset].filter((r) => r !== undefined);
-  return {
-    ...(requests.left === undefined ? {} : { requestsLeft: requests.left }),
-    ...(tokens.left === undefined ? {} : { tokensLeft: tokens.left }),
-    ...(resets.length === 0 ? {} : { resetsAt: Math.max(...resets) }),
-    seenAt: now,
-  };
+  const seen = { ...pick('requests'), ...pick('tokens') };
+  return seen.requests === undefined && seen.tokens === undefined ? null : seen;
 }
 
 interface TransportOptions {
   clock: Clock;
   baseUrl: string;
   signal: AbortSignal;
-  /** Runs with the size of the request, right before it leaves; when it throws, nothing leaves. */
+  /** Runs with the size of the request before it leaves; when it throws, nothing leaves. */
   gate: (requestBytes: number) => Promise<void>;
+  /** The last look, in the very step in which the request leaves. When it throws, nothing leaves. */
+  leaving?: () => void;
   onHeaders?: (h: Headers) => void;
   firstByteMs?: number;
   quietMs?: number;
@@ -91,8 +85,13 @@ export class Transport {
     this.#abort.abort();
   }
 
-  /** For an adapter without HTTP. */
+  /** For an adapter without HTTP, which sends in the same step in which this is done. */
   async pass(requestBytes: number): Promise<void> {
+    await this.#ask(requestBytes);
+    this.#leave();
+  }
+
+  async #ask(requestBytes: number): Promise<void> {
     if (this.#begun) throw new XinuError('provider_error', 'an attempt is one request');
     this.#begun = true;
     try {
@@ -101,7 +100,16 @@ export class Transport {
       this.refused = e;
       throw e;
     }
+  }
+
+  #leave(): void {
     this.#abort.signal.throwIfAborted();
+    try {
+      this.#o.leaving?.();
+    } catch (e) {
+      this.refused = e;
+      throw e;
+    }
     this.sent = true;
   }
 
@@ -124,9 +132,10 @@ export class Transport {
     if (!url.startsWith(`${this.#o.baseUrl}/`))
       throw new XinuError('provider_error', 'the library asked for another address');
     const body = typeof init?.body === 'string' ? init.body : '';
-    await this.pass(Buffer.byteLength(body));
+    await this.#ask(Buffer.byteLength(body));
     const headers = new Headers(init?.headers);
     headers.set('user-agent', 'xinud');
+    this.#leave();
     const timer = this.#timer();
     timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
     let res: Response;

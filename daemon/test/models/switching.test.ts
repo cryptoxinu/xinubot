@@ -45,6 +45,48 @@ test('switch.late_success: an old answer does not end a limit or an outage that 
   }
 });
 
+test('switch.late_failure: an old failure shortens no hold that came after it began, and hides none', async (t) => {
+  const table: [ScriptError, ScriptError, string, number][] = [
+    [{ code: 'provider_auth' }, { code: 'provider_quota' }, 'sign_in_lost', 15 * MINUTE],
+    [
+      { code: 'provider_capacity', status: 503, retryAfterMs: 8_000 },
+      { code: 'provider_capacity', status: 529, retryAfterMs: 170_000 },
+      ...(['cooling', 170_000] as const),
+    ],
+    [
+      { code: 'provider_capacity', retryAfterMs: 20 * MINUTE },
+      { code: 'provider_quota' },
+      ...(['cooling', 20 * MINUTE + 1_000] as const),
+    ],
+    [{ code: 'provider_capacity', retryAfterMs: 8_000 }, { code: 'provider_quota' }, 'quota', 15 * MINUTE],
+  ];
+  for (const [late, newer, state, ms] of table) {
+    const lab = await twoProviders(t, [{ events: [{ stall_ms: 1_000 }, { error: late }] }, fails(newer)]);
+    await lab.ready();
+    const start = lab.clock.now();
+    const old = lab.ask({ chain: [ONE] });
+    await until('the first request', () => lab.server.calls().length === 1);
+    await lab.ask({ chain: [ONE] });
+    await lab.clock.advance(1_000);
+    await old;
+    const s = stateOf(lab, lab.first);
+    assert.deepEqual([s?.state, s?.until, s?.usable], [state, start + ms, false], JSON.stringify(late));
+    assert.equal(errorOf(await lab.ask({ chain: [ONE] }))?.skipped?.[0]?.until, start + ms);
+    assert.equal(lab.server.calls().length, 2);
+  }
+});
+
+test('switch.noted_first: a failure counts for the next request, also when the reader stops at the bill', async (t) => {
+  const lab = await twoProviders(t, [fails({ code: 'provider_quota' })]);
+  await lab.ready();
+  // The bill itself can take its time; what the failure means does not wait for it.
+  lab.gate.onAfter = () => void assert.equal(stateOf(lab, lab.first)?.state, 'quota');
+  for await (const e of lab.stream({ chain: [ONE] })) if (e.type === 'usage') break;
+  assert.equal(errorOf(await lab.ask({ chain: [ONE] }))?.code, 'provider_quota');
+  assert.equal(lab.server.calls().length, 1);
+  lab.gate.check();
+});
+
 test('switch.held_meanwhile: a limit that comes while the budget thinks sends the request to the next one', async (t) => {
   const lab = await twoProviders(t, [fails({ code: 'provider_quota' }), says('two', 'main')]);
   await lab.ready();
@@ -77,6 +119,9 @@ test('switch.exhausted: the owner reads which is back first and when, the same t
         ['two', lab.second, 'quota', start + 50 * MINUTE],
       ],
     );
+    const said = e.skipped?.map((s) => s.detail) ?? [];
+    assert.match(said[0] ?? '', /it is at its rate limit$/);
+    assert.match(said[1] ?? '', /its credit or its limit is used up$/);
   }
   assert.equal(lab.server.calls().length, 2);
   // When the limit is over first, the empty account is what is left.
@@ -99,6 +144,8 @@ test('switch.exhausted: a profile is back when its own hold and that of its vend
     e?.skipped?.map((s) => s.until),
     [lab.clock.now() + 9 * MINUTE, lab.clock.now() + 9 * MINUTE],
   );
+  // The first was at a limit of its own; the time is that of the vendor, and so is the reason beside it.
+  assert.match(e?.skipped?.[0]?.detail ?? '', /status 429.*, and its vendor is out of capacity$/);
 });
 
 test('switch.profiles: explicit refs in order take over from each other, and each one passed over says why', async (t) => {
@@ -210,6 +257,26 @@ test('models.denied: a model the vendor denies is skipped until its list is read
   lab.script.check();
 });
 
+test('models.denied: when the list cannot be read, an answer after the wait ends the warning of that model alone', async (t) => {
+  const lab = await twoProviders(t, [fails({ code: 'model_missing' }), says('one', 'strong')]);
+  await lab.ready();
+  const component = `one/${lab.first}`;
+  const told = (): string[][] =>
+    control(lab)
+      .health()
+      .map((h) => [h.component, h.state]);
+  lab.server.catalogue = 500;
+  await lab.ask({ chain: [ONE] });
+  assert.deepEqual(told(), [[`${component}/strong`, 'retired']]);
+  await lab.clock.advance(MINUTE);
+  await until('the failed list', () => told().length === 2);
+  assert.equal(errorOf(await lab.ask({ chain: [ONE] }))?.code, 'provider_error');
+  assert.equal(lab.server.calls().length, 1);
+  await lab.clock.advance(14 * MINUTE);
+  assert.equal(textOf(await lab.ask({ chain: [ONE] })), 'one');
+  assert.deepEqual(told(), [[`${component}#catalogue`, 'unverified']]);
+});
+
 test('models.denied: a 404 that names no model speaks of the address, and leaves the model in use', async (t) => {
   const lab = await twoProviders(t, [fails({ code: 'provider_error', status: 404 }), says('one', 'strong')]);
   await lab.ready();
@@ -260,6 +327,28 @@ test('adapters.allowed: a wire format that is not on the reviewed list is neithe
   assert.ok((await lab.host.port('modelClient').catalogue()).every((m) => m.provider === 'two'));
 });
 
+test('control.quota: each count ends at its own time of reset, and one without a time is what was seen', async (t) => {
+  const lab = await twoProviders(t, [says('a'), says('b')]);
+  await lab.ready();
+  const now = lab.clock.now();
+  lab.server.headers = {
+    ...{ 'anthropic-ratelimit-requests-remaining': '0', 'anthropic-ratelimit-tokens-remaining': '90' },
+    'anthropic-ratelimit-requests-reset': iso(now + 5_000),
+    'anthropic-ratelimit-tokens-reset': iso(now + 120_000),
+  };
+  await lab.ask({ chain: [ONE] });
+  const quota = () => stateOf(lab, lab.first)?.quota;
+  assert.equal(quota()?.requests?.left, 0);
+  await lab.clock.advance(6_000);
+  assert.deepEqual(quota(), { tokens: { left: 90, resetsAt: now + 120_000 }, seenAt: now });
+  await lab.clock.advance(120_000);
+  assert.equal(quota(), undefined);
+  lab.server.headers = { 'anthropic-ratelimit-requests-remaining': '3' };
+  await lab.ask({ chain: [ONE] });
+  await lab.clock.advance(24 * 60 * MINUTE);
+  assert.deepEqual(quota(), { requests: { left: 3, snapshot: true }, seenAt: now + 126_000 });
+});
+
 test('control.state: a refused sign-in may be tried again, own credit comes first, and old limits are dropped', async (t) => {
   const lab = await twoProviders(t, [says('a'), fails({ code: 'provider_auth' })]);
   await lab.ready();
@@ -277,7 +366,7 @@ test('control.state: a refused sign-in may be tried again, own credit comes firs
   await lab.ask({ chain: [ONE] });
   const s = stateOf(lab, lab.first);
   assert.deepEqual([s?.creditLeftMicro, s?.sharedCreditLeftMicro], [5_000_000, 9_000_000]);
-  assert.equal(s?.quota?.requestsLeft, 7);
+  assert.equal(s?.quota?.requests?.left, 7);
   await lab.clock.advance(MINUTE);
   assert.equal(stateOf(lab, lab.first)?.quota, undefined);
   await lab.ask({ chain: [ONE] });

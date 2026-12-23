@@ -18,14 +18,15 @@ const clean: (() => unknown)[] = [];
 const tell = (line: string): void => console.error(line);
 const ledger = new Ledger({ capMicro: cap * 1_000_000, warnMicro: cap * 800_000, warn: tell });
 try {
+  const owed = { parts: PARTS, roles: ROLES, quietMinutes: [] };
   const reports = await runAll({
     t: { after: (fn) => void clean.push(fn as () => unknown) },
-    ...{ providers, ledger, parts: PARTS, roles: ROLES, quietMinutes: [] },
+    ...{ providers, ledger, ...owed },
     ...{ pause: () => Promise.resolve(), salt: `run ${Date.now()}`, tell },
   });
   console.log(table(reports));
   console.log(`\n${ledger.summary()}`);
-  process.exitCode = passed(reports, { providers: PROVIDERS, parts: PARTS, roles: ROLES }) ? 0 : 1;
+  process.exitCode = passed(reports, { providers: PROVIDERS, ...owed }) ? 0 : 1;
 } finally {
   for (const fn of clean.reverse()) await fn();
 }

@@ -3,26 +3,14 @@ import type {
   LanguageModelV4CallOptions,
   LanguageModelV4Prompt,
   LanguageModelV4ToolResultPart,
-  LanguageModelV4Usage,
   SharedV4ProviderMetadata,
   SharedV4ProviderOptions,
 } from '@ai-sdk/provider';
 import type { Json, JsonObject } from '@xinu/proto';
-import type { TokenUsage } from '../types.ts';
 import type { Early, WireBlock, WireCall, WireEvent, WireMessage } from '../wire.ts';
+import { type Counts, type Frame, Meter } from './usage.ts';
 
 const INVALID_CHARS = 2_000;
-
-/** Where the provider's own usage object keeps each count, as a path with dots. */
-export interface Counts {
-  input: string;
-  output: string;
-  /** Of input and output together. */
-  total?: string;
-  cachedRead: string;
-  /** Missing: this format has no count of written tokens. */
-  cacheWrite?: string;
-}
 
 export interface Dialect {
   model(c: WireCall): LanguageModelV4;
@@ -34,6 +22,8 @@ export interface Dialect {
   /** The server takes one system message at most, and text alone in a tool result. */
   plain?: true;
   counts: Counts;
+  /** Reads one frame as the provider sent it. */
+  frame(raw: unknown): Frame;
   /** Read from what comes with the end of an answer that was refused before its first piece. */
   early?(meta: Record<string, unknown>): Early | null;
   /** The library made this id up. */
@@ -188,37 +178,7 @@ function callOptions(c: WireCall, d: Dialect): LanguageModelV4CallOptions {
     ...(c.schema === null
       ? {}
       : { responseFormat: { type: 'json', name: 'answer', schema: sorted(c.schema) } as const }),
-    ...{ providerOptions: d.options(c), includeRawChunks: d.madeUp !== undefined },
-  };
-}
-
-const countAt = (v: unknown, path: string | undefined): number | null => {
-  if (path === undefined) return null;
-  const n = path
-    .split('.')
-    .reduce<unknown>((at, k) => (at as Record<string, unknown> | null)?.[k] ?? null, v);
-  return Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null;
-};
-
-/**
- * The library writes 0 for a count that is missing, so the provider's own object says what was stated. A missing side
- * is worked out from the total; when that cannot be done, nothing is known.
- */
-function usageOf(u: LanguageModelV4Usage, at: Counts): TokenUsage | null {
-  const total = countAt(u.raw, at.total);
-  const stated = { input: countAt(u.raw, at.input) !== null, output: countAt(u.raw, at.output) !== null };
-  let all = u.inputTokens.total ?? 0;
-  let output = u.outputTokens.total ?? 0;
-  if (!stated.output && stated.input && total !== null) output = Math.max(output, total - all);
-  else if (!stated.input && stated.output && total !== null) all = total - output;
-  else if (!stated.input || !stated.output) return null;
-  const { cacheRead: cachedRead = 0, cacheWrite = 0 } = u.inputTokens;
-  const input = all - cachedRead - cacheWrite;
-  if (![input, cachedRead, cacheWrite, output].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
-  const unreported = (['cachedRead', 'cacheWrite'] as const).filter((k) => countAt(u.raw, at[k]) === null);
-  return {
-    ...{ input, cachedRead, cacheWrite, output, units: {} },
-    ...(unreported.length === 0 ? {} : { unreported }),
+    ...{ providerOptions: d.options(c), includeRawChunks: true },
   };
 }
 
@@ -269,6 +229,7 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
     { index: number; text: string; options: SharedV4ProviderOptions | undefined }
   >();
   const given = new Set<string>();
+  const meter = new Meter(d.counts);
   const used = new Set<string>();
   let texts = 0;
   let calls = 0;
@@ -292,6 +253,7 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
     begun ||= /^(text|reasoning|tool)-/.test(part.type);
     switch (part.type) {
       case 'raw':
+        meter.see(d.frame(part.rawValue));
         for (const id of rawIds(part.rawValue)) given.add(id);
         break;
       case 'text-start':
@@ -356,10 +318,8 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
           unknown
         >;
         const early = begun || reason !== 'refused' ? null : (d.early?.(meta) ?? null);
-        // Without the provider's own sign of the end, its counts are those of a moment.
-        const ended = unified !== 'interrupted' && !(unified === 'error' && raw === undefined);
         yield {
-          ...{ type: 'finish', reason, usage: ended ? usageOf(part.usage, d.counts) : null },
+          ...{ type: 'finish', reason, usage: meter.usage(part.usage, d.counts) },
           reasoned: reasoned || (part.usage.outputTokens.reasoning ?? 0) > 0,
           ...(early === null ? {} : { early }),
         };

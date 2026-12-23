@@ -179,7 +179,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     };
   };
   const vendors = modelsModule({
-    list: { checkedOn: '2026-12-23', vendors: [] },
+    list: { vendors: [] },
     load: server === null ? load : loadAdapter,
   });
   x = await engineStart(t, {
@@ -216,6 +216,12 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   y.f.abandon = () => {
     abandon();
     y.clock.forget();
+  };
+  // Also what the old process set while it went down.
+  const again = y.start.bind(y);
+  y.start = () => {
+    y.clock.forget();
+    return again();
   };
   y.worker.usual = (ctx) => {
     if (worker === null) throw new Error('no worker');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ModelInfo, Wire } from '../../../daemon/src/models/types.ts';
 import { FakeClock } from '../../../daemon/test/support/fake-clock.ts';
-import { ScriptedProvider } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { ScriptedProvider, type Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { codeIs, fake } from '../../../daemon/test/support/temp-store.ts';
 import { cacheFake, verdictOf } from '../../live/models/cache.ts';
@@ -16,14 +16,21 @@ import {
   passed,
   runAll,
   table,
+  words,
 } from '../../live/models/run.ts';
 
 const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const EFFORTS = ['low', 'medium', 'high'] as const;
 
-type Probe = { parts: Part[]; capMicro?: number; spoil?: string; status?: number } & Partial<
-  Pick<RunOptions, 'roles'>
->;
+type Probe = {
+  parts: Part[];
+  capMicro?: number;
+  spoil?: string;
+  status?: number;
+  /** Answers this case with these turns in place of its own. */
+  turns?: Record<string, Turn[]>;
+  capabilities?: ModelInfo['capabilities'];
+} & Partial<Pick<RunOptions, 'roles'>>;
 interface Probed {
   reports: ProviderReport[];
   servers: WireServer[];
@@ -39,7 +46,7 @@ async function probe(t: TestContext, wires: readonly Wire[], o: Probe): Promise<
   const ledger = new Ledger({ capMicro: o.capMicro ?? 50_000_000, warnMicro: 40_000_000, warn: () => {} });
   const { status, parts, roles = ['background'] } = o;
   const limits = { contextTokens: 200_000, maxOutputTokens: 8_000 };
-  const capabilities: ModelInfo['capabilities'] = ['images', 'cache', 'reasoning'];
+  const { capabilities = ['images', 'cache', 'reasoning'] } = o;
   const made: {
     spec: ProviderSpec;
     script: ScriptedProvider;
@@ -79,12 +86,13 @@ async function probe(t: TestContext, wires: readonly Wire[], o: Probe): Promise<
           })),
         );
       else if (what === 'raw') script.add(...asksFake(lab.spec.wire, m));
+      else if (what !== 'cache' && o.turns?.[what.id] !== undefined) script.add(...(o.turns[what.id] ?? []));
       else if (what === 'cache') script.add(...cacheFake(m, 2));
       else if (what.id === o.spoil) script.add({ events: [{ text: 'nonsense' }, { stop: 'end' }] });
       else script.add(...what.fake(m));
     },
   });
-  const want = { providers: made.map((x) => x.spec), parts, roles };
+  const want = { providers: made.map((x) => x.spec), parts, roles, quietMinutes: [4, 10] };
   return {
     ...{ reports, ledger, complete: (r = reports) => passed(r, want) },
     ...{
@@ -198,17 +206,88 @@ test('probe.evidence: a row that is missing, was not run or was not sent fails t
   const noCache = structuredClone(report);
   delete noCache.cache;
   assert.equal(complete([noCache]), false);
-  assert.equal(complete([{ ...report, cache: { ...report.cache, verdict: 'unknown' } as never }]), false);
-  assert.equal(
-    complete([
-      { provider: report.provider, models: {}, rows: [{ ...report.rows[0], result: 'recorded' }] } as never,
-    ]),
-    false,
-  );
+  assert.equal(complete([{ ...report, models: {}, offered: { key: true, roles: {} } }]), false);
+  const row = (id: string, o: Partial<ProviderReport['rows'][number]>): ProviderReport => ({
+    ...report,
+    rows: report.rows.map((r) => (r.id === id ? { ...r, ...o } : r)),
+  });
+  // The model has pictures, so nobody may say that it reads none.
+  assert.equal(complete([row('O01', { result: 'unsupported', tries: [], sent: 0 })]), false);
+  assert.equal(complete([row('B01', { sent: 0 })]), false);
+  assert.equal(complete([row('B01', { model: 'another' })]), false);
   // The cap comes before the study: what could not be sent is no evidence.
   const poor = await single(t, 'openai', { parts: ['study'], capMicro: 9_000 });
   assert.notEqual(poor.report.rows.find((r) => r.id === 'K01')?.result, 'recorded');
   assert.equal(poor.complete(), false);
+});
+
+test('probe.incomplete: an outage, a limit and silence are no evidence, whatever else went well', async (t) => {
+  const busy = { events: [{ error: { code: 'provider_quota' as const } }] };
+  const rows = (r: ProviderReport, id: string): unknown[] =>
+    r.rows.filter((x) => x.id === id).map((x) => x.result);
+  const down = await single(t, 'openai', { parts: ['study'], status: 503 });
+  assert.deepEqual([rows(down.report, 'K01'), down.complete()], [['incomplete'], false]);
+  // The first call of the study hits a limit, and none of the others leaves.
+  const spent = await single(t, 'openai', { parts: ['study'], turns: { K02: [busy] } });
+  assert.deepEqual([rows(spent.report, 'K02'), spent.complete()], [['incomplete'], false]);
+  const away = await single(t, 'openai', { parts: ['contract'], turns: { B01: [busy] } });
+  assert.deepEqual([rows(away.report, 'B01'), away.complete()], [['incomplete'], false]);
+  // A refusal of the control itself is what the study wants to know, but not of a request without one.
+  const never = await single(t, 'openai', { parts: ['study'], status: 400 });
+  assert.deepEqual([rows(never.report, 'K01'), never.complete()], [['incomplete'], false]);
+});
+
+test('probe.unsupported: a case counts as unsupported only where the chosen models lack what it needs', async (t) => {
+  const { report, complete } = await single(t, 'openai', {
+    parts: ['contract'],
+    capabilities: ['reasoning'],
+  });
+  const row = report.rows.find((r) => r.id === 'O01');
+  assert.deepEqual([row?.result, row?.sent, complete()], ['unsupported', 0, true]);
+});
+
+test('probe.cache_unknown: a provider that states no cached tokens is unknown on any format, if the study is whole', async (t) => {
+  for (const wire of WIRES) {
+    const { report, complete } = await single(t, wire, { parts: ['cache'] });
+    const { cache } = report;
+    assert.ok(cache !== undefined && 'shares' in cache);
+    const silent = {
+      ...{ ...cache, verdict: 'unknown' as const, shares: cache.shares.map(() => null) },
+      ...{ changed: [null, null], quiet: { '4 minutes': null, '10 minutes': null } },
+    };
+    const said = (c: typeof silent) => complete([{ ...report, cache: c }]);
+    assert.equal(said(silent), true, wire);
+    assert.equal(said({ ...silent, shares: silent.shares.slice(1) }), false);
+    assert.equal(said({ ...silent, changed: [null] }), false);
+    assert.equal(said({ ...silent, quiet: {} as never }), false);
+    assert.equal(said({ ...silent, prefixTokens: 0 }), false);
+    assert.equal(said({ ...silent, shares: silent.shares.map(() => 0) } as never), false);
+  }
+});
+
+test('probe.words: what is told of an error is ours, and never what a model or a library said', () => {
+  const thrown = (run: () => void): string => {
+    try {
+      run();
+    } catch (e) {
+      return words(e);
+    }
+    return 'nothing';
+  };
+  assert.equal(
+    thrown(() => assert.match('the secret answer', /x/)),
+    'the answer was not the expected one',
+  );
+  assert.equal(
+    thrown(() => assert.ok(false, 'fewer than two pieces')),
+    'fewer than two pieces',
+  );
+  assert.equal(
+    thrown(() => {
+      JSON.parse('secret');
+    }),
+    'an unexpected error (SyntaxError)',
+  );
 });
 
 test('probe.ratio: what a model was seen to count is held for its next requests, on both ways to it', async (t) => {

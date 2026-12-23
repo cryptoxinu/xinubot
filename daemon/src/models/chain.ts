@@ -1,6 +1,6 @@
 import type { ErrorCode } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import { type Breaker, type Breakers, profileKey } from './breakers.ts';
+import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
 import type { PolicyFilter } from './policy-filter.ts';
@@ -47,10 +47,11 @@ function lacking(p: Profile, entry: ModelEntry, req: ModelRequest): string | nul
     : null;
 }
 
-const heldBy = (b: Breaker): ['quota' | 'cooling', string] =>
-  b.state === 'quota'
-    ? ['quota', 'its credit or its limit is used up']
-    : ['cooling', 'it is at its rate limit or out of capacity'];
+const HELD: Record<Hold['cause'], ['quota' | 'cooling', string]> = {
+  quota: ['quota', 'its credit or its limit is used up'],
+  limit: ['cooling', 'it is at its rate limit'],
+  vendor: ['cooling', 'its vendor is out of capacity'],
+};
 
 interface ChainOptions {
   profiles: Profiles;
@@ -103,7 +104,7 @@ export class Chain {
     const lacks = req === undefined ? null : lacking(p, entry, req);
     if (lacks !== null) return skip('unsupported', lacks);
     const hold = breakers.hold(p);
-    if (hold !== null) return skip(...heldBy(hold), hold.until);
+    if (hold !== null) return skip(...HELD[hold.cause], hold.until);
     if (!prices.priced(ref)) return skip('price', `there is no price for ${ref.model}`);
     return { ref, profile: p, entry };
   }
@@ -153,7 +154,7 @@ export class Chain {
   }
 
   signInLost(p: Profile, why: string): void {
-    this.#o.breakers.trip(profileKey(p), 'sign_in_lost', 'auth');
+    this.#o.breakers.trip(p, 'sign_in', 'auth');
     this.#o.health.set(profileKey(p), 'sign_in_lost', `${p.provider} does not accept this sign-in: ${why}.`);
   }
 
@@ -172,8 +173,14 @@ export class Chain {
       const p = profiles.find(s.ref);
       const hold = p === null ? null : breakers.hold(p);
       if (hold === null) return { ref: s.ref, why: s.why, detail: s.detail };
-      const [why, detail] = heldBy(hold);
-      return { ref: s.ref, why, detail: s.why === 'failed' ? s.detail : detail, until: hold.until };
+      const [why, own] = HELD[hold.cause];
+      // The time is that of the hold, so its own reason goes with it, whatever this request ended with.
+      return {
+        ref: s.ref,
+        why,
+        detail: s.why === 'failed' ? `${s.detail}, and ${own}` : own,
+        until: hold.until,
+      };
     });
     const rest = skipped.filter((s) => s.why !== 'policy');
     if (rest.length === 0) {
@@ -186,7 +193,10 @@ export class Chain {
       .filter((s) => s.until !== undefined)
       .sort((a, b) => (a.until ?? 0) - (b.until ?? 0))[0];
     const free = rest.findLast((s) => s.why === 'failed' || (s.why === 'cooling' && s.until === undefined));
-    const chosen = free ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
+    // A shorter request helps at once, and a wait for the model with room may not.
+    const small = rest.find((s) => s.why === 'too_long');
+    const chosen =
+      free ?? small ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
     const from = chosen === undefined ? undefined : skips[skipped.indexOf(chosen)];
     const code =
       (chosen?.why === 'failed' && from !== undefined ? codes.get(from) : undefined) ??
@@ -224,6 +234,7 @@ const CODES: Record<Skipped['why'], ErrorCode> = {
   ...{
     price: 'price_unknown',
     unsupported: 'unsupported',
+    too_long: 'context_too_long',
     model: 'provider_error',
     failed: 'provider_error',
   },
