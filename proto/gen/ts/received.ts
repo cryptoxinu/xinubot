@@ -48,6 +48,10 @@ export type RecordId = string;
 
 export type WikiSourceId = string;
 
+export type WikiPageId = string;
+
+export type WikiLineId = string;
+
 export type LeaseId = string;
 
 export type GrantId = string;
@@ -1284,31 +1288,42 @@ export interface WikiQuery {
   q?: string;
 }
 
-/** Either blob or url. */
+/** entityId for a person; title with domains for a company; title with aliases for a project or trip. */
+export interface WikiPageRequest {
+  clientOpId: ClientOpId;
+  kind: "person" | "company" | "project" | "trip" | "unknown";
+  entityId?: EntityId;
+  title?: string;
+  domains?: string[];
+  aliases?: string[];
+}
+
+export interface WikiPageAnswer {
+  pageId: WikiPageId;
+}
+
+/** One of blob, url or source. */
 export interface WikiSourceRequest {
   clientOpId: ClientOpId;
+  pages?: WikiPageId[];
   blob?: Sha256;
   url?: string;
-  title: string;
+  source?: WikiSourceId;
 }
 
 export interface WikiSourceAnswer {
   sourceId: WikiSourceId;
+  state: "present" | "gone" | "refused" | "blocked" | "fetching" | "unknown";
 }
 
-export interface WikiEditRequest {
+export interface WikiLineRequest {
   clientOpId: ClientOpId;
-  base: string;
+  rev: number;
   text: string;
 }
 
-export interface WikiUndoRequest {
-  clientOpId: ClientOpId;
-  commit: string;
-}
-
-export interface CommitAnswer {
-  commit: string;
+export interface WikiLineAnswer {
+  rev: number;
 }
 
 export interface RecordUndoRequest {
@@ -2270,6 +2285,8 @@ export interface ReceivedTypes {
   "TaskId": TaskId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
+  "WikiPageId": WikiPageId;
+  "WikiLineId": WikiLineId;
   "LeaseId": LeaseId;
   "GrantId": GrantId;
   "AccountId": AccountId;
@@ -2511,11 +2528,12 @@ export interface ReceivedTypes {
   "RecordEdit": RecordEdit;
   "TrackerEditRequest": TrackerEditRequest;
   "WikiQuery": WikiQuery;
+  "WikiPageRequest": WikiPageRequest;
+  "WikiPageAnswer": WikiPageAnswer;
   "WikiSourceRequest": WikiSourceRequest;
   "WikiSourceAnswer": WikiSourceAnswer;
-  "WikiEditRequest": WikiEditRequest;
-  "WikiUndoRequest": WikiUndoRequest;
-  "CommitAnswer": CommitAnswer;
+  "WikiLineRequest": WikiLineRequest;
+  "WikiLineAnswer": WikiLineAnswer;
   "RecordUndoRequest": RecordUndoRequest;
   "RecordHistoryQuery": RecordHistoryQuery;
   "AutomationPutRequest": AutomationPutRequest;

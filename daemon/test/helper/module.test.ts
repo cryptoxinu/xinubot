@@ -237,7 +237,7 @@ void test('the status says what is served, whether it is paused, and what waits'
     ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {} },
     components: [
       { component: 'module.helper', state: 'ok' },
-      { component: 'module.probe', state: 'starting' },
+      { component: 'module.probe', state: 'ok' },
     ],
   });
   d.host.port('hostStatus').serving(47615);

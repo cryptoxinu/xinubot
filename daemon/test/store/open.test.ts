@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { openDataDir } from '../../src/store/datadir.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import type { NewEvent } from '../../src/store/index.ts';
+import { fakeStart } from '../support/fake-start.ts';
 import { codeIs, tempRoot, tempStore, typed } from '../support/temp-store.ts';
 
 const paused: NewEvent = { type: 'system.paused', payload: { by: 'owner' } };
@@ -113,6 +114,32 @@ test('store: a full disk rolls back, says so, and leaves the store usable', (t) 
   assert.ok(s.store.head().seq > before);
 });
 
+test('store: a damaged database after an unclean stop is refused at every start, and nothing is changed', (t) => {
+  const s = tempStore(t);
+  s.store.tx((tx) => {
+    for (let i = 0; i < 5_000; i++) tx.append(paused);
+  });
+  s.reopen();
+  s.store.tx((tx) => tx.append(paused));
+  // What a kill at this moment would leave.
+  const wal = `${s.dir.database}-wal`;
+  const [data, log] = [readFileSync(s.dir.database), readFileSync(wal)];
+  assert.ok(log.length > 0);
+  s.close();
+  // The page of an index or a table in the middle of the file.
+  data.fill(0xff, 4096 * 60, 4096 * 61);
+  writeFileSync(s.dir.database, data);
+  writeFileSync(wal, log, { mode: 0o600 });
+  for (let i = 0; i < 2; i++) {
+    assert.throws(
+      () => tempStore(t, { dir: s.dir }),
+      (e: Error) => codeIs('tool_failed')(e) && e.message.includes('damaged'),
+      `start ${i + 1}`,
+    );
+    assert.ok(readFileSync(s.dir.database).equals(data) && readFileSync(wal).equals(log), `start ${i + 1}`);
+  }
+});
+
 test('store.snapshot_into: a copy made during writes opens and is whole', async (t) => {
   const s = tempStore(t);
   s.store.tx((tx) => {
@@ -206,7 +233,33 @@ test('datadir.modes: folders and files are private, and each wrong one is refuse
       rmSync(join(root, 'real'));
     },
   );
+  const nested = join(root, 'blobs', 'deep', 'nested');
+  mkdirSync(join(root, 'blobs', 'deep'), { mode: 0o700 });
+  mkdirSync(nested, { mode: 0o700 });
+  for (const name of ['blobs/a', 'blobs/deep/nested/b', 'logs/egress.jsonl', 'ledger/c', 'run/d']) {
+    writeFileSync(join(root, name), 'x', { mode: 0o600 });
+    refused(
+      name,
+      () => chmodSync(join(root, name), 0o644),
+      () => chmodSync(join(root, name), 0o600),
+    );
+    assert.equal(statSync(join(root, name)).mode & 0o777, 0o600);
+  }
+  refused(
+    'blobs/deep/nested',
+    () => chmodSync(nested, 0o755),
+    () => chmodSync(nested, 0o700),
+  );
+  // What programs write that the daemon starts has the modes they choose.
+  mkdirSync(join(root, 'workspaces', 'run_1'), { mode: 0o755 });
+  writeFileSync(join(root, 'workspaces', 'run_1', 'out.txt'), 'x', { mode: 0o644 });
+  openDataDir(root);
   if (process.platform === 'darwin') {
+    refused(
+      'blobs/deep/nested/b',
+      () => void execFileSync('/bin/chmod', ['+a', 'everyone allow read', join(nested, 'b')]),
+      () => void execFileSync('/bin/chmod', ['-N', join(nested, 'b')]),
+    );
     refused(
       'logs',
       () => void execFileSync('/bin/chmod', ['+a', 'everyone allow list', join(root, 'logs')]),
@@ -216,7 +269,7 @@ test('datadir.modes: folders and files are private, and each wrong one is refuse
 });
 
 for (const rows of [0, 100_000]) {
-  test(`store.startup: ready within half a second with ${rows} events`, (t) => {
+  test(`store.startup: ready within half a second with ${rows} events`, async (t) => {
     const s = tempStore(t);
     if (rows > 0) {
       s.raw((db) =>
@@ -228,10 +281,11 @@ for (const rows of [0, 100_000]) {
       s.close();
     }
     const began = performance.now();
-    openDataDir(s.dir.root);
-    const second = tempStore(t, { dir: s.dir });
-    assert.equal(second.store.head().seq, rows);
+    const f = fakeStart(t, s.dir);
+    await f.start([]);
+    assert.ok(f.serving);
     const took = performance.now() - began;
+    assert.equal(f.host?.store.head().seq, rows);
     t.diagnostic(`${Math.round(took)} ms`);
     assert.ok(took < 500, `${took} ms`);
   });

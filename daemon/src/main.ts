@@ -32,6 +32,11 @@ const EXIT = { failed: 1, portTaken: 75 } as const;
 async function run(data: string | undefined): Promise<void> {
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
+  // Node would print the message, which can hold content.
+  process.on('uncaughtException', (e) => {
+    log.error('crashed', e);
+    process.exit(1);
+  });
   const dir = dataDir(dataFolder(data));
   const transport = inheritedTransport();
   let link: HelperLink | null = null;

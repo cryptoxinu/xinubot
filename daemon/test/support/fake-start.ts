@@ -1,0 +1,105 @@
+import type { TestContext } from 'node:test';
+import { type Logger, createLogger } from '../../src/log.ts';
+import {
+  type DaemonModule,
+  type Host,
+  type ModuleEntry,
+  type Running,
+  type StartOptions,
+  type Steps,
+  start,
+} from '../../src/host.ts';
+import type { Clock } from '../../src/ports.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { type DataDir, dataDir, openDataDir } from '../../src/store/datadir.ts';
+import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
+import { type OpenedStore, openStore } from '../../src/store/index.ts';
+import { takeWriterLock } from '../../src/store/lock.ts';
+import { storeModule } from '../../src/store/module.ts';
+import { FakeClock } from './fake-clock.ts';
+import { tempRoot } from './temp-store.ts';
+
+/** A module that does nothing but what a test gives it. */
+export const fakeModule = (name: string, o: Partial<DaemonModule> = {}): DaemonModule => ({
+  ...{ name, core: false, requires: [], wire: () => undefined },
+  ...o,
+});
+
+export interface FakeStart {
+  dir: DataDir;
+  clock: FakeClock;
+  log: Logger;
+  lines: string[];
+  /** What happened, in order: the steps, and whatever a test adds. */
+  told: string[];
+  /** Whether something listens. */
+  serving: boolean;
+  host: Host | null;
+  store: OpenedStore | null;
+  start(
+    modules: readonly (DaemonModule | ModuleEntry)[],
+    o?: { steps?: Partial<Steps>; buildKind?: StartOptions['buildKind']; clock?: Clock },
+  ): Promise<Running>;
+}
+
+/** Starts a daemon with the real folder, lock, store and first module, and with the other modules of a test. */
+export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart {
+  const clock = new FakeClock();
+  const redactor = new PatternRedactor();
+  const lines: string[] = [];
+  const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
+  const running: Running[] = [];
+  const f: FakeStart = {
+    ...{ dir, clock, log, lines, told: [], serving: false, host: null, store: null },
+    async start(modules, o = {}) {
+      const steps: Steps = {
+        guard: () => {
+          f.told.push('guard');
+          openDataDir(dir.root);
+        },
+        helper: () => void f.told.push('helper'),
+        restore: () => {
+          f.told.push('restore');
+          const lock = takeWriterLock(dir);
+          return () => lock.release();
+        },
+        store: () => {
+          f.told.push('store');
+          const openDriver: typeof openDatabase = (...a) => {
+            f.told.push('open');
+            return openDatabase(...a);
+          };
+          f.store = openStore({ dir, clock, redactor, log, openDriver });
+          return f.store;
+        },
+        serve: (host) => {
+          f.told.push('serve');
+          f.host = host;
+          f.serving = true;
+          return () => {
+            f.told.push('stop serving');
+            f.serving = false;
+          };
+        },
+        ...o.steps,
+      };
+      const entries = [{ module: storeModule({ dir, redactor }) }, ...modules].map((m) =>
+        'module' in m ? m : { module: m },
+      );
+      const daemon = await start({
+        ...{ clock: o.clock ?? clock, log, entries, steps },
+        ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
+      });
+      running.push(daemon);
+      return daemon;
+    },
+  };
+  t.after(async () => {
+    for (const daemon of running) {
+      const stopped = daemon.stop();
+      await clock.advance(10_000);
+      await stopped;
+    }
+  });
+  return f;
+}
