@@ -219,6 +219,15 @@ message']}`.
 | 38 | **While offline.** Updates are hints. After any gap `newSince` reads each listed chat from its stored position, so nothing depends on the update stream. More than 500 waiting messages in one chat fire for the newest 500 and give one `notice`. A chat newly listed starts at now. |
 | 39 | **Remove and budget.** `revoke` logs the session out at the service and closes the child; then the folder and the bundle go. With 500 chats the child stays under 150 MB resident, the folder under 300 MB, and a stopped child costs nothing. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **The service can read every chat with the bot.** Approvals, codes, sign-in links, full digests, health and money detail, raw files and pictures of a screen stay in the paired app. What goes to Telegram suits the person who reads it there, or is a generic line with a reference that only the app resolves. No mode changes this. |
+| S2 | **Stored text follows the space (R-262).** Text kept from a chat is used only with a provider signed `no` for that space, or a local model. |
+
 ## Files
 ```
 A  daemon/src/connectors/telegram/{descriptor,guide,backend,connector,source,send,tool}.ts
@@ -255,6 +264,7 @@ commit. D32 does not list that licence; the change request that starts L37b adds
 | `tg.connection_changes`, `tg.group_leave` | integration | Rules 22 and 24: a new connection id is used; one that arrives during the undo time, or between `precheck` and the dispatch, leaves zero sends under the old approval; an ended one gives its sentence; a group is left at once with its audit row first; without the signed item, or when the audit row fails, no leave is called |
 | `tg.provider_gate` | integration | Rule 2 with entries `yes` and `unknown`: no tool result, firing, summary, embedding or vendor session holding a canary reaches them, also when the entry changes after a compaction and after the account was removed |
 | `TelegramTests` | UI, iPhone and Mac | Every L37a sentence; the limits are on the sheet before the first tap that connects |
+| `tg.app_only_content` | integration | A reply that holds a code, a sign-in link and a health detail is not sent to the service; the chat gets the generic line and the app shows the content |
 
 **Table B, slice L37b** (against a scripted fake child; the shared tests of table A run again on this back end)
 

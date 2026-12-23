@@ -667,6 +667,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
   }
 
   public enum Name: OpenEnum {
+    case host
     case pair
     case limits
     case modelKey
@@ -676,10 +677,11 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.pair, .limits, .modelKey, .ask, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
+      case "host": self = .host
       case "pair": self = .pair
       case "limits": self = .limits
       case "model_key": self = .modelKey
@@ -693,6 +695,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
 
     public var rawValue: String {
       switch self {
+      case .host: "host"
       case .pair: "pair"
       case .limits: "limits"
       case .modelKey: "model_key"
