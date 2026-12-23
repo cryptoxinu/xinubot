@@ -246,6 +246,16 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 41. Dragging a bot in the sidebar reorders it, moves it between sections or pins it, by rule 17.
 42. The item and the panel add no timer and no polling. The figures of rule 30 are measured again with both on.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Rehearsal on a locked Mac (R-275, ST-189).** Before real data the private-copy checks run once on a real Mac with synthetic data: mirror, outbox, preview and share files, restored windows, system suggestions, delivered notices, the pasteboard and a Time Machine copy, with the screen locked and after a signed revocation. |
+| S2 | **Notices and the pasteboard.** A notice shows the generic line unless previews are on for this Mac. Nothing goes to the general pasteboard except by the owner's own copy. |
+| S3 | **"Set up" starts with "This Mac" (R-267).** The row `host` is first, and the app shows no composer before it is done. |
+
 ## Files
 ```
 A  apps/mac-client/{project.yml,App/,Platform/,UITests/,Tools/measure.sh}
@@ -275,6 +285,7 @@ B  apps/mac-client/{MenuBar/,QuickAsk/,App/Commands/,App/Windows/,App/DragDrop/}
 | `RePairTwoClients` | integration | A new epoch: each client pairs on its own, days apart, sends its entries first, holds its outbox, and the Mac pairs only after a device that can approve (ST-70) |
 | `OneSecond` | integration | 200 changes each way while three threads stream: 95 in 100 are in the second client's store and view within 1 second of the server's acceptance; the client's own share is reported |
 | `NoticeTests`, `MacAccessTests`, `MeasureTests` | UI | Rules 26 to 28; rule 31 with the system audit, at the largest text size, in light, dark and increased contrast; rule 30's figures are produced and no timer runs under 30 seconds while idle |
+| `LockedMacRehearsal` | host, with the owner | ST-189 on a real Mac: no canary on the lock screen, in restored windows, suggestions, notices, the pasteboard or a backup; after the signed revocation the mirror and the notices are gone |
 
 **Table B, slice L35b**
 

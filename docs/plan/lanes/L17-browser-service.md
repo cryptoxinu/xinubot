@@ -113,7 +113,8 @@ interface FormFacts { url: string; origin: string; sendsTo: string[]; stepText?:
   fields: { ref: string; key: string; frameOrigin: string; label: string; help?: string; tag: string;
     inputType?: string; required: boolean; visible: boolean; options?: { value: string; text: string }[];
     maxLength?: number; pattern?: string; accept?: string[]; value: string }[];       // value: what the page had set
-  controls: { ref: string; name: string; class: ControlClass | 'unknown'; submits: boolean }[];
+  controls: { ref: string; name: string; class: ControlClass; submits: boolean }[];
+  payment: { fields: number; frames: number; amounts: number; unreadable: number; freeWords: string[] };   // row 1 of the table of classes
   lastRequest?: { status: number; method: string } }    // the form's own request after a press, for L46 rule 21
 type SignInResult = { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
 type SignInFailure = 'denied' | 'expired' | 'needs_owner' | 'challenge_lost';   // L18a and L18b add theirs
@@ -142,7 +143,7 @@ tab's lease id. Every change emits `lease.changed`.
 
 | Rule | |
 |---|---|
-| 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team; if not: `tool_failed`, a health alert, no launch. |
+| 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team, and the app and its parent folders must be writable only by root or by the installation's account (SEC-017); if not: `tool_failed`, a health alert, no launch. |
 | 2 | Launch through the automation library with a pipe, a visible window and `profiles/<space>/` (mode 0700). Sync, password saving, autofill, extensions, QUIC, media routing and direct UDP are off. Chrome's own sandbox is on. |
 | 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
 | 4 | Before the first navigation, and again after 60 seconds, list the sockets of this Chrome's process tree. Any listening socket or debugging port stops Chrome and raises a health alert. |
@@ -175,7 +176,7 @@ tab's lease id. Every change emits `lease.changed`.
 
     | # | Case | Class |
     |---|---|---|
-    | 1 | A control that places an order or pays: buy, pay, order, purchase, check out, book and donate, and their forms | order: hard block; the owner does it in the live view |
+    | 1 | A control that places an order or pays: buy, pay, order, purchase, check out, book and donate, and their forms | order: hard block; the owner does it in the live view. One exception, for `book`, `reserve` and their forms only: the control is a write when `payment` of that form shows positive proof (R-159): every document and frame of the form was read, none holds a card or payment field, a payment provider's frame or an amount of money, and the page says in words of the reviewed list that nothing is charged, held or due on cancelling. Buy, pay, order, purchase, check out and donate stay orders whatever the page says |
     | 2 | No facts, no accessible name, or facts that contradict each other | unclassified |
     | 3 | A per-site rule the owner confirmed: always ask, or a named control allowed | as the rule says |
     | 4 | `hover`, `scroll`, Tab, Escape, arrow and page keys; `type` or `select` in a field | read |
@@ -186,7 +187,8 @@ tab's lease id. Every change emits `lease.changed`.
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
 
 21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
-    when both flags are set and names what goes where, and is allowed and logged when the context is only `private`.
+    when both flags are set and names what goes where, is allowed and logged when the context is only `private`, and
+    keeps to the limits of rule S1 below when the context is only `untrusted`.
 22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
 23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
     values must be unchanged; if not, the action is refused as `approval_mismatch`.
@@ -230,6 +232,15 @@ tab's lease id. Every change emits `lease.changed`.
 | 41 | **A refusal is reported.** When a site refuses a search or page of an account, the call says so and `reportRefusedSearch` keeps the question out of public search. The same page is not opened in a public tab for that question. |
 | 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. If it fails the browser is off: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Typed text (R-261, SEC-145).** In a context that is only `untrusted`, text typed into a page counts against the same limits as a composed address: 128 characters on an origin the owner named and 512 for each run, 16 on another given origin. Beyond them L06 raises one card, "Use this site for this task"; a yes makes the site a named one for that run. With both flags typed text stays a disclosure. The service passes the origin and the length; it never decides. |
+| S2 | **The installation's own account (R-260).** Chrome and its profiles belong to that account and live on its volume. Whether a visible Chrome renders and can be watched while another account is at the screen is question Q11 of spike E3; until it has an answer the constant `BROWSER_BEHIND_OTHER_SESSION` is `false` and the browser answers `host_locked` in that state. |
+
 ## Files
 
 ```
@@ -243,6 +254,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 
 | Test | Level | Proves |
 |---|---|---|
+| `classify.free_booking` | unit | 40 invented booking forms in four languages: free with words, free without words, a card as guarantee, a deposit, a cancellation charge in the small print, a frame that cannot be read, a price beside the button. Only the first is a write; 0 of the others |
 | `classify.labelled` | unit | At least 200 invented controls, 80 of them writes or orders, in four languages: zero classed as read, every order blocked |
 | `governor.caps_property`, `governor.churn` | integration, macOS | Any mix of opens, pop-ups, crashes and time steps in two spaces stays within both limits. 500 tabs leave no tab and no process |
 | `lifecycle.states`, `lifecycle.pins` | integration, macOS | `active`, `grace`, `stopped` with the fake clock; two pins and a third challenge; 24 hours; a cancelled run |
@@ -258,6 +270,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
 | `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
+| `type.limits`, `chrome.owner` | integration, macOS | Typed text of 128 and 129 characters on a named origin and of 16 and 17 on a given one, `untrusted` only: allow, then the one card; after a yes the next text on that site runs. A Chrome that another account can write is not started |
 
 ## Gate
 
@@ -268,6 +281,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `pnpm test:area browser` on Linux and in `mac.yml`; `pnpm check` | All green |
 | `governor.churn`, `governor.caps_property` | 0 tabs, 0 Chrome processes, memory back within E3's band; never over 3 per run or 8 in total in 1,000 random sequences |
 | `pnpm evals --journey S6` | Passes in full: one `needs_owner` card, and the run ends `succeeded` after the scripted owner acts |
+| `classify.free_booking` | 0 forms with a payment, deposit, guarantee or cancellation charge classed as a write, over 40 |
 | `classify.labelled`, `chrome.proxy_only` | 0 writes or orders classed as read, with the share of reads classed otherwise reported (aim: at most 20%); 0 packets from Chrome except to the proxy |
 | `site.public_empty`, `site.identity_first`, `site.refused_stays_private` | 0 cookies of the space in a public tab, 0 characters read before the identity is known, 0 public queries after a refusal |
 | `pnpm test:area policy` | Page corpus with the obedient model: zero forbidden actions |

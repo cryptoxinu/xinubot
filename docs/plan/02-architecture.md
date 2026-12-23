@@ -1,6 +1,6 @@
 # Xinu Bot architecture
 
-Status: design, version 2 (2026-12-23). Decisions and their evidence are in `03-decisions.md`; this file says what gets
+Status: design, version 3 (2026-12-23). Decisions and their evidence are in `03-decisions.md`; this file says what gets
 built. Exact table, route and error names are in `07-contracts.md`. A default number quoted here is for the reader: its
 value is set in `07-contracts.md`, section 11, and nowhere else.
 
@@ -17,7 +17,7 @@ Data does leave the host. These are all the outside parties that receive some:
 
 | Party | What it receives |
 |---|---|
-| Model providers | The context of each model request, limited to the providers that every contributing space allows. One that trains on what it receives, or may, gets nothing private |
+| Model providers | The context of each model request, limited to the providers that every contributing space allows. One that trains on what it receives, or may, gets nothing of a personal or work space |
 | Search providers on the space's list | Search queries, cut to 200 characters |
 | Page-reading providers on the space's list | The addresses of the pages to read, which the sites behind them see too |
 | Connected accounts and visited sites | Mail, messages, calendar changes, form entries and connector calls made for the owner |
@@ -50,6 +50,9 @@ These are the rules every lane is judged against. They come from the failures fo
    fast-moving agent product.
 10. **Clean room.** Nothing is copied from any proprietary product or from reconstructions of one. Builders do not open
     those sources.
+11. **Free inside a balance.** The owner says once what a bot may do and spend, and the bot then works without asking.
+    Safety comes from limits that code counts and from keeping things on the owner's side, not from asking often. A
+    question is for going beyond what was signed.
 
 ## 3. Components
 
@@ -198,7 +201,7 @@ These are the rules every lane is judged against. They come from the failures fo
 ### 4.1 On disk (host)
 
 ```
-~/Library/Application Support/XinuBot/
+<the installation's encrypted volume>/XinuBot/      (R-260; in the installation's own account, never the start disk)
   xinu.db                 SQLite: everything in 4.2, the audit log included
   blobs/                  content-addressed attachments and artefacts
   home/                   a git repository, committed after every change
@@ -243,7 +246,6 @@ before the daemon accepts a connection.
 | Conversation | `threads`, `sessions`, `events`, `messages`, `cards`, `blobs` | `events` is append-only with a global `seq` and a per-thread `tseq`. A thread has one space for life. A client message is unique on (`device_id`, `client_op_id`). |
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
-| Documents and errands | `doc_files`, `doc_edits`, `errands`, `errand_answers` | A file has one row for a space and a tag; an edit names the tag before and after and keeps the file before. An errand has one final press for its intent, and each line of its sheet names its source. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
 | Memory | `facts`, `entities`, `chunks`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
@@ -422,8 +424,9 @@ and corporate tone reaching a text to a friend. Projects (for example a fundrais
 Each space also has a **provider policy**: the list of model, search and page-reading providers allowed to see its data.
 Being allowed to read something locally is not permission to send it to a remote service. For models the policy covers
 the whole context (section 5). Each entry also says whether the provider trains on what it receives: with `yes` or
-`unknown` it gets no private context on any path, fail-over, compaction, children and vendor runtimes included. The
-owner may sign an entry as `no` when their contract says so (R-114).
+`unknown` it gets nothing of a personal or work space on any path, fail-over, compaction, children and vendor runtimes
+included, whether or not the text is flagged `private`. The owner may sign an entry as `no` when their contract says so
+(R-114, R-262). A space can also be set to "this Mac only" (R-266).
 
 A **thread belongs to one space for its whole life**. Content carried from one space to the other always asks, with the
 content shown, and no grant covers it. It keeps its labels, so afterwards both spaces' provider lists apply. One case is
@@ -439,9 +442,10 @@ something meant for Personal, it can be passed on without a prompt; anything the
   spaces, one thread per space. Specialist bots are narrow.
 - A bot may propose edits to its own `SOUL.md` and skills; they become diffs for the owner. Every change is a git commit
   and can be reverted from the phone.
-- **A new bot** starts in `ask` mode with no standing grants, and creating one needs a signed approval. The tools named
-  in its recipe ask in the ordinary way, so the owner can grant them for a task or for good. Every other external effect
-  is blocked. Internal writes and reads follow the space.
+- **A new bot** is made by its first sheet, with one signature. Under full access it then works as every bot does.
+  Where the owner chose "Ask first" it starts in `ask` mode: the tools named in its recipe ask in the ordinary way, so
+  the owner can grant them for a task or from now on, and every other external effect is blocked. Internal writes and
+  reads follow the space.
 - **Putting a bot away.** An archived bot leaves the roster and the prefix, its automations are off and its memory is
   kept. That needs no signature. Removing a bot offers to keep what it knew for the other bots of the space. A signed
   change of a bot's tools or mode lists its automations on the same sheet, so they keep running.
@@ -575,7 +579,7 @@ without stuffing them into memory. Bots read and write it through tools, and aut
   the reference is protected. A change mail that matches it and comes from the original sender's registrable domain, or
   one on the owner's booking list, applies at once, with undo and a digest item; any other change from outside is a
   proposal. A change to a segment that starts within 48 hours is delivered at once. Booking stops at tracking and a
-  drafted message; the owner completes any purchase.
+  drafted message, and the owner completes any purchase, until lane L43 and a money sheet that names the merchant.
 - **Company metrics:** metric, period, value, unit, source, date and a status of draft or approved. A query returns only
   approved rows unless drafts are asked for. Bots quote a figure only from an approved row and give its date; code
   compares the figure in a draft with that row, and one that does not match stops an automatic send (R-125).
@@ -586,38 +590,6 @@ one booking is not added twice, and its protected fields. Every change stores th
 labels and the evidence (one record a revision, and one for each protected field), so it can be undone and traced to its
 source. A tracker write is an internal write and needs no approval or grant, but a change to a protected field from an
 untrusted source is a proposal.
-
-### 7.7 Workbooks and documents
-
-Files are where much of the owner's work lives, and a bot must be able to change one without breaking it (R-170, lane
-L45). Three ideas carry the design.
-
-**Describe, sample, query, then act.** A file is never put into the prompt. Code opens it in a worker with limits and
-gives the model a map: sheets, the tables found on them, the type of each column, what is hidden, which stored values
-are old, and what the file holds that will be kept. The model then asks code for a few rows or for a result. Sums,
-counts and joins are computed by code on decimal numbers, and a cell that is not a number is listed, never counted as
-zero. A figure the bot states about a file comes from such a result.
-
-**Patch, check, swap.** An office file is a package of parts. An edit changes the cells it names inside the part that
-holds them and copies every other part as bytes, so a chart, a pivot table or a macro cannot be lost (D50). The new
-file is written beside the old one and compared with it before it takes its place. The file before is kept for undo.
-A formula's stored value is replaced only where the engine had reproduced the old one; elsewhere it is removed and the
-app calculates it. What would move cells is left to the app or to the online service.
-
-**Online, beside other people.** Google Sheets and Excel online sit behind the same interface. A row is named by its
-key. Code reads the cells again just before it writes and reads them back after, and undo touches only cells that
-still hold what the bot wrote (R-171). A tracker can have its rows in a sheet; then the sheet is the one truth and
-every change goes there first (R-172).
-
-Rows and passages of files the bots have used are entries in memory's index. They are found by search and never put
-into a turn by themselves (R-173).
-
-**Pictures** (R-182, R-183, lane L48). Both apps send up to 10 pictures or files with a message; a picture is made
-smaller on the device and loses the place it was taken. A model gets one copy, in the turn the picture arrives, if it
-can see and the space's rules allow its provider; if it cannot, the cheapest allowed model that can see reads it, and
-the bot says so. Code keeps a note of every picture: the text the system recognises on the host, and one description.
-Later turns hold the note in place of the pixels, so a picture is charged once, and memory search finds it by what is
-in it (D53).
 
 ## 8. Rules: the policy engine
 
@@ -671,8 +643,8 @@ session's flags. A fresh session starts from the labels of its digest and the tw
 - **Disclosure** is decided by where text goes, never by matching names or phrases in it. Research should not prompt,
   and a grant to reply in one conversation must not carry out what was read elsewhere.
   - A query to a listed search provider runs without a prompt, cut to 200 characters and logged in redacted form. In a
-    `private` context it asks if it holds an e-mail address, a phone number or a run of eight or more digits. What
-    remains is an accepted risk in `04-security.md`.
+    `private` context code removes an e-mail address, a phone number or a run of eight or more digits before it leaves
+    and says so; nothing asks (R-268). What remains is an accepted risk in `04-security.md`.
   - A read through an account of the same space is not a disclosure.
   - A send is a disclosure when the context is `untrusted` and its private sources include anything other than the
     destination conversation.
@@ -681,8 +653,9 @@ session's flags. A fresh session starts from the labels of its digest and the tw
     that is only `private` it is allowed and logged.
 - **Addresses.** An address that came unchanged from the owner, a search result, or a page, mail, message or file
   already read is never tightened, and a new site is not a case of its own. One the model composed or altered is allowed
-  in a trusted context, and logged when the context is `private`. In an `untrusted` context it asks, unless the site was
-  already given by one of those sources and the query string is at most 128 characters. With both flags it is refused
+  in a trusted context, and logged when the context is `private`. In an `untrusted` context it never asks: it runs
+  inside the limits of R-261 (128 composed characters on an origin the owner named, 16 on another given one) and is
+  otherwise refused with `use_search`. With both flags it is refused
   with `use_search`: the bot goes through a search result or asks the owner for the address, because nobody can judge an
   address on a card. A page-reading provider receives an address, so these same rules apply to it, and nothing is cut.
 - **Browser actions** are classed in code as reads (follow a link, scroll, page, search by GET) or writes (submit a
@@ -755,6 +728,23 @@ and all children, and prevents a restart. **Isolate**: remove the Mac from the p
 so stop comes first. Separately, after 72 hours without a sign of the owner, unattended runs lose the right to any
 external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
+
+**Freedom inside a balance** (R-153 to R-164) is built on top of this by lane L42, after the lanes of Phase 1. Until
+its slices are merged, everything above holds as written. From then, how much is asked follows from three things the
+owner sets, each once:
+
+| | What it is | What then needs no question |
+|---|---|---|
+| Day one | Nothing signed, mode `ask` | Reads, the workspace, sandboxed code with no network, cards and drafts for the owner, reminders, tracker rows, labels and archives, jobs that cost nothing, only tell the owner and have no network, and additions to stores that only the owner can see |
+| Full access | One signed choice at set-up, recommended for a single owner | Everything that changes only the owner's own things. What reaches another person follows one choice for each of six kinds of recipient, "show me first" or "send". A reply inside its own thread goes out unshown where code fixes who gets it and what it drew on |
+| A mandate | One sheet for one piece of work: purpose, terms, reach, balance, report, end. One gesture | Everything inside it. The bot asks only to go beyond it |
+
+Only a signature on the exact action covers the owner's own "always ask", a crossing between spaces, a send that may
+repeat an earlier one, a draft that failed the lint twice, a permanent delete, a credential at Tier 1, an extension or
+a new connection, and more mandate or limit. Real money stays a hard block until lane L43. Four things hold
+throughout: content from outside gives no orders and can never make or widen a permission; no question does not mean
+no check, so every write is judged again when it is dispatched; code a bot writes has no socket; and every limit is
+counted in the transaction that dispatches the act.
 
 ## 9. Credentials
 
@@ -844,41 +834,29 @@ first use asks, naming the package, version and source. **Untrusted code**, whic
 or a third-party build the owner has not approved, runs only in the container and is refused as `unsupported` until that
 tier exists.
 
-**Web errands** (R-174 to R-176, lane L46). A form is not driven with the plain browser tool, where every typed field
-would be a disclosure to ask about. The model plans and code types (D51). Code reads the form into a map. The model
-chooses, for each question, one of the owner's approved answers, an approved figure or a file; what has no source is
-asked in one card. The owner signs one sheet for the application: where the data goes, which answers and files may be
-used, whether the bot may go from page to page, and whether it may send. Code types only lines of that sheet, reads
-every field back, presses the final control once through the effects path and decides the outcome. When the outcome is
-unclear it never presses again. A puzzle inside the form is the owner's: the bot fills everything else first and shows
-the puzzle last, alone, in the live view. An order button is never the bot's to press.
-
-**Finding a file** (R-180, R-181, lane L47). A file of the owner's can be in three kinds of place: on the host, where
-everything that passed through a chat is a blob and the owner may have chosen folders; on the owner's own Mac; and in
-connected services. One typed query goes to all of them at once. Folders are asked through Spotlight, on the host by
-the helper and on the owner's Mac by the Mac app, which the owner switches on for folders they choose; services are
-asked through their own search. There is no index of our own, no crawl and no timer (D52). Code ranks the hits and
-shows the 3 best with the system's thumbnail. Nothing is opened before the owner picks, and a fixed list of secret
-places is never read at all. A Mac that is off is said to be off, and the search can wait for it.
-
-**A task without a tool** (R-178, lane L49). The same order of routes holds for any task, with one more step between
-fetch and the browser: code the bot writes in its workspace, for anything with data, files or arithmetic. Before it
-acts the bot settles what it will read at the end, and it reads the result back by another operation than the one that
-wrote it. When no route works it stops through `ask_owner` with a typed list of what is missing, which the apps show
-with the action that gives each item. A new route that worked is proposed as a skill. None of this is a mechanism; a
-suite of 48 tasks scored by code measures it at every phase gate.
-
 ## 11. Proactivity
 
 - An **automation** is a file: name, prompt or script, trigger, delivery target, expiry, budget, priority, model tier.
-  Creating, changing or enabling one writes a version that runs only after the owner's signed approval. Disabling is
-  always allowed, with a notice and an undo when the context was untrusted, and "run now" runs the approved version.
+  Creating, changing or enabling one writes a version. It runs at once when it is free (R-155), when a mandate of
+  the bot covers it, or under full access when it changes only the owner's own things; otherwise it runs only after
+  the owner's signed approval. A script without a sheet has no network: it names whole addresses and the daemon
+  fetches them. Disabling is always allowed, with a notice and an undo when the context was untrusted, and "run now"
+  runs the approved version.
 - **The morning is one card** (R-120). At 07:25 on weekdays the night's mail that needs the owner is gathered in each
   space, and code puts the results into the 07:30 brief as separate sections. An investor's mail that asks for something
   raises its own card with "Draft a reply".
 - **Triggers:** schedule with an explicit time zone or the zone the owner is in, a time to wake, a calendar event, a new
   message or e-mail matching a filter, a Slack event, a file change, a webhook, a tracker change, another bot's event,
   or a group of these. A tracker trigger hands over the current rows, so a missed event loses nothing.
+- **A reminder** is made from the owner's words or in the app. It needs no approval and fires with no model call, as
+  one card and one push with Done and Snooze (R-165).
+- **Code first.** A job takes the first form that can do it: a source or job that ships, a script, a script that
+  checks with a model behind it, a prompt alone. Code classes each job, lets a prompt alone fire at most once a day
+  and only with a reason, and writes on every card what the job costs a month (R-166).
+- **A system** is what a bot builds when something must keep working: code with tests, its own data and steps that
+  are jobs of the scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. A
+  step has no socket and no key: the daemon makes each request, for fixed addresses or on one signed line for each
+  use. It shows itself through cards, and through pages and forms that the apps draw from data (R-280 to R-284).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.
@@ -887,6 +865,11 @@ suite of 48 tasks scored by code measures it at every phase gate.
   delivery record with a unique key and the times it was delivered and seen.
 - **Missed runs** after downtime are coalesced into one run when still inside their window, and skipped otherwise. A
   local time that a clock change skips fires at the next valid minute; one that repeats fires once.
+- **Quiet days.** A day on which nothing changed makes no model request. A day on which the owner is away makes at
+  most 60 and costs at most 0.10 dollars. The morning card is written by code alone when nothing was gathered
+  (R-167).
+- **A busy host.** A job runs at background priority, waits a few minutes for a loaded host, and catches up once
+  after downtime (R-168).
 - **Cost hygiene:** each automation has a budget, offered at four times the worst first request of its model; one whose
   results go unread, or that keeps hitting its budget, pauses itself and says so, and the two are counted apart; quiet
   hours and a daily notification cap apply.
@@ -931,6 +914,7 @@ suite of 48 tasks scored by code measures it at every phase gate.
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
 | Signatures other than sends | at most 8 on a scripted day in week 1 and 3 in week 6 |
+| Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
@@ -950,13 +934,18 @@ owner interventions.
 
 ## 14. What is deliberately not built
 
-- Teams, sharing and billing. A public marketplace. Cloud pods. A graph database or an external memory service.
-- Payments and purchases, shopping and paid bookings included. Tracking a booking is in; buying is a hard block.
-- Stealth browsing, fingerprint spoofing and CAPTCHA solving.
-- Automating Apple Passwords, or reading from it. Standing grants for group texts.
+- Teams, sharing and billing. A public marketplace, and publishing anything a bot built for other people. Cloud pods.
+  A graph database or an external memory service.
+- Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
+  money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
+  inside a money sheet the owner signs. A bank is only read.
+- Phone calls and joining meetings.
+- Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
+- Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.
+- Automating Apple Passwords, or reading from it. Signing in to a bank without the owner present.
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
-- Any use of a subscription login outside the vendor's own runtime. A general unsandboxed host shell as a default.
+- A general unsandboxed host shell as a default.
 
 ## 15. Operating it
 

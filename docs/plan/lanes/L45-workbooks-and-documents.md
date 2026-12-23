@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L45a: 2. L45b and L45c: 3 |
 | Size | L45a M, L45b M, L45c M |
-| Needs | L45a: L07, L12. L45b: E20, L08, L45a. L45c: L36a, L42a, L45b |
+| Needs | L45a: L07, L12. L45b: E20, L08, L45a. L45c: L36c, L42a, L45b |
 | Unblocks | L47a, L48b, the app jobs and documents of the apps design |
 | Branch | `lane/L45a-documents-read`, `lane/L45b-documents-edit`, `lane/L45c-online-sheets` |
 
@@ -23,7 +23,7 @@ decides which code does the patching. Every number the bot states comes from cod
 |---|---|---|---|---|
 | L45a Read | 2 | L07, L12 | 1 to 14 | "Read" |
 | L45b Edit | 3 | E20, L08, L45a | 15 to 27 | "Edit" |
-| L45c Online sheets | 3, last | L36a, L42a, L45b | 28 to 34 | "Online" |
+| L45c Online sheets | 3, last | L36c, L42a, L45b | 28 to 34 | "Online" |
 
 Reading does not wait for the spike. L45b starts only when E20 has passed; if it fails, L45b ships reads, new files
 and proposed corrections as a copy, and no edit of an existing workbook.

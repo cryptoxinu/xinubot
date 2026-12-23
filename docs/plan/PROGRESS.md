@@ -22,11 +22,10 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Gate evidence | Command, commit, pass or fail. For a spike, its file in `docs/plan/spike-results/`. Aggregates only: no owner data. |
 | Audit | Verdict and round. Findings stay in `docs/build/audits/`. Spikes are not audited. |
 
-**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 4 (2026-12-23), rules R-001 to R-146.
+**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 5 (2026-12-23), rules R-001 to R-146, R-153 to R-169 and R-280 to R-284. Other designs hold the numbers between. R-147 to R-152 are kept for a lane that is
+designed apart.
 **Build authorised by the owner:** yes, 2026-12-23.
 **E5 condition:** not known yet.
-**Added by the design of documents, errands, tasks, finding and pictures:** rules R-170 to R-183, lanes L45 to L49
-(`CHANGES.md`, entries 20 to 22).
 
 ## Phase 0: scaffold and spikes
 
@@ -58,6 +57,7 @@ Trial data only. No real account is connected.
 | L09a | Phone app, first version: chat and approvals | todo | | | | | | | | |
 | L09b | Phone app, first version: inbox, push and delivery | todo | | | | | | | | Holds the screen "Set up" |
 | L10 | Evals and metrics | todo | | | | | | | | Owns the Phase 1 composition suite |
+| E14 | The separate encrypted volume | todo | | | | | | n/a | | Must have a result before any real data; needs the signing identity, an administrator once and the owner's go-ahead for the host (R-260) |
 
 ## Phase 2: bots that remember and sound right
 
@@ -72,9 +72,13 @@ Trial data only. No real account is connected.
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a |
-| L48a | Files and pictures: in the apps | todo | | | | | | | | After L35a; needs the two seams of CHANGES entry 22 in L09a |
-| L48b | Files and pictures: reading | todo | | | | | | | | After L48a |
-| L49a | The task suite: frame and first tasks | todo | | | | | | | | Last in the phase; its live run is part of the Phase 2 gate |
+| L42a | Freedom inside a balance: the free list | todo | | | | | | | | Opens when L01 to L07 are merged. The auditor reads the brief first |
+| L42b | Freedom inside a balance: full access | todo | | | | | | | | |
+| L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
+| L45a | Workbooks and documents: read | todo | | | | | | | |  |
+| L48a | Files and pictures: in the apps | todo | | | | | | | |  |
+| L48b | Files and pictures: reading | todo | | | | | | | |  |
+| E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
 
 ## Phase 3: channels and schedule
 
@@ -91,19 +95,19 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers | todo | | | | | | | | |
+| L41a | Systems a bot builds | todo | | | | | | | | After L19a and L42c. The auditor reads the brief first |
 | L28a | Connectors (MCP) | todo | | | | | | | | |
 | L36b | Connections: directory | todo | | | | | | | | |
 | L37a | Telegram: the connected bot | todo | | | | | | | | |
-| L45a | Workbooks and documents: read | todo | | | | | | | | Can start as soon as the phase opens |
-| L45b | Workbooks and documents: edit | todo | | | | | | | | The owner opens the edited fixtures in Excel and Numbers |
-| L45c | Workbooks and documents: online sheets | todo | | | | | | | | Needs the owner's switch "Edit sheets" for the live check |
-| L45d | Workbooks and documents: linked trackers | todo | | | | | | | | After L24 |
-| L46a | Web errands: the owner's answers | todo | | | | | | | | After L24 |
-| L47a | Find a document: host and services | todo | | | | | | | | After L45c |
-| L47b | Find a document: the owner's Mac | todo | | | | | | | | Starts with the check of a Spotlight query from the sandboxed app |
-| L49b | The task suite: Phase 3 tasks | todo | | | | | | | | Its live run is part of the Phase 3 gate |
 | L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written |
 | L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
+| L42d | Freedom inside a balance: replies inside their thread | todo | | | | | | | | After L13b and L20b |
+| L36c | Connections: cloud files, read | todo | | | | | | | |  |
+| E20 | Editing a workbook without losing anything | todo | | | | | | n/a | | Before L45b; needs one workbook of the owner's for the check by hand |
+| L45b | Workbooks and documents: edit | todo | | | | | | | | Starts only when E20 has passed |
+| L47a | Find a document: host and services | todo | | | | | | | |  |
+| L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
+| L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 
 ## Phase 4: browser and sign-in
 
@@ -112,8 +116,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds |
 | L18a | Credential broker: stored credentials | todo | | | | | | | | Tier 1 stays off until its audit passes and accepted risk 14 is accepted |
 | L18b | Credential broker: standing grants and codes | todo | | | | | | | | Off until its own audit passes and the owner signs its own policy item |
-| L46b | Web errands | todo | | | | | | | | After L17; the owner sends one real form and does one real puzzle from the phone |
-| L49c | The task suite: later tasks | todo | | | | | | | | Its live run is part of the gates of Phases 4, 5 and 6 |
+| L43a | Money: views | todo | | | | | | | | A provider spike first |
+| L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
+| L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here |
 
 ## Phase 5: phone polish and extension
 
@@ -125,9 +130,11 @@ Ends with the milestone "Extended".
 | L25b | Phone app, full: work views | todo | | | | | | | | |
 | L26 | Voice | todo | | | | | | | | |
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
+| L41b | Pages and small apps of a system | todo | | | | | | | | |
 | L27 | Skills and self-improvement | todo | | | | | | | | The scheduled learn loop is built last in the lane |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Last in the phase. Built only if the owner asks; otherwise `dropped` |
+| L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 
 ## Phase 6: reach
 
@@ -140,6 +147,7 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
 | L33 | Hardening and release | todo | | | | | | | | Needs every lane that is not `dropped` or waiting on demand |
+| L43c | Money: purchases | todo | | | | | | | | Audit and the owner's go first |
 | L31 | The agent's own computer | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The macOS guest tier also waits for the licence question |
 | E2 | Runtime lane | todo | | | | | | n/a | | On demand, with L32 |
 | L32 | Runtime lane build | todo | | | | | | | | On demand; `dropped` if no vendor passes E2 |
@@ -178,12 +186,13 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
 | 16 | The other Mac that desktop control runs on, and one real task for it | E4, L29, L30 |
-| 20 | One real workbook of the owner's own choosing, opened in Excel and in Numbers after an edit; one sheet at each service, open in the owner's browser during an edit | L45b, L45c |
-| 21 | One real form with a test entry the owner chose, sent from the phone, and one real puzzle done with one thumb | L46b, the Phase 4 gate |
-| 22 | The live run of the task suite, started by the owner at each gate from Phase 2 on, with a cap of 5 dollars | L49, the gates of Phases 2 to 6 |
-| 23 | Which folders of the owner's own Mac the bots may search, chosen once in the Mac app, and five real requests to judge it | L47b |
-| 24 | Ten photos sent from the phone on mobile data, and a look at what a bot sends back on both apps | L48a |
+| 17 | The choice on the screen "Set up": "Full access" (recommended for a single owner) or "Ask first", and for each of six kinds of recipient "show me first" or "send". One signature | L42b, in Phase 2; every later lane is judged through it |
+| 18 | For real money, when the owner wants it: a broker account with a test environment and a key limited to trading, a payment instrument with its own limit, and the numbers of a money sheet. For trading, not before a system has run on its paper book for 14 days | L43 |
+| 19 | Whether the owner's X account is connected for posting, and on which access of the service | L44 |
 
 ## Notes for the next session
 
-None yet.
+Plan version 5 adds freedom inside a balance (R-153 to R-169, D45, D46). No lane of Phase 1 changes for it: lane L42
+builds it after they are merged, and lane L43 holds everything about money. The names they add wait in
+`07-contracts.md`, section 13. L41 builds the systems a bot makes. L44 is named in `05-build-plan.md`, section 6, and gets its row here with its
+brief.

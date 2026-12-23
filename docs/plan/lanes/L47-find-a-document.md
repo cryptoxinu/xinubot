@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 3 |
 | Size | L47a M, L47b M |
-| Needs | L47a: L12, L20a, L23, L36a. L47b: E21, L35a, L47a |
+| Needs | L47a: L12, L20a, L23, L36c. L47b: E21, L35a, L47a |
 | Unblocks | Tasks K32 and K33 |
 | Branch | `lane/L47a-find-host-and-services`, `lane/L47b-find-owner-mac` |
 
@@ -23,7 +23,7 @@ and where it could not.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L47a | 3 | L12, L20a, L23, L36a | 1 to 22 | `daemon/src/find/`, the tool, the `files` card, the helper operation `files.find` | `find.rank.*`, `find.sources.*`, `find.card.*`, `find.pick.*`, `find.fifty`, `find.idle`, `daemon.find` | "Host and services" below |
+| L47a | 3 | L12, L20a, L23, L36c | 1 to 22 | `daemon/src/find/`, the tool, the `files` card, the helper operation `files.find` | `find.rank.*`, `find.sources.*`, `find.card.*`, `find.pick.*`, `find.fifty`, `find.idle`, `daemon.find` | "Host and services" below |
 | L47b | 3 | E21, L35a, L47a | 23 to 33 | `apps/shared/.../MacFiles/`, `apps/mac-client/.../Finder/`, `daemon/src/find/mac.ts` | `MacFiles*`, `find.mac.*` | "The owner's Mac" below. Built only when E21 says yes |
 
 ## Read first

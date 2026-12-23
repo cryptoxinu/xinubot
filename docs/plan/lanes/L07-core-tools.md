@@ -207,6 +207,15 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of their blobs. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Files that load nothing from outside (R-270, SEC-296).** A file written in an `untrusted` context is stored without outward references: remote pictures, styles, scripts, fonts, frames and templates are removed from HTML, SVG and office formats by code, and the result says how many were removed. A `file` card shows such a file as text or as a picture, never in a view that loads. |
+| S2 | **Nothing private in arguments (SEC-303).** A shell job gets its input through standard input or a file in the workspace. No message text, memory or secret is put into an argument or an environment value, since every account on a Mac can read those. The temporary path of a job is `tmp/` on the data volume. |
+
 ## Files
 `daemon/src/tools/{files,cards}/`, `daemon/src/tools/shell/{classify,read-only-list,packages,profile,runner}.ts`,
 `daemon/src/tools/paths/{guard,sensitive,folders}.ts`, `daemon/src/engine/workspace.ts`, `daemon/test/tools/`, the
@@ -230,6 +239,7 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 | `limits`, `clean-env`, `output-redaction` | integration | Each limit stops the job; a canary in the daemon's environment is not visible to it; planted secrets in output are stored nowhere (ST-30) |
 | `question-restart`, `card-origin`, `digest-source`, `digest-gaps`, `not-read`, `workspace-sweep` | integration | Rules 26 to 30: a gap registered inside the range is on the card though the script says "complete"; a voice note is listed as not read; with the fake clock old runs go and waiting runs stay |
 | `module-off` | integration | The canary hangs: the shell answers `tool_failed`, the daemon serves and a question is answered; a late answer of the first try changes nothing |
+| `file.no_outward_refs`, `shell.args_clean` | integration | ST-184: an HTML, an SVG and an office file made from a tainted context hold no outward reference when stored and shown. A canary given to a job is in no argument and no environment value while it runs, and nothing lands in a system temporary folder |
 
 ## Gate
 | Command | Passes when |
