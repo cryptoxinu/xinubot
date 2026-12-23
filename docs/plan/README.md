@@ -58,7 +58,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search, scheduled jobs and a wiki the bots keep. Milestone "Daily": it can replace the product used today for accounts reachable by API |
 | 4 | Browser and sign-in | A real browser, challenge hand-off, owner-assisted sign-in, then stored credentials |
 | 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
-| 6 | Reach | Desktop control on the owner's other Mac, hardening, the soak. Containers, a macOS guest and vendor runtimes only when a real task has failed without them |
+| 6 | Reach | Desktop control on the owner's other Mac, hardening, the soak. Containers and vendor runtimes only when a real task has failed without them. The bot's own computer is not here: the browser comes in Phase 4 and the bot's Mac in Phase 5 (D70) |
 
 ## Rules that never bend
 

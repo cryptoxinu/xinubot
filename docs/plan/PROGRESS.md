@@ -99,6 +99,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds |
 | L18a | Credential broker: stored credentials | todo | | | | | | | | Tier 1 stays off until its audit passes and accepted risk 14 is accepted |
 | L18b | Credential broker: standing grants and codes | todo | | | | | | | | Off until its own audit passes and the owner signs its own policy item |
+| E11 | A Mac of its own on the host | todo | | | | | | n/a | | On the host, with the owner's go-ahead for each step. Part of no gate; must be `done` before L60a |
 
 ## Phase 5: phone polish and extension
 
@@ -113,6 +114,8 @@ Ends with the milestone "Extended".
 | L27 | Skills and self-improvement | todo | | | | | | | | The scheduled learn loop is built last in the lane |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Last in the phase. Built only if the owner asks; otherwise `dropped` |
+| L60a | The bot's Mac: the machine | todo | | | | | | | | Needs E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |
+| L60b | The bot's Mac: its screen and hands | todo | | | | | | | | After L60a, L29, L30b and L54a |
 
 ## Phase 6: reach
 
@@ -125,7 +128,7 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
 | L33 | Hardening and release | todo | | | | | | | | Needs every lane that is not `dropped` or waiting on demand |
-| L31 | The agent's own computer | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The macOS guest tier also waits for the licence question |
+| L31 | The container for untrusted code | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The bot's Mac is L60 |
 | E2 | Runtime lane | todo | | | | | | n/a | | On demand, with L32 |
 | L32 | Runtime lane build | todo | | | | | | | | On demand; `dropped` if no vendor passes E2 |
 
@@ -156,13 +159,16 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 7 | Go-ahead to run the browser and packaging spikes on the host | E3, E6 |
 | 8 | A backup destination, a place off the host for the recovery key, and the full drill within 7 days of the first real account | L34, the Phase 2 gate |
 | 9 | Signed acceptance of accepted risk 14 (`04-security.md`, section 6): a password passes through the daemon while it is typed into a page. Signed once, before any Tier 1 use | Tier 1 (L18a) |
-| 10 | For each of the container tier, the macOS guest and the vendor runtimes: a real task that failed without it. For the guest also whether Apple's licence terms allow this use on this Mac | L31, E2, L32 |
+| 10 | For each of the container tier and the vendor runtimes: a real task that failed without it | L31, E2, L32 |
 | 11 | A person's reading of each vendor's current terms, with the date | E2, L32 |
 | 12 | A separate signed policy item that turns on standing credential grants and code reading, after the L18b audit | Tier 2 and codes (L18b) |
 | 13 | A review of 30 drafts on the phone, five for each of six audiences, once at each of two gates. For channels not connected yet, pasted samples are needed first | The Phase 2 gate and the Phase 3 gate |
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
 | 16 | The other Mac that desktop control runs on, and one real task for it | E4, L29, L30 |
+| 60 | Go-ahead for spike E11 on the host, one step at a time; one download of Apple's restore image and 90 GB of free disk while it runs; ten minutes at the host's own screen; the picture opened once on the phone | E11 |
+| 61 | Confirmation of Apple's licence sentence for a macOS guest, shown in Xinu Host before the first guest is made: personal, non-commercial use on a Mac the owner owns | L60a |
+| 62 | Only if E11 fails, or the host's memory allows no guest: whether to give the bot a second Mac of its own | L60 |
 
 ## Notes for the next session
 

@@ -38,7 +38,7 @@ These are the rules every lane is judged against. They come from the failures fo
 4. **Nothing consequential happens twice.** Every side effect has an id written before it is attempted. After a crash
    the daemon reconciles or asks; it never blindly retries a send or a write that timed out.
 5. **Idle costs nothing.** No model call without a trigger. No browser without a lease. No virtual machine without a
-   task. Scheduled checks are plain code until something needs a model.
+   lease or the owner's own tap. Scheduled checks are plain code until something needs a model.
 6. **The prefix is frozen.** Tools, harness rules, owner profile, bot identity and bot memory are built once per session
    in a fixed order and stay byte-identical so the provider cache holds. Everything that changes rides on the newest
    message.
@@ -86,6 +86,7 @@ These are the rules every lane is judged against. They come from the failures fo
   cred.*   system.*        watchdog)
 
   Optional nodes (later): the same helper on another Mac, dialling in to xinud on a connection of its own
+  The bot's Mac (Phase 5): a macOS guest run by xinu-vm inside Xinu Host; its one link ends at the filtering proxy
 ```
 
 ### 3.1 xinud, the daemon
@@ -157,7 +158,7 @@ These are the rules every lane is judged against. They come from the failures fo
 - **One way out.** Chrome is started with a filtering proxy inside `xinud` as its only route, with QUIC off and WebRTC
   limited to the proxy. The proxy resolves names itself, refuses private and loopback addresses, keeps the egress log,
   and needs a per-launch credential, so other accounts cannot use it. The same filter serves page fetches, connector
-  children, vendor runtimes and the container tier, whose sandboxes deny any other network access. A local model
+  children, vendor runtimes, the container tier and the bot's Mac, which have no other route. A local model
   endpoint is an explicit entry on the allow list. Spike E3 and the security tests prove that a page has no other route.
 - **A new Chrome version** gets a five-second check at its first launch. If it fails the browser is off, health says
   why, and the web ladder ends one rung earlier.
@@ -214,7 +215,7 @@ These are the rules every lane is judged against. They come from the failures fo
   ledger/                 revocations.jsonl: purges and device revocations
   workspaces/<run>/       scratch for a run, swept after the run is archived
   profiles/<space>/       one browser profile per space
-  runtimes/  vm/          vendor runtime state and virtual machine images (later tiers)
+  runtimes/  vm/<space>/  vendor runtime state; the disk and the copies of the bot's Mac (section 10)
   logs/                   egress.jsonl, automations/ (readable run logs)
 ```
 
@@ -794,7 +795,7 @@ source is an account like any other, so actions and triggers can refer to it.
 
 **Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (the
 owner's other Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
-machine** if one is ever built, and the host's own session only when the owner has chosen to leave it unlocked. A host
+machine** (the bot's Mac, below), and the host's own session only when the owner has chosen to leave it unlocked. A host
 is normally locked, and macOS refuses synthetic input in that state. The owner's own input on a machine pauses control
 of that machine, so background work is the aim only on a node or virtual machine the owner is not using. One actor
 controls a desktop at a time. One `computer` tool schema serves all three, with element references first and pixels
@@ -804,12 +805,38 @@ second.
 xinud over the private network on a connection of its own, declares the namespaces it offers, and never receives the
 event stream. Using the phone as a node, with its camera, microphone and location, is "Later" and has no lane.
 
-**The agent's own computer** is three things of increasing weight: a sandboxed workspace folder with a shell that can
-only write there; a Linux container; and a macOS virtual machine. The last two are each opened only when a real task has
-failed without them. Code the bot writes itself runs in the workspace. So does a package once the owner approves it: the
-first use asks, naming the package, version and source. **Untrusted code**, which is code from a file labelled untrusted
-or a third-party build the owner has not approved, runs only in the container and is refused as `unsupported` until that
-tier exists.
+**The bot's own computer** (R-220 to R-226, D70 to D72). A bot has two computers that the owner can open, watch and
+take over. Both fill the one interface of the view and need no screen of their own in the apps.
+
+- **The browser** is the first: the real Chrome of section 3.3, one for each space, there as soon as the browser is.
+  Its picture is Chrome's own screencast of a tab, and the owner's input goes back through Chrome's input calls.
+  Nothing captures the host's screen, so it works while the host is locked. Chrome is started with three switches
+  that keep a hidden window painting; without them a page on the locked host paints nothing and there is no picture.
+- **The bot's Mac** is a macOS guest on the host, run by `xinu-vm`: our own small program inside Xinu Host, on Apple's
+  Virtualization framework, with no third-party tool. It gives what a browser cannot: real Mac apps and their files,
+  an app's window worked while the host is locked, a file from outside opened in a real app far from the owner's own,
+  sign-ins and settings that last from one task to the next, and a state the owner can set back.
+- **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. It
+  starts in under half a minute, and only while the host's memory pressure is normal and enough memory is free;
+  otherwise the answer is `host_busy` and nothing starts. It shuts down ten minutes after the last use. Asleep it
+  costs disk and nothing else.
+- **Its walls.** The guest's one link ends at the filtering proxy. Nothing is shared with the host, no key enters it,
+  files pass as blobs through one folder, and all it returns is `untrusted`. A helper inside it, the same signed app
+  in the role `vm`, gives the picture, takes the input and carries the desktop operations. The judge of control stays
+  on the host.
+- **Count.** Apple's licence allows two guests on a Mac, for personal use and for development. They are counted for
+  everybody on the host. An installation hosted for another person has the browser and no guest (D72).
+- **What it cannot do.** Apple offers no App Store, media purchases or Wallet in a guest. Sound is not sent in this
+  version. A host under 24 GB of memory gets no guest.
+- **The way out.** Where a guest cannot be, the bot's Mac is a second Mac the owner gives it, paired as a node. A
+  Linux desktop is not built: it runs none of the owner's apps, and sites treat it worse than the real Chrome.
+
+**The container.** Code runs in one of two places. Code the bot writes itself runs in the workspace: a sandboxed
+folder with a shell that can only write there. So does a package once the owner approves it: the first use asks,
+naming the package, version and source. **Untrusted code**, which is code from a file labelled untrusted or a
+third-party build the owner has not approved, runs only in a Linux container (lane L31). The container has no screen
+and is no computer of the view. It is built only when a real task has failed without it, and until then such code is
+refused as `unsupported`.
 
 ## 11. Proactivity
 
@@ -876,6 +903,7 @@ tier exists.
 | Signatures other than sends | at most 8 on a scripted day in week 1 and 3 in week 6 |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
+| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: resident at most its size plus 2 GB, and at most 5 percent of one core when idle; first picture within 30 seconds of the tap; no start while the host's memory pressure is not normal |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 
@@ -899,6 +927,8 @@ owner interventions.
 - Automating Apple Passwords, or reading from it. Standing grants for group texts.
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
+- A Linux desktop as a computer the owner watches. A third-party virtual machine tool. A cloud machine for a bot.
+  A guest kept warm, or one saved to disk between uses. A guest for a hosted person.
 - Any use of a subscription login outside the vendor's own runtime. A general unsandboxed host shell as a default.
 
 ## 15. Operating it

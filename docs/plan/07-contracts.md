@@ -326,6 +326,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
 | `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
+| `GET /computers/{id}/copies`, `POST /computers/{id}/copies` | For a bot's Mac (lane L60): the copies of its disk, each with name, time and run; `{name}` takes one under a name of the owner's, two at most. Going back to a copy has no route: it is done at the Mac (R-225) |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
@@ -672,6 +673,12 @@ interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Res
 Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
 -> ActResult; func stop() async }`.
 
+**A bot's own computer** (R-220 to R-226). Two sources fill `ComputerSource`: `browser`, registered by lane L17, with
+the ids `cmp_browser_<space>`; and `mac`, registered by lane L60, with the ids `cmp_mac_<space>`. For the source `mac`,
+`asleep` means that the guest is off, a `start` may take 30 seconds and shows as `starting`, and `reason` may be
+`host_busy` or `disk_low`. The life of a bot's Mac (its checks, start and stop, copies) is the interface `OwnMac` in
+the brief of L60; no other lane calls it. The Linux container of L31 is no computer and is on no list.
+
 A `GrantBody` with `tool: mcp:<server>`, `operation: disclose` and the server's `account` as subject answers step 7 (c)
 for every call to that server and never allows an effect by itself (R-027). Before each model request the engine checks
 the labels of the whole context against the provider list of every space in them (R-029). Provider policy, disclosure
@@ -694,6 +701,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
+| `vm` | `precheck(space, op)`, `start(space, by)`, `stop(space, force?)`, `status`, `copy(space, name)`, and for the view the calls of `ComputerSource` one for one. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication (R-222, R-225). The helper inside a guest is a paired device of the role `vm` and offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else. Built in lane L60 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
 
 **Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
@@ -743,6 +751,9 @@ components and states.
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
 `disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
+
+`host_busy` joins the list with lane L60: the host's memory keeps a bot's Mac off for now. It is retryable, and nothing
+was started.
 
 `stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,
 that a name matches more than one person, account or conversation; `superseded`, that the draft was edited or a newer
@@ -899,6 +910,10 @@ default that one lane alone uses is stated in that lane's brief.
 | Free disk floor; workspace sweep | 5 GB, except that a question of the owner is answered while 500 MB are free, without new files or browser; 7 days after the run ends |
 | Backup retention | 14 daily and 8 weekly sets; sets older than a purge go within 7 days unless the owner keeps them |
 | Restore drill | within 7 days of the first real account, then every 90 days; from day 8 no further account until one drill has passed |
+| A bot's Mac: size by the host's memory (R-222) | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 60 GB |
+| A bot's Mac: start and stop | starts only at normal memory pressure, with available memory of its size plus 6 GB and 30 GB of free disk (90 GB to create); `host_busy` is tried again every 60 seconds for 30 minutes; hello within 180 seconds; stops 10 minutes after the last lease and the last viewer |
+| A bot's Mac: copies | `setup`, `before_run`, and two named by the owner |
+| The picture of the browser and of a bot's Mac | JPEG at quality 60; the screen of a bot's Mac is 1,440 by 900 points |
 
 ## 12. The data folder
 
@@ -916,7 +931,7 @@ touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_adm
 | `ledger/revocations.jsonl` | Every purge tombstone (ids and salted digests, never content), device revocation, dropped or replaced approval key, switching off of approval on the host's Mac, deletion seen at a service, forget and undone forget (kinds `purge`, `device`, `key`, `host_approval`, `service_delete`, `forget`, `forget_undone`), numbered by `n`; copied encrypted to the backup destination after each change and applied before a restored daemon accepts a connection (R-043) | metadata | no |
 | `profiles/<space>/` | The agent's browser profile for one space (R-061) | content | no |
 | `runtimes/` | Vendor programs, their sessions (which hold conversation text) and container images | content | no |
-| `vm/` | Virtual machine disk images | content | no |
+| `vm/<space>/` | A bot's Mac: its disk, its start files and its copies (lane L60). In no backup set | content | no |
 | `run/` | Sockets and the writer's lock file | metadata | no |
 | `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, a snapshot from before an update; a purge deletes the snapshot at once | content | no |
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |

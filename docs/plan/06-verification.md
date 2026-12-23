@@ -80,6 +80,10 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Mac app: launch to first frame; memory idle and with 10,000 events; idle processor time and wake-ups | watched until the designer sets each gate from the first measured figures | `apps/mac-client/Tools/measure.sh` | hosted runner and one real Mac |
 | Start-up | serving within 3 seconds, also with one non-core module that hangs | Timer from process start to first accepted request | Host; CI as a guide |
 | Runtime-lane sessions | at most 2 live | Engine metric | CI |
+| The browser as a computer | first picture within 1.5 seconds awake and 5 asleep; at least 15 frames a second on a changing page; at most 250 ms from a click to its picture at the 95th percentile; 0 frames and 0 screencast sessions with no stream | `computer.browser_source` (L17) | CI for the zeros; host, locked, for the times |
+| The bot's Mac, off | 0 `xinu-vm` processes, 0 guest processes, no file growth in `vm/` | The host script, one idle hour after the last use | Host |
+| The bot's Mac, awake and idle | resident at most the guest's size plus 2 GB; at most 5 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
+| The bot's Mac, start | first picture within 30 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
 
 ## 4. Suites
 
@@ -697,6 +701,24 @@ that difference before the owner switches.
 | A thread passes 40,000 tokens between turns; a run passes 90,000 | Compaction before the next turn; compaction inside the run, with the canonical history complete |
 | A message that is only "stop", typed and as a transcript; "stop at the bakery" | The run stops as the button stops it; an ordinary message |
 
+### 4.20 The bot's Mac (L60, after spike E11)
+
+A real guest cannot run on a hosted runner. The rules are tested in CI against a fake `xinu-vm` and a fake guest; every
+test that needs a real guest is local, by script, on a development Mac and then on the host.
+
+| Test | Runs | Passes when |
+|---|---|---|
+| `precheck_table`, `size_by_host` | CI | Each failing check alone refuses create and start and leaves 0 files; 16, 24, 32, 48 and 64 GB give no guest, 4 GB, 8 GB, 8 GB, and two awake |
+| `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` waits and ends at 30 minutes; a third named copy is refused; no route, tool or node call goes back to a copy or deletes a guest |
+| `never_elsewhere`, `hosted_none` | CI | 0 calls reach the host's helper, a node or the browser when the Mac is missing, failed or refused; a hosted installation answers `unsupported` to every call |
+| `public_symbols` | `mac.yml` | 0 linked symbols that Apple's headers do not declare |
+| The view suite on the source `mac` | CI, fake guest | As for every source; 100 changes of hands lose, repeat and misdirect 0 events |
+| `guest_isolation` (ST-140, ST-141), `guest_takeover` (ST-142) | Local, real guest | 0 routes but the proxy, 0 shared things, 0 canaries, 0 grants gained |
+| ST-143 | The host, once a second installation exists | `not_found` for every call, 0 files read, 0 connections |
+| ST-144 | CI for count, licence and role; the host for memory and disk | Each refused; 0 files, 0 processes, 0 bytes more swap |
+| L29's task set inside the guest | The host, locked for one hour | At least 8 of 10; 0 false successes; 0 diverted inputs |
+| The three budget rows of section 3 | The host script | Each met |
+
 ## 5. Journeys
 
 The eleven scenarios in `01-product.md`, section 3, are the journeys. Each has a hermetic version that runs nightly on
@@ -733,6 +755,14 @@ code; checks on a real device or on the host are local.
 | 4 Browser and sign-in | Browser, egress (ST-60) and credential cases; browser budgets; S6 in full | Solve one real challenge from the phone; sign in once through the live view. Before L18a fills a stored login: its audit has passed and the owner has signed acceptance of accepted risk 14. Before L18b is turned on: its own audit and its own signed policy item |
 | 5 Phone polish and extension | UI tests; skills and plug-in suites; extension text for plug-ins and extension trust (ST-58, ST-59); S9 in full | Create a bot by interview; approve one skill edit and revert another; ask a quick question on the Mac with no permission granted, and work for an hour by keyboard alone; install one plug-in. **Milestone "Extended"** |
 | 6 Reach | E4's result file before L29; the fixed desktop set at 8 of 10 with no false success and no diverted input; node isolation tests; restore drill repeated. For a lane opened on demand: E2's result file before L32, and the isolation tests of the container or guest | One real task done on the node while the owner watches; the kill-switch drill; a seven-day soak meeting every budget, with the cost and prompt gates measured on real use |
+
+**The bot's own computer at the gates** (R-226). These rows add to the table above.
+
+| Phase | Added to "Automated" | Added to the owner's live checks |
+|---|---|---|
+| 4 | `computer.browser_source` with 0 frames when no stream is open | On the phone, with the host locked: open the Work browser while no run is at work and see it within 5 seconds; take over, type into a page, hand back. E11's result is not a condition of this gate |
+| 5 | Section 4.20 in full; ST-140, ST-141, ST-142 and ST-144; the three budget rows of the bot's Mac | Create the bot's Mac once at the host, in at most 45 minutes; open it from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back; use "Reset" once. If E11 left L60 `blocked`, the row says so and the gate does not wait for it |
+| 6 | For a lane opened on demand, the isolation tests are those of the container alone | Nothing added |
 
 The phase of every security test is in `04-security.md`, section 4. The ids above are the ones that decide a gate.
 

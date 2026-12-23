@@ -201,9 +201,9 @@ pass or fail (R-073, R-092).
 | 1 | Core | L01 to L08, L09a, L09b, L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
 | 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices, set up in one evening from one screen. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. The build has proven a full restore on a clean account before any real data, and the owner's own backup set has passed a light test before the first real account is connected (R-118). |
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs, a wiki the bots keep. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
-| 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
-| 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on the owner's other Mac, hardening, the soak. The container tier, the macOS guest and the vendor runtimes are each opened only when a real task has failed without them (R-126). |
+| 4 | Browser and sign-in | L17, L18a, L18b, E11 | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. The browser is the bot's first computer: the owner opens it, watches and takes over (R-221). Spike E11 tries a Mac of the bot's own on the host. |
+| 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c, L60a, L60b | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. The bot's Mac: a macOS guest the owner opens, watches and takes over like the browser (R-222). **Milestone "Extended"**. |
+| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on the owner's other Mac, hardening, the soak. The container tier and the vendor runtimes are each opened only when a real task has failed without them (R-126). |
 
 **The E5 condition.** If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17
 moves into Phase 3 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. The
@@ -218,9 +218,14 @@ audiences, with pasted samples where the channel is not connected yet. At the Ph
 with exemplars that then come from texts, and from Slack or pasted samples (R-146). No count from later use replaces or
 repeats it (R-119).
 
-**On demand.** L31 (container tier and macOS guest) and E2 with L32 (vendor runtimes) stay `todo` until the owner names
+**On demand.** L31 (the container) and E2 with L32 (vendor runtimes) stay `todo` until the owner names
 a real task that failed without them. The designer records the task in the row and opens it. At the Phase 6 gate a row
 still without such a task becomes `dropped`, and the soak does not wait for it.
+
+**The bot's own computer** is not on demand: the owner asked for it (R-226). Its first form is the browser, which lane
+L17 registers as a computer of the view in Phase 4. Its second is the bot's Mac, lane L60, in Phase 5: L60a after
+spike E11, L60b after L29, L30b and L54a, which R-191 brings to the start of that phase. If E11 fails, L60 is `blocked`
+and a second Mac given to the bot takes its place; no weaker machine does.
 
 **Both suites.** Google and Microsoft 365 are both built in L36a, L20a, L20b and L21, since the owner has accounts at
 both. Slack (L22) is built and gated without a real workspace, which is connected when the owner has access (R-146).
@@ -238,6 +243,9 @@ message. Detailed evidence stays in the private research folder (R-092). Test su
 contract suite, the E7 reconnect test, the E4 task set) move into the lane that uses them. The rest of a spike's code is
 deleted when its result is recorded.
 
+E11 runs in Phase 4 on the host, with the owner's go-ahead, before lane L60a opens. It is part of no phase gate
+(R-226).
+
 | # | Question | Method | Pass, and what it decides |
 |---|---|---|---|
 | E1 | Which provider library sits behind `ModelClient`? | Write the contract suite. The baseline is streamed text, tool calls (parallel ones included) and streaming with interruption, plus usage accounting, error mapping and catalogue listing. Optional capabilities (`images`, `cache`, `native_search`, `reasoning`) are tested only where the route advertises them. Run both candidates against Anthropic, OpenAI, Google and one OpenAI-compatible endpoint, with real keys, under a 5 dollar cap. | One library passes every baseline case on all four and every optional case that is advertised; anything else is reported `unsupported`. Decides D06. Also records the cache behaviour per provider. |
@@ -247,6 +255,7 @@ deleted when its result is recorded.
 | E7 | Does the phone path hold, and how is the app delivered? | A minimal phone app: pair by QR, connect over the private network, send a message, drop the connection, resume by cursor, receive an encrypted push and decrypt it. Rehearse both distribution routes: a TestFlight upload from hosted CI, and a build signed for a registered device on the owner's Mac. Test on mobile data with the app suspended. | Zero lost or duplicated messages in 200 forced disconnects; the thread is right within two seconds of reconnecting; every delivered push decrypts, and its delay is recorded but not gated; a build from each route installs, pairs and syncs, and its expiry date can be read. Decides D22 and D23 details. |
 | E4 (Phase 6, before L29) | Which desktop engine? | Ten fixed tasks in three apps on an unlocked Mac, each candidate behind the same `DesktopDriver` protocol. Score the criteria in D17. | A written score table and a pick. The pick completes at least 8 of the 10 tasks, with no false success and no diverted input. L29's gate uses the same set and the same mark. Decides D17. |
 | E2 (Phase 6, on demand, before L32) | Is the runtime lane worth building? | The owner reads each vendor's current terms first. Then drive two vendor runtimes over ACP with their own tools off and only a stub MCP server. Measure memory per session, cold start, resume, and whether every tool call can be routed through the MCP server. | At or under 1.2 GB per session; resume works; no built-in tool can bypass the MCP server; the tool list can be read or fixed by configuration; the installed copy can be selected (R-068). Judged vendor by vendor. Decides whether lane L32 is built and for whom. |
+| E11 (Phase 4, before L60a) | Can a macOS guest on this host be the bot's Mac? | On the real host, from the installation's own session: a small program on Apple's Virtualization framework creates a guest from Apple's restore image, starts and stops it while locked and after a restart, links it to a test proxy and to nothing else, and sends its picture to a phone and input back by three documented ways. Measure memory at 4 and 8 GB, calm and busy, start times, disk and a copy. With the owner: what signs in inside. | A guest starts 10 times in 10 while locked. An administrator inside it finds 0 routes but the proxy. One way to the picture gives 15 frames a second within 250 ms, with no prompt that comes back. Decides the link, the way to the picture and the sizes of L60 (D70, D71). If it fails, L60 is `blocked` and a second Mac is the way (R-226). |
 
 ## 6. Lanes
 
@@ -331,6 +340,8 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 | L27 | Skills and self-improvement | L | L07, L11, L12, L19a | The `SKILL.md` loader with precedence, the `skill` tool, self-authoring with diff cards and rollback, built-in skills, the bot designer, and last in the lane the scheduled learn loop in report mode. | A skill written elsewhere loads unchanged; a self-edit is one revertible commit; the learn loop changes nothing without consent. |
 | L28b | Plug-ins | M | L27, L28a | Plug-in folders, imports, the itemised trust screen, digest pinning, catalogue files the owner adds by hand. Plug-in hooks are listed as unsupported and never run. Executable plug-in parts stay off until L31 turns them on. | An unpinned remote source is refused; a hook in a plug-in is shown and never run; an executable part answers `unsupported` before L31. |
 | L25c | Phone app, full: optional surfaces | S | L24, L25a | Widgets, share extension, Live Activities, quick capture. Built only if the owner asks; otherwise the row becomes `dropped`. | The background and push matrix on a real device; shared app data holds only what the owner turned on. |
+| L60a | The bot's Mac: the machine | M | E11, L03, L06, L08, L16 | `xinu-vm`, our own program on Apple's Virtualization framework: the owner creates one macOS guest at the Mac; checks of count, licence, memory and disk; start for a lease or the owner, stop when idle; the link that ends at the proxy; copies, going back and reset. | A guest is made in at most 45 minutes and starts 10 times in 10 within 30 seconds while the host is locked; 0 routes but the proxy from inside; 0 processes an idle hour later; a start under memory pressure answers `host_busy` and starts nothing. |
+| L60b | The bot's Mac: its screen and hands | M | L60a, L29, L30b, L54a | The helper inside the guest as a node of the role `vm`; the source `mac` of the view with picture and input; the guest as a machine for the `computer` tool; files in and out through one folder. | The view suite passes on the source `mac`; first picture within 30 seconds of a tap on a Mac that was off; L29's task set in the guest with the host locked, at least 8 of 10; a program that owns the guest finds 0 keys and 0 routes. |
 
 ### Phase 6: reach
 
@@ -339,7 +350,7 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 | L29 | Desktop control | L | E4, L06, L08 | `desktop.*` in the helper behind `DesktopDriver`, the `computer` tool with references first, adapters for each vendor's computer-use tool, the agent cursor, takeover detection, stop, the full readable window in every card and digest (R-105). | At least 8 of 10 on the fixed task set from E4, with no false success and no diverted input; owner input pauses the agent within 200 ms; a stale target stops the action; a window that changed between card and click stops it, and one that code cannot read leaves the click to the owner. |
 | L30 | Nodes | M | L29 | The helper on a second Mac dialling in on `WS /node`, node pairing and revocation, per-node namespaces and the screen grant. | A revoked node is refused; a run names the machine in every approval. |
 | L33 | Hardening and release | M | every lane that is not `dropped` or waiting on demand | The restore drill repeated on a clean account now that every lane exists, both release workflows hardened, the update check and update flow for Xinu Host and the Mac chat app, the kill-switch drill, the seven-day soak with the metrics table. | Restore on a clean account reproduces state with deletions applied; an older, unsigned or altered update is refused; the soak meets every budget in the architecture, section 13. |
-| L31 | The agent's own computer (on demand) | M | L07, L16; the macOS guest tier also L29, L30 | The Linux container tier, the only place untrusted code runs; the macOS virtual machine tier, each opened on its own when a real task has failed without it, the guest only if its preconditions hold. Turns on the executable plug-in parts of L28b in the container. | Container code cannot reach host services or the network except through the proxy; a missing guest is reported, never replaced by the host; an executable plug-in part runs in the container and nowhere else. |
+| L31 | The container for untrusted code (on demand) | M | L07, L16 | The Linux container, the only place untrusted code runs, opened only when a real task has failed without it. It has no screen; the bot's Mac is L60. Turns on the executable plug-in parts of L28b in the container. | Container code cannot reach host services or the network except through the proxy; a missing guest is reported, never replaced by the host; an executable plug-in part runs in the container and nowhere else. |
 | L32 | Runtime lane (on demand) | M | E2, L05, L28a | The ACP client, Xinu's MCP server for children, session caps and idle stop, the provider switch summary. | Every tool call from a vendor runtime passes through the policy engine; at most two live sessions. |
 
 ### Who owns what
@@ -381,6 +392,8 @@ One lane owns each shared piece. The others use it through its interface and do 
 | Wiki pages | L38 | L12 owns facts, recall, forget and purge, and calls the wiki's `PurgePlace`; L20a owns reading mail |
 | Importers | L15 (the earlier assistant, exported bot folders, another product's bot template), L11 (recipes), L28b (extensions) | Imports are data. Imported code never runs outside the container tier |
 | Egress proxy | L16 | L17, L28a, L31 and L32 route through it |
+| A bot's own computer: which machine it is, its life, where its picture comes from and where input goes | L17 for the browser, L60 for the bot's Mac | L54 owns the view and the rules of taking over, L29 the desktop operations. L60 also routes through the egress proxy |
+| Virtual machines on the host | L60 (`xinu-vm`) | No other lane starts a guest, and no lane ships a virtual machine tool. L31 has the container alone |
 | Backup, restore, revocation ledger, loss checklist | L34 | L12 supplies purges and forgets, L02 device revocations; L33 repeats the drill, and Xinu Host prints the list |
 | Generated inventory | L01 | Every lane that changes the schema regenerates it |
 | Release workflows | L08 first notarised Mac build, L09b first phone build | L33 hardens both and adds the in-app update check |
@@ -416,14 +429,16 @@ Phase 3   L13b first: L20b, L22 and L23 need it
           L17 comes here, before L22 to L24, if the E5 condition holds
           Milestone "Daily"
 Phase 4   L17 (E3) -> L18a -> L18b
+          E11 on the host, at any time in this phase; L60a waits for it
 Phase 5   L25a -> L25b
              |-> L26
              \-> L35b (after L25b)
           L27 -> L28b
           L25c last (optional)
+          L60a (E11) -> L60b (L29, L30b and L54a too)
           Milestone "Extended"
 Phase 6   E4 -> L29 -> L30 -> L33 (every lane that is built)
-          on demand: L31 container tier; L31 macOS guest (after L30); E2 -> L32
+          on demand: L31, the container; E2 -> L32
 ```
 
 At most three lanes or slices are open at once, so audits keep pace and merge conflicts stay small. When more than three
@@ -442,6 +457,8 @@ could start, take them in the order of the rows in `PROGRESS.md`.
 | Channels come before the browser, so pages that need one stay out of reach until Phase 4 | Phase 3 questions end with every rung failed | The bot returns what it has with a list of what failed. L17 can be moved only through the E5 condition or a change request. |
 | Stored credentials are not wanted after all | The owner does not sign the acceptance of accepted risk 14 | Tier 0 sign-in from L17 stays. Tier 1 and Tier 2 remain off, and nothing else depends on them. Tier 2 also needs its own signed policy item. |
 | A vendor changes subscription terms | The reading of the terms before E2, and again before L32 | L32 is built only on demand and nothing else depends on it. |
+| The host has too little free memory for the bot's Mac beside its other work | E11's memory figures; `host_busy` in health | A guest starts only at normal pressure and is never forced. A smaller guest, a calmer hour, or a second Mac given to the bot. The browser stays the bot's computer meanwhile. |
+| A guest cannot be linked to the proxy alone, or its picture needs a prompt that comes back | E11 fails on the link or on the picture | L60 is `blocked` and nothing weaker takes its place. A second Mac as a node is the way (R-226). |
 | The style gate cannot be met by a cheap model | The owner's 30-draft review at the Phase 2 gate | Pin a stronger writing model for outward text only. |
 | A day of use costs more than the owner accepts | The scripted normal day nears 3.25 dollars, or the usage screen's date for a limit moves forward | The gates on the day and on the trace with gaps; shorter digests; the cheaper background model for more jobs. Starter bots talk with the middle model, and the strongest only writes messages to other people. A stronger talking model is the owner's own switch, for one thread or one bot, with its cost shown. |
 | The owner gives up in the first evening | Journey S11 passes its taps or minutes | The first answer comes before any account; the last three rows of "Set up" can wait. |
