@@ -6,10 +6,10 @@ import { SWEEP_AGE_MS } from '../../src/store/blobs.ts';
 import type { CardContent } from '../../src/store/index.ts';
 import { NO_LABELS, type TempStore, codeIs, tempStore } from '../support/temp-store.ts';
 
-const upload = async (s: TempStore, words: string): Promise<string> =>
+const upload = async (s: TempStore, words: string, labels = NO_LABELS): Promise<string> =>
   (
     await s.blobs.put([Buffer.from(words)] as never, {
-      ...{ mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS, maxBytes: 100 },
+      ...{ mediaType: 'text/plain', origin: 'agent', labels, maxBytes: 100 },
     })
   ).sha256;
 const put = (s: TempStore, threadId: string, content: CardContent, labels = NO_LABELS): string =>
@@ -59,6 +59,25 @@ test('cards.labels: an update adds labels and never takes one away', (t) => {
     tx.updateCard(id, { labels: more, body: { prompt: 'Which one?', allowFreeText: true } }),
   );
   assert.deepEqual(now(), { ...labels, spaces: ['home', 'work'], privateSources: ['files', 'mail'] });
+});
+
+test('cards.labels: a file brings its labels onto the card, when it is made and when the file changes', async (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const mail: Labels = { spaces: ['work'], private: true, untrusted: true, privateSources: ['mail'] };
+  const one = await upload(s, 'one', mail);
+  const two = await upload(s, 'two', { ...NO_LABELS, spaces: ['home'], privateSources: ['files'] });
+  const now = (id: string): unknown => JSON.parse(String(row(s, id)['labels']));
+
+  const own = { ...NO_LABELS, spaces: ['travel'] };
+  const made = put(s, threadId, { kind: 'file', body: { blob: one, name: 'one.txt' } }, own);
+  assert.deepEqual(now(made), { ...mail, spaces: ['travel', 'work'] });
+  // Without a word about labels from the caller.
+  s.store.tx((tx) => tx.updateCard(made, { body: { blob: two, name: 'two.txt' } }));
+  const all = { ...mail, spaces: ['home', 'travel', 'work'], privateSources: ['files', 'mail'] };
+  assert.deepEqual(now(made), all);
+  s.store.tx((tx) => tx.updateCard(made, { state: 'expired' }));
+  assert.deepEqual(now(made), all);
 });
 
 test('cards.body: a body that does not belong to the kind is refused and changes nothing', (t) => {
