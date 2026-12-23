@@ -18,6 +18,7 @@ const dialect: Dialect = {
     ...{ input: 'prompt_tokens', output: 'completion_tokens', total: 'total_tokens' },
     cachedRead: 'prompt_tokens_details.cached_tokens',
     cacheWrite: 'prompt_tokens_details.cache_write_tokens',
+    reasoning: 'completion_tokens_details.reasoning_tokens',
   },
   frame(raw) {
     const f = objOf(raw);

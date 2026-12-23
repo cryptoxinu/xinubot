@@ -319,7 +319,7 @@ export async function* play(c: WireCall, d: Dialect): AsyncGenerator<WireEvent> 
         >;
         const early = begun || reason !== 'refused' ? null : (d.early?.(meta) ?? null);
         yield {
-          ...{ type: 'finish', reason, usage: meter.usage(part.usage, d.counts) },
+          ...{ type: 'finish', reason, usage: meter.usage() },
           reasoned: reasoned || (part.usage.outputTokens.reasoning ?? 0) > 0,
           ...(early === null ? {} : { early }),
         };

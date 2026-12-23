@@ -22,15 +22,20 @@ const dialect: Dialect = {
   counts: {
     ...{ input: 'input_tokens', output: 'output_tokens' },
     ...{ cachedRead: 'cache_read_input_tokens', cacheWrite: 'cache_creation_input_tokens' },
+    ...{ reasoning: 'output_tokens_details.thinking_tokens', inputApart: true },
+    written: ['cache_creation.ephemeral_5m_input_tokens', 'cache_creation.ephemeral_1h_input_tokens'],
   },
   frame(raw) {
     const f = objOf(raw);
-    // The counts at the start are those of a moment; the ones that hold come with the reason to stop.
-    const last = f['type'] === 'message_delta';
+    const type = f['type'];
+    const last = type === 'message_delta';
+    // The start states the input. Its output is that of a moment, and can be more than an early refusal then has.
+    const first =
+      type === 'message_start' ? { ...objOf(objOf(f['message'])['usage']), output_tokens: null } : null;
     return {
-      content: f['type'] === 'content_block_start' || f['type'] === 'content_block_delta',
+      content: type === 'content_block_start' || type === 'content_block_delta',
       end: last && typeof objOf(f['delta'])['stop_reason'] === 'string',
-      usage: last ? f['usage'] : null,
+      usage: last ? f['usage'] : first,
     };
   },
   early({ stopDetails }) {

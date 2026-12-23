@@ -297,6 +297,42 @@ test('usage.final: only counts that come with the end and agree with each other 
       { input: 60, output: 18 },
     ],
   ]);
+  const counts = (usage: JsonObject): JsonObject => compatUsage(usage) as JsonObject;
+  const [large, small] = [counts(tokens(73, 11)), counts(tokens(73, 4))];
+  const only = counts({ prompt_tokens: 73 });
+  const thought = (reasoning_tokens: number): Json =>
+    counts({ ...tokens(73, 11), completion_tokens_details: { reasoning_tokens } });
+  await bills(t, 'openai_compatible', [
+    ['a lower count behind one that leaves it out', [text('a'), stop, large, only, small], null],
+    ['a higher final count after a final one', [text('a'), stop, small, large], null],
+    ['the same counts twice', [text('a'), stop, large, large], { input: 73, output: 11 }],
+    ['counts that a last piece leaves out', [text('a'), stop, large, only], { input: 73, output: 11 }],
+    ['an output that was only seen on the way', [text('a', tokens(73, 1)), stop, only], null],
+    ['a total below nothing', [text('a'), stop, counts({ ...tokens(73, 11), total_tokens: -1 })], null],
+    ['a broken total', [text('a'), stop, counts({ ...tokens(73, 11), total_tokens: 84.2 })], null],
+    ['a count in words', [text('a'), stop, counts({ ...tokens(73, 11), total_tokens: '84' })], null],
+    ['more reasoning than output', [text('a'), stop, thought(49)], null],
+    ['reasoning within the output', [text('a'), stop, thought(9)], { input: 73, output: 11 }],
+    [
+      'more from the cache than was sent',
+      [text('a'), stop, counts({ ...tokens(73, 11), prompt_tokens_details: { cached_tokens: 74 } })],
+      null,
+    ],
+  ]);
+  const answered = (usage: JsonObject): Json[] => [
+    { type: 'response.created', response: { id: 'r', created_at: 1, model: 'main' } },
+    { type: 'response.output_item.added', output_index: 0, item: { type: 'message', id: 'm' } },
+    { type: 'response.output_text.delta', item_id: 'm', output_index: 0, content_index: 0, delta: 'a' },
+    { type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'm' } },
+    { type: 'response.completed', response: { usage } },
+  ];
+  const both = { input_tokens: 73, output_tokens: 11, total_tokens: 84 };
+  await bills(t, 'openai', [
+    ['a whole one', answered(both), { input: 73, output: 11 }],
+    ['a total below nothing', answered({ ...both, total_tokens: -1 }), null],
+    ['a broken total', answered({ ...both, total_tokens: 84.2 }), null],
+    ['more reasoning', answered({ ...both, output_tokens_details: { reasoning_tokens: 49 } }), null],
+  ]);
   const part = (words: string, output: number | null, finishReason?: string): Json => ({
     candidates: [
       {
@@ -312,9 +348,20 @@ test('usage.final: only counts that come with the end and agree with each other 
           },
         }),
   });
+  const thinking = (frame: Json, more: JsonObject): Json => {
+    const f = frame as { usageMetadata: JsonObject };
+    return { ...f, usageMetadata: { ...f.usageMetadata, ...more } };
+  };
   await bills(t, 'google', [
     ['an end without counts', [part('a', 1), part('b', null), part('', null, 'STOP')], null],
     ['an end with them', [part('a', 1), part('b', 7, 'STOP')], { input: 50, output: 7 }],
+    [
+      'reasoning beside the answer',
+      [thinking(part('a', 11, 'STOP'), { thoughtsTokenCount: 6, totalTokenCount: 67 })],
+      { input: 50, output: 17 },
+    ],
+    ['a total below nothing', [thinking(part('a', 11, 'STOP'), { totalTokenCount: -1 })], null],
+    ['two ends that differ', [part('a', 4, 'STOP'), part('', 11, 'STOP')], null],
   ]);
   const block = (words: string): Json[] => [
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
@@ -328,6 +375,22 @@ test('usage.final: only counts that come with the end and agree with each other 
   await bills(t, 'anthropic', [
     // The input was stated at the start and the output at the end, as documented.
     ['two halves', [...block('hello'), end({ output_tokens: 6 }), over], { input: 1, output: 6 }],
+    [
+      'two ends that differ',
+      [
+        ...block('hello'),
+        end({ output_tokens: 11 }),
+        end({ input_tokens: 1 }),
+        end({ output_tokens: 4 }),
+        over,
+      ],
+      null,
+    ],
+    [
+      'more reasoning than output',
+      [...block('hello'), end({ output_tokens: 6, output_tokens_details: { thinking_tokens: 7 } }), over],
+      null,
+    ],
     ['a count without an end', [...block('hello'), end({ output_tokens: 6 }, null), over], null],
   ]);
 });
