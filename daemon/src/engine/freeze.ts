@@ -68,7 +68,7 @@ export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const there = t
     .prepare(
       `SELECT id FROM actions WHERE run_id = ? AND step_id = ? AND digest = ?
-         AND state NOT IN ('refused', 'expired', 'superseded')`,
+         AND state NOT IN ('refused', 'expired', 'superseded', 'failed')`,
     )
     .get([a.runId, a.stepId, f.digest]);
   if (there !== undefined) return readAction(t, String(there['id']));
