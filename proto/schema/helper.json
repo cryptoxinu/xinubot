@@ -121,7 +121,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "value"],
-      "properties": { "name": { "type": "string", "maxLength": 200 }, "value": { "x-json": true } }
+      "properties": { "name": { "type": "string", "maxLength": 200 }, "value": { "x-json": true, "x-maxSize": 100000 } }
     },
     "SecretStoreParams": {
       "type": "object",
@@ -450,7 +450,7 @@
         "id": { "type": "string", "maxLength": 512 },
         "version": { "type": "string", "maxLength": 128 },
         "scope": { "type": "string", "enum": ["this", "all"] },
-        "changes": { "$ref": "common.json#/$defs/JsonObject" }
+        "changes": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 100000 }
       }
     },
     "CalendarDeleteParams": {
@@ -513,7 +513,7 @@
       "properties": {
         "id": { "type": "string", "maxLength": 512 },
         "version": { "type": "string", "maxLength": 128 },
-        "changes": { "$ref": "common.json#/$defs/JsonObject" }
+        "changes": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 100000 }
       }
     },
     "RemindersResult": {

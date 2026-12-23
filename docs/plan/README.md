@@ -55,9 +55,9 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | 0 | Scaffold and spikes | Five experiments have fixed the open choices |
 | 1 | Core | Chat, files, shell, approvals and cost, on trial data only |
 | 2 | Bots that remember and sound right | The Mac app, memory, voices, backup; the "Set up" and Connections screens; one real mail account read, with drafts to review |
-| 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search, scheduled jobs and a wiki the bots keep. Milestone "Daily": it can replace the product used today for accounts reachable by API |
-| 4 | Browser, sign-in, apps and documents | Watching a bot's computer and taking over from either app; a real browser with challenge hand-off; sign-in by hand, with a login picked from Apple Passwords, or kept; the owner's Mac apps used by the best route; documents from templates |
-| 5 | Phone polish, extension and the screen | The full apps, voice, skills and plug-ins; desktop control on the owner's other Mac as the last route to an app. Milestone "Extended" |
+| 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search, scheduled jobs and a wiki the bots keep. Milestone "Daily": it can stand in for the reference product for accounts reachable by API |
+| 4 | Browser, sign-in, apps and documents | Watching a bot's computer and taking over from either app; a real browser with challenge hand-off; sign-in by hand, with a login picked from Apple Passwords, or kept; the Mac where the owner works apps used by the best route; documents from templates |
+| 5 | Phone polish, extension and the screen | The full apps, voice, skills and plug-ins; desktop control on a second Mac as the last route to an app. Milestone "Extended" |
 | 6 | Reach | Hardening, the soak. Containers, a macOS guest and vendor runtimes only when a real task has failed without them |
 
 ## Rules that never bend
@@ -85,7 +85,7 @@ parts of E3, E6 and E7 need the owner. E10 and E12 wait for Phase 4, E4 for Phas
 
 ## How this plan was made
 
-Two independent research tracks studied the product being replaced, the leading open assistants, desktop and browser
+Two independent research tracks studied the reference product, the leading open assistants, desktop and browser
 control, model access, memory systems and Apple's platform rules, and a third pass checked current facts on the web.
 Their agreements and disagreements are settled in `03-decisions.md`. A security review of the first design found 30 gaps
 and the product pass found 21; all are closed in the documents above. The whole plan was then audited by the second

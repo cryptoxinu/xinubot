@@ -57,7 +57,7 @@ The owner uses an assistant for two kinds of work:
 3. Nothing is spent without a trigger, and every cost has a named cause.
 4. Silence means nothing happened. A failure is reported.
 5. The owner can read, change and undo what a bot knows and how it behaves.
-6. The host is shared with other work. Xinu Bot uses little memory and closes what it opens.
+6. The host may be shared with other work. Xinu Bot uses little memory and closes what it opens.
 
 ### 1.3 What "better than the reference product" means
 
@@ -85,7 +85,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 an
 |---|---|---|---|---|
 | 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 137 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
 | 2 | Check a public reconstruction of that product for malware and security flaws | Part of the repository was read twice, without running it. Nothing malicious was seen in the parts read. That does not certify it as safe and shows no server behaviour. It is not built, run or copied. | 2 (rule 10) | The project log records both readings and what they covered; no build brief sends a builder to that source |
-| 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, the Mac apps the owner pays for, used by the best route first (R-190), and the owner's other Mac as a node, with its screen as the last route | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; S20 passes; a desktop task passes on a node with the agent cursor visible |
+| 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, the Mac apps the owner pays for, used by the best route first (R-190), and a second Mac as a node, with its screen as the last route | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; S20 passes; a desktop task passes on a node with the agent cursor visible |
 | 4 | Find open computer-control projects and give the agent its own computer | Research informs the design. The agent gets a sandboxed workspace. A Linux container and a macOS virtual machine follow only when a real task has failed without them. | 3.2, 10 | The workspace refuses a write outside its folder; a container or virtual machine that is built passes its own test |
 | 5 | Use any model: Claude, GPT, Gemini and open models by key | Two lanes behind one interface. Each bot has its own models and a fallback chain. | 6 | One scripted task with a tool call passes on each of the four model families; a forced capacity error moves to the fallback |
 | 6 | Study two leading open agent projects and combine their best ideas | Ideas are used behind a purpose-built core. Neither project is forked. | 2 (rule 9) | The decisions file names the ideas taken and the reasons |
@@ -576,8 +576,8 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | 47 | Cloud computer for bots | Skip | Cloud pods are out (Arch 14) | Workspace, container, optional virtual machine |
 | 48 | Watch the screen and take over | Must | A main ask of the owner; the first lane of Phase 4, in both apps | The screen "Computer": the live picture with the task, the step and what comes next; one tap to take over, with one Face ID where a site is signed in; "I'm done" to hand back (R-197 to R-199) |
 | 49 | Teach a task by recording | Later | It needs a kept record of the owner's own actions, which the view forbids by default, and the review of skills | "Show me once": a lane of its own after L27 (R-198) |
-| 50 | Shell and files on the owner's Mac | Must | Core agent work | Sandboxed workspace; no open host shell by default |
-| 51 | Desktop control of Mac apps | Must | Owner ask. It is the last route to an app, after a library and the app's own interface (row X40); start of Phase 5, after spike E4 | `computer` tool on the owner's other Mac |
+| 50 | Shell and files on the Mac where the owner works | Must | Core agent work | Sandboxed workspace; no open host shell by default |
+| 51 | Desktop control of Mac apps | Must | Owner ask. It is the last route to an app, after a library and the app's own interface (row X40); start of Phase 5, after spike E4 | `computer` tool on a second Mac |
 | 52 | Guided macOS permissions | Must | Texting, calendar and apps fail without them; Phase 2 | The screen "Permissions" in Xinu Host: one row and one button for each, in a fixed order, with a check (R-196) |
 | 53 | Approval modes | Must | Base of owner control | `read_only`, `ask`, `run_everything`; `auto_review` is row X29 |
 | 54 | Allow and always-ask rules | Must | Owner ask, with block added | Per-thing rules, `rules.yaml` |
@@ -597,7 +597,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | 59b | Reminders, Notes and Photos | Should | Useful, not critical; Photos is not planned | `apple.*` Reminders and Notes |
 | 63 | Plug-in marketplace | Skip | No marketplace (Arch 14) | Skills, connectors and plug-in folders reviewed one by one; plug-in hooks are not supported at launch and never run |
 | 64 | Custom MCP connectors | Must | Open route to other services; Phase 3, with a shipped directory that starts with the few services the owner names | Connectors behind `tool_search` and `tool_call`, found by name on the Connections screen |
-| 65 | Ready-made account connections | Must | One sign-in for mail, calendar and contacts, at Google and at Microsoft 365, with several accounts in a space (R-146); Slack, connected when the owner has access; mail is read-only in Phase 2 (R-098) | Mail, calendar and Slack tools; the Connections screen |
+| 65 | Ready-made account connections | Must | One sign-in for mail, calendar and contacts, at Google and at Microsoft 365, with several accounts in a space (R-146); Slack, connected when a workspace is there; mail is read-only in Phase 2 (R-098) | Mail, calendar and Slack tools; the Connections screen |
 | 66 | A Slack or Teams app per bot | Skip | Serves other people; the owner's Slack is row 65 | None |
 | 67 | Text the bot at its own number | Skip | The iPhone app replaces it | iPhone app |
 | 68 | Message sync through a paired phone | Skip | The host reads Messages directly | `apple.*` Messages |
@@ -672,7 +672,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X16 | Offline outbox on the phone | Must | Messages survive a lost connection | Outbox with `clientOpId` |
 | X17 | Kill switch | Must | The owner needs an instant stop | Pause, stop, isolate |
 | X18 | Dated facts that replace old ones | Must | Answers "forgets things" | Fact ledger |
-| X19 | Nodes | Must | The owner's apps are on the owner's Mac; Phase 4 without its screen, the screen in Phase 5 | Helper on the owner's other Mac |
+| X19 | Nodes | Must | The owner's apps are on the Mac where the owner works; Phase 4 without its screen, the screen in Phase 5 | Helper on a second Mac |
 | X20 | Linux container for untrusted code | Later | Adds isolation beyond the workspace; opened in Phase 6 only when a real task has failed without it. Until then untrusted code is refused | Container workspace |
 | X21 | The agent's own macOS virtual machine | Later | Opened on the same condition; also needs disk space, a licence check and network filtering for the guest | Optional virtual machine |
 | X22 | Owner's own browser tab, on request | Later | No lane; built only if the owner asks for it | Tab-scoped extension |
@@ -705,7 +705,7 @@ account (R-194, R-195):
 | Fill from Passwords | The owner picks the login from Apple Passwords with one touch, for that one use | Lane L52 |
 | A kept login | "Ask me": filled after a signed approval for each use. "By itself": at most four times a day for an ordinary site | The owner's tick "Keep it" and one signature; the audits of L18a and L18b |
 
-Phase 4 also adds the owner's other Mac as a node, app jobs and documents, so S20 and S21 pass.
+Phase 4 also adds a second Mac as a node, app jobs and documents, so S20 and S21 pass.
 
 **Extended, at the end of Phase 5,** adds the full phone app, voice, skills, the bot designer, connectors and plug-ins,
 so S9 passes; and, after spike E4, desktop control as the last route to an app. Automatic learning from use and the
@@ -805,19 +805,19 @@ table shows the answers.
 | 7 | Quiet hours and the daily notification cap | 22:00 to 07:00 local time and 8 a day. Approvals the owner is waiting for and travel reminders are exempt. |
 | 8 | How long an approval stays valid | 60 minutes for sends and writes, 5 minutes for a credential. For a draft the clock starts when the owner taps Send. An open draft is kept for 7 days after its last edit and can be reopened after that. |
 | 9 | Password storage | None at first: the owner signs in by hand, or fills one login from Apple Passwords for one use. A login is kept, in the helper's own Keychain, only with the tick "Keep it" and one signature. |
-| 10 | Where desktop control runs first | The owner's other Mac, as a node, because the host is normally locked; it is the last route to an app, in Phase 5. The virtual machine waits until a task has failed without it. |
+| 10 | Where desktop control runs first | A second Mac, as a node, because the host is normally locked; it is the last route to an app, in Phase 5. The virtual machine waits until a task has failed without it. |
 | 11 | How much live voice chat matters | Dictation until Phase 5, then push-to-talk. Decide on hands-free chat after that. |
 | 12 | Whether to carry over bot designs from the current product | **Built fresh.** The bot designer does the same job in the same way: it interviews the owner, then makes the bot (S9). An export, if the owner makes one, is imported as proposals. |
 | 13 | How the app reaches the phone | Both ways: TestFlight for beta builds, and a build signed for the owner's registered devices, which lasts a year, for everyday use. A card appears 14 days before the installed build expires. |
 | 14 | What the owner meant by heavy optimisation, which was unclear from dictation | **The "LLM wiki" note** by Andrej Karpathy: lane L38, D42, R-145. Measuring, changing one thing and measuring again stays the way of working, with Arch 13 as the scoreboard. |
 | 15 | Which devices to register for the everyday build, and whether the owner holds the paid developer membership it needs | **The membership is there.** Register the owner's own iPhone only. Use TestFlight until the registered build has been rehearsed in spike E7. |
 | 16 | Whether the owner keeps logins for a bot, knowing accepted risk 14 (`04-security.md`, section 6): a stored password passes through the daemon on its way to a page | None kept. The first sheet that saves one states the risk. "By itself" only for ordinary sites; a bank and the main mail account always ask. |
-| 17 | Which accounts are critical, meaning that daily use fails without them | Work mail, Work calendar and Personal mail. Slack joins them when the owner has access (R-146). Spike E5 checks them with read-only access and then removes it. If one cannot be reached by API or IMAP, the browser service moves into Phase 3. |
+| 17 | Which accounts are critical, meaning that daily use fails without them | Work mail, Work calendar and Personal mail. Slack joins them when a workspace is connected (R-146). Spike E5 checks them with read-only access and then removes it. If one cannot be reached by API or IMAP, the browser service moves into Phase 3. |
 | 18 | Whether the work account's administrator will approve API access | Assume no until there is a written yes. Build and test on Personal and test accounts. A refusal is reported. The browser is used for that account only if the owner confirms that the company allows it. |
 | 19 | Whether the macOS licence and the host's disk allow a macOS guest for the agent | Do not build it. Use the workspace; the Linux container comes first if a task fails without one. |
 | 20 | Which outside services come first in the directory | Two or three the owner uses every week, each proven by a real sign-in. Others are added by address. |
 | 21 | How many seconds Send can be undone | 10. The owner can set 0 to 30. |
-| 30 | Which Mac is the home of Acrobat and of Office | The owner's own Mac, where they are installed and signed in. The host becomes Acrobat's home only if the owner installs and signs in to it there and spike E10 shows that it answers while the host is locked. |
+| 30 | Which Mac is the home of Acrobat and of Office | The Mac where the owner works, where they are installed and signed in. The host becomes Acrobat's home only if the owner installs and signs in to it there and spike E10 shows that it answers while the host is locked. |
 | 31 | Whether Acrobat's window may be shown in the view | No. Adobe's terms forbid to "host or stream the Software" and do not say what the owner's own phone is. The mark stays until the owner reads the terms as allowing it, or has Adobe's answer in writing. |
 | 32 | Whether the owner has read Adobe's and Microsoft's current terms for a personal plan | Not yet. Until the date is recorded on "Apps", those apps are used through their window by the owner only, and the library does what it can. |
 

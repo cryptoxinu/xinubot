@@ -71,10 +71,10 @@ CREATE TABLE wiki_pages (
   closed_by TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
   written_at INTEGER,
-  read_at INTEGER,
   created_at INTEGER NOT NULL,
   UNIQUE (space, anchor)
 ) STRICT;
+-- A person has an anchor, and two people may share a name.
 CREATE UNIQUE INDEX wiki_pages_title ON wiki_pages (space, title_key) WHERE anchor IS NULL;
 
 CREATE TABLE wiki_sources (

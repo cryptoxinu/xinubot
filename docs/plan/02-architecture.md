@@ -802,7 +802,7 @@ source is an account like any other, so actions and triggers can refer to it.
 in the signed build, lowest first: a **library** on the locked host, with no app; the app's **own interface**, through a
 fixed recipe in the helper on the app's home Mac; the app's **window**, through desktop control; and last the **owner**.
 A row is in the table only after ten of ten on fixture files, and every job ends with code reading the result back. On
-the host apps run in the installation's own account; on the owner's own Mac a job waits while the app is in the owner's
+the host apps run in the installation's own account; on the Mac where the owner works a job waits while the app is in the owner's
 hands, starts it hidden, shows a sign in the menu bar and stops within 2 seconds. A file from outside takes the library
 only. The table for Acrobat, which is not on the host today:
 
@@ -818,7 +818,7 @@ only. The table for Acrobat, which is not on the host today:
 | PDF to Word, PDF to Excel | Acrobat's JavaScript `saveAs`, from one trusted function | Library, with a plainer layout, which the result says | No, if E10 confirms it hidden and locked | From the owner's request or a signed automation | One home; the owner's reading of the terms |
 | Redaction | Acrobat's JavaScript | Library only if E10 proves one; otherwise the owner | As above | As above | As above |
 | Add form fields at stated places | Acrobat's JavaScript | Library | As above | As above | As above |
-| Find the fields of a flat form; change text in place; sanitise | The window only: no documented call | The owner | Yes: an unlocked Mac, Phase 5 | No: the owner's Mac, shown and stoppable | The window is kept out of the view until the owner removes that mark |
+| Find the fields of a flat form; change text in place; sanitise | The window only: no documented call | The owner | Yes: an unlocked Mac, Phase 5 | No: the Mac where the owner works, shown and stoppable | The window is kept out of the view until the owner removes that mark |
 | Sign, certify, accept | Never | Never | | | Only the owner signs |
 
 Word, Excel and PowerPoint have large interfaces (compare, accept changes, data merge, recalculate, save as PDF), which
@@ -849,7 +849,7 @@ second.
 
 **Nodes.** A node is a paired device with the role `node`, for example the same helper on a second Mac. It dials in to
 xinud over the private network on a connection of its own, declares the namespaces it offers, and never receives the
-event stream. The owner's other Mac joins in Phase 4 for app jobs, without its screen; the screen follows with desktop
+event stream. A second Mac joins in Phase 4 for app jobs, without its screen; the screen follows with desktop
 control. Using the phone as a node, with its camera, microphone and location, is "Later" and has no lane.
 
 **The agent's own computer** is three things of increasing weight: a sandboxed workspace folder with a shell that can

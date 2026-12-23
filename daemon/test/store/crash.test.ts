@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { takeWriterLock } from '../../src/store/lock.ts';
-import { type TempStore, codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
+import { DEVICE, type TempStore, codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
 
 const CHILD = join(import.meta.dirname, '..', 'support', 'child.ts');
 
@@ -39,6 +39,12 @@ const firstLine = async (c: Child): Promise<void> => {
   }
 };
 
+/** What the child sends with each message. */
+const OP = { deviceId: DEVICE, route: 'POST /threads/{id}/messages', bodyDigest: 'd' } as const;
+interface Created {
+  message: { id: string; clientOpId: string };
+}
+
 /** Every accepted message is there with its index entry, its event and its answer, or none of them is. */
 function wholeMessages(s: TempStore): string[] {
   const list = (sql: string): string[] =>
@@ -60,11 +66,35 @@ function wholeMessages(s: TempStore): string[] {
   );
   const created = events
     .filter((e) => e.type === 'message.created')
-    .map((e) => (e.payload as { message: { clientOpId: string } }).message.clientOpId);
+    .map((e) => (e.payload as unknown as Created).message.clientOpId);
   assert.deepEqual(created.sort(), messages);
-  const runs = list('SELECT id AS v FROM runs').length;
-  assert.equal(runs, messages.length > 0 ? 1 : 0);
-  assert.equal(events.length, messages.length + runs);
+  const runs = s.store.readTx((r) => r.prepare('SELECT id, state, thread_id FROM runs').all());
+  assert.equal(runs.length, messages.length > 0 ? 1 : 0);
+  assert.equal(events.length, messages.length + runs.length);
+  // The row, its event and every stored answer tell of the same run in the same state.
+  assert.deepEqual(
+    events.filter((e) => e.type === 'run.state').map((e) => [e.threadId, e.payload]),
+    runs.map((r) => [r['thread_id'], { runId: r['id'], state: 'queued' }]),
+  );
+  assert.deepEqual(
+    runs.map((r) => r['state']),
+    runs.map(() => 'queued'),
+  );
+  const head = s.store.head();
+  for (const clientOpId of messages) {
+    // The same operation again: its answer is the stored one, and nothing is written.
+    const again = s.store.runOp({ ...OP, clientOpId }, () => assert.fail('it ran a second time'));
+    const event = events.find(
+      (e) =>
+        e.type === 'message.created' && (e.payload as unknown as Created).message.clientOpId === clientOpId,
+    );
+    const messageId = (event?.payload as unknown as Created | undefined)?.message.id;
+    assert.deepEqual(again, {
+      ...{ status: 202, repeated: true },
+      response: { messageId, runId: runs[0]?.['id'], seq: event?.seq },
+    });
+  }
+  assert.deepEqual(s.store.head(), head);
   return messages;
 }
 
@@ -90,6 +120,7 @@ test('store.kill_during_commit: killed at each write of an accepted message, all
     assert.equal(signal, 'SIGKILL', `${point}: ${said}`);
     s.reopen();
     if (wholeMessages(s).length === 1) kept.push(point);
+    else assert.equal(s.store.head().seq, 0, point);
     s.close();
   };
   for (let i = 0; i < points.length; i += 8) await Promise.all(points.slice(i, i + 8).map(one));
@@ -129,13 +160,35 @@ test('store.second_writer: a second process is refused until the first one has g
   const s = prepared(t);
   const first = child(t, s, 'hold');
   await firstLine(first);
+  const began = process.hrtime.bigint();
   assert.throws(() => takeWriterLock(s.dir), codeIs('conflict'));
+  const ms = Number(process.hrtime.bigint() - began) / 1e6;
+  assert.ok(ms < 1000, `it took ${ms} ms to be refused`);
   const { code, errors } = await child(t, s, 'accept', 'never').ended;
   assert.notEqual(code, 0);
   assert.match(errors, /another process holds the database/);
   first.process.kill('SIGKILL');
   await first.ended;
   takeWriterLock(s.dir).release();
+});
+
+test('ops.transient: a claim and its state are there after a kill, and nothing else of the operation', async (t) => {
+  const s = prepared(t);
+  const op = { deviceId: DEVICE, clientOpId: 'op-1', route: 'POST /accounts/{id}/oauth/start' } as const;
+  const accountId = s.newId('acc');
+  for (const [argument, kept] of [
+    ['claimed', { status: 'claimed' }],
+    [accountId, { status: 'waiting', accountId, generation: 3 }],
+  ] as const) {
+    const ended = await child(t, s, 'transient', argument).ended;
+    assert.equal(ended.signal, 'SIGKILL', ended.errors);
+    s.reopen();
+    assert.deepEqual(s.store.claimOp(op), { claimed: false, op: kept });
+    s.close();
+  }
+  s.reopen();
+  const row = s.store.readTx((r) => r.prepare('SELECT body_digest, response FROM client_ops').get());
+  assert.deepEqual({ ...row }, { body_digest: null, response: null });
 });
 
 test('blob.put_in: after a rollback or a kill only a committed file is there', async (t) => {

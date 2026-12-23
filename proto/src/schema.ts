@@ -24,7 +24,11 @@ export interface Node {
   description?: string;
   examples?: string[];
   'x-json'?: boolean;
+  /** The most that a free value of a request may hold, as `sizeOf` counts it. */
+  'x-maxSize'?: number;
   'x-nullable'?: boolean;
+  /** Optional fields of an object, of which a value has one and no more. */
+  'x-exactlyOne'?: string[];
 }
 
 export interface Def {

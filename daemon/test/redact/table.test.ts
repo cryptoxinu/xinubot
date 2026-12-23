@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { RedactKind } from '../../src/ports.ts';
 import { PatternRedactor, moveOffset } from '../../src/redact/pattern-redactor.ts';
-import { fake } from '../support/temp-store.ts';
-import { SECRETS } from '../support/secrets.ts';
+import { fake, randomFrom } from '../support/temp-store.ts';
+import { CODES, LETTERS, NO_CODES, PLACES, SECRETS, placed } from '../support/secrets.ts';
 
 const redactor = new PatternRedactor();
 
@@ -18,6 +19,50 @@ test('redact.table: each form is found by its kind, wherever it stands, and what
   }
   const kinds = new Set<RedactKind>(SECRETS.map((s) => s.kind));
   assert.equal(kinds.size, 6);
+});
+
+test('redact.table: a header, a field, a command or a link gives its secret away, whatever it looks like', () => {
+  assert.match(LETTERS, /^[a-z]{23}$/);
+  for (const [kind, place] of PLACES) {
+    for (const secret of [LETTERS, LETTERS.toUpperCase(), fake('', 23, 12)]) {
+      const text = placed(place, secret);
+      const { text: out, hits } = redactor.redact(text);
+      assert.ok(!out.includes(secret), `${place}: still there`);
+      assert.deepEqual([...new Set(hits.map((h) => h.kind))], [kind], place);
+      assert.deepEqual(redactor.redact(out), { text: out, hits: [], edits: [] }, `${place}, twice`);
+    }
+  }
+  // What stands around it stays, so that the sentence can still be read.
+  assert.equal(
+    redactor.redact(`curl -H "Authorization: Bearer ${LETTERS}" https://example.com/v1`).text,
+    'curl -H "Authorization: Bearer [removed: token]" https://example.com/v1',
+  );
+  const bot = `https://api.telegram.org/bot123456789:${fake('', 35)}/getMe`;
+  assert.equal(redactor.redact(bot).text, 'https://api.telegram.org/bot[removed: token]/getMe');
+});
+
+test('redact.table: field names in every spelling, lists and numbers', () => {
+  const { value } = redactor.redactJson({
+    headers: { 'x-api-key': LETTERS, 'Proxy-Authorization': LETTERS, Cookie: `sid=${LETTERS}` },
+    ...{ botToken: LETTERS, slack_token: LETTERS, 'client-secret': LETTERS, dbPassword: LETTERS },
+    ...{ refreshToken: ['one', 'two'], password: 12345678, otp: 493027 },
+    kept: {
+      ...{ nextPageToken: LETTERS, sync_token: LETTERS, maxTokens: 500, contextTokens: 9, pass: 3 },
+      ...{ designToken: 'blue', key: 'name', approvalKey: 'a', code: 'not_found', primaryKey: LETTERS },
+    },
+  });
+  const out = JSON.stringify(value);
+  const { kept, ...gone } = value as Record<string, Json>;
+  assert.ok(!JSON.stringify(gone).includes(LETTERS), out);
+  assert.deepEqual(
+    [gone['refreshToken'], gone['password'], gone['otp']],
+    [['[removed: token]', '[removed: token]'], '[removed: password]', '[removed: one_time_code]'],
+  );
+  assert.deepEqual(kept, {
+    ...{ nextPageToken: LETTERS, sync_token: LETTERS, maxTokens: 500, contextTokens: 9, pass: 3 },
+    ...{ designToken: 'blue', key: 'name', approvalKey: 'a', code: 'not_found', primaryKey: LETTERS },
+  });
+  assert.deepEqual(redactor.redactJson(value).hits, []);
 });
 
 test('redact.table: a secret that JSON names is removed whatever it looks like', () => {
@@ -73,6 +118,22 @@ test('redact.table: ordinary text is left alone', () => {
     'Flight BA2490 leaves at 0815 from gate 42',
     'We grew from 120000 to 450000 users in 2025',
     'ssh://git@example.com:2222/repo',
+    'Basic responsibilities and basic internationalization of the app',
+    'Authorization: required for every user',
+    'The authorization is still pending',
+    'cookie: chocolate chip, two please',
+    'token bucket algorithm, and the bearer of this letter',
+    'api key: ask the administrator',
+    'The secret: responsibilities',
+    'docker run -u 1000:1000 image',
+    'curl -u 1000:1000 is odd',
+    'pass --token to the command, or --password if it asks',
+    'https://example.com/in?token=welcome-everyone',
+    'https://example.com/search?key=value&auth=none',
+    'let token = nextPageToken; if (token === undefined) return',
+    'const apiKey = config.apiKey; token = required',
+    'https://user@example.com/path',
+    'nextPageToken: "' + LETTERS + '"',
   ]) {
     assert.deepEqual(redactor.redact(text), { text, hits: [], edits: [] });
   }
@@ -107,6 +168,16 @@ test('redact.table: long text and text made to be slow take no time', () => {
     `eyJ${'a'.repeat(99_000)}`,
     'token='.repeat(16_000),
     '&key='.repeat(20_000),
+    'curl '.repeat(20_000),
+    'Authorization: '.repeat(6_000),
+    'x-api-'.repeat(16_000),
+    'cookie: '.repeat(12_000),
+    '--token '.repeat(12_000),
+    '<password>'.repeat(10_000),
+    `https://${'a'.repeat(99_000)}`,
+    'a.token'.repeat(14_000),
+    'a-b.'.repeat(25_000),
+    '\\"'.repeat(50_000),
   ]) {
     const start = process.hrtime.bigint();
     redactor.redact(text);
@@ -114,4 +185,109 @@ test('redact.table: long text and text made to be slow take no time', () => {
     assert.ok(ms < 1000, `${text.slice(0, 12)}: ${ms} ms`);
   }
   assert.ok(Number(process.hrtime.bigint() - began) / 1e6 < 4000);
+});
+
+test('redact.table: a number is a sign-in code only where words of signing in, or the form of such a message, say so', () => {
+  for (const [text, secret] of CODES) {
+    for (const around of [text, `Hi. ${text}`, `(${text})\nthanks`]) {
+      const { text: out, hits } = redactor.redact(around);
+      assert.ok(!out.includes(secret), around);
+      assert.deepEqual([...new Set(hits.map((h) => h.kind))], ['one_time_code'], around);
+    }
+  }
+  for (const text of NO_CODES) {
+    for (const around of [text, `Hi. ${text}`, `(${text})\nthanks`]) {
+      assert.deepEqual(redactor.redact(around), { text: around, hits: [], edits: [] });
+    }
+  }
+});
+
+test('redact.stable: cleaning what is clean changes nothing, and an offset stays with its words', () => {
+  const seed = 291;
+  const random = randomFrom(seed);
+  const pick = <T>(list: readonly T[]): T => list[random(list.length)] as T;
+  const parts = [
+    ...SECRETS.map((s) => s.text),
+    ...SECRETS.map((s) => s.secret),
+    ...PLACES.map(([, place]) => placed(place, pick([LETTERS, fake('', 23, 5)]))),
+    ...CODES.map(([text]) => text),
+    ...NO_CODES,
+    ...[
+      '[removed: token]',
+      '[removed: ',
+      ']',
+      '"',
+      "'",
+      ' ',
+      '\n',
+      ' and ',
+      ', ',
+      ': ',
+      '=',
+      '&',
+      '4821',
+      'code',
+    ],
+    ...[
+      'password',
+      'token=',
+      'Bearer ',
+      'x',
+      'á',
+      '👩‍🚀',
+      '-',
+      '\\"',
+      'https://',
+      '@',
+      '5678',
+      '730 418',
+      'is',
+    ],
+  ];
+  const names = [
+    'text',
+    'botToken',
+    'password',
+    'otp',
+    'note',
+    'apiKey',
+    'nextPageToken',
+    ...parts.slice(0, 30),
+  ];
+  for (let i = 0; i < 3000; i++) {
+    const words = Array.from({ length: 1 + random(6) }, () => pick(parts)).join(pick(['', ' ', '\n', ', ']));
+    const { text: out, edits } = redactor.redact(words);
+    const say = `seed ${seed}, round ${i}`;
+    assert.deepEqual(redactor.redact(out), { text: out, hits: [], edits: [] }, say);
+    // The map is one of the text that came in: put together from it, the parts that stay give the text that goes out.
+    let at = 0;
+    for (const e of [...edits, { start: words.length, end: words.length, length: 0 }]) {
+      assert.ok(e.start >= at, say);
+      const [from, to] = [moveOffset(at, edits, 'end'), moveOffset(e.start, edits, 'start')];
+      if (e.start > at) assert.equal(out.slice(from, to), words.slice(at, e.start), say);
+      at = e.end;
+    }
+    const value = {
+      [pick(names)]: words,
+      [pick(names)]: [words, { [pick(names)]: pick(parts), n: pick([4821, 4_111_111_111_111_111, 7]) }],
+    } as JsonObject;
+    const once = redactor.redactJson(value).value;
+    assert.deepEqual(redactor.redactJson(once), { value: once, hits: [] }, say);
+  }
+});
+
+test('redact.stable: text whose secrets come to light one after another is done in time', () => {
+  for (const text of [
+    `login code ${'4821 '.repeat(20_000)}`,
+    `login code ${'4821 x '.repeat(14_000)}`,
+    'login code 4821 and 5678 '.repeat(4_000),
+    '[removed: token]'.repeat(6_000),
+    `${'4111111111111111'}x`.repeat(5_800),
+  ]) {
+    const start = process.hrtime.bigint();
+    const { text: out } = redactor.redact(text);
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    assert.ok(ms < 1500, `${text.slice(0, 20)}: ${ms} ms`);
+    assert.equal(redactor.redact(out).text, out);
+  }
 });

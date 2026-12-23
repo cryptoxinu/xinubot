@@ -19,11 +19,11 @@ export interface Problem {
 
 const ANNOTATIONS = ['description', 'examples', 'x-nullable'];
 const KEYWORDS: Record<string, readonly string[]> = {
-  ref: ['$ref'],
+  ref: ['$ref', 'x-maxSize'],
   const: ['const'],
   union: ['oneOf'],
-  json: ['x-json', 'type'],
-  object: ['type', 'additionalProperties', 'required', 'properties'],
+  json: ['x-json', 'type', 'x-maxSize'],
+  object: ['type', 'additionalProperties', 'required', 'properties', 'x-exactlyOne'],
   array: ['type', 'items', 'maxItems'],
   string: ['type', 'enum', 'pattern', 'maxLength'],
   integer: ['type', 'minimum', 'maximum'],
@@ -57,6 +57,11 @@ export function lintSchema(raw: RawSchema): Problem[] {
     }
     if (n['x-json'] !== undefined && n['x-json'] !== true) say('x-json-value', at);
     if (shape === 'json' && n.type !== undefined && n.type !== 'object') say('type-refused', at);
+    const size = n['x-maxSize'];
+    const free = shape === 'json' || refName(n.$ref ?? '') === 'JsonObject';
+    // The Swift side does not count, so the two verdicts on a signed body could differ.
+    if (size !== undefined && (!free || closed || !Number.isSafeInteger(size) || size < 1))
+      say('size-value', at);
     if (n.$ref !== undefined) checkRef(n.$ref, at, file, closed);
     if (n.const !== undefined && typeof n.const !== 'string' && !Number.isSafeInteger(n.const)) {
       say('const-value', at);
@@ -109,6 +114,9 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (n.additionalProperties !== false) say('object-open', at);
     const properties = n.properties ?? {};
     for (const r of n.required ?? []) if (!(r in properties)) say('required-unknown', `${at}.${r}`);
+    const choice = n['x-exactlyOne'];
+    const optional = (c: string): boolean => c in properties && n.required?.includes(c) !== true;
+    if (choice !== undefined && (new Set(choice).size < 2 || !choice.every(optional))) say('choice', at);
     for (const [name, p] of Object.entries(properties)) {
       if (!/^[a-z][A-Za-z0-9]*$/.test(name)) say('field-name', `${at}.${name}`);
       checkNode(p, `${at}.${name}`, file, false, closed);
@@ -151,19 +159,29 @@ export function lintSchema(raw: RawSchema): Problem[] {
 
   // Everything that arrives from outside has a greatest length.
   const bounded = new Set<string>();
-  const needBounds = (n: Node, at: string): void => {
+  const needBounds = (n: Node, at: string, closed: boolean): void => {
     const shape = shapeOf(n);
     if (shape === 'array' && n.maxItems === undefined) say('request-unbounded', at);
     if (shape === 'string' && n.enum === undefined && n.maxLength === undefined) say('request-unbounded', at);
-    if (n.items !== undefined) needBounds(n.items, `${at}[]`);
-    for (const [name, p] of Object.entries(n.properties ?? {})) needBounds(p, `${at}.${name}`);
+    // The free part of a signed body has the bound of the request that carries it.
+    const free = shape === 'json' || refName(n.$ref ?? '') === 'JsonObject';
+    if (free && !closed && n['x-maxSize'] === undefined) say('request-unbounded', at);
+    if (n.items !== undefined) needBounds(n.items, `${at}[]`, closed);
+    for (const [name, p] of Object.entries(n.properties ?? {})) needBounds(p, `${at}.${name}`, closed);
     for (const name of refs(n)) {
-      if (bounded.has(name) || !schema.defs.has(name)) continue;
+      if (bounded.has(name) || name === 'JsonObject' || !schema.defs.has(name)) continue;
       bounded.add(name);
-      needBounds(getDef(schema, name).node, name);
+      const def = getDef(schema, name);
+      needBounds(def.node, name, def.closed);
     }
   };
-  for (const def of schema.defs.values()) if (def.closed) needBounds(def.node, def.name);
+  for (const def of schema.defs.values()) if (def.closed) needBounds(def.node, def.name, true);
+
+  const carriesOp = (name: string): boolean => {
+    const node = schema.defs.get(name)?.node;
+    if (node?.oneOf !== undefined) return node.oneOf.every((m) => carriesOp(refName(m.$ref ?? '')));
+    return node?.required?.includes('clientOpId') === true;
+  };
 
   const use = (n: Node, at: string, file: string): void => {
     if ((n as { 'x-bytes'?: boolean })['x-bytes'] === true) return;
@@ -185,15 +203,16 @@ export function lintSchema(raw: RawSchema): Problem[] {
       if (n !== undefined) use(n, `${id} ${part}`, 'routes');
     }
     for (const n of [...(r.clientFrames ?? []), ...(r.serverFrames ?? [])]) use(n, `${id} frame`, 'routes');
-    for (const n of [r.request, r.query, ...(r.clientFrames ?? [])]) if (n !== undefined) needBounds(n, id);
-    checkRoute(id, r, say, (name) => schema.defs.get(name)?.node);
+    for (const n of [r.request, r.query, ...(r.clientFrames ?? [])])
+      if (n !== undefined) needBounds(n, id, false);
+    checkRoute(id, r, say, carriesOp(refName(r.request?.$ref ?? '')));
   }
   for (const [id, m] of Object.entries(schema.methods)) {
     if (!/^[a-z]+(\.[a-z]+)?\.[a-z_]+$/.test(id)) say('method-name', id);
     if (!['daemon', 'helper', 'node'].includes(m.from)) say('method-from', id);
     use(m.params, `${id} params`, 'helper');
     use(m.result, `${id} result`, 'helper');
-    needBounds(m.params, id);
+    needBounds(m.params, id, false);
   }
   found.push(...lintStore(raw['store'] as StoreSchema));
   return found;
@@ -203,13 +222,13 @@ function checkRoute(
   id: string,
   r: Route,
   say: (rule: string, at: string) => void,
-  node: (name: string) => Node | undefined,
+  /** The request always holds `clientOpId`. */
+  op: boolean,
 ): void {
   if (!ROUTE.test(id)) say('route-name', id);
   if (!['device', 'none', 'node'].includes(r.auth)) say('route-auth', id);
   const read = /^(GET|WS) /.test(id);
   if (read ? r.mutation || r.request !== undefined : r.query !== undefined) say('route-method', id);
-  const op = node(refName(r.request?.$ref ?? ''))?.required?.includes('clientOpId') === true;
   if (r.mutation !== op) say('mutation-client-op', id);
   if (r.transient === true && !r.mutation) say('route-transient', id);
   if (r.approvalKey !== undefined && (r.approvalKey.length === 0 || r.auth !== 'device')) {
