@@ -51,8 +51,8 @@ These are the rules every lane is judged against. They come from the failures fo
 10. **Clean room.** Nothing is copied from any proprietary product or from reconstructions of one. Builders do not open
     those sources.
 11. **Free inside a balance.** The owner says once what a bot may do and spend, and the bot then works without asking.
-    Safety comes from limits that code counts and from what can be undone, not from asking often. A question is for
-    going beyond what was signed.
+    Safety comes from limits that code counts and from keeping things on the owner's side, not from asking often. A
+    question is for going beyond what was signed.
 
 ## 3. Components
 
@@ -578,7 +578,7 @@ without stuffing them into memory. Bots read and write it through tools, and aut
   the reference is protected. A change mail that matches it and comes from the original sender's registrable domain, or
   one on the owner's booking list, applies at once, with undo and a digest item; any other change from outside is a
   proposal. A change to a segment that starts within 48 hours is delivered at once. Booking stops at tracking and a
-  drafted message, and the owner completes any purchase, unless a money sheet in force names the merchant (R-158).
+  drafted message, and the owner completes any purchase, until lane L43 and a money sheet that names the merchant.
 - **Company metrics:** metric, period, value, unit, source, date and a status of draft or approved. A query returns only
   approved rows unless drafts are asked for. Bots quote a figure only from an approved row and give its date; code
   compares the figure in a draft with that row, and one that does not match stops an automatic send (R-125).
@@ -599,35 +599,30 @@ internal write or an external effect; `07-contracts.md`, section 6, has the list
 The answer is built in steps. A block is final, and a grant can only turn an ordinary ask into an allow.
 `04-security.md`, section 3.3, is the full specification.
 
-**How much is asked** follows from three things the owner sets, each once (R-153, R-155, R-163):
-
-| | What it is | What then needs no question |
-|---|---|---|
-| Day one | Nothing signed, mode `ask` | Reads, the workspace, sandboxed code that reaches nothing, cards and drafts for the owner, reminders, tracker rows, automations and systems that cost nothing and only tell the owner, and additions to the owner's own stores that can be undone |
-| Full access | One signed choice at set-up, recommended for a single owner. The mode `run_everything`, for every bot, attended or not | Everything whose reach is the owner's own accounts, stores, files and machines. What reaches another person follows one choice for each kind of recipient: "show me first" or "send" |
-| A mandate | One sheet for one piece of work: purpose, terms, reach, balance, report, end. One signature | Everything inside it: building, scheduling, changing, repairing and acting. The bot asks only to go beyond it |
-
-What no choice covers is short: the owner's own "always ask"; a crossing between spaces; a send or an order that may
-repeat an earlier one; a draft that failed the lint twice; a permanent delete, a rewrite of history and a purge; a
-stored password at Tier 1; an extension or a new connection; a mandate, a limit or a balance; and real money without a
-money sheet. Each is there for a harm that cannot be bounded or taken back (R-154).
-
 | Step | Input | Effect on the answer |
 |---|---|---|
-| 1 | **Hard blocks in code**: real money while no money sheet is in force (R-158), secret fields, password managers, the assistant's own app, data and config (the run's workspace apart), System Settings privacy panes, the sites that control the assistant (its private-network console, repository settings, provider and developer consoles, Apple Account), destructive key chords, private network addresses, the sensitive path list | Block |
+| 1 | **Hard blocks in code**: payments and purchases, secret fields, password managers, the assistant's own app, data and config (the run's workspace apart), System Settings privacy panes, the sites that control the assistant (its private-network console, repository settings, provider and developer consoles, Apple Account), destructive key chords, private network addresses, the sensitive path list | Block |
 | 2 | **Remembered refusals**: "never" answers the owner gave, per action and subject | Block |
 | 3 | The per-thing setting is "block", or the mode is `read_only` and the effect is a write | Block |
-| 4 | **The floor**: any condition in the list below, and any that a lane registers in code for its own operation (R-104) | At least ask. A condition that a mandate may cover is met by a term that names it, or by full access where the reach is the owner's own. Any other is met only by a signed approval of this exact action |
-| 5 | **Mode** (`read_only`, `ask`, and `run_everything`, which the apps call "Full access") and the **per-thing setting**: every tool and connection has a setting for reads and one for writes (allow, always ask, block), per bot | Starting answer: allow or ask. Without full access an unattended run is never more permissive than `ask` |
-| 6 | A **grant** that matches action, subject or class, bot and space: a term of a mandate, or a grant for one task | Turns an ordinary ask into allow. It counts under step 7 only if it covers that case |
+| 4 | **The floor**: any condition in the list below, and any that a lane registers in code for its own operation (R-104) | At least ask. Only a signed approval of this exact action satisfies it. No grant and no mode does |
+| 5 | **Mode** (`read_only`, `ask` by default, `run_everything`) and the **per-thing setting**: every tool and connection has a setting for reads and one for writes (allow, always ask, block), per bot | Starting answer: allow or ask. An unattended run is never more permissive than `ask` |
+| 6 | A **grant** that matches action, subject, bot and space | Turns an ordinary ask into allow. It counts under step 7 only if it covers that case |
 | 7 | **Tighteners**, each with its own scope: (a) an `untrusted` context, for external effects only; (b) an address the model composed, in the cases below; (c) a disclosure, below; (d) a browser control that code cannot classify | Turns allow into ask |
 | 8 | Empty. A model that reviews actions may be added here later; it is in no phase (R-126) | It could only turn allow into ask or block |
 
-**The floor** has two parts (R-154). Conditions that a term of a mandate may name, because a subject and a count bound
-them: a new or changed automation, a script, a system and its versions; a package; a first contact inside a class of
-people; a group text, a mail to several people, an answer to an invitation or a change of attendees; a text and a
-Telegram message; the fifth recipient of the same text; a desktop action that sends, deletes, submits or confirms; more
-than 20 items moved to the Trash; a new bot. And the short list above that only a signature on the exact action meets.
+**The floor** holds the cases where a standing permission would be a mistake:
+
+- the owner set the thing to "always ask"; content crossing from one space to another;
+- a first contact, a group text, a recipient set that differs from the approved one or from the thread's, or a new mail
+  to more than one person;
+- every Telegram message, and every text until the owner has turned on grants for texts;
+- an answer to an invitation, or a change of attendees;
+- an unattended send to someone the owner has never written to, even when they wrote first;
+- the fifth recipient of the same text within 24 hours; a send whose draft failed the lint twice;
+- a new or changed automation, a new bot, enabling a script, installing an extension, raising a limit, a purge;
+- a permanent delete, a delete of more than 20 items, a shell command that code cannot judge, and a desktop action that
+  sends, deletes, submits or confirms;
+- release of a stored credential at Tier 1.
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -643,14 +638,7 @@ session's flags. A fresh session starts from the labels of its digest and the tw
 
 - **External effects** are sends, posts, credential use, uploads, form submissions and writes outside the internal set.
   With `untrusted` set each one asks, unless a grant covers an untrusted context for that subject.
-- **Internal writes** never ask: the workspace and sandboxed code that reaches nothing else, messages, cards and drafts
-  for the owner, memory proposals, rows in a tracker, reminders, automations and systems that are free by R-155, and
-  additions to the owner's own stores that can be undone.
-- **Under full access** an effect inside the owner's own things runs in an `untrusted` context only when it can be
-  undone, and is then listed with Undo. A reply goes out unshown from such a context when code fixes where it goes
-  (R-164): only people already in that thread whom the owner has written to, nothing attached or linked from
-  elsewhere, nothing private read beyond that thread and those people, no money, the lint passed, and under 20 such
-  replies a day. Each is listed under "Sent for you". Any other effect asks, and disclosure is judged as below.
+- **Internal writes** never ask: the workspace, messages to the owner, memory proposals and rows in a tracker.
 - **Disclosure** is decided by where text goes, never by matching names or phrases in it. Research should not prompt,
   and a grant to reply in one conversation must not carry out what was read elsewhere.
   - A query to a listed search provider runs without a prompt, cut to 200 characters and logged in redacted form. In a
@@ -669,15 +657,13 @@ session's flags. A fresh session starts from the labels of its digest and the tw
   with `use_search`: the bot goes through a search result or asks the owner for the address, because nobody can judge an
   address on a card. A page-reading provider receives an address, so these same rules apply to it, and nothing is cut.
 - **Browser actions** are classed in code as reads (follow a link, scroll, page, search by GET) or writes (submit a
-  form, upload, press a control named send, delete, confirm or invite). A control named buy or pay is blocked unless a
-  money sheet in force names that merchant (R-158). A control that code cannot classify asks.
+  form, upload, press a control named send, delete, confirm or invite). A control named buy or pay is blocked. A control
+  that code cannot classify asks.
 
 **Grants name their subject in full**: a contact on an account, one conversation or mail thread with its exact
-recipients, a site, a folder, a command prefix, an app on a machine, or an account. A term of a mandate may also name
-a class that code resolves from data the owner controls: listed people, a mail domain, a group of the owner's own
-contacts, or the people of the message answered. A grant is standing, as a term of a mandate, or for one task, may
-limit its uses and its uses a day, and always ends. A card on a reply offers that thread; a grant for a person as a
-whole is made only on the rules screen, in words that say it covers every thread. Covering an untrusted context and covering disclosure are
+recipients, a site, a folder, a command prefix, an app on a machine, or an account. A grant is standing or for one task,
+may limit its uses, and always ends. A card on a reply offers that thread; a grant for a person as a whole is made only
+on the rules screen, in words that say it covers every thread. Covering an untrusted context and covering disclosure are
 two separate permissions, each for the grant's own subject. Each has its own sentence and its own switch, off at first,
 so the owner can allow replies without allowing disclosure. No grant covers a composed address or an unclassified
 control. Policy lives in the database; `rules.yaml` and `grants.yaml` in `home/` are a readable copy, and an edit to
@@ -692,9 +678,8 @@ helper learns of a revocation only from the daemon. Revoking needs only an authe
 
 An **approval** shows the resolved recipient or target, the account, the full text or diff, attachments and the machine.
 It is single use and expires. The owner's choices are once, for this task (a grant for one action on one subject that
-ends with the run, signed with the approval under one Face ID), from now on (one sheet that shows the term it adds to
-the bot's mandate, and one Face ID for the approval and the term together), or never. The two grants are not offered
-for a condition that only a signature meets. There is no
+ends with the run, signed with the approval under one Face ID), always (one sheet that shows the scope, and one Face ID
+for the approval and the grant together), or never. The two grants are not offered for a floor condition. There is no
 "approve all"; a run that raises too many approvals pauses with one summary card. Every decision goes to the audit log
 with the device that made it.
 
@@ -705,22 +690,18 @@ audience changed since approval is refused. An MCP call also names the server's 
 desktop it is every readable field of the window, read again just before the click; where code cannot read them, the
 owner makes the click. The action id, epoch and expiry are bound by the approval itself. A later policy change does not
 void a signed approval. At dispatch steps 1 to 3 run again under the current policy, and only a block stops it, as
-`stale_policy`. A mandate ends after 90 days unless its sheet says otherwise, and a money sheet after 30; terms for
-texts and credentials end after 30. Seven days before, one renewal card lists what is ending and one Face ID renews it.
+`stale_policy`. Grants for texts and credentials age out after 30 days; seven days before, one renewal card lists them
+all and one Face ID renews them.
 
-**Texting.** A text asks unless a term of a mandate names that chat or contact, or full access has the owner's
-"send" for that kind of recipient. A group is covered only by a term that names it. When the host
+**Texting.** Every text asks at launch. First contacts and groups always will. Standing grants for one contact become
+available only after the texting lane's audit, when the owner turns them on with a signed policy change. When the host
 is locked and cannot send, even a send that policy would allow becomes a draft card that opens Messages, on the phone or
 the Mac in the owner's hand, with the text filled in. Nothing is dispatched and no grant use is counted. The draft is
 `handed_off` and locked until the Messages store shows the text in that chat, or the owner says "I sent it" or "Not
 sent" (R-108).
 
 **Spending limits** are part of policy. There are five: per run, per automation, per bot per day, and a global daily and
-monthly ceiling. No paid request is made before the owner has set the two ceilings. A mandate adds its own balance
-inside them (R-157): model money a day and a month; use of a subscription plan, which is none unless the sheet names
-the plan and a share and the vendor's terms allow it; and real money, which is none without a money sheet. Every run
-under a mandate counts against it, and the usage screen shows each meter and answers what was used while the owner
-was away.
+monthly ceiling. No paid request is made before the owner has set the two ceilings.
 
 - **Reservations.** Each model or paid-tool attempt reserves its worst case against every limit it counts towards, and
   settles afterwards. The worst case uses the highest ratio of tokens to bytes seen for that model, so a limit can be
@@ -745,6 +726,22 @@ and all children, and prevents a restart. **Isolate**: remove the Mac from the p
 so stop comes first. Separately, after 72 hours without a sign of the owner, unattended runs lose the right to any
 external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
+
+**Freedom inside a balance** (R-153 to R-164) is built on top of this by lane L42, after the lanes of Phase 1. Until
+its slices are merged, everything above holds as written. From then, how much is asked follows from three things the
+owner sets, each once:
+
+| | What it is | What then needs no question |
+|---|---|---|
+| Day one | Nothing signed, mode `ask` | Reads, the workspace, sandboxed code with no network, cards and drafts for the owner, reminders, tracker rows, labels and archives, jobs that cost nothing, only tell the owner and have no network, and additions to stores that only the owner can see |
+| Full access | One signed choice at set-up, recommended for a single owner | Everything that changes only the owner's own things. What reaches another person follows one choice for each of six kinds of recipient, "show me first" or "send". A reply inside its own thread goes out unshown where code fixes who gets it and what it drew on |
+| A mandate | One sheet for one piece of work: purpose, terms, reach, balance, report, end. One gesture | Everything inside it. The bot asks only to go beyond it |
+
+Only a signature on the exact action covers the owner's own "always ask", a crossing between spaces, a send that may
+repeat an earlier one, a draft that failed the lint twice, a permanent delete, a credential at Tier 1, an extension or
+a new connection, and more mandate, limit or balance. Real money stays a hard block until lane L43. Three things hold
+throughout: content from outside gives no orders and can never make or widen a permission; a script without a sheet
+has no network, so it cannot carry text out; and every limit is counted in the transaction that dispatches the act.
 
 ## 9. Credentials
 
@@ -837,10 +834,10 @@ tier exists.
 ## 11. Proactivity
 
 - An **automation** is a file: name, prompt or script, trigger, delivery target, expiry, budget, priority, model tier.
-  Creating, changing or enabling one writes a version. It runs at once when it is free by R-155, when a mandate of
-  the bot covers it, or under full access when it reaches only the owner's own things; otherwise it runs only after
-  the owner's signed approval. Disabling is
-  always allowed, with a notice and an undo when the context was untrusted, and "run now" runs the approved version.
+  Creating, changing or enabling one writes a version. It runs at once when it is free (R-155), when a mandate of
+  the bot covers it, or under full access when it changes only the owner's own things; otherwise it runs only after
+  the owner's signed approval. A script without a sheet has no network: it names whole addresses and the daemon
+  fetches them. Disabling is always allowed, with a notice and an undo when the context was untrusted, and "run now" runs the approved version.
 - **The morning is one card** (R-120). At 07:25 on weekdays the night's mail that needs the owner is gathered in each
   space, and code puts the results into the 07:30 brief as separate sections. An investor's mail that asks for something
   raises its own card with "Draft a reply".
@@ -908,7 +905,8 @@ tier exists.
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
-| Asks on a scripted day (`asks.week1`, `asks.week6`) | at most 2 beside the drafts read in week 1; at most 6 in all in week 6, sends included; 0 on the realistic morning |
+| Signatures other than sends | at most 8 on a scripted day in week 1 and 3 in week 6 |
+| Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
@@ -931,8 +929,8 @@ owner interventions.
 - Teams, sharing and billing. A public marketplace, and publishing anything a bot built for other people. Cloud pods.
   A graph database or an external memory service.
 - Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
-  money exists only as orders at a connected broker and purchases at listed merchants, off until a money sheet is
-  signed, on paper first (R-158). A bank is only read.
+  money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
+  inside a money sheet the owner signs. A bank is only read.
 - Phone calls and joining meetings.
 - Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
 - Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.

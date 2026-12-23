@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 3 |
 | Size | L19a: M. L19b: M |
-| Needs | L19a: L03, L06, L07, L09b, L11, L16. L19b: L14, L19a |
+| Needs | L19a: L03, L06, L07, L09b, L11, L16, L42c. L19b: L14, L19a |
 | Unblocks | L19a: L19b, L25a, L27, L41a. L19b: L20b, L21, L22, L23, L24, L25b |
 | Branch | `lane/L19a-scheduler`, `lane/L19b-triggers` |
 
@@ -26,7 +26,7 @@ Each slice is built, gated, audited and merged alone.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L19a, scheduler | 3 | L03, L06, L07, L09b, L11, L16 | 1 to 32, 44 to 59 | "Files", first list | First test table | "Gate, L19a" |
+| L19a, scheduler | 3 | L03, L06, L07, L09b, L11, L16, L42c | 1 to 32, 44 to 59 | "Files", first list | First test table | "Gate, L19a" |
 | L19b, triggers | 3 | L14, L19a | 33 to 43 | "Files", second list | Second test table | "Gate, L19b" |
 
 Until L19b is merged the schema accepts every trigger, and enabling any but `cron` and `once` answers `unsupported`.
@@ -57,7 +57,8 @@ Only these. Do not load the rest of the plan.
   shipped in `xinud`; budgets
   and priority; delivery, quiet hours, daily cap; holds; the morning card; `nextExpectedAt`; silence limit; catch-up;
   the `schedule` tool; the `/automations` routes; the automation items of `GET /inbox`; L03's system job registry, taken
-  over with its table.
+  over with its table. In L03's host sample and L08's report, the memory pressure state (rule 59). The names of
+  `07-contracts.md`, section 13.2, with their migration.
 - **L19b.** The trigger framework and the triggers `message`, `calendar`, `tracker`, `file`, `webhook`, `event_source`,
   `bot` and `group`. Those whose source arrives with a later lane are tested with fixtures.
 
@@ -92,7 +93,9 @@ interface Automation {
   stopAfterResults?: number;  expiresAt?: number;
   provenance: 'user' | 'bot' | 'template' | 'imported' | 'system';       // system: a step of an L41 system
 }
-interface Script { language: 'sh' | 'js'; source: string; hosts: string[]; timeoutSeconds?: number }  // source at most 16 KB
+interface Script { language: 'sh' | 'js'; source: string; timeoutSeconds?: number;    // source at most 16 KB
+  reads?: string[];     // whole addresses, at most 5, each given to the thread unchanged: the daemon fetches them
+  hosts?: string[] }    // sites the code may call itself: only under a sheet that names them (rule 2)
 type Trigger =
   | { kind: 'cron'; expr: string; tz: string; window?: number }          // 5 fields; IANA zone or 'owner'; window in minutes
   | { kind: 'once'; at: number }  | { kind: 'webhook'; hook: string }
@@ -187,12 +190,12 @@ state route without opening the app (L09b's notification category `reminder`).
 | Rule | |
 |---|---|
 | 1 | The file in `home/` is always the approved version. A new one, from `PUT`, the tool or `Automations.propose`, goes through rule 2: it is installed at once, or it waits as a `proposals` row of kind `automation`. The approved version keeps running while a new one waits. |
-| 2 | **Why a version may run** (R-154, R-155, R-163). Code decides in this order, at `propose` and again before every firing. **Free:** it calls no model, has no tool, reads no account, tracker or folder, tells only the owner, and every host is one a fetch could reach without asking at that moment. It runs at once and is listed with Undo. **Full access:** it changes only the owner's own things. It runs at once. **A mandate:** everything it does is inside one mandate of the bot in force; the grant is recorded. **Otherwise** it waits as a proposal for one signature: the card shows the cost line of rule 54, the full prompt or script, gate, hosts, trigger with the next three times in local time, budget, priority, tools, space, accounts, expiry and provenance, and offers "From now on", which adds a term to the bot's mandate. A card that cannot show everything offers only `deny`. `Authority` is stored with the version. A version that was free or covered and no longer is (a new host, a tool, a mandate that ended) stops as rule 4 says. |
+| 2 | **Why a version may run** (R-154, R-155, R-163). Code decides in this order, at `propose` and again before every firing. **Free:** it calls no model, has no tool, reads no account, tracker or folder, tells only the owner, and has no `hosts`: its code gets no network at all. It may name whole addresses in `reads`, each one given to its thread unchanged (L16's `AddressRecord`); the daemon fetches them and hands the code the bodies (rule 7). It runs at once and is listed with Undo. **Full access:** it changes only the owner's own things, and it too has no `hosts`. It runs at once. **A mandate:** everything it does is inside one mandate of the bot in force; the grant is recorded. **Otherwise** it waits as a proposal for one signature: the card shows the cost line of rule 54, the full prompt or script, gate, hosts, trigger with the next three times in local time, budget, priority, tools, space, accounts, expiry and provenance, and offers "From now on", which adds a term to the bot's mandate. A card that cannot show everything offers only `deny`. `Authority` is stored with the version. A version that was free or covered and no longer is (a new host, a tool, a mandate that ended) stops as rule 4 says. |
 | 3 | **One sheet, one signature.** `POST /automations/enable` carries one `automation` body with an `AutomationRef` for each automation: a new version, several of a recipe, or ones to start again. The sheet lists each with the contents of rule 2. One digest that no longer matches refuses the whole body, and nothing is enabled. On success with `purpose: 'enable'` the files are committed first; then one transaction sets `approved_version`, `approved_digest` and `enabled` and ends the holds `owner`, `budget`, `failures` and `restore`. A crash between the two enables none. With `purpose: 'restore'` (R-132) each digest must be the one already approved, no file is written, and the transaction ends the hold `restore` and nothing else: every other hold, the counters and `enabled` stay, so what the owner had paused or switched off before stays so. |
 | 4 | **Before every firing**, `run_now` and catch-up included, code computes the digest again and starts only when it equals `approved_digest`, `enabled` is set, `holds` is empty and the bot is not archived. On another digest the occurrence is `skipped` and one `notice` shows what changed: an edit on disk (which L11 also raises as a `home_edit` proposal), tools, mode, or a new `binding`. Nothing fires until that digest is signed or the approved one is back. |
 | 5 | Disabling and pausing are always allowed and need no signature; `pause` adds the hold `owner`. From an `untrusted` context `schedule.disable` raises a `notice` with undo, and undo restores only the same approved digest and ends no hold. `run_now` creates an occurrence under rule 4 and is refused, with the cause named, where a firing would be. |
-| 6 | Code sets `provenance`. Imported and template automations arrive disabled. Addresses and hosts in the text the owner signed count as given by the owner, for that automation's runs. |
-| 7 | **A script is tested offline**, whatever the bot's mode and approved or not: no network credential and no socket. A script reads pages with one shipped command, `get <url>`. In a firing it goes through the proxy to `hosts`; in a test it answers only from `recorded`, the pages this run has already read with `web_fetch`, and says "not recorded" for any other address. State and events of a test are the ones passed in. |
+| 6 | Code sets `provenance`. Imported and template automations arrive disabled. Sites on a sheet the owner signed count as named by the owner, for that automation's runs. |
+| 7 | **A script is tested offline**, whatever the bot's mode and approved or not: no network credential and no socket. A script reads pages with one shipped command, `get <url>`. In a firing it answers from the bodies the daemon fetched for `reads` just before the start, through L16's fetch with every guard, and says "not declared" for any other address; only under a sheet with `hosts` does it go through the proxy to those sites. In a test it answers only from `recorded`, the pages this run has already read with `web_fetch`, and says "not recorded" for any other address. State and events of a test are the ones passed in. |
 
 ### L19a: time and occurrences
 
@@ -210,7 +213,7 @@ state route without opening the app (L09b's notification category `reminder`).
 
 | Rule | |
 |---|---|
-| 15 | Gates and scripts run in L07's sandbox, started as rule 59 says: an empty scratch folder, network only to `hosts` through a `child` credential of L16, a clean environment, 30 seconds by default and 120 at most, 64 KB output, 256 MB memory, 2 at once. If the sandbox is unavailable, the occurrence is `failed`. A registered gate and a registered job are code shipped in `xinud`; a job gets the same input as a gate, with the count of firings it missed, and makes no model call. |
+| 15 | Gates and scripts run in L07's sandbox, started as rule 59 says: an empty scratch folder, no network, or under a sheet network only to `hosts` through a `child` credential of L16, a clean environment, 30 seconds by default and 120 at most, 64 KB output, 256 MB memory, 2 at once. If the sandbox is unavailable, the occurrence is `failed`. A registered gate and a registered job are code shipped in `xinud`; a job gets the same input as a gate, with the count of firings it missed, and makes no model call. |
 | 16 | `wake: false` is `gated_out`: no model call, no message, no push. `wake: true` queues a run; its input is untrusted. |
 | 17 | New state is saved in the transaction that ends the occurrence as `gated_out`, `done` or `nothing_to_do`, and not on a failure, so the next check sees the same change again. |
 | 18 | A non-zero exit, a timeout, extra or invalid output is `failed`. No model is asked to help. A `script` job never calls a model; its `report` posts `text` as a card marked as script output. |
@@ -311,6 +314,7 @@ All use the fake clock.
 | `missed.rules` | integration | Ten missed firings give one run or none; window, pause, restore and a clock set back |
 | `fold.during_run` | integration | Three firings during a run give one follow-up, two `coalesced` rows and no loss, also across a kill |
 | `gate.false_costs_nothing` | integration | `gated_out`: no model request, no run, no notification |
+| `script.no_network` | integration, macOS | A free script, and one under full access with no sheet: no socket opens; `get` returns the bodies of its two declared addresses and "not declared" for a third; an address the thread was not given is refused at `propose`; a canary in the source reaches no fake |
 | `gate.bad_output`, `gate.sandbox`, `job.registered` | integration, macOS | Crash, timeout, 1 MB output, two objects, invalid JSON: `failed`, state unchanged. No file, socket or host outside its list |
 | `version.approved_keeps_running`, `enable.one_signature` | integration | An edit by route or tool runs only after the signature. Four automations of a recipe with one signature; with one digest wrong none is enabled; a kill at each step enables all or none. After a restore, `restore` beside each of `owner`, `budget` and `failures`, and one that was disabled: the body with `purpose: 'restore'` ends that hold alone, the counters stay and none of them fires |
 | `digest.change_stops`, `digest.bot_change` | integration | ST-17: prompt, host, budget, tool list, mode, a disk edit and a new `binding` each stop the next firing and `run_now`, and putting the old file back lets it fire. A signed change of a bot's tools approves its three automations at the new digest and enables none |
@@ -390,7 +394,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | SEC-024, SEC-025, SEC-026 | Rules 16, 19 and 34: gate output, events and bodies carry labels |
 | SEC-041, SEC-045, SEC-175 | Rules 1 to 7 and 46; rules 4, 14, 27 and 29 |
 | SEC-190, SEC-192, SEC-193, SEC-195 | Rule 2: only a signature, a term in force or full access lets a version run that is not free; the free test is code, repeated before each firing; rules 48 and 50 for reminders; `runs.mandate` in rule 19 |
-| SEC-075, SEC-077, SEC-084 | Rules 7 and 15 |
+| SEC-075, SEC-077, SEC-084 | Rules 7 and 15: a script without a sheet has no socket; its pages are fetched by the daemon |
 | SEC-118; SEC-119, SEC-120, SEC-121 | Pushes go through L09b's encrypted sender; rules 22, 23 and 28 |
 | SEC-123, SEC-130 | Rule 14; rule 31 |
 
@@ -402,6 +406,8 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 4. Replay a webhook with a new delivery id and the old signature. Turn the fake clock back. Nothing may run twice.
 5. Search for any place that drops a firing without a row.
 6. Make a free automation gain a host, a tool or a prompt by an edit on disk and by an update. It must stop and ask.
+   Write private text into a free script as a constant, a file name, a state value and a header: no request may
+   carry it (ST-99).
 7. Phrase a reminder so that its text is an instruction, and make one from a page. It must stay plain text on a card,
    and the second must be `bot` with a notice.
 8. Count model requests on a still day with every lane merged. Any number above 0 is a finding against the lane that
@@ -415,7 +421,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | Background priority | `taskpolicy -b`, which the manual page `taskpolicy(8)` of macOS describes as running the program after `setpriority(2)` with `PRIO_DARWIN_BG`. If E6 shows that it starves a job for more than its time limit on the loaded host, use the clamp `-c utility` and report it |
 | Worker threads of a job | `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS` and `UV_THREADPOOL_SIZE` set to 2 |
 | Snooze choices | 10 minutes, 1 hour, tomorrow at 09:00 in the owner's zone, or a time |
-| `hosts` | Exact names, at most 5 |
+| `reads`; `hosts` | Whole addresses, at most 5, 2,048 characters each; exact site names from the sheet, at most 5 |
 | A changed digest while a new version waits | An edit by route or tool waits and the approved version runs on; any other difference stops it (SEC-045) |
 | Enabling before L25b | Through the bot's `schedule.enable`, whose card is the sheet of rule 3 with one item |
 | The list "Reminders" before L25a | The thread's own cards, and `GET /automations` filtered to the job `reminder` in the minimum inbox of L09b |
