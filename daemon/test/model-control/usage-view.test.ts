@@ -8,7 +8,11 @@ const month = { from: 0, to: 1000 };
 
 test('model-control.usage: shows per-profile room and reset, per-provider cost, and no per-profile cost', () => {
   const control = new FakeModelControl([
-    profileState({ provider: 'anthropic', profile: 'plan', quota: { tokensLeft: 500, resetsAt: 9000, seenAt: 0 } }),
+    profileState({
+      provider: 'anthropic',
+      profile: 'plan',
+      quota: { tokensLeft: 500, resetsAt: 9000, seenAt: 0 },
+    }),
     profileState({
       provider: 'ambient',
       profile: 'am1',
@@ -34,7 +38,11 @@ test('model-control.usage: shows per-profile room and reset, per-provider cost, 
   assert.equal(b!.state, 'cooling');
   assert.equal(b!.until, 7000);
   assert.equal(b!.creditLeftMicro, 2_000_000);
-  assert.equal(b!.sharedCreditLeftMicro, 2_000_000, 'the shared allowance is shown apart from the personal one');
+  assert.equal(
+    b!.sharedCreditLeftMicro,
+    2_000_000,
+    'the shared allowance is shown apart from the personal one',
+  );
   assert.equal(b!.providerCostMonthMicro, 3_000_000);
 });
 

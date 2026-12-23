@@ -236,7 +236,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       for (;;) {
         const step = await Promise.race([iterator.next(), deadline]);
-        if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
+        if (step.done === true)
+          throw new XinuError('provider_error', 'the runtime ended before it was ready');
         const msg = step.value;
         if (msg.type === 'result') {
           throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
@@ -259,7 +260,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     if (init.model !== requestedModel) {
       // The owner's chosen model must be the one that answers; a silent substitution is refused (A5).
-      throw new XinuError('unsupported', `the runtime chose ${init.model}, not the requested ${requestedModel}`);
+      throw new XinuError(
+        'unsupported',
+        `the runtime chose ${init.model}, not the requested ${requestedModel}`,
+      );
     }
     const got = new Set(init.tools);
     const extra = init.tools.filter((t) => !this.#expected.has(t));
@@ -334,7 +338,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       case 'result': {
         const usage = mapUsage(msg);
         // The reported total is cumulative across the query() call; bill this turn its delta only (A7).
-        usage.estimatedCostUsd = this.#spend.turn({ totalCostUsd: msg.total_cost_usd ?? 0 }).estimatedMicro / 1_000_000;
+        usage.estimatedCostUsd =
+          this.#spend.turn({ totalCostUsd: msg.total_cost_usd ?? 0 }).estimatedMicro / 1_000_000;
         this.#queue.push({ kind: 'usage', usage });
         this.#emitDone(msg);
         return;
@@ -471,6 +476,7 @@ function toUserMessage(input: TurnInput, redactor: Redactor): SdkUserMessage {
 
 /** A standalone one-turn stream that only refuses: a notice then a provider_not_allowed done, nothing sent to the SDK. */
 async function* refusalTurn(reason: string): AsyncIterable<RuntimeEvent> {
+  await Promise.resolve(); // keep this an async iterable for the one-turn drain, without touching the session
   yield { kind: 'notice', code: 'claude_plan_not_admitted', text: reason };
   yield { kind: 'done', reason: 'provider_not_allowed' };
 }

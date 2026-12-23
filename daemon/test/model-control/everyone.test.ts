@@ -61,7 +61,11 @@ test('model-control.everyone: apply is one step and undo restores the prior stat
   const { undo } = applyEveryone(plan, { store });
 
   assert.deepEqual(store.read({ kind: 'everyone', role: 'talk' }), newChoice, 'the everyone default is set');
-  assert.equal(store.read({ kind: 'bot', id: 'writer', role: 'talk' }), null, 'the per-bot choice is cleared');
+  assert.equal(
+    store.read({ kind: 'bot', id: 'writer', role: 'talk' }),
+    null,
+    'the per-bot choice is cleared',
+  );
 
   assert.deepEqual(undo(), { done: true });
   assert.deepEqual(store.snapshot(), before, 'undo restores every touched row exactly');
@@ -80,10 +84,9 @@ test('model-control.everyone: undo is single-use and refuses after a later edit 
   const store = new InMemorySelectionStore([
     { key: { kind: 'everyone', role: 'talk' }, choice: { refs: [gpt], mode: 'fixed' } },
   ]);
-  const once = applyEveryone(
-    previewEveryone('talk', newChoice, { keepPerBot: false }, { bots, store }),
-    { store },
-  );
+  const once = applyEveryone(previewEveryone('talk', newChoice, { keepPerBot: false }, { bots, store }), {
+    store,
+  });
   assert.deepEqual(once.undo(), { done: true });
   assert.deepEqual(once.undo(), { done: false, reason: 'already' }, 'a second undo does nothing');
 

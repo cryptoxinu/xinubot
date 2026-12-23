@@ -79,9 +79,7 @@ function usableRefs(
       skipped.push(choice.skipped);
       continue;
     }
-    const st = profiles.find(
-      (p) => p.provider === choice.ref.provider && p.profile === choice.ref.profile,
-    );
+    const st = profiles.find((p) => p.provider === choice.ref.provider && p.profile === choice.ref.profile);
     if (st !== undefined && !st.usable) {
       skipped.push({
         ref: choice.ref,

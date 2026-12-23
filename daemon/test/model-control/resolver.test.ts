@@ -19,7 +19,10 @@ const okControl = (over: Parameters<typeof profileState>[0][] = []) =>
   new FakeModelControl(
     over.length > 0
       ? over.map(profileState)
-      : [profileState({ provider: 'anthropic', profile: 'plan' }), profileState({ provider: 'openai', profile: 'o1' })],
+      : [
+          profileState({ provider: 'anthropic', profile: 'plan' }),
+          profileState({ provider: 'openai', profile: 'o1' }),
+        ],
     { models: { plan: [modelInfo('anthropic', 'claude-sonnet-5-6', ['images'])] } },
   );
 

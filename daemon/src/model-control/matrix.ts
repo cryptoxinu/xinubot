@@ -19,12 +19,7 @@
  * through this function and no limit card points to it.
  */
 export type ProfileKind =
-  | 'api_key'
-  | 'claude_plan'
-  | 'openai_siwc'
-  | 'ambient'
-  | 'gemini_api'
-  | 'antigravity';
+  'api_key' | 'claude_plan' | 'openai_siwc' | 'ambient' | 'gemini_api' | 'antigravity';
 
 export interface SwitchEnd {
   provider: string;

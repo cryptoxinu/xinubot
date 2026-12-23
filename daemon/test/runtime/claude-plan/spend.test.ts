@@ -22,6 +22,14 @@ test('claude-plan.spend: a resume that resets the cumulative baseline does not r
   spend.turn({ totalCostUsd: 0.5 }); // first session reached 0.50
   // A resume starts a fresh query() whose cumulative total begins low again.
   const afterResume = spend.turn({ totalCostUsd: 0.02 });
-  assert.equal(afterResume.estimatedMicro, 20_000, 'the baseline resets, so the turn is its own 0.02, not negative');
-  assert.equal(spend.turn({ totalCostUsd: 0.05 }).estimatedMicro, 30_000, 'and the next delta follows the new baseline');
+  assert.equal(
+    afterResume.estimatedMicro,
+    20_000,
+    'the baseline resets, so the turn is its own 0.02, not negative',
+  );
+  assert.equal(
+    spend.turn({ totalCostUsd: 0.05 }).estimatedMicro,
+    30_000,
+    'and the next delta follows the new baseline',
+  );
 });

@@ -169,7 +169,10 @@ test('claude-plan.runtime: start refuses when the Xinu tool server did not conne
 test('claude-plan.runtime: start refuses a model the runtime substituted for the requested one (A5)', async () => {
   const { rt } = makeRuntime({ onTurn: () => [result()], init: defaultInit(EXPECTED, 'claude-haiku-5-5') });
   rt.bind(fakeRun());
-  await assert.rejects(() => rt.start(spec({ model: 'claude-sonnet-5-6' })), /not the requested claude-sonnet-5-6/);
+  await assert.rejects(
+    () => rt.start(spec({ model: 'claude-sonnet-5-6' })),
+    /not the requested claude-sonnet-5-6/,
+  );
 });
 
 test('claude-plan.runtime: a terminal frame before init is refused (A5)', async () => {
@@ -319,16 +322,16 @@ test('claude-plan.runtime: events do not leak across turns, and a stream with no
   rt.bind(fakeRun());
   await rt.start(spec());
   const one = await drain(rt.send(hi));
-  assert.deepEqual(one, [
-    { kind: 'text', text: 'first' },
-    usageEvent,
-    { kind: 'done', reason: 'succeeded' },
-  ]);
+  assert.deepEqual(one, [{ kind: 'text', text: 'first' }, usageEvent, { kind: 'done', reason: 'succeeded' }]);
   // The second turn never yields a terminal frame; stop() must let its drain return rather than hang.
   const second = rt.send(hi);
   await rt.stop();
   const two = await drain(second);
-  assert.deepEqual(two, [], 'the stranded turn ends empty once the session stops, with no first-turn leftovers');
+  assert.deepEqual(
+    two,
+    [],
+    'the stranded turn ends empty once the session stops, with no first-turn leftovers',
+  );
 });
 
 test('claude-plan.runtime: a tool list that changes mid-session stops the turn and closes the session (A8)', async () => {
@@ -426,7 +429,11 @@ test('claude-plan.runtime: a turn is re-checked, and overage turning on mid-sess
   overage = true; // the owner turns on paid overage between turns
   const refused = await drain(rt.send(hi));
   assert.deepEqual(refused, [
-    { kind: 'notice', code: 'claude_plan_not_admitted', text: 'claude-plan refused the turn: paid overage is on, so the plan could spend real dollars' },
+    {
+      kind: 'notice',
+      code: 'claude_plan_not_admitted',
+      text: 'claude-plan refused the turn: paid overage is on, so the plan could spend real dollars',
+    },
     { kind: 'done', reason: 'provider_not_allowed' },
   ]);
   assert.equal(transport.sessions[0]!.pushed.length, 1, 'the refused turn sent nothing to the SDK');
@@ -439,7 +446,11 @@ test('claude-plan.runtime: outbound prompt text is redacted at the provider boun
   await rt.start(spec());
   await drain(rt.send({ parts: [{ kind: 'text', text: 'hello' }] }));
   const content = transport.sessions[0]!.pushed[0]!.message.content[0]!;
-  assert.deepEqual(content, { type: 'text', text: '[provider]hello' }, 'the marking redactor ran on the way out');
+  assert.deepEqual(
+    content,
+    { type: 'text', text: '[provider]hello' },
+    'the marking redactor ran on the way out',
+  );
   await rt.stop();
 });
 

@@ -46,10 +46,7 @@ test('model-control.matrix: allowed automatic hops to a different allowance', ()
   // Different vendors / different allowances.
   assert.equal(switchPolicy(key('openai'), key('anthropic'), 'limit').policy, 'automatic');
   // Plan to an owner-approved API profile (its own budget, a different allowance) is automatic even at a limit.
-  assert.equal(
-    switchPolicy(plan(), { provider: 'anthropic', kind: 'api_key' }, 'limit').policy,
-    'automatic',
-  );
+  assert.equal(switchPolicy(plan(), { provider: 'anthropic', kind: 'api_key' }, 'limit').policy, 'automatic');
   // Plan to another provider is automatic.
   assert.equal(switchPolicy(plan(), key('openai'), 'limit').policy, 'automatic');
   // Ambient failover for an outage.

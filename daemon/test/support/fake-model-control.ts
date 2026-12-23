@@ -42,12 +42,16 @@ export function profileState(p: {
   };
 }
 
-export function modelInfo(
-  provider: string,
-  model: string,
-  capabilities: Capability[] = [],
-): ModelInfo {
-  return { provider, model, contextTokens: 200_000, maxOutputTokens: 8_000, capabilities, priced: true, efforts: [] };
+export function modelInfo(provider: string, model: string, capabilities: Capability[] = []): ModelInfo {
+  return {
+    provider,
+    model,
+    contextTokens: 200_000,
+    maxOutputTokens: 8_000,
+    capabilities,
+    priced: true,
+    efforts: [],
+  };
 }
 
 export class FakeModelControl implements ModelControl {
@@ -70,7 +74,8 @@ export class FakeModelControl implements ModelControl {
     return this.#models[profile] ?? [];
   }
   /** Expand each unqualified ref to one `Choice` per profile of its provider, in profile order; keep qualified refs. */
-  choices(chain: readonly ModelRef[], _policy: ContextPolicy): Choice[] {
+  choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[] {
+    void policy; // this fake expands by provider only; the real control uses the policy
     const out: Choice[] = [];
     for (const ref of chain) {
       if (ref.profile !== undefined) {
@@ -113,5 +118,7 @@ export const fakeUsage = (byProvider: Record<string, number>): UsageReader => ({
 export function orderResult(
   r: readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] },
 ): { refs: readonly ModelRef[]; skipped: readonly Skipped[] } {
-  return Array.isArray(r) ? { refs: r, skipped: [] } : (r as { refs: readonly ModelRef[]; skipped: readonly Skipped[] });
+  return Array.isArray(r)
+    ? { refs: r, skipped: [] }
+    : (r as { refs: readonly ModelRef[]; skipped: readonly Skipped[] });
 }

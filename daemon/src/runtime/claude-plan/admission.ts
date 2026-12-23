@@ -59,18 +59,17 @@ export interface AdmitDeps {
 }
 
 export type AdmitCode =
-  | 'unattended'
-  | 'child'
-  | 'wrong_provider'
-  | 'space_forbids'
-  | 'not_plan_only'
-  | 'overage_on';
+  'unattended' | 'child' | 'wrong_provider' | 'space_forbids' | 'not_plan_only' | 'overage_on';
 
 export type AdmitResult = { ok: true } | { ok: false; code: AdmitCode; reason: string };
 
 export function admit(turn: TurnFacts, deps: AdmitDeps): AdmitResult {
   if (!turn.attended) {
-    return { ok: false, code: 'unattended', reason: 'a subscription turn runs only while the owner is present' };
+    return {
+      ok: false,
+      code: 'unattended',
+      reason: 'a subscription turn runs only while the owner is present',
+    };
   }
   if (turn.parentId !== null) {
     return { ok: false, code: 'child', reason: 'a child turn never runs on the owner subscription login' };
@@ -87,14 +86,22 @@ export function admit(turn: TurnFacts, deps: AdmitDeps): AdmitResult {
     const what = `${turn.policy.dataClass}${turn.policy.private ? ', private,' : ''} data of ${
       turn.policy.spaces.join(', ') || 'no known space'
     }`;
-    return { ok: false, code: 'space_forbids', reason: `a contributing space does not allow ${turn.provider} for ${what}` };
+    return {
+      ok: false,
+      code: 'space_forbids',
+      reason: `a contributing space does not allow ${turn.provider} for ${what}`,
+    };
   }
   const billing = deps.billing();
   if (!billing.planOnly) {
     return { ok: false, code: 'not_plan_only', reason: 'the login is not certain to bill the plan alone' };
   }
   if (billing.overageEnabled) {
-    return { ok: false, code: 'overage_on', reason: 'paid overage is on, so the plan could spend real dollars' };
+    return {
+      ok: false,
+      code: 'overage_on',
+      reason: 'paid overage is on, so the plan could spend real dollars',
+    };
   }
   return { ok: true };
 }

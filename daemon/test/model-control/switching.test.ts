@@ -55,10 +55,7 @@ test('model-control.switching.reasons: each not-usable state is skipped with its
     ),
   );
   assert.deepEqual(out.refs, []);
-  assert.deepEqual(
-    out.skipped.map((s) => s.why).sort(),
-    ['auth', 'paused', 'quota'],
-  );
+  assert.deepEqual(out.skipped.map((s) => s.why).sort(), ['auth', 'paused', 'quota']);
 });
 
 test('model-control.switching.fixed: an exact duplicate target collapses, order otherwise kept', () => {
@@ -74,7 +71,11 @@ test('model-control.switching.balanced: the profile with the most comparable roo
     profileState({ provider: 'anthropic', profile: 'a1', quota: { tokensLeft: 100, seenAt: 0 } }),
     profileState({ provider: 'openai', profile: 'o1', quota: { tokensLeft: 9000, seenAt: 0 } }),
   ]);
-  assert.deepEqual(orderResult(balancedOrder(deps(control))([a, b], req)).refs, [b, a], 'more tokens left wins');
+  assert.deepEqual(
+    orderResult(balancedOrder(deps(control))([a, b], req)).refs,
+    [b, a],
+    'more tokens left wins',
+  );
 });
 
 test('model-control.switching.balanced: a difference inside the tie band keeps input order (no oscillation, A6)', () => {
@@ -106,7 +107,12 @@ test('model-control.switching.balanced: shared credit caps the personal balance 
   const capped = ref('openai', 'gpt', 'key1');
   const other = ref('ambient', 'frontier', 'am1');
   const control = new FakeModelControl([
-    profileState({ provider: 'openai', profile: 'key1', creditLeftMicro: 9_000_000, sharedCreditLeftMicro: 200_000 }),
+    profileState({
+      provider: 'openai',
+      profile: 'key1',
+      creditLeftMicro: 9_000_000,
+      sharedCreditLeftMicro: 200_000,
+    }),
     profileState({ provider: 'ambient', profile: 'am1', creditLeftMicro: 1_000_000 }),
   ]);
   // key1's effective room is min(9M personal, 200k shared) = 200k, below am1's 1M, so am1 leads.
@@ -121,7 +127,11 @@ test('model-control.switching.balanced: a profile at or below the floor is moved
     profileState({ provider: 'openai', profile: 'o1', quota: { tokensLeft: 50, seenAt: 0 } }),
   ]);
   const out = orderResult(balancedOrder({ ...deps(control), floorMicro: 1000 })([near, full], req));
-  assert.deepEqual(out.refs, [full, near], 'the near-empty credit profile goes last though it is still usable');
+  assert.deepEqual(
+    out.refs,
+    [full, near],
+    'the near-empty credit profile goes last though it is still usable',
+  );
 });
 
 test('model-control.switching.return: a profile healthy again leads once more, with nothing stored (no flapping)', () => {
@@ -131,10 +141,18 @@ test('model-control.switching.return: a profile healthy again leads once more, w
     profileState({ provider: 'anthropic', profile: 'a1', state: 'cooling', until: 1000 }),
     profileState({ provider: 'openai', profile: 'o1' }),
   ]);
-  assert.deepEqual(orderResult(fixedOrder(deps(cooling))([a, b], req)).refs, [b], 'while cooling the fallback leads');
+  assert.deepEqual(
+    orderResult(fixedOrder(deps(cooling))([a, b], req)).refs,
+    [b],
+    'while cooling the fallback leads',
+  );
   const reset = new FakeModelControl([
     profileState({ provider: 'anthropic', profile: 'a1' }),
     profileState({ provider: 'openai', profile: 'o1' }),
   ]);
-  assert.deepEqual(orderResult(fixedOrder(deps(reset))([a, b], req)).refs, [a, b], 'after reset the first choice returns');
+  assert.deepEqual(
+    orderResult(fixedOrder(deps(reset))([a, b], req)).refs,
+    [a, b],
+    'after reset the first choice returns',
+  );
 });

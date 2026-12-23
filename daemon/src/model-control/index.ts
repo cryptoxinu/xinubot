@@ -7,13 +7,7 @@
  */
 export * from './contracts.ts';
 export { resolve, selectionAt, type ResolveInput, type ResolveDeps } from './resolver.ts';
-export {
-  fixedOrder,
-  balancedOrder,
-  switchReason,
-  type SwitchDeps,
-  type BalancedDeps,
-} from './switching.ts';
+export { fixedOrder, balancedOrder, switchReason, type SwitchDeps, type BalancedDeps } from './switching.ts';
 export {
   previewEveryone,
   applyEveryone,

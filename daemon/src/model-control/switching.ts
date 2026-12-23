@@ -10,14 +10,7 @@
  * reason, so L04 sends it no request (no second hop) and returns to the first choice on its own once a reset passes
  * (no flapping). The policy filter still runs after this, on every attempt.
  */
-import type {
-  Choice,
-  ChainOrder,
-  ContextPolicy,
-  ModelRef,
-  ProfileState,
-  Skipped,
-} from './contracts.ts';
+import type { Choice, ChainOrder, ContextPolicy, ModelRef, ProfileState, Skipped } from './contracts.ts';
 import { refLabel } from './labels.ts';
 
 export interface SwitchDeps {
@@ -52,11 +45,7 @@ interface Sorted {
  * Expand to concrete profiles (keeping `choices()`' own skips), de-duplicate by exact target, and split into the
  * profiles a request may go to now and those it may not, with a reason for each of the latter.
  */
-function split(
-  chain: readonly ModelRef[],
-  policy: ContextPolicy,
-  deps: SwitchDeps,
-): Sorted {
+function split(chain: readonly ModelRef[], policy: ContextPolicy, deps: SwitchDeps): Sorted {
   const profiles = deps.profiles();
   const seen = new Set<string>();
   const usable: Sorted['usable'] = [];
@@ -111,9 +100,7 @@ function room(st: ProfileState | undefined): { unit: 'tokens' | 'micro'; value: 
   const personal = st.creditLeftMicro;
   const shared = st.sharedCreditLeftMicro;
   const micro =
-    personal !== undefined && shared !== undefined
-      ? Math.min(personal, shared)
-      : (personal ?? shared);
+    personal !== undefined && shared !== undefined ? Math.min(personal, shared) : (personal ?? shared);
   if (micro !== undefined) return { unit: 'micro', value: micro };
   return undefined;
 }
