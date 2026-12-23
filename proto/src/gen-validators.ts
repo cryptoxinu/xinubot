@@ -7,7 +7,7 @@ type Plain = Record<string, unknown>;
 const pointer = (name: string): string => `#/$defs/${name}`;
 
 /** One of our nodes as ordinary JSON Schema. */
-function plain(schema: Schema, n: Node): Plain {
+export function plain(schema: Schema, n: Node): Plain {
   if (n['x-nullable'] === true) {
     return { anyOf: [plain(schema, { ...n, 'x-nullable': false }), { type: 'null' }] };
   }
@@ -61,6 +61,27 @@ function plainEnvelope(schema: Schema, e: Envelope): Plain {
   return { type: 'object', required: [e.tag], discriminator: { propertyName: e.tag }, oneOf: members };
 }
 
+/** Who calls each helper operation, and the checks of what goes and what comes back. */
+function helperMethods(schema: Schema): string {
+  const check = (n: Node): string =>
+    n.$ref === undefined ? 'validator(() => true)' : `validate${refName(n.$ref)}`;
+  const rows = Object.entries(schema.methods).map(
+    ([name, m]) =>
+      `  '${name}': { from: '${m.from}', params: ${check(m.params)}, result: ${check(m.result)} },`,
+  );
+  return `
+export const helperMethods: {
+  [M in T.HelperMethod]: {
+    from: 'daemon' | 'helper' | 'node';
+    params: Validator<T.HelperParams[M]>;
+    result: Validator<T.HelperResults[M]>;
+  };
+} = {
+${rows.join('\n')}
+};
+`;
+}
+
 /** `validators.ts`: one compiled function for each type. Nothing is compiled when the daemon runs. */
 export function generateValidators(schema: Schema): string {
   const $defs: Plain = {};
@@ -94,6 +115,6 @@ export function generateValidators(schema: Schema): string {
     "import { type Validator, validator } from '../../src/validator.ts';\n",
     `${compiled}\n`,
     ...names.map((n) => `export const validate${n}: Validator<T.${n}> = validator(check${n});`),
-    '',
+    helperMethods(schema),
   ].join('\n');
 }

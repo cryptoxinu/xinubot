@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict';
+import { createPublicKey, verify } from 'node:crypto';
+import { type TestContext, test } from 'node:test';
+import type { DateRow, PairingOffer } from '@xinu/proto';
+import { type HelperLink, connectHelper, helperModule } from '../../src/helper/host-ports.ts';
+import { keyIdOf } from '../../src/helper/identity.ts';
+import type { PairingService } from '../../src/helper/ports.ts';
+import { type DaemonModule, type Host, type Running, start } from '../../src/host.ts';
+import { FakeHelper, type FakeHelperOptions } from '../support/fake-helper.ts';
+import { settle } from '../support/fake-clock.ts';
+import { codeIs, fake, tempStore } from '../support/temp-store.ts';
+
+const DEVICE = 'dev_01JZ0000000000000000000000';
+const DAY = 24 * 60 * 60 * 1000;
+
+async function daemon(
+  t: TestContext,
+  o: { helper?: Partial<FakeHelperOptions>; modules?: DaemonModule[]; wire?: (h: Host) => void } = {},
+) {
+  const s = tempStore(t);
+  const helper = new FakeHelper({ fixtures: {}, ...o.helper });
+  let link: HelperLink | null = null;
+  let host: Host | null = null;
+  let shutdowns = 0;
+  const probe: DaemonModule = {
+    ...{ name: 'probe', core: false, requires: [] },
+    wire: (h) => {
+      host = h;
+      o.wire?.(h);
+    },
+  };
+  const helperPart = helperModule({
+    link: () => {
+      assert.ok(link !== null);
+      return link;
+    },
+    shutdown: () => (shutdowns += 1),
+  });
+  const running: Running = await start({
+    ...{ clock: s.clock, log: s.log },
+    entries: [
+      { module: helperPart, whenPaused: true },
+      { module: probe },
+      ...(o.modules ?? []).map((module) => ({ module })),
+    ],
+    steps: {
+      guard: () => undefined,
+      helper: async () =>
+        void (link = await connectHelper({ transport: helper.transport, clock: s.clock, log: s.log })),
+      restore: () => undefined,
+      store: () => s.store,
+      serve: () => undefined,
+    },
+  });
+  await settle();
+  assert.ok(host !== null);
+  return { ...s, helper, host: host as Host, running, shutdowns: () => shutdowns };
+}
+
+void test('the identity key is read once, and what it signs checks', async (t) => {
+  const { host, helper } = await daemon(t);
+  const key = host.port('identityKey');
+  const data = Buffer.from('hello');
+  const point = Buffer.from(key.publicKey(), 'base64url');
+  assert.equal(point.length, 65);
+  const jwk = {
+    ...{ kty: 'EC', crv: 'P-256' },
+    ...{ x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') },
+  };
+  const publicKey = { key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363' as const };
+  assert.ok(verify('sha256', data, publicKey, key.sign(data)));
+  assert.equal(helper.calls.filter((c) => c.method === 'system.secret_get').length, 1);
+});
+
+void test('before the first unlock the start waits, and never goes on with a blank key', async (t) => {
+  const s = tempStore(t);
+  let locked = true;
+  const helper: FakeHelper = new FakeHelper({
+    fixtures: {
+      'system.secret_get': () =>
+        locked ? { error: 'host_locked' } : { value: helper.secrets.get('daemon.identity') ?? '' },
+    },
+  });
+  let done = false;
+  const link = connectHelper({ transport: helper.transport, clock: s.clock, log: s.log });
+  void link.then(() => (done = true));
+  await s.clock.advance(20_000);
+  assert.equal(done, false);
+  locked = false;
+  await s.clock.advance(5000);
+  assert.equal((await link).identity.publicKey().length, 87);
+
+  const blank = new FakeHelper({ fixtures: { 'system.secret_get': { value: '' } } });
+  const refused = connectHelper({ transport: blank.transport, clock: s.clock, log: s.log });
+  await assert.rejects(refused, codeIs('tool_failed'));
+});
+
+void test('secrets: values are carried and never kept, logged or stored', async (t) => {
+  const canary = fake('canary-', 40);
+  const d = await daemon(t, { helper: { secrets: { 'provider.example': canary } } });
+  assert.equal(await d.host.port('secretSource').get('provider.example'), canary);
+  await assert.rejects(d.host.port('secretSource').get('site.acc1.password'), codeIs('policy_blocked'));
+  await d.host.port('secretCarrier').put('hook.one', `${canary}2`);
+  assert.equal(d.helper.secrets.get('hook.one'), `${canary}2`);
+  await d.host
+    .port('secretCarrier')
+    .put('connector.acc1', JSON.stringify({ entry: 'client', value: canary }));
+  assert.deepEqual(JSON.parse(d.helper.secrets.get('connector.acc1') ?? ''), { entered: { client: canary } });
+  await assert.rejects(
+    d.host.port('secretCarrier').put('connector.acc1', canary),
+    codeIs('invalid_argument'),
+  );
+  await assert.rejects(d.host.port('secretCarrier').put('daemon.identity', canary), codeIs('policy_blocked'));
+  assert.ok(!d.everything().includes(canary));
+});
+
+void test('pairing at the host: the answer is false for a decline, a refusal and a helper that is gone', async (t) => {
+  let answer: 'yes' | 'no' | 'locked' = 'yes';
+  const d = await daemon(t, {
+    helper: {
+      fixtures: {
+        'system.local_auth': () => {
+          if (answer === 'locked') throw new Error('locked');
+          return { ok: answer === 'yes' };
+        },
+      },
+    },
+  });
+  const p = {
+    ...{ request: { body: '{}', signature: 's' }, deviceId: DEVICE },
+    ...{ daemonPub: d.host.port('identityKey').publicKey(), sixDigits: '123456' },
+  };
+  const host = d.host.port('pairingHost');
+  assert.equal(await host.confirm(p), true);
+  assert.deepEqual(d.helper.calls.at(-1)?.params, {
+    purpose: { kind: 'pair', request: p.request, deviceId: DEVICE, daemonPub: p.daemonPub },
+  });
+  answer = 'no';
+  assert.equal(await host.confirm(p), false);
+  answer = 'locked';
+  assert.equal(await host.confirm(p), false);
+  d.helper.exit();
+  await settle();
+  assert.equal(await host.confirm(p), false);
+});
+
+const OFFER: PairingOffer = {
+  ...{ v: 1, offerId: 'offer-1', name: 'A Mac', kind: 'mac', signPub: 'AAAA', hostInstalled: false },
+  ...{ issuedAt: 1, expiresAt: 2, proof: 'p' },
+};
+const OWNER = { body: '{}', keyId: 'signer', signature: 's' };
+
+void test('an enrolment is true only when the helper stored it, and goes on to the trust feed', async (t) => {
+  let code: 'bad_signature' | null = null;
+  const enrolled: unknown[] = [];
+  const d = await daemon(t, {
+    helper: {
+      fixtures: {
+        'system.device_enrol': () => {
+          if (code !== null) throw new Error(code);
+          return { stored: true };
+        },
+      },
+    },
+    wire: (h) => h.provide('trustFeed', { enrolled: (p) => void enrolled.push(p) }),
+  });
+  const host = d.host.port('pairingHost');
+  assert.equal(await host.enrol({ deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER }), true);
+  assert.deepEqual(enrolled, [{ deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER }]);
+  assert.equal(await host.enrol({ deviceId: DEVICE, owner: OWNER, offer: OFFER }), true);
+  assert.equal((d.helper.calls.at(-1)?.params as { keyId: string }).keyId, keyIdOf('AAAA'));
+  code = 'bad_signature';
+  assert.equal(await host.enrol({ deviceId: DEVICE, keyId: 'k2', owner: OWNER, offer: OFFER }), false);
+  assert.equal(enrolled.length, 1);
+  await host.retire('old', 'new');
+  assert.deepEqual(d.helper.calls.at(-1), {
+    method: 'system.key_retired',
+    params: { keyId: 'old', activates: 'new' },
+  });
+  await host.forget(DEVICE, ['k']);
+  assert.deepEqual(d.helper.calls.at(-1)?.params, { deviceId: DEVICE, keyIds: ['k'] });
+});
+
+void test('what the owner does at the Mac reaches the gateway and the engine', async (t) => {
+  const done: string[] = [];
+  const pairing: PairingService = {
+    begin: () => ({ code: 'c', qr: 'q', expiresAt: 5 }),
+    cancel: (id) => void done.push(`cancel ${id ?? '-'}`),
+    openOffer: () => ({ deviceId: DEVICE, daemonPub: 'p', sixDigits: '000001', expiresAt: 5 }),
+    hostSaidYes: (id, key) => {
+      done.push(`yes ${id} ${key ?? '-'}`);
+      return Promise.resolve('active');
+    },
+    confirmOffer: (id, tag) => {
+      done.push(`offer ${id} ${tag ?? 'declined'}`);
+      return Promise.resolve(tag === null ? 'declined' : 'active');
+    },
+  };
+  const no = (): never => assert.fail();
+  const d = await daemon(t, {
+    wire: (h) => {
+      h.provide('pairing', pairing);
+      h.provide('engine', {
+        ...{ notify: no, steer: no, cancel: no, stopsRun: no },
+        pause: (by) => Promise.resolve(void done.push(`pause ${by}`)),
+        resume: (by) => Promise.resolve(void done.push(`resume ${by}`)),
+      });
+    },
+  });
+  const { helper } = d;
+  assert.deepEqual(await helper.call('daemon.pairing_begin', {}), { code: 'c', qr: 'q', expiresAt: 5 });
+  assert.deepEqual(await helper.call('daemon.pairing_confirm', { deviceId: DEVICE, keyId: 'k' }), {
+    state: 'active',
+  });
+  for (const tag of [{ hostTag: 'tag' }, {}]) {
+    await helper.call('daemon.pairing_offer', { offer: OFFER });
+    await helper.call('daemon.pairing_confirm', { deviceId: DEVICE, ...tag });
+  }
+  await helper.call('daemon.pairing_cancel', {});
+  await helper.call('daemon.pause', {});
+  await helper.call('daemon.resume', {});
+  assert.deepEqual(done, [
+    ...[`yes ${DEVICE} k`, `offer ${DEVICE} tag`, `offer ${DEVICE} declined`],
+    ...['cancel -', 'pause host', 'resume host'],
+  ]);
+  await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));
+  await assert.rejects(helper.call('daemon.loss_list', {}), codeIs('unsupported'));
+});
+
+void test('the status says what is served, whether it is paused, and what waits', async (t) => {
+  const d = await daemon(t);
+  assert.deepEqual(await d.helper.call('daemon.status', {}), {
+    ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {} },
+  });
+  d.host.port('hostStatus').serving(47615);
+  d.store.tx((tx) => tx.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run([]));
+  const status = await d.helper.call('daemon.status', {});
+  assert.deepEqual([status.serving, status.port, status.paused], [true, 47615, true]);
+  assert.deepEqual(await d.helper.call('daemon.shutdown', {}), { ok: true });
+  await d.clock.advance(1);
+  assert.equal(d.shutdowns(), 1);
+});
+
+void test('dates: one notice 14 days ahead for each date, again when it moves, and a failing source hides no other', async (t) => {
+  const rows: DateRow[] = [];
+  const d = await daemon(t, {
+    wire: (h) =>
+      h.extend('dates', (dates) => {
+        dates.register('works', () => rows);
+        dates.register('broken', () => {
+          throw new Error('no');
+        });
+      }),
+  });
+  const thread = d.thread();
+  d.store.tx((tx) => tx.prepare("UPDATE threads SET bot = 'primary' WHERE id = ?").run([thread]));
+  const texts = (): string[] =>
+    d.store.readTx((r) =>
+      r
+        .prepare("SELECT body FROM cards WHERE kind = 'notice' ORDER BY created_at, id")
+        .all()
+        .map((c) => (JSON.parse(String(c['body'])) as { text: string }).text),
+    );
+  // The question to the helper and its answer take more turns than one step of the clock gives.
+  const pass = async (days: number): Promise<void> => {
+    await d.clock.advance(days * DAY);
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  const first = d.clock.now() + 20 * DAY;
+  rows.push({ kind: 'build', name: 'The build of your phone', at: first, action: 'Install a new one.' });
+  await pass(5);
+  assert.deepEqual(texts(), []);
+  await pass(1);
+  assert.deepEqual(texts(), ['The build of your phone: the date is in 14 days. Install a new one.']);
+  await pass(5);
+  assert.equal(texts().length, 1);
+  rows[0] = { ...(rows[0] as DateRow), at: d.clock.now() + 15 * DAY };
+  await pass(3);
+  assert.equal(texts().length, 2);
+  const read = d.host.port('dates').read();
+  assert.deepEqual([read.rows.length, read.notKnown], [1, ['broken']]);
+  assert.throws(() => d.host.port('dates').register('late', () => []), codeIs('conflict'));
+});

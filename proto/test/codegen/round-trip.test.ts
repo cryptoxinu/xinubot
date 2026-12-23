@@ -12,7 +12,7 @@ const isObject = (v: Json): v is JsonObject => typeof v === 'object' && v !== nu
 test('codegen.round_trip: every type has a fixture', () => {
   const types = new Set(fixtures.map((f) => `validate${f.type}`));
   assert.deepEqual(
-    Object.keys(validators).filter((name) => !types.has(name)),
+    Object.keys(validators).filter((name) => name !== 'helperMethods' && !types.has(name)),
     [],
   );
 });

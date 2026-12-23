@@ -4,10 +4,13 @@ import { parseArgs } from 'node:util';
 import { BUILD_KIND, versionLine } from './build-info.ts';
 import { systemClock } from './clock.ts';
 import { XinuError, errorFields } from './errors.ts';
-import { start } from './host.ts';
+import { type HelperLink, connectHelper } from './helper/host-ports.ts';
+import { inheritedTransport } from './helper/transport.ts';
+import { type Running, start } from './host.ts';
 import { createLogger } from './log.ts';
 import { modules } from './modules.ts';
 import { PatternRedactor } from './redact/pattern-redactor.ts';
+import { checkRuntime } from './runtime-check.ts';
 import { dataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
 import { takeWriterLock } from './store/lock.ts';
@@ -23,17 +26,51 @@ function dataFolder(given: string | undefined): string {
   return given;
 }
 
+/** What Xinu Host reads from the way the daemon ended. */
+const EXIT = { failed: 1, portTaken: 75 } as const;
+
 async function run(data: string | undefined): Promise<void> {
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
   const dir = dataDir(dataFolder(data));
-  const daemon = await start({
+  const transport = inheritedTransport();
+  let link: HelperLink | null = null;
+  let daemon: Running | null = null;
+  let stopping = false;
+  const stop = (code: number): void => {
+    if (daemon === null) process.exit(code);
+    if (stopping) return;
+    stopping = true;
+    daemon.stop().then(
+      () => process.exit(code),
+      () => process.exit(EXIT.failed),
+    );
+  };
+  // No daemon goes on without a helper that could check it.
+  transport.onClose(() => stop(EXIT.failed));
+  process.once('SIGTERM', () => stop(0));
+  process.once('SIGINT', () => stop(0));
+  daemon = await start({
     clock: systemClock,
     log,
-    entries: modules({ dir, redactor }),
+    entries: modules({
+      dir,
+      redactor,
+      link: () => {
+        if (link === null) throw new XinuError('conflict', 'the channel to Xinu Host is not open yet');
+        return link;
+      },
+      shutdown: () => stop(0),
+    }),
     steps: {
-      guard: () => void openDataDir(dir.root),
-      helper: () => undefined, // L08: the channel to Xinu Host
+      guard: () => {
+        if (BUILD_KIND === 'release') checkRuntime(process);
+        openDataDir(dir.root);
+      },
+      helper: async () => {
+        link = await connectHelper({ transport, clock: systemClock, log });
+        return () => link?.client.close();
+      },
       restore: () => {
         const lock = takeWriterLock(dir); // L34 puts the files of a restore in place after it
         return () => lock.release();
@@ -42,17 +79,6 @@ async function run(data: string | undefined): Promise<void> {
       serve: () => undefined, // L02: the gateway
     },
   });
-  // Until the gateway listens, nothing else keeps the process alive.
-  const alive = systemClock.setTimer(Number.MAX_SAFE_INTEGER, () => undefined);
-  const stop = (): void => {
-    alive.cancel();
-    daemon.stop().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
-  };
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
 }
 
 const { values } = parseArgs({ options: { version: { type: 'boolean' }, data: { type: 'string' } } });
@@ -64,6 +90,7 @@ if (values.version === true) {
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);
-    process.exitCode = 1;
+    const guard = e instanceof XinuError && e.code === 'conflict' && e.details?.['step'] === 'guard';
+    process.exit(guard ? EXIT.portTaken : EXIT.failed);
   }
 }

@@ -1,0 +1,95 @@
+import type {
+  DateRow,
+  DeviceRecord,
+  HealthResult,
+  OwnerSigned,
+  PairingOffer,
+  SignedPairing,
+} from '@xinu/proto';
+import type { EngineControl } from '../ports.ts';
+import type { Helper } from './client.ts';
+
+/** The daemon's own key, read once from Xinu Host before anything else starts. */
+export interface IdentityKey {
+  /** base64url of the 65 bytes of the point. */
+  publicKey(): string;
+  /** ECDSA P-256 with SHA-256, as the 64 bytes `r || s`. */
+  sign(data: Uint8Array): Uint8Array;
+}
+
+/** Pairing as the gateway sees it (L02). Each answers after Xinu Host has made its own checks. */
+export interface PairingHost {
+  /** True once the owner agreed on both screens and the key is active at Xinu Host. */
+  confirm(p: {
+    request: SignedPairing;
+    deviceId: string;
+    daemonPub: string;
+    sixDigits: string;
+  }): Promise<boolean>;
+  enrol(p: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }): Promise<boolean>;
+  forget(deviceId: string, keyIds: string[]): Promise<void>;
+  retire(keyId: string, activates?: string): Promise<void>;
+}
+
+/** Carries a value typed on another device to the Keychain and keeps nothing. */
+export interface SecretCarrier {
+  put(name: string, value: string): Promise<void>;
+}
+/** Values stay in the memory of the caller: never in a file, a log, an argument or the environment. */
+export interface SecretSource {
+  get(name: string): Promise<string>;
+}
+export interface HostProbe {
+  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }>;
+}
+
+/** Every clock that can stop something (R-122). */
+export interface Dates {
+  /** In `wire` only: a source and how to read it. */
+  register(source: string, read: () => DateRow[]): void;
+  /** The rows of every source that could be read, and the names of the others: "not known". */
+  read(): { rows: DateRow[]; notKnown: string[] };
+}
+
+/** What the daemon knows of the Mac it runs on. */
+export interface HostStatus {
+  /** The gateway says so once it listens. Until then `daemon.status` answers that nothing is served. */
+  serving(port: number): void;
+  /** The last health of Xinu Host; null while it could not be asked. */
+  health(): HealthResult | null;
+}
+
+// The gateway (L02) and the policy engine (L06) provide these. Until they do, the calls that need one answer
+// `unsupported`.
+export interface PairingService {
+  begin(): { code: string; qr: string; expiresAt: number };
+  cancel(deviceId?: string): void;
+  openOffer(o: PairingOffer): { deviceId: string; daemonPub: string; sixDigits: string; expiresAt: number };
+  hostSaidYes(deviceId: string, keyId?: string): Promise<'active' | 'declined'>;
+  confirmOffer(deviceId: string, hostTag: string | null): Promise<'active' | 'declined'>;
+}
+/** The part of `DeviceService` that Xinu Host uses. */
+export interface DeviceList {
+  list(): DeviceRecord[];
+  revoke(deviceId: string, by: string): void;
+}
+export interface TrustedKeys {
+  enrolled(p: { keyId: string; deviceId: string; owner: OwnerSigned; offer: PairingOffer }): void;
+}
+
+declare module '../host.ts' {
+  interface PortMap {
+    helper: Helper;
+    identityKey: IdentityKey;
+    pairingHost: PairingHost;
+    secretCarrier: SecretCarrier;
+    secretSource: SecretSource;
+    hostProbe: HostProbe;
+    dates: Dates;
+    hostStatus: HostStatus;
+    engine: EngineControl;
+    pairing: PairingService;
+    devices: DeviceList;
+    trustFeed: TrustedKeys;
+  }
+}

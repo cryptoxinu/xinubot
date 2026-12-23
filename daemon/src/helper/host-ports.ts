@@ -1,0 +1,233 @@
+import type { HealthResult, Json } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import type { Clock } from '../ports.ts';
+import type { Logger } from '../log.ts';
+import { HelperClient } from './client.ts';
+import { DateList, raiseNotices } from './dates.ts';
+import { identityFrom, keyIdOf } from './identity.ts';
+import type {
+  HostProbe,
+  HostStatus,
+  IdentityKey,
+  PairingHost,
+  SecretCarrier,
+  SecretSource,
+} from './ports.ts';
+import type { HelperTransport } from './transport.ts';
+
+const LOCKED_RETRY_MS = 5000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What step 2 of a start leaves for the module: the open channel and the key that was read once. */
+export interface HelperLink {
+  client: HelperClient;
+  health: HealthResult;
+  identity: IdentityKey;
+}
+
+const codeOf = (e: unknown): string | null => (e instanceof XinuError ? e.code : null);
+
+/** Step `helper` (R-101). Before the first unlock of the Mac it waits; it never goes on without a key. */
+export async function connectHelper(o: {
+  transport: HelperTransport;
+  clock: Clock;
+  log: Logger;
+}): Promise<HelperLink> {
+  const client = new HelperClient(o);
+  const health = await client.open();
+  for (;;) {
+    try {
+      const { value } = await client.call('system.secret_get', { name: 'daemon.identity' });
+      return { client, health, identity: identityFrom(value) };
+    } catch (e) {
+      if (codeOf(e) !== 'host_locked') throw e;
+      o.log.info('helper.locked');
+      await new Promise<void>((resolve) => o.clock.setTimer(LOCKED_RETRY_MS, resolve));
+    }
+  }
+}
+
+const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
+  async confirm({ request, deviceId, daemonPub }) {
+    // The helper works the digits out itself, so ours are not sent.
+    const purpose = { kind: 'pair', request, deviceId, daemonPub } as const;
+    try {
+      return (await client.call('system.local_auth', { purpose })).ok;
+    } catch (e) {
+      host.log.error('pairing.refused', e, { deviceId });
+      return false;
+    }
+  },
+  async enrol({ deviceId, keyId, owner, offer }) {
+    // Without an approval key the id names the signing key; the helper stores no key then.
+    const id = keyId ?? keyIdOf(offer.signPub);
+    try {
+      const { stored } = await client.call('system.device_enrol', { deviceId, keyId: id, owner, offer });
+      if (stored && keyId !== undefined)
+        host.optional('trustFeed')?.enrolled({ keyId, deviceId, owner, offer });
+      return stored;
+    } catch (e) {
+      host.log.error('enrol.refused', e, { deviceId });
+      return false;
+    }
+  },
+  async forget(deviceId, keyIds) {
+    await client.call('system.device_revoked', { deviceId, keyIds });
+  },
+  async retire(keyId, activates) {
+    await client.call('system.key_retired', { keyId, ...(activates === undefined ? {} : { activates }) });
+  },
+});
+
+/** A secret of `connector.` typed on another device travels as its entry; any other one is a plain text. */
+function carried(name: string, value: string): Json {
+  if (!name.startsWith('connector.')) return value;
+  try {
+    return JSON.parse(value) as Json;
+  } catch {
+    throw new XinuError('invalid_argument', 'a secret of a connection names its entry');
+  }
+}
+
+/** The part of the daemon that talks to Xinu Host. */
+export function helperModule(o: { link: () => HelperLink; shutdown: () => void }): DaemonModule {
+  let dates: DateList;
+  let health: HealthResult | null = null;
+  let port: number | null = null;
+  let daily: { cancel(): void } | null = null;
+  const refresh = async (client: HelperClient): Promise<HealthResult> => {
+    try {
+      health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
+      return health;
+    } catch (e) {
+      health = null;
+      throw e;
+    }
+  };
+  return {
+    name: 'helper',
+    core: true,
+    requires: [],
+    wire(h) {
+      const { client, identity } = o.link();
+      health = o.link().health;
+      dates = new DateList(h.log);
+      dates.register('host', () => {
+        if (health === null) throw new XinuError('tool_failed', 'Xinu Host did not answer');
+        return health.dates;
+      });
+      const secretCarrier: SecretCarrier = {
+        async put(name, value) {
+          await client.call('system.secret_put', { name, value: carried(name, value) });
+        },
+      };
+      const secretSource: SecretSource = {
+        get: async (name) => (await client.call('system.secret_get', { name })).value,
+      };
+      const hostProbe: HostProbe = {
+        async sample() {
+          const { loadPerCore, freeDiskBytes } = await refresh(client);
+          if (typeof loadPerCore !== 'number') throw new XinuError('tool_failed', 'the load is not a number');
+          return { loadPerCore, freeDiskBytes };
+        },
+      };
+      const hostStatus: HostStatus = { serving: (p) => (port = p), health: () => health };
+      h.provide('helper', client);
+      h.provide('identityKey', identity);
+      h.provide('pairingHost', pairingHost(client, h));
+      h.provide('secretCarrier', secretCarrier);
+      h.provide('secretSource', secretSource);
+      h.provide('hostProbe', hostProbe);
+      h.provide('dates', dates);
+      h.provide('hostStatus', hostStatus);
+      answer(h, client, { port: () => port, shutdown: o.shutdown });
+    },
+    async work(h) {
+      dates.close();
+      const { client } = o.link();
+      const look = async (): Promise<void> => {
+        await refresh(client).catch((e: unknown) => h.log.error('helper.health', e));
+        const raised = raiseNotices({ store: h.store, dates, now: h.clock.now() });
+        if (raised > 0) h.log.info('dates.noticed', { raised });
+      };
+      const again = (): void => {
+        daily?.cancel();
+        daily = h.clock.setTimer(DAY_MS, () => {
+          again();
+          look().catch((e: unknown) => h.log.error('dates.failed', e));
+        });
+      };
+      again();
+      await look();
+    },
+    stop() {
+      daily?.cancel();
+      return Promise.resolve();
+    },
+  };
+}
+
+/** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */
+function answer(h: Host, client: HelperClient, o: { port: () => number | null; shutdown: () => void }): void {
+  const by = 'host';
+  const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
+    let port;
+    try {
+      port = h.optional(k);
+    } catch {
+      throw new XinuError('tool_failed', 'the daemon is still starting');
+    }
+    if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
+    return port;
+  };
+  client.handle('daemon.status', () => {
+    const port = o.port();
+    const { epoch } = h.store.head();
+    const read = h.store.readTx((r) => ({
+      paused: r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1',
+      cards: r.prepare("SELECT kind, count(*) AS n FROM cards WHERE state = 'open' GROUP BY kind").all(),
+    }));
+    const counts = Object.fromEntries(read.cards.map((c) => [String(c['kind']), Number(c['n'])]));
+    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts };
+  });
+  client.handle('daemon.pairing_begin', () => need('pairing').begin());
+  client.handle('daemon.pairing_cancel', ({ deviceId }) => {
+    need('pairing').cancel(deviceId);
+    return { ok: true };
+  });
+  // The devices whose offer is open: `pairing_confirm` serves these and the ones that came with a code.
+  const offers = new Set<string>();
+  client.handle('daemon.pairing_offer', ({ offer }) => {
+    const opened = need('pairing').openOffer(offer);
+    offers.add(opened.deviceId);
+    return opened;
+  });
+  client.handle('daemon.pairing_confirm', async ({ deviceId, keyId, hostTag }) => {
+    const pairing = need('pairing');
+    const offered = offers.has(deviceId);
+    offers.delete(deviceId);
+    const state = offered
+      ? await pairing.confirmOffer(deviceId, hostTag ?? null)
+      : await pairing.hostSaidYes(deviceId, keyId);
+    return { state };
+  });
+  client.handle('daemon.pause', async () => {
+    await need('engine').pause(by);
+    return { ok: true };
+  });
+  client.handle('daemon.resume', async () => {
+    await need('engine').resume(by);
+    return { ok: true };
+  });
+  client.handle('daemon.device_list', () => ({ devices: need('devices').list() }));
+  client.handle('daemon.device_revoke', ({ deviceId }) => {
+    need('devices').revoke(deviceId, by);
+    return { ok: true };
+  });
+  client.handle('daemon.shutdown', () => {
+    // After the answer has gone out.
+    h.clock.setTimer(0, o.shutdown);
+    return { ok: true };
+  });
+}
