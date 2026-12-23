@@ -18,7 +18,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 | 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate. |
 | 1 | Core | L01 to L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
 | 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. Nightly backup and a proven restore exist before the first real account is connected. |
-| 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
+| 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38 | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
 | 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
@@ -1200,10 +1200,10 @@ the owner's rules, and a model that judges actions is one more thing to trust an
 `ask` and `run_everything`; step 8 of R-020 stays empty. In Phase 6 desktop control and the node it runs on (the owner's
 other Mac, because the host is normally locked) come first and are built, because the owner asked for them; the
 container tier, the macOS guest and vendor runtimes are each opened only when a real task has failed without them. L15's
-broad import follows L20a. The second suite, Google or Microsoft, is built when the owner has such an account. L27's
-automatic learning and L25c come last in Phase 5. A gate names for each command whether it runs locally, in the pull
-request or on the protected branch after the merge; a check that a later lane makes possible is listed there and not
-counted as passed here. The Mac Quick Ask always shows bot and space and takes neither from another window.
+broad import follows L20a. Both suites, Google and Microsoft, are built (R-146). L27's automatic learning and L25c come
+last in Phase 5. A gate names for each command whether it runs locally, in the pull request or on the protected branch
+after the merge; a check that a later lane makes possible is listed there and not counted as passed here. The Mac Quick
+Ask always shows bot and space and takes neither from another window.
 
 Where the reviews were not followed: reserving a model's whole window for each request (it would refuse work far below
 the limit); a floor for every reply to several known people; moving spike E3 later (it is short and shapes the host's
@@ -1298,3 +1298,20 @@ approval covers a provider in both spaces.
 **R-144. An unknown hand-off can always be settled.** It gets a card of its own, without content after a purge, that
 stays until the owner has said "I sent it" or "Not sent". The answer settles that hand-off and closes that card; it
 touches the draft only when the draft has not changed since.
+
+## 15. Rules from the owner's answers
+
+**R-145. A wiki the bots keep.** Beside facts and stored messages each space has pages that a model writes and keeps
+current from sources that never change, after the public "LLM wiki" note (lane L38). Code decides what deserves a page
+and checks each line: it names a source that was read, and its numbers, dates and addresses stand there. A page is never
+a fact, a rule, a voice or part of the prefix, and the owner's facts win over it. Automatic recall uses only lines that
+rest on nothing `untrusted`; the others are read on request and bring the labels of their sources. Sensitive items and
+payment details are never on a page. Forget and purge cover pages. The lane merges only when questions that need several
+sources are answered better with the wiki, at half the tokens read.
+
+**R-146. Both suites, and Slack when it is there.** The owner has accounts at Google and at Microsoft 365, so L36a,
+L20a, L20b and L21 build and test both; this replaces what R-126 says about the second suite. The one connected first is
+that of the Personal mail account. Several mail accounts may be connected in each space. The owner has no Slack access
+yet: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits for a real
+workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the sense of
+spike E5 until the owner has it.

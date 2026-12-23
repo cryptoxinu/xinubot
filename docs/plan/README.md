@@ -25,12 +25,12 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `01-product.md` | Who it is for, the owner's asks traced to the design, eleven scenarios with acceptance checks, the feature matrix, starter bots, open questions |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
-| `08-rulings.md` | Numbered rules (R-001 to R-144) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
+| `08-rulings.md` | Numbered rules (R-001 to R-146) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
 | `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks |
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
 | `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
-| `lanes/` | One brief per spike (E1 to E7) and per lane (L00 to L37), each complete on its own. The slices of a lane share its brief |
+| `lanes/` | One brief per spike (E1 to E7) and per lane (L00 to L38), each complete on its own. The slices of a lane share its brief |
 | `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |
 | `CHANGES.md` | Change requests against the plan and their rulings |
 
@@ -55,7 +55,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | 0 | Scaffold and spikes | Five experiments have fixed the open choices |
 | 1 | Core | Chat, files, shell, approvals and cost, on trial data only |
 | 2 | Bots that remember and sound right | The Mac app, memory, voices, backup; the "Set up" and Connections screens; one real mail account read, with drafts to review |
-| 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search and scheduled jobs. Milestone "Daily": it can replace the product used today for accounts reachable by API |
+| 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search, scheduled jobs and a wiki the bots keep. Milestone "Daily": it can replace the product used today for accounts reachable by API |
 | 4 | Browser and sign-in | A real browser, challenge hand-off, owner-assisted sign-in, then stored credentials |
 | 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
 | 6 | Reach | Desktop control on the owner's other Mac, hardening, the soak. Containers, a macOS guest and vendor runtimes only when a real task has failed without them |
@@ -92,4 +92,5 @@ and the product pass found 21; all are closed in the documents above. The whole 
 track and by the sessions that wrote the lane briefs, and every finding has a ruling in `08-rulings.md`. The rulings
 themselves were then stress-tested, and corrected where they conflicted or asked too much of the owner. Last, two
 independent audits and a walk through the owner's days looked at the finished plan; their results are rules R-101 to
-R-144. The research notes hold private details and stay with the owner.
+R-144. R-145 and R-146 follow from the owner's answers to the first open questions and came after those audits. The
+research notes hold private details and stay with the owner.

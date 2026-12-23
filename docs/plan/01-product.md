@@ -80,7 +80,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
-| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 136 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X29 |
+| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 137 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
 | 2 | Check a public reconstruction of that product for malware and security flaws | Part of the repository was read twice, without running it. Nothing malicious was seen in the parts read. That does not certify it as safe and shows no server behaviour. It is not built, run or copied. | 2 (rule 10) | The project log records both readings and what they covered; no build brief sends a builder to that source |
 | 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, and desktop control on the owner's other Mac as a node | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; a desktop task passes on a node with the agent cursor visible |
 | 4 | Find open computer-control projects and give the agent its own computer | Research informs the design. The agent gets a sandboxed workspace. A Linux container and a macOS virtual machine follow only when a real task has failed without them. | 3.2, 10 | The workspace refuses a write outside its folder; a container or virtual machine that is built passes its own test |
@@ -89,7 +89,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) r
 | 7 | An iPhone app that can go to TestFlight | A SwiftUI app with threads, cards, inbox, rules, memory and push. TestFlight carries beta builds. A build signed for the owner's registered devices carries everyday use for a year. | 3.4, 4.3 | Both builds install on the owner's phone and pair, and S10 and S11 pass |
 | 8 | Specialised bots with identities, shared memory, computer and browser use, search, sub-agents, plug-in skills, and a bot that designs bots | Bot folders, scoped memory, `consult_bot`, `handoff`, `spawn_task`, skills, connectors and the bot designer in section 5 | 7.2, 7.3, 7.5, 10, 12 | S6, S8 and S9 pass; a skill loads only when used; a child run cannot approve an action |
 | 9 | Full access, including Apple Passwords and texting | Texting works through the Messages app, and every text asks. Apple Passwords has no verified general interface for unattended use, so it is not automated. The owner signs in through the live view, or stores chosen logins in the agent's vault once that stage is accepted. | 3.2, 9 | S2 passes; the owner signs in to a test site through the live view; stored-credential fill works there and the password appears in no prompt, log, event or screenshot |
-| 10 | Efficient memory that adapts, a style per bot, continuity between bots, bots calling each other, proactive behaviour | Voices, a dated fact ledger, scopes, reviewed proposals, bot consultation and automations | 7.3 to 7.5, 11 | The memory and voice targets in 1.3 are met; S1, S2, S7 and S8 pass |
+| 10 | Efficient memory that adapts, a style per bot, continuity between bots, bots calling each other, proactive behaviour | Voices, a dated fact ledger, a wiki the bots keep, scopes, reviewed proposals, bot consultation and automations | 7.3 to 7.5, 11 | The memory and voice targets in 1.3 are met; S1, S2, S7 and S8 pass |
 | 11 | A plan that survives context loss and can be built and audited by other models | Self-contained documents with checkable criteria | all | A builder with only the plan folder can state the next task, its inputs and its test |
 | 12 | Independent parallel research, compared and settled | Two research sets are compared and each disagreement is decided | none (process) | The decisions file has an outcome for each recorded disagreement |
 | 13 | Use many sub-agents and track everything | Work is split into lanes with a status record | none (process) | Every lane has a status and an output |
@@ -432,8 +432,8 @@ Marks:
 - **Later:** wanted, not scheduled.
 - **Skip:** not built.
 
-The matrix has 136 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
-feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X29 are
+The matrix has 137 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
+feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X30 are
 Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
@@ -525,7 +525,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | 59b | Reminders, Notes and Photos | Should | Useful, not critical; Photos is not planned | `apple.*` Reminders and Notes |
 | 63 | Plug-in marketplace | Skip | No marketplace (Arch 14) | Skills, connectors and plug-in folders reviewed one by one; plug-in hooks are not supported at launch and never run |
 | 64 | Custom MCP connectors | Must | Open route to other services; Phase 3, with a shipped directory that starts with the few services the owner names | Connectors behind `tool_search` and `tool_call`, found by name on the Connections screen |
-| 65 | Ready-made account connections | Must | One sign-in for mail, calendar and contacts, at Google or Microsoft 365, whichever the owner has; the other is built when the owner has such an account; Slack; mail is read-only in Phase 2 (R-098) | Mail, calendar and Slack tools; the Connections screen |
+| 65 | Ready-made account connections | Must | One sign-in for mail, calendar and contacts, at Google and at Microsoft 365, with several accounts in a space (R-146); Slack, connected when the owner has access; mail is read-only in Phase 2 (R-098) | Mail, calendar and Slack tools; the Connections screen |
 | 66 | A Slack or Teams app per bot | Skip | Serves other people; the owner's Slack is row 65 | None |
 | 67 | Text the bot at its own number | Skip | The iPhone app replaces it | iPhone app |
 | 68 | Message sync through a paired phone | Skip | The host reads Messages directly | `apple.*` Messages |
@@ -610,6 +610,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X26 | One set-up screen | Must | The first evening decides whether the product is used (S11) | "Set up" in both apps, with an answer before any account |
 | X27 | Undo after Send | Must | A wrong send is noticed in the first seconds | 10 seconds, or 0 to 30; `delete_own` for a Slack message of the last hour |
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
+| X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
 
 ### 4.9 What each milestone holds
@@ -706,11 +707,12 @@ its automations off. Each answers one fixed question about its job. The full pre
 
 ## 7. Open questions for the owner
 
-Work continues on the default until the owner answers.
+Work continues on the default until the owner answers. Questions 1, 12, 14 and 15 were answered on 2026-12-23, and the
+table shows the answers.
 
 | # | Decision needed | Recommended default |
 |---|---|---|
-| 1 | Which services hold Work and Personal mail and calendar: Google, Microsoft or both | Build for the one the owner has. The second is built when the owner has such an account. Build against test accounts and connect Personal mail first, read-only, once the backup row of "Set up" is done. Question 18 covers Work. |
+| 1 | Which services hold Work and Personal mail and calendar: Google, Microsoft or both | **Both** (R-146). Several accounts in each space. Personal mail is connected first, read-only, once the backup row of "Set up" is done. Open: which account is Work and which is Personal. Question 18 covers Work. |
 | 2 | Whether Slack is read and answered as the owner or through a separate app | Act as the owner; every conversation the owner is in may be read; posting is off until allowed for a conversation, and every send asks. |
 | 3 | Which model keys and subscriptions the owner holds, and which model they mark as strongest | API keys in the native lane: the provider's middle model for talking, the strongest one for messages to other people, a low-cost one for the background and one fallback from another vendor. "Use the stronger model" in the thread header changes the talking model for one thread or one bot. |
 | 4 | Spending ceiling | 100 US dollars a month in total, with unattended work limited to 60% of it, which is 2 dollars a day. The scripted normal day costs about 2.75 dollars with a mid-tier model for talking and about twice that with a top one, so a top model needs a ceiling near 180. Notice at 80% of each limit. Automations marked low pause at 80%, normal ones at 90%, and high ones run to the limit. At 100%, ask before owner-started runs. |
@@ -721,12 +723,12 @@ Work continues on the default until the owner answers.
 | 9 | Password storage | None until question 16 is answered. Then the app's own Keychain vault with no more than five low-risk logins. No unattended sign-in at first. |
 | 10 | Where desktop control runs first | The owner's other Mac, as a node, because the host is normally locked. The virtual machine waits until a task has failed without it. |
 | 11 | How much live voice chat matters | Dictation until Phase 5, then push-to-talk. Decide on hands-free chat after that. |
-| 12 | Whether to carry over bot designs from the current product | Use the fresh starter bots. If the owner exports the old designs, import them as proposals. |
+| 12 | Whether to carry over bot designs from the current product | **Built fresh.** The bot designer does the same job in the same way: it interviews the owner, then makes the bot (S9). An export, if the owner makes one, is imported as proposals. |
 | 13 | How the app reaches the phone | Both ways: TestFlight for beta builds, and a build signed for the owner's registered devices, which lasts a year, for everyday use. A card appears 14 days before the installed build expires. |
-| 14 | What the owner meant by heavy optimisation, which was unclear from dictation | Treat it as measure, change one thing, measure again, with Arch 13 as the scoreboard. |
-| 15 | Which devices to register for the everyday build, and whether the owner holds the paid developer membership it needs | Register the owner's own iPhone only. Use TestFlight until the registered build has been rehearsed in spike E7. |
+| 14 | What the owner meant by heavy optimisation, which was unclear from dictation | **The "LLM wiki" note** by Andrej Karpathy: lane L38, D42, R-145. Measuring, changing one thing and measuring again stays the way of working, with Arch 13 as the scoreboard. |
+| 15 | Which devices to register for the everyday build, and whether the owner holds the paid developer membership it needs | **The membership is there.** Register the owner's own iPhone only. Use TestFlight until the registered build has been rehearsed in spike E7. |
 | 16 | Whether the owner signs acceptance of accepted risk 14 (`04-security.md`, section 6), under which a stored password passes through the daemon on its way to a page | Not accepted. The owner signs in through the live view, and stored-credential fill stays off. |
-| 17 | Which accounts are critical, meaning that daily use fails without them | Work mail, Work calendar, Slack and Personal mail. Spike E5 checks them with read-only access and then removes it. If one cannot be reached by API or IMAP, the browser service moves into Phase 3. |
+| 17 | Which accounts are critical, meaning that daily use fails without them | Work mail, Work calendar and Personal mail. Slack joins them when the owner has access (R-146). Spike E5 checks them with read-only access and then removes it. If one cannot be reached by API or IMAP, the browser service moves into Phase 3. |
 | 18 | Whether the work account's administrator will approve API access | Assume no until there is a written yes. Build and test on Personal and test accounts. A refusal is reported. The browser is used for that account only if the owner confirms that the company allows it. |
 | 19 | Whether the macOS licence and the host's disk allow a macOS guest for the agent | Do not build it. Use the workspace; the Linux container comes first if a task fails without one. |
 | 20 | Which outside services come first in the directory | Two or three the owner uses every week, each proven by a real sign-in. Others are added by address. |

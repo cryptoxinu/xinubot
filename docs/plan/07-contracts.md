@@ -14,9 +14,9 @@ and this file is brought into line when that lane merges.
 
 - **Ids.** `<prefix>_<ULID>`: `thr` thread, `msg` message, `run` run, `stp` step, `act` action, `apr` approval, `crd`
   card, `drf` draft, `dev` device, `occ` occurrence, `fct` fact, `chk` chunk, `ent` entity, `prp` proposal, `tmb`
-  tombstone, `sty` style event, `tsk` task, `rec` tracker record, `lse` lease, `grt` grant, `acc` account, `fld` folder.
-  Bots, spaces, voices, automations, skills and trackers use slugs (`^[a-z0-9][a-z0-9-]{0,63}$`). Blobs are named by
-  SHA-256. The primary bot has the slug `primary`.
+  tombstone, `sty` style event, `tsk` task, `rec` tracker record, `wks` wiki source, `lse` lease, `grt` grant, `acc`
+  account, `fld` folder. Bots, spaces, voices, automations, skills and trackers use slugs (`^[a-z0-9][a-z0-9-]{0,63}$`).
+  Blobs are named by SHA-256. The primary bot has the slug `primary`.
 - **Time.** UTC milliseconds in the database. Schedules store the IANA zone beside the expression.
 - **Money.** Cost is integer micro-dollars. A tracker field of type `money` is an integer in minor units plus an ISO
   4217 currency code: `{minor, currency}` (R-053).
@@ -93,6 +93,9 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
 | `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index) |
 | `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
+| `wiki_sources` | `id`, `space`, `kind` (conversation, mail, calendar, tracker, added), `ref`, `title`, `at`, `digest`, `blob?` (only of kind `added`), `labels` (json), `state` (present, gone); unique (`space`, `kind`, `ref`, `digest`) (R-145) |
+| `wiki_pages` | `space`, `kind` (person, company, project, trip, topic, answer), `slug`, `title`, `aliases` (json), `entity_id?`, `commit`, `labels` (json), `written_at`, `read_at?`; primary key (`space`, `kind`, `slug`) |
+| `wiki_queue` | `space`, `kind?`, `slug?`, `entity_id?`, `source_id`, `queued_at`, `failures`; unique (`space`, `source_id`, `slug`) |
 | `chunks_fts`, `messages_fts`, `facts_fts`, `telegram_messages_fts` | FTS5 mirrors |
 | `proposals` | `id`, `kind` (fact, memory_file, soul, skill, voice_rule, audience, rule, automation, bot, exemplar, recipe, tracker_field, home_edit, extension), `target`, `diff`, `origin`, `source` (json), `tainted`, `contradicts?` (id of a fact in force; accepting it then needs `confirmReplace`), `wanted_count`, `last_wanted_at?` (raised when a recall matches it, R-116), `state` (open, accepted, rejected, lapsed), `decided_by?`. One row of kind `exemplar` holds the exemplars offered for one voice. A folder waiting for the owner's signature is a row of kind `rule` |
 | `imports` | `id`, `kind` (recipe, folder, extension, samples, people), `state` (reading, ready, failed), `source_blob?`, `report` (json: each item with its proposal or the reason it was skipped) |
@@ -185,6 +188,7 @@ revoked, since its signature no longer checks.
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
 | Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
+| Wiki | `wiki_sources.ref`, `.title`, `.blob`, `wiki_pages.slug`, `.title`, `.aliases`, `wiki_queue.slug` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 
 ## 3. Events
@@ -298,6 +302,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /entities?space=&q=` | People, organisations and places of one space |
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
 | `GET /trackers/{space}/{slug}`, `POST /trackers/{space}/{slug}/records` | Tracker views and owner edits; an edit carries `rev` and answers `conflict` when it is old |
+| `GET /wiki/{space}`, `GET /wiki/{space}/{kind}/{slug}` | The index of a space's wiki; a page with its current facts, the sources of each line and its last changes (R-145) |
+| `POST /wiki/{space}/sources`, `PUT /wiki/{space}/{kind}/{slug}`, `POST /wiki/{space}/{kind}/{slug}/undo` | Add a file or an address; an owner edit; undo one change. An old `base` or `commit` answers `conflict` |
 | `POST /records/{id}/undo`, `GET /records/{id}/history` | Restore the previous revision; the list of a record's changes (R-125) |
 | `GET /automations` | List automations with their last results |
 | `PUT /automations/{bot}/{slug}` | Write a new version. It does not run until it is approved |
@@ -384,6 +390,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
 | `memory` | A | read: `search`. internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
+| `wiki` | deferred | read: `index`, `page`. internal_write: `add_source`, `file_answer` | per_result; private | L38 |
 | `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
 | `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
 | `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop` | per_result: the labels of the child | L14 |
@@ -755,6 +762,7 @@ and the owner makes the click (R-105).
 | `owner/voices/_shared/antislop.yaml` | YAML | banned phrases and constructions for every voice (written fresh), each list with its `lang`; the lists of one language are off for a draft in another |
 | `spaces/<space>/SPACE.md`, `accounts.yaml`, `providers.yaml` | Markdown; YAML | accounts by id; `providers[]`, see below. A provider not listed is not used |
 | `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
+| `spaces/<space>/wiki/WIKI.md`, `<kind>/<slug>.md`, `index.md`, `log.md` | Markdown | the conventions, at most 4,000 characters; pages of at most 6,000, each line with `{src: ...}`; the index and the log are written by code (R-145) |
 | `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]` |
 | `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
 | `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
@@ -891,7 +899,7 @@ default that one lane alone uses is stated in that lane's brief.
 ## 12. The data folder
 
 `data/` stands for `~/Library/Application Support/XinuBot/`. A run's workspace is the only path in it that tools may
-touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
+touch (R-067). `home/` is reached only through `memory`, `wiki`, `bot_admin`, `skill_admin` and the routes of section 4.
 
 | Path | Holds | Mark | Tools |
 |---|---|---|---|

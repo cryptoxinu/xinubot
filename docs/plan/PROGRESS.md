@@ -22,8 +22,8 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Gate evidence | Command, commit, pass or fail. For a spike, its file in `docs/plan/spike-results/`. Aggregates only: no owner data. |
 | Audit | Verdict and round. Findings stay in `docs/build/audits/`. Spikes are not audited. |
 
-**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 4 (2026-12-23), rules R-001 to R-144.
-**Build authorised by the owner:** yes, 2026-12-23; it starts in the session the owner opens for it.
+**Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 4 (2026-12-23), rules R-001 to R-146.
+**Build authorised by the owner:** not yet; the plan is published and the owner opens the build.
 **E5 condition:** not known yet.
 
 ## Phase 0: scaffold and spikes
@@ -67,7 +67,7 @@ Trial data only. No real account is connected.
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |
 | L34 | Backup, restore and the revocation ledger | todo | | | | | | | | Its gate holds one full restore on a clean account before any real data |
-| L36a | Connections: registry and sign-in | todo | | | | | | | | The owner's suite first; the second when the owner has an account there |
+| L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a |
 
@@ -83,12 +83,13 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | |
-| L22 | Slack | todo | | | | | | | | |
+| L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when the owner has access (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers | todo | | | | | | | | |
 | L28a | Connectors (MCP) | todo | | | | | | | | |
 | L36b | Connections: directory | todo | | | | | | | | |
 | L37a | Telegram: the connected bot | todo | | | | | | | | |
+| L38 | The wiki | todo | | | | | | | | Last in the phase. The auditor reads the brief before the first test is written |
 
 ## Phase 4: browser and sign-in
 
@@ -145,11 +146,11 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 
 | # | Item | Needed for |
 |---|---|---|
-| 1 | Go-ahead to start the build. Given 2026-12-23 | Everything |
+| 1 | Go-ahead to start the build | Everything |
 | 2 | Approval of each push to the public repository, one lane, slice or spike at a time. Before the first one, the outgoing history is scanned, author names and addresses included | Every pull request |
-| 3 | Apple Developer Program membership, for both distribution routes (TestFlight, and a build signed for registered devices); signing identities; push key; registering the phone | E6, E7, L08, L09b |
+| 3 | Apple Developer Program membership (the owner has one), for both distribution routes (TestFlight, and a build signed for registered devices); signing identities; push key; registering the phone | E6, E7, L08, L09b |
 | 4 | Model API keys and a spending ceiling | E1 |
-| 5 | Presence to authorise the real work and personal mail, calendar and Slack accounts, read-only and revoked at the end; test accounts at the same providers for sending and metadata checks. Whether the accounts are at Google, Microsoft or both | E5, L36a |
+| 5 | Presence to authorise the real work and personal mail and calendar accounts at Google and Microsoft, read-only and revoked at the end; test accounts at both, and a Slack test workspace, for sending and metadata checks | E5, L36a |
 | 6 | Which accounts are critical, that is, which ones daily use cannot do without. The list itself stays private; only the count is recorded | E5, and whether L17 moves into Phase 3 |
 | 7 | Go-ahead to run the browser and packaging spikes on the host | E3, E6 |
 | 8 | A backup destination, a place off the host for the recovery key, and the full drill within 7 days of the first real account | L34, the Phase 2 gate |

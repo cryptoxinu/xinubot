@@ -1,6 +1,6 @@
 # Decisions
 
-Status: version 4 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-144). Each decision is fixed for the
+Status: version 4 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146). Each decision is fixed for the
 build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
 `docs/plan/CHANGES.md`, and the designer rules on it.
 
@@ -58,6 +58,7 @@ no automatic login and other workloads under another account. Where an entry say
 | D39 | Short sessions with a digest, not one long cached context | new |
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
+| D42 | A wiki the bots keep, beside facts and messages | new |
 
 ---
 
@@ -552,9 +553,9 @@ and appends.
 
 **Why.** These three carry the product's main jobs: work mail, outreach and follow-ups, Slack catch-up, personal mail
 and bookings. They need reliable triggers ("new mail matching a filter"), drafts as cards, thread-aware context and
-tracker updates, which generic MCP servers do not give uniformly. Each account belongs to one space. The connector for
-the owner's first suite is built first; the second is built when the owner has an account there (R-126). A mail is
-submitted as the frozen message, never through a draft kept at the provider (D41).
+tracker updates, which generic MCP servers do not give uniformly. Each account belongs to one space. The connectors for
+both suites, Google and Microsoft 365, are built, because the owner has accounts at both (R-146). A mail is submitted as
+the frozen message, never through a draft kept at the provider (D41).
 
 **Risk.** Work accounts may need an administrator to approve the OAuth client or the Slack app. A Google OAuth client
 left in testing status issues refresh tokens that expire after seven days, so the client is created as internal for a
@@ -950,3 +951,26 @@ provider can be edited there by the owner's other programs, or by the provider.
 
 **Consequence.** A bot's draft shows in the owner's own mail program only if the owner copies it there. Spike E5 proves
 direct submission for each provider.
+
+## D42. A wiki the bots keep, beside facts and messages
+
+**Decision.** Each space gets a small wiki in plain Markdown: pages about people, companies, projects, trips and topics
+that a model writes and code checks (R-145, lane L38). It follows the "LLM wiki" note by Andrej Karpathy
+(`gist.github.com/karpathy/442a6bf555914893e9891c11519de94f`), which the owner named: sources that never change, pages
+the model maintains, a file of conventions, an index, a log, and the steps ingest, query and lint.
+
+**Why.** Stored messages and dated facts answer "what did they say" and "what is their title". They do not answer
+"where do we stand with them", which today would be worked out anew from many messages at each question. A page is
+worked out once, at night on the cheap model, and then read.
+
+**What is different here.** The note is written for one person who reads along. This system reads mail from strangers
+and acts, so four things are added: every line names its source and code checks it; facts stay in the ledger and are
+drawn into the page; lines that rest on other people's text stay out of automatic recall; forget and purge reach every
+page.
+
+**Rejected.**
+- **Let the pages replace the fact ledger.** A model would then be able to rewrite what the owner said.
+- **Show the wiki's index in every prompt.** It would change often, break the cache and carry other people's words.
+- **Build it in Phase 2 with memory.** Its best sources are mail, calendar and trackers, which arrive in Phase 3.
+
+**Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.

@@ -43,10 +43,10 @@ official MCP servers that were checked to work, so a service is found by name an
 
 ## In scope
 - **L36a.** The descriptor registry and its build check; the `oauth` module and the account routes; the Connections
-  screen and connect flow in `XinuFeatures`, for iPhone and Mac; the guide runner with the guides for the owner's suite
-  and Slack; the root of that suite; identity claim, proof, health, renewal, catch-up, pause, remove and revoke; the one
-  "needs you" card; the row `accounts` of "Set up"; descriptors for model providers (key); the fake authorisation
-  server.
+  screen and connect flow in `XinuFeatures`, for iPhone and Mac; the guide runner with the guides for both suites
+  (R-146) and Slack; the roots of the suites; identity claim, proof, health, renewal, catch-up, pause, remove and
+  revoke; the one "needs you" card; the row `accounts` of "Set up"; descriptors for model providers (key); the fake
+  authorisation server.
 - **L36b.** `directory.json` with its tools and probe, search by name, one-tap connect, the client metadata document.
 
 ## Out of scope
@@ -56,7 +56,6 @@ official MCP servers that were checked to work, so a service is found by name an
 | The MCP client, tool rules, the two-signature flow for a pasted server, local servers | L28a |
 | Site accounts and stored passwords (they register a descriptor with `signIn: 'live_view'`) | L17, L18 |
 | The secure form, the card framework, the seams, the signer; the screen "Set up"; purging what a connection read | L09, L35; L09b; L12 |
-| The second suite, Google or Microsoft 365 | Built here, in L20a and in L21 when the owner has such an account (R-126) |
 
 ## Interfaces
 No table, event, route, card kind or signed body is added. What the routes of 07 section 4 carry is fixed here.
@@ -231,7 +230,7 @@ is asked. No code, address, scope name or file name appears in any of them.
 | 47 | **A choice before anything changes.** First the identity is looked up over all rows. One that is connected in the same space answers `already_connected`, for a first sign-in and for "Sign in again" on another row alike, and so does "Sign in again" that shows an identity connected in the other space, with the space in its sentence: the new access is dropped and nothing changes. Then `finish` and `check` answer `pending_identity` in three cases, of which (a) and the Move of (c) arise only for an identity that no row holds. (a) `space`: a first sign-in whose account looks like the other space's (rule 11). Move changes the space of the row and connects; Keep connects where the owner picked. (b) `space`: a first sign-in with an identity already connected in the other space. Move brings it here as a new connection, with no grant, position or bot list of the old, by the transfer of rule 49, so that at every moment one of the two works; Keep leaves the one that exists and drops the new row. (c) `other_account`: "Sign in again", or a changed server or login, shows another identity. Move makes the new account a connection of its own in the same space, under the guard of rule 4; Keep ends the new access; the old connection stays as it was in both. The new credentials stay in memory, bound to the attempt, the device that began it and the generations, for 10 minutes. The answer carries a new `choiceId`, bound to all of these, which works once and takes a choice and nothing else; the `state` of the redirect was spent by the exchange and stays refused (rule 7). A sign-in through a guide's check gets one in the same way. The owner chooses on that device through `finish` with `choiceId` and `choice`; the other device shows "Choose on your {device}". After Cancel, 10 minutes, a restart or a new start, nothing has changed, and the new access is revoked where the service allows and dropped. Access that belongs to an identity which is connected and working is only dropped, because ending it at the service would end the working one too. |
 | 48 | **Transient routes.** For `oauth/start`, `oauth/finish`, `/reauth` and a guide's check, `client_ops` holds only the operation's state, account id and generation, written before any outside call. Address, code, `state`, verifier, proof item and the names shown in a choice are in no table, event, log or crash file. A repeat of an operation never runs it again: it answers the present state. When the answer to a finish was lost and the row works, the app calls `check` for a fresh proof; when the exchange was cut off, the row is as before and the owner signs in again. |
 | 49 | **New beside old.** New credentials never replace working ones before they have passed. Order: exchange or read `entered`; identity, `granted` and proof in memory; `system.secret_store` with the new slot beside the one in force; one transaction that compares generations, claims the identity, sets `inForce`, `state` and `deadlines`, clears the reason and raises `generation`; then the old slot is taken out. A failure at any step leaves the old slot in force. **Transfer** (Move of rule 47 (b)): the new slot is stored under this row first; then one transaction compares the generations of both rows, takes the identity from the old row, sets that row to `removing` and `localOnly` with its waiting work `superseded` and its grants `suspended`, and puts this row in force with the identity. After it the old bundle and row are deleted without `revoke` or `forget`, since the service would end the new access too. A pause of the old row that came meanwhile raises its generation, so the transaction changes nothing and the owner is asked again. A new slot takes a number above every one in the bundle. At start a slot that no row names is taken out of the bundle, except while the row, or its suite, is marked `slotsUnknown`; the transaction that puts a new sign-in in force clears that mark, and then the other slots go. A sign-in that would take away a part which works now is not put in force: the owner reads "Nothing was changed". |
-| 51 | **The row "Connect accounts"** of the screen "Set up" is filled here for `GET /setup`: `later` with the guard's reason until rule 4 lets an account in, then `next`, and `done` once one account that is not a model provider works. Its button opens the owner's suite first, then the other services of this build, with the set-up sentence before the first tap. A change emits `health.changed` with component `setup`. The row goes through L09b's port `setupRows`. |
+| 51 | **The row "Connect accounts"** of the screen "Set up" is filled here for `GET /setup`: `later` with the guard's reason until rule 4 lets an account in, then `next`, and `done` once one account that is not a model provider works. Its button opens the two suites first, then the other services of this build, with the set-up sentence before the first tap. A change emits `health.changed` with component `setup`. The row goes through L09b's port `setupRows`. |
 
 **L36a, suites**
 
@@ -242,7 +241,7 @@ is asked. No code, address, scope name or file name appears in any of them.
 | 43 | **A scope the owner unticked, or an administrator blocked.** After the exchange each part's `granted` is asked with the scopes the service returned, or with null when the service leaves them out. With null the part makes one cheap read that works on an empty mailbox or calendar too. "no" gives the part `more_access_needed`, "unknown" leaves it off with "Check again"; the others are `ok`, and proof comes from the first of them. A whole consent refused for one blocked part is rule 16's "Connect without {part}". If no part is granted nothing is stored and the reason is `denied_by_owner`. |
 | 44 | **Adding a part.** When a build brings a part the suite lacks (calendar after mail), or the owner switched one off, the row shows "Add {part}". One tap creates the part's row and starts consent on the suite for what is granted plus the new scopes. The identity must be the same. The other parts work throughout, a paused one stays paused, and a cancel or a refusal changes nothing for them. More access for one part (sending) is asked the same way. |
 | 45 | **Removing and pausing parts.** Removing a part deletes its row and positions, keeps the bundle and says that the service still lists the access. Removing the suite, or its last part, runs rule 24 once: revoke, then delete the bundle and every row. A paused suite stops every part and the renewal. Resuming the suite leaves a part that was paused by itself paused, and the row says so. |
-| 50 | **Roots and order.** The root of a suite, with its identity, revocation, guide and fake profile, is written and tested here, in `suites/`, with fake parts. The lane that brings the first real part (L20a) calls `registerSuite` with it beside its part, so a build of this lane alone offers no suite and starts (R-137). The owner's suite is built first; the other is not registered, and its service is not listed, until the owner has such an account. Google when the owner has both. |
+| 50 | **Roots and order.** The root of a suite, with its identity, revocation, guide and fake profile, is written and tested here, in `suites/`, with fake parts. The lane that brings the first real part (L20a) calls `registerSuite` with it beside its part, so a build of this lane alone offers no suite and starts (R-137). Both suites are built (R-146); one whose parts are not merged yet is not registered and is not shown. Google when the owner has both. |
 
 **L36b**
 
@@ -270,8 +269,8 @@ B  daemon/src/connections/{directory,probe,client-metadata}.ts    daemon/src/con
 B  daemon/src/connections/client-metadata.json    site/oauth/client.json    tools/directory/{probe,record}.ts
 B  daemon/test/connections/directory/**    .../XinuFeatures/Sources/Connections/Search.swift    a job in evals.yml
 ```
-Fake profiles: `google` or `microsoft` (the owner's suite first), `slack`, `mcp-open`, `mcp-own-app`, `key`. Each mimics
-that provider's redirect rule, token lifetime, rotation, scope answer and refusals. All data is synthetic (SEC-142).
+Fake profiles: `google`, `microsoft`, `slack`, `mcp-open`, `mcp-own-app`, `key`. Each mimics that provider's redirect
+rule, token lifetime, rotation, scope answer and refusals. All data is synthetic (SEC-142).
 
 ## Tests to write first
 **Table A, slice L36a**
