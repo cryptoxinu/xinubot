@@ -142,3 +142,22 @@ test('blob.put_in: a file that could not get its name after the commit gets it o
   await s.blobs.sweep(SWEEP_AGE_MS);
   assert.deepEqual(readdirSync(s.dir.blobs), [one]);
 });
+
+test('blob.put_in: the same bytes twice in one transaction leave one file, also when naming it failed at first', async (t) => {
+  for (const next of ['open', 'sweep'] as const) {
+    const s = tempStore(t);
+    const about = { mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS } as const;
+    const name = s.store.tx((tx) => {
+      const { sha256 } = s.blobs.putIn(tx, Buffer.from('twice'), about);
+      s.blobs.putIn(tx, Buffer.from('twice'), about);
+      s.blobs.addRef(tx, sha256);
+      chmodSync(s.dir.blobs, 0o500);
+      return sha256;
+    });
+    chmodSync(s.dir.blobs, 0o700);
+    if (next === 'open') {
+      assert.equal(Buffer.concat(await Array.fromAsync(s.blobs.open(name))).toString(), 'twice');
+    } else await s.blobs.sweep(SWEEP_AGE_MS);
+    assert.deepEqual(readdirSync(s.dir.blobs), [name], next);
+  }
+});

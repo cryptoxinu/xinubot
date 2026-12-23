@@ -14,8 +14,8 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 A bot can see and operate a native Mac app: read its window as a list of elements, click, type, scroll and drag, with
 its own visible cursor. A click that sends or deletes happens only as the owner signed it, field by field. The owner
 takes over by touching the mouse or keyboard and stops it with Escape twice. One `computer` tool fronts every vendor's
-format. The lane is first in Phase 6; L30 follows at once, because a host is normally locked and the work runs on the
-owner's other Mac.
+format. The lane is first in Phase 6; L30 follows at once, because a host is normally locked and the work runs on a
+second Mac paired as a node.
 
 ## Read first
 Only these. Do not load the rest of the plan.
@@ -210,6 +210,14 @@ and acts only on what `content` and `payload` hold.
     control, says what could not be read, and asks the owner to check the window and press it. After the acknowledgement
     the bot observes again and reports only what it sees.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **A click asks only where it can reach someone (R-271, SEC-297).** `computer.act` is one operation for every window, so code cannot know that a click reaches nobody. A click that is no commit follows the mode in a run the owner started without `untrusted`. In an `untrusted` context, and in an app on the list `shares_or_sends` (mail, messages, browsers, file sharing, calendars, notes and any app with a share or send control found in its window), it asks, or the run is offered the bot's own computer. Commits stay a floor as before. |
+
 ## Files
 - `apps/mac/` package `Desktop`: `DesktopService`, the engine wrapper, the added classes of L08's `BlockedApps`,
   `CommitClassifier`, `CommitReader`, `Overlay`, `TakeoverMonitor`, `ActJournal`; a fixture app; tests beside
@@ -237,6 +245,7 @@ and acts only on what `content` and `payload` hold.
 | `policy_rows` | unit | Rows in the policy suite: `observe` and `act` with no grant in each mode and with the setting `allow`: ask; `act` with `coversTainted` only, with both marks, typed text, commit with every kind of grant, unattended commit |
 | `engine_coverage` | integration | ST-10 with `computer`: zero effects with a blocking and with a throwing engine, in canonical and vendor form |
 | `daemon.computer` | integration | The built daemon starts and a run observes and acts through the fake helper; with the module off, `computer` answers `tool_failed` and a question is answered |
+| `act.reach` | integration | ST-185: a plain click in a clean run follows the mode; the same click in an `untrusted` context and in an app of the list asks; an app not on the list with a share control in its window is treated as on it |
 
 ## Gate
 | Command or step | Where | Passes when |

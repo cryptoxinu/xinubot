@@ -225,6 +225,15 @@ source away. While a module is off its tier answers `tier_off`.
 36. A code request outside a sign-in, for another account, or with an authority of another action is refused and
     audited.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **The owner's own hand comes first.** A login reaches the store only from the owner's own sign-in or from items the owner selected in the system's own password transfer. A plain file of passwords is never read, and the offer to keep a login the owner typed starts off. Passkeys, master accounts and second factors stay with the owner. A value is held only by the signed helper and by the one fill bound to its origin. |
+| S2 | **A signed-in page stays private after the password has gone.** While the owner signs in or holds control, no frame, thumbnail or page text of that tab reaches a model, and what is handed back to the run is the origin and a status. |
+
 ## Files
 
 ```
@@ -251,6 +260,7 @@ daemon/test/credentials/   daemon/test/credentials-grants/   daemon/test/fixture
 | `daemon.credentials` | integration, macOS | The built daemon starts, `sign_in` runs through it on a fixture site after a scripted approval, and with the module off answers `tier_off` |
 | `import.only_caller` | unit | Only `fill.ts` names `release_for_fill`, `otp_latest` or `latestCode` |
 | `scan.recorded_run` | journey | A full run with canary password and user name: none in prompts, events, logs, blobs, database, memory rows, screenshots or crash files (ST-28) |
+| `store.sources`, `handback.origin_only` | integration | A password file offered for import is refused; "keep" is off until the owner turns it on; after an owner sign-in the run receives the origin and a status and no path, title or frame |
 
 **L18b**
 

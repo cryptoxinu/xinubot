@@ -72,6 +72,14 @@ export function whole<T>(o: Open, fn: () => T): T {
   }
 }
 
+/** For a row as it is written: every listener gets the same one, so nobody may change it, the caller neither. */
+export function deepFreeze<T>(v: T): T {
+  if (typeof v !== 'object' || v === null || Object.isFrozen(v)) return v;
+  Object.freeze(v);
+  for (const x of Object.values(v)) deepFreeze(x);
+  return v;
+}
+
 /** Every place that holds text goes through here on its way to the disk. */
 export const cleaned = (o: Open, v: Json): Json => o.redactor.redactJson(v, 'store').value;
 

@@ -82,7 +82,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
 | `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?` |
 | `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
-| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `host_admins` (the administrators of the host that the owner confirmed, SEC-016), `local_only.<space>` ("this Mac only": on without a signature, off again only with one, SEC-294), `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
 | `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
@@ -93,8 +93,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
 | `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index) |
 | `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
-| `wiki_pages` | `id`, `space`, `kind` (person, company, project, trip), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`, `read_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
-| `wiki_sources` | `id`, `space`, `kind` (mail; from L38b also added, said), `account_id?`, `binding?`, `item_digest` (HMAC under `meta.digest_key` of `mail:<account id>:<message id>`, `added:<sha256>` or `msg:<message id>`), `ref?` (json: the whole `MailRef`, the address or the message id), `title?` and `blob?` (an added file or page: its name and its one stored copy), `text?` (the owner's words of a said one), `at`, `by_owner`, `text_digest?` (of the masked text at its first read), `labels` (json), `state` (present, gone, refused, blocked, fetching), `blocked_by?` (tombstone id); unique (`space`, `item_digest`). Mail is never copied. A purged row keeps `item_digest` and `blocked_by` only |
+| `wiki_pages` | `id`, `space`, `kind` (person, company, project, trip), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
+| `wiki_sources` | `id`, `space`, `kind` (mail; from L38b also added, said), `account_id?`, `binding?`, `item_digest` (HMAC under `meta.digest_key` of `mail:<account id>:<message id>`, `added:<sha256 of the stored text>`, `msg:<message id>`, or of the row's own id while it is `fetching`), `ref?` (json: the whole `MailRef`; every address and chat message it came from), `title?` and `blob?` (an added file or page: its name and its one stored copy), `text?` (the owner's words of a said one), `at`, `by_owner`, `text_digest?` (of the masked text at its first read), `labels` (json), `state` (present, gone, refused, blocked, fetching), `blocked_by?` (the tombstone of a purge, or the origins in `ref` that are forgotten); unique (`space`, `item_digest`). Mail is never copied. A purged row keeps `id`, `space`, `item_digest`, `blocked_by`, `state` and `created_at`; its `kind` reads `mail`, `at` equals `created_at`, `by_owner` is 0, `labels` are empty lists and false, and the rest is null (L38 rule 22). Code, not the table, keeps a link and a line's sources inside one space |
 | `wiki_links` | `page_id`, `source_id`, `state` (waiting, claimed, done, failed), `queued_at`, `failures`, `read_to` (how far an added source is worked in); primary key (`page_id`, `source_id`) |
 | `wiki_lines` | `id`, `page_id`, `section`, `n`, `text`, `sources` (json: 1 to 3 `wks_` ids), `written_rev`, `hidden_by?` (tombstone id), `by_owner` (the owner corrected it; the job keeps it), `against?` (the owner line it disagrees with) |
 | `wiki_nights` | `day` (owner-local date, primary key), `calls`, `micro`: the one allowance of a night's writing |
@@ -291,7 +291,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
 | `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
 | `GET /inbox` | Everything waiting on the owner |
-| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118) |
+| `GET /setup` | The rows of the screen "Set up" in order (`host`, `pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `host` is done when the helper reports account, volume and posture as good, or the owner has read the fallback sentence (R-267); until then no pairing code is shown |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
@@ -305,8 +305,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
 | `GET /trackers/{space}/{slug}`, `POST /trackers/{space}/{slug}/records` | Tracker views and owner edits; an edit carries `rev` and answers `conflict` when it is old |
 | `GET /wiki/{space}`, `GET /wiki/{space}/pages/{id}`, `GET /wiki/{space}/sources/{id}` | Whether the wiki of a space is on, its index and last night's counts; a page with the owner's current facts and the sources of each line; the mail behind a source, or `gone` (R-145) |
-| `POST /wiki/{space}/pages` | Start a page: a person by `entityId`, a company by title and mail domains, a project or trip by title and aliases. A title or alias in use answers `conflict`. The switch is the policy item `wiki.<space>`, and a line, a source or a page is taken out with `/memory/forget` and `/memory/purge` |
-| `POST /wiki/{space}/sources`, `PUT /wiki/{space}/pages/{id}/lines/{line}` | From L38b. The owner adds a text file (by blob) or an address, which L16 fetches once, and names its pages; the owner corrects a line, with the page's `rev`, and an old one answers `conflict` |
+| `POST /wiki/{space}/pages` | Start a page: a person by `entityId`, a company by title and mail domains, a project or trip by title and aliases. A title or alias in use answers `conflict`. The switch is the policy item `wiki.<space>`, a line or a page is forgotten with `/memory/forget`, and those or a source purged with `/memory/purge` |
+| `POST /wiki/{space}/sources`, `PUT /wiki/{space}/pages/{id}/lines/{line}` | From L38b. The owner adds a text file (by blob) or an address, which L16 fetches once, and names its pages, or puts an added source on more pages by its id; the first route also lists the added sources that are on no page, and the source route gives the whole stored text; the owner corrects a line, with the page's `rev`, and an old one answers `conflict` |
 | `POST /records/{id}/undo`, `GET /records/{id}/history` | Restore the previous revision; the list of a record's changes (R-125) |
 | `GET /automations` | List automations with their last results |
 | `PUT /automations/{bot}/{slug}` | Write a new version. It does not run until it is approved |
@@ -387,7 +387,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
-| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, checked for contact details and long numbers (R-023) | untrusted | L16 |
+| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, sent without contact details and long numbers (R-023, R-268) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
 | `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
 | `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
@@ -512,6 +512,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
+  | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
@@ -781,9 +782,10 @@ An edit made on disk outside the app is a proposal of kind `home_edit` and takes
 **Provider entry** (`providers.yaml`): `slug`, `kind` (model, search, reader), `dataClasses[]`, `trains` (`no`, `yes`,
 `unknown`; `unknown` when not stated), `billing?` (`cap: enforced`, or `acceptedMicro`, the "up to about X" the owner
 accepted) and `models[]` of `model` and `role?` (`primary`, `writing`, `background`, as in `BOT.yaml`), `spaces[]`, and
-`retention` and `region` as text for the owner (SEC-110). A model or embedding provider whose `trains` is not `no`
-receives no context labelled `private`, on any path; search providers and readers follow R-023. Only the owner's
-signature sets `no` (R-114, R-117).
+`retention` and `region` as text for the owner, and `checkedAt`, the date the owner read the terms (SEC-110). A model or
+embedding provider whose `trains` is not `no` lists the class `public` alone and receives no text of a personal or work
+space, labelled `private` or not, on any path; search providers and readers follow R-023. Only the owner's signature
+sets `no`. A `checkedAt` older than 12 months is a date in `GET /health` and stops nothing (R-114, R-117, R-262).
 
 **Models of a starter bot** (`BOT.yaml`, `model`), as set at install (R-117): `primary` is the provider's middle model,
 `writing` the strongest the owner has, and `background` the provider's cheapest suitable one.
@@ -868,8 +870,11 @@ default that one lane alone uses is stated in that lane's brief.
 | Unsent text | saved on the device at each change; put to the daemon 1 second after typing stops |
 | Device offline limit | 30 days without a verified contact: the mirror is dropped at the next launch; keys, outbox and ledger stay |
 | Mac client lock; pairing offer of a Mac | 5 minutes without input, screen lock, sleep or a switch of account; 120 seconds from `issuedAt`, single use |
-| Query to a listed search provider | cut to 200 characters; in a `private` context an e-mail address, a phone number or 8 or more digits in a row asks |
-| Query string of a composed address on a site already given, fetched directly or through a page reader | at most 128 characters, else it asks, in a context that is `untrusted` only |
+| Query to a listed search provider | cut to 200 characters; from a `private` context an e-mail address, a phone number or 8 or more digits in a row is removed before it is sent, and the result says so; nothing asks (R-268) |
+| Composed part of an address (sub-domain, path, query and fragment together), fetched directly or through a page reader, and text typed into a page, in a context that is `untrusted` only | at most 128 characters on an origin the owner named and 512 on it for each run; 16 on any other given origin; beyond that `use_search` for an address and one card for typed text (R-261) |
+| Unchanged addresses learned from one origin, with both flags | 10 for each run, then `use_search` |
+| Operational data (R-274) | diagnostics, the egress log among them, 7 days; detail of runs 30 days; then monthly totals |
+| Age of a provider entry before a reminder | 12 months from `checkedAt`; it goes on working |
 | Third-party description; local summary in the prefix | cut to 200 characters; at most 100 characters |
 | Pairing code; request nonce; sockets of a revoked device | 5 minutes; 5 minutes; closed within 5 seconds |
 | Spending | set by the owner at first run; no paid request is made until the daily and monthly limits exist; suggested 100 dollars a month and 2 a day unattended |
@@ -887,7 +892,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Style gate (R-052) | 30 drafts, 5 for each of 6 audiences: at least 24 sendable with no style edit, at least 3 of 5 for each audience, none in the wrong register, none with an invented fact |
 | Exemplars | at least 5 accepted before a grant may send in that voice; offered while a voice has fewer than 8 |
 | Memory proposals | at most 10 on the Monday card; one that no recall wanted for 30 days lapses |
-| Wiki (R-145) | for each owner-local date at most 20 model calls and 0.10 dollars, both spaces and retries together; a call at most 8,000 tokens in and 1,500 out; a page at most 24 lines of 200 characters; the first scan goes back 30 days |
+| Wiki (R-145) | for each owner-local date at most 20 attempts at a provider and 0.10 dollars, both spaces, fail-overs and retries together; a call at most 8,000 tokens in and 1,500 out; a page at most 24 lines of 200 characters; the first scan goes back 30 days |
 | Quiet hours; daily notification cap | 22:00 to 07:00; 8 |
 | Auto-pause | 3 unread results |
 | Automation priority | `normal`, which pauses at 90 percent of a limit; `low` pauses at 80; `high` runs to the limit |
@@ -902,8 +907,10 @@ default that one lane alone uses is stated in that lane's brief.
 
 ## 12. The data folder
 
-`data/` stands for `~/Library/Application Support/XinuBot/`. A run's workspace is the only path in it that tools may
-touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
+`data/` is the installation's folder on its own encrypted volume, which Xinu Host unlocks and checks before the daemon
+starts (R-260, SEC-290). The helper's `system.health` reports the component `volume` as `open`, `locked`, `missing` or
+`wrong`. Only where spike E14 has failed is `data/` the folder `~/Library/Application Support/XinuBot/` of the
+installation's account. A run's workspace is the only path in it that tools may touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
 
 | Path | Holds | Mark | Tools |
 |---|---|---|---|
@@ -922,7 +929,8 @@ touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_adm
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
-| `logs/` | Egress log and readable automation run logs | content | no |
+| `logs/` | Egress log and readable automation run logs, kept 7 days (R-274) | content | no |
+| `tmp/` | The temporary path of content jobs, so that nothing private lands in a system temporary folder; emptied at every start | content | no |
 
 A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
 digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
