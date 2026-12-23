@@ -1514,7 +1514,7 @@ included. The realistic morning stays at none. This replaces the 8 and 3 signatu
   through which a money lane answers for real money. L03 owns the two limits of a mandate and its place in the usage
   report; L05 tells the bot what it may do and passes the mandate of a run to its tools; L09a draws the sheet and signs
   it, and L09b puts the row "Full access" on the screen "Set up"; L01 holds the bodies and their vectors; L11 owns the
-  tool `mandate`; L25a the full screen. `CHANGES.md`, entry 8, has the exact list.
+  tool `mandate`; L25a the full screen. `CHANGES.md`, entry 10, has the exact list.
 - **New lanes**, each with a brief before it is built: L41, systems, pages and small apps; L42, read-only views of
   broker and bank accounts; L43, orders and purchases inside a money sheet, in two slices, broker orders first; L44,
   the owner's X account. Which tools and permissions of the Mac full access turns on is listed by rules from R-190 on,

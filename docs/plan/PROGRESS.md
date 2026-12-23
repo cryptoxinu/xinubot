@@ -170,6 +170,6 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 
 ## Notes for the next session
 
-Plan version 5 adds freedom inside a balance (R-153 to R-163, D45, D46). `CHANGES.md`, entry 8, lists what each
+Plan version 5 adds freedom inside a balance (R-153 to R-163, D45, D46). `CHANGES.md`, entry 10, lists what each
 open lane changes. Until L01 has added the new rows, `pnpm codegen:check` names them as missing. Lanes L41 to L44 are
 named in `05-build-plan.md`, section 6, and get their rows here with their briefs.
