@@ -239,6 +239,16 @@ has a symbol and a word.
     that bot's default space. Neither is taken from another window or thread. The text waits there for the owner's tap.
 53. Unpairing or a signed revocation deletes the app group's files, waiting envelopes, widgets and activities.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Screens for the new choices.** The space screen has the switch "This Mac only" with one sentence on what it turns off (R-266). A provider entry shows the date its terms were checked and a reminder after 12 months (R-262). Health shows the row "This Mac": account, volume, administrators (R-260). |
+| S2 | **Words about deletion (R-267).** A purge confirmation lists what was removed here and what a purge cannot reach. No screen, notice or message says "deleted everywhere". |
+| S3 | **Notices and the pasteboard (R-275).** Previews are a switch for each device and start off. The share extension, widgets and activities show the generic line while the phone is locked. The locked-device rehearsal ST-189 is repeated for the screens this lane adds. |
+
 ## Files
 ```
 A  apps/shared/Packages/XinuDesign/ (tokens, state views, diff view)
@@ -262,6 +272,7 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 | `AuditSearchTests` | UI | paging and search; nothing stored; a purged row; the head check still alerts (ST-45) |
 | `LookAlikeTests` | UI | hostile bot, proposal, rule and tracker text never looks like the signing sheet (ST-15) |
 | `ScreenStateSnapshotTests`, `AccessibilityAuditTests` | UI | every screen in all five states, light and dark, default and largest text, on iOS and through the harness on macOS; the system audit passes; every control has a label and a target of 44 points for touch, 24 for a pointer |
+| `LocalOnlyTests`, `PurgeWordingTests`, `LockedSurfaceTests` | UI | The switch sends the unsigned on and the signed off; the purge sheet shows both lists and no forbidden sentence in any language; widgets, activities and the share sheet show nothing private on a locked device |
 
 ### Table B, slice L25b
 | Test | Level | Proves |
