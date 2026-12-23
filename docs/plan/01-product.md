@@ -7,8 +7,13 @@ rule in `08-rulings.md`. A rule wins over every other file. After that, the arch
 ## 1. Purpose and principles
 
 Xinu Bot is a personal assistant that runs on one owner's Mac and is used from an iPhone and a Mac. It replaces a
-commercial desktop agent, called "the reference product" in this file. It serves one owner. It has no teams, no accounts
-for other people and no billing.
+commercial desktop agent, called "the reference product" in this file. It serves one owner for each installation. It has
+no teams, no accounts for other people inside an installation and no billing.
+
+A second person does not join the owner's bot. They get an installation of their own: their own bot with its own
+memory, keys, accounts, browser and backups, in its own account of the machine (R-240). It may run on the same Mac,
+looked after by that Mac's administrator, who is called the operator. Nothing in one installation names the other.
+Everything this file says about "the owner" is true for the owner of each installation.
 
 It is designed for one deployment profile: a shared Mac that is always on and normally locked, with disk encryption, no
 automatic login and other workloads under another account.
@@ -46,6 +51,9 @@ The owner uses an assistant for two kinds of work:
 | Runtime lane | A vendor's own unmodified agent program, run as a child process on the owner's subscription login. |
 | Node | Another device that offers its screen, apps or data to the daemon. |
 | Lease | A time-limited claim on a resource such as a browser tab. |
+| Installation | One person's whole Xinu Bot: one account of the machine with its helper, daemon, store, keys and devices. It has one owner. |
+| Operator | The person who administers the machine. They add, pause, update and remove installations and see their health, never their content. |
+| Hosted installation | An installation whose owner is not the operator. Its owner signs a notice of what the operator could read before typing a first word (R-247). |
 
 ### 1.2 Principles
 
@@ -76,11 +84,11 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 
 ## 2. Requirements trace
 
-The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11) refer to section 3.
+The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11, and S30) refer to section 3.
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
-| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 137 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
+| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 143 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, X1 to X30 and X50 to X55 |
 | 2 | Check a public reconstruction of that product for malware and security flaws | Part of the repository was read twice, without running it. Nothing malicious was seen in the parts read. That does not certify it as safe and shows no server behaviour. It is not built, run or copied. | 2 (rule 10) | The project log records both readings and what they covered; no build brief sends a builder to that source |
 | 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, and desktop control on the owner's other Mac as a node | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; a desktop task passes on a node with the agent cursor visible |
 | 4 | Find open computer-control projects and give the agent its own computer | Research informs the design. The agent gets a sandboxed workspace. A Linux container and a macOS virtual machine follow only when a real task has failed without them. | 3.2, 10 | The workspace refuses a write outside its folder; a container or virtual machine that is built passes its own test |
@@ -422,6 +430,44 @@ button that leads to the backup row. After step 6 a full restore drill is due wi
 added in those days; once they are over without a passed drill, a further one is refused. Stopping after any row and
 opening the other app shows the same rows and states. The minutes are taken with a watch at the Phase 2 gate.
 
+### S30. A friend gets a bot of their own
+
+Setup: the owner's own installation runs on the host. The owner is the operator. A friend has an iPhone, an account
+with a model provider and a free private network of their own. The two are on a call.
+
+1. **Add.** The operator runs `xinu-install add` and gives an account name and a size. The command makes a standard
+   account, an encrypted volume with a size limit, a slot with its own port, and prints what to do next. It asks for
+   no detail about the friend.
+2. **Share the machine.** The operator shares the host with the friend's private network as one machine, with a rule
+   that lets the friend's devices reach the friend's port and nothing else.
+3. **The app.** The operator adds the friend's e-mail address as an external tester. The friend installs the app from
+   the test build.
+4. **Pair.** The operator signs in to the new account once and opens "Pair a phone". The friend scans the code over
+   the call; both read six digits aloud and confirm.
+5. **The notice.** Before anything else the friend's app shows, in the app's own words, what the person who runs the
+   machine could read. The friend signs it with Face ID. Until then nothing can be typed, connected or stored.
+6. **Their own key.** The friend sets limits, pastes a model key of their own and asks a first question.
+7. **Their own backup.** The friend picks a destination of their own and writes down a recovery key the operator
+   never sees. Accounts unlock after it, as in S11.
+8. **Later.** The operator runs `list` and sees: running, the app's version, the last backup's time, disk used. No
+   name of a bot, a thread or an account. The operator pauses the installation for a restart; the friend's phone says
+   so, with the operator's reason.
+9. **Leaving.** The friend asks for an export, or makes a last backup themselves. The operator removes the
+   installation. The command lists what stays with other parties: the friend's own backups, their provider accounts,
+   their app.
+
+| Measured from the start of the call | At most |
+|---|---|
+| The operator's own steps (1 to 4) | 12 taps or commands |
+| To the friend's first answer (steps 1 to 6) | 20 minutes |
+
+**Acceptance check:** the hermetic journey runs steps 1 and 4 to 9 on a fake host. Before the notice is signed, every
+changing route answers `notice_pending`, and no model request and no stored key exist. The first answer is paid by the
+key entered in step 6. `list` prints no mark of the friend's data (ST-165). After step 9 a sweep of the host finds
+nothing of the installation (ST-166), and the owner's own store and Keychain have the digests they had before step 1.
+Through every step the isolation suite of `06-verification.md`, section 4.15, finds zero marks of one installation in
+the other. The live check is done once, with a real second person on a second private network.
+
 ## 4. Feature matrix
 
 Marks:
@@ -432,9 +478,9 @@ Marks:
 - **Later:** wanted, not scheduled.
 - **Skip:** not built.
 
-The matrix has 137 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
-feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X30 are
-Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
+The matrix has 143 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
+feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X30 and
+X50 to X55 are Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
 
@@ -452,7 +498,7 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | 10 | Bot templates | Should | Useful for backup and reuse; public links are out | Bundles: export and import as one archive |
 | 11 | Catalogue of bot ideas | Must | A short set makes day one useful | Starter bots in section 5, seeded as data in Phase 2 |
 | 12 | Disk clean-up helper | Should | The host shares its disk with other work | An automation that proposes a clean-up |
-| 13 | Team bots, roles and sharing | Skip | One owner (Arch 14) | None |
+| 13 | Team bots, roles and sharing | Skip | One owner for each installation (Arch 14). Another person gets a bot of their own (row X50) | None |
 | 14 | Team projects | Skip | One owner; private projects live inside a space | Projects in a space |
 | 15 | Group chats of bots | Skip | Every bot reading every message wastes tokens | `consult_bot`, `handoff` |
 | 16 | Mention a bot in a chat | Should | Convenient; bots can already consult | Mention that starts `consult_bot` |
@@ -612,6 +658,12 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
+| X50 | A bot of their own for a second person, on the same host | Should | A second person can have the product, and the two people's data never meet. Phase 2, after the owner's own bot | A whole installation in an account of its own: L70a, L70b (R-240, D80, D81) |
+| X51 | One app, paired to one bot | Should | The friend installs the same app; a second pairing is refused, so a phone cannot hold two people's bots | Pinned daemon key, `already_paired` (R-245) |
+| X52 | The notice a hosted person signs first | Should | The person who runs a machine can read what is on it, and the friend must know before a first word | `hosted_notice`, `notice_pending` (R-247, D84) |
+| X53 | The operator's status without content | Should | The operator must see that a bot is healthy without seeing what it knows | `xinu-install list` from a file of fixed fields (R-247) |
+| X54 | Pause, export, move and removal that leaves nothing | Should | A friend must be able to leave with their data, and the host must be clean after | The eight acts of `xinu-install`; a move is a backup and a restore (R-249) |
+| X55 | Several installations updated in order, the owner's own first | Should | One app copy serves all; a bad build must not take every bot down. Phase 6 | L70c (R-249) |
 
 ### 4.9 What each milestone holds
 
@@ -630,6 +682,9 @@ that an account the owner depends on needs the browser, the browser service move
 
 **Extended, at the end of Phase 5,** adds the full phone app, voice, skills, the bot designer, connectors and plug-ins,
 so S9 passes. Automatic learning from use and the optional phone surfaces come last.
+
+**A second person** is not part of a milestone. Rows X50 to X54 are built in Phase 2 after the owner's own lanes and
+never hold them up; a hosted person gets every later phase as the owner does, without what R-250 leaves out.
 
 **Phase 6** first adds desktop control and the node it runs on, then hardening and the soak. The container, the macOS
 guest and vendor runtimes are each opened only when a real task has failed without them.
@@ -684,6 +739,11 @@ its automations off. Each answers one fixed question about its job. The full pre
 ## 6. Non-goals
 
 - Teams, shared bots, roles, billing, credits and referrals.
+- A hosting service. No sign-up, no self-service, no plans, no payment taken from another person, and no more than two
+  hosted installations on one host (R-251). A second person is added by the operator, by hand.
+- A promise that the operator cannot read a hosted installation. The notice says the opposite (R-247).
+- Anything shared between two installations: a bot, a memory, a thread, a file, a tracker or a message from one to the
+  other.
 - A public marketplace, public bot links and automatic installation of extensions.
 - Completing purchases or payments, bookings included. Bots track bookings and may draft messages about them. The owner
   completes any purchase.
@@ -733,6 +793,8 @@ table shows the answers.
 | 19 | Whether the macOS licence and the host's disk allow a macOS guest for the agent | Do not build it. Use the workspace; the Linux container comes first if a task fails without one. |
 | 20 | Which outside services come first in the directory | Two or three the owner uses every week, each proven by a real sign-in. Others are added by address. |
 | 21 | How many seconds Send can be undone | 10. The owner can set 0 to 30. |
+| 30 | Whether the first hosted person runs on the owner's host or on a Mac of their own | On the host, once spike E13 has passed and the host has the memory R-251 asks for. A Mac of their own is the better advice for anyone who must not be readable by the operator, and for a third person. |
+| 31 | Whether the owner pays for a friend's model use | No: the friend brings a key or plan of their own. If the owner wants to pay, a separate key in a separate workspace with a hard monthly limit, entered by the friend, and never the owner's own key or subscription (R-248). |
 
 ### 7.1 What the owner commits to
 
@@ -744,6 +806,7 @@ table shows the answers.
 | Phase 2 gate | Review 30 drafts once, on the phone: sendable as it is, or not, and why | 30 to 60 minutes, at one to two minutes a draft |
 | Phase 3 gate | The same review again, with samples from Slack and texts | 30 to 60 minutes |
 | Phase 3 gate | One week of real use beside the reference product | Part of normal work |
+| Before a hosted person, once | Spike E13 as administrator of the host; then S30 with the friend on a call | About an hour, then about half an hour |
 
 After the second review there are no more scoring sessions. How much the owner changes the drafts they send is watched
 and changes nothing by itself.
