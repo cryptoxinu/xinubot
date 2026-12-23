@@ -68,7 +68,9 @@ class BudgetGate implements AttemptGate {
     return this.#budget.ratio(ref.provider, ref.model);
   }
   before({ ref, attempt, requestBytes, worstCaseMicro, priceVersion }: Attempt): Promise<string> {
-    const r = this.#budget.reserve({ ...this.step, attempt, amountMicro: worstCaseMicro, priceVersion });
+    const r = this.#budget.reserve({
+      ...{ ...this.step, ...ref, attempt, amountMicro: worstCaseMicro, priceVersion, requestBytes },
+    });
     if (!r.ok) {
       this.refusal = r;
       return Promise.reject(new XinuError('out_of_budget', `the limit "${r.limit}" is reached`));
@@ -77,7 +79,7 @@ class BudgetGate implements AttemptGate {
     return Promise.resolve(r.id);
   }
   // Async, so that what the budget throws reaches the client as a settlement that failed.
-  async after(ticket: string, r: Parameters<AttemptGate['after']>[1]): Promise<void> {
+  async after(ticket: string, r: Settled | null): Promise<void> {
     const t = this.#tickets.get(ticket);
     this.#tickets.delete(ticket);
     if (r === null || t === undefined) {
@@ -89,11 +91,14 @@ class BudgetGate implements AttemptGate {
       ...{ provider: t.ref.provider, model: t.ref.model, requestBytes: t.requestBytes },
       ...{ input, cachedRead, cacheWrite, output, units: { ...units } },
       ...{ costMicro: r.costMicro, estimated: r.estimated },
+      ...(r.assumedFreeMicro === undefined ? {} : { assumedFreeMicro: r.assumedFreeMicro }),
     });
     return Promise.resolve();
   }
 }
 type Attempt = Parameters<AttemptGate['before']>[0];
+/** The price of a refusal that is taken as free comes with L04's bill. */
+type Settled = NonNullable<Parameters<AttemptGate['after']>[1]> & { assumedFreeMicro?: number };
 
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {

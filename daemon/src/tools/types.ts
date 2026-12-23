@@ -1,4 +1,4 @@
-import type { Effect, ErrorCode, Json, Labels, Needs, Origin, Receipt } from '@xinu/proto';
+import type { Effect, ErrorCode, Json, JsonObject, Labels, Needs, Origin, Receipt } from '@xinu/proto';
 import type { Action, RunContext } from '../engine/types.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -69,6 +69,8 @@ export interface ToolContext {
   blobs: BlobStore;
   /** The id of the action, in an external effect only. */
   key?: string;
+  /** Of an external effect: what was allowed. A tool acts on these, and works out nothing of them again. */
+  approved?: { target: JsonObject; payload: Uint8Array };
   progress(line: string): void;
 }
 

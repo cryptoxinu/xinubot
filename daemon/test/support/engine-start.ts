@@ -224,7 +224,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
   x.state = (id) => x.action(id).state;
   x.draft = (ctx, { text = 'See you at noon', to = 'chat-1', ...more } = {}) => {
     const target: TextTarget = {
-      ...{ channel: 'text', account: x.account, chat: to, participants: ['+15550100'] },
+      ...{ channel: 'text', account: x.account, chat: to, participants: ['sam'] },
       ...{ membersDigest: 'm', attachments: [] },
     };
     const isWrite = more.operation === 'write';

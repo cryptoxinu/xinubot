@@ -182,6 +182,19 @@ test('leaks.rule_table: an allow entry works only for its own rule and path', ()
   assert.ok(!(ALLOWABLE as readonly string[]).includes('ignored-path'));
 });
 
+test('leaks.rule_table: an allow entry for commits lifts nothing in the file as it is now', () => {
+  const [old, other] = ['a'.repeat(40), 'b'.repeat(40)];
+  const at = { rule: 'phone', file: 'a.md', line: 1 };
+  const found = [at, { ...at, commit: old }, { ...at, commit: other }];
+  const entry = { rule: 'phone', path: 'a.md', reason: 'r' };
+  assert.deepEqual(applyAllow(found, [{ ...entry, commits: [old] }]), [at, found[2]]);
+  for (const commits of [[], ['aaaaaaa']])
+    assert.deepEqual(applyAllow(found, [{ ...entry, commits }]), [
+      ...found,
+      { rule: 'allow-entry', file: 'tools/leak-allow.json', note: 'phone' },
+    ]);
+});
+
 test('leaks.output_has_no_match: neither the match nor its line is printed', (t) => {
   const repo = scratchRepo(t);
   const canary = 'canary-of-the-line';

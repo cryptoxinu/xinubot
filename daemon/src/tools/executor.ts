@@ -340,9 +340,11 @@ export class Executor implements ToolExecutor {
     const { clock, store } = this.#p;
     let out: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, signal) => {
+      const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
         const outside = ready.effect === 'external_effect';
-        out = outside ? await this.#invoke(at, ready, signal, key) : await this.#attempt(at, ready, signal);
+        out = outside
+          ? await this.#invoke(at, ready, signal, { key, approved: { target, payload } })
+          : await this.#attempt(at, ready, signal);
         if (out.receipt !== undefined) return out.receipt;
         if (outside && out.isError === true) throw new XinuError('tool_failed', 'it ended in an error');
         return {
@@ -362,8 +364,13 @@ export class Executor implements ToolExecutor {
   }
 
   /** The one place that calls a tool. */
-  async #invoke(at: At, { tool }: Ready, signal: AbortSignal, key?: string): Promise<Outcome> {
-    const context = { ...this.#context(at, signal), ...(key === undefined ? {} : { key }) };
+  async #invoke(
+    at: At,
+    { tool }: Ready,
+    signal: AbortSignal,
+    effect: Pick<ToolContext, 'key' | 'approved'> = {},
+  ): Promise<Outcome> {
+    const context = { ...this.#context(at, signal), ...effect };
     return tool.run(at.operation, structuredClone(at.args), context);
   }
 

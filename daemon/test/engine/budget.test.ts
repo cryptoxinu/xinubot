@@ -5,6 +5,7 @@ import {
   type LimitName,
   type NewUsage,
   type Refusal,
+  LeaseLost,
   type RunContext,
   setAutomationGate,
 } from '../../src/engine/module.ts';
@@ -161,6 +162,102 @@ test('budget.cases', async (t) => {
     w.ctx.budget.settle(id, usage(100, { units: { search: 1 } }));
     hold(w.ctx, 200);
     await w.end();
+  });
+  await t.test('a hold keeps whom it asks, and one left by a crash is counted there', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    const got = w.ctx.budget.reserve({
+      ...{ runId: w.run.id, stepId: 'stp_1', attempt: 2, amountMicro: 300, priceVersion: 7 },
+      ...{ provider: 'p', model: 'm', profile: 'acc_1', requestBytes: 40 },
+    });
+    assert.ok(got.ok);
+    await x.crash();
+    const read = (sql: string): unknown[] =>
+      x.store.readTx((r) => r.prepare(sql).all()).map((r) => ({ ...r }));
+    assert.deepEqual(read('SELECT id, provider, model, profile, price_version, state FROM reservations'), [
+      { id: got.id, provider: 'p', model: 'm', profile: 'acc_1', price_version: 7, state: 'settled' },
+    ]);
+    assert.deepEqual(
+      read(
+        'SELECT reservation_id, provider, model, profile, request_bytes, attempt, cost_micro, estimated FROM usage',
+      ),
+      [
+        {
+          ...{ reservation_id: got.id, provider: 'p', model: 'm', profile: 'acc_1' },
+          ...{ request_bytes: 40, attempt: 2, cost_micro: 300, estimated: 1 },
+        },
+      ],
+    );
+  });
+  await t.test('a refusal that is taken as free', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    const free = { input: 0, output: 0, estimated: true };
+    assert.deepEqual(x.e.budget.report().assumedFree, { count: 0, wouldCostMicro: 0 });
+    w.ctx.budget.settle(hold(w.ctx, 300), usage(0, { ...free, assumedFreeMicro: 300 }));
+    w.ctx.budget.settle(hold(w.ctx, 200), usage(0, { ...free, assumedFreeMicro: 200 }));
+    spend(w.ctx, 100);
+    assert.equal(settledSum(x), 100);
+    assert.deepEqual(x.e.budget.report().assumedFree, { count: 2, wouldCostMicro: 500 });
+    await w.end();
+  });
+  await t.test('the lines of a thread that is private to another device', async (t) => {
+    const x = await limited(t);
+    const thread = x.thread();
+    x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', thread]));
+    const secret = await atWork(x, () => x.say(thread, 'Hello'));
+    spend(secret.ctx, 30, { provider: 'other' });
+    await secret.end();
+    const open = await atWork(x);
+    spend(open.ctx, 50);
+    await open.end();
+    const seen = (device?: string): unknown[] => {
+      const { byBot, byProvider, byDay, limits } = x.e.budget.report(device);
+      return [
+        ...[byBot.map((b) => b.costMicro), byProvider.map((p) => p.provider)],
+        ...[byDay.at(-1)?.costMicro, limits.find((l) => l.limit === 'day')?.spentMicro],
+      ];
+    };
+    assert.deepEqual(seen(), [[80], ['p', 'other'], 80, 80]);
+    assert.deepEqual(seen('dev_phone'), seen());
+    // What counts against a limit is the owner's whole spending, so the sums stay as they are.
+    assert.deepEqual(seen('dev_mac'), [[50], ['p'], 80, 80]);
+  });
+  await t.test('a settlement that failed ends the run, and nothing repeats it', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    const id = hold(w.ctx, 300);
+    assert.throws(() => w.ctx.budget.settle(id, usage(NaN)));
+    assert.equal(heldSum(x), 300);
+    const run = await w.end({ state: 'failed', reason: 'accounting_failed' });
+    assert.deepEqual([run.state, run.stateReason], ['failed', 'accounting_failed']);
+    assert.deepEqual([heldSum(x), settledSum(x)], [0, 300]);
+    await x.clock.advance(60 * 60_000);
+    assert.equal(sum(x, 'SELECT count(*) AS n FROM runs'), 1);
+    assert.equal(x.worker.seen.length, 1);
+  });
+  await t.test('a release that comes late', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    const [unused, used, billed] = [hold(w.ctx, 300), hold(w.ctx, 200), hold(w.ctx, 100)];
+    w.ctx.budget.settle(billed, usage(100, { estimated: true }));
+    x.e.cancel(w.run.id, 'owner');
+    await w.end();
+    // Nobody could say yet whether they had gone out, so both count in full.
+    assert.deepEqual([settledSum(x), x.run(w.run.id).spentMicro], [600, 600]);
+    w.ctx.budget.settle(unused, null);
+    assert.deepEqual([settledSum(x), x.run(w.run.id).spentMicro], [300, 300]);
+    assert.deepEqual(x.events('usage.recorded').at(-1)?.['totals'], {
+      ...{ runMicro: 300, botDayMicro: 300, dayMicro: 300, monthMicro: 300 },
+    });
+    // Once, and never for a hold whose cost its own caller has stated.
+    w.ctx.budget.settle(unused, null);
+    w.ctx.budget.settle(billed, null);
+    assert.equal(settledSum(x), 300);
+    assert.throws(() => w.ctx.budget.settle(used, usage(1)), LeaseLost);
+    const other = await atWork(x);
+    assert.throws(() => other.ctx.budget.settle(used, null), codeIs('invalid_argument'));
+    await other.end();
   });
   await t.test('a crash between the request and its usage row', async (t) => {
     const x = await limited(t);
@@ -328,15 +425,21 @@ test('budget.ratio', async (t) => {
   const w = await atWork(x);
   const ratio = (): number | null => w.ctx.budget.ratio('p', 'm');
   assert.equal(ratio(), null);
+  // Refused for nothing: no token was counted, so it says nothing about how many a byte makes.
+  spend(w.ctx, 0, { input: 0, output: 0, requestBytes: 40 });
+  assert.equal(ratio(), null);
   spend(w.ctx, 1, { input: 10, requestBytes: 40 });
   assert.equal(ratio(), 0.25);
   spend(w.ctx, 1, { input: 20, requestBytes: 40 });
   assert.equal(ratio(), 0.5);
   spend(w.ctx, 1, { input: 1, cachedRead: 20, cacheWrite: 9, requestBytes: 40 });
   assert.equal(ratio(), 0.75);
-  spend(w.ctx, 1, { input: 400, requestBytes: 40, estimated: true });
+  spend(w.ctx, 1, { input: 0, output: 0, requestBytes: 40, estimated: true });
   spend(w.ctx, 1, { input: 1, requestBytes: 40 });
   assert.equal(ratio(), 0.75);
+  // Only its price was estimated; its tokens were counted.
+  spend(w.ctx, 1, { input: 36, requestBytes: 40, estimated: true });
+  assert.equal(ratio(), 0.9);
   assert.equal(w.ctx.budget.ratio('p', 'other'), null);
   // What the calls in flight may cost beyond their reservations.
   assert.equal(w.ctx.budget.report().possibleOverrunMicro, 0);

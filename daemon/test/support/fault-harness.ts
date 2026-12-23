@@ -37,7 +37,7 @@ export async function runDaemon(o: {
   env['NODE_COMPILE_CACHE'] = join(dirname(dirname(o.root)), 'compiled');
   if (o.fault !== undefined) env[o.fault.includes(' ') ? 'XINU_CHILD_WRITE' : 'XINU_FAULT'] = o.fault;
   const args = [CHILD, o.root, o.port, o.client, String(o.began), ...(o.list === true ? ['list'] : [])];
-  const p = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const late = setTimeout(() => p.kill('SIGTERM'), LONGEST_MS);
   let said = '';
   let errors = '';

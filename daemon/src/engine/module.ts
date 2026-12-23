@@ -21,6 +21,7 @@ import type {
   Effects,
   EngineSignals,
   HostProbe,
+  PauseSwitch,
   Quotas,
   ResourceLeases,
   RunPlanner,
@@ -35,6 +36,7 @@ export * from './types.ts';
 declare module '../host.ts' {
   interface PortMap {
     engine: EngineControl;
+    pauseSwitch: PauseSwitch;
     effects: Effects;
     actionStates: ActionStates;
     signals: EngineSignals;
@@ -104,6 +106,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       own = e;
       current = e;
       h.provide('engine', e);
+      h.provide('pauseSwitch', e.pauseSwitch);
       h.provide('effects', e.effects);
       h.provide('actionStates', e.states);
       h.provide('signals', e.signals);

@@ -48,6 +48,11 @@ for (const [name, first] of [
     await x.ask(x.thread(), 'and you?');
     x.script.check();
     assert.deepEqual(asked(x), ['A', 'B', 'B']);
+    const used = x.store.readTx((r) => r.prepare('SELECT profile FROM usage ORDER BY rowid').all([]));
+    assert.deepEqual(
+      used.map((u) => u['profile']),
+      [A, B, B],
+    );
   });
 
 test('switch.any_step: an answer that breaks off is made again through the other sign-in of the same model', async (t) => {

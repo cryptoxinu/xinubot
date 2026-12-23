@@ -8,5 +8,11 @@
     "rule": "email",
     "path": "tools/src/leaks.ts",
     "reason": "The attribution trailers that commit messages may carry"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/support/engine-start.ts",
+    "reason": "An invented number for a pretend recipient, in two old commits; the file has none any more",
+    "commits": ["103b308279237d18b84680bb71ffe2d2047c0beb", "f9cdbeafd93198ad84123979a7d8d5799618ccec"]
   }
 ]

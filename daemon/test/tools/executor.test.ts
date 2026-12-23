@@ -165,6 +165,9 @@ test('executor.effects: every operation is known to the engine, and an allowed e
     assert.equal(a.length, 1);
     assert.deepEqual([a[0]?.['state'], a[0]?.['authorised_by']], ['confirmed', by]);
     assert.equal(mail.ran.at(-1)?.ctx.key, a[0]?.['id']);
+    const { approved } = mail.ran.at(-1)?.ctx ?? {};
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(approved?.payload)), { text: by });
+    assert.deepEqual(approved?.target, JSON.parse(String(a[0]?.['target'])));
     assert.equal((JSON.parse(String(a[0]?.['facts'])) as { effect: string }).effect, 'external_effect');
     assert.match(String(a[0]?.['intent_id']), /^msg:/);
     await w.end();
