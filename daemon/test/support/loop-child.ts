@@ -4,8 +4,7 @@
  * What it does outside goes to the counting service. It says on stdout what it has accepted and what was wrong with a
  * request, and `done` when nothing is left to do.
  */
-import fs, { writeSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { writeSync } from 'node:fs';
 import type { Json, JsonObject } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { engineModule } from '../../src/engine/module.ts';
@@ -20,8 +19,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, mount } from '../../src/routes.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import type { SqlDriver } from '../../src/store/driver.ts';
-import { type OpenedStore, type Tx, openStore } from '../../src/store/index.ts';
+import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { serviceAt } from './counting-service.ts';
@@ -31,13 +29,11 @@ import { FakePolicy } from './fake-policy.ts';
 import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
+import { quickStore } from './quick-store.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 import { factsOf, fakeTool, words } from './tool-start.ts';
 import { refusalOf } from './wire-check.ts';
 
-// What a killed process has written stays with the system, so waiting for the disk itself would test nothing here.
-fs.fsyncSync = () => undefined;
-syncBuiltinESMExports();
 endWithParent();
 
 const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
@@ -337,11 +333,7 @@ const daemon = await start({
       return () => lock.release();
     },
     store() {
-      let db: SqlDriver | undefined;
-      const openDriver: typeof mortal.open = (path, o) => (db = mortal.open(path, o));
-      store = openStore({ dir, clock, redactor, log, openDriver });
-      // The last one that was opened is the one in use.
-      db?.exec('PRAGMA synchronous = OFF');
+      store = quickStore({ dir, clock, redactor, log, openDriver: mortal.open });
       store.tx(prepare);
       mortal.armed = true;
       return store;

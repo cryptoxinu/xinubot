@@ -12,13 +12,14 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, mount } from '../../src/routes.ts';
 import type { DeltaSink } from '../../src/runtime/screen.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import { type OpenedStore, openStore } from '../../src/store/index.ts';
+import type { OpenedStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { DevAuditSink } from '../support/dev-audit.ts';
 import { FakeGate } from '../support/fake-gate.ts';
 import { FakePolicy } from '../support/fake-policy.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { until } from '../support/model-lab.ts';
+import { quickStore } from '../support/quick-store.ts';
 import { ScriptedProvider } from '../support/scripted-provider/script.ts';
 import { wireServer } from '../support/scripted-provider/wire-server.ts';
 import { DEVICE, NO_LABELS, tempRoot, typed } from '../support/temp-store.ts';
@@ -96,7 +97,7 @@ async function daemon(
         const lock = takeWriterLock(dir);
         return () => lock.release();
       },
-      store: () => (store = openStore({ dir, clock, redactor, log })),
+      store: () => (store = quickStore({ dir, clock, redactor, log })),
       serve: () => undefined,
     },
   });

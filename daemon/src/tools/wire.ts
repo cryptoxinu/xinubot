@@ -5,6 +5,7 @@ import type { Store } from '../store/index.ts';
 import { toolCall } from './call.ts';
 import { Executor } from './executor.ts';
 import { ThreadLabels } from './labels.ts';
+import type {} from './ports.ts';
 import { Tools } from './registry.ts';
 import { toolSearch } from './search.ts';
 
