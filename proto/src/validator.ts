@@ -37,6 +37,21 @@ export function overLimit(value: unknown): 'depth' | 'size' | null {
   return null;
 }
 
+/** How much a value holds: one for each value, and the length of every string and field name. */
+export function sizeOf(value: unknown): number {
+  const stack: unknown[] = [value];
+  let size = 0;
+  while (stack.length > 0) {
+    const v = stack.pop();
+    size += 1;
+    if (typeof v === 'string') size += v.length;
+    if (typeof v !== 'object' || v === null) continue;
+    if (!Array.isArray(v)) for (const key of Object.keys(v)) size += key.length;
+    for (const child of Object.values(v)) stack.push(child);
+  }
+  return size;
+}
+
 export function validator<T>(compiled: Compiled): Validator<T> {
   const check = (value: unknown): value is T => {
     const limit = overLimit(value);

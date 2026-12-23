@@ -1,5 +1,7 @@
+import type { ApprovalCard, DigestItem } from '@xinu/proto';
 import type { CardContent } from '../../src/store/index.ts';
 import type { FakeGateway } from './fake-gateway.ts';
+import { sample } from './routes.ts';
 import { NO_LABELS } from './temp-store.ts';
 
 /** Puts a card into a thread as the engine does. */
@@ -21,7 +23,8 @@ export const digest = (...ids: string[]): CardContent => ({
   body: {
     ...{ title: 'This morning', range: { from: 0, to: 1, gaps: [] }, leftOut: 0 },
     items: ids.map((id) => ({
-      ...{ id, title: id, summary: '', source: { kind: 'none' } as never, asksOwner: true, actions: [] },
+      ...sample<DigestItem>('DigestItem'),
+      ...{ id, title: id, asksOwner: true },
     })),
   },
 });
@@ -42,6 +45,11 @@ export function putAction(
          'proposed', 0, 0)`,
     ).run([actionId, runId]);
   });
-  const cardId = putCard(g, threadId, { kind: 'approval', body: { actionId } as never }, { actionId, runId });
+  const cardId = putCard(
+    g,
+    threadId,
+    { kind: 'approval', body: { ...sample<ApprovalCard>('ApprovalCard'), actionId } },
+    { actionId, runId },
+  );
   return { actionId, cardId };
 }

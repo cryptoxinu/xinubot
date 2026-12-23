@@ -26,6 +26,8 @@ const read = (path: string): unknown =>
 const samples = new Map(
   (read('fixtures/types.json') as { type: string; value: JsonObject }[]).map((s) => [s.type, s.value]),
 );
+/** A value of a type of the protocol, from the fixtures. */
+export const sample = <T>(type: string): T => structuredClone(samples.get(type)) as T;
 const schema = read('schema/routes.json') as Schema;
 
 /** A body that fits the schema of the route, from the fixtures. Null: the route takes none. */

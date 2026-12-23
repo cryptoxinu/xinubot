@@ -23,6 +23,8 @@ export interface SqlDriver {
   prepareFor(access: Access, sql: string): Statement;
   /** BEGIN IMMEDIATE. `fn` must be synchronous, and a call inside another one throws. */
   transaction<T>(fn: () => T): T;
+  /** Inside a transaction: when `fn` throws, what it wrote is undone and the transaction goes on. */
+  savepoint<T>(fn: () => T): T;
   /** A consistent copy, made in steps of `pages`, while this connection goes on working. */
   copyTo(path: string, pages: number): Promise<void>;
 }

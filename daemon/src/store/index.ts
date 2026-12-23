@@ -23,6 +23,8 @@ import {
   bound,
   fail,
   text,
+  usable,
+  whole,
 } from './tx.ts';
 
 export type { BlobStore } from './blobs.ts';
@@ -158,28 +160,41 @@ export function openStore(o: StoreOptions): OpenedStore {
   }
 }
 
+/** Every listener gets the same rows, so none may change them. */
+function deepFreeze(v: unknown): void {
+  if (typeof v !== 'object' || v === null || Object.isFrozen(v)) return;
+  Object.freeze(v);
+  for (const x of Object.values(v)) deepFreeze(x);
+}
+
 const OPEN = new WeakMap<Tx, Open>();
 
 /** For the other parts of the store: what lies behind a transaction object. */
 export function openOf(t: Tx): Open {
   const o = OPEN.get(t);
-  if (o === undefined || !o.live) return fail('conflict', 'the transaction has ended');
+  if (o === undefined) return fail('conflict', 'the transaction has ended');
+  usable(o);
   return o;
 }
 
 function txOf(o: Open): Tx {
   const live = <A extends unknown[], R>(fn: (o: Open, ...a: A) => R) => {
-    return (...a: A): R => (o.live ? fn(o, ...a) : fail('conflict', 'the transaction has ended'));
+    return (...a: A): R => {
+      usable(o);
+      return fn(o, ...a);
+    };
   };
+  const operation = <A extends unknown[], R>(fn: (o: Open, ...a: A) => R) =>
+    live((_, ...a: A): R => whole(o, () => fn(o, ...a)));
   const t: Tx = {
     prepare: live((_, sql: string) => bound(o, o.db.prepareFor(MODULE_ACCESS, sql))),
     clean: (words) => o.redactor.redact(words, 'store').text,
     append: live(append),
-    acceptOwnerMessage: live(acceptOwnerMessage),
-    putMessage: live(putMessage),
-    putCard: live(putCard),
-    updateCard: live(updateCard),
-    putState: live(putState),
+    acceptOwnerMessage: operation(acceptOwnerMessage),
+    putMessage: operation(putMessage),
+    putCard: operation(putCard),
+    updateCard: operation(updateCard),
+    putState: operation(putState),
   };
   OPEN.set(t, o);
   return t;
@@ -193,35 +208,50 @@ class SqliteStore implements OpenedStore {
   readonly #states = new Set<(rows: OwnerStateRow[]) => void>();
   readonly #queue: Pick<Open, 'events' | 'states'>[] = [];
   #telling = false;
+  #epoch: string | undefined;
+  /** The transaction under way, and the number of reads that are. */
+  #open: Open | null = null;
+  #reads = 0;
 
   constructor(db: SqlDriver, o: StoreOptions) {
     this.#db = db;
     this.#o = o;
     this.#newId = idMaker(o.clock);
+    this.#epoch = readMeta(db, 'epoch');
   }
 
   tx<T>(fn: (t: Tx) => T): T {
     return this.#run((_, t) => fn(t));
   }
 
-  #run<T>(fn: (o: Open, t: Tx) => T): T {
+  #run<T>(fn: (o: Open, t: Tx) => T, epoch = this.#epoch): T {
+    if (this.#reads > 0) fail('conflict', 'nothing is written while a read is under way');
     const o: Open = {
       ...{ db: this.#db, clock: this.#o.clock, redactor: this.#o.redactor, newId: this.#newId },
-      ...{ events: [], states: [], inboxTouched: false, afterCommit: [], afterRollback: [], live: true },
+      ...{ events: [], states: [], inboxTouched: false, afterCommit: [], afterRollback: [] },
+      ...{ live: true, reading: false },
     };
+    // Not null when a transaction is begun inside another one, which the driver refuses.
+    const outer = this.#open;
     let result: T;
     try {
       result = this.#db.transaction(() => {
+        this.#open = o;
         const r = fn(o, txOf(o));
         if (o.inboxTouched) noteInbox(o);
+        if (readMeta(o.db, 'epoch') !== epoch) fail('invalid_argument', 'only a restore changes the epoch');
         return r;
       });
     } catch (e) {
       o.live = false;
+      this.#open = outer;
       this.#each(o.afterRollback, 'store.after_rollback');
       throw e;
     }
     o.live = false;
+    this.#open = null;
+    this.#epoch = epoch;
+    for (const row of [...o.events, ...o.states]) deepFreeze(row);
     this.#each(o.afterCommit, 'store.after_commit');
     this.#tell(o);
     return result;
@@ -282,15 +312,21 @@ class SqliteStore implements OpenedStore {
     this.#run((o) => setOp(o, op, patch));
   }
 
-  /** Nothing else can write while `fn` runs, as it is synchronous and this is the only connection. */
+  /** `fn` sees one version: it is synchronous, this is the only connection, and a write inside it is refused. */
   readTx<T>(fn: (r: Pick<SqlDriver, 'prepare'>) => T): T {
-    const view = { live: true };
+    const view = { live: true, reading: false };
+    const open = this.#open;
+    const outer = open?.reading ?? false;
+    this.#reads += 1;
+    if (open !== null) open.reading = true;
     try {
       const result = fn({ prepare: (sql) => bound(view, this.#db.prepareFor(READ_ONLY, sql)) });
       if (result instanceof Promise) throw new TypeError('the work of a read must be synchronous');
       return result;
     } finally {
       view.live = false;
+      this.#reads -= 1;
+      if (open !== null) open.reading = outer;
     }
   }
 
@@ -316,13 +352,13 @@ class SqliteStore implements OpenedStore {
 
   bumpEpoch(reason: 'restore', atLeast: number): number {
     if (!Number.isSafeInteger(atLeast)) fail('invalid_argument', 'an epoch is a whole number');
-    const epoch = this.#run((o) => {
-      const next = Math.max(Number(readMeta(o.db, 'epoch')) + 1, atLeast);
+    const epoch = Math.max(Number(this.#epoch) + 1, atLeast);
+    if (!Number.isSafeInteger(epoch)) fail('invalid_argument', 'the epoch cannot rise any further');
+    this.#run((o) => {
       const set = o.db.prepare('UPDATE meta SET value = ? WHERE key = ?');
-      set.run([String(next), 'epoch']);
+      set.run([String(epoch), 'epoch']);
       set.run(['1', 'paused']);
-      return next;
-    });
+    }, String(epoch));
     this.#o.log.info('store.epoch', { reason, epoch });
     return epoch;
   }

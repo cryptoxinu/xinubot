@@ -6,6 +6,7 @@ import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../../src/gatew
 import { XinuError } from '../../src/errors.ts';
 import { digest, putAction, putCard, question } from '../support/cards.ts';
 import { paired } from '../support/paired.ts';
+import { sample } from '../support/routes.ts';
 import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
 const details = (r: PromiseSettledResult<unknown>): JsonObject | undefined =>
@@ -82,7 +83,7 @@ test('cards.answer: one that hands content back keeps the reference alone', asyn
       });
     },
   });
-  const card = putCard(g, g.thread(), { kind: 'draft', body: {} as never });
+  const card = putCard(g, g.thread(), { kind: 'draft', body: sample('DraftCard') });
   const first = await phone.answer(card, { action: 'handoff' }, 'op-handoff');
   assert.deepEqual(first, { id: 'hnd_1', text: canary });
   assert.deepEqual(await phone.answer(card, { action: 'handoff' }, 'op-handoff'), first);
@@ -98,7 +99,7 @@ test('cards.answer: an expired card takes its one late answer and no other', asy
   const { g, phone } = await paired(t, {
     wire: () => onCardAnswer('approval', () => (answered++, 'final')),
   });
-  const card = putCard(g, g.thread(), { kind: 'approval', body: {} as never });
+  const card = putCard(g, g.thread(), { kind: 'approval', body: sample('ApprovalCard') });
   g.host.store.tx((tx) => tx.updateCard(card, { state: 'expired' }));
   await assert.rejects(phone.answer(card, { action: 'check_again' }), { code: 'conflict' });
   await phone.answer(card, { action: 'ask_again' });

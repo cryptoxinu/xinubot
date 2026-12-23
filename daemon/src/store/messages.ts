@@ -1,11 +1,11 @@
 import type { Json, MessageBlock, MessageRecord, Origin } from '@xinu/proto';
+import { validateMessageBlock } from '@xinu/proto/validators';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
 import { mirrorMessage } from './fts.ts';
-import { cleanRanged, putState, readState } from './owner-state.ts';
+import { MAX_TEXT, cleanRanged, putState, readState } from './owner-state.ts';
 import { type Open, cleaned, fail, maybe, requireOrigin, text } from './tx.ts';
 
-const MAX_TEXT = 100_000;
 const SPOKEN_KINDS = ['typed', 'spoken', 'pasted', 'quoted'];
 
 export interface NewMessage {
@@ -46,10 +46,23 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
 }
 
 function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
-  const block = cleaned(o, b as unknown as Json) as unknown as MessageBlock;
-  if (b.type !== 'text' || block.type !== 'text') return block;
-  const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? []);
-  return { ...block, text: words, ...(b.ranges === undefined ? {} : { ranges }) };
+  let block = cleaned(o, b as unknown as Json) as unknown as MessageBlock;
+  if (b.type === 'text' && block.type === 'text') {
+    const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? []);
+    if (words.length > MAX_TEXT) {
+      fail(
+        'invalid_argument',
+        'the text is too long once its secrets are replaced by notes. Send it in parts',
+      );
+    }
+    block = { ...block, text: words, ...(b.ranges === undefined ? {} : { ranges }) };
+  }
+  // The client has to be able to read what is stored.
+  if (!validateMessageBlock(block)) {
+    const { path = '', rule = '' } = validateMessageBlock.faults[0] ?? {};
+    return fail('invalid_argument', `a block has the wrong form: ${rule} at ${path || 'the top'}`);
+  }
+  return block;
 }
 
 interface Row {

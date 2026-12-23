@@ -2,7 +2,7 @@
 
 // @ts-nocheck: the first part is the output of a compiler.
 import type * as T from './index.ts';
-import { type Validator, validator } from '../../src/validator.ts';
+import { type Validator, sizeOf, validator } from '../../src/validator.ts';
 
 
 const checkThreadId = validate22;
@@ -27645,7 +27645,8 @@ return errors === 0;
 }
 
 const checkStatePut = validate746;
-const schema232 = {"type":"object","additionalProperties":false,"required":["baseRev","value"],"properties":{"baseRev":{"type":"integer","minimum":0,"maximum":9007199254740991},"value":{}}};
+const schema232 = {"type":"object","additionalProperties":false,"required":["baseRev","value"],"properties":{"baseRev":{"type":"integer","minimum":0,"maximum":9007199254740991},"value":{"maxSize":500000}}};
+const func41 = sizeOf;
 
 function validate746(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -27687,6 +27688,23 @@ return false;
 }
 }
 }
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.value !== undefined){
+const _errs4 = errors;
+if(func41(data.value) > 500000){
+validate746.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }
@@ -29100,7 +29118,7 @@ return errors === 0;
 }
 
 const checkCardAnswerRequest = validate783;
-const schema249 = {"type":"object","additionalProperties":false,"required":["clientOpId","answer"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"answer":{}}};
+const schema249 = {"type":"object","additionalProperties":false,"required":["clientOpId","answer"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"answer":{"maxSize":200000}}};
 
 function validate783(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -29123,9 +29141,27 @@ break;
 }
 if(_errs1 === errors){
 if(data.clientOpId !== undefined){
+const _errs2 = errors;
 if(!(validate49(data.clientOpId, {instancePath:instancePath+"/clientOpId",parentData:data,parentDataProperty:"clientOpId",rootData}))){
 vErrors = vErrors === null ? validate49.errors : vErrors.concat(validate49.errors);
 errors = vErrors.length;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.answer !== undefined){
+const _errs3 = errors;
+if(func41(data.answer) > 200000){
+validate783.errors = [{instancePath:instancePath+"/answer",schemaPath:"#/properties/answer/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
+var valid0 = _errs3 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }
@@ -31528,7 +31564,7 @@ return errors === 0;
 }
 
 const checkImportRequest = validate846;
-const schema279 = {"type":"object","additionalProperties":false,"required":["clientOpId","kind","input"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"kind":{"$ref":"#/$defs/ImportKind"},"input":{"$ref":"#/$defs/JsonObject"}}};
+const schema279 = {"type":"object","additionalProperties":false,"required":["clientOpId","kind","input"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"kind":{"$ref":"#/$defs/ImportKind"},"input":{"$ref":"#/$defs/JsonObject","maxSize":1000000}}};
 
 function validate846(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -31575,10 +31611,17 @@ var valid0 = true;
 }
 if(valid0){
 if(data.input !== undefined){
+let data2 = data.input;
 const _errs4 = errors;
-if(!(validate51(data.input, {instancePath:instancePath+"/input",parentData:data,parentDataProperty:"input",rootData}))){
+if(!(validate51(data2, {instancePath:instancePath+"/input",parentData:data,parentDataProperty:"input",rootData}))){
 vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
 errors = vErrors.length;
+}
+else {
+if(func41(data2) > 1000000){
+validate846.errors = [{instancePath:instancePath+"/input",schemaPath:"#/properties/input/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
 }
 var valid0 = _errs4 === errors;
 }
@@ -32161,7 +32204,7 @@ return errors === 0;
 }
 
 const checkPolicyPendingRequest = validate863;
-const schema287 = {"type":"object","additionalProperties":false,"required":["clientOpId","items"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"items":{"type":"array","items":{},"maxItems":20}}};
+const schema287 = {"type":"object","additionalProperties":false,"required":["clientOpId","items"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"items":{"type":"array","items":{"maxSize":100000},"maxItems":20}}};
 
 function validate863(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -32203,6 +32246,21 @@ if(Array.isArray(data1)){
 if(data1.length > 20){
 validate863.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
 return false;
+}
+else {
+var valid1 = true;
+const len0 = data1.length;
+for(let i0=0; i0<len0; i0++){
+const _errs5 = errors;
+if(func41(data1[i0]) > 100000){
+validate863.errors = [{instancePath:instancePath+"/items/" + i0,schemaPath:"#/properties/items/items/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
+var valid1 = _errs5 === errors;
+if(!valid1){
+break;
+}
+}
 }
 }
 else {
@@ -33258,7 +33316,7 @@ return errors === 0;
 }
 
 const checkRecordUpsert = validate893;
-const schema299 = {"type":"object","additionalProperties":false,"required":["type","values"],"properties":{"type":{"type":"string","const":"upsert"},"recordId":{"$ref":"#/$defs/RecordId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"values":{"$ref":"#/$defs/JsonObject"}}};
+const schema299 = {"type":"object","additionalProperties":false,"required":["type","values"],"properties":{"type":{"type":"string","const":"upsert"},"recordId":{"$ref":"#/$defs/RecordId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"values":{"$ref":"#/$defs/JsonObject","maxSize":200000}}};
 
 function validate893(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -33337,10 +33395,17 @@ var valid0 = true;
 }
 if(valid0){
 if(data.values !== undefined){
+let data3 = data.values;
 const _errs7 = errors;
-if(!(validate51(data.values, {instancePath:instancePath+"/values",parentData:data,parentDataProperty:"values",rootData}))){
+if(!(validate51(data3, {instancePath:instancePath+"/values",parentData:data,parentDataProperty:"values",rootData}))){
 vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
 errors = vErrors.length;
+}
+else {
+if(func41(data3) > 200000){
+validate893.errors = [{instancePath:instancePath+"/values",schemaPath:"#/properties/values/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
 }
 var valid0 = _errs7 === errors;
 }
@@ -34336,7 +34401,7 @@ return errors === 0;
 }
 
 const checkAutomationPutRequest = validate923;
-const schema312 = {"type":"object","additionalProperties":false,"required":["clientOpId","automation"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"automation":{"$ref":"#/$defs/JsonObject"}}};
+const schema312 = {"type":"object","additionalProperties":false,"required":["clientOpId","automation"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"automation":{"$ref":"#/$defs/JsonObject","maxSize":200000}}};
 
 function validate923(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -34371,10 +34436,17 @@ var valid0 = true;
 }
 if(valid0){
 if(data.automation !== undefined){
+let data1 = data.automation;
 const _errs3 = errors;
-if(!(validate51(data.automation, {instancePath:instancePath+"/automation",parentData:data,parentDataProperty:"automation",rootData}))){
+if(!(validate51(data1, {instancePath:instancePath+"/automation",parentData:data,parentDataProperty:"automation",rootData}))){
 vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
 errors = vErrors.length;
+}
+else {
+if(func41(data1) > 200000){
+validate923.errors = [{instancePath:instancePath+"/automation",schemaPath:"#/properties/automation/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
 }
 var valid0 = _errs3 === errors;
 }
@@ -35630,7 +35702,7 @@ return errors === 0;
 }
 
 const checkAccountRequest = validate949;
-const schema323 = {"type":"object","additionalProperties":false,"required":["clientOpId","service","space"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"service":{"type":"string","maxLength":128},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string","maxLength":200},"parts":{"type":"array","items":{"type":"string","maxLength":128},"maxItems":20},"suite":{"$ref":"#/$defs/AccountId"},"definition":{}}};
+const schema323 = {"type":"object","additionalProperties":false,"required":["clientOpId","service","space"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"service":{"type":"string","maxLength":128},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string","maxLength":200},"parts":{"type":"array","items":{"type":"string","maxLength":128},"maxItems":20},"suite":{"$ref":"#/$defs/AccountId"},"definition":{"maxSize":1000000}}};
 
 function validate949(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -35773,6 +35845,19 @@ var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.definition !== undefined){
+const _errs13 = errors;
+if(func41(data.definition) > 1000000){
+validate949.errors = [{instancePath:instancePath+"/definition",schemaPath:"#/properties/definition/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
+var valid0 = _errs13 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -37064,7 +37149,7 @@ return errors === 0;
 }
 
 const checkPriceRequest = validate986;
-const schema340 = {"type":"object","additionalProperties":false,"required":["clientOpId","entry"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"entry":{"$ref":"#/$defs/JsonObject"}}};
+const schema340 = {"type":"object","additionalProperties":false,"required":["clientOpId","entry"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"entry":{"$ref":"#/$defs/JsonObject","maxSize":20000}}};
 
 function validate986(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -37099,10 +37184,17 @@ var valid0 = true;
 }
 if(valid0){
 if(data.entry !== undefined){
+let data1 = data.entry;
 const _errs3 = errors;
-if(!(validate51(data.entry, {instancePath:instancePath+"/entry",parentData:data,parentDataProperty:"entry",rootData}))){
+if(!(validate51(data1, {instancePath:instancePath+"/entry",parentData:data,parentDataProperty:"entry",rootData}))){
 vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
 errors = vErrors.length;
+}
+else {
+if(func41(data1) > 20000){
+validate986.errors = [{instancePath:instancePath+"/entry",schemaPath:"#/properties/entry/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
 }
 var valid0 = _errs3 === errors;
 }
@@ -38882,7 +38974,7 @@ return errors === 0;
 }
 
 const checkSecretPutParams = validate1027;
-const schema363 = {"type":"object","additionalProperties":false,"required":["name","value"],"properties":{"name":{"type":"string","maxLength":200},"value":{}}};
+const schema363 = {"type":"object","additionalProperties":false,"required":["name","value"],"properties":{"name":{"type":"string","maxLength":200},"value":{"maxSize":100000}}};
 
 function validate1027(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -38918,6 +39010,23 @@ else {
 validate1027.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.value !== undefined){
+const _errs4 = errors;
+if(func41(data.value) > 100000){
+validate1027.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }
@@ -41974,7 +42083,7 @@ return errors === 0;
 }
 
 const checkCalendarUpdateParams = validate1102;
-const schema402 = {"type":"object","additionalProperties":false,"required":["id","version","scope","changes"],"properties":{"id":{"type":"string","maxLength":512},"version":{"type":"string","maxLength":128},"scope":{"type":"string","enum":["this","all"]},"changes":{"$ref":"#/$defs/JsonObject"}}};
+const schema402 = {"type":"object","additionalProperties":false,"required":["id","version","scope","changes"],"properties":{"id":{"type":"string","maxLength":512},"version":{"type":"string","maxLength":128},"scope":{"type":"string","enum":["this","all"]},"changes":{"$ref":"#/$defs/JsonObject","maxSize":100000}}};
 
 function validate1102(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -42056,10 +42165,17 @@ var valid0 = true;
 }
 if(valid0){
 if(data.changes !== undefined){
+let data3 = data.changes;
 const _errs8 = errors;
-if(!(validate51(data.changes, {instancePath:instancePath+"/changes",parentData:data,parentDataProperty:"changes",rootData}))){
+if(!(validate51(data3, {instancePath:instancePath+"/changes",parentData:data,parentDataProperty:"changes",rootData}))){
 vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
 errors = vErrors.length;
+}
+else {
+if(func41(data3) > 100000){
+validate1102.errors = [{instancePath:instancePath+"/changes",schemaPath:"#/properties/changes/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
 }
 var valid0 = _errs8 === errors;
 }
@@ -42587,7 +42703,7 @@ return errors === 0;
 }
 
 const checkReminderUpdateParams = validate1111;
-const schema409 = {"type":"object","additionalProperties":false,"required":["id","version","changes"],"properties":{"id":{"type":"string","maxLength":512},"version":{"type":"string","maxLength":128},"changes":{"$ref":"#/$defs/JsonObject"}}};
+const schema409 = {"type":"object","additionalProperties":false,"required":["id","version","changes"],"properties":{"id":{"type":"string","maxLength":512},"version":{"type":"string","maxLength":128},"changes":{"$ref":"#/$defs/JsonObject","maxSize":100000}}};
 
 function validate1111(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -42652,10 +42768,17 @@ var valid0 = true;
 }
 if(valid0){
 if(data.changes !== undefined){
+let data2 = data.changes;
 const _errs6 = errors;
-if(!(validate51(data.changes, {instancePath:instancePath+"/changes",parentData:data,parentDataProperty:"changes",rootData}))){
+if(!(validate51(data2, {instancePath:instancePath+"/changes",parentData:data,parentDataProperty:"changes",rootData}))){
 vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
 errors = vErrors.length;
+}
+else {
+if(func41(data2) > 100000){
+validate1111.errors = [{instancePath:instancePath+"/changes",schemaPath:"#/properties/changes/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
+return false;
+}
 }
 var valid0 = _errs6 === errors;
 }
