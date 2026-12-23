@@ -126,7 +126,11 @@ for (const { name, rule, hidden, plant } of blocked) {
 
 test('hook.blocks_push: a clean commit goes through, and what the remote has is not checked again', (t) => {
   const { repo, push } = setup(t);
-  repo.write('a.md', 'fine\n');
+  // The remote got this one before the word was private.
+  repo.write('old.md', `${PRIVATE_WORD}\n`);
+  repo.commit('docs: old');
+  repo.git('push', '--quiet', '--no-verify', 'origin', 'main');
+  repo.write('old.md', 'gone\n');
   const head = repo.commit('docs: a');
   const run = push();
   assert.equal(run.status, 0, run.output);

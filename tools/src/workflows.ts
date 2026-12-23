@@ -80,6 +80,13 @@ function historyWhole(job: Map_): boolean {
   return depth && !loose && ran.includes('pnpm check:secrets') && ran.includes('pnpm check:leaks');
 }
 
+/** The events that must start each workflow of `HISTORY_JOBS`: every pull request, and every push of a branch or tag. */
+function startsWhenNeeded(name: string, source: string): boolean {
+  const on = triggers(map(parse(source, { merge: true }))['on']);
+  if (name === 'ci.yml') return 'pull_request' in on && on['pull_request'] === null;
+  return JSON.stringify(on) === JSON.stringify({ push: { branches: ['**'], tags: ['**'] } });
+}
+
 /** Rules 10 to 14 of lane L00 for one workflow or composite action. */
 export function checkWorkflow(file: string, source: string): Finding[] {
   const found: Finding[] = [];
@@ -196,7 +203,15 @@ export function checkAll(root: string): Finding[] {
     .filter((f) => /^workflows\/[^/]+\.ya?ml$|(^|\/)action\.ya?ml$/.test(f))
     .map((f) => join('.github', f));
   if (!files.some((f) => f.startsWith('.github/workflows/'))) throw new Error('no workflows found');
-  return files.sort().flatMap((f) => checkWorkflow(f, readFileSync(join(root, f), 'utf8')));
+  const found = files.sort().flatMap((f) => checkWorkflow(f, readFileSync(join(root, f), 'utf8')));
+  for (const name of Object.keys(HISTORY_JOBS)) {
+    const file = `.github/workflows/${name}`;
+    const there = files.includes(file) && !found.some((f) => f.file === file && f.rule === 'unreadable');
+    if (!there || !startsWhenNeeded(name, readFileSync(join(root, file), 'utf8'))) {
+      found.push({ rule: 'history-not-scanned', file });
+    }
+  }
+  return found;
 }
 
 if (isMain(import.meta.url)) report('check:workflows', checkAll(process.argv[2] ?? ROOT));
