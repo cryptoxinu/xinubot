@@ -25,7 +25,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `01-product.md` | Who it is for, the owner's asks traced to the design, eleven scenarios with acceptance checks, the feature matrix, starter bots, open questions |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
-| `08-rulings.md` | Numbered rules (R-001 to R-146, and R-153 to R-163 on freedom inside a balance) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
+| `08-rulings.md` | Numbered rules (R-001 to R-146, and R-153 onward on freedom inside a balance) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
 | `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks |
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |

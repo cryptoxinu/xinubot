@@ -1545,11 +1545,46 @@ choice is "Ask first", which is the mode `ask` with the free list of R-155.
 5. **`money`** is R-158. Full access holds no real money.
 6. **What stays in force.** The conditions of R-154 that nothing covers. The hard blocks: no model sees a secret. The
    limits and balances (R-157). Content from outside gives no orders: in an `untrusted` context an `own` effect runs
-   only when it can be undone, and is listed with Undo; any other effect asks; a disclosure (R-023) and a composed
-   address are judged as before. Work and Personal stay apart, unless the owner joins them with a signed setting of its
+   only when it can be undone, and is listed with Undo; a reply goes out only as R-164 says; any other effect asks; a
+   disclosure (R-023) and a composed address are judged as before. Work and Personal stay apart, unless the owner joins them with a signed setting of its
    own, `spaces.joined`, which removes that one condition and nothing else. Everything is logged.
 7. **Narrower, later.** A bot set to `ask` or `read_only`, and a thing set to "always ask" or "block" for one bot, one
    app or all, need only the device. Wider again is a signature.
 8. **A sheet is then needed only** for what full access does not hold: a balance of its own for one piece of work, use
    of a plan, real money, sends beyond the kinds chosen, and code that reads something private and can also call out.
    Such code is never free: one sheet names what it reads and where it can send.
+
+**R-164. A reply goes out unshown where code fixes where it goes.** Under full access, with "send" chosen for people
+the owner has written to, an answer in a thread is the commonest act of a day, and its context always holds content
+from outside: the message it answers. R-163 would show every one of them. It goes out unshown, from an `untrusted`
+context too, in runs the owner started and in unattended ones, when code finds all of this, and the model's word
+counts for none of it:
+
+1. **Who.** Every recipient is a person already in that thread and one the owner has written to before
+   (`contacts_sent`). Nobody is added, and no address comes from the content. A person who wrote first and whom the
+   owner never answered is not such a person, and a new person never is: both are shown first.
+2. **What goes with it.** Every attachment is a file of that thread or one the owner gave in this conversation. Every
+   link in the text stands, unchanged, in that thread or in the owner's own words in this conversation.
+3. **What the run read.** While it wrote, the run read nothing private but: that thread; earlier threads of the same
+   account with exactly these people; what the owner typed or said in this conversation; the contact entries of these
+   people and facts about them that are not marked sensitive; the voice and its exemplars; and the free and busy times
+   of the owner's calendar, without titles or people. Anything else in `privateSources`, such as another conversation,
+   a search of the mailbox, a tracker, a file, the wiki or memory at large, and the reply is shown with its sources
+   named.
+4. **No money.** Neither the reply nor the newest message it answers holds an amount of money or a term of the lint's
+   list of commitments (pay, order, sign, accept an offer, and the like, for each language the lint covers).
+5. **Quality.** The conditions of SEC-177 hold: the lint passed the first time, the voice has its exemplars, the
+   language is covered, every figure matches.
+6. **A number a day.** It counts against `send.replies_per_day`, a number on the sheet of full access, 20 by default,
+   counted in the dispatch transaction. The next one is shown.
+7. **Listed.** Each such reply is in the list "Sent for you" with its full text and its thread, has the undo time of
+   every send, and is named in the next morning card.
+
+Anything else is shown first, as before: a reply that fails one point, a new mail, a text or a post that starts a
+conversation from a context with outside content, and every message to a kind of recipient set to "show me first". A
+term of a mandate marked for outside content still covers what it names (R-156). The owner can turn this off alone,
+with `send.replies_per_day` at 0, which needs only the device; raising it is a signature.
+
+What remains is accepted risk 26: words in a message can steer the wording of the answer to that same person, and what
+the bot may read under point 3 about that person and that thread can reach that person. It cannot reach anyone else,
+carry a file or a link from elsewhere, or state money.

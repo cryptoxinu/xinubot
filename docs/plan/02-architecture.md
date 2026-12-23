@@ -647,7 +647,10 @@ session's flags. A fresh session starts from the labels of its digest and the tw
   for the owner, memory proposals, rows in a tracker, reminders, automations and systems that are free by R-155, and
   additions to the owner's own stores that can be undone.
 - **Under full access** an effect inside the owner's own things runs in an `untrusted` context only when it can be
-  undone, and is then listed with Undo. Any other effect asks, and disclosure is judged as below.
+  undone, and is then listed with Undo. A reply goes out unshown from such a context when code fixes where it goes
+  (R-164): only people already in that thread whom the owner has written to, nothing attached or linked from
+  elsewhere, nothing private read beyond that thread and those people, no money, the lint passed, and under 20 such
+  replies a day. Each is listed under "Sent for you". Any other effect asks, and disclosure is judged as below.
 - **Disclosure** is decided by where text goes, never by matching names or phrases in it. Research should not prompt,
   and a grant to reply in one conversation must not carry out what was read elsewhere.
   - A query to a listed search provider runs without a prompt, cut to 200 characters and logged in redacted form. In a

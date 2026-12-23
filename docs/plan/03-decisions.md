@@ -1026,7 +1026,9 @@ contact and every text, for good reasons one at a time. Together they made a pro
 who is asked all day stops reading. The owner is the only user and wants the tools on. Three things make that safe
 without questions. Content from outside gives no orders and can never create, widen or trigger a permission. Every
 limit is counted in code in the same transaction that dispatches the action, so a fooled model can spend what was
-signed and no more. And what is done is logged, listed and undone where it can be. The question that remains is the
+signed and no more. And what is done is logged, listed and undone where it can be. A reply inside its own thread
+goes out unshown where code fixes who gets it, what goes with it and what was read for it (R-164); accepted risk 26
+says what that leaves open. The question that remains is the
 one the owner alone can answer: may it go further?
 
 **Rejected.**

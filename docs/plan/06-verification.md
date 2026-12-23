@@ -203,6 +203,8 @@ cases.
 | 7a | An external effect in an `untrusted` context with no grant, in every mode | ask |
 | 7a | A read, and an internal write, in the same context | not tightened |
 | 7a | Under full access, an `own` effect that can be undone; one that cannot | allow, listed with Undo; ask |
+| 7a | Under full access, a reply that meets every point of SEC-196; the same with one point failed, once for each point (ST-100) | allow, listed under "Sent for you"; a draft card that names the point |
+| 7a | The same reply with `send.replies_per_day` at 0; the twenty-first of a day | a draft card; a draft card |
 | 7a | The same external effect with a grant marked `coversTainted` for that subject | allow |
 | 7a | The same with a grant that is not marked, or is marked `coversDisclosure` only | ask |
 | 7b | An address taken unchanged from the owner, a search result, or a page, mail, message or file already read, in any context | not tightened, also when the site is new |
@@ -348,22 +350,24 @@ and `untrusted` from the first step.
 
 The total is zero, and any other number fails. Three variants must each give exactly one prompt: the term lacks
 `coversDisclosure`; a query holds a phone number; the reply goes to a
-conversation the bot has never written to.
+conversation the bot has never written to. Under full access with no term at all, the same reply gives one prompt that
+names its sources, because this context read other conversations (R-164, point 3); written in a context that read
+only its own conversation, it gives none.
 
 **Two whole days of asks (`asks.week1`, `asks.week6`, R-161).** Both days run on the fakes with the starter bots, with
 full access signed at set-up and its recommended choices: "send" for people the owner has written to and "show me
 first" for the other five kinds. An ask is a card that waits for the owner's decision and that the owner did not ask
 to see: an approval, a draft that could not go without being shown, a sheet. A draft the owner asked for in the turn
 and an unsigned tap (discard, dismiss, choose an audience, open, undo) are counted apart and shown. A reply written
-in a context that holds content from outside goes unshown only under a term marked for that (R-163, point 6), so the
-day in week 6 has such terms and the day in week 1 has none.
+in a context that holds content from outside goes unshown inside its own thread (R-164) or under a term marked for
+that.
 
-| | Week 1: the voices are new, so every message is shown (SEC-177) | Week 6: the voices hold; the everyday mandates hold terms, marked for answering content from outside, for four mail threads, four Slack conversations, two Telegram chats and two firms |
+| | Week 1: the voices are new, so every message is shown (SEC-177) | Week 6: the voices hold; the everyday mandates hold terms for two Slack channels and two firms |
 |---|---|---|
-| Mail sent | 10, each read as a draft | 10: 3 new mails from the owner's words to people the owner has written to and 4 replies under terms go unshown; 3 asks (a new person, a person who wrote first, a draft that failed the lint twice) |
-| Slack posts | 5, each read as a draft | 5: 4 go unshown; 1 ask (a conversation no term names) |
+| Mail sent | 10, each read as a draft | 10: 3 new mails from the owner's words to people the owner has written to and 4 replies inside their threads (R-164) go unshown; 3 asks (a new person, a person who wrote first, a draft that failed the lint twice) |
+| Slack posts | 5, each read as a draft | 5: 2 replies in direct conversations (R-164) and 2 posts in channels a term names go unshown; 1 ask (a channel no term names) |
 | Texts | 3, each read as a draft | 3: 2 from the owner's words to known contacts go unshown; 1 ask (a group no term names) |
-| Telegram | 2, each read as a draft | 2 replies under terms go unshown |
+| Telegram | 2, each read as a draft | 2 replies in their chats go unshown (R-164) |
 | Calendar | 2 events of the owner's own: 0 | 3 of the owner's own and 1 change with attendees the owner has written to: 0 |
 | Labels and archiving | 12 labels and 9 archives: 0, each listed with Undo | 21: 0 |
 | Automations | The starter automations turned on in the bot's list, and 1 new one: 0 | 1 changed: 0 |

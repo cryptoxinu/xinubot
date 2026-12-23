@@ -165,8 +165,8 @@ Setup: the owner uses the primary bot, in its Personal thread. The friend has th
    text and friend to the voice `personal-friend`.
 4. The bot drafts a short text using examples from that voice. The lint uses that voice's rules, not the Work rules.
 5. A `draft` card shows the resolved contact, number, full text, the voice and the reason: "friend in Personal texts".
-6. The owner approves. The context holds the friend's message, so the text is shown unless a term names this chat.
-   "From now on" on the card adds that term, and later answers in this chat go without a card.
+6. The owner approves: the voice is new, so the text is shown. Once the voice holds, an answer in this chat to a
+   friend the owner has written to goes without a card and is listed under "Sent for you" (R-164).
 7. When the undo time ends, the helper checks the signed approval and sends the text through the Messages app. The
    action is `confirmed` when the app has taken the text or it is read back, and `unconfirmed` when neither can be
    shown. It is never sent a second time to find out.
