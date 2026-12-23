@@ -1,0 +1,84 @@
+import type { CardKind, Needs } from '@xinu/proto';
+import type { Tx } from '../store/index.ts';
+import type { Engine } from './engine.ts';
+import { ACTIVE } from './rows.ts';
+import { storedInputs } from './run-states.ts';
+import type { ResumedBy, Run } from './types.ts';
+
+export interface Wait {
+  needs: Needs;
+  ref: string;
+  until: number;
+}
+
+/**
+ * What ends this wait, from rows alone: so nothing is missed that came a moment before the wait began, while the
+ * daemon was down or while no place was free. Null: it goes on.
+ */
+export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): ResumedBy | null {
+  const unread = t
+    .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
+    .get([run.threadId]);
+  if (unread !== undefined) return 'owner_message';
+  return answered(e, t, run, w) ?? (w.until <= e.clock.now() ? 'expired' : null);
+}
+
+function answered(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): ResumedBy | null {
+  const inputs = storedInputs(t, run.id);
+  switch (w.needs) {
+    case 'approval':
+      return decisionOn(t, run, w.ref);
+    case 'child': {
+      if (inputs.some((i) => i.kind === 'child')) return 'child';
+      const working = t
+        .prepare(
+          `SELECT 1 AS n FROM runs WHERE parent_id = ? AND state IN (${ACTIVE.map((s) => `'${s}'`).join(', ')})`,
+        )
+        .get([run.id]);
+      return working === undefined ? 'child' : null;
+    }
+    case 'draft_review':
+      return draftEnd(t, run, w.ref);
+    case 'limit': {
+      const refused = inputs.findLast((i) => i.kind === 'limit');
+      return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
+    }
+    case 'question':
+    case 'challenge':
+    case 'sign_in':
+      return cardAnswer(t, run, [w.needs]);
+    case 'unlock':
+    case 'owner_takeover':
+      return cardAnswer(t, run, ['notice']);
+  }
+}
+
+/** The actions of the waiting step: a second asking has the same one, so it is the last that counts. */
+function decisionOn(t: Pick<Tx, 'prepare'>, run: Run, ref: string): ResumedBy | null {
+  const rows = t
+    .prepare('SELECT state FROM actions WHERE run_id = ? AND (step_id = ? OR id = ?) ORDER BY id')
+    .all([run.id, ref, ref]);
+  if (rows.length === 0 || rows.some((r) => r['state'] === 'proposed')) return null;
+  return rows.at(-1)?.['state'] === 'expired' ? 'expired' : 'decision';
+}
+
+function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy | null {
+  if (storedInputs(t, run.id).some((i) => i.kind === 'draft' && i.ref === draftId)) return 'draft';
+  const draft = t.prepare('SELECT state FROM drafts WHERE id = ?').get([draftId]);
+  return ['sent', 'discarded', 'expired'].includes(String(draft?.['state'])) ? 'draft' : null;
+}
+
+/** A card of this run that somebody settled since the run last looked. */
+function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
+  const row = t
+    .prepare(
+      `SELECT json_extract(payload, '$.card.state') AS state FROM events
+       WHERE thread_id = ? AND seq > ? AND type = 'card.updated' AND json_extract(payload, '$.card.runId') = ?
+         AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
+         AND json_extract(payload, '$.card.state') <> 'open'
+       ORDER BY seq DESC LIMIT 1`,
+    )
+    .get([run.threadId, run.inputSeq, run.id, JSON.stringify(kinds)]);
+  if (row === undefined) return null;
+  return ['resolved', 'dismissed'].includes(String(row['state'])) ? 'answer' : 'expired';
+}
