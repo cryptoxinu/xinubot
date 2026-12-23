@@ -2,7 +2,7 @@ import { BUILD_KIND } from './build-info.ts';
 import { withDeadline } from './clock.ts';
 import { XinuError } from './errors.ts';
 import type { Logger } from './log.ts';
-import { withoutNetwork } from './offline.ts';
+import { withoutNetwork, withoutNetworkUntil } from './offline.ts';
 import { type Clock, type Redactor, isStub } from './ports.ts';
 import { emptyRegistries, ownerIn, registeringAs } from './registry.ts';
 import type { BlobStore, OpenedStore, Store } from './store/index.ts';
@@ -55,6 +55,7 @@ export interface DaemonModule {
   /** Core modules only: from local data, without the network. */
   reconcile?(h: Host): Promise<void>;
   work?(h: Host, t: Try): Promise<void>;
+  /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left. */
   stop?(deadline: number): Promise<void>;
 }
 /** `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do. */
@@ -91,6 +92,8 @@ export interface StartOptions {
 }
 
 const STOP_MS = 10_000;
+/** The part of it that is kept for letting go of the helper, the lock and the store. */
+const CLOSE_MS = 500;
 
 /** Keeps the ports. They are handed over while the modules are wired and used from then on. */
 class Wiring implements Host {
@@ -220,6 +223,21 @@ const codeOf = (e: unknown): XinuError['code'] => (e instanceof XinuError ? e.co
 const named = (module: string, e: unknown): XinuError =>
   new XinuError(codeOf(e), `${module}: ${sentence(e)}`);
 
+/**
+ * The modules in the order they stop, the last of the list first. Core modules build on one another, so each has a turn
+ * of its own; the others are told together.
+ */
+function stopTurns(modules: readonly DaemonModule[]): DaemonModule[][] {
+  const turns: DaemonModule[][] = [];
+  let open = false;
+  for (const m of modules.filter((x) => x.stop !== undefined).toReversed()) {
+    if (open && !m.core) turns.at(-1)?.push(m);
+    else turns.push([m]);
+    open = !m.core;
+  }
+  return turns;
+}
+
 /** Starts the daemon in the eight steps of R-101. A failure before `work` takes everything back and names itself. */
 export async function start(o: StartOptions): Promise<Running> {
   const { clock, log, steps } = o;
@@ -255,15 +273,17 @@ export async function start(o: StartOptions): Promise<Running> {
   const store = await step('store', () => steps.store());
   undo.push(() => store.close());
   await step('wire', () => host.wire(modules, store));
-  await step('reconcile', async () => {
-    for (const m of modules) {
-      try {
-        await m.reconcile?.(host);
-      } catch (e) {
-        throw named(m.name, e);
+  await step('reconcile', () =>
+    withoutNetworkUntil(async () => {
+      for (const m of modules) {
+        try {
+          await m.reconcile?.(host);
+        } catch (e) {
+          throw named(m.name, e);
+        }
       }
-    }
-  });
+    }),
+  );
 
   const works = new Works({ host, entries: o.entries });
   host.works = works;
@@ -281,21 +301,25 @@ export async function start(o: StartOptions): Promise<Running> {
   async function stop(): Promise<void> {
     const deadline = clock.now() + STOP_MS;
     const late = (): Error => new XinuError('timeout', 'it was left behind');
-    const end = async (name: string, fn: () => void | Promise<void>): Promise<void> => {
+    const end = async (name: string, until: number, fn: () => void | Promise<void>): Promise<void> => {
       try {
         const work = Promise.resolve(fn());
-        await withDeadline(clock, Math.max(0, deadline - clock.now()), work, late);
+        await withDeadline(clock, Math.max(0, until - clock.now()), work, late);
       } catch (e) {
         log.error('stop.failed', e, { module: name });
       }
     };
     works.close();
-    await end('serve', () => stopServing?.());
-    for (const m of modules.toReversed()) {
-      works.abort(m.name);
-      await end(m.name, () => m.stop?.(deadline));
+    const turns = stopTurns(modules);
+    // Each turn gets an even part of what is left, so one that hangs takes nothing from those after it.
+    const share = (left: number): number =>
+      clock.now() + Math.floor(Math.max(0, deadline - CLOSE_MS - clock.now()) / left);
+    await end('serve', share(turns.length + 1), () => stopServing?.());
+    for (const [i, turn] of turns.entries()) {
+      const until = share(turns.length - i);
+      await Promise.all(turn.map((m) => end(m.name, until, () => m.stop?.(until))));
     }
-    for (const back of undo.reverse()) await end('store', back);
+    for (const back of undo.reverse()) await end('store', deadline, back);
     log.info('stop.done', { ms: clock.now() - deadline + STOP_MS });
   }
   await step('serve', async () => {

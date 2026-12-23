@@ -12,7 +12,7 @@ function findAll(text: string): Found[] {
   const found: Found[] = [];
   for (const { kind, find, accept } of PATTERNS) {
     for (const m of text.matchAll(find)) {
-      const secret = m.groups?.['s'] ?? m.groups?.['q'] ?? m.groups?.['a'] ?? m[0];
+      const secret = m.groups?.['s'] ?? m.groups?.['q'] ?? m.groups?.['a'] ?? m.groups?.['e'] ?? m[0];
       if (accept?.(secret, m) === false) continue;
       const start = m.index + (secret === m[0] ? 0 : m[0].lastIndexOf(secret));
       found.push({ start, end: start + secret.length, kind });
@@ -67,12 +67,20 @@ export class PatternRedactor implements Redactor {
       if (value === null || typeof value !== 'object') return value;
       return Object.fromEntries(
         Object.entries(value).map(([name, inner]) => {
-          const secret = SECRET_NAMES.find(([names]) => names.test(name))?.[1];
-          if (secret === undefined || typeof inner !== 'string' || inner === '')
-            return [text(name), walk(inner)];
-          if (/^\[removed: \w+\]$/.test(inner)) return [name, inner];
-          add(secret);
-          return [name, placeholder(secret)];
+          const known = SECRET_NAMES.find((n) => n.name.test(name));
+          if (known === undefined) return [text(name), walk(inner)];
+          const { kind, accept, numbers } = known;
+          const hide = (v: Json): Json => {
+            if (Array.isArray(v)) return v.map(hide);
+            const secret =
+              typeof v === 'string'
+                ? v !== '' && !/^\[removed: \w+\]$/.test(v) && accept?.(v) !== false
+                : typeof v === 'number' && numbers === true;
+            if (!secret) return walk(v);
+            add(kind);
+            return placeholder(kind);
+          };
+          return [name, hide(inner)];
         }),
       );
     };
