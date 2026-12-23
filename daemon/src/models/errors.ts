@@ -27,6 +27,8 @@ const MODEL_MISSING =
   /model_not_found|unknown model|no such model|model[^"]{0,80}(not found|does not exist|is not supported)/i;
 const UPSTREAM = /no workers|upstream|overloaded|over capacity|unavailable/i;
 const BUSY = /rate_limit|too many requests|resource_exhausted|quota/i;
+/** Google refuses a wrong key as a bad request. */
+const BAD_KEY = /API_KEY_INVALID|API key not valid|invalid_api_key/i;
 const SIGN_IN = /authentication_error|invalid_api_key|permission_error|unauthenticated/i;
 
 /** When the provider will answer again: its header, the delay in its body, or the date in its sentence. */
@@ -61,7 +63,11 @@ export function classify(f: HttpFailure, now: number): Failure {
   const shortWait = stated !== undefined && stated - now <= 3_600_000 && !PER_DAY.test(body);
   if (status === 402 || (QUOTA.test(body) && !(status === 429 && shortWait)))
     return { code: 'provider_quota', cools: 'profile', ...until, detail };
-  if (status === 401 || status === 403 || (inStream && SIGN_IN.test(body)))
+  if (
+    [401, 403].includes(status ?? 0) ||
+    (status === 400 && BAD_KEY.test(body)) ||
+    (inStream && SIGN_IN.test(body))
+  )
     return { code: 'provider_auth', cools: null, detail };
   if ((status === 400 || status === 413 || inStream) && TOO_LONG.test(body))
     return { code: 'context_too_long', cools: null, detail };
