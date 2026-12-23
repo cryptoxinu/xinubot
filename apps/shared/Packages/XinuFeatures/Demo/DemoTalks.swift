@@ -1,0 +1,148 @@
+#if DEBUG
+  import Foundation
+  import XinuCards
+  import XinuFeatures
+  import XinuProtocol
+  import XinuSync
+
+  /// Five bots and what they talked about lately.
+  struct DemoTalks: Sendable {
+    let daemon: FakeDaemon
+    let now = Date()
+
+    init(_ daemon: FakeDaemon) { self.daemon = daemon }
+
+    private static let bots = [
+      bot("sage", "Sage", "#2F6FDE", "leaf.fill", primary: true, ["personal", "work"]),
+      bot("quill", "Quill", "#B83B6B", "pencil.and.scribble", ["personal"]),
+      bot("atlas", "Atlas", "#0F7F8C", "airplane", ["personal"]),
+      bot("ledger", "Ledger", "#8A6A12", "chart.bar.fill", ["work"]),
+      bot("pixel", "Pixel", "#C2571A", nil, ["work"]),
+    ]
+
+    private static func bot(
+      _ slug: Slug, _ name: String, _ colour: String, _ symbol: String?, primary: Bool = false,
+      _ spaces: [Slug]
+    ) -> BotRecord {
+      var look: JSONObject = ["colour": .string(colour)]
+      if let symbol { look["symbol"] = .string(symbol) }
+      return BotRecord(
+        slug: slug, name: name, state: .active, primary: primary, spaces: spaces,
+        look: .object(look))
+    }
+
+    /// One talk that is being filled.
+    private struct Talk {
+      let id: ThreadId
+      let daemon: FakeDaemon
+      let start: Date
+
+      func say(_ minute: Double, _ role: MessageRecord.Role, _ text: String) async {
+        let date = start + minute * 60
+        await daemon.add(
+          message: MessageRecord(
+            id: daemon.id("msg", at: date), threadId: id, role: role,
+            source: role == .owner ? .owner : .bot,
+            blocks: [
+              .text(TextBlock(text: text, inputKind: role == .owner ? .typed : nil))
+            ], origin: role == .owner ? .owner : .agent, createdAt: date.millis))
+      }
+
+      func show(
+        _ minute: Double, _ samples: Samples, _ body: CardRecord.Body, state: CardState = .open
+      ) async {
+        var samples = samples
+        samples.thread = id
+        let id = await daemon.id("crd", at: start + minute * 60)
+        await daemon.add(card: samples.card(body, id: id, state: state))
+      }
+    }
+
+    private func talk(
+      _ bot: Slug, _ title: String, space: Slug = "personal", hoursAgo: Double,
+      labels: Labels = Labels(spaces: [], private: false, untrusted: false, privateSources: [])
+    ) async -> Talk {
+      let start = now - hoursAgo * 3600
+      let id = await daemon.id("thr", at: start)
+      await daemon.add(
+        thread: ThreadRecord(
+          id: id, bot: bot, space: space, title: title, sessionNo: 1, labels: labels,
+          createdAt: start.millis))
+      return Talk(id: id, daemon: daemon, start: start)
+    }
+
+    private func prepare() async {
+      await daemon.turn { $0.bots = Self.bots }
+      await daemon.keep(Samples.fileData)
+    }
+
+    func fill() async {
+      await prepare()
+      let samples = Samples(now: now)
+
+      let numbers = await talk("ledger", "Costs in April", space: "work", hoursAgo: 74)
+      await numbers.say(0, .owner, "What did we spend on travel in April?")
+      await numbers.say(
+        1, .bot,
+        "**€1,284** in total, a little less than in March.\n\n| | April | March |\n|---|---:|---:|\n| Trains | €412 | €390 |\n| Hotels | €736 | €811 |\n| Other | €136 | €148 |\n\nThe largest single item is the hotel on the 9th."
+      )
+
+      let code = await talk("pixel", "Colours of the poster", space: "work", hoursAgo: 27)
+      await code.say(0, .owner, "Can you give me the three colours as CSS?")
+      await code.say(
+        1, .bot,
+        "Here they are:\n\n```css\n--sea: #0F7F8C;\n--sand: #E9D8B4;\n--ink: #1D2430;\n```\n\nThe sand works only as a background."
+      )
+
+      let trip = await talk("atlas", "Lisbon in May", hoursAgo: 5)
+      await trip.say(0, .owner, "Four days in Lisbon in May. What do we have so far?")
+      await trip.say(1, .bot, "The flight and the room are booked. One thing is still open.")
+      await trip.show(1.1, samples, Samples.trip)
+      await trip.say(
+        2, .owner, "And places to stay near the harbour, in case the room falls through?")
+      await trip.show(3, samples, Samples.table)
+      await trip.show(3.1, samples, Samples.file)
+
+      let letter = await talk(
+        "quill", "Answer to the pension", hoursAgo: 1.2,
+        labels: Labels(spaces: ["personal"], private: true, untrusted: true, privateSources: []))
+      await letter.say(0, .owner, "Say yes to Mara for the 14th, and ask how long we can cancel.")
+      await letter.say(1, .bot, "I kept it short. Have a look before it goes.")
+      await letter.show(1.1, samples, Samples.draft())
+
+      let day = await talk("sage", "Friday", hoursAgo: 0.4)
+      await day.say(
+        0, .owner, "Dinner with Mara on Friday at half past seven. Put it in my calendar?")
+      await day.say(
+        1, .bot,
+        "Friday evening is free. I would take the garden room:\n\n- **19:30 to 21:30**, so you still get the last boat\n- the [house rules](https://pension-alder.example/rules) say no dogs"
+      )
+      await day.show(1.1, samples, samples.approval())
+      await day.show(2, samples, Samples.question)
+
+      for (talk, isRead) in [(numbers, true), (code, true), (trip, true)] where isRead {
+        await daemon.store("read:\(talk.id)", .object(["seq": .integer(1000)]), "dev_2")
+      }
+      await daemon.store(
+        "roster",
+        .object(["sections": .array([]), "pinned": .array([.string("sage")]), "hidden": .array([])]
+        ),
+        "dev_2")
+    }
+
+    func show(_ kind: CardKind) async {
+      await prepare()
+      var samples = Samples(now: now)
+      let talk = await talk("sage", "Cards", hoursAgo: 0.1)
+      samples.thread = talk.id
+      let known = CardKind.known.contains(kind)
+      let cards =
+        known
+        ? samples.fixtures(kind).map(\.card)
+        : [samples.card(.unknown(kind.rawValue, .object(["text": .string("Approve")])))]
+      for (index, card) in cards.enumerated() {
+        await talk.show(Double(index) / 10, samples, card.body, state: card.state)
+      }
+    }
+  }
+#endif

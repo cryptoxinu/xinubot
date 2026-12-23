@@ -1,0 +1,248 @@
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// One thread with one bot.
+public struct ThreadScreen: View {
+  @State private var model: ThreadModel
+  private let bot: BotFace
+  private let threads: [ThreadSummary]
+  private let stage: Stage
+  private let workspace: Workspace
+  private let openThread: (ThreadId) -> Void
+  @State private var isAtEnd = true
+  @State private var position = ScrollPosition(edge: .bottom)
+  @Environment(\.scenePhase) private var scenePhase
+
+  public init(
+    _ id: ThreadId, bot: BotFace, threads: [ThreadSummary], stage: Stage, workspace: Workspace,
+    openThread: @escaping (ThreadId) -> Void
+  ) {
+    _model = State(initialValue: ThreadModel(id, workspace: workspace))
+    self.bot = bot
+    self.threads = threads
+    self.stage = stage
+    self.workspace = workspace
+    self.openThread = openThread
+  }
+
+  public var body: some View {
+    timeline
+      .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
+      .overlay { if model.isLoaded, model.rows.isEmpty, live == nil { empty } }
+      .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: workspace) }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Composer(model: model, botName: bot.name, openThread: openThread) {
+          position.scrollTo(edge: .bottom)
+        }
+      }
+      .background(Compat.canvas)
+      .toolbar { bar }
+      .inlineTitle()
+      .task { await model.follow() }
+      .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
+        guard isAtEnd, scenePhase == .active else { return }
+        try? await Task.sleep(for: .seconds(1))
+        if !Task.isCancelled { await model.readToTheEnd() }
+      }
+  }
+
+  private struct ReadKey: Equatable {
+    let seq: Int?
+    let isAtEnd: Bool
+    let phase: ScenePhase
+  }
+
+  private var live: LiveText? { workspace.live.byThread[model.id] }
+
+  // MARK: The timeline
+
+  private var timeline: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: Space.l) {
+        if model.isLoadingOlder { ProgressView().frame(maxWidth: .infinity) }
+        ForEach(model.rows) { row in
+          TimelineRowView(row: row, model: model, bot: bot, stage: stage, live: live)
+        }
+        // Words without a stored message yet. When it comes, its row takes over.
+        if let live, !model.content.messages.contains(where: { $0.id == live.id }) {
+          LiveWords(live: live, bot: bot, startsTurn: startsTurn).id(live.id)
+        }
+        if model.isRunning, let run = model.content.run, live == nil {
+          WorkingLine(bot: bot, run: run, startsTurn: startsTurn).id("working")
+            .transition(.opacity)
+        }
+      }
+      .scrollTargetLayout()
+      .padding(.horizontal, Space.l)
+      .padding(.vertical, Space.m)
+      .frame(maxWidth: Size.reading + Space.xxl)
+      .frame(maxWidth: .infinity)
+    }
+    .scrollPosition($position)
+    .defaultScrollAnchor(.bottom)
+    // New words push the text up only while the end is in view. Whoever reads further up is left alone.
+    .defaultScrollAnchor(isAtEnd ? .bottom : .top, for: .sizeChanges)
+    .scrollDismissesKeyboard(.interactively)
+    .onScrollGeometryChange(for: Edges.self) { geometry in
+      Edges(
+        isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
+        isAtStart: geometry.contentOffset.y < Size.reading)
+    } action: { _, edges in
+      isAtEnd = edges.isAtEnd
+      if edges.isAtStart, !edges.isAtEnd { Task { await model.loadOlder() } }
+    }
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        stage.follow(url)
+        return .handled
+      }
+    )
+    .accessibilityIdentifier("thread")
+  }
+
+  private struct Edges: Equatable {
+    let isAtEnd: Bool
+    let isAtStart: Bool
+  }
+
+  /// The last thing in the thread was not this bot's, so its next words need its name.
+  private var startsTurn: Bool {
+    switch model.rows.last {
+    case .message(let message, _): message.role != .bot
+    case .card: false
+    default: true
+    }
+  }
+
+  private var toTheEnd: some View {
+    Button {
+      withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
+    } label: {
+      Label("Go to the end", systemImage: "chevron.down").labelStyle(.iconOnly)
+        .font(.body.weight(.semibold)).frame(width: Size.touch, height: Size.touch)
+    }
+    .buttonStyle(.plain)
+    .glassEffect(.regular.interactive(), in: .circle)
+    .padding(.bottom, Space.s)
+    .transition(.opacity)
+    .accessibilityIdentifier("thread.to_end")
+  }
+
+  private var empty: some View {
+    VStack(spacing: Space.m) {
+      Face(bot, size: Size.faceLarge)
+      Text(bot.name).font(.title2.bold())
+      Text("Write a message to begin.").font(.subheadline).foregroundStyle(.secondary)
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  // MARK: The bar
+
+  @ToolbarContentBuilder private var bar: some ToolbarContent {
+    ToolbarItem(placement: .principal) {
+      HStack(spacing: Space.s) {
+        Face(bot)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(bot.name).font(.subheadline.weight(.semibold))
+          Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier("thread.title")
+    }
+    ToolbarItem(placement: .primaryAction) {
+      Menu {
+        Button("New thread", systemImage: "square.and.pencil") { startThread() }
+          .disabled(!workspace.link.isLive)
+        if threads.count > 1 {
+          Section("Threads") {
+            ForEach(threads) { summary in
+              Button {
+                openThread(summary.id)
+              } label: {
+                Label(
+                  summary.thread.title.isEmpty ? "No title" : summary.thread.title,
+                  systemImage: summary.id == model.id ? "checkmark" : "bubble")
+              }
+            }
+          }
+        }
+      } label: {
+        Label("Threads", systemImage: "bubble.left.and.bubble.right")
+      }
+      .accessibilityIdentifier("thread.menu")
+    }
+  }
+
+  private var subtitle: String {
+    let title = model.content.thread?.title ?? ""
+    let labels = Words.labels(model.content.thread?.labels)
+    return ([title.isEmpty ? nil : title].compactMap(\.self) + labels).joined(separator: " · ")
+  }
+
+  private func startThread() {
+    guard let thread = model.content.thread else { return }
+    Task {
+      do {
+        openThread(try await workspace.newThread(bot: thread.bot, space: thread.space).id)
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+}
+
+private struct TimelineRowView: View {
+  let row: TimelineRow
+  let model: ThreadModel
+  let bot: BotFace
+  let stage: Stage
+  let live: LiveText?
+
+  var body: some View {
+    switch row {
+    case .moment(let at): MomentLine(at: at, now: model.workspace.now())
+    case .message(let message, let startsTurn):
+      if let live, live.id == message.id {
+        LiveWords(live: live, bot: bot, startsTurn: startsTurn)
+      } else {
+        MessageView(
+          message: message, bot: bot, startsTurn: startsTurn, stage: stage, quote: model.quote)
+      }
+    case .card(let card): ThreadCard(card: card, model: model, bot: bot, stage: stage)
+    case .waiting(let item):
+      WaitingMessage(item: item, stage: stage, outbox: model.workspace.outbox)
+    case .ended(let run): SystemLine(text: Text(WorkingLine.ending(run)))
+    }
+  }
+}
+
+/// A card in a thread. It counts as seen after a second on the screen.
+private struct ThreadCard: View {
+  let card: CardRecord
+  let model: ThreadModel
+  let bot: BotFace
+  let stage: Stage
+  @State private var isVisible = false
+  @Environment(\.scenePhase) private var scenePhase
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 30)) { _ in
+      CardFrame(
+        card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
+        stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
+    }
+    .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
+    .task(id: isVisible && scenePhase == .active) {
+      guard isVisible, scenePhase == .active else { return }
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled { await model.saw(card) }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+import XinuCards
+
+/// Every card, part and screen of both apps, one line each. A lane adds its line here and changes nothing else.
+@MainActor
+public let registrations: [Registration] = [
+  .card(TextModule.self),
+  .card(QuestionModule.self),
+  .card(DraftModule.self),
+  .card(ApprovalModule.self),
+  .card(FileModule.self),
+  .card(ProgressModule.self),
+  .card(TableModule.self),
+  .card(TripModule.self),
+  .card(ChallengeModule.self),
+  .card(SignInModule.self),
+  .card(ProposalModule.self),
+  .card(GrantRenewalModule.self),
+  .card(NoticeModule.self),
+]
