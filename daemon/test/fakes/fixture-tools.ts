@@ -20,6 +20,9 @@ export function fixtureSpecs(service: Pick<Counting, 'effect' | 'look'>, now: ()
   };
   return [
     { ...common, tool: 'fixture_read', operation: 'read', by: 'run' },
+    { ...common, tool: 'fixture_search', operation: 'search', by: 'run' },
+    { ...common, tool: 'fixture_write', operation: 'write', by: 'run' },
+    { ...common, tool: 'fixture_other', operation: 'do', by: 'run' },
     { ...common, tool: 'fixture_send', operation: 'send', by: 'run', send: true },
     { ...common, tool: 'fixture_card_send', operation: 'send', by: 'engine', send: true },
     { ...common, tool: 'fixture_open', operation: 'open', by: 'run' },

@@ -34,7 +34,9 @@ const WORDS = new Set([
 ]);
 const FIELD_KEYS = new Set(['field', 'inputtype', 'autocomplete', 'role', 'fieldtype']);
 const CHORD_KEYS = new Set(['key', 'keys', 'chord', 'shortcut']);
-const PANE_KEYS = new Set(['pane', 'window', 'control', 'title', 'url', 'anchor', 'section']);
+/** Fields that say where in System Settings something is. The name of a button does not. */
+const PANE_KEYS = new Set(['pane', 'window', 'url', 'anchor', 'section']);
+const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
 
 /** The name of the hard block that this action meets, or null. */
 export function hardBlock(c: Case, dataRoot: string): string | null {
@@ -85,8 +87,8 @@ const touchesSettings = (c: Case): boolean =>
   );
 /** True only when the action says where in System Settings it is, and that is no guarded pane. */
 function namesOpenPane(texts: readonly { key: string; value: string }[]): boolean {
-  const panes = texts.filter((t) => PANE_KEYS.has(t.key));
-  return panes.length > 0 && !panes.some((t) => GUARDED_PANES.test(t.value));
+  const isGuarded = texts.some((t) => PANE_WORDS.has(t.key) && GUARDED_PANES.test(t.value));
+  return !isGuarded && texts.some((t) => PANE_KEYS.has(t.key) && t.value.trim() !== '');
 }
 
 const networks = new BlockList();

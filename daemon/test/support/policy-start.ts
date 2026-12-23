@@ -240,8 +240,8 @@ export async function policyStart(
     run: (id) => read((r) => readRun(r, id)),
     action: (id) => read((r) => readAction(r, id)),
     async atWork(runOf = {}) {
-      const { thread = p.thread(), ...set } = runOf;
-      return atWork(p as unknown as EngineTest, () => {
+      const { thread = p.thread(), mode, ...set } = runOf;
+      const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
@@ -255,6 +255,10 @@ export async function policyStart(
         engine().notify(thread);
         return runId;
       });
+      // The planner sets the mode when the run starts.
+      if (mode !== undefined)
+        tx((t) => t.prepare('UPDATE runs SET mode = ? WHERE id = ?').run([mode, w.run.id]));
+      return w;
     },
     device(name, more = {}) {
       const s = newSigner(newId('dev'));

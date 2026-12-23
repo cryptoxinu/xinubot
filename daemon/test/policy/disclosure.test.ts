@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Labels } from '@xinu/proto';
+import type { Sink } from '../../src/policy/types.ts';
+import { carriesContactDetails } from '../../src/policy/disclosure.ts';
+import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
+import { BOTH, PRIVATE, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
+import { other, ruleIds, table, write } from '../support/policy-table.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+
+const ALL: readonly Labels[] = [NO_LABELS, TAINTED, PRIVATE, BOTH];
+const search = (query: string): Call => ({
+  ...{ ...read(), tool: 'fixture_search', operation: 'search', target: { query } },
+  sink: { kind: 'listed_search', names: 'a search provider', query },
+});
+const EVERYTHING = { mode: 'run_everything' };
+
+test('disclosure.table', async (t) => {
+  await t.test('a listed search', async (t) => {
+    const { judge } = await table(t);
+    for (const labels of ALL) {
+      assert.equal((await judge(search('hotels in Lisbon in May'), labels)).answer, 'allow');
+      for (const q of ['sam@known.example', 'call +1 (555) 010-0199', 'order 12345678']) {
+        const d = await judge(search(`who is ${q}`), labels);
+        assert.equal(d.answer, labels.private ? 'ask' : 'allow', q);
+        if (labels.private) assert.ok(ruleIds(d).includes('tight.disclosure'));
+      }
+    }
+  });
+
+  await t.test('what counts as an address or a number', () => {
+    const yes = [
+      'a.b+c@mail.example',
+      'ａ@mail.example',
+      '12345678',
+      '１２３４５６７８',
+      '1234\u200b5678',
+      '٠١٢٣٤٥٦٧',
+      '+351 21 000 0000',
+      '0044 20 7946 0000',
+      '555-010-0199',
+      '(555) 010 0199',
+      '555.010.0199',
+    ];
+    const no = [
+      'Lisbon',
+      '1234567',
+      '2026-12-23',
+      '23.12.2026',
+      '10 best of 2026',
+      'iphone 17 vs 16',
+      'c++ 20',
+    ];
+    for (const q of yes) assert.equal(carriesContactDetails(q), true, q);
+    for (const q of no) assert.equal(carriesContactDetails(q), false, q);
+  });
+
+  await t.test('a listed page reader is judged by its address', async (t) => {
+    const { judge } = await table(t);
+    const sink: Sink = { kind: 'listed_reader', names: 'a page reader' };
+    for (const labels of ALL)
+      assert.equal(
+        (await judge(open('https://a.example/', { given: 'unchanged', sink }), labels)).answer,
+        'allow',
+      );
+    assert.equal((await judge(open('https://a.example/', { sink }), TAINTED)).answer, 'ask');
+    assert.equal((await judge(open('https://a.example/', { sink }), BOTH)).answer, 'block');
+  });
+
+  await t.test('any other place outside', async (t) => {
+    const { p, judge } = await table(t);
+    const typed = other({ sink: { kind: 'other', names: 'the page shop.example' } });
+    for (const call of [typed, mcp(p.server), other()]) {
+      const quiet = await judge(call, PRIVATE, EVERYTHING);
+      assert.equal(quiet.answer, 'allow');
+      const d = await judge(call, BOTH, EVERYTHING);
+      assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']]);
+      assert.deepEqual(ruleIds(d).slice(-2), ['tight.untrusted', 'tight.disclosure']);
+      assert.equal((await judge(call, NO_LABELS, EVERYTHING)).answer, 'allow');
+    }
+    const noted = p.read((r) =>
+      r.prepare("SELECT 1 FROM policy_log WHERE rule_id = 'tight.disclosure' AND answer = 'allow'").all(),
+    );
+    assert.equal(noted.length, 3);
+    // A read of a server tells it something too, whatever the server says of itself.
+    const reads = mcp(
+      p.server,
+      { note: 'x' },
+      { effect: 'read', sink: { kind: 'own_account_read', names: '' } },
+    );
+    assert.equal((await judge(reads, BOTH)).answer, 'ask');
+    assert.equal((await judge(reads, NO_LABELS)).answer, 'allow');
+    // The owner's own account in the same space is told nothing.
+    const mine = { ...read(), sink: { kind: 'own_account_read', names: 'Mail' } } as const;
+    assert.equal((await judge(mine, BOTH)).answer, 'allow');
+    assert.equal((await judge(write(), BOTH)).answer, 'allow');
+  });
+
+  await t.test('a grant for telling a server', async (t) => {
+    const { p, judge } = await table(t);
+    const subject = { kind: 'account', account: p.server } as const;
+    const reads = mcp(p.server, { note: 'x' }, { effect: 'read' });
+    const told = p.grant({ tool: 'mcp:tickets', operation: 'disclose', subject });
+    assert.equal((await judge(reads, BOTH)).answer, 'allow');
+    // It allows nothing that the server does.
+    const d = await judge(mcp(p.server), BOTH, EVERYTHING);
+    assert.deepEqual([d.answer, d.covers], ['ask', ['tainted']]);
+    p.grant({ tool: 'mcp:tickets:create', operation: 'call', subject, coversTainted: true });
+    assert.equal((await judge(mcp(p.server), BOTH)).answer, 'allow');
+    p.tx((t) => p.port('grants').revoke(t, told, 'test'));
+    assert.equal((await judge(mcp(p.server), BOTH)).answer, 'ask');
+    // One for another server does not help.
+    p.grant({ tool: 'mcp:other', operation: 'disclose', subject });
+    assert.equal((await judge(reads, BOTH)).answer, 'ask');
+  });
+
+  await t.test('the card names what goes where', async (t) => {
+    const p = await policyStart(t);
+    const thread = p.thread();
+    p.labels.threads.set(thread, {
+      labels: BOTH,
+      sources: [{ stepId: 'stp_7', tool: 'mail_read', label: 'untrusted' }],
+    });
+    const w = await p.atWork({ thread });
+    const { action } = await p.propose(w.ctx, mcp(p.server));
+    const { body } = p.card(action?.id ?? '');
+    assert.equal(body.taintSource, 'mail_read (stp_7)');
+    assert.equal(body.disclosure, 'What was read from mail:box could go to the ticket server.');
+    assert.deepEqual(body.covers, ['tainted', 'disclosure']);
+    assert.deepEqual([body.grant?.coversTainted, body.grant?.coversDisclosure], [false, false]);
+  });
+});
+
+test('reply_grant.elsewhere', async (t) => {
+  const { p, judge } = await table(t);
+  const call: Call = { ...send(post(p.slack)), destination: 'slack:C1', ownRecords: ['record:C1'] };
+  const from = (...privateSources: string[]): Labels => ({ ...BOTH, privateSources });
+  const { subject, tool, operation } = call;
+  assert.ok(subject !== null);
+  const reply = p.grant({ tool, operation, subject, coversTainted: true });
+  for (const known of [['slack:C1'], ['slack:C1', 'record:C1', 'memory:work']])
+    assert.equal((await judge(call, from(...known))).answer, 'allow', known.join());
+  const elsewhere = ['slack:C2', 'mail:box', 'tracker:people', 'memory:personal', 'memory:work:sensitive'];
+  for (const source of elsewhere) {
+    const d = await judge(call, from('slack:C1', source));
+    assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
+  }
+  // A tool that says nothing of its destination has none.
+  assert.equal((await judge(send(post(p.slack)), from('slack:C1'))).answer, 'ask');
+  p.tx((t) => p.port('grants').revoke(t, reply, 'test'));
+  p.grant({ tool, operation, subject, coversTainted: true, coversDisclosure: true });
+  for (const source of elsewhere) assert.equal((await judge(call, from('slack:C1', source))).answer, 'allow');
+  p.known(p.slack, 'C3');
+  assert.equal((await judge({ ...call, ...send(post(p.slack, 'C3')) }, from('mail:box'))).answer, 'ask');
+});
+
+/** Everything that the Work comms bot does before lunch, and how often it asks. */
+async function morning(
+  p: PolicyTest,
+  o: { disclosure?: boolean; query?: string; conversation?: string } = {},
+): Promise<number> {
+  const thread = p.thread();
+  p.labels.threads.set(thread, { labels: { ...BOTH, privateSources: ['slack:C2'] }, sources: [] });
+  p.known(p.slack, 'C1', 'C2');
+  p.grant({
+    ...{
+      tool: 'fixture_send',
+      operation: 'send',
+      coversTainted: true,
+      coversDisclosure: o.disclosure ?? true,
+    },
+    subject: { kind: 'conversation', account: p.slack, conversation: 'C1' },
+  });
+  const w = await p.atWork({ thread });
+  const reader: Sink = { kind: 'listed_reader', names: 'a page reader' };
+  const reply = send(post(p.slack, o.conversation ?? 'C1'), 'On it.');
+  const steps: Call[] = [
+    ...Array.from({ length: 6 }, (_, i) => read(`/slack/C${i}`)),
+    write({ target: { card: 'digest' } }),
+    ...['release checklist template', o.query ?? 'pricing page examples', 'lisbon office hours'].map(search),
+    ...['https://a.example/1', 'https://b.example/2', 'https://new.example/3'].map((u) =>
+      open(u, { given: 'unchanged' }),
+    ),
+    open('https://c.example/4', { given: 'unchanged', sink: reader }),
+    ...[1, 2].map((row) => write({ target: { tracker: 'launch', row } })),
+    { ...reply, destination: `slack:${o.conversation ?? 'C1'}` },
+  ];
+  for (const step of steps) await p.act(w.ctx, step);
+  return p.events('approval.requested').length;
+}
+
+test('morning.zero_prompts', async (t) => {
+  const variants: [string, Parameters<typeof morning>[1], number][] = [
+    ['as it is', {}, 0],
+    ['the grant does not cover disclosure', { disclosure: false }, 1],
+    ['a query holds a telephone number', { query: 'who has +1 555 010 0199' }, 1],
+    ['a conversation it never wrote to', { conversation: 'C9' }, 1],
+  ];
+  for (const [name, o, prompts] of variants)
+    await t.test(name, async (t) => {
+      assert.equal(await morning(await policyStart(t), o), prompts);
+    });
+});
