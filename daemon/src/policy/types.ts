@@ -1,5 +1,21 @@
-import type { ApprovalDecision, Effect, GrantSwitch, JsonObject, Labels, Mode, Subject } from '@xinu/proto';
+import type {
+  ApprovalDecision,
+  Effect,
+  ErrorCode,
+  GrantSwitch,
+  JsonObject,
+  Labels,
+  Mode,
+  OwnerBody,
+  OwnerSigned,
+  PairingOffer,
+  SignedAuthority,
+  Subject,
+} from '@xinu/proto';
+import type { AuditSink, CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+
+export type { SignedAuthority };
 
 /** One of the values of `accounts.kind`. */
 export type AccountKind = string;
@@ -44,6 +60,8 @@ export interface StoredFacts {
   ownRecords?: string[];
   /** The bundle ids touched: the target, the window under the pointer and the key window. */
   apps?: string[];
+  /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
+  effect?: Effect | 'unknown';
 }
 
 export interface ProposedAction extends StoredFacts {
@@ -90,9 +108,98 @@ export class StricterAnswer extends Error {
   }
 }
 
+/** What `NewAction.facts` takes of a proposed action: everything that the second judgement reads. */
+export function storedFacts(p: ProposedAction): StoredFacts {
+  return {
+    ...{ subject: p.subject, risks: p.risks, effect: p.effect },
+    ...(p.address === undefined ? {} : { address: p.address }),
+    ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
+    ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
+    ...(p.threadPeople === undefined ? {} : { threadPeople: p.threadPeople }),
+    ...(p.destination === undefined ? {} : { destination: p.destination }),
+    ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
+    ...(p.apps === undefined ? {} : { apps: p.apps }),
+  };
+}
+
 /** What the engine needs of the policy engine (L06). */
 export interface DispatchGate {
   /** Synchronous, inside the dispatch transaction. Throws unless this action may go now, and uses its authority up. */
   verifyAndConsume(t: Tx, actionId: string): void;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;
+}
+
+/** Answers allow, ask or block for every action of every bot. No model takes part. */
+export interface PolicyEngine extends DispatchGate {
+  /** Never rejects: whatever goes wrong is a block. */
+  evaluate(p: ProposedAction): Promise<Decision>;
+}
+
+export interface Policy extends PolicyEngine {
+  /** What the caller hands the model for a block. */
+  refusalCode(d: Decision): ErrorCode;
+  /** What a helper-gated effect passes on; null for an action that the policy itself allowed. */
+  authority(actionId: string): SignedAuthority | null;
+  /** The rule that asked most often since then, for `GET /usage` (R-123). */
+  askedMost(since: number): { ruleId: string; count: number } | null;
+}
+
+export interface AuditLog extends AuditSink {
+  head(): { n: number; hash: string };
+  verify(fromN?: number): { ok: true } | { ok: false; brokenAt: number };
+  purge(t: Tx, rows: number[], tombstoneId: string): void;
+}
+
+export interface ContactsSent {
+  isFirstContact(account: string, handle: string, repliedTo: string[]): boolean;
+  /** L13b only: a send that was confirmed or reported. */
+  record(t: Tx, account: string, handle: string, at: number): void;
+  /** L12. The handle is a first contact again. */
+  purge(t: Tx, account: string, handle: string): void;
+}
+
+export interface Grants {
+  revoke(t: Tx, grantId: string, reason: string): void;
+  suspend(t: Tx, grantId: string, reason: string): void;
+  /** In the transaction that raises `accounts.binding`. */
+  suspendAccount(t: Tx, account: string): void;
+  /** After a restore. */
+  suspendAll(t: Tx): void;
+}
+
+export type OwnerKind = OwnerBody['kind'];
+export type OwnerBodyOf<K extends OwnerKind> = Extract<OwnerBody, { kind: K }>;
+/** Binds a body that the owner signed to the request it came with. */
+export interface OwnerAuthority {
+  /** On a route: the gateway has checked the signature, this checks the kind and that the fields are the request's. */
+  require<K extends OwnerKind>(c: CallContext, kind: K, binds: Partial<OwnerBodyOf<K>>): OwnerBodyOf<K>;
+  /** For a body that came on no route. */
+  verify<K extends OwnerKind>(t: Tx, s: OwnerSigned, kind: K): OwnerBodyOf<K>;
+}
+
+export interface KeyProof {
+  keyId: string;
+  deviceId: string;
+  owner: OwnerSigned;
+  offer: PairingOffer;
+}
+export type TrustChange =
+  | ({ kind: 'device_enrol' } & KeyProof)
+  | { kind: 'key_retired'; keyId: string; activates?: string }
+  | { kind: 'device_revoked'; deviceId: string; keyIds: string[] }
+  | { kind: 'grant_revoked'; grantId: string };
+/** What the helper and every node must hear of keys, devices and grants (R-111). */
+export interface TrustFeed {
+  /** L08, once the helper has stored it. It is passed on when the row of the key is active. */
+  enrolled(p: KeyProof): void;
+  /** Sends the whole list and resolves when the last item is answered. */
+  attach(id: string, send: (c: TrustChange) => Promise<void>): Promise<void>;
+}
+
+/** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */
+export interface LabelStore {
+  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
+  startSession(t: Tx, threadId: string, carried: Labels): void;
 }

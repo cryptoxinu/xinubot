@@ -1,0 +1,151 @@
+import type { Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
+import type { Run } from '../engine/types.ts';
+import { Registry } from '../registry.ts';
+import type { Tx } from '../store/index.ts';
+import type { AccountKind, ProposedAction } from './types.ts';
+
+/** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
+
+export type FloorRule = (a: ProposedAction) => string | null;
+export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
+export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
+export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
+export type PolicyApplier = (t: Tx, item: Json) => void;
+export type BotAfter = (item: Json) => { bot: string; tools: string[]; mode: string } | null;
+/** The kinds of a change in `/policy/pending` that another lane may carry out. */
+export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thing_setting';
+
+/** Where a rule holds. Tool and operation may end in `*`; a kind of null means every account. */
+interface Place {
+  tool: string;
+  operation: string;
+  kind: AccountKind | null;
+}
+interface Rule<F> extends Place {
+  fn: F;
+}
+export interface Applier {
+  kind: AppliedKind;
+  keyPrefix: string;
+  fn: PolicyApplier;
+  bot?: BotAfter;
+}
+
+const floors = new Registry<string, Rule<FloorRule>>('floor');
+const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
+const gated = new Registry<string, Rule<true>>('helper-gated operation');
+const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
+const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
+const unattended = new Registry<'gate', (run: Run) => boolean>('silence gate');
+const appliers = new Registry<string, Applier>('policy applier');
+
+const placeKey = (p: Place): string => `${p.tool} ${p.operation} ${p.kind ?? '*'}`;
+
+/** How well a pattern fits a name: the length of what it states, one more when it states all, -1 when it does not. */
+function fit(pattern: string, name: string): number {
+  if (!pattern.endsWith('*')) return pattern === name ? name.length + 1 : -1;
+  return name.startsWith(pattern.slice(0, -1)) ? pattern.length - 1 : -1;
+}
+
+export interface Where {
+  tool: string;
+  operation: string;
+  /** Null for an action without an account. */
+  kind: AccountKind | null;
+}
+
+/** Every rule that holds there, the most exact first: by tool, then by operation, then by the kind of account. */
+function matching<F>(r: Registry<string, Rule<F>>, w: Where): Rule<F>[] {
+  return r
+    .keys()
+    .flatMap((k) => r.get(k) ?? [])
+    .filter((x) => fit(x.tool, w.tool) >= 0 && fit(x.operation, w.operation) >= 0)
+    .filter((x) => x.kind === null || x.kind === w.kind)
+    .sort(
+      (a, b) =>
+        fit(b.tool, w.tool) - fit(a.tool, w.tool) ||
+        fit(b.operation, w.operation) - fit(a.operation, w.operation) ||
+        Number(b.kind !== null) - Number(a.kind !== null),
+    );
+}
+
+/**
+ * States when an operation needs a signature on that exact action, whatever the mode and the grants. `fn` returns the
+ * reason, or null for none. Every function that matches is called; one that throws counts as a reason (R-104).
+ */
+export function registerFloor(
+  tool: string,
+  operation: string,
+  kind: AccountKind | null,
+  fn: FloorRule,
+): void {
+  // Several lanes may state a floor for one operation, so the number makes the key.
+  floors.add(`${placeKey({ tool, operation, kind })} ${floors.keys().length}`, { tool, operation, kind, fn });
+}
+export const floorRules = (w: Where): FloorRule[] => matching(floors, w).map((x) => x.fn);
+/** For the test that compares what is registered with the table of the contract. */
+export const listFloors = (): (Place & { module: string })[] =>
+  floors.keys().flatMap((k) => {
+    const x = floors.get(k);
+    if (x === undefined) return [];
+    const { tool, operation, kind } = x;
+    return [{ tool, operation, kind, module: floors.moduleOf(k) ?? '' }];
+  });
+
+/** The handles that wrote in the thread a send answers. One function for each kind of account. */
+export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {
+  repliedTo.add(kind, fn);
+}
+export const repliedToRule = (kind: AccountKind): RepliedToRule | undefined => repliedTo.get(kind);
+
+/** What a grant for this operation can name: narrowest first, and none when no grant fits. */
+export function registerSubjectRule(
+  tool: string,
+  operation: string,
+  kind: AccountKind | null,
+  fn: SubjectRule,
+): void {
+  const rule = { tool, operation, kind, fn };
+  subjects.add(placeKey(rule), rule);
+}
+export const subjectRule = (w: Where): SubjectRule | undefined => matching(subjects, w)[0]?.fn;
+
+/** An operation whose authority the helper checks again with its own keys: its grants live shorter (R-016). */
+export function registerHelperGated(tool: string, operation: string, kind: AccountKind | null): void {
+  const rule = { tool, operation, kind, fn: true as const };
+  gated.add(placeKey(rule), rule);
+}
+export const isHelperGated = (w: Where): boolean => matching(gated, w).length > 0;
+
+/** Answers false when a run that nobody attends may have no effect outside (R-084). */
+export function setUnattendedGate(fn: (run: Run) => boolean): void {
+  unattended.add('gate', fn);
+}
+export const unattendedGate = (): ((run: Run) => boolean) => unattended.get('gate') ?? (() => true);
+
+/** How often a grant may be used. A limit that is reached leaves the ask. */
+export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {
+  const rule = { tool, operation, kind: null, fn };
+  limits.add(placeKey(rule), rule);
+}
+export const grantLimits = (w: Where): GrantLimit[] => matching(limits, w).map((x) => x.fn);
+
+/**
+ * Carries out a confirmed change in the transaction that puts it in force. `thing_setting` takes only fixed keys.
+ * `bot` answers what the bot would have, so that the automations it touches can be named (rule 34).
+ */
+export function onPolicyConfirm(
+  kind: AppliedKind,
+  keyPrefix: string,
+  fn: PolicyApplier,
+  bot?: BotAfter,
+): void {
+  appliers.add(`${kind} ${keyPrefix}`, { kind, keyPrefix, fn, ...(bot === undefined ? {} : { bot }) });
+}
+/** The one with the longest prefix. */
+export const applierOf = (kind: string, key: string): Applier | undefined =>
+  appliers
+    .keys()
+    .flatMap((k) => appliers.get(k) ?? [])
+    .filter((a) => a.kind === kind && key.startsWith(a.keyPrefix))
+    .sort((a, b) => b.keyPrefix.length - a.keyPrefix.length)[0];
