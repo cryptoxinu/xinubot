@@ -100,3 +100,35 @@ test('ops.repeat: a route starts its module, says when that is off, and still gi
   await assert.rejects(all.answer({ ...OP, clientOpId: 'op-2' }, {}, CALLER), codeIs('tool_failed'));
   await assert.rejects(all.answer({ ...OP, route: 'POST /pause' }, {}, CALLER), codeIs('not_found'));
 });
+
+test('ops.repeat: a request that waits for its module when the stop begins does nothing', async (t) => {
+  const did: string[] = [];
+  const f = fakeStart(t);
+  const daemon = await f.start([
+    fakeModule('owner', {
+      wire: () =>
+        mount('POST /threads', {
+          prepare: () => Promise.resolve(void did.push('prepare')),
+          handle: (tx) => {
+            did.push('handle');
+            tx.append({ type: 'system.paused', payload: { by: 'owner' } });
+            return { status: 202, response: {} };
+          },
+          after: () => void did.push('after'),
+        }),
+      work: (_, tried) => new Promise((resolve) => tried.signal.addEventListener('abort', () => resolve())),
+      stop: () => new Promise(() => undefined),
+    }),
+  ]);
+  const store = f.store;
+  assert.ok(store !== null);
+  const all = new Mutations({ store, clock: f.clock, need: (m) => daemon.need(m) });
+  const refused = assert.rejects(all.answer(OP, {}, CALLER), codeIs('tool_failed'));
+  await settle();
+  const stop = daemon.stop();
+  await refused;
+  await settle();
+  assert.deepEqual([did, store.head().seq], [[], 0]);
+  await f.clock.advance(10_000);
+  await stop;
+});
