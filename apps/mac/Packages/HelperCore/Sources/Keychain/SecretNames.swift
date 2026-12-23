@@ -39,5 +39,5 @@ public enum SecretName: Equatable, Sendable {
   var mayRead: Bool { self != .site }
   var mayPut: Bool { self != .identity }
   var isBundle: Bool { self == .connector || self == .mcp }
-  var mayDelete: Bool { ![.identity, .push, .backup].contains(self) }
+  public var mayDelete: Bool { ![.identity, .push, .backup].contains(self) }
 }

@@ -78,6 +78,10 @@ private func findings(_ commands: FakeCommands, _ files: [String: FileFacts] = g
     #expect(all.values.filter { $0.state != .ok }.count == 1)
     commands.fail(tool)
     #expect(await findings(commands)[check]?.state == .unknown)
+    // Each says what it is about.
+    let sentences = await findings(commands).values.filter { $0.state == .unknown }.map(\.sentence)
+    #expect(Set(sentences).count == sentences.count)
+    #expect(!sentences.contains { $0.contains("_") })
   }
 
   @Test func remoteLoginOnIsNeverCalledFine() async {

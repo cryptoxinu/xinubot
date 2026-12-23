@@ -1,0 +1,78 @@
+import DaemonHost
+import Foundation
+import HelperCore
+
+/// Puts the app together from its real parts. A lane that owns a namespace adds its handler here.
+struct Assembly {
+  let model: HostModel
+  /// Held for as long as the app runs.
+  let offers: OfferService?
+  let config: HostConfig
+
+  /// What lies outside the app: the Keychain, the data folder and the Mac.
+  struct Outside {
+    var vault: any SecretVault
+    var storage: any StateStorage
+    var data = HostConfig.dataFolder
+    var commands: any CommandRunner = SystemCommands()
+    var launchd: any Launchd = SystemLaunchd()
+    /// Nil for a service without a name.
+    var offerService: String?
+
+    init(vault: any SecretVault, storage: any StateStorage) {
+      self.vault = vault
+      self.storage = storage
+    }
+    init(_ config: HostConfig) {
+      self.init(
+        vault: KeychainVault(service: config.hostId),
+        storage: KeychainVault(service: "\(config.hostId).state"))
+      offerService = config.offerService
+    }
+  }
+
+  @MainActor
+  init(config: HostConfig, bundle: Bundle = .main, outside: Outside) throws {
+    self.config = config
+    let state = try StateBox(storage: outside.storage)
+    let mac = ThisMac(dataFolder: .homeDirectory)
+    let (clock, commands, code) = (SystemClock(), outside.commands, SystemCodeCheck())
+    let (permissions, notices) = (SystemPermissions(), SystemNotices())
+    let data = outside.data
+    let files = DaemonFiles(folder: bundle.resourceURL!.appending(path: "daemon"))
+    let path = { @Sendable (url: URL) in url.path(percentEncoded: false) }
+    let posture = Posture(
+      commands: commands, privateFolders: [path(data), path(data.appending(path: "run"))],
+      programs: [HostConfig.hostPath, path(files.folder), files.runtime, files.script])
+    let profile = bundle.bundleURL.appending(path: "Contents/embedded.provisionprofile")
+    let monitor = HealthMonitor(
+      state: state, posture: posture, commands: commands, permissions: permissions, mac: mac,
+      clock: clock, version: config.version, profile: { try? Data(contentsOf: profile) })
+    let handlers: [String: any NamespaceHandling] = [:]
+    let service = HelperService(
+      .init(
+        state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),
+        notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
+        appVersion: config.version, posture: { monitor.postureRows() },
+        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers))
+    let log = DaemonLog(folder: data.appending(path: "logs"))
+    let plan = LaunchPlan(
+      files: files, home: path(.homeDirectory), temporary: LaunchPlan.systemTemporary())
+    let core = HostCore(
+      .init(
+        service: service, monitor: monitor, state: state, clock: clock, run: RunFolder(data: data),
+        table: SystemProcesses(), launchd: outside.launchd,
+        launcher: Launcher(plan: plan, log: { log.write($0) }),
+        isOurs: {
+          StartGate.isDaemonOurs(
+            path: path(bundle.bundleURL), files: files, config: config, code: code)
+        }, notices: notices, labels: [config.agentLabel]))
+    model = HostModel(core: core, available: Set(handlers.keys))
+    offers = OfferService(
+      service: outside.offerService, peer: config.client.requirement,
+      take: { offer, secret in
+        guard let daemon = try? core.daemon() else { return .refused }
+        return await service.offers.take(offer, secret: secret, daemon: daemon)
+      })
+  }
+}

@@ -49,6 +49,7 @@ public final class HelperService: Sendable {
   }
 
   let parts: Parts
+  public var secrets: Secrets { parts.secrets }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
@@ -234,6 +235,14 @@ final class HelperSession: Sendable {
 }
 
 extension HelperService {
+  /// The one date that nobody can read for the owner.
+  public var membershipEnd: Date? {
+    parts.state.now.membershipEnds.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+  }
+  public func setMembershipEnd(_ date: Date) throws {
+    try parts.state.change { $0.membershipEnds = date.millis }
+  }
+
   /// Asks for local authentication, for as long as the daemon would wait.
   public func confirm(_ question: OwnerQuestion) async throws -> Bool {
     let parts = parts

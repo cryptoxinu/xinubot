@@ -1,0 +1,63 @@
+import DaemonHost
+import Foundation
+
+/// The names of this build, from the Info.plist that its signature seals.
+struct HostConfig: Sendable, Equatable {
+  static let hostPath = "/Applications/Xinu Host.app"
+  static let clientPath = "/Applications/Xinu Bot.app"
+  /// The job of launchd, in the app's `Contents/Library/LaunchAgents`.
+  static let agentFile = "agent.plist"
+
+  let team: String
+  let hostId: String
+  let daemonId: String
+  let clientId: String
+  let agentLabel: String
+  let offerService: String
+  let version: String
+
+  init?(_ info: [String: Any]) {
+    let text = { (key: String) in info[key] as? String ?? "" }
+    team = text("XinuTeam")
+    hostId = text("CFBundleIdentifier")
+    daemonId = text("XinuDaemonId")
+    clientId = text("XinuClientId")
+    agentLabel = text("XinuAgentLabel")
+    offerService = text("XinuOfferService")
+    version = text("CFBundleShortVersionString")
+    guard ![hostId, daemonId, clientId, agentLabel, offerService].contains("") else { return nil }
+  }
+
+  var host: SigningIdentity { .init(team: team, identifier: hostId) }
+  var daemon: SigningIdentity { .init(team: team, identifier: daemonId) }
+  var client: SigningIdentity { .init(team: team, identifier: clientId) }
+
+  static var dataFolder: URL {
+    .applicationSupportDirectory.appending(path: "XinuBot", directoryHint: .isDirectory)
+  }
+  /// The helper's own folder. Another lane keeps its journal there.
+  static var ownFolder: URL {
+    .applicationSupportDirectory.appending(path: "XinuHost", directoryHint: .isDirectory)
+  }
+}
+
+/// The app runs from one place and only as it was signed (rule 1).
+enum StartGate {
+  static func refusal(path: String, config: HostConfig?, code: any CodeChecking) -> String? {
+    guard path == HostConfig.hostPath else {
+      return "Xinu Host runs only from the Applications folder. Move it there and open it again."
+    }
+    guard let config, code.isSigned(path, by: config.host) else {
+      return "This copy of Xinu Host does not match its signature. Install it again."
+    }
+    return nil
+  }
+
+  /// Before each start of the daemon: the app is whole, its runtime is ours, and every file has its digest (rule 2).
+  static func isDaemonOurs(
+    path: String, files: DaemonFiles, config: HostConfig, code: any CodeChecking
+  ) -> Bool {
+    code.isSigned(path, by: config.host) && code.isSigned(files.runtime, by: config.daemon)
+      && files.areIntact()
+  }
+}

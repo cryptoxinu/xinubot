@@ -201,6 +201,20 @@ public struct Posture: Sendable {
     return missing ? unknown("data_folder") : ok("data_folder")
   }
 
+  private static let titles = [
+    "filevault": "FileVault",
+    "sip": "System Integrity Protection",
+    "firewall": "The firewall",
+    "screen_lock": "The screen lock",
+    "auto_login": "Whether this Mac logs in by itself",
+    "remote_login": "Remote Login",
+    "admins": "Who may administer this Mac",
+    "public_route": "Whether this Mac is open to the internet",
+    "group_write": "The access to the programs of Xinu Bot",
+    "data_folder": "The access to the data of Xinu Bot",
+    "automatic_restarts": "Whether updates restart this Mac by themselves",
+  ]
+
   private func ok(_ check: String, critical: Bool = true) -> PostureFinding {
     PostureFinding(check: check, state: .ok, critical: critical, sentence: "")
   }
@@ -208,9 +222,11 @@ public struct Posture: Sendable {
     PostureFinding(check: check, state: .fault, critical: true, sentence: sentence)
   }
   private func unknown(
-    _ check: String, _ sentence: String = "This could not be checked.", critical: Bool = true
+    _ check: String, _ sentence: String? = nil, critical: Bool = true
   ) -> PostureFinding {
-    PostureFinding(check: check, state: .unknown, critical: critical, sentence: sentence)
+    PostureFinding(
+      check: check, state: .unknown, critical: critical,
+      sentence: sentence ?? "\(Self.titles[check] ?? check) could not be checked.")
   }
 }
 

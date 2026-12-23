@@ -16,7 +16,11 @@ public struct SystemLaunchd: Launchd {
   public func enable(_ label: String) { run(["enable", "gui/\(getuid())/\(label)"]) }
   public func unload(_ label: String) { run(["bootout", "gui/\(getuid())/\(label)"]) }
 
-  private func run(_ arguments: [String]) {
+  /// Starts the job now. False when launchd does not know it.
+  public func begin(_ label: String) -> Bool { run(["kickstart", "gui/\(getuid())/\(label)"]) }
+
+  @discardableResult
+  private func run(_ arguments: [String]) -> Bool {
     let process = Process()
     process.executableURL = URL(filePath: "/bin/launchctl")
     process.arguments = arguments
@@ -25,7 +29,9 @@ public struct SystemLaunchd: Launchd {
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     // A job that is not loaded is what is wanted, so its answer does not matter; the process check decides.
-    if (try? process.run()) != nil { process.waitUntilExit() }
+    guard (try? process.run()) != nil else { return false }
+    process.waitUntilExit()
+    return process.terminationStatus == 0
   }
 }
 
