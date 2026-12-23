@@ -20,6 +20,8 @@ const NUMBERS = String.raw`(?<s>${NUMBER}(?:(?:\s{0,2}[,;/]\s{0,2}|\s{1,3}(?:(?:
 /** What makes the number a price or a count. */
 const COUNTED = String.raw`(?!\s{0,2}(?:[$€£¥]|(?:usd|eur|gbp|chf|jpy|ils|dollars?|euros?|pounds?|francs?|cents?|lines?|rows?|files?|users?|people|requests?|days?|hours?|minutes?|seconds?|years?|words?|characters?|tests?|commits?|items?|bytes?|kb|mb|ms|km|zeilen|dateien|l[íi]neas|lignes)(?![\p{L}\d])))`;
 const IS = String.raw`(?:is|are|ist|sind|lautet|lauten|es|son|est|sont|é|è)`;
+/** What the code is for may have a number of its own, which stays: "for order 738291 is", "for your order no. 7: ". */
+const ORDER = String.raw`(?<order> for (?:your |the )?order(?: number| no\.?)? ?#?\d{1,20}(?=\s{0,3}(?:${IS}(?!\p{L})|:)))?`;
 /** Between the word and the number: nothing but signs, or a few words that end in "is" or a colon. */
 const GAP = String.raw`(?<gap>(?:[^\d\n$€£¥]{0,40}?(?:(?<!\p{L})${IS}(?!\p{L})|[:=]))?[\s"'“”„*_<>()–—-]{0,6}(?:to be )?)`;
 
@@ -48,12 +50,13 @@ const YEAR = /^(?:19|20)\d\d$/;
 export const CODE_PATTERNS: readonly Pattern[] = [
   {
     kind: 'one_time_code',
-    find: new RegExp(`${WORD}${GAP}(?<![\\d$€£¥+#/.,-])${NUMBERS}${COUNTED}`, 'giu'),
+    find: new RegExp(`${WORD}${ORDER}${GAP}(?<![\\d$€£¥+#/.,-])${NUMBERS}${COUNTED}`, 'giu'),
     accept: (s, m) => {
       const gap = m.groups?.['gap'] ?? '';
       // The number comes right after the word and "is" or a colon.
       const said = new RegExp(`^\\s{0,3}(?:${IS}(?!\\p{L})|[:=])[^\\p{L}]*$`, 'iu').test(gap);
       if (YEAR.test(s) && !said) return false;
+      if (m.groups?.['order'] !== undefined) return said && m.groups['own'] !== undefined;
       if (m.groups?.['own'] !== undefined || signsIn(m)) return true;
       return said && OPENS.test(m.input.slice(Math.max(0, m.index - NEAR), m.index));
     },
