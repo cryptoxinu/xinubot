@@ -23,6 +23,8 @@ capability table for a locked session. A route that is not proven here is not in
 - The Automation prompt for each app, answered once, and the removal of those grants at the end.
 - One click to place the test script file in Acrobat's own script folder, and its removal at the end.
 - Being signed in to Acrobat and to Office as usual. No account is made and nothing is bought.
+- For Q9 only, and only if the owner wants the host to be Acrobat's home: Acrobat installed there by an administrator,
+  and one sign-in to it inside the installation's own account.
 - The owner's reading of Adobe's and Microsoft's current terms, recorded only as a date.
 - Approval of the push.
 
@@ -38,6 +40,7 @@ capability table for a locked session. A route that is not proven here is not in
 | Q6 | Where can an Office app open and save a file without its file-access prompt? | The folder probes |
 | Q7 | Which dialogs stop a job, and can the helper read their titles? | The planted dialogs |
 | Q8 | Which library redacts for real, under a licence the project may ship? | The redaction checks |
+| Q9 | On the host, inside the installation's own standard account, logged in but not on screen: does Acrobat start hidden and answer, locked and unlocked? Does its sign-in there count as a second activation on Adobe's own account page? | Only if the owner chose to install Acrobat on the host; otherwise the answer is "not tried" and Acrobat's home is the owner's Mac |
 
 ## Read first
 
