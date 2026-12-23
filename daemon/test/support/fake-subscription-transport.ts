@@ -16,8 +16,13 @@ import type {
 export type TurnScript = (user: SdkUserMessage) => SdkMessage[] | Promise<SdkMessage[]>;
 
 export interface FakeTransportOptions {
-  /** The init message emitted before any turn. Defaults to a plan login exposing exactly the expected tools. */
-  init?: SdkInitMessage;
+  /**
+   * The init message emitted before any turn. Defaults to a plan login exposing exactly the expected tools. Pass `null`
+   * to emit no init at all (a signed-out or never-ready session), so the runtime's startup handling can be exercised.
+   */
+  init?: SdkInitMessage | null;
+  /** Frames emitted before the init, for testing out-of-order or early-terminal startup (A5). */
+  preInit?: SdkMessage[];
   /** What each turn emits, given the user message that opened it. */
   onTurn: TurnScript;
 }
@@ -28,18 +33,21 @@ export class FakeSession implements SubscriptionSession {
   setModelCalls: (string | undefined)[] = [];
   closed = false;
 
-  readonly #init: SdkInitMessage;
+  readonly #init: SdkInitMessage | null;
+  readonly #preInit: SdkMessage[];
   readonly #onTurn: TurnScript;
   #waiting: ((m: SdkUserMessage | null) => void) | null = null;
   readonly #inbox: (SdkUserMessage | null)[] = [];
 
-  constructor(init: SdkInitMessage, onTurn: TurnScript) {
+  constructor(init: SdkInitMessage | null, onTurn: TurnScript, preInit: SdkMessage[] = []) {
     this.#init = init;
     this.#onTurn = onTurn;
+    this.#preInit = preInit;
   }
 
   async *messages(): AsyncIterable<SdkMessage> {
-    yield this.#init;
+    for (const m of this.#preInit) yield m;
+    if (this.#init !== null) yield this.#init;
     for (;;) {
       const user = await this.#nextPush();
       if (user === null) return;
@@ -89,29 +97,31 @@ export class FakeTransport implements SubscriptionTransport {
   lastOptions: TransportOptions | null = null;
   readonly sessions: FakeSession[] = [];
 
-  readonly #init: SdkInitMessage;
+  readonly #init: SdkInitMessage | null;
+  readonly #preInit: SdkMessage[];
   readonly #onTurn: TurnScript;
 
   constructor(o: FakeTransportOptions) {
     this.#onTurn = o.onTurn;
-    this.#init = o.init ?? defaultInit([]);
+    this.#init = o.init === undefined ? defaultInit([]) : o.init;
+    this.#preInit = o.preInit ?? [];
   }
 
   open(o: TransportOptions): SubscriptionSession {
     this.lastOptions = o;
-    const session = new FakeSession(this.#init, this.#onTurn);
+    const session = new FakeSession(this.#init, this.#onTurn, this.#preInit);
     this.sessions.push(session);
     return session;
   }
 }
 
 /** A plan-login init message that exposes exactly the given Xinu tool names (already `mcp__xinu__*`). */
-export function defaultInit(tools: string[]): SdkInitMessage {
+export function defaultInit(tools: string[], model = 'claude-sonnet-5-6'): SdkInitMessage {
   return {
     type: 'system',
     subtype: 'init',
     apiKeySource: 'none',
-    model: 'claude-sonnet-5-6',
+    model,
     tools,
     mcp_servers: [{ name: 'xinu', status: 'connected' }],
   };

@@ -43,6 +43,8 @@ export interface RuntimeDeps {
   baseEnv: Readonly<Record<string, string | undefined>>;
   maxTurns: number;
   executable?: string | undefined;
+  /** How long to wait for the init frame before giving up on a session that never becomes ready (A5). Default 10s. */
+  startupMs?: number | undefined;
 }
 
 /**
@@ -133,6 +135,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #bypass: string | null = null;
   #toollistBroken = false;
   #cancelled = false;
+  /** Set when the session can no longer be trusted (tool list changed mid-session): the reader ends and closes it once. */
+  #broken = false;
   /** The last rejected rate/plan limit of this turn, kept so its reset time reaches the terminal event (A6). */
   #limit: LimitInfo | null = null;
 
@@ -174,28 +178,63 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
     const session = this.#deps.transport.open(options);
     this.#session = session;
-    const iterator = session.messages()[Symbol.asyncIterator]();
-    // Read until the init message and verify it before any prompt (R-147 rules 4, 7, and the subscription check).
-    for (;;) {
-      const step = await iterator.next();
-      if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
-      const msg = step.value;
-      if (msg.type === 'system' && msg.subtype === 'init') {
-        this.#verifyInit(msg.apiKeySource, msg.tools);
-        break;
-      }
+    // Verify the init message before any prompt; on any failure close the session, never leave it open (A8).
+    try {
+      const iterator = session.messages()[Symbol.asyncIterator]();
+      const init = await this.#readInit(iterator);
+      this.#verifyInit(init, spec.model);
+      this.#reader = this.#readLoop(iterator);
+      return { sessionId: spec.threadId };
+    } catch (e) {
+      this.#session = null;
+      await session.close().catch(() => undefined);
+      throw e;
     }
-    this.#reader = this.#readLoop(iterator);
-    return { sessionId: spec.threadId };
   }
 
-  #verifyInit(apiKeySource: string, tools: string[]): void {
-    if (apiKeySource !== 'none') {
+  /**
+   * Read until the init frame, under a deadline so a session that never becomes ready (e.g. signed out) does not hang
+   * startup (A5). A result or EOF before init means the login is not ready and the session is refused.
+   */
+  async #readInit(iterator: AsyncIterator<SdkMessage>): Promise<Extract<SdkMessage, { subtype: 'init' }>> {
+    const ms = this.#deps.startupMs ?? 10_000;
+    let cancelTimer: () => void = () => undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      const timer = this.#deps.clock.setTimer(ms, () =>
+        reject(new XinuError('unsupported', 'the runtime did not become ready in time')),
+      );
+      cancelTimer = (): void => timer.cancel();
+    });
+    try {
+      for (;;) {
+        const step = await Promise.race([iterator.next(), deadline]);
+        if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
+        const msg = step.value;
+        if (msg.type === 'result') {
+          throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
+        }
+        if (msg.type === 'system' && msg.subtype === 'init') return msg;
+      }
+    } finally {
+      cancelTimer();
+    }
+  }
+
+  #verifyInit(init: Extract<SdkMessage, { subtype: 'init' }>, requestedModel: string): void {
+    if (init.apiKeySource !== 'none') {
       // A key would draw from a key, not the plan, and risk a surprise bill (R-147).
       throw new XinuError('unsupported', 'claude-plan requires a subscription login, not an API key');
     }
-    const got = new Set(tools);
-    const extra = tools.filter((t) => !this.#expected.has(t));
+    const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
+    if (xinu?.status !== 'connected') {
+      throw new XinuError('unsupported', 'the Xinu tool server did not connect');
+    }
+    if (init.model !== requestedModel) {
+      // The owner's chosen model must be the one that answers; a silent substitution is refused (A5).
+      throw new XinuError('unsupported', `the runtime chose ${init.model}, not the requested ${requestedModel}`);
+    }
+    const got = new Set(init.tools);
+    const extra = init.tools.filter((t) => !this.#expected.has(t));
     const missing = [...this.#expected].filter((t) => !got.has(t));
     if (extra.length > 0 || missing.length > 0) {
       this.#deps.log.error('claude_plan.toollist', new XinuError('tool_failed', 'tool list mismatch'), {
@@ -216,6 +255,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
         const msg = step.value;
         this.#onMessage(msg);
+        if (this.#broken) {
+          // A tool list that changed mid-session: close once and stop reading, so no later send reuses this session.
+          const session = this.#session;
+          this.#session = null;
+          this.#queue.finish();
+          await session?.close().catch(() => undefined);
+          return;
+        }
       }
     } catch (e) {
       this.#deps.log.error('claude_plan.reader', e);
@@ -231,6 +278,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         if (msg.subtype !== 'init') return;
         if (!this.#toollistMatches(msg.tools)) {
           this.#toollistBroken = true;
+          this.#broken = true; // the session is no longer trustworthy; the reader will close it
           this.#queue.push({
             kind: 'notice',
             code: 'claude_plan_toollist',

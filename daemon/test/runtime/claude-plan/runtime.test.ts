@@ -10,7 +10,7 @@ import type {
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
 import type { SdkInitMessage, SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
-import { FakeClock } from '../../support/fake-clock.ts';
+import { FakeClock, settle } from '../../support/fake-clock.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
   FakeExecutor,
@@ -40,23 +40,30 @@ const silentLog: Logger = { info: () => undefined, error: () => undefined };
 
 function makeRuntime(o: {
   onTurn: TurnScript;
-  init?: SdkInitMessage;
+  init?: SdkInitMessage | null;
+  preInit?: SdkMessage[];
   onCall?: (c: { tool: string }) => ToolOutcome;
   log?: Logger;
-}): { rt: ClaudePlanRuntime; transport: FakeTransport; executor: FakeExecutor } {
-  const transport = new FakeTransport({ init: o.init ?? defaultInit(EXPECTED), onTurn: o.onTurn });
+}): { rt: ClaudePlanRuntime; transport: FakeTransport; executor: FakeExecutor; clock: FakeClock } {
+  const transport = new FakeTransport({
+    init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
+    ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
+    onTurn: o.onTurn,
+  });
   const executor = new FakeExecutor(TOOLS, o.onCall ?? (() => okText('x')));
+  const clock = new FakeClock();
   const deps: RuntimeDeps = {
     transport,
     executor,
     policy: fakePolicy,
     redactor: new MarkingRedactor(),
-    clock: new FakeClock(),
+    clock,
     log: o.log ?? silentLog,
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
+    startupMs: 10_000,
   };
-  return { rt: new ClaudePlanRuntime(deps), transport, executor };
+  return { rt: new ClaudePlanRuntime(deps), transport, executor, clock };
 }
 
 const text = (t: string): SdkMessage => ({
@@ -127,6 +134,48 @@ test('claude-plan.runtime: start without a bound run is a programming error', as
   await assert.rejects(() => rt.start(spec()), /no bound run/);
 });
 
+test('claude-plan.runtime: a refused init closes the session rather than leaving it open (A8)', async () => {
+  const { rt, transport } = makeRuntime({
+    onTurn: () => [result()],
+    init: { ...defaultInit(EXPECTED), apiKeySource: 'ANTHROPIC_API_KEY' },
+  });
+  rt.bind(fakeRun());
+  await assert.rejects(() => rt.start(spec()), /subscription login/);
+  assert.equal(transport.sessions[0]!.closed, true, 'the refused session is closed');
+});
+
+test('claude-plan.runtime: start refuses when the Xinu tool server did not connect (A5)', async () => {
+  const { rt } = makeRuntime({
+    onTurn: () => [result()],
+    init: { ...defaultInit(EXPECTED), mcp_servers: [{ name: 'xinu', status: 'pending' }] },
+  });
+  rt.bind(fakeRun());
+  await assert.rejects(() => rt.start(spec()), /Xinu tool server did not connect/);
+});
+
+test('claude-plan.runtime: start refuses a model the runtime substituted for the requested one (A5)', async () => {
+  const { rt } = makeRuntime({ onTurn: () => [result()], init: defaultInit(EXPECTED, 'claude-haiku-5-5') });
+  rt.bind(fakeRun());
+  await assert.rejects(() => rt.start(spec({ model: 'claude-sonnet-5-6' })), /not the requested claude-sonnet-5-6/);
+});
+
+test('claude-plan.runtime: a terminal frame before init is refused (A5)', async () => {
+  const { rt, transport } = makeRuntime({ onTurn: () => [result()], preInit: [result()] });
+  rt.bind(fakeRun());
+  await assert.rejects(() => rt.start(spec()), /before it was ready/);
+  assert.equal(transport.sessions[0]!.closed, true);
+});
+
+test('claude-plan.runtime: a session that never sends init is bounded and closed (A5)', async () => {
+  const { rt, transport, clock } = makeRuntime({ onTurn: () => [], init: null });
+  rt.bind(fakeRun());
+  const started = rt.start(spec());
+  const rejected = assert.rejects(started, /did not become ready in time/); // attach before advancing the clock
+  await clock.advance(10_000);
+  await rejected;
+  assert.equal(transport.sessions[0]!.closed, true);
+});
+
 test('claude-plan.runtime: a turn streams text, then usage, then done:succeeded', async () => {
   const { rt, transport } = makeRuntime({ onTurn: () => [text('Hel'), text('lo'), result()] });
   rt.bind(fakeRun());
@@ -153,7 +202,10 @@ test('claude-plan.runtime: a turn streams text, then usage, then done:succeeded'
 });
 
 test('claude-plan.runtime: the lockdown options the transport received switch Claude Code off', async () => {
-  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
+  const { rt, transport } = makeRuntime({
+    onTurn: () => [result()],
+    init: defaultInit(EXPECTED, 'claude-opus-5-6'),
+  });
   rt.bind(fakeRun());
   await rt.start(spec({ loginDir: '/profiles/work', model: 'claude-opus-5-6' }));
   const o = transport.lastOptions!;
@@ -266,9 +318,9 @@ test('claude-plan.runtime: events do not leak across turns, and a stream with no
   assert.deepEqual(two, [], 'the stranded turn ends empty once the session stops, with no first-turn leftovers');
 });
 
-test('claude-plan.runtime: a tool list that changes mid-session stops the turn with a notice', async () => {
+test('claude-plan.runtime: a tool list that changes mid-session stops the turn and closes the session (A8)', async () => {
   const changed: SdkMessage = { ...defaultInit([mcpName('files')]) };
-  const { rt } = makeRuntime({ onTurn: () => [text('working'), changed, result()] });
+  const { rt, transport } = makeRuntime({ onTurn: () => [text('working'), changed, result()] });
   rt.bind(fakeRun());
   await rt.start(spec());
   const events = await drain(rt.send(hi));
@@ -277,6 +329,10 @@ test('claude-plan.runtime: a tool list that changes mid-session stops the turn w
     { kind: 'notice', code: 'claude_plan_toollist', text: 'tool list changed mid-session' },
     { kind: 'done', reason: 'provider_error' },
   ]);
+  await settle();
+  assert.equal(transport.sessions[0]!.closed, true, 'the untrustworthy session is closed');
+  // A later send cannot reuse the broken session (it would otherwise consume the stale next result).
+  assert.throws(() => rt.send(hi), /send before start/);
   await rt.stop();
 });
 

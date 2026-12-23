@@ -50,6 +50,13 @@ test('claude-plan.lockdown: the login folder is this profile’s, and identity i
   );
 });
 
+test('claude-plan.lockdown: auto memory and the claude.ai connectors are disabled, which settingSources does not reach', () => {
+  const o = lockdown(spec(), base);
+  assert.equal(o.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'], '1', 'the child loads no owner memory file');
+  assert.equal(o.env['ENABLE_CLAUDEAI_MCP_SERVERS'], 'false', 'no claude.ai connector is pulled in');
+  assert.equal(o.strictMcpConfig, true, 'only the configured MCP servers are used');
+});
+
 test('claude-plan.lockdown: only named variables carry over, and no key ever reaches the child', () => {
   const o = lockdown(spec(), {
     ...base,

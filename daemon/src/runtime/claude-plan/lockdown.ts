@@ -66,6 +66,10 @@ export function lockdown(spec: SessionSpec, o: LockdownInput): TransportOptions 
   env['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'] = '1';
   env['DISABLE_AUTOUPDATER'] = '1';
   env['DISABLE_TELEMETRY'] = '1';
+  // settingSources:[] does NOT reach auto memory or the claude.ai connectors (SDK settings docs, read 2026-12-23):
+  // disable each by its own documented lever, so the child loads no owner memory file and no claude.ai MCP server.
+  env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] = '1';
+  env['ENABLE_CLAUDEAI_MCP_SERVERS'] = 'false';
   for (const k of FORBIDDEN_ENV) {
     if (o.baseEnv[k] !== undefined) {
       // The caller handed us a dirty base env; refuse rather than silently draw from a key.
