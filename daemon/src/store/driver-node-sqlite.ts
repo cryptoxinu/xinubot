@@ -42,11 +42,12 @@ const HARMLESS: ReadonlySet<number> = new Set([
   constants.SQLITE_RECURSIVE,
 ]);
 
-export function openDatabase(path: string, o: { waitMs: number }): SqlDriver {
+export function openDatabase(path: string, o: { waitMs: number; readOnly?: boolean }): SqlDriver {
   const db = guarded(
     () =>
       new DatabaseSync(path, {
         timeout: o.waitMs,
+        readOnly: o.readOnly ?? false,
         enableForeignKeyConstraints: true,
         enableDoubleQuotedStringLiterals: false,
         allowExtension: false,
@@ -118,6 +119,19 @@ export function openDatabase(path: string, o: { waitMs: number }): SqlDriver {
         throw translated(e);
       } finally {
         open = false;
+      }
+    },
+    savepoint(fn) {
+      if (!db.isTransaction) throw new XinuError('conflict', 'no transaction is open');
+      guarded(() => db.exec('SAVEPOINT part'));
+      try {
+        const result = fn();
+        guarded(() => db.exec('RELEASE part'));
+        return result;
+      } catch (e) {
+        // A full disk has undone everything by itself.
+        if (db.isTransaction) db.exec('ROLLBACK TO part; RELEASE part');
+        throw translated(e);
       }
     },
     copyTo: async (path, pages) => {

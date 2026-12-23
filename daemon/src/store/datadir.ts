@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
@@ -20,6 +20,12 @@ const FOLDERS = [
   ...['previous', 'backup', 'restore', 'logs'],
 ] as const;
 
+/**
+ * The folders whose files the daemon and Xinu Host write themselves, so each file in them is checked. In the others
+ * programs that the daemon starts write with modes of their own, or a lane keeps files it checks itself (L34).
+ */
+const OWN_FILES = ['blobs', 'ledger', 'run', 'logs'] as const;
+
 export interface DataDir {
   root: string;
   database: string;
@@ -34,25 +40,31 @@ export const dataDir = (root: string): DataDir => ({
   blobs: join(root, 'blobs'),
 });
 
-/** Those of the paths that carry extra access-control entries. */
-function withExtraEntries(paths: readonly string[]): string[] {
-  if (paths.length === 0) return [];
+/** How many paths go to one call of `ls`: a command line has a greatest length. */
+const BATCH = 1000;
+
+/** The first of the paths that carries extra access-control entries. */
+function withExtraEntries(paths: readonly string[]): string | undefined {
   // -d: the folders themselves. -n: no look-up of names. -e (macOS): one line for each entry, after its file.
   const flags = process.platform === 'darwin' ? '-lden' : '-ldn';
-  const lines = execFileSync('/bin/ls', [flags, '--', ...paths], {
-    encoding: 'utf8',
-    env: { LC_ALL: 'C' },
-    maxBuffer: 64 * 1024 * 1024,
-  }).split('\n');
-  const found: string[] = [];
-  let file = -1;
-  for (const line of lines) {
-    const entry = /^ \d+: /.test(line);
-    if (!entry && line !== '') file += 1;
-    if (entry || /^\S{10}\+/.test(line)) found.push(line.slice(line.indexOf('/')));
-    if (entry) found[found.length - 1] = paths[file] ?? '';
+  for (let at = 0; at < paths.length; at += BATCH) {
+    const { stdout, status, error } = spawnSync('/bin/ls', [flags, '--', ...paths.slice(at, at + BATCH)], {
+      encoding: 'utf8',
+      env: { LC_ALL: 'C' },
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    // 1: a file went while the others were listed, as when another daemon is at work here.
+    if (error !== undefined || (status !== 0 && status !== 1)) {
+      throw new XinuError('tool_failed', 'the access-control entries of the data folder could not be read');
+    }
+    let path = '';
+    for (const line of stdout.split('\n')) {
+      if (/^ \d+: /.test(line)) return path;
+      path = line.slice(line.indexOf('/'));
+      if (/^\S{10}\+/.test(line)) return path;
+    }
   }
-  return found;
+  return undefined;
 }
 
 function refuse(path: string, why: string): never {
@@ -63,7 +75,9 @@ function refuse(path: string, why: string): never {
 }
 
 function check(path: string, kind: 'folder' | 'file'): void {
-  const s = lstatSync(path);
+  const s = lstatSync(path, { throwIfNoEntry: false });
+  // A file can go between the listing and here, as when another daemon is at work in this folder.
+  if (s === undefined) return;
   const right = kind === 'folder' ? s.isDirectory() : s.isFile();
   if (!right) refuse(path, s.isSymbolicLink() ? 'is a link' : `is not a ${kind}`);
   if (s.uid !== process.getuid?.()) refuse(path, 'belongs to another account');
@@ -71,6 +85,19 @@ function check(path: string, kind: 'folder' | 'file'): void {
   if ((s.mode & 0o7777) !== wanted)
     refuse(path, `has the mode ${(s.mode & 0o7777).toString(8)}, not ${wanted.toString(8)}`);
   if (kind === 'file' && s.nlink > 1) refuse(path, 'has a second name');
+}
+
+interface Entry {
+  path: string;
+  kind: 'folder' | 'file';
+}
+/** What lies in a folder, at every depth when `deep`. */
+function inside(dir: string, deep: boolean): Entry[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e): Entry[] => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return deep ? [{ path, kind: 'folder' }, ...inside(path, true)] : [];
+    return e.isSocket() || e.name === '.DS_Store' ? [] : [{ path, kind: 'file' }];
+  });
 }
 
 /** Creates what is missing and checks what is there. A wrong mode, owner, link or access entry stops the start. */
@@ -86,13 +113,9 @@ export function openDataDir(root: string): DataDir {
     }
     check(path, 'folder');
   }
-  const files = [root, join(root, 'run'), join(root, 'ledger')].flatMap((dir) =>
-    readdirSync(dir, { withFileTypes: true })
-      .filter((e) => !e.isDirectory() && !e.isSocket() && e.name !== '.DS_Store')
-      .map((e) => join(dir, e.name)),
-  );
-  for (const path of files) check(path, 'file');
-  const extra = withExtraEntries([root, ...folders, ...files])[0];
+  const found = [...inside(root, false), ...OWN_FILES.flatMap((f) => inside(join(root, f), true))];
+  for (const { path, kind } of found) check(path, kind);
+  const extra = withExtraEntries([root, ...folders, ...found.map((f) => f.path)]);
   if (extra !== undefined) refuse(extra, 'has extra access-control entries');
   return dataDir(root);
 }

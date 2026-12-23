@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { BUILD_KIND, versionLine } from './build-info.ts';
 import { systemClock } from './clock.ts';
 import { XinuError, errorFields } from './errors.ts';
-import { start } from './host.ts';
+import { type Running, start } from './host.ts';
 import { createLogger } from './log.ts';
 import { modules } from './modules.ts';
 import { PatternRedactor } from './redact/pattern-redactor.ts';
@@ -26,8 +26,24 @@ function dataFolder(given: string | undefined): string {
 async function run(data: string | undefined): Promise<void> {
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
+  // Node would print the message, which can hold content.
+  process.on('uncaughtException', (e) => {
+    log.error('crashed', e);
+    process.exit(1);
+  });
   const dir = dataDir(dataFolder(data));
-  const daemon = await start({
+  let daemon: Running | null = null;
+  // During a start it ends at once: the next one does the same steps again.
+  const stop = (): void => {
+    if (daemon === null) process.exit(0);
+    daemon.stop().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+  daemon = await start({
     clock: systemClock,
     log,
     entries: modules({ dir, redactor }),
@@ -43,16 +59,7 @@ async function run(data: string | undefined): Promise<void> {
     },
   });
   // Until the gateway listens, nothing else keeps the process alive.
-  const alive = systemClock.setTimer(Number.MAX_SAFE_INTEGER, () => undefined);
-  const stop = (): void => {
-    alive.cancel();
-    daemon.stop().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
-  };
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
+  systemClock.setTimer(Number.MAX_SAFE_INTEGER, () => undefined);
 }
 
 const { values } = parseArgs({ options: { version: { type: 'boolean' }, data: { type: 'string' } } });
