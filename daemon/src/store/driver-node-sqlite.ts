@@ -121,6 +121,19 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
         open = false;
       }
     },
+    savepoint(fn) {
+      if (!db.isTransaction) throw new XinuError('conflict', 'no transaction is open');
+      guarded(() => db.exec('SAVEPOINT part'));
+      try {
+        const result = fn();
+        guarded(() => db.exec('RELEASE part'));
+        return result;
+      } catch (e) {
+        // A full disk has undone everything by itself.
+        if (db.isTransaction) db.exec('ROLLBACK TO part; RELEASE part');
+        throw translated(e);
+      }
+    },
     copyTo: async (path, pages) => {
       try {
         await backup(db, path, { rate: pages });

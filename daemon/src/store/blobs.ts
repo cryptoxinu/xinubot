@@ -13,11 +13,11 @@ import {
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
-import { diskError } from '../errors.ts';
+import { XinuError, diskError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { addRef, dropRef, putBlobRow } from './blob-rows.ts';
 import { type Store, type Tx, openOf } from './index.ts';
-import { fail, requireLabels, requireOrigin, text } from './tx.ts';
+import { type Open, fail, requireLabels, requireOrigin, text, whole } from './tx.ts';
 
 export const MAX_BLOB_BYTES = 50 * 1024 * 1024;
 export const SWEEP_AGE_MS = 24 * 60 * 60 * 1000;
@@ -51,6 +51,8 @@ export class FileBlobStore implements BlobStore {
   readonly #dir: string;
   readonly #store: () => Store;
   readonly #clock: Clock;
+  /** Files of committed transactions that could not be given their name yet, by digest. */
+  readonly #unnamed = new Map<string, string>();
 
   constructor(o: { dir: string; store: () => Store; clock: Clock }) {
     this.#dir = o.dir;
@@ -97,14 +99,23 @@ export class FileBlobStore implements BlobStore {
 
   putIn(t: Tx, data: Uint8Array, o: About): { sha256: string; size: number } {
     const tx = openOf(t);
+    return whole(tx, () => this.#putIn(tx, data, o));
+  }
+
+  #putIn(tx: Open, data: Uint8Array, o: About): { sha256: string; size: number } {
     const sha256 = createHash('sha256').update(data).digest('hex');
     const size = data.byteLength;
+    this.#finish(sha256);
     putBlobRow(tx, { sha256, size, ...o });
     if (existsSync(this.#path(sha256))) return { sha256, size };
     const temporary = this.#path(`.in-${sha256}-${randomUUID()}`);
     // Set before the first byte: a write that fails half-way ends in a rollback too.
     tx.afterRollback.push(() => rmSync(temporary, { force: true }));
-    tx.afterCommit.push(() => this.#settle(temporary, sha256));
+    tx.afterCommit.push(() => {
+      this.#unnamed.set(sha256, temporary);
+      this.#settle(temporary, sha256);
+      this.#unnamed.delete(sha256);
+    });
     try {
       const file = openSync(temporary, 'wx', 0o600);
       try {
@@ -122,9 +133,29 @@ export class FileBlobStore implements BlobStore {
 
   /** Gives a finished file its name. One that is there already holds the same bytes and stays. */
   #settle(temporary: string, sha256: string): void {
-    if (existsSync(this.#path(sha256))) rmSync(temporary);
+    if (existsSync(this.#path(sha256))) rmSync(temporary, { force: true });
     else renameSync(temporary, this.#path(sha256));
     this.#flushFolder();
+  }
+
+  /**
+   * Tries again to name a file whose transaction has committed. The commit stands whatever happens here, so a failure
+   * says that the file is there and cannot be used yet, not that it is unknown.
+   */
+  #finish(sha256: string): void {
+    const temporary = this.#unnamed.get(sha256);
+    if (temporary === undefined) return;
+    try {
+      this.#settle(temporary, sha256);
+    } catch (e) {
+      const known = diskError(e);
+      if (known instanceof XinuError) throw known;
+      throw new XinuError(
+        'tool_failed',
+        'the file is stored but could not be put in its place yet. Try again',
+      );
+    }
+    this.#unnamed.delete(sha256);
   }
 
   #flushFolder(): void {
@@ -138,6 +169,7 @@ export class FileBlobStore implements BlobStore {
 
   async *open(sha256: string): AsyncGenerator<Uint8Array> {
     if (!NAME.test(sha256)) fail('invalid_argument', 'not the name of a file');
+    this.#finish(sha256);
     let file;
     try {
       file = await open(this.#path(sha256), 'r');
@@ -206,6 +238,7 @@ export class FileBlobStore implements BlobStore {
 
   /** Deletes what nothing refers to and is older than `olderThanMs`; an upload that is not yet used is younger. */
   sweep(olderThanMs: number): Promise<number> {
+    for (const sha256 of this.#unnamed.keys()) this.#finish(sha256);
     const before = this.#clock.now() - olderThanMs;
     const names = this.#store().tx((t) => {
       const { db, afterCommit } = openOf(t);
