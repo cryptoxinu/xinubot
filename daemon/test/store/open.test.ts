@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+  rmdirSync,
+} from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -232,6 +241,11 @@ test('datadir.modes: folders and files are private, and each wrong one is refuse
       rmSync(join(root, 'run/writer.lock'));
       rmSync(join(root, 'real'));
     },
+  );
+  refused(
+    'logs/runs',
+    () => mkdirSync(join(root, 'logs', 'runs'), { mode: 0o000 }),
+    () => rmdirSync(join(root, 'logs', 'runs')),
   );
   const nested = join(root, 'blobs', 'deep', 'nested');
   mkdirSync(join(root, 'blobs', 'deep'), { mode: 0o700 });
