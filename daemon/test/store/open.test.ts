@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -112,6 +112,32 @@ test('store: a full disk rolls back, says so, and leaves the store usable', (t) 
   limit(1_000_000);
   send('again');
   assert.ok(s.store.head().seq > before);
+});
+
+test('store: a damaged database after an unclean stop is refused at every start, and nothing is changed', (t) => {
+  const s = tempStore(t);
+  s.store.tx((tx) => {
+    for (let i = 0; i < 5_000; i++) tx.append(paused);
+  });
+  s.reopen();
+  s.store.tx((tx) => tx.append(paused));
+  // What a kill at this moment would leave.
+  const wal = `${s.dir.database}-wal`;
+  const [data, log] = [readFileSync(s.dir.database), readFileSync(wal)];
+  assert.ok(log.length > 0);
+  s.close();
+  // The page of an index or a table in the middle of the file.
+  data.fill(0xff, 4096 * 60, 4096 * 61);
+  writeFileSync(s.dir.database, data);
+  writeFileSync(wal, log, { mode: 0o600 });
+  for (let i = 0; i < 2; i++) {
+    assert.throws(
+      () => tempStore(t, { dir: s.dir }),
+      (e: Error) => codeIs('tool_failed')(e) && e.message.includes('damaged'),
+      `start ${i + 1}`,
+    );
+    assert.ok(readFileSync(s.dir.database).equals(data) && readFileSync(wal).equals(log), `start ${i + 1}`);
+  }
 });
 
 test('store.snapshot_into: a copy made during writes opens and is whole', async (t) => {
