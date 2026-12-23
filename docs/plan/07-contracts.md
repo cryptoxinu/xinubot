@@ -1005,7 +1005,7 @@ installation; the operator's own keeps section 11.
 | Size limit of the data volume | 40 GB |
 | Storage quotas inside it | blobs 10 GB, each browser profile 4 GB, logs 1 GB |
 | Free disk floor inside it | 2 GB, except that a question of the owner is answered while 500 MB are free |
-| Host disk that must stay free after `add` | 100 GB and 10 percent |
+| Host disk that must stay free when every data volume is full (`diskFloorGB`) | 100 GB, until the operator sets another figure |
 | Memory budget, signed in and idle; working | 1.5 GB; 4 GB |
 | Daemon restarted by the helper above; browser stopped above | 1 GB; 2 GB |
 | Container machine; macOS guest | 2 GB and 2 cores; 8 GB and 4 cores |

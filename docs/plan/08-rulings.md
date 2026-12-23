@@ -1407,7 +1407,7 @@ allows.
 | What | Limit for a hosted installation | Means |
 |---|---|---|
 | Disk | 40 GB for everything it owns; inside it blobs 10 GB, each browser profile 4 GB, logs 1 GB, and a floor of 2 GB free | The size limit of its data volume, which the system enforces; the quotas of section 15 of the architecture inside it |
-| Disk of the host | `add` refuses while less than 100 GB or less than 10 percent would stay free after the new volume is full | Checked by the command |
+| Disk of the host | `add` refuses while less than the host's floor would stay free with every data volume full. The floor is 100 GB until the operator sets another figure | Checked by the command |
 | Memory, signed in and idle | 1.5 GB, measured by E13 | Budget; `add` refuses when the working budgets of all slots exceed what the operator reserved |
 | Memory, working | 4 GB: daemon 1 GB, browser 2 GB, the rest for children | The daemon's own watchdogs stop the browser and children at their figures; the helper restarts a daemon over its figure |
 | Container machine, macOS guest | 2 GB and 2 cores; 8 GB and 4 cores | Set on the machine itself, so the system enforces it |
