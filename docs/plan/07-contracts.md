@@ -960,7 +960,7 @@ the account and holds only its small records.
 | Path | Written by | Holds |
 |---|---|---|
 | `/Library/Application Support/XinuHost/acts/<uid>.jsonl` | `xinu-install` | One line for each act of the operator: `{ n, kind, at }`, `kind` one of `stopped`, `started`, `updated`, `limits`, `exported`, `removed`. The helper reads it and hands new lines to the daemon |
-| `<dataRoot>/run/status.json` | The helper | What `list` shows: `{ state, appVersion, startedAt, lastBackupAt?, needsSignIn }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `fault:<health component>`. The command reads it as untrusted input and prints only values from these lists and well-formed times and versions |
+| `<dataRoot>/run/status.json` | The helper | What `list` shows: `{ state, appVersion, startedAt, lastBackupAt?, lastSet?, needsSignIn, actsWritten }`, where `actsWritten` is the number of the last operator act in the audit log and `lastSet` the name of the newest backup set. `state` is one of `running`, `starting`, `stopped`, `locked`, `needs_operator`, `fault:<health component>`. The command reads it as untrusted input and prints only values from these lists and well-formed times and versions |
 | `/Library/Application Support/XinuHost/host.json` | `xinu-install` | `{ reserveMB, diskFloorGB, accepted: string[] }`: the memory the operator reserved for all installations, the host's disk floor, and the listeners the operator accepted at `add` |
 
 **The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator. It is part of the
@@ -973,7 +973,7 @@ signed app and talks to no daemon.
 | `stop <slot>`, `start <slot>` | The Stop of SEC-128 for that account; allows it again | The new state |
 | `limits <slot> ...` | Changes the slot's limits; a smaller disk limit than the space in use is refused | The limits |
 | `update <build>` | The order of R-249, rule 4, after the checks of SEC-144 | One line for each installation: `updated`, `kept_back` |
-| `export <slot> <folder>` | Asks the stopped installation's own backup run for one set into that folder | The set's name and size |
+| `export <slot> <folder>` | Hands the running installation a request for one backup run, then copies that sealed set and its blobs from the installation's destination into the folder. It holds no recovery key | The set's name and size |
 | `remove <slot>` | R-249, rule 6 | What was removed, and what remains with other parties |
 
 **Routes.**

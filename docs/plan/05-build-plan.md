@@ -199,11 +199,11 @@ pass or fail (R-073, R-092).
 |---|---|---|---|
 | 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. |
 | 1 | Core | L01 to L08, L09a, L09b, L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
-| 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices, set up in one evening from one screen. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. The build has proven a full restore on a clean account before any real data, and the owner's own backup set has passed a light test before the first real account is connected (R-118). |
+| 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15; then E13, L70a, L70b, L71 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices, set up in one evening from one screen. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. The build has proven a full restore on a clean account before any real data, and the owner's own backup set has passed a light test before the first real account is connected (R-118). |
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs, a wiki the bots keep. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on the owner's other Mac, hardening, the soak. The container tier, the macOS guest and the vendor runtimes are each opened only when a real task has failed without them (R-126). |
+| 6 | Reach | E4, L29, L30, L33, L70c; on demand L31, E2, L32 | Desktop control on the owner's other Mac, hardening, the soak. The container tier, the macOS guest and the vendor runtimes are each opened only when a real task has failed without them (R-126). |
 
 **The E5 condition.** If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17
 moves into Phase 3 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. The
@@ -224,6 +224,11 @@ still without such a task becomes `dropped`, and the soak does not wait for it.
 
 **Both suites.** Google and Microsoft 365 are both built in L36a, L20a, L20b and L21, since the owner has accounts at
 both. Slack (L22) is built and gated without a real workspace, which is connected when the owner has access (R-146).
+
+**A second person.** Lanes L70 and L71 give another person an installation of their own on the same host (R-240 to
+R-251). They are not part of any milestone of the owner's own bot and are never taken before a lane of the owner's
+phase that is ready. E13, L70a, L70b and L71 follow the other lanes of Phase 2; L70c follows L33. A hosted person's
+real data waits for L71's gate on the host.
 
 ## 5. Phase 0 and the spikes
 
@@ -247,6 +252,7 @@ deleted when its result is recorded.
 | E7 | Does the phone path hold, and how is the app delivered? | A minimal phone app: pair by QR, connect over the private network, send a message, drop the connection, resume by cursor, receive an encrypted push and decrypt it. Rehearse both distribution routes: a TestFlight upload from hosted CI, and a build signed for a registered device on the owner's Mac. Test on mobile data with the app suspended. | Zero lost or duplicated messages in 200 forced disconnects; the thread is right within two seconds of reconnecting; every delivered push decrypts, and its delay is recorded but not gated; a build from each route installs, pairs and syncs, and its expiry date can be read. Decides D22 and D23 details. |
 | E4 (Phase 6, before L29) | Which desktop engine? | Ten fixed tasks in three apps on an unlocked Mac, each candidate behind the same `DesktopDriver` protocol. Score the criteria in D17. | A written score table and a pick. The pick completes at least 8 of the 10 tasks, with no false success and no diverted input. L29's gate uses the same set and the same mark. Decides D17. |
 | E2 (Phase 6, on demand, before L32) | Is the runtime lane worth building? | The owner reads each vendor's current terms first. Then drive two vendor runtimes over ACP with their own tools off and only a stub MCP server. Measure memory per session, cold start, resume, and whether every tool call can be routed through the MCP server. | At or under 1.2 GB per session; resume works; no built-in tool can bypass the MCP server; the tool list can be read or fixed by configuration; the installed copy can be selected (R-068). Judged vendor by vendor. Decides whether lane L32 is built and for whom. |
+| E13 (Phase 2, before L70a) | What does a second installation in a second account cost, and what can it reach? | On the real host, with two standard test accounts, two test volumes and two test private networks, on synthetic data: memory of a signed-in second account idle and working, on a calm and a busy host; helper, Keychain, browser and frames in two sessions that are not at the screen; the volume's size limit; a port scan from a device that holds only the share; what one account can open or see of the other; time to the first token under the host's load. | At or under 3 GB idle for the second account; helper, Keychain and browser work in both sessions; the size limit holds; one port answers the scan. It replaces the estimates of R-246. A failure sends the first hosted person to a Mac of their own (D81). |
 
 ## 6. Lanes
 
@@ -290,6 +296,9 @@ before (1.3), a lane may use anything built in an earlier phase, whether or not 
 | L36a | Connections: registry and sign-in | L | E5, L09b, L11, L35a | The descriptor registry and its build check; the `oauth` module; the Connections screen and connect flow in the shared packages for both apps; suites (one entry, one consent and one bundle for mail, calendar and contacts), both suites (R-146); set-up-once guides, with one registration for every account where E5 found that possible; identity binding, proof, health, renewal, catch-up, free pause and signed resume, remove and revoke; the one "needs you" card; the fake authorisation server. | Every fake provider profile that is built connects in at most 3 own taps and 60 seconds on iPhone and Mac; one consent serves three parts, an unticked part leaves the rest working and "Add calendar" is one tap; pause needs no signature and resume does; expiry, revoked access, wrong account, wrong space, one identity in two spaces, a pause that meets a renewal, a late callback, admin refusal, half-finished and two-device cases pass; a token is found only in its bundle (ST-62, ST-65). |
 | L20a | Mail: read and draft | M | E5, L11, L12, L13a, L34, L36a | The shared connector modules in `daemon/src/connectors/shared/` (`handles`, `message-source`, `send-guard`, `mask`); mail accounts per space; search, read, thread context; the mail voice sampler; draft cards through the voice pipeline; its part of both suites. No send. Journey S11 in full. | Against a fake mail server: the mail connector has no `send`, so nothing can go out; read mail carries its labels; sampled exemplars are proposals only. The first evening passes within its taps and minutes. L34's gate holds a full restore on a clean account before this lane opens, and a real account is connected only when the conditions of R-118 hold. |
 | L15 | Importer | S | L11, L12, L20a | Reads the owner's existing assistant's identity files, memory, skills and schedules, exported bot folders, and a bot template exported from another product, from a folder or an archive the owner points at. Produces bots, proposals and disabled automations. Imports are data; imported code never runs. | Run against a synthetic fixture: every item is imported or listed as skipped with a reason; nothing is enabled without the owner. |
+| L70a | Installations: the slot | M | E13, L02, L08, L09b | `xinu-install` with `add`, `list`, `stop`, `start` and `limits`; the slot and the refusal to start on a mismatch; the data volume with its size limit; memory, priority, runs and nightly hour from the slot; the status file with fixed fields. | A second installation answers its first question from a second phone while the first installation's store is unchanged; a hostile status file prints nothing; a wrong slot or a taken port starts nothing. |
+| L70b | Installations: join | M | L70a, L34 | The notice a hosted person signs before the first word, the gate on every changing route, the operator's acts in the audit log and as pushes, the hosted profile of the helper, one bot for each app, the push key of its own kind, `export`, the refusal of another installation's backup set. | Every changing route answers `notice_pending` until the notice is signed; journey S30 within 20 minutes; a set of one installation is refused by the other. |
+| L71 | The isolation suite | M | L70a | Two installations with marked synthetic data; a sweep of every route, file, socket, port, backup and push for the other's mark; the wrong device, the restore into the other, a full disk, a memory load, the operator's view, the reach scan, removal; a coverage check against the inventory. | The twenty numbered rows of its brief, each at its figure, on the commit of every L70 slice and again in L33. |
 
 ### Phase 3: channels and schedule
 
@@ -339,6 +348,7 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 | L29 | Desktop control | L | E4, L06, L08 | `desktop.*` in the helper behind `DesktopDriver`, the `computer` tool with references first, adapters for each vendor's computer-use tool, the agent cursor, takeover detection, stop, the full readable window in every card and digest (R-105). | At least 8 of 10 on the fixed task set from E4, with no false success and no diverted input; owner input pauses the agent within 200 ms; a stale target stops the action; a window that changed between card and click stops it, and one that code cannot read leaves the click to the owner. |
 | L30 | Nodes | M | L29 | The helper on a second Mac dialling in on `WS /node`, node pairing and revocation, per-node namespaces and the screen grant. | A revoked node is refused; a run names the machine in every approval. |
 | L33 | Hardening and release | M | every lane that is not `dropped` or waiting on demand | The restore drill repeated on a clean account now that every lane exists, both release workflows hardened, the update check and update flow for Xinu Host and the Mac chat app, the kill-switch drill, the seven-day soak with the metrics table. | Restore on a clean account reproduces state with deletions applied; an older, unsigned or altered update is refused; the soak meets every budget in the architecture, section 13. |
+| L70c | Installations: update, move and removal | S | L70b, L33 | `update` for every installation in slot order with the operator's own first, one previous build kept by the host, move by export and restore, `remove`. | A failed first start puts the old app back before any hosted installation ran on the new one; a later failure keeps that one back alone; after `remove` a search of the host finds nothing. |
 | L31 | The agent's own computer (on demand) | M | L07, L16; the macOS guest tier also L29, L30 | The Linux container tier, the only place untrusted code runs; the macOS virtual machine tier, each opened on its own when a real task has failed without it, the guest only if its preconditions hold. Turns on the executable plug-in parts of L28b in the container. | Container code cannot reach host services or the network except through the proxy; a missing guest is reported, never replaced by the host; an executable plug-in part runs in the container and nowhere else. |
 | L32 | Runtime lane (on demand) | M | E2, L05, L28a | The ACP client, Xinu's MCP server for children, session caps and idle stop, the provider switch summary. | Every tool call from a vendor runtime passes through the policy engine; at most two live sessions. |
 
@@ -384,6 +394,7 @@ One lane owns each shared piece. The others use it through its interface and do 
 | Backup, restore, revocation ledger, loss checklist | L34 | L12 supplies purges and forgets, L02 device revocations; L33 repeats the drill, and Xinu Host prints the list |
 | Generated inventory | L01 | Every lane that changes the schema regenerates it |
 | Release workflows | L08 first notarised Mac build, L09b first phone build | L33 hardens both and adds the in-app update check |
+| The slot, the operator's command, limits for each installation, the notice | L70 | L08 reads the slot and keeps the hosted profile; L02 takes its port and name from it; L34 refuses another installation's set; L33 uses the update order; L71 proves the separation |
 
 The owner's tab (a browser extension with native messaging) has no lane. It is "Later" in `01-product.md`. L37b
 (Telegram as the whole account) has a brief and no row: it is "Later" too, and is built only if the owner asks and signs
@@ -405,6 +416,7 @@ Phase 2   L35a (L08, L09b)      beside the bots lanes
                   |-> L34 --+-> L20a (E5) -> L15    L34's gate holds a full restore before any real data
                   \-> L14   |
           L11, L35a -> L36a-/
+          after these, when no lane above is ready: E13 -> L70a -> L70b (L34 too); L70a -> L71
 Phase 3   L13b first: L20b, L22 and L23 need it
           L16 -> L19a -> L19b -> L20b
                           |-> L21 -> L23
@@ -422,7 +434,7 @@ Phase 5   L25a -> L25b
           L27 -> L28b
           L25c last (optional)
           Milestone "Extended"
-Phase 6   E4 -> L29 -> L30 -> L33 (every lane that is built)
+Phase 6   E4 -> L29 -> L30 -> L33 (every lane that is built) -> L70c
           on demand: L31 container tier; L31 macOS guest (after L30); E2 -> L32
 ```
 
@@ -447,3 +459,5 @@ could start, take them in the order of the rows in `PROGRESS.md`.
 | The owner gives up in the first evening | Journey S11 passes its taps or minutes | The first answer comes before any account; the last three rows of "Set up" can wait. |
 | Scope creep from the reference product's feature list | Lanes growing past their size | The feature matrix in `01-product.md` is the limit; anything marked Later or Skip waits. |
 | Builder context loss mid-lane | A cold session | `PROGRESS.md`, small lanes and slices; see 1.3. |
+| The host has no room for a second installation | E13 measures more than 3 GB for a signed-in second account, or the host's other workloads leave less than the reserved memory | `add` refuses. The first hosted person gets a Mac of their own, where L70a's slot is not needed (D81) |
+| A hosted person's bot costs the owner's own bot its speed, or the operator trouble | Row 10 of L71's gate fails, or a site blocks the host's address | Lower the hosted limits, stop that installation, or move it to a Mac of its own with `export` |
