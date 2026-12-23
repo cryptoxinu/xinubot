@@ -23,7 +23,7 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Audit | Verdict and round. Findings stay in `docs/build/audits/`. Spikes are not audited. |
 
 **Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 4 (2026-12-23), rules R-001 to R-146.
-**Build authorised by the owner:** not yet; the plan is published and the owner opens the build.
+**Build authorised by the owner:** yes, 2026-12-23.
 **E5 condition:** not known yet.
 
 ## Phase 0: scaffold and spikes
@@ -32,7 +32,7 @@ L00 first. The five spikes gate this phase. The other two spikes, E4 and E2, are
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L00 | Scaffold and CI | todo | | | | | | | | |
+| L00 | Scaffold and CI | in_audit | | lane/L00-scaffold-and-ci | | | Local gate passed on a clean clone, 2026-12-23 | | | The four stub workflows and the check from a fork are due before the Phase 1 gate |
 | E1 | Provider contract | todo | | | | | | n/a | | Needs model API keys and a spending ceiling |
 | E3 | Browser on the locked host | todo | | | | | | n/a | | Needs the owner's go-ahead for the host |
 | E5 | Connector sign-in | todo | | | | | | n/a | | Needs test accounts, the owner's accounts (read-only) and the list of critical ones; decides whether L17 moves to Phase 3 and how often the Google set-up is done |

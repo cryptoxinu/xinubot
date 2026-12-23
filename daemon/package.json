@@ -1,0 +1,14 @@
+{
+  "name": "@xinu/daemon",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./build-info": "./src/build-info.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node ../tools/src/run-tests.ts --package daemon"
+  }
+}

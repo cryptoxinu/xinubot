@@ -1,0 +1,14 @@
+{
+  "name": "@xinu/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node ../tools/src/run-tests.ts --package cli"
+  },
+  "dependencies": {
+    "@xinu/daemon": "workspace:*"
+  }
+}

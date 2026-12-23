@@ -1,0 +1,12 @@
+[
+  {
+    "rule": "private-host",
+    "path": "docs/plan/lanes/L13-voices.md",
+    "reason": "Names of tests that end in .local, not hosts"
+  },
+  {
+    "rule": "email",
+    "path": "tools/src/leaks.ts",
+    "reason": "The attribution trailers that commit messages may carry"
+  }
+]

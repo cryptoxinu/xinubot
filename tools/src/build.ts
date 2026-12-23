@@ -1,0 +1,48 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+import type { BuildKind } from '../../daemon/src/build-info.ts';
+import { ROOT, isMain } from './lib.ts';
+
+const PROGRAMS = [
+  { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
+  { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
+];
+
+/** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
+function currentCommit(): string {
+  try {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return git('status', '--porcelain') === '' ? git('rev-parse', 'HEAD') : 'uncommitted';
+  } catch {
+    return 'uncommitted';
+  }
+}
+
+export async function buildBundles(o: { kind: BuildKind; outDir: string }): Promise<void> {
+  const commit = currentCommit();
+  await Promise.all(
+    PROGRAMS.map(({ entry, out }) =>
+      build({
+        entryPoints: [join(ROOT, entry)],
+        outfile: join(o.outDir, out),
+        bundle: true,
+        platform: 'node',
+        format: 'esm',
+        target: 'node26',
+        logLevel: 'warning',
+        define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
+      }),
+    ),
+  );
+}
+
+if (isMain(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const unknown = args.filter((a) => a !== '--release');
+  if (unknown.length > 0) throw new Error(`unknown option: ${unknown.join(' ')}`);
+  const kind = args.includes('--release') ? 'release' : 'development';
+  await buildBundles({ kind, outDir: join(ROOT, 'dist') });
+  console.log(`built dist/xinud.mjs and dist/xinu.mjs (${kind})`);
+}

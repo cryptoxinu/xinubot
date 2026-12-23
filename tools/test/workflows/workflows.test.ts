@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { ROOT } from '../../src/lib.ts';
+import { checkAll, checkWorkflow } from '../../src/workflows.ts';
+import { cleanEnv, runAsync, runTool, scratchDir } from '../helpers.ts';
+
+const SHA = 'a'.repeat(40);
+const CHECKOUT = `
+      - uses: actions/checkout@${SHA} # v7.0.1
+        with:
+          persist-credentials: false`;
+
+interface Parts {
+  on?: string;
+  top?: string;
+  job?: string;
+  steps?: string;
+  runsOn?: string;
+}
+
+const flow = (p: Parts = {}): string => `
+on: ${p.on ?? '\n  push:\n  pull_request:'}
+${p.top ?? 'permissions:\n  contents: read'}
+jobs:
+  work:
+    runs-on: ${p.runsOn ?? 'ubuntu-24.04'}
+${p.job ?? ''}
+    steps:${p.steps ?? CHECKOUT}
+`;
+const MANUAL = '\n  workflow_dispatch:';
+const SECRET = '\n      - env:\n          K: ${{ secrets.KEY }}\n        run: ./go';
+const cron = (n: number): string =>
+  `\n  workflow_dispatch:\n  schedule:${"\n    - cron: '0 3 * * *'".repeat(n)}`;
+const env = (name: string, cond?: string): string =>
+  `    environment: ${name}${cond === undefined ? '' : `\n    if: ${cond}`}`;
+const MAIN = "github.ref == 'refs/heads/main'";
+const TAG = "startsWith(github.ref, 'refs/tags/mac-v')";
+
+const good: [string, string, Parts][] = [
+  ['the base', 'ci.yml', {}],
+  ['a local action', 'ci.yml', { steps: '\n      - uses: ./.github/actions/setup' }],
+  ['a nightly and a weekly schedule', 'evals.yml', { on: cron(2) }],
+  ['a secret in live', 'live.yml', { on: MANUAL, job: env('live'), steps: SECRET }],
+  [
+    'a secret in testflight on main',
+    'testflight.yml',
+    { on: MANUAL, job: env('testflight', MAIN), steps: SECRET },
+  ],
+  [
+    'a secret in release on a tag',
+    'release-mac.yml',
+    { on: MANUAL, job: env('release', TAG), steps: SECRET },
+  ],
+];
+
+const uses = (v: string): Parts => ({ steps: `\n      - uses: ${v}` });
+const run = (v: string): Parts => ({ steps: `\n      - run: ${v}` });
+const bad: [string, string, Parts, string][] = [
+  ['an action at a tag', 'ci.yml', uses('actions/setup-node@v7'), 'action-not-pinned'],
+  ['an action at a branch', 'ci.yml', uses('someone/thing@main'), 'action-not-pinned'],
+  ['a short hash', 'ci.yml', uses(`someone/thing@${SHA.slice(0, 12)} # v1`), 'action-not-pinned'],
+  ['a hash without its version', 'ci.yml', uses(`someone/thing@${SHA}`), 'action-not-pinned'],
+  [
+    'a tag in the one-line form',
+    'ci.yml',
+    { steps: '\n      - { uses: someone/thing@v1 }' },
+    'action-not-pinned',
+  ],
+  ['a container action', 'ci.yml', uses('docker://alpine:3'), 'action-not-pinned'],
+  ['a local action outside .github', 'ci.yml', uses('./.github/../tools/x'), 'action-not-pinned'],
+  ['no permissions', 'ci.yml', { top: '' }, 'permissions-not-read-only'],
+  ['write permissions', 'ci.yml', { top: 'permissions: write-all' }, 'permissions-not-read-only'],
+  [
+    'one more permission',
+    'ci.yml',
+    { top: 'permissions: { contents: read, id-token: write }' },
+    'permissions-not-read-only',
+  ],
+  ['pull_request_target', 'ci.yml', { on: '[pull_request_target]' }, 'forbidden-trigger'],
+  ['workflow_run', 'ci.yml', { on: '\n  workflow_run:\n    workflows: [ci]' }, 'forbidden-trigger'],
+  ['a self-hosted label', 'ci.yml', { runsOn: 'self-hosted' }, 'runner-not-hosted'],
+  ['a self-hosted label in a list', 'ci.yml', { runsOn: '[self-hosted, ubuntu-24.04]' }, 'runner-not-hosted'],
+  ['a runner group', 'ci.yml', { runsOn: '{ group: mine }' }, 'runner-not-hosted'],
+  ['a label from an expression', 'ci.yml', { runsOn: '${{ matrix.os }}' }, 'runner-not-hosted'],
+  [
+    'an event field in a script',
+    'ci.yml',
+    run('echo ${{ github.event.pull_request.title }}'),
+    'expression-in-script',
+  ],
+  ['the head branch in a script', 'ci.yml', run('echo ${{ github.head_ref }}'), 'expression-in-script'],
+  ['an event field by way of env', 'ci.yml', run('echo ${{ env.TITLE }}'), 'expression-in-script'],
+  ...['ci.yml', 'mac.yml', 'live.yml', 'testflight.yml', 'release-mac.yml'].map(
+    (f): [string, string, Parts, string] => [
+      `a schedule in ${f}`,
+      f,
+      { on: cron(1) },
+      'schedule-not-allowed',
+    ],
+  ),
+  ['a third schedule in evals', 'evals.yml', { on: cron(3) }, 'schedule-not-allowed'],
+  ['a scheduled job with a secret', 'evals.yml', { on: cron(1), steps: SECRET }, 'evals-with-rights'],
+  ['a job of evals with an environment', 'evals.yml', { on: MANUAL, job: env('live') }, 'evals-with-rights'],
+  [
+    'a job of evals that may write',
+    'evals.yml',
+    { on: MANUAL, job: '    permissions: { issues: write }' },
+    'evals-with-rights',
+  ],
+  ['a secret in ci', 'ci.yml', { steps: SECRET }, 'secret-not-allowed'],
+  ['a secret by index', 'ci.yml', { steps: SECRET.replace('.KEY', "['KEY']") }, 'secret-not-allowed'],
+  [
+    'all secrets',
+    'ci.yml',
+    { steps: SECRET.replace('secrets.KEY', 'toJSON(secrets)') },
+    'secret-not-allowed',
+  ],
+  [
+    'a secret outside a job',
+    'ci.yml',
+    { top: 'permissions: { contents: read }\nenv: { K: "${{ secrets.K }}" }' },
+    'secret-not-allowed',
+  ],
+  ['a secret without an environment', 'live.yml', { on: MANUAL, steps: SECRET }, 'secret-not-allowed'],
+  ['a secret with another trigger', 'live.yml', { job: env('live'), steps: SECRET }, 'secret-not-allowed'],
+  [
+    'the wrong environment',
+    'live.yml',
+    { on: MANUAL, job: env('release'), steps: SECRET },
+    'secret-not-allowed',
+  ],
+  [
+    'testflight from any branch',
+    'testflight.yml',
+    { on: MANUAL, job: env('testflight'), steps: SECRET },
+    'secret-not-allowed',
+  ],
+  [
+    'release without its tag',
+    'release-mac.yml',
+    { on: MANUAL, job: env('release', MAIN), steps: SECRET },
+    'secret-not-allowed',
+  ],
+  [
+    'a condition that is always true',
+    'release-mac.yml',
+    { on: MANUAL, job: env('release', `${TAG} || true`), steps: SECRET },
+    'secret-not-allowed',
+  ],
+  [
+    'checkout that keeps the token',
+    'ci.yml',
+    uses(`actions/checkout@${SHA} # v7`),
+    'checkout-keeps-credentials',
+  ],
+  [
+    'a cache in a release',
+    'release-mac.yml',
+    { on: MANUAL, steps: `\n      - uses: actions/cache@${SHA} # v5` },
+    'cache-in-release',
+  ],
+];
+
+const rulesOf = (file: string, source: string): string[] =>
+  checkWorkflow(`.github/workflows/${file}`, source).map((f) => f.rule);
+
+test('workflows.table: what is allowed passes', () => {
+  for (const [name, file, parts] of good) assert.deepEqual(rulesOf(file, flow(parts)), [], name);
+});
+
+test('workflows.table: each clause of rules 10 to 14 is refused', () => {
+  for (const [name, file, parts, rule] of bad)
+    assert.deepEqual([...new Set(rulesOf(file, flow(parts)))], [rule], name);
+  assert.deepEqual(rulesOf('ci.yml', 'jobs: [\n'), ['unreadable']);
+  assert.deepEqual(
+    rulesOf('ci.yml', 'on: push\non: pull_request_target\n'),
+    ['unreadable'],
+    'a key written twice',
+  );
+});
+
+test('workflows.table: the guard job may read the sentinel and nothing else', () => {
+  const guard = (secret: string): string =>
+    flow({ steps: SECRET.replace('secrets.KEY', secret) }).replace('  work:', '  guard:');
+  assert.deepEqual(rulesOf('ci.yml', guard('secrets.XINU_SENTINEL')), []);
+  assert.deepEqual(rulesOf('ci.yml', guard('secrets.OTHER')), ['secret-not-allowed']);
+  assert.deepEqual(rulesOf('mac.yml', guard('secrets.XINU_SENTINEL')), ['secret-not-allowed']);
+});
+
+test('workflows.table: composite actions and reusable workflows are checked too', (t) => {
+  const tree = scratchDir(t);
+  const put = (path: string, text: string): void => {
+    mkdirSync(dirname(join(tree, path)), { recursive: true });
+    writeFileSync(join(tree, path), text);
+  };
+  put('.github/workflows/ci.yml', flow());
+  assert.deepEqual(checkAll(tree), []);
+  put('.github/actions/deep/er/action.yaml', 'runs:\n  using: composite\n  steps:\n    - uses: a/b@v1\n');
+  put('.github/workflows/shared.yaml', flow({ on: '\n  workflow_call:', ...uses('a/b@v1') }));
+  put(
+    '.github/workflows/caller.yml',
+    flow().replace(/ {4}runs-on[\s\S]*/, '    uses: a/b/.github/workflows/x.yml@main\n'),
+  );
+  const files = checkAll(tree).filter((f) => f.rule === 'action-not-pinned');
+  assert.deepEqual([...new Set(files.map((f) => f.file))].sort(), [
+    '.github/actions/deep/er/action.yaml',
+    '.github/workflows/caller.yml',
+    '.github/workflows/shared.yaml',
+  ]);
+});
+
+test('workflows.table: the real workflows pass', () => {
+  assert.deepEqual(checkAll(ROOT), []);
+});
+
+const VALUE = 'c0ffee'.repeat(11).slice(0, 64);
+
+test('workflows.guard_scripts: the sentinel job needs a well formed value and never prints it', () => {
+  const sentinel = (value?: string) =>
+    runTool('src/guard.ts', ['sentinel'], cleanEnv(value === undefined ? {} : { XINU_SENTINEL: value }));
+  const present = sentinel(VALUE);
+  assert.equal(present.status, 0);
+  for (const wrong of [undefined, '', VALUE.slice(1), `${VALUE}0`, 'x'.repeat(64)]) {
+    const r = sentinel(wrong);
+    assert.equal(r.status, 1);
+    assert.ok(wrong === undefined || wrong === '' || !r.output.includes(wrong));
+  }
+  assert.ok(!present.output.includes(VALUE) && !present.output.includes('64'));
+});
+
+test('workflows.guard_scripts: the guard job wants no value and a token that is refused with 403', async (t: TestContext) => {
+  let answer = 403;
+  const asked: { method: string | undefined; url: string | undefined; body: string }[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (d: Buffer) => (body += d.toString()));
+    request.on('end', () => {
+      asked.push({ method: request.method, url: request.url, body });
+      response.writeHead(answer).end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const guard = (extra: Record<string, string> = {}) =>
+    runAsync(process.execPath, [join(ROOT, 'tools/src/guard.ts'), 'guard'], ROOT, {
+      ...cleanEnv({ GITHUB_API_URL: api, GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 'token-canary', ...extra }),
+    });
+
+  const fine = await guard();
+  assert.equal(fine.status, 0, fine.output);
+  assert.equal(asked[0]?.method, 'POST');
+  assert.equal(asked[0]?.url, '/repos/o/r/git/refs');
+  assert.equal((JSON.parse(asked[0]?.body ?? '{}') as { sha: string }).sha, '0'.repeat(40));
+  for (answer of [200, 201, 401, 404, 422, 500]) assert.equal((await guard()).status, 1, String(answer));
+  answer = 403;
+  const leaked = await guard({ XINU_SENTINEL: VALUE });
+  assert.equal(leaked.status, 1);
+  assert.ok(!leaked.output.includes(VALUE) && !fine.output.includes('token-canary'));
+  assert.equal((await guard({ GITHUB_TOKEN: '' })).status, 1);
+  assert.equal((await guard({ GITHUB_API_URL: 'http://127.0.0.1:1' })).status, 1);
+});
