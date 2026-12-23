@@ -12,6 +12,7 @@
   {
     "rule": "phone",
     "path": "daemon/test/support/engine-start.ts",
-    "reason": "An invented 555-01xx number in two commits of the file, 103b308 and f9cdbea; the file itself has none"
+    "reason": "An invented number for a pretend recipient, in two old commits; the file has none any more",
+    "commits": ["103b308279237d18b84680bb71ffe2d2047c0beb", "f9cdbeafd93198ad84123979a7d8d5799618ccec"]
   }
 ]
