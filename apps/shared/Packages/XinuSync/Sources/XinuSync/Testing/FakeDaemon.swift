@@ -44,6 +44,12 @@
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
     public var alterPrepared: (@Sendable (inout ActionContent) -> Void)?
+    /// Lists end after so many entries, as those of a daemon with much to say.
+    public var partSize = Int.max
+    /// The next request for a later part finds that the snapshot is gone.
+    public var losesSnapshot = false
+    /// Another device changes this just before a stream is open.
+    public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
     public private(set) var seen: [Seen] = []
 
@@ -325,7 +331,7 @@
       switch (method, words.first ?? "", words.count) {
       case ("POST", "pair", _): return try complete(body)
       case ("GET", "pair", _): return try pairStatus(device)
-      case ("GET", "snapshot", _): return try json(snapshot())
+      case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)
       case ("GET", "sync", _):
         let after = number("after") ?? 0
         guard number("epoch") == epoch, after + 1 >= oldest, after <= log.last?.seq ?? 0 else {
@@ -343,7 +349,11 @@
       case ("GET", "state", _):
         let entries = state.values.filter { $0.stateSeq > number("after") ?? 0 }
           .sorted { $0.stateSeq < $1.stateSeq }
-        return try json(StatePage(stateSeq: stateSeq, entries: entries))
+        let page = Array(entries.prefix(partSize))
+        let isLast = page.count == entries.count
+        return try json(
+          StatePage(stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page),
+          with: ["more": .bool(!isLast)])
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "threads", 3):
@@ -551,6 +561,21 @@
         inbox: inbox, cards: cards, state: Array(state.values))
     }
 
+    /// The messages come in parts and everything else in the first one.
+    private func snapshot(part: Int) throws -> Data {
+      if part > 0, losesSnapshot {
+        losesSnapshot = false
+        throw refusal(.snapshotRequired)
+      }
+      var whole = snapshot()
+      let all = whole.messages
+      let start = part == 0 ? 0 : min(part * partSize, all.count)
+      whole.messages = Array(all[start...].prefix(partSize))
+      if part > 0 { (whole.threads, whole.bots, whole.cards, whole.state) = ([], [], [], []) }
+      let isLast = start + whole.messages.count == all.count
+      return try json(whole, with: ["next": isLast ? .null : .string("\(part + 1)")])
+    }
+
     // MARK: Pairing
 
     private func complete(_ body: Data) throws -> Data {
@@ -625,6 +650,9 @@
         socket.end(TransportError.closed(4409))
         return
       }
+      for (key, value) in changesWhileOpening { store(key, value, "dev_2") }
+      changesWhileOpening = [:]
+      socket.push(#"{"type":"ping"}"#)
       for event in log where event.seq > hello.after {
         if let text = try? self.text(event) { socket.push(text) }
       }
@@ -634,6 +662,11 @@
     // MARK: JSON
 
     private func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
+    /// With fields that the generated types do not have yet.
+    private func json(_ value: some Encodable, with more: JSONObject) throws -> Data {
+      guard case .object(let fields) = try self.value(value) else { throw refusal(.toolFailed) }
+      return try json(fields.merging(more) { $1 })
+    }
     private func text(_ value: some Encodable) throws -> String {
       String(decoding: try json(value), as: UTF8.self)
     }

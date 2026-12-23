@@ -21,7 +21,8 @@ extension UnsentText {
 }
 
 extension Store {
-  /// Takes an entry when its revision is higher than the one here. Returns whether it changed something.
+  /// Takes an entry when its revision is higher than the one here. Returns whether it changed something. Only a page
+  /// brings a counter: before a live entry an earlier one may have been missed.
   @discardableResult
   public func applyState(_ entries: [OwnerStateEntry], stateSeq: Int? = nil) async throws -> Bool {
     try await db.write { db in
@@ -34,14 +35,9 @@ extension Store {
           changed = true
         }
       }
-      // A live frame moves the counter only when nothing lies between, so a lost frame is still asked for.
       if let stateSeq {
         try db.execute(
           sql: "UPDATE link SET state_seq = max(state_seq, ?)", arguments: [stateSeq])
-      } else if let last = entries.last {
-        try db.execute(
-          sql: "UPDATE link SET state_seq = ? WHERE state_seq = ?",
-          arguments: [last.stateSeq, last.stateSeq - 1])
       }
       return changed
     }

@@ -71,6 +71,43 @@ import XinuStore
     try await eventually("later events follow") { try await workspace.texts().last == "after" }
   }
 
+  /// The snapshot is gone after its first part. Nothing of it is stored, and the next one is read to its end.
+  @Test func aSnapshotInPartsIsStoredWhole() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    for n in 0..<7 { await daemon.add(message: await botMessage("old \(n)", daemon)) }
+    await daemon.turn {
+      $0.partSize = 2
+      $0.losesSnapshot = true
+    }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    #expect(try await workspace.texts() == (0..<7).map { "old \($0)" })
+    #expect(await daemon.seen.filter { $0.path.hasPrefix("/snapshot?ledger") }.count == 2)
+    let head = await daemon.log.last?.seq
+    #expect(try await workspace.store.link().lastSeq == head)
+    await workspace.close()
+  }
+
+  @Test func nothingTheOwnerChangedElsewhereFallsBetweenTwoReads() async throws {
+    let daemon = FakeDaemon()
+    let mark = { @Sendable (seq: Int64) in JSONValue.object(["seq": .integer(seq)]) }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await workspace.pauseSync()
+    await daemon.turn {
+      $0.partSize = 2
+      for n in 0..<5 { $0.store("read:thr_\(n)", mark(1), "dev_2") }
+      $0.changesWhileOpening = ["read:thr_late": mark(9)]
+    }
+    await workspace.resumeSync()
+    try await eventually("all of it is here") {
+      try await workspace.store.link().stateSeq == 6
+    }
+    for key in (0..<5).map({ "read:thr_\($0)" }) + ["read:thr_late"] {
+      #expect(try await workspace.store.state(key) != nil, "\(key)")
+    }
+    await workspace.close()
+  }
+
   @Test func aCardThisVersionCannotReadIsKept() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())

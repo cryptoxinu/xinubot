@@ -119,6 +119,7 @@ public actor SyncEngine {
       {
         // The next round reads what is missing at once.
         if failures == 0 {
+          await live.endAll()
           failures = 1
           continue
         }
@@ -182,6 +183,10 @@ public actor SyncEngine {
     self.socket = socket
     heard = .now
     watchForSilence(socket)
+    // From the first ping on each change arrives live. What the owner changed elsewhere is read after it, so nothing
+    // falls in between.
+    while try await take(socket.receive()) != "ping" {}
+    try await readState()
     connected()
     paused = link.paused
     set(paused ? .paused : .live)
@@ -208,7 +213,7 @@ public actor SyncEngine {
 
   // MARK: Catching up
 
-  /// After it returns the mirror and the owner's state are as the daemon's were a moment ago.
+  /// After it returns the mirror is as the daemon's log was a moment ago.
   private func catchUp() async throws {
     var link = try await store.link()
     if link.needsLedger { try await bringLedger() }
@@ -253,15 +258,28 @@ public actor SyncEngine {
       try await store.noteContact(at: daemon.now().millis, nextExpectedAt: page.nextExpectedAt)
       more = page.more
     }
-    link = try await store.link()
-    let state: StatePage = try await daemon.get("/state?after=\(link.stateSeq)")
-    try await store.applyState(state.entries, stateSeq: state.stateSeq)
     try await fillNumbers()
   }
 
+  private func readState() async throws {
+    var more = true
+    while more {
+      let after = try await store.link().stateSeq
+      let page: RawStatePage = try await daemon.get("/state?after=\(after)")
+      try await store.applyState(page.entries, stateSeq: page.stateSeq)
+      more = page.more == true && page.stateSeq > after
+    }
+  }
+
+  /// One cut through everything, in parts. Nothing is stored before the last of them is here.
   private func readSnapshot(_ link: Link) async throws {
-    let snapshot = try Lenient.snapshot(
+    var (snapshot, next) = try Lenient.snapshot(
       await daemon.send("GET", "/snapshot?ledger=\(link.ledgerN)"))
+    while let token = next {
+      let part = try Lenient.snapshot(await daemon.send("GET", "/snapshot?part=\(token)"))
+      snapshot.join(part.snapshot)
+      next = part.next
+    }
     await withdraw(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)
     if snapshot.epoch != daemon.epoch {
@@ -287,7 +305,9 @@ public actor SyncEngine {
 
   // MARK: The stream
 
-  private func take(_ text: String) async throws {
+  /// Returns the type of the frame.
+  @discardableResult
+  private func take(_ text: String) async throws -> String {
     let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     guard case .object(let fields) = value else { throw DaemonError.unreadable }
     guard case .string(let type)? = fields["type"] else {
@@ -302,9 +322,9 @@ public actor SyncEngine {
     case "message.delta", "state.changed":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
-      guard fields["seq"] != nil, let event = Lenient.event(value) else { return }
-      try await take([event])
+      if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
     }
+    return type
   }
 
   private func take(_ frame: LiveFrame) async throws {

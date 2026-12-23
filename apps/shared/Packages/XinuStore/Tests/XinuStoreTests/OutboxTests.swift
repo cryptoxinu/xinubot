@@ -129,8 +129,8 @@ private let hour: Millis = 3_600_000
   }
 
   @Test func aLostFrameIsStillAskedFor() async throws {
-    try await store.applyState([unsentEntry("a", rev: 1, stateSeq: 1)])
-    try await store.applyState([unsentEntry("b", rev: 3, stateSeq: 3)])
+    try await store.applyState([unsentEntry("a", rev: 1, stateSeq: 1)], stateSeq: 1)
+    try await store.applyState([unsentEntry("b", rev: 2, stateSeq: 2)])
     #expect(try await store.link().stateSeq == 1)
   }
 }
