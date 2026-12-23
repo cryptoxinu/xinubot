@@ -249,7 +249,7 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 daemon/src/models/{types,client,catalogue,chain,policy-filter,breakers,errors,prices,secrets}.ts
 daemon/src/models/{profiles,health,listing,vendor-list,transport,outbound,wire,schema,suggest,control,routes,module}.ts
 daemon/src/models/adapters/{index,library,anthropic,openai,google,openai-compatible}.ts
-daemon/data/vendor-models.json      daemon/src/store/migrations/0005_provider_profiles.sql
+daemon/data/vendor-models.json      daemon/src/store/migrations/0006_provider_profiles.sql
 daemon/test/models/      daemon/test/support/scripted-provider/{script,in-process,wire-server}.ts
 daemon/test/scripts/*.json
 evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
@@ -298,6 +298,6 @@ evals/live/models/*.ts, started by contract.live.ts      spikes/E1/probe.ts
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Library | The provider packages of the Vercel AI SDK (entry 9 of `CHANGES.md`), until the live run of E1 confirms them |
+| Library | The provider packages of the Vercel AI SDK (entry 11 of `CHANGES.md`), until the live run of E1 confirms them |
 | Data class before L11; `cacheTtl`; `effort`; tokens held for one image | `personal` in the Personal space, `work` in the Work space, never `public`; `short`; `medium`, unless the bot's configuration states another; 5,000, until E1 gives a figure for each provider |
 | Catalogue between restarts; key source in development; live cap | Not stored; a 0600 file outside the repository, and `live.yml` passes its secrets only to the live test process; a running total in the test and the limit set at each provider |

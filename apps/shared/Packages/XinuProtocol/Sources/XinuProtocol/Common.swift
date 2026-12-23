@@ -41,6 +41,10 @@ public typealias RecordId = String
 
 public typealias WikiSourceId = String
 
+public typealias WikiPageId = String
+
+public typealias WikiLineId = String
+
 public typealias LeaseId = String
 
 public typealias GrantId = String

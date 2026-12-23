@@ -324,6 +324,12 @@
         "generation": { "type": "integer", "mark": "metadata" },
         "lease_owner": { "type": "text", "optional": true, "mark": "metadata" },
         "lease_until": { "type": "integer", "optional": true, "mark": "metadata" },
+        "input_seq": { "type": "integer", "mark": "metadata" },
+        "inputs": { "type": "json", "mark": "metadata" },
+        "recoveries": { "type": "integer", "mark": "metadata" },
+        "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -406,6 +412,7 @@
         "receipt": { "type": "json", "optional": true, "mark": "content" },
         "receipt_level": { "type": "text", "optional": true, "values": ["submitted", "read_back"], "mark": "metadata" },
         "expires_at": { "type": "integer", "mark": "metadata" },
+        "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -649,64 +656,89 @@
       },
       "primaryKey": ["id"]
     },
+    "wiki_pages": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["person", "company", "project", "trip"], "mark": "metadata" },
+        "anchor": { "type": "text", "optional": true, "mark": "metadata" },
+        "title_key": { "type": "text", "mark": "metadata" },
+        "title": { "type": "text", "mark": "content" },
+        "aliases": { "type": "json", "mark": "content" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "state": { "type": "text", "values": ["candidate", "live", "closed"], "mark": "metadata" },
+        "closed_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "written_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "read_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"],
+      "unique": [["space", "anchor"]]
+    },
     "wiki_sources": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": {
+        "kind": { "type": "text", "values": ["mail", "added", "said"], "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "binding": { "type": "text", "optional": true, "mark": "metadata" },
+        "item_digest": { "type": "text", "mark": "metadata" },
+        "ref": { "type": "json", "optional": true, "mark": "content" },
+        "title": { "type": "text", "optional": true, "mark": "content" },
+        "blob": { "type": "text", "optional": true, "mark": "content" },
+        "text": { "type": "text", "optional": true, "mark": "content" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "by_owner": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "text_digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "state": {
           "type": "text",
-          "values": ["conversation", "mail", "calendar", "tracker", "added"],
+          "values": ["present", "gone", "refused", "blocked", "fetching"],
           "mark": "metadata"
         },
-        "ref": { "type": "text", "mark": "content" },
-        "title": { "type": "text", "mark": "content" },
-        "at": { "type": "integer", "mark": "metadata" },
-        "digest": { "type": "text", "mark": "metadata" },
-        "blob": { "type": "text", "optional": true, "mark": "content" },
-        "labels": { "type": "json", "mark": "metadata" },
-        "state": { "type": "text", "values": ["present", "gone"], "mark": "metadata" },
+        "blocked_by": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"],
-      "unique": [["space", "kind", "ref", "digest"]]
+      "unique": [["space", "item_digest"]]
     },
-    "wiki_pages": {
+    "wiki_links": {
       "columns": {
-        "space": { "type": "text", "mark": "metadata" },
-        "kind": {
-          "type": "text",
-          "values": ["person", "company", "project", "trip", "topic", "answer"],
-          "mark": "metadata"
-        },
-        "slug": { "type": "text", "mark": "content" },
-        "title": { "type": "text", "mark": "content" },
-        "aliases": { "type": "json", "mark": "content" },
-        "entity_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "commit": { "type": "text", "mark": "metadata" },
-        "labels": { "type": "json", "mark": "metadata" },
-        "written_at": { "type": "integer", "mark": "metadata" },
-        "read_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
-      },
-      "primaryKey": ["space", "kind", "slug"]
-    },
-    "wiki_queue": {
-      "columns": {
-        "space": { "type": "text", "mark": "metadata" },
-        "kind": {
-          "type": "text",
-          "optional": true,
-          "values": ["person", "company", "project", "trip", "topic", "answer"],
-          "mark": "metadata"
-        },
-        "slug": { "type": "text", "optional": true, "mark": "content" },
-        "entity_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "page_id": { "type": "text", "mark": "metadata" },
         "source_id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["waiting", "claimed", "done", "failed"], "mark": "metadata" },
         "queued_at": { "type": "integer", "mark": "metadata" },
         "failures": { "type": "integer", "mark": "metadata" },
+        "read_to": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "unique": [["space", "source_id", "slug"]]
+      "primaryKey": ["page_id", "source_id"]
+    },
+    "wiki_lines": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "page_id": { "type": "text", "mark": "metadata" },
+        "section": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "text": { "type": "text", "mark": "content" },
+        "sources": { "type": "json", "mark": "metadata" },
+        "written_rev": { "type": "integer", "mark": "metadata" },
+        "hidden_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "by_owner": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "against": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "wiki_nights": {
+      "columns": {
+        "day": { "type": "text", "mark": "metadata" },
+        "calls": { "type": "integer", "mark": "metadata" },
+        "micro": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["day"]
     },
     "proposals": {
       "columns": {

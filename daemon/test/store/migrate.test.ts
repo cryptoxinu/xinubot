@@ -129,6 +129,17 @@ test('migrate.constraints: the database itself refuses what no code may store', 
     account.run(`acc_${'B'.repeat(26)}`, null);
     account.run(`acc_${'C'.repeat(26)}`, null);
 
+    const page = db.prepare(
+      `INSERT INTO wiki_pages (id, space, kind, anchor, title_key, title, aliases, rev, state, labels, created_at)
+       VALUES (?, ?, ?, ?, 'k', 'a title', '[]', 0, 'live', '{}', 1)`,
+    );
+    page.run(`wkp_${'A'.repeat(26)}`, 'work', 'project', null);
+    assert.throws(() => page.run(`wkp_${'B'.repeat(26)}`, 'work', 'project', null), /UNIQUE/);
+    page.run(`wkp_${'B'.repeat(26)}`, 'home', 'project', null);
+    page.run(`wkp_${'C'.repeat(26)}`, 'work', 'person', 'ent_1');
+    page.run(`wkp_${'D'.repeat(26)}`, 'work', 'person', 'ent_2');
+    assert.throws(() => page.run(`wkp_${'E'.repeat(26)}`, 'work', 'person', 'ent_2'), /UNIQUE/);
+
     const price = db.prepare(
       `INSERT INTO prices (provider, model, version, source, input_micro_per_m, unit_prices, tiers, valid_from, created_at)
        VALUES ('p', 'm', ?, ?, ?, ?, ?, 1, 1)`,

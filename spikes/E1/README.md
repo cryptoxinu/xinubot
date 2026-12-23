@@ -56,7 +56,7 @@ a price). Prices are dollars for a million tokens, in and out, for models that t
 | Q6 forced tool choice, reasoning off, levels, tight limits | `K01`, `K02` |
 | Rule 27 of L04 | row 1 `H02`; 2, 3 and 4 `K01` and `K02`; 5 `B03`; 6 `K01` (`five_marks`) and `O02` |
 
-It tries only the Vercel AI SDK packages, not Pi AI: see entry 9 of `docs/plan/CHANGES.md`. A provider's own search (O03) is
+It tries only the Vercel AI SDK packages, not Pi AI: see entry 11 of `docs/plan/CHANGES.md`. A provider's own search (O03) is
 left to L16. The cost it reports is an upper bound, because the `K01` requests are booked at their worst case.
 
 ## Afterwards

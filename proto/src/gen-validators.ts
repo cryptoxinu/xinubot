@@ -1,6 +1,7 @@
-import { Ajv } from 'ajv';
+import { Ajv, _ } from 'ajv';
 import standalone from 'ajv/dist/standalone/index.js';
 import { HEADER, typeNames } from './gen-ts.ts';
+import { sizeOf } from './validator.ts';
 import { type Envelope, type Node, type Schema, getDef, refName, unionTag } from './schema.ts';
 
 type Plain = Record<string, unknown>;
@@ -11,10 +12,11 @@ function plain(schema: Schema, n: Node): Plain {
   if (n['x-nullable'] === true) {
     return { anyOf: [plain(schema, { ...n, 'x-nullable': false }), { type: 'null' }] };
   }
-  if (n.$ref !== undefined) return { $ref: pointer(refName(n.$ref)) };
+  const size = n['x-maxSize'] === undefined ? {} : { maxSize: n['x-maxSize'] };
+  if (n.$ref !== undefined) return { $ref: pointer(refName(n.$ref)), ...size };
   if (n.const !== undefined)
     return { type: typeof n.const === 'string' ? 'string' : 'integer', const: n.const };
-  if (n['x-json'] === true) return n.type === 'object' ? { type: 'object' } : {};
+  if (n['x-json'] === true) return n.type === 'object' ? { type: 'object', ...size } : size;
   if (n.oneOf !== undefined) {
     return {
       type: 'object',
@@ -75,6 +77,14 @@ export function generateValidators(schema: Schema): string {
     unicode: false,
     logger: false,
   });
+  ajv.addKeyword({
+    keyword: 'maxSize',
+    schemaType: 'number',
+    code(cxt) {
+      const count = cxt.gen.scopeValue('func', { ref: sizeOf, code: _`sizeOf` });
+      cxt.fail(_`${count}(${cxt.data}) > ${cxt.schema as number}`);
+    },
+  });
   ajv.addSchema({ $id: 'xinu', $defs });
   const names = typeNames(schema);
   const code = standalone.default(
@@ -91,7 +101,7 @@ export function generateValidators(schema: Schema): string {
     HEADER,
     '// @ts-nocheck: the first part is the output of a compiler.',
     "import type * as T from './index.ts';",
-    "import { type Validator, validator } from '../../src/validator.ts';\n",
+    "import { type Validator, sizeOf, validator } from '../../src/validator.ts';\n",
     `${compiled}\n`,
     ...names.map((n) => `export const validate${n}: Validator<T.${n}> = validator(check${n});`),
     '',

@@ -10,17 +10,40 @@ export interface Pattern {
 export const placeholder = (kind: RedactKind): string => `[removed: ${kind}]`;
 
 /** What a value in an assignment looks like: up to a quote, a blank or the end. A placeholder is no value. */
-const VALUE = String.raw`(?!["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|(?<s>[^\s"'<>,;)\]}]{4,}))`;
+const VALUE = String.raw`(?!\\{0,3}["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
 const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
 const SECRET_WORD = String.raw`(?:api[_ -]?key|access[_ -]?key(?:[_ -]?id)?|secret(?:[_ -]?(?:access[_ -]?)?key)?|client[_ -]?secret|private[_ -]?key|signing[_ -]?key|encryption[_ -]?key)`;
 const TOKEN_WORD = String.raw`(?:(?:access|refresh|auth|bearer|session|id|bot|api|user)[_ -]?token|token)`;
-const ASSIGN = String.raw`["']?\s{0,3}(?:=>|:=|=|:)\s{0,3}`;
+const QUOTE = String.raw`\\{0,3}["']?`;
+const ASSIGN = String.raw`${QUOTE}\s{0,3}(?:=>|:=|=(?!=)|:)\s{0,3}`;
 
 const hasDigitOrSign = (s: string): boolean => /[\d!@#$%^&*_+=?~-]/.test(s);
 /** Tells a key in a link from words joined by hyphens, as in `?code=welcome-everyone`. */
 const isNoPhrase = (s: string): boolean => /[\d!@$%^*+~]|[a-z][A-Z]|[A-Z]{2}[a-z]/.test(s);
 /** Long, mixed text, as opposed to a word or a name that happens to follow `token:`. */
 const looksRandom = (s: string): boolean => s.length >= 12 && /\d/.test(s) && /[A-Za-z]/.test(s);
+
+/** Words joined by signs, as in the end of a link: `welcome-everyone`. */
+const isPhrase = (s: string): boolean => /^[A-Za-z]+(?:[-_./][A-Za-z]+)+$/.test(s);
+/** Text that no language has: mixed with digits, of changing case, or one very long word. */
+const isOpaque = (s: string): boolean =>
+  looksRandom(s) ||
+  (s.length >= 12 && (s.match(/[a-z][A-Z]/g)?.length ?? 0) >= 2 && !/^\w*(?:token|key|secret)$/i.test(s)) ||
+  (s.length > 20 && /^[\w+/=~.-]+$/.test(s) && !isPhrase(s));
+/** What code and manuals put in the place of a value. */
+const NO_VALUE =
+  /^(?:required|optional|undefined|disabled|enabled|redacted|missing|unknown|string|example|placeholder)$|(?:token|key|secret|password)$/i;
+/**
+ * For a place that already says that a secret stands there, such as `API_KEY=` or `--token`: anything but a short word,
+ * the name of a variable or an expression of a program.
+ */
+const isValue = (s: string): boolean =>
+  isOpaque(s) || (s.length >= 8 && /^[\w+/=~-]+$/.test(s) && !isPhrase(s) && !NO_VALUE.test(s));
+
+/** `Authorization` up to its value, as a header, a field of an object or a pair in a list. */
+const HEADER = String.raw`(?<![\w-])(?:Proxy-)?Authorization${QUOTE}\s{0,3}(?:=>|=|:|,)\s{0,3}${QUOTE}`;
+const CREDENTIAL = String.raw`[\w.~+/:-]{4,}={0,2}`;
+const COOKIE = String.raw`[\w!#$%&*+.^|~-]{1,100}=`;
 
 /** The words after which a short number is no sign-in code: an area code, an error code, a zip code. */
 const OTHER_CODES = String.raw`(?<!\b(?:area|zip|post|postal|error|exit|status|country|dial(?:ling|ing)?|source|promo|discount|coupon|voucher|order|product|item|sort|bar|qr|dress|response|reason|color|colour|tax|bank|branch|booking|flight|airport|currency|language|hs|naics|sic)[ -])`;
@@ -38,6 +61,20 @@ function isCard(text: string): boolean {
   }
   return sum % 10 === 0;
 }
+
+/** Tokens that mark a place in a list or a piece of text. They open nothing. */
+const OTHER = String.raw`(?:page|sync|next|cursor|continuation|delta|change|watch|start|end|stop|pad|eos|bos|unk|max|min|cancel|cancellation|design|input|output)`;
+const OTHER_TOKEN = new RegExp(`${OTHER}[_ -]?token`, 'i');
+/** How the name of a field or variable ends that holds a secret. */
+const ENDINGS: readonly [RedactKind, string][] = [
+  ['password', 'password|passwd|passphrase'],
+  [
+    'api_key',
+    'api[_-]?key|(?:client|app|consumer|webhook|signing|shared)[_-]?secret|(?:access|signing|encryption)[_-]?key|secret(?:[_-]?access)?[_-]?key|[_-]secret',
+  ],
+  ['private_key', 'private[_-]?key'],
+  ['token', `(?<!${OTHER}[_-]?)token|authorization`],
+];
 
 export const PATTERNS: readonly Pattern[] = [
   {
@@ -59,13 +96,45 @@ export const PATTERNS: readonly Pattern[] = [
   { kind: 'token', find: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|gl(?:pat|dt|rt)-[\w-]{20,})/g },
   { kind: 'token', find: /\bx(?:ox[abeoprs]|app)-[\w-]{10,}/g },
   { kind: 'token', find: /\bya29\.[\w-]{20,}|\b1\/\/0[\w-]{30,}/g },
-  { kind: 'token', find: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/g },
+  { kind: 'token', find: /(?<!\d)\d{8,10}:[A-Za-z0-9_-]{35}(?![\w-])/g },
   { kind: 'token', find: /\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]*/g },
-  { kind: 'token', find: /\b(?:Bearer|Basic|Token)\s{1,3}(?<s>[\w.~+/-]{12,}={0,2})/gi, accept: looksRandom },
+  { kind: 'token', find: /\b(?:Bearer|Basic|Token)\s{1,3}(?<s>[\w.~+/-]{12,}={0,2})/gi, accept: isOpaque },
+
+  // Headers, as they are sent, and as code, JSON and a command line write them.
   {
     kind: 'token',
-    find: /\b(?:Set-)?Cookie:\s*(?<s>[^\r\n]{8,})/gi,
-    accept: (s) => !s.startsWith('[removed: '),
+    find: new RegExp(
+      `${HEADER}(?:Bearer|Basic|Token|Api-?Key|Bot|SSWS|Negotiate|NTLM)\\s{1,3}(?<s>${CREDENTIAL})`,
+      'gi',
+    ),
+    accept: (s) => s.length >= 8 || /\d/.test(s),
+  },
+  // These schemes send a list of fields, so all of it goes, to the end of the line.
+  {
+    kind: 'token',
+    find: new RegExp(
+      `${HEADER}(?:Digest|OAuth|Hawk|Signature|AWS4-HMAC-SHA256|HMAC[\\w-]{0,20})\\s{1,3}(?<s>(?!\\[removed: )[^\\r\\n]{4,})`,
+      'gi',
+    ),
+  },
+  { kind: 'token', find: new RegExp(`${HEADER}(?<s>${CREDENTIAL})`, 'gi'), accept: isOpaque },
+  {
+    kind: 'api_key',
+    find: new RegExp(`(?<![\\w-])X-(?:[a-z]{1,20}-){0,3}Api-?Key${ASSIGN}${VALUE}`, 'gi'),
+    accept: isValue,
+  },
+  {
+    kind: 'token',
+    find: new RegExp(`(?<![\\w-])X-(?:[a-z]{1,20}-){0,3}(?:Token|Secret|Signature)${ASSIGN}${VALUE}`, 'gi'),
+    accept: isValue,
+  },
+  // A cookie has the form name=value; one in quotes ends with them.
+  {
+    kind: 'token',
+    find: new RegExp(
+      `(?<![\\w-])(?:Set-)?Cookie${ASSIGN}(?:["'](?<q>${COOKIE}[^"'\\r\\n]{4,})|\\\\{1,3}"(?<e>${COOKIE}[^"\\\\\\r\\n]{4,})|(?<s>${COOKIE}[^\\r\\n]{4,}))`,
+      'gi',
+    ),
   },
 
   // Addresses: the part between the name and the host, and what a link carries.
@@ -75,8 +144,52 @@ export const PATTERNS: readonly Pattern[] = [
   },
   {
     kind: 'token',
-    find: /[?&#](?:access_token|refresh_token|id_token|token|auth|sig|signature|key|api_key|apikey|secret|password|code)=(?<s>[^\s&#"'<>[\]]{8,})/gi,
-    accept: isNoPhrase,
+    find: /[?&#](?:(?:access|refresh|id|auth|session|private|bot)_?token|api_?key|client_?secret|password|sig|signature|x-(?:amz|goog)-(?:signature|security-token))=(?<s>[^\s&#"'<>[\]\\]{8,})/gi,
+  },
+  // Names that a link also uses for other things.
+  {
+    kind: 'token',
+    find: /[?&#](?:token|auth|key|secret|code)=(?<s>[^\s&#"'<>[\]\\]{8,})/gi,
+    accept: (s) => isNoPhrase(s) || isOpaque(s),
+  },
+  { kind: 'token', find: /:\/\/(?<s>[^\s/:@[\]]{16,200})@/g, accept: isOpaque },
+  {
+    kind: 'token',
+    find: /\b(?:hooks\.slack\.com\/(?:services|workflows|triggers)|discord(?:app)?\.com\/api\/(?:v\d{1,2}\/)?webhooks)\/(?<s>[\w/-]{10,})/gi,
+  },
+
+  // Command lines.
+  {
+    kind: 'password',
+    find: new RegExp(`(?<![\\w-])--(?:password|passwd|passphrase|pass)(?:=|\\s{1,3})${VALUE}`, 'gi'),
+    accept: (s) => isValue(s) || (hasDigitOrSign(s) && !/^[-$]/.test(s)),
+  },
+  {
+    kind: 'api_key',
+    find: new RegExp(`(?<![\\w-])--(?:[a-z]{1,20}-){0,2}(?:key|secret)(?:=|\\s{1,3})${VALUE}`, 'gi'),
+    accept: isValue,
+  },
+  {
+    kind: 'token',
+    find: new RegExp(`(?<![\\w-])--(?:[a-z]{1,20}-){0,2}token(?:=|\\s{1,3})${VALUE}`, 'gi'),
+    accept: isValue,
+  },
+  {
+    kind: 'password',
+    find: /\bcurl\b[^\n]{0,300}?\s(?:-u|--user)[\s=]{0,2}["']?[^\s:"']{1,100}:(?<s>(?!\[removed: )[^\s"']{1,200})/g,
+    accept: (s) => !/^\d{1,6}$/.test(s) && !/^\$/.test(s),
+  },
+  { kind: 'password', find: /\bsshpass\s{1,3}-p\s{0,3}["']?(?<s>(?!\[removed: )[^\s"'$][^\s"']{0,200})/g },
+
+  // Elements of XML.
+  {
+    kind: 'password',
+    find: /<(?:\w{1,20}:)?(?:password|passwd|pwd)(?:\s[^<>]{0,100})?>\s{0,3}(?<s>[^<>\s]{4,200})(?=\s{0,3}<\/)/gi,
+  },
+  {
+    kind: 'token',
+    find: /<(?:\w{1,20}:)?(?:(?:access|auth|refresh|session)[_-]?token|token|api[_-]?key|(?:client[_-]?)?secret)(?:\s[^<>]{0,100})?>\s{0,3}(?<s>[^<>\s]{4,200})(?=\s{0,3}<\/)/gi,
+    accept: isValue,
   },
 
   // Assignments.
@@ -89,13 +202,22 @@ export const PATTERNS: readonly Pattern[] = [
   {
     kind: 'api_key',
     find: new RegExp(`(?<![A-Za-z\\d])(?:\\w{1,40}_)?${SECRET_WORD}${ASSIGN}${VALUE}`, 'gi'),
-    accept: looksRandom,
+    accept: isOpaque,
   },
   {
     kind: 'token',
     find: new RegExp(`(?<![A-Za-z\\d])(?:\\w{1,40}_)?${TOKEN_WORD}${ASSIGN}${VALUE}`, 'gi'),
-    accept: looksRandom,
+    accept: (s, m) => isOpaque(s) && !OTHER_TOKEN.test(m[0]),
   },
+  // In code and settings any name can end so. A colon counts there only when a quote stands on one of its sides.
+  ...ENDINGS.map(([kind, ending]): Pattern => ({
+    kind,
+    find: new RegExp(
+      `(?<![\\w-])(?:[A-Za-z][\\w.-]{0,60}?)?(?:${ending})(?:\\s{0,3}(?::=|=>?(?!=))\\s{0,3}|\\\\{0,3}["']\\s{0,3}(?::|=>)\\s{0,3}|:\\s{0,3}(?=\\\\{0,3}["']))${VALUE}`,
+      'gi',
+    ),
+    accept: isValue,
+  })),
 
   { kind: 'card_number', find: /(?<![\w.,-])\d(?:[ -]?\d){12,18}(?![\w]|[.,-]\d)/g, accept: isCard },
 
@@ -117,11 +239,35 @@ export const PATTERNS: readonly Pattern[] = [
   },
 ];
 
-/** A name in JSON whose text value is a secret whatever it looks like. */
-export const SECRET_NAMES: readonly [RegExp, RedactKind][] = [
-  [/^(?:password|passwd|passphrase|pass|pwd)$/i, 'password'],
-  [/^(?:api_?key|client_?secret|secret|secret_?key|secret_?access_?key)$/i, 'api_key'],
-  [/^private_?key$/i, 'private_key'],
-  [/^(?:access|refresh|id|bearer|session|auth)_?token$|^(?:authorization|cookie|set-cookie)$/i, 'token'],
-  [/^(?:otp|one_?time_?code|verification_?code)$/i, 'one_time_code'],
+interface SecretName {
+  name: RegExp;
+  kind: RedactKind;
+  /** Which values are secrets; every text when it is missing. */
+  accept?: (value: string) => boolean;
+  /** A number under this name is a secret too. */
+  numbers?: boolean;
+}
+/** The names in JSON whose value is a secret. */
+export const SECRET_NAMES: readonly SecretName[] = [
+  { name: /^(?:password|passwd|passphrase|passcode)$/i, kind: 'password', numbers: true },
+  { name: /^(?:pass|pwd)$/i, kind: 'password' },
+  {
+    name: /^(?:x[_-])?(?:api[_-]?key|client[_-]?secret|secret|secret[_-]?key|secret[_-]?access[_-]?key)$/i,
+    kind: 'api_key',
+  },
+  { name: /^private[_-]?key$/i, kind: 'private_key' },
+  {
+    name: /^(?:(?:access|refresh|id|bearer|session|auth|bot)[_-]?token|(?:proxy-)?authorization|(?:set-)?cookie)$/i,
+    kind: 'token',
+  },
+  {
+    name: /^(?:otp|one[_-]?time[_-]?(?:code|password)|verification[_-]?code)$/i,
+    kind: 'one_time_code',
+    numbers: true,
+  },
+  ...ENDINGS.map(([kind, ending]) => ({
+    name: new RegExp(`(?:${ending})$`, 'i'),
+    kind,
+    accept: isValue,
+  })),
 ];
