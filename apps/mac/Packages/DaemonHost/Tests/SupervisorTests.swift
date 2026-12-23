@@ -65,6 +65,8 @@ private final class Bench: Sendable {
     launcher.last.end(DaemonExit(code: 1, failure: failure))
     let why = "Xinu Bot stopped at the step store. store: the database is damaged"
     await b.reaches(.down(why))
+    // The notice goes out just after.
+    await until { !b.box.notices.withLock { $0.isEmpty } }
     #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
     clock.advance(3600)
     #expect(launcher.count == 5)

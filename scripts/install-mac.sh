@@ -9,6 +9,7 @@ set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 APPLICATIONS=/Applications
 SUDO=/usr/bin/sudo
+PGREP=/usr/bin/pgrep
 
 here=$(cd "$(dirname "$0")" && pwd)
 fail() {
@@ -30,7 +31,7 @@ mkdir "$work/mount"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$work/image.dmg"
 if [ -d "$work/mount/Xinu Host.app" ]; then name='Xinu Host'; else name='Xinu Bot'; fi
 # Every account of this Mac opens the one copy in the Applications folder.
-if pgrep -qx "$name"; then fail "$name is open, here or under another account. Quit it first"; fi
+if "$PGREP" -qx "$name"; then fail "$name is open, here or under another account. Quit it first"; fi
 
 target="$APPLICATIONS/$name.app"
 [ ! -L "$target" ] || fail "$target is a link"

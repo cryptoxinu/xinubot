@@ -51,6 +51,8 @@ case "$*" in
 esac`,
   );
   program('gh', `[ "$(cat '${at('bad')}' 2>/dev/null)" != provenance ] && [[ "$*" == *${COMMIT}* ]]`);
+  // What is open on the Mac of a test is not its business.
+  program('pgrep', `[ "$(cat '${at('bad')}' 2>/dev/null)" = open ]`);
   // An account of a test may be no administrator, and gives nothing to root.
   program(
     'sudo',
@@ -63,6 +65,7 @@ exec "$@"`,
     const text = readFileSync(join(ROOT, 'scripts', name), 'utf8')
       .replace(/^CODESIGN=.*$/m, `CODESIGN='${at('bin/codesign')}'`)
       .replace(/^GH=.*$/m, `GH='${at('bin/gh')}'`)
+      .replace(/^PGREP=.*$/m, `PGREP='${at('bin/pgrep')}'`)
       .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
       .replace(/^APPLICATIONS=.*$/m, `APPLICATIONS='${at('Applications')}'`);
     writeFileSync(at('scripts', name), text);
@@ -117,6 +120,8 @@ for (const kind of ['host', 'clientMac'] as const) {
       assert.match(r.text, new RegExp(`verify-release: ${check}: `));
       assert.deepEqual(readdirSync(app), ['old'], 'nothing was replaced');
     }
+    l.bad('open');
+    assert.match(l.run('install-mac.sh', image).text, /is open, here or under another account/);
     l.bad('administrator');
     assert.match(l.run('install-mac.sh', image).text, /not an administrator/);
     assert.deepEqual(readdirSync(app), ['old']);
