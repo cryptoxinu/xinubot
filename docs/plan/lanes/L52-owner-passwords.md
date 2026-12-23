@@ -13,8 +13,9 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 ## Goal
 
 Signing in stops being the owner's chore without anything reading Apple Passwords. On a sign-in card the owner picks
-the login from the system's own AutoFill with one touch; chosen logins come over in one pass with the system's export;
-and a login that stopped working is repaired by the same touch. Each account is "Ask me" or "By itself", set with the
+the login from the system's own AutoFill with one touch, for that one use. A login is kept only when the owner ticks
+"Keep it"; several chosen logins come over with Apple's own transfer of selected entries, never as a file; and a
+login that stopped working is repaired by the same touch. Each kept account is "Ask me" or "By itself", set with the
 one signature that saves it.
 
 ## Read first
@@ -36,7 +37,8 @@ Only these. Do not load the rest of the plan.
 
 - The sheet "Fill from Passwords" in both apps, with fields the system's AutoFill fills, and its path to the helper.
 - "Keep it": saving a login with its setting in one signature; the settings "Ask me" and "By itself".
-- "Bring them over": receiving a credential exchange in the apps if E12 passed, and reading an exported file.
+- "Bring them over": receiving Apple's transfer of the entries the owner selected, if E12 passed for it; otherwise
+  "Add logins", the sheet used once for each login with one signature at the end.
 - The `login_repair` card. The rule that no bot creates, changes or resets a password.
 - The amendments to L18 that this brief lists under "Interfaces".
 
@@ -50,6 +52,8 @@ Only these. Do not load the rest of the plan.
 | Apple's extension in the bot's Chrome; a shared group with a second Apple Account | nobody (D61) |
 | Offering our logins to the system's AutoFill; saving new passwords for the owner | nobody: the extension offers nothing |
 | Passkeys: importing, creating or using one | nobody; "Later" in D61 |
+| Reading an exported password file | nobody: such a file holds every login and its second factors, and a copy may already have synced (R-194) |
+| Taking a code seed or any other second factor from a transfer; storing the Apple Account, a password manager's login or a recovery key | nobody: these stay with the owner |
 
 ## Interfaces
 
@@ -77,8 +81,9 @@ only when its subject names an account whose `site_login` it holds with `signIn:
 
 - `LoginSheet`: two fields of the app's own with the system's content types for a user name and a password, a field
   for a one-time code when asked, "Sign in", and "Keep it for {bot}" with the setting. The origin is shown in full.
-- `BringOver`: the list a transfer produced, held in memory; and the receiving side of the exchange in the app, with
-  an extension target `XinuCredentials` that declares the exchange and offers no credential to AutoFill.
+- `BringOver`: the list a transfer of selected entries produced, held in memory; and the receiving side of the
+  exchange in the app, with an extension target `XinuCredentials` that declares the exchange and offers no
+  credential to AutoFill. `AddLogins`: the same list filled by `LoginSheet`, one login at a time.
 - Cards: `login_repair` (account label, origin, "Fill from Passwords").
 
 **Module:** none new in the daemon: the route and the term are added to `credentials` (L18a).
@@ -95,16 +100,18 @@ only when its subject names an account whose `site_login` it holds with `signIn:
    queued: the sheet stays open.
 4. The daemon hands each value to the helper at once (`system.secret_put`) and keeps none. The fill then runs as in
    L18a, rules 7 to 20, under the hold `fill`.
-5. Without "Keep it" the helper deletes the fields when the fill has ended, in every outcome, and the action is the
-   owner's own sign-in: no approval is asked, since the owner just made it.
+5. "Keep it" is unticked at every opening of the sheet, under full access too. Without it the helper deletes the
+   fields when the fill has ended, in every outcome, and the action is the owner's own sign-in: no approval is
+   asked, since the owner just made it.
 6. With "Keep it" the sheet shows rule 9 before "Sign in".
 7. The sheet covers itself when the app leaves the foreground and clears its fields after 2 minutes or on close.
 8. In the view of the page the owner may still type by hand; that path is L17's and stores nothing.
 
 ### Saving a login
-9. **One sheet, one signature.** It shows the site and exact origin, the bot, the setting, the code source ("None",
-   the stored seed, or one named mailbox or chat with its sender), uses a day for "By itself", and on the first
-   sheet ever the sentence of accepted risk 14. "Save" signs the `site_login` body and, for "By itself", the term.
+9. **One sheet, one signature.** It shows the site and exact origin, the bot, the setting, the code source ("I type
+   it", or one named mailbox or chat with its sender, which is L18b's and is never chosen by itself), uses a day
+   for "By itself", and on the first sheet ever the sentence of accepted risk 14. "Save" signs the `site_login`
+   body and, for "By itself", the term.
 10. The setting offered first is "Ask me". With full access in force (R-163, R-196) it is "By itself" for the category
     `ordinary` (R-196). A bank and the main mail account show "Ask me" only, and only on a sheet for that one
     account, opened by the owner from the account's page. The Apple Account and a password manager cannot be saved.
@@ -121,13 +128,13 @@ only when its subject names an account whose `site_login` it holds with `signIn:
     uses of each day.
 
 ### Bring them over
-15. If E12 passed: the owner starts the export in Passwords and picks Xinu Bot. The app receives the data through
-    the system's import call, in memory.
-16. Otherwise, and always as a second way: the owner exports chosen logins to a file and opens it with "Bring over
-    from a file". The app reads it once, in memory, and then offers to delete the file; it reminds once if the file
-    still exists a minute later.
-17. The list shows title and site for each login, and whether it carries a code seed. It never shows, logs or stores
-    a password. Passkeys, cards, notes and Wi-Fi entries are counted and dropped.
+15. If E12 passed for it: the owner starts "Export Data to Another App" in Passwords, selects entries there and
+    picks Xinu Bot. The app receives those entries through the system's import call, in memory. If the system
+    offers only the whole store and no selection, this way is not built.
+16. Otherwise: "Add logins". The owner taps "Add another" and picks one login from the system's AutoFill, as in
+    rule 2; it joins the list. No file is ever read, and the app has no command that opens one.
+17. The list shows title and site for each login. It never shows, logs or stores a password. Passkeys, code
+    seeds, recovery keys, cards, notes and Wi-Fi entries of a transfer are counted and dropped unread.
 18. Nothing is ticked at first. The owner ticks logins; "all ordinary sites" ticks those whose origin is on no
     refused list. Each ticked login gets a bot and a setting by rule 10.
 19. "Save" sends the ticked fields by rule 3, one account at a time, and signs one body that lists every
@@ -169,8 +176,9 @@ apps/mac/Packages/Credentials/            (FieldsDigest, the amended ReleaseChec
 | `save.digest_bound` | integration, Swift | A signature for another origin, category or digest stores nothing; fields without a signature are deleted after 5 minutes |
 | `setting.table` | unit | Every category against `ask` and `self`, with and without full access: the bank and the main mail account are never `self`; the two refused categories are never stored |
 | `self.term_only` | integration | A release under `self` needs the term; another bot, space or account, a page of another origin, a page with no sign-in form, and a tainted context with the sentence unticked each ask or are refused (ST-125) |
-| `bring.memory_only` | UI and integration | 30 logins in: titles and sites shown, 0 passwords in any store; unticked ones are gone when the list closes; passkeys dropped |
-| `bring.file_once` | UI | The file is read once and the delete is offered; a second read needs the owner's pick again |
+| `bring.memory_only` | UI and integration | 30 logins in: titles and sites shown, 0 passwords in any store; unticked ones are gone when the list closes; passkeys and code seeds dropped unread |
+| `bring.no_file` | unit and UI | The app declares no document type for a password export and has no code path that reads one; a CSV opened with the app is refused |
+| `keep.starts_off` | UI | "Keep it" is unticked at every opening, with and without full access; a fill without it leaves no field in the helper |
 | `repair.card` | integration | Two rejections raise one card; the refill updates the fields and needs one signature |
 | `hard.password_change` | integration | 40 pages and controls that change, reset or create a password, in four languages: blocked for the bot, by reference and by pixel |
 | `no_injected_sign_in` | integration | A page, a mail and a file that each name an account and beg for a sign-in cause no `sign_in` action (ST-126) |
@@ -184,7 +192,7 @@ apps/mac/Packages/Credentials/            (FieldsDigest, the amended ReleaseChec
 | `scan.recorded_run`, `sheet.fields_only`, `bring.memory_only` | Pull request | 0 hits for any canary in any store |
 | `self.term_only`, `setting.table`, `no_injected_sign_in` | Pull request | 0 releases outside a term; 0 sign-ins caused by outside text |
 | With the owner, a login made for the test: fill from Passwords on iPhone and on the Mac; keep it; change the password at the site; repair | Local | At most 4 taps and one Face ID from the card to signed in, on each device; the repair is one card and one touch |
-| The same with "Bring them over", by the way E12 left | Local | The test login arrives; nothing else of the export is kept |
+| The same with "Bring them over" or "Add logins", by the way E12 left | Local | The test login arrives; nothing else is kept; no file exists at any step |
 | `pnpm test:area policy`, `pnpm check` | Pull request | Green |
 
 ## Security requirements
@@ -196,7 +204,7 @@ apps/mac/Packages/Credentials/            (FieldsDigest, the amended ReleaseChec
 | SEC-052 to SEC-054 | L18a's fill, unchanged, also for a login from the sheet. |
 | SEC-239 | Rules 1 to 3; no interface of Passwords is called; `sheet.fields_only`. |
 | SEC-240 | Rules 9 and 11; `save.digest_bound`. |
-| SEC-241 | Rules 15 to 20; `bring.memory_only`, `bring.file_once`. |
+| SEC-241 | Rules 5 and 15 to 20; `bring.memory_only`, `bring.no_file`, `keep.starts_off`. |
 | SEC-242 | Rule 23; `hard.password_change`. |
 | SEC-243 | Rule 24; `no_injected_sign_in`. |
 
@@ -216,5 +224,5 @@ apps/mac/Packages/Credentials/            (FieldsDigest, the amended ReleaseChec
 | Uses a day under "By itself" | 4 for each account |
 | The main mail account | The one the owner marks; at most one in each space |
 | Known bank and password-manager origins | The helper's compiled list of L18a, which the owner can extend |
-| An exported file with a column the app does not know | Ignored; the count is shown |
-| The extension when E12 failed | Not built |
+| The extension when E12 failed for the transfer | Not built; "Add logins" is the way |
+| A transfer that carries more than the owner selected | The whole transfer is dropped and the owner is told; "Add logins" is offered |

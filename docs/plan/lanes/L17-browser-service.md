@@ -4,11 +4,27 @@
 |---|---|
 | Phase | 4; built in Phase 3, before L22 to L24, if the E5 condition holds |
 | Size | L |
-| Needs | E3, L06, L08, L09a, L16, L36a |
-| Unblocks | L18a, L25b |
+| Needs | E3, L06, L08, L09a, L16, L36a, L54a |
+| Unblocks | L18a, L25b, L52 |
 | Branch | `lane/L17-browser-service` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Amended by R-194 to R-199
+
+The text below stands except where this table says otherwise. Where they differ, this table and the rulings win.
+
+| In this brief | Becomes |
+|---|---|
+| "Live view", rules 34 to 37; the socket `WS /live/{leaseId}` and its messages; the `Surface` `live-view`; the lease kind `live_view`; the control session of 15 minutes | Gone. The view, the hand-over and the screen are L54a's. This lane registers the browser with `Computers` as the source `browser`, one computer for each space, and passes the view suite of `06-verification.md`, section 4.16, on it |
+| What the source gives | `frames` from Chrome's own screencast, as JPEG, only while a stream is open; `input` through Chrome's input calls; `thumbnail`; `changedSince` with the origin of each tab; `signedIn`, true when the space's profile holds a signed-in site; the scope `limited`, in which the owner's input reaches only tabs of the public context and a tab whose challenge is pinned |
+| Agent actions and control | Every result of `browser` that observes carries `gen`; `act` and `download` name the `gen` they saw and go through `ControlGate.agentAct`. While the holder is not `agent`: `owner_in_control` (R-199) |
+| `hold` | Unchanged. Under `fill` the stream sends a dark frame to every viewer |
+| "Tier 0" | Is called "by hand". The `sign_in` card also offers "Fill from Passwords" once L52 is built (R-194) |
+| The classifier of controls (rule 20 onward) | Gains two hard blocks: `hard.sign`, a control that signs, certifies, initials or accepts for the owner (R-193), and `hard.password_change`, a page or control that creates an account or creates, changes or resets a password or a passkey (R-194). The owner does these by hand in the view |
+| Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite on the browser source; ST-26 as amended, ST-128 to ST-131 |
+| The pinned challenge | Unchanged. A take of the challenge tab needs no signature; the owner's input ends when the challenge is gone |
+
 
 ## Goal
 

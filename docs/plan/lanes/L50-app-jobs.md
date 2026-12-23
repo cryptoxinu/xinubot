@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L50a: 4. L50b: 4. L50c: 5 |
 | Size | L50a: L. L50b: M. L50c: S |
-| Needs | L50a: E10, L08, L23, L30a. L50b: L50a. L50c: L29, L30b, L50b |
+| Needs | L50a: E10, L08, L23, L30a, L45a. L50b: L45b, L50a. L50c: L29, L30b, L50b |
 | Unblocks | L50a: L50b, L51a. L50b: L50c. L50c: nothing |
 | Branch | `lane/L50a-app-jobs`, `lane/L50b-office-and-iwork`, `lane/L50c-screen-route` |
 
@@ -21,8 +21,8 @@ peace: nothing comes to the front, nothing of theirs is touched, and one click s
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L50a, the router, PDF by library, Acrobat by its interface | 4 | E10, L08, L23, L30a | 1 to 30 | all but those below | first table | "Gate, L50a" |
-| L50b, Office, iWork, Preview and enrolled Shortcuts | 4 | L50a | 31 to 36 | `Recipes/{Word,Excel,PowerPoint,Pages,Numbers,Keynote,Preview,Shortcuts}`, their rows and fixtures | second table | "Gate, L50b" |
+| L50a, the router, PDF by library, Acrobat by its interface | 4 | E10, L08, L23, L30a, L45a | 1 to 30 | all but those below | first table | "Gate, L50a" |
+| L50b, Office, iWork, Preview and enrolled Shortcuts | 4 | L45b, L50a | 31 to 36 | `Recipes/{Word,Excel,PowerPoint,Pages,Numbers,Keynote,Preview,Shortcuts}`, their rows and fixtures | second table | "Gate, L50b" |
 | L50c, the screen route | 5 | L29, L30b, L50b | 37 to 40 | `daemon/src/app-jobs/screen.ts`, its rows | third table | "Gate, L50c" |
 
 ## Read first
@@ -31,8 +31,8 @@ Only these. Do not load the rest of the plan.
 
 - `08-rulings.md` R-013, R-016, R-020 (steps 1 to 7), R-022, R-023, R-026, R-066, R-101, R-103, R-190, R-191, R-192
 - `03-decisions.md` D60; `02-architecture.md` sections 3.2 and 10 ("Apps")
-- `04-security.md` SEC-020, SEC-024, SEC-031, SEC-057, SEC-059, SEC-060, SEC-061, SEC-107, SEC-230 to SEC-234; ST-120,
-  ST-121
+- `04-security.md` SEC-020, SEC-024, SEC-031, SEC-057, SEC-059, SEC-060, SEC-061, SEC-107, SEC-230 to SEC-234,
+  SEC-255; ST-120, ST-121, ST-133
 - `07-contracts.md` sections 2 (`app_jobs`, `actions`, `leases`), 3 (`app_job.changed`), 4 (`GET /apps`,
   `GET /app-jobs`, `POST /app-jobs/{id}/run-now`, `/stop`), 6 (`app_job`), 7 (`Subject.app`, `Formats`, `DaemonModule`),
   8 (`apps`, `docs`, `files`), 9 (`app_busy`, `route_unavailable`), 11 (the rows on app jobs)
@@ -54,12 +54,13 @@ Only these. Do not load the rest of the plan.
 
 | Do not add | Owner |
 |---|---|
-| Reading and writing Word, Excel and PowerPoint files by library; spreadsheets as data | The documents lane of R-170 onward, through the port `Formats` |
+| Reading and writing Word, Excel and PowerPoint files by library; spreadsheets as data; filling a PDF form and choosing pages by library (`doc.pdf`) | L45 (R-170), through the port `Formats`. The kinds `pdf.pages`, `pdf.combine`, `pdf.split`, `pdf.form_read` and `pdf.form_fill` have L45's code as their library row; this lane adds only the read-back and the Acrobat row |
+| What L45 answers with `needs_app` (a change that moves cells, a value only the app can calculate) | Here: it becomes `excel.recalculate` or a job of L50b, and L45 reads the result back |
 | Making a document from an idea, templates, versions | L51 |
 | Clicking in a window, the agent cursor, app grants for the screen | L29 |
 | Node pairing, trust and routing | L30a |
 | A recipe written, changed or chosen by a model; an operation that takes script text | nobody (SEC-057) |
-| Signing, certifying or accepting for the owner, on any route | nobody (R-193, rule 8) |
+| Signing, certifying or accepting for the owner, on any route | nobody (R-193, rule 9) |
 | A vendor's cloud interface | nobody at launch (R-190) |
 
 ## Interfaces
@@ -136,6 +137,12 @@ interface RouteRow { kind: JobKind; route: Route; app?: string /* bundle id */; 
    is online, and every `needs` holds there. The first usable row wins. When a later row could run now and an earlier
    one must wait, the job waits for the earlier one only if that row is one of the four Acrobat-first kinds (R-190);
    otherwise the later row runs.
+2a. **A file from outside.** When any input carries `untrusted`, only rows of the route `library` are usable, and
+   rows whose machine is a bot's own computer (R-220 onward), where nothing of the owner is signed in and the network
+   is the proxy's; the launch table has none of the second kind. No row of an app in the installation's account or
+   on a Mac of the owner is tried, for any kind, and `pdf.form_fill` with a private value never runs in an app for
+   such a file. The four Acrobat-first kinds do not wait for Acrobat here. If nothing is usable the route is
+   `owner`: the card names the file and opens it for the owner, who may do the job by hand.
 3. No usable row and no waiting row: `route_unavailable`, with the reason of each row, and the route `owner` raises a
    `notice` that names the file and the job.
 4. `attended` holds when the owner's own message in this conversation, at most 30 minutes old, asked for the work.
@@ -208,6 +215,14 @@ interface RouteRow { kind: JobKind; route: Route; app?: string /* bundle id */; 
     the table. Otherwise `pdf.redact` has the Acrobat row alone, and without Acrobat it is `route_unavailable`.
 26. `pdf.sanitize` and `pdf.text_edit` have no library and no script row at launch; L50c gives them the screen.
 27. `pdf.sign_prepare` adds an empty signature field or leaves the form as it is, and nothing else. No kind signs.
+27a. **The installation's own account (R-192).** On the host every app runs inside the installation's standard
+    account. An administrator installs and updates it for the whole Mac; `apps.list` reports an app that this
+    account cannot start as `unavailable`. The owner signs in to Acrobat, and to Office if wanted, inside that
+    account, in the vendor's own window, by hand, once; that sign-in is one activation of the owner's plan. No
+    recipe opens an account, sign-in, licence or purchase window, and the helper holds no vendor password. The
+    account must be logged in for a script row to be usable; before that the row answers `locked`. The Automation
+    permission and Acrobat's script file are that account's. Rules 12 to 14 apply only on a Mac where the owner
+    works, which the host's account never is.
 28. Acrobat's rows need `signed_in`. A sign-in window of Acrobat is a dialog of rule 19; the owner gets one notice.
 29. Before the first Acrobat script job the "Apps" screen must hold the date of the owner's reading of Adobe's terms.
     "Set up Acrobat" on that screen lists the four steps of R-192 for the Mac chosen as its home, each with a check
@@ -256,6 +271,7 @@ daemon/test/app-jobs/   daemon/test/fixtures/documents/   evals/live/app-jobs/
 | `route.acrobat_first` | unit | The four kinds wait for Acrobat; every other kind takes the row that can run now |
 | `recipe.no_script_text` | unit, Swift | No helper operation has a parameter that reaches Apple event source or `do script` text; a canary in every string argument appears in no event's script field (ST-120) |
 | `job.copies` | integration (Mac) | With a fixture document open and edited in the app, 20 jobs leave it open, unsaved and unchanged; no file outside the job folder is opened |
+| `untrusted.library_only` | integration | For every kind, an input marked `untrusted` reaches no recipe on any machine: the plan is `library`, or `owner` with the reason; a form fill with a private value in an app is refused; the same file without the label takes the app's row (ST-133) |
 | `job.read_back` | integration | For each kind a correct output passes, and an output with one planted fault (a page missing, a string left under a black box, a wrong field) fails or is `unverified` (ST-121) |
 | `quiet.front`, `quiet.wait` | integration (Mac) | 50 jobs with another app in front: the front app and the pointer never change, no window of the job's app is on screen; a job waits while the app is in front and runs on "Run now" |
 | `quiet.stop` | integration (Mac) | Stop during each recipe: ended within 2 seconds, no document of the owner closed, a bot-started app quit, the folder gone |
@@ -305,6 +321,7 @@ daemon/test/app-jobs/   daemon/test/fixtures/documents/   evals/live/app-jobs/
 | SEC-057, SEC-060, SEC-230 | Rules 1, 6 and 34; recipes are fixed code and arguments are data; `recipe.no_script_text`. |
 | SEC-059, SEC-061 | `docs` and `apps` are namespaces with one switch each; the Automation prompt for an app appears only on the guide's row (L53). |
 | SEC-231 | Rules 7 to 9; `job.copies`. |
+| SEC-255 | Rule 2a; `untrusted.library_only`. |
 | SEC-232 | Rule 10 and the table; `job.read_back`. |
 | SEC-233 | Rules 12 to 22; the `quiet.*` tests. |
 | SEC-234 | Rules 22, 29 and 31; `home.one`, `office.attended`. |

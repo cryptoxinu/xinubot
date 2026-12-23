@@ -2,13 +2,28 @@
 
 | | |
 |---|---|
-| Phase | 6 |
-| Size | M |
-| Needs | L29 |
-| Unblocks | the macOS guest tier of L31, L33 |
-| Branch | `lane/L30-nodes` |
+| Phase | L30a: 4. L30b: 5, after L29 |
+| Size | L30a: M. L30b: S |
+| Needs | L30a: L08, L35a. L30b: L29, L30a |
+| Unblocks | L30a: L50a, L30b. L30b: L50c, the macOS guest tier of L31, L33 |
+| Branch | `lane/L30a-nodes`, `lane/L30b-node-screen` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Amended by R-191: two slices
+
+The owner's other Mac takes part from Phase 4, without its screen, so that app jobs can run where the owner's apps
+are. The screen follows with L29.
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L30a, the node | 4 | L08, L35a | 1 to 5, 7 to 15, 17 to 20, 23 to 27; in rule 16 the part on queued calls | all but those of L30b | all but those that name the screen or a desktop lease | the gate below without its desktop rows |
+| L30b, the node's screen | 5 | L29, L30a | 6, 21, 22; in rule 16 the desktop lease and the cursor; registration with L29's `MachineDirectory` and of the node's screen as a source of the view (R-197) | the `desktop` routing and the screen grant | those that name the screen or a desktop lease | the desktop rows of the gate; node isolation tests |
+
+In L30a the registry of machines is `NodeRegistry` alone; `MachineDirectory` is joined in L30b. The namespace `apps`
+of L50a, which reaches only a job's own folder in the helper's container, joins what a node may offer; `files`, a
+shell, Apple data, a browser and credentials stay in the "Never" column.
+
 
 ## Goal
 The owner's other Mac is the machine on which desktop control runs, because the host is normally locked. A **node** is

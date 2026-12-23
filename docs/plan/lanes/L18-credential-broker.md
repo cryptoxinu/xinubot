@@ -10,6 +10,23 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## Amended by R-194 and R-195
+
+The three tiers and their two signed switches are replaced by two settings for each account, "Ask me" and "By itself",
+chosen with the one signature that saves the login. The fill, the dark hold, the origin and field checks and the
+helper's release stand as written. The table of what changes, rule by rule, is in `L52-owner-passwords.md`, under
+"Interfaces"; in short:
+
+| In this brief | Becomes |
+|---|---|
+| `cred.tier1`, `cred.tier2`, rules 1 and 27, "each slice ships switched off" | Gone. The audits of L18a and L18b gate the code. A login is served once its signed `site_login` body exists |
+| `accounts.tier` | `accounts.config.signIn`: `hand`, `ask`, `self`; `config.category`: `ordinary`, `bank`, `primary_mail` |
+| Tier 1; Tier 2 | "Ask me": rule 2 holds. "By itself": a term of a mandate (R-153) with its count a day and its own sentence on outside content |
+| Rule 5 and the banned kinds | The Apple Account and a password manager's own login are never stored. A bank and the main mail account are "Ask me" only, each on a sheet of its own |
+| The signed acceptance of accepted risk 14; rules 28 to 31 | One sentence on the first save sheet. A notice for each of the first five uses of a login under "By itself" |
+| Where a login comes from | The secure form, as before, and the sheet of L52: the system's AutoFill into the app's own fields. A code seed is never taken from a transfer (R-194) |
+
+
 ## Goal
 
 A bot can sign in to a site the owner chose without any model, log or screenshot ever holding the password. A stored

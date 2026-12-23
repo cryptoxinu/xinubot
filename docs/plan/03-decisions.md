@@ -1012,7 +1012,9 @@ the reason for each.
 **Decision (R-190 to R-192).** A bot names a job, code picks the route: a library with no app, then the app's own
 documented interface through a fixed recipe in the helper, then the app's window through the `computer` tool, then the
 owner. A row is in the route table only after it did the job ten times in ten on fixtures with a correct read-back, for
-that app version. Each app has one home Mac. The owner's own Mac joins as a node in Phase 4, without the screen.
+that app version. Each app has one home Mac. The owner's own Mac joins as a node in Phase 4, without the screen. On
+the host an app runs inside the installation's own standard account, where the owner signed in to it once. A file from
+outside never opens in an app of the owner: it takes the library, or an app inside a bot's own computer.
 
 **What was found** (2026-12-23; the dictionaries were read on a Mac with the apps installed, without opening a
 document; Adobe's and Microsoft's public pages were read the same day).
@@ -1031,6 +1033,12 @@ document; Adobe's and Microsoft's public pages were read the same day).
   the standard suite only. **Shortcuts** has one command: run a shortcut by name.
 - **Asking macOS for a dictionary can start the app.** It started two apps during this reading. So the table is compiled
   at build time and nothing probes at run time.
+- **The host has no Acrobat today.** R-192 lists what the owner does there once, and what the library does without it:
+  every PDF job but finding form fields, changing text in place and sanitising, with a plainer layout for PDF to Word
+  and Excel.
+- **Adobe's software terms** (2024-06-18, still current on 2026-12-23), section 1.4(B): "you must not: (1) host or
+  stream the Software; (2) allow third parties to access the Software remotely". They do not say whether the owner
+  watching their own Acrobat from their own phone is streaming.
 - **Licences:** R-192 states them. In short: Acrobat, one home, the owner's own requests and signed automations;
   Office's interface only for a request the owner made in that conversation.
 
@@ -1045,19 +1053,29 @@ document; Adobe's and Microsoft's public pages were read the same day).
   cannot be sure what happens on the other. One home is the rule that can be tested.
 - **Wake the owner's Mac for a job.** A machine that starts by itself is a surprise; the job waits or the library does
   it.
+- **Show Acrobat's window in the view from the start.** The terms do not clearly allow it. The window stays out of
+  the picture until the owner removes that mark, after reading the terms or with Adobe's written answer. The script
+  route shows no window anyway.
+- **Open a file from outside in the owner's Word or Acrobat, with macros off.** Such apps still fetch templates,
+  pictures and form targets by themselves, past the proxy. The library does the job, or the owner opens the file.
 - **Desktop control first in Phase 6, as before.** It stays the last route, and still moves to Phase 5, because the
   window is the only way to seven Acrobat jobs.
 
 **Weak.** Whether a script route works on a locked Mac, starts hidden every time, and is spared the Office file-access
-prompt is not documented anywhere and is measured by spike E10. A row that fails is not in the table.
+prompt is not documented anywhere and is measured by spike E10. A row that fails is not in the table. Whether a
+sign-in inside a second macOS account of the same Mac counts as a second activation is not stated by Adobe; E10 records
+what the account page shows. Most PDFs the owner receives come from outside, so Acrobat's better conversion serves the
+owner's own files, and received files get the library's plainer result until a bot's own computer can hold the app.
 
 **Revisit when.** A vendor publishes an interface for a window-only job, or forbids the script route in plain words.
 
 ## D61. Apple Passwords through the system's own doors; two sign-in settings
 
-**Decision (R-194, R-195).** Nothing reads Apple Passwords. The owner fills a login from it into two fields of our own
-app with the system's AutoFill, brings chosen logins over with the system's export, and repairs a stored login the same
-way. A site account is "Ask me" or "By itself". The broker of D21, its fill and its checks stay.
+**Decision (R-194, R-195).** Nothing reads Apple Passwords. In this order: the owner signs in by hand in the view;
+fills one login from Passwords into two fields of our own app with the system's AutoFill, for one use, kept only with
+the tick "Keep it", which starts off; brings several over with Apple's transfer of selected entries; and repairs a
+stored login by the same fill. No exported file is read. Passkeys, second factors and master accounts stay with the
+owner. A kept site account is "Ask me" or "By itself". The broker of D21, its fill and its checks stay.
 
 **What each way breaks on.**
 
@@ -1066,12 +1084,13 @@ way. A site account is "Ask me" or "By itself". The broker of D21, its fill and 
 | A public interface to Passwords | None. The app has no dictionary; the command-line keychain tool does not reach these items; the password request of an app is limited to that app's own associated domains | It does not exist |
 | AutoFill into our own fields | Documented and stable: a field marked as user name or password offers the system's picker after Face ID or Touch ID | The owner must be there. The system suggests the right login at once only for an app's own domains, so the owner searches by a few letters |
 | Credential exchange (`ASCredentialImportManager`, version 26 and later of both systems) | Documented. The receiving app needs a credential provider extension that declares the exchange. It is started in Passwords, by the owner, and writes no file | Each time is the owner's act. A report on Apple's forum says a third-party app was not offered in the list; whether a build signed for the owner's devices is offered is spike E12 |
-| Export to a file, then import | Works today, for one login or all | The file is not encrypted, so the app reads it once and asks to delete it. No passkeys |
+| Export to a file, then import | Works today, for one login or all | Not used. The file is plain text and holds every login with its second factors; a copy may already have synced or been backed up before the app could delete it |
+| "Add logins": AutoFill once for each login, one signature at the end | Needs only AutoFill | One pick for each login. It is the next best way if the transfer of selected entries fails E12, and it needs no file |
 | A shared group with an Apple Account of the bot's | Sharing between two Apple Accounts works | The bot's side still has nothing to read it with, and it needs a second Apple Account with a session of its own |
 | Apple's extension in the bot's Chrome | Works for a person | Asks for a six-digit code, shown by the system, at each start of Chrome or every few hours; needs an unlocked session; its fill needs a click in its own window; and it opens the whole vault to the bot's browser |
 | AutoFill in the owner's own browser with Touch ID | Works for the owner | The session is then in the owner's browser, which the bot does not use and must not copy from |
 | Passkeys | Bound to the system and the site | Not usable by a bot. Signing in across devices needs the phone near the Mac that shows the page |
-| Verification codes of Passwords | Shown to the owner only | A seed is readable only if the export holds it |
+| Verification codes of Passwords | Shown to the owner only | A seed is a second factor and is never taken over. The owner types the code, or names one mailbox or chat for that account |
 
 **Compared with the three tiers.** They cost the owner a signed acceptance of a risk, a second signed switch, an
 approval for every use at the middle stage, a sheet for each account at the last one, and a notice after every use.
@@ -1084,19 +1103,25 @@ login is saved.
   next system version may close.
 - **Make Xinu Bot the owner's password manager.** The system saves a new password in one place. The owner keeps
   Passwords.
-- **Import passkeys.** A copied passkey is the owner's own key in a second place.
+- **Import passkeys or code seeds.** A copied passkey or seed is the owner's own key in a second place, and with the
+  password beside it the second factor protects nothing.
+- **Read an exported password file once and delete it.** It holds everything, also what the owner did not choose.
+- **"Keep it" ticked from the start.** Storing is then the owner's own choice each time, also under full access.
 - **Keep a separate signed switch for unattended use.** The owner already decides for each account.
 
 **Weak.** Drift is repaired and not prevented: the first sign-in after the owner changed a password fails once.
-"Bring them over" by exchange rests on E12. A site that only takes a passkey needs the owner each time its session ends.
+"Bring them over" rests on E12, also on whether Passwords lets single entries be selected for the transfer. A site
+that only takes a passkey needs the owner each time its session ends. "By itself" holds in front of a page, which is
+outside content: accepted risk 30 states what a misled bot can then do, and the owner can untick that sentence.
 
 **Revisit when.** Apple publishes a delegated or read interface for Passwords, or E12 fails on both systems.
 
 ## D62. One interface for the view; one holder with a counter
 
 **Decision (R-197 to R-199).** The view of a bot's computer is written against `ComputerSource` and the browser is its
-first source. Control has one holder and a counter that the place delivering input judges. Taking over needs one tap and
-has no time limit; handing back makes the bot look again. Nothing of the owner's time in control is kept.
+first source. Control has one holder and a counter that the place delivering input judges. Taking over needs one tap,
+and one Face ID where the computer holds a sign-in of the owner; it has no time limit; handing back makes the bot look
+again. During the owner's control nothing else sees the computer, and nothing of that time is kept.
 
 **What comparable products do** (their public help pages, read 2026-12-23): the view only watches at first; taking over
 stops the agent's own actions; handing back makes the agent take a fresh look at the screen before it goes on.
@@ -1109,7 +1134,12 @@ stops the agent's own actions; handing back makes the agent take a fresh look at
   the socket that exists; a source may offer H.264 where it has a hardware encoder.
 - **The agent's cursor in the pixels.** Drawing it in the app costs nothing and lets it be hidden.
 - **A recording by default, to replay or to teach.** It would hold what the owner typed.
-- **A signature to take control.** The owner's own hand on the owner's own paired device is the owner.
+- **A signature for every take.** Watching, a public page and a CAPTCHA would cost a Face ID each.
+- **No signature at all** (the first draft of R-199). What the owner does in control is judged by no policy, so an
+  unlocked phone in another hand would drive every site the owner is signed in to. One Face ID for a signed-in
+  computer, good until the app leaves the foreground, closes that.
+- **Tell the bot the pages the owner visited.** The hand-back names origins only; a path or a title can hold what
+  the owner looked at.
 
 **Weak.** The figures of R-198 are targets until measured on the host and on mobile data. On a Mac, leaving the window
 out of shared screens depends on the system version. What a computer other than the browser costs is decided elsewhere

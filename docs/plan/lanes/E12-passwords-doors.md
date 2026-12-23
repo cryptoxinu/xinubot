@@ -12,15 +12,16 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 ## Goal
 
-Show on the owner's iPhone and Mac, with one login made for the test, what the three documented ways really give a
-build signed for the owner's devices: AutoFill into fields of our own, the credential exchange, and the exported file.
+Show on the owner's iPhone and Mac, with one login made for the test, what the two documented ways really give a
+build signed for the owner's devices: AutoFill into fields of our own, and Apple's transfer of selected entries to
+another app. An exported password file is not tried: it holds every login and is not used (R-194).
 Nothing reads Passwords: every step is the owner's own act in the system's own windows.
 
 ## What needs the owner
 
 - About 30 minutes with the iPhone and the Mac.
-- One login that the owner makes in Passwords for a test site of the spike, with a verification code set up, and
-  deletes afterwards. No real login is used, shown or exported.
+- Two logins that the owner makes in Passwords for a test site of the spike, one with a verification code set up,
+  and deletes afterwards. No real login is used, shown or transferred.
 - Installing the test build on both devices and removing it at the end.
 - Approval of the push.
 
@@ -31,7 +32,7 @@ Nothing reads Passwords: every step is the owner's own act in the system's own w
 | Q1 | Does a field of our own app offer the system's picker, on both systems, and in how many taps? | The fill steps |
 | Q2 | Is the test build offered by Passwords in "Export Data to Another App", on each system? | The exchange steps |
 | Q3 | What does the exchange hand over for the test login: password, code seed, a passkey flag? | The received structure, values hidden |
-| Q4 | What does the exported file hold, and can the app delete it after reading? | The file steps |
+| Q4 | Does the transfer let the owner select single entries, and does only that selection arrive? | Two test logins, one selected |
 | Q5 | Does the extension have to be switched on in the system's settings, and does it then appear as a place to save or fill? | The settings check |
 
 ## Read first
@@ -44,12 +45,12 @@ Nothing reads Passwords: every step is the owner's own act in the system's own w
 ## In scope
 
 - A test app for iPhone and Mac with the two fields, the extension target that declares the exchange and offers no
-  credential, the receiving code, and a reader for the exported file.
+  credential, and the receiving code.
 - A screen that shows what arrived as field names and lengths only.
 
 ## Out of scope
 
-- Any login but the test one. Any call that reads a keychain or Passwords. A helper, a daemon or a network call.
+- Any login but the two test ones. Any exported file. Any call that reads a keychain or Passwords. A helper, a daemon or a network call.
 - Distribution through TestFlight, unless Q2 fails for the device build; then it is tried once and recorded.
 
 ## Interfaces
@@ -64,16 +65,16 @@ the system version. It holds no site, user name, value or screenshot.
    or had to be searched.
 2. Q2 and Q3: the owner starts the export in Passwords and looks for the test app. If offered, the test login is
    sent; the app shows which fields arrived.
-3. Q4: the owner exports the test login to a file and opens it in the app, which then deletes the file and checks
-   that it is gone.
+3. Q4: with two test logins in Passwords, the owner selects one for the transfer. The app shows how many entries
+   arrived and of which kinds.
 4. Q5: the settings are looked at before and after the install; the extension is switched on only if Q2 needs it.
 5. Every value the app received is overwritten when its screen closes. The spike writes nothing to disk but the
    result's yes and no.
-6. At the end the test login, the test site's account and both builds are removed.
+6. At the end the test logins, the test site's account and both builds are removed.
 
 ## Files
 
-`spikes/E12/` (the two app targets, the extension, the file reader); `docs/plan/spike-results/E12.md`.
+`spikes/E12/` (the two app targets, the extension); `docs/plan/spike-results/E12.md`.
 
 ## Tests to write first
 
@@ -87,8 +88,8 @@ the system version. It holds no site, user name, value or screenshot.
 | Step | Passes when |
 |---|---|
 | Q1 | Both systems fill both fields. If one does not, L52's sheet on that system keeps the view of the page as its only way, and the result says so |
-| Q2 | Recorded as yes or no for each system. "No" is a valid answer and makes the file the way of "Bring them over" |
-| Q3, Q4 | The field names are recorded; whether a code seed comes over is known |
+| Q2 | Recorded as yes or no for each system. "No" is a valid answer: L52 then builds "Add logins", one AutoFill pick for each login, and no transfer |
+| Q3, Q4 | The field names are recorded. If more than the selected entry arrives, the transfer counts as "no" |
 | Rule 6 | Nothing of the spike is left on either device |
 
 ## Security requirements
@@ -107,5 +108,5 @@ Spikes are not audited. The designer checks that L52 claims nothing the result d
 
 | Point | Default |
 |---|---|
-| Q2 yes on one system only | The exchange is built for that system, the file for the other |
+| Q2 yes on one system only | The transfer is built for that system, "Add logins" for the other |
 | The picker needs more than 6 taps | L52 keeps the sheet and adds nothing; the count is reported to the owner |

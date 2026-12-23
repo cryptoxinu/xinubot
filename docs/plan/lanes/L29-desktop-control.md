@@ -2,13 +2,24 @@
 
 | | |
 |---|---|
-| Phase | 6 |
+| Phase | 5, after E4. If E4 picks no engine, 6 |
 | Size | L |
-| Needs | E4, L06, L08 |
-| Unblocks | L30, the macOS guest tier of L31, L33 |
+| Needs | E4, L06, L08, L54a |
+| Unblocks | L30b, L50c, the macOS guest tier of L31, L33 |
 | Branch | `lane/L29-desktop-control` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Amended by R-190 to R-199
+
+| In this brief | Becomes |
+|---|---|
+| Phase 6 | Phase 5. The screen is the last route of an app job (R-190): a job comes here only when no library and no interface of the app can do it |
+| The view of the screen | This lane registers a Mac's screen with `Computers` as the source `desktop` (R-197) and builds no view. `signedIn` is always true, so a take from a device needs the owner's signature (R-199, point 2). Windows of an app marked "window not shown" are left out of the frames for the view (R-192) |
+| Takeover detection, the 200 ms and Resume | The owner's own mouse or keyboard at the Mac is a take by that machine through `ControlGate`; Resume is the hand-back. Observations and acts name the `gen` they saw |
+| The classifier of commits | Gains the hard blocks `hard.sign` and `hard.password_change`, as in L17 |
+| The nodes it plugs into | L30a brings the node; L30b puts the `desktop` namespace and the screen grant on it |
+
 
 ## Goal
 A bot can see and operate a native Mac app: read its window as a list of elements, click, type, scroll and drag, with
