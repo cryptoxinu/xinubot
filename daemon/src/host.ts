@@ -32,6 +32,10 @@ export interface Host {
   extend<K extends Port>(k: K, fn: (p: PortMap[K]) => void): void;
   /** Resolves when each module, by name, has ended its first try: started, or switched off. */
   settled(modules: string[]): Promise<Record<string, 'ready' | 'off'>>;
+  /** For a tool call that needs a module: starts it at once when its turn has not come, and waits for that try. */
+  need(module: string): Promise<'ready' | 'off'>;
+  /** The state of each module, with the sentence that says why one is off. */
+  health(): Health[];
   /** The module that registered this; null: nobody (R-143). */
   moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null;
 }
@@ -70,10 +74,10 @@ export interface Steps {
 }
 
 export interface Running {
-  /** Starts a module at once when its turn has not come, and waits for that try. */
+  /** As `Host.need`. */
   need(module: string): Promise<'ready' | 'off'>;
   health(): Health[];
-  /** Begins the modules that a paused start left out. */
+  /** Begins the modules that a paused start left out. The event `system.resumed` does the same. */
   resume(): void;
   stop(): Promise<void>;
 }
@@ -97,7 +101,8 @@ class Wiring implements Host {
   readonly #extensions: { module: string; port: Port; fn: (p: never) => void }[] = [];
   #store: Store | null = null;
   #current: string | null = null;
-  settled: Host['settled'] = () => Promise.reject(new XinuError('conflict', 'no module has started yet'));
+  /** Set when the modules have been reconciled. */
+  works: Works | null = null;
 
   constructor(o: { clock: Clock; log: Logger; release: boolean }) {
     this.clock = o.clock;
@@ -138,6 +143,23 @@ class Wiring implements Host {
     if (this.#store === null)
       throw new XinuError('conflict', `the port ${k} is not used while the modules are wired`);
     return (this.#ports.get(k)?.value as PortMap[K] | undefined) ?? null;
+  }
+
+  #begun(): Works {
+    if (this.works === null) throw new XinuError('conflict', 'no module has started yet');
+    return this.works;
+  }
+
+  async settled(modules: string[]): Promise<Record<string, 'ready' | 'off'>> {
+    return this.#begun().settled(modules);
+  }
+
+  async need(module: string): Promise<'ready' | 'off'> {
+    return this.#begun().need(module);
+  }
+
+  health(): Health[] {
+    return this.#begun().health();
   }
 
   extend<K extends Port>(k: K, fn: (p: PortMap[K]) => void): void {
@@ -244,7 +266,10 @@ export async function start(o: StartOptions): Promise<Running> {
   });
 
   const works = new Works({ host, entries: o.entries });
-  host.settled = (names) => works.settled(names);
+  host.works = works;
+  store.onCommit((events) => {
+    if (events.some((e) => e.type === 'system.resumed')) works.begin({ paused: false });
+  });
   let stopping: Promise<void> | null = null;
   let stopServing: Undo | void;
   const running: Running = {

@@ -41,8 +41,10 @@ export class Mutations {
     const h = routes.get(op.route);
     const module = routes.moduleOf(op.route);
     if (h === undefined || module === null) throw new XinuError('not_found', 'no such route');
-    if ((await this.#need(module)) === 'off') throw new XinuError('tool_failed', `${module} is switched off`);
+    // A stored answer needs no module, unless there is work after the commit to finish.
     const before = this.#store.findOp(op);
+    if ((before === null || h.after !== undefined) && (await this.#need(module)) === 'off')
+      throw new XinuError('tool_failed', `${module} is switched off`);
     const prepared = before === null ? await h.prepare?.(q, c) : undefined;
     const answer = this.#store.runOp(op, (t) => {
       const { status, response } = h.handle(t, q, c, prepared);

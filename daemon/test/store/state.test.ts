@@ -141,6 +141,23 @@ test('inbox.badge: it follows a card, a new message and a read mark, and is told
   );
 });
 
+test('inbox.badge: a thread that is archived no longer counts', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  s.store.tx((tx) =>
+    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('done') }),
+  );
+  const archivedAt = s.clock.now();
+  const id = { id: threadId, bot: 'main', space: 'work', title: 'A thread', sessionNo: 1 };
+  s.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET archived_at = ? WHERE id = ?').run([archivedAt, threadId]);
+    const thread = { ...id, labels: NO_LABELS, archivedAt, createdAt: archivedAt };
+    tx.append({ type: 'thread.updated', threadId, payload: { thread } });
+  });
+  const last = s.store.readEvents({ after: 0, limit: 100 }).at(-1);
+  assert.deepEqual([last?.type, last?.payload], ['inbox.changed', { counts: {}, badge: 0 }]);
+});
+
 test('cards: a bot cannot make a card that belongs to the engine', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
