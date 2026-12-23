@@ -273,7 +273,7 @@ account or employer.
 
 | Point | Default |
 |---|---|
-| Critical accounts, if the owner gives no list | Work mail, work calendar and personal mail; Slack only once the owner has access (R-146, `01-product.md`, section 7, line 17) |
+| Critical accounts, if the owner gives no list | Work mail, work calendar and personal mail; Slack only once a workspace is connected (R-146, `01-product.md`, section 7, line 17) |
 | A real account that only IMAP reaches | Opened with `EXAMINE` and a password made for the test (rule 6, R-001, SEC-150) |
 | Polling interval | 60 seconds |
 | "Personal mode" at Google | Published for external users without verification, unless Google's current page names another state for an app only its owner uses |

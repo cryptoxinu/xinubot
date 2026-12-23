@@ -14,8 +14,8 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 A bot can see and operate a native Mac app: read its window as a list of elements, click, type, scroll and drag, with
 its own visible cursor. A click that sends or deletes happens only as the owner signed it, field by field. The owner
 takes over by touching the mouse or keyboard and stops it with Escape twice. One `computer` tool fronts every vendor's
-format. The lane is first in Phase 6; L30 follows at once, because a host is normally locked and the work runs on the
-owner's other Mac.
+format. The lane is first in Phase 6; L30 follows at once, because a host is normally locked and the work runs on a
+second Mac paired as a node.
 
 ## Read first
 Only these. Do not load the rest of the plan.
