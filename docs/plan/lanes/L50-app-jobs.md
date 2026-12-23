@@ -197,7 +197,10 @@ interface RouteRow { kind: JobKind; route: Route; app?: string /* bundle id */; 
 
 ### L50a: Acrobat and the library
 23. The library rows: combine, split, pages, OCR (Vision, written by PDFKit), compress, compare (text and pictures),
-    form read and fill, comments read and add, flatten, to images. They run in the host's helper, locked or not.
+    form read and fill, comments read and add, flatten, to images, and the empty place to sign. They run in the
+    host's helper, locked or not. `pdf.to_word` and `pdf.to_excel` also have a library row, through `Formats`: text,
+    headings and tables without the page's layout. It is used only when Acrobat has no home, and its result carries
+    the check `plain_layout` so that the card says so.
 24. Acrobat's script rows: to Word, to Excel, redact, form prepare, and as second rows combine, pages, form fill,
     comments and flatten. They exist for the Acrobat versions E10 passed, and a newer version is tried on the fixtures
     by `pnpm app-jobs:probe` on the owner's go before its rows count.
@@ -207,6 +210,10 @@ interface RouteRow { kind: JobKind; route: Route; app?: string /* bundle id */; 
 27. `pdf.sign_prepare` adds an empty signature field or leaves the form as it is, and nothing else. No kind signs.
 28. Acrobat's rows need `signed_in`. A sign-in window of Acrobat is a dialog of rule 19; the owner gets one notice.
 29. Before the first Acrobat script job the "Apps" screen must hold the date of the owner's reading of Adobe's terms.
+    "Set up Acrobat" on that screen lists the four steps of R-192 for the Mac chosen as its home, each with a check
+    that code makes: installed, signed in (a probe job on a fixture file answers), the script file with its digest,
+    and the Automation permission. An app also carries the mark `windowNotShown`, on for Acrobat at the start
+    (R-192); `apps.list` reports it, and a source that shows that Mac's screen leaves the app's windows out.
 30. Audit entries hold job id, kind, route, app, machine, receipt and reason code, and no file name or text.
 
 ### L50b: Office, iWork, Preview, Shortcuts

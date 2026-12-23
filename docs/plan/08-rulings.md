@@ -1400,6 +1400,24 @@ its own window. It is never offered to another person, hosted or streamed as a s
   Acrobat; a job runs only from the owner's own request or from an automation the owner signed; no job runs on one Mac
   while Acrobat is in front on another; and the owner reads the current terms once, with the date, before the script
   route is switched on (as for vendor runtimes, D07).
+- **The host has no Acrobat today.** To give Acrobat its home there the owner does four things, once: installs it
+  with Adobe's own installer; signs in to it with their Adobe account, which makes the host one of the two
+  activations; opens it once and closes its first windows; and on "Apps" presses "Install" for the one script file
+  and answers the system's question about Automation. If spike E10 finds that Acrobat's interface does not answer
+  while the host is locked, its home is the owner's own Mac, and its jobs wait for that Mac (R-191).
+- **Without Acrobat** every PDF job but three is still done, by the library, on the locked host: reading, combining,
+  splitting, reordering, OCR, compressing, comparing, reading and filling forms, comments, flattening, pictures of
+  pages, the place to sign, and PDF to Word or Excel with a plainer layout, which the result says. Redaction is done
+  by the library only if E10 proves one; finding form fields in a flat page, changing text in place and sanitising
+  go to the owner.
+- **Watching a licensed window.** Adobe's software terms of 2024-06-18, still the current ones on 2026-12-23, say in
+  section 1.4(B): "you must not: (1) host or stream the Software; (2) allow third parties to access the Software
+  remotely". The owner is no third party, and the script route shows no window at all. Whether a live picture of
+  Acrobat's window on the owner's own phone is "streaming" the terms do not say. So an app has the mark "window not
+  shown", set for Acrobat from the start: a source that shows a Mac's screen leaves that app's windows out of the
+  picture for the view, the panel says that the app is working and shows the step and Stop, and control of that
+  window is taken at the Mac itself. The owner removes the mark on "Apps", with the date, after reading the terms as
+  allowing it or after Adobe has said so in writing.
 - **Word, Excel and PowerPoint.** Microsoft states that Office is built to run with a person present and that it does
   not support automation nobody attends; its licence for that exists for business plans only. So their script route
   runs only for a request the owner made in that conversation, on the owner's Mac. Unattended work on these files uses
@@ -1467,8 +1485,8 @@ switches. A site account has one setting, chosen when its login is saved and cha
 
 | Setting | Behaviour | For |
 |---|---|---|
-| **Ask me** | Every use is one approval with Face ID, of that exact sign-in | Any account. The only setting for a bank and for the main mail account, and the default without "Everything on" |
-| **By itself** | The bot signs in when its work needs it, at most 4 times a day, and each of the first five uses is shown as it happens | Ordinary sites. The default with "Everything on" (R-196). It is a term of a mandate (R-153, R-154) |
+| **Ask me** | Every use is one approval with Face ID, of that exact sign-in | Any account. The only setting for a bank and for the main mail account, and the first choice under "Ask first" |
+| **By itself** | The bot signs in when its work needs it, at most 4 times a day, and each of the first five uses is shown as it happens | Ordinary sites. The first choice under full access (R-163, R-196). It is a term of a mandate (R-153, R-154) |
 
 - **One signature, at the right moment.** Saving a login is one sheet and one signature: site and exact origin, the
   setting, the bot, the source of its codes, and once, on the first sheet, the sentence that the password passes through
@@ -1480,39 +1498,52 @@ switches. A site account has one setting, chosen when its login is saved and cha
   a secret only against the owner's signature, which it checks itself; a fill goes to the exact origin and to one
   visible field of the top frame; the tab is dark from before the release until the field is gone; a code is read only
   for the sign-in under way and from the one source named; two refusals stop the account.
-- **Words in a page or a mail cannot cause a sign-in.** A sign-in is proposed only for an account the run was given by
-  the owner's words or by a mandate, and "By itself" in a context that holds outside content needs the term that says
-  so (R-156). A page that asks for a login gets none.
+- **Words in a page or a mail cannot cause a sign-in the owner did not allow.** `sign_in` takes an account of that
+  bot and nothing else; a page that names a login gets none. "Ask me" is the owner's approval of each use. "By itself"
+  is released only to that account's exact origin, when its own page shows a sign-in form in the top frame, and it
+  says on its sheet, in a sentence of its own that the owner can untick, "also while the bot reads pages and mail"
+  (R-156, point 3): a sign-in always happens in front of a page. What remains is accepted risk 30.
 - Signing in by hand in the view of the bot's browser (the former Tier 0) stays and needs nothing stored.
 
-**R-196. "Everything on".** One row of "Set up", in both apps, turns on every tool, every connected app and every
-permission in one pass.
+**R-196. "Everything on" is full access: what it turns on, and how macOS is walked through it.** There is one switch:
+the choice "Full access" on "Set up", signed once (R-163). This rule adds no second switch and no second sheet. It
+says what "every tool, connected app and capability of the Mac that is installed is on" means, and it gives the owner
+one screen for what macOS must ask by itself.
 
-1. **One sheet, one signature.** It sets every thing to "allow", approves every namespace the host and each paired Mac
-   offer, the screen included, gives each bot an app grant for every app on the "Apps" list, sets "By itself" for
-   ordinary sites, and adds to each bot's everyday mandate the terms of a list that code keeps (`everything.json`, to
-   which each lane adds its rows). It is a mandate sheet of R-153: it has a balance and an end, and it is renewed with
-   the others.
-2. **What it does not turn on** is on the same sheet: every row that R-154 marks "Never", real money (R-158), the
-   accounts of R-195 that are never stored or always ask, and the hard blocks. No switch widens those.
-3. **macOS still asks for itself.** A system permission is given only in the system's own dialog. "Permissions", one
+1. **The list.** Code keeps one list, `everything.json`, to which each lane adds its rows: every tool and operation,
+   every namespace of the helper on the host and on each paired Mac, the screen included, every app on the "Apps" list
+   with its home, and the setting "By itself" as the first choice for ordinary sites (R-195). The sheet of full access
+   draws its part "What this turns on" from that list, in words, and the signature names the list's version. A build
+   check fails when a tool, namespace or app is in neither this list nor the list of rule 2.
+2. **What it does not turn on** stands on the same sheet: everything R-163 keeps in force and every row that R-154
+   marks "Never"; real money (R-158); the accounts of R-195 that are never stored or always ask; the hard blocks; and
+   the acts that are the owner's own in any case: pairing a Mac, connecting an account, installing a connector or a
+   plug-in, enrolling a Shortcut, placing Acrobat's script file, and reading a vendor's terms.
+3. **Reach** (R-163, point 2). An app job and a finished document that stay in the owner's files have the reach `own`.
+   A Shortcut enrolled as `external` and a row marked `disclosure` have `others`. A sign-in has `own`.
+4. **macOS still asks for itself.** A system permission is given only in the system's own dialog. "Permissions", one
    screen in Xinu Host on each Mac, walks them in the order below, one row and one button each, and shows a check that
-   code makes for each row. No prompt appears before its row's button (SEC-059).
-4. **Order:** notifications; start at login; Accessibility; Screen Recording (both before the one restart of the helper
+   code makes for each row. No prompt appears before its row's button (SEC-059). The screen is the same for an owner
+   who chose "Ask first"; there each namespace also keeps its own switch.
+5. **Order:** notifications; start at login; Accessibility; Screen Recording (both before the one restart of the helper
    that they need); Automation, one prompt for each app on the "Apps" list, which the guide starts hidden one by one;
    the folders the owner picks in the system's own panel; Calendars, Reminders, Contacts; Full Disk Access last, since
-   it is set by hand; then, for each app, its own switch: the one script file for Acrobat, and one opened folder for
-   each Office app.
-5. **Numbers.** The host is done in at most 8 minutes and 14 taps on our own controls, the owner's Mac in 5 and 9,
-   system dialogs counted apart; after the pass every row's check is true.
-6. **What arrives later is not on by itself.** A tool, namespace, app or term that a later version brings starts as
-   it would without the switch and raises one notice, "Add to Everything on", with one signature for all that is new.
+   it is set by hand; then, for each app, its own step: the one script file for Acrobat, and one opened folder for
+   each Office app. On the iPhone the app asks in this order, each at its first use: notifications, Face ID, the
+   camera for pairing, the local network, and for voice the microphone and speech.
+6. **Numbers.** The host is done in at most 8 minutes and 14 taps on our own controls, the owner's Mac in 5 and 9,
+   system dialogs counted apart; after the pass every row's check is true, and "Set up" shows the row `permissions`
+   as done.
+7. **What arrives later is not on by itself.** A tool, namespace or app that a later version brings starts as it would
+   under "Ask first" and raises one notice, "New since you chose full access". Its button signs the same choice again
+   for the new version of the list and shows only what is new.
 
 **R-197. The view is written against one small interface.** A bot's computer is whatever fills `ComputerSource`
 (`07-contracts.md`, section 7): a list, start and stop, frames with their size and time, input events, who holds
 control, and what changed since a hand-over. The "Computer" screen, the stream (R-198) and the hand-over (R-199) use
-that interface only, so they are the same for every kind of computer. The first source is the browser of L17, one
-computer for each space; lane L54 builds the view on it in Phase 4. What a bot's own computer is beyond the browser, its
+that interface only, so they are the same for every kind of computer. Lane L54a builds the view first in Phase 4, in
+both apps, against a scripted source; lane L17 then registers the browser, one computer for each space, as the first
+real source and builds no view of its own. What a bot's own computer is beyond the browser, its
 life cycle, the source of its picture and the sink of its input, is decided under R-220 onward and is not decided here.
 
 **R-198. Watching: the picture and what stands beside it.**

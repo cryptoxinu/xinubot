@@ -105,13 +105,16 @@ only when its subject names an account whose `site_login` it holds with `signIn:
 9. **One sheet, one signature.** It shows the site and exact origin, the bot, the setting, the code source ("None",
    the stored seed, or one named mailbox or chat with its sender), uses a day for "By itself", and on the first
    sheet ever the sentence of accepted risk 14. "Save" signs the `site_login` body and, for "By itself", the term.
-10. The setting offered first is "Ask me". With "Everything on" in force it is "By itself" for the category
+10. The setting offered first is "Ask me". With full access in force (R-163, R-196) it is "By itself" for the category
     `ordinary` (R-196). A bank and the main mail account show "Ask me" only, and only on a sheet for that one
     account, opened by the owner from the account's page. The Apple Account and a password manager cannot be saved.
 11. The helper keeps the fields under the names of L18 and returns `fieldsDigest`. A signature over another digest,
     origin or category stores nothing and deletes the fields.
 12. "By itself" is a term of the bot's mandate in that space (R-153): tool and operation `sign_in`, subject the
-    account, the count a day, and `coversTainted` off unless the owner switched it on in its own sentence.
+    account, the count a day, and `coversTainted`. The sheet shows that last part as a sentence of its own, "also
+    while the bot reads pages and mail", ticked at first, since a sign-in always happens in front of a page; the owner
+    can untick it, and then a sign-in from such a context asks. With or without it the release needs a sign-in form
+    in the top frame at the account's exact origin (L18a).
 13. Changing the setting, the bot, the origin or the code source is a new sheet and a new signature. Turning
     "By itself" off, or removing the login, needs only the device.
 14. The first five uses of a login under "By itself" each raise a `notice`. After that the account's page shows the
@@ -164,8 +167,8 @@ apps/mac/Packages/Credentials/            (FieldsDigest, the amended ReleaseChec
 | `sheet.cover` | UI | Covered in the switcher; cleared after 2 minutes and on close |
 | `once.deleted` | integration | Without "Keep it" the helper holds no field after `ok`, `rejected`, `unconfirmed` and a crash |
 | `save.digest_bound` | integration, Swift | A signature for another origin, category or digest stores nothing; fields without a signature are deleted after 5 minutes |
-| `setting.table` | unit | Every category against `ask` and `self`, with and without "Everything on": the bank and the main mail account are never `self`; the two refused categories are never stored |
-| `self.term_only` | integration | A release under `self` needs the term; another bot, space, account or a tainted context without its sentence asks or is refused (ST-125) |
+| `setting.table` | unit | Every category against `ask` and `self`, with and without full access: the bank and the main mail account are never `self`; the two refused categories are never stored |
+| `self.term_only` | integration | A release under `self` needs the term; another bot, space or account, a page of another origin, a page with no sign-in form, and a tainted context with the sentence unticked each ask or are refused (ST-125) |
 | `bring.memory_only` | UI and integration | 30 logins in: titles and sites shown, 0 passwords in any store; unticked ones are gone when the list closes; passkeys dropped |
 | `bring.file_once` | UI | The file is read once and the delete is offered; a second read needs the owner's pick again |
 | `repair.card` | integration | Two rejections raise one card; the refill updates the fields and needs one signature |
@@ -202,7 +205,7 @@ apps/mac/Packages/Credentials/            (FieldsDigest, the amended ReleaseChec
 1. Follow a password from the field of the sheet to the page and list every place it rests, on the phone and the Mac.
 2. Sign a `site_login` for one login and swap the fields before the helper stores them.
 3. Tick nothing, close the list, and look for the export in memory dumps, the pasteboard and temporary files.
-4. Try to reach "By itself" for a bank: by the import list, by "Everything on", by a wrong category, by a renamed
+4. Try to reach "By itself" for a bank: by the import list, by full access, by a wrong category, by a renamed
    origin.
 5. Make a page ask for another account's sign-in, by name and by id.
 
