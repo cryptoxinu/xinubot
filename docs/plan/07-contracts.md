@@ -939,85 +939,135 @@ applies the ledger again by id and warns that copies deleted before the purge ca
 
 ## 13. Installations on one host
 
-The names of lanes L70 and L71 (R-240 to R-251). Nothing here adds a column or a field that names a person.
+The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or
+installation a row belongs to. Everything under `/Library/Application Support/XinuHost/` belongs to root, is written
+only by `xinu-install` or `xinu-warden` unless a row says otherwise, and is `metadata`.
 
-**The slot.** `/Library/Application Support/XinuHost/slots/<uid>.json`, owned by root, mode 0600, with one access rule
-that lets the account of that `uid` read it. `metadata`. Written only by `xinu-install`.
+**The registry.** `registry/<generation>.json`, readable by root and by the account it names. One record for each
+hosted installation. The operator's own installation has none and reads none.
 
 ```ts
-type Slot = {
-  v: 1;  slot: number;                       // 1 to 9; 1 is the operator's own installation
-  account: string;  uid: number;             // the standard account the installation runs in
-  hosted: boolean;                           // true when its owner is not the operator
-  port: number;                              // loopback port of the gateway; 47615 + slot - 1 by default
-  serveName: string;                         // the name and port under which the port is published
-  dataVolume: string;  dataRoot: string;     // volume id, and the data folder on it
-  limits: { diskGB: number; workingMB: number; browserMB: number; daemonMB: number; runs: number; priority: 'own' | 'lower' };
-  nightlyHour: number;                       // 0 to 23, local time: when this installation's nightly jobs begin
-  container: boolean;  macGuest: boolean;    // may start a container machine; holds one of the host's two macOS guests
-  pushKey: 'own' | 'hosted';                 // which kind of push key this installation is given
+type HostedRecord = {
+  v: 1;  generation: number;                 // used once on this host, never again
+  role: 'hosted';
+  accountUUID: string;  uid: number;  account: string;   // the system account; the name is only shown
+  volumeUUID: string;  dataRoot: string;     // the data volume and the data folder on it
+  installId?: string;                        // as the installation first reported it; see "Reconciling"
+  port: number;                              // loopback port of the gateway: 47615 + generation
+  publishedPort: number;                     // the port on the private network that forwards to it
+  releaseDir: string;                        // releases/<generation>/
+  operatorName: string;                      // what the operator calls themselves in the notice
+  limits: { diskGB: number; peakMB: number; runs: number };
+  nightlyHour: number;                       // 0 to 23, local time
+  reach?: { checkedAt: number; digest: string };          // the forward as `reach` last read it
+  off?: { at: number; why: 'operator' | 'warden' };       // stopped, and not to be started by itself
 };
+type Removed = { v: 1; generation: number; removedAt: number };   // replaces the record; holds nothing else
 ```
 
-With no slot at all, the defaults of sections 11 and 12 hold and the installation is the only one. `dataRoot` replaces
-`~/Library/Application Support/XinuBot/` wherever section 12 says `data/`. The helper's own folder stays in the home of
-the account and holds only its small records.
+A hosted helper stores `generation` and `volumeUUID` in its Keychain at its first start and starts only when the
+record still names them, its own account and its own volume. **Reconciling:** each act first reads every status file.
+A reported `installId` is written into a record that has none. A different one is taken only with `restoredFrom`
+equal to the recorded one; otherwise that record is `identity_mismatch` and no act but `list` and `stop` runs on it.
 
-**Files beside the slot**, all `metadata`:
+**Files beside it.**
 
 | Path | Written by | Holds |
 |---|---|---|
-| `/Library/Application Support/XinuHost/acts/<uid>.jsonl` | `xinu-install` | One line for each act of the operator: `{ n, kind, at }`, `kind` one of `stopped`, `started`, `updated`, `limits`, `exported`, `removed`. The helper reads it and hands new lines to the daemon |
-| `<dataRoot>/run/status.json` | The helper | What `list` shows: `{ state, appVersion, startedAt, lastBackupAt?, lastSet?, needsSignIn, actsWritten }`, where `actsWritten` is the number of the last operator act in the audit log and `lastSet` the name of the newest backup set. `state` is one of `running`, `starting`, `stopped`, `locked`, `needs_operator`, `fault:<health component>`. The command reads it as untrusted input and prints only values from these lists and well-formed times and versions |
-| `/Library/Application Support/XinuHost/host.json` | `xinu-install` | `{ reserveMB, diskFloorGB, accepted: string[], ownPushKeyId? }`: the memory the operator reserved for all installations, the host's disk floor, the listeners the operator accepted at `add`, and the id of the push key of the operator's own installation, which a hosted one refuses to store. Readable by every account; it holds nothing secret |
-| `/Library/Application Support/XinuHost/previous/` | `xinu-install update` | With slots, the last good build of the apps, kept once and owned by root. `previous/snapshot/` of section 12 stays under each `dataRoot` |
+| `acts.jsonl` | `xinu-install` | One line for each act that changes something: `{ op, generation, kind, askedAt, appliedAt?, failedAt?, result }`, `kind` one of `add`, `reach`, `stop`, `start`, `limits`, `place`, `place_back`, `remove`. A line is written before the act and completed after |
+| `drop/<generation>/acts.jsonl` | `xinu-install` | The lines of that installation, for its helper to hand to its daemon |
+| `drop/<generation>/level.json` | `xinu-warden` | `{ level: 'green' \| 'amber' \| 'red', at }` |
+| `status/<generation>/status.json` | That installation's helper; the folder belongs to its account and is outside its volume | `{ v, at, state, appVersion, installId, daemonKeyHash, tlsKeyHash, startedAt, carriedAt?, actsWritten, ready?: { version, digest }, retire?: { choice: 'copy' \| 'discard', set? }, restoredFrom? }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `waiting`, `retiring`, `needs_operator`, `fault:<health component>`. Read as untrusted input: only values from these lists, well-formed times, versions and hashes, at most 64 characters each. A file older than 10 minutes is shown as old, never as the present state |
+| `warden.json` | `xinu-warden` | For each generation: signed in or not, volume mounted or not, helper alive or not, memory now and at its peak, stops with their times; for the host: the level and the measurements of the last 30 days as hourly lows of free memory and free disk. No name of a process and no path |
+| `host.json` | `xinu-install` | `{ reserveMB, diskFloorGB }`, the owner's reserve and the floor of the start disk |
+| `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean }` |
+| `receipts/<generation>.txt` | `xinu-install remove` | What was removed and when, what was not confirmed, what stays with others. No content of the installation |
 
-**The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator. It is part of the
-signed app and talks to no daemon.
+**The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator, from the
+operator's own copy of the app. It talks to no daemon and opens no connection to a gateway.
 
 | Act | Does | Prints |
 |---|---|---|
-| `add [--hosted]` | Account, data volume with its size limit, slot, login item | The slot number and the four steps only the operator can do (R-249) |
-| `list` | Reads slots, `status.json`, the volume's size and the processes of each account | For each slot the fields of R-247 and nothing else |
-| `stop <slot>`, `start <slot>` | The Stop of SEC-128 for that account; allows it again | The new state |
-| `limits <slot> ...` | Changes the slot's limits; a smaller disk limit than the space in use is refused | The limits |
-| `update <build>` | The order of R-249, rule 4, after the checks of SEC-144 | One line for each installation: `updated`, `kept_back` |
-| `export <slot> <folder>` | Hands the running installation a request for one backup run, then copies that sealed set and its blobs from the installation's destination into the folder. It holds no recovery key | The set's name and size |
-| `remove <slot>` | R-249, rule 6 | What was removed, and what remains with other parties |
+| `add --name <operator's name>` | Installs the warden if it is not there. Admission (R-246). Then account, volume with its limit, record, app copy, start at sign-in; each step undone if a later one fails | The generation and the four steps only the operator can do |
+| `reach <n>` | Reads the forward of the private-network client. Exact: one published port, one target, this record's loopback port, nothing public. Writes `reach` | The invitation, only when exact; else what differs |
+| `list` | Reads records, `warden.json` and status files. Changes nothing | For each record the fields of R-247 |
+| `stop <n>`, `start <n>` | Stops every process of that account and sets `off`; clears it after admission | The new state |
+| `limits <n> ...` | Changes the limits after admission; a disk limit under the space in use is refused | The limits |
+| `place <n> <build>`, `place --back <n>` | R-254 | `healthy`, `needs_operator` or `back` |
+| `remove <n>`, `remove --discard <n>` | R-249, rule 6, after the operator typed the account, the volume's first characters and the generation | The receipt |
+
+**The warden.** `xinu-warden`, started by the system as root from the operator's copy of the app. It opens no socket
+and reads nothing an installation wrote. Every 5 seconds it reads the memory of all processes of each hosted account,
+the system's pressure level, and free memory and free start disk; it writes `level.json` and `warden.json`; by the
+figures of R-246 it stops the processes of a hosted account, ending them 3 seconds after asking, and sets `off` with
+`warden` after the third stop in 24 hours. It never touches a process of another account.
+
+**The invitation.** Text for the operator to send: `{ v: 1, host, port, daemonKeyHash, tlsKeyHash, hosted: true,
+operatorName, generation }`. It holds no secret and pairs nothing by itself.
 
 **Routes.**
 
 | Route | What it does |
 |---|---|
-| `GET /installation` | `{ hosted, notice: 'none' \| 'pending' \| 'signed', signedAt?, operatorActs: { kind, at }[] }`; the acts of the last 90 days |
-| `POST /installation/notice` **K** | Signs the notice: an `OwnerBody` of kind `hosted_notice` with `{ version, textDigest }`, the digest of the words the app showed. Accepted once; a repeat returns the stored answer |
+| `GET /installation` | `{ hosted, fresh, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, reach: 'ok' \| 'open' \| 'unchecked', push: 'on' \| 'off', carriedAt?, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists |
+| `POST /installation/notice` **K** | An `OwnerBody` of kind `hosted_notice` with `{ version, textDigest, daemonKeyHash, host }`. Accepted when the version is at least `minNoticeVersion` and the key and host are this daemon's; a repeat returns the stored answer |
+| `POST /installation/reach` | `{ tried: number, open: number[] }` from a device's own scan. Any port but the published one sets `reach: 'open'`; a clean scan clears it |
+| `POST /installation/retire` **K** | An `OwnerBody` of kind `retire` with `{ choice: 'copy' \| 'discard', set? }`. With `copy` the set must be one the device reported as carried and checked. Sets the state `retiring`: no new run, automations held |
+| `POST /devices/continuity` | `{ secret }`, 32 random bytes from a paired device, stored with its row; `content`. Sent once after pairing |
+| `POST /pair/successor` | Before a device says who it is to a daemon it did not pin: `{ nonce }`, answered with `{ proofs: string[] }`, one HMAC-SHA-256 for each restored device under its continuity secret over `{ nonce, daemonKeyHash }`. Only on a match does the device send `rePair` |
+| `POST /recovery/proof` | For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
+| `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of the relay with name, size and SHA-256, and one file, by range |
+| `POST /backup/relay/carried` | `{ set, files: number, checked: true }` from a device that stored and checked a whole set; sets `carriedAt` |
+| `PUT /restore/staging/{name}` | Into a `fresh` installation only, after its notice: the files of a carried copy, for the restore of R-253 |
 
-`notice_pending` joins the error codes of section 9: the answer of every route that changes something, `POST
-/installation/notice` apart, while a hosted installation has no signed notice. The event `installation.changed` follows
-a signed notice and each operator act. Audit kinds: `notice.signed`, `operator.stopped`, `operator.started`,
-`operator.updated`, `operator.limits`, `operator.exported`. `meta` gains `hosted_notice`, the signed body, and
-`operator_acts_n`, the number of the last act written to the audit log; both `metadata`.
+**Before the notice.** While a hosted installation has no valid signed notice, the gateway answers only: `POST
+/hello`, `POST /pair/complete`, `GET /pair/status`, `POST /pair/successor`, `POST /recovery/proof`, `GET
+/installation`, `POST /installation/notice`, `GET /health` cut to its component states, `POST /devices/{id}/revoke`
+for the asking device itself, and `POST /pause`. Every other route, `POST /blobs`, `GET /sync`, `POST /sync/ledger`
+and the stream included, answers `notice_pending`. The check is one step of the gateway, after the device is known and
+before a body is read, so no handler and no upload path can miss it.
 
-**Helper operations.** `system.slot` returns the slot, or nothing when there is none. `system.operator_acts(after)`
-returns the lines of the acts file after that number. In a hosted installation every operation of `desktop`, `apple`
-and `files`, and the storing of an approval key for a Mac that runs Xinu Host, answer `unsupported` (R-250).
+New error codes in section 9: `notice_pending`; `client_too_old`; `already_paired` is a state of the app, not an
+answer of a daemon. The event `installation.changed` follows a signed notice, a change of level, of reach or of push,
+and each operator act. Audit kinds: `notice.signed`, `retire.signed`, `operator.stopped`, `operator.started`,
+`operator.limits`, `operator.placed`, `operator.removing`. The removal itself is in the receipt, which the installation
+cannot write. `meta` gains `hosted_notice`, `retire`, `operator_acts_n` and `carried_at`, all `metadata`.
 
-**The app.** A paired app refuses a second pairing code and shows `already_paired`; this is a state of the app, not an
-answer of a daemon. The words of the notice are a resource of the app, with a version number.
+**The connection.** On a host with a hosted installation each daemon ends TLS itself with a P-256 key of its own and
+a certificate it signed. The QR payload and the invitation carry `tlsKeyHash`, the SHA-256 of that key's public part.
+A client pins it and accepts no other in the handshake of any connection, stream and background transfer included.
+A daemon that an app already pinned gives it the hash in a signed answer of `POST /hello`, so the operator's own apps
+move over without a new pairing.
 
-**Defaults for a hosted installation** (R-246). Where section 11 gives another figure, this one holds for a hosted
-installation; the operator's own keeps section 11.
+**Push.** `POST /push/register` is stored under the asking device, ends with that device's pairing and after 30 days
+without contact. A push body is sealed for that pairing. In a hosted installation `push` is `off` until the helper
+holds a key whose id is not in use by another installation of the host and one test push has been delivered.
+
+**Helper operations.** `system.record` returns the installation's own record, or nothing in the operator's own.
+`system.level` returns the warden's level. `system.operator_acts(after)` returns the lines of its acts file after that
+number. In a hosted installation the helper and the daemon both answer `unsupported` for: every operation of
+`desktop`, `apple` and `files`; storing an approval key for a Mac that runs Xinu Host; enrolling a device of kind
+`node`; a container, a guest and a local model.
+
+**The app.** The words of the notice are a resource of the app with a version. The client keeps a journal of its
+pairing: `{ pairing, step: 'paired' \| 'refreshing' \| 'moving' \| 'wiping' \| 'unpaired', to? }`, written before
+each step. Every local store carries the pairing it belongs to and is opened under no other.
+
+**Defaults for a hosted installation.** The figures of R-246 are kept here, each to be replaced by the measurement.
 
 | Default | Value |
 |---|---|
-| Size limit of the data volume | 40 GB |
-| Storage quotas inside it | blobs 10 GB, each browser profile 4 GB, logs 1 GB |
-| Free disk floor inside it | 2 GB, except that a question of the owner is answered while 500 MB are free |
-| Host disk that must stay free when every data volume is full (`diskFloorGB`) | 100 GB, until the operator sets another figure |
-| Memory budget, signed in and idle; working | 1.5 GB; 4 GB |
-| Daemon restarted by the helper above; browser stopped above | 1 GB; 2 GB |
-| Container machine; macOS guest | 2 GB and 2 cores; 8 GB and 4 cores |
+| Hosted installations on a host | 1 |
+| Size limit of the data volume; floor inside it | 40 GB; 2 GB, except that a question of the owner is accepted while 500 MB are free |
+| Storage quotas inside it | blobs 10 GB, each browser profile 4 GB, logs 1 GB, backup relay 8 GB |
+| Free start disk under which it is stopped; its home there | 100 GB; at most 1 GB |
+| Hosted account at rest; at its peak | 1.5 GB; 6 GB |
+| Free memory beside that peak, 5th percentile of the measured period | 4 GB |
+| A measurement that admits | at most 30 days old, at least 24 hours long |
+| `amber`; `red` | pressure reported, or under 6 GB free for 60 seconds; critical pressure, or under 3 GB free for 30 seconds |
+| Stop of the account; calm before a restart; stops that switch it off | over its peak for 30 seconds or `red` for 120; 10 minutes; 3 in 24 hours |
 | Runs at once | 2 |
-| Nightly hour | 01:00 plus the slot number, so slot 1 at 02:00 and slot 2 at 03:00 |
-| Days between uploads of a test build while a hosted person depends on one | at most 60 |
-| Hosted installations on one host | at most 2 |
+| Nightly hour | 03:00 plus the generation, so that it never starts with the operator's own |
+| Relay: sets kept in full; `late` after | 2; 3 days without a carried copy |
+| Wait for connections to end at their services during removal | 15 minutes |
+| A test build: upload by; notice before it stops | day 60; 14 days |
