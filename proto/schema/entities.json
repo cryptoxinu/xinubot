@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "entities.json",
+  "$defs": {
+    "TextRange": {
+      "description": "Offsets count UTF-16 units; end is exclusive.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "kind"],
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "kind": { "type": "string", "enum": ["pasted", "quoted"] }
+      }
+    },
+    "TextBlock": {
+      "description": "Markdown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "maxLength": 100000 },
+        "inputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted"] },
+        "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 }
+      }
+    },
+    "AttachmentBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "blob", "name", "mediaType", "size"],
+      "properties": {
+        "type": { "const": "attachment" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 255 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 },
+        "inputKind": { "const": "attached" }
+      }
+    },
+    "CardBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "cardId"],
+      "properties": { "type": { "const": "card" }, "cardId": { "$ref": "common.json#/$defs/CardId" } }
+    },
+    "MessageBlock": {
+      "oneOf": [
+        { "$ref": "#/$defs/TextBlock" },
+        { "$ref": "#/$defs/AttachmentBlock" },
+        { "$ref": "#/$defs/CardBlock" }
+      ]
+    },
+    "RunState": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "needs_owner",
+        "succeeded",
+        "nothing_to_do",
+        "failed",
+        "cancelled",
+        "outcome_unknown",
+        "out_of_budget"
+      ]
+    },
+    "Needs": {
+      "type": "string",
+      "enum": [
+        "approval",
+        "question",
+        "challenge",
+        "unlock",
+        "sign_in",
+        "child",
+        "owner_takeover",
+        "limit",
+        "draft_review"
+      ]
+    },
+    "ActionState": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "approved",
+        "dispatched",
+        "confirmed",
+        "unconfirmed",
+        "failed",
+        "refused",
+        "expired",
+        "superseded"
+      ]
+    },
+    "DraftState": {
+      "type": "string",
+      "enum": ["open", "prepared", "handed_off", "sending", "sent", "discarded", "expired"]
+    },
+    "HandoffState": { "type": "string", "enum": ["open", "reported", "seen", "not_sent", "unknown"] },
+    "GrantState": { "type": "string", "enum": ["in_force", "suspended", "revoked"] },
+    "TaskState": { "type": "string", "enum": ["open", "claimed", "done", "cancelled"] },
+    "ProposalKind": {
+      "type": "string",
+      "enum": [
+        "fact",
+        "memory_file",
+        "soul",
+        "skill",
+        "voice_rule",
+        "audience",
+        "rule",
+        "automation",
+        "bot",
+        "exemplar",
+        "recipe",
+        "tracker_field",
+        "home_edit",
+        "extension"
+      ]
+    },
+    "ApprovalDecision": { "type": "string", "enum": ["once", "task", "always", "never", "deny"] },
+    "ReceiptLevel": { "type": "string", "enum": ["submitted", "read_back"] },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "ref", "at"],
+      "properties": {
+        "level": { "$ref": "#/$defs/ReceiptLevel" },
+        "ref": { "$ref": "common.json#/$defs/JsonObject" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "CanSend": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "host_locked",
+        "permission_missing",
+        "unsupported",
+        "reply_window",
+        "out_of_scope",
+        "no_right",
+        "copy_only"
+      ]
+    },
+    "ThreadRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "bot", "space", "title", "sessionNo", "labels", "createdAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string" },
+        "sessionNo": { "type": "integer", "minimum": 0 },
+        "modelChoice": { "const": "writing" },
+        "labels": { "$ref": "common.json#/$defs/Labels" },
+        "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
+        "archivedAt": { "$ref": "common.json#/$defs/Millis" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MessageRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "threadId", "role", "source", "blocks", "origin", "createdAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/MessageId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "role": { "type": "string", "enum": ["owner", "bot", "system", "peer"] },
+        "source": { "type": "string", "enum": ["owner", "automation", "bot", "system"] },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/MessageBlock" } },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "RunRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "rootId",
+        "threadId",
+        "bot",
+        "space",
+        "source",
+        "mode",
+        "attended",
+        "state",
+        "model",
+        "spentMicro",
+        "createdAt"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RunId" },
+        "rootId": { "$ref": "common.json#/$defs/RunId" },
+        "parentId": { "$ref": "common.json#/$defs/RunId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "source": { "type": "string" },
+        "automation": { "$ref": "common.json#/$defs/Slug" },
+        "mode": { "$ref": "common.json#/$defs/Mode" },
+        "attended": { "type": "boolean" },
+        "state": { "$ref": "#/$defs/RunState" },
+        "reason": { "type": "string" },
+        "needs": { "$ref": "#/$defs/Needs" },
+        "waitUntil": { "$ref": "common.json#/$defs/Millis" },
+        "model": { "type": "string" },
+        "spentMicro": { "type": "integer", "minimum": 0 },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ActionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "runId", "bot", "space", "tool", "operation", "machine", "state", "expiresAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ActionId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "intentId": { "type": "string" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "tool": { "type": "string" },
+        "operation": { "type": "string" },
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "machine": { "type": "string" },
+        "state": { "$ref": "#/$defs/ActionState" },
+        "receipt": { "$ref": "#/$defs/Receipt" },
+        "receiptLevel": { "$ref": "#/$defs/ReceiptLevel" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ApprovalRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "actionId", "decision", "deviceId", "expiresAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ApprovalId" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "decision": { "$ref": "#/$defs/ApprovalDecision" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "consumedAt": { "$ref": "common.json#/$defs/Millis" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "Handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "deviceId", "state", "at"],
+      "properties": {
+        "id": { "type": "string" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "state": { "$ref": "#/$defs/HandoffState" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "DraftRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "cardId",
+        "threadId",
+        "channel",
+        "accountId",
+        "target",
+        "text",
+        "withSignature",
+        "language",
+        "voice",
+        "rev",
+        "state",
+        "editedAt"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DraftId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "channel": { "$ref": "common.json#/$defs/Channel" },
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "target": { "$ref": "signing.json#/$defs/SendTarget" },
+        "text": { "type": "string" },
+        "withSignature": { "type": "boolean" },
+        "language": { "type": "string" },
+        "voice": { "$ref": "common.json#/$defs/Slug" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "#/$defs/DraftState" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "editedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TaskRecord": {
+      "description": "body is the TaskBody of lane L14.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "title", "body", "state", "origin", "mode", "createdAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/TaskId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string" },
+        "body": { "$ref": "common.json#/$defs/JsonObject" },
+        "state": { "$ref": "#/$defs/TaskState" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "mode": { "$ref": "common.json#/$defs/Mode" },
+        "fromBot": { "$ref": "common.json#/$defs/Slug" },
+        "toBot": { "$ref": "common.json#/$defs/Slug" },
+        "claimedBy": { "type": "string" },
+        "leaseUntil": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "LeaseRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "resource", "pinned", "expiresAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/LeaseId" },
+        "kind": {
+          "type": "string",
+          "enum": ["tab", "desktop", "runtime_session", "container", "vm", "live_view", "action"]
+        },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "resource": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ProposalRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "target", "diff", "origin", "source", "tainted", "state", "createdAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ProposalId" },
+        "kind": { "$ref": "#/$defs/ProposalKind" },
+        "target": { "type": "string" },
+        "diff": { "type": "string" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "source": { "x-json": true },
+        "tainted": { "type": "boolean" },
+        "contradicts": { "$ref": "common.json#/$defs/FactId" },
+        "state": { "type": "string", "enum": ["open", "accepted", "rejected", "lapsed"] },
+        "decidedBy": { "type": "string" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "DeviceRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "state", "canApprove", "hostInstalled", "presence"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string" },
+        "kind": { "$ref": "common.json#/$defs/DeviceKind" },
+        "state": { "type": "string", "enum": ["enrolled", "revoked"] },
+        "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
+        "canApprove": { "type": "boolean" },
+        "approvalKeyId": { "type": "string" },
+        "hostInstalled": { "type": "boolean" },
+        "presence": { "type": "string", "enum": ["active", "idle", "offline"] }
+      }
+    },
+    "BotRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "name", "state", "primary", "spaces"],
+      "properties": {
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "state": { "type": "string", "enum": ["active", "archived", "invalid"] },
+        "primary": { "type": "boolean" },
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" } },
+        "look": { "x-json": true }
+      }
+    },
+    "OwnerStateKey": {
+      "description": "read:<threadId>, unsent:<threadId> or roster.",
+      "type": "string",
+      "pattern": "^(roster|(read|unsent):thr_[0-9A-HJKMNP-TV-Z]{26})$",
+      "maxLength": 64,
+      "examples": ["read:thr_01JZ0000000000000000000000"]
+    },
+    "OwnerStateEntry": {
+      "description": "A cleared value is null and keeps its higher rev.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "rev", "stateSeq", "deviceId", "at", "value"],
+      "properties": {
+        "key": { "$ref": "#/$defs/OwnerStateKey" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "stateSeq": { "type": "integer", "minimum": 0 },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "value": { "x-json": true }
+      }
+    },
+    "ReadMark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq"],
+      "properties": { "seq": { "type": "integer", "minimum": 0 } }
+    },
+    "UnsentText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "ranges", "attachments"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 100000 },
+        "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/AttachmentBlock" }, "maxItems": 100 }
+      }
+    },
+    "RosterSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "bots"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 100 },
+        "bots": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 500 }
+      }
+    },
+    "Roster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sections", "pinned", "hidden"],
+      "properties": {
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/RosterSection" }, "maxItems": 100 },
+        "pinned": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 500 },
+        "hidden": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 500 }
+      }
+    },
+    "AutomationHold": {
+      "description": "cause: owner, budget, restore, unread, failures or account:<id>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cause", "since"],
+      "properties": { "cause": { "type": "string" }, "since": { "$ref": "common.json#/$defs/Millis" } }
+    }
+  }
+}

@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "signing.json",
+  "x-closed": true,
+  "$defs": {
+    "ContactSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "handle"],
+      "properties": {
+        "kind": { "const": "contact" },
+        "account": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "ConversationSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "conversation"],
+      "properties": {
+        "kind": { "const": "conversation" },
+        "account": { "type": "string", "maxLength": 128 },
+        "conversation": { "type": "string", "maxLength": 512 },
+        "recipients": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 }
+      }
+    },
+    "SiteSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "origin"],
+      "properties": { "kind": { "const": "site" }, "origin": { "type": "string", "maxLength": 2048 } }
+    },
+    "FolderSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "folderId"],
+      "properties": { "kind": { "const": "folder" }, "folderId": { "type": "string", "maxLength": 128 } }
+    },
+    "CommandSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "prefix"],
+      "properties": {
+        "kind": { "const": "command" },
+        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 }
+      }
+    },
+    "AccountSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account"],
+      "properties": { "kind": { "const": "account" }, "account": { "type": "string", "maxLength": 128 } }
+    },
+    "AppSubject": {
+      "description": "nodeId is 'host' or a device id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "bundleId", "nodeId"],
+      "properties": {
+        "kind": { "const": "app" },
+        "bundleId": { "type": "string", "maxLength": 255 },
+        "nodeId": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "Subject": {
+      "oneOf": [
+        { "$ref": "#/$defs/ContactSubject" },
+        { "$ref": "#/$defs/ConversationSubject" },
+        { "$ref": "#/$defs/SiteSubject" },
+        { "$ref": "#/$defs/FolderSubject" },
+        { "$ref": "#/$defs/CommandSubject" },
+        { "$ref": "#/$defs/AccountSubject" },
+        { "$ref": "#/$defs/AppSubject" }
+      ]
+    },
+    "SignedAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "sha256"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "sha256": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "MailReplyTo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId"],
+      "properties": {
+        "threadId": { "type": "string", "maxLength": 512 },
+        "messageId": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "MailTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "account", "to", "cc", "bcc", "subject", "attachments"],
+      "properties": {
+        "channel": { "const": "mail" },
+        "account": { "type": "string", "maxLength": 128 },
+        "to": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
+        "cc": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
+        "bcc": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
+        "subject": { "type": "string", "maxLength": 2000 },
+        "replyTo": { "$ref": "#/$defs/MailReplyTo" },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
+      }
+    },
+    "SlackTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "account", "conversation", "audienceDigest", "attachments"],
+      "properties": {
+        "channel": { "const": "slack" },
+        "account": { "type": "string", "maxLength": 128 },
+        "conversation": { "type": "string", "maxLength": 512 },
+        "threadTs": { "type": "string", "maxLength": 64 },
+        "audienceDigest": { "type": "string", "maxLength": 64 },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
+      }
+    },
+    "TextTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "account", "chat", "participants", "membersDigest", "attachments"],
+      "properties": {
+        "channel": { "const": "text" },
+        "account": { "type": "string", "maxLength": 128 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "participants": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
+        "membersDigest": { "type": "string", "maxLength": 64 },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
+      }
+    },
+    "SendTarget": {
+      "oneOf": [
+        { "$ref": "#/$defs/MailTarget" },
+        { "$ref": "#/$defs/SlackTarget" },
+        { "$ref": "#/$defs/TextTarget" }
+      ]
+    },
+    "ActionContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "tool", "operation", "bot", "space", "machine", "binding", "target", "payloadSha256"],
+      "properties": {
+        "v": { "const": 1 },
+        "tool": { "type": "string", "maxLength": 256 },
+        "operation": { "type": "string", "maxLength": 128 },
+        "bot": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 64 },
+        "machine": { "type": "string", "maxLength": 128 },
+        "binding": { "type": "integer", "minimum": 0 },
+        "target": { "$ref": "common.json#/$defs/JsonObject" },
+        "payloadSha256": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SignedAuthority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "body", "keyId", "signature"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["approval", "grant"] },
+        "body": { "type": "string", "maxLength": 262144 },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ApprovalBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "actionId",
+        "digest",
+        "decision",
+        "expiresAt",
+        "epoch",
+        "policyVersion",
+        "deviceId",
+        "nonce"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "approval" },
+        "actionId": { "type": "string", "maxLength": 128 },
+        "digest": { "type": "string", "maxLength": 64 },
+        "decision": { "type": "string", "enum": ["once", "task", "always", "never"] },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "despite": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 }
+      }
+    },
+    "GrantBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "grantId",
+        "tool",
+        "operation",
+        "subject",
+        "binding",
+        "bot",
+        "space",
+        "coversTainted",
+        "coversDisclosure",
+        "scope",
+        "issuedAt",
+        "notAfter",
+        "epoch",
+        "deviceId",
+        "nonce"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "grant" },
+        "grantId": { "type": "string", "maxLength": 128 },
+        "tool": { "type": "string", "maxLength": 256 },
+        "operation": { "type": "string", "maxLength": 128 },
+        "subject": { "$ref": "#/$defs/Subject" },
+        "binding": { "type": "integer", "minimum": 0 },
+        "bot": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 64 },
+        "coversTainted": { "type": "boolean" },
+        "coversDisclosure": { "type": "boolean" },
+        "scope": { "type": "string", "enum": ["standing", "task"] },
+        "runId": { "type": "string", "maxLength": 128 },
+        "maxUses": { "type": "integer", "minimum": 0 },
+        "issuedAt": { "type": "integer", "minimum": 0 },
+        "notAfter": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "codeSource": { "type": "string", "maxLength": 128 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerSigned": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "keyId", "signature"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 262144 },
+        "keyId": { "type": "string", "maxLength": 128 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "AutomationRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "version", "digest"],
+      "properties": {
+        "bot": { "type": "string", "maxLength": 64 },
+        "slug": { "type": "string", "maxLength": 64 },
+        "version": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "OwnerPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "pendingId",
+        "diffDigest",
+        "policyVersion"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "policy" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "pendingId": { "type": "string", "maxLength": 128 },
+        "diffDigest": { "type": "string", "maxLength": 64 },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/AutomationRef" }, "maxItems": 500 }
+      }
+    },
+    "OwnerLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "limit", "ceilingMicro"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "limit" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "limit": { "type": "string", "maxLength": 256 },
+        "runId": { "type": "string", "maxLength": 128 },
+        "ceilingMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "OwnerProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "proposalId",
+        "diffDigest",
+        "confirmReplace"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "proposal" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "proposalId": { "type": "string", "maxLength": 128 },
+        "diffDigest": { "type": "string", "maxLength": 64 },
+        "confirmReplace": { "type": "boolean" },
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/AutomationRef" }, "maxItems": 500 }
+      }
+    },
+    "OwnerAutomation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "purpose", "items"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "automation" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "enum": ["enable", "restore"] },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/AutomationRef" }, "maxItems": 500 }
+      }
+    },
+    "OwnerPurge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "refs"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "purge" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
+      }
+    },
+    "OwnerResume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "resume" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerFolder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "folder" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "folderId": { "type": "string", "maxLength": 128 },
+        "path": { "type": "string", "maxLength": 4096 },
+        "access": { "type": "string", "enum": ["read", "write"] }
+      }
+    },
+    "OwnerResolve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "actionId", "outcome"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "resolve" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "actionId": { "type": "string", "maxLength": 128 },
+        "outcome": { "type": "string", "enum": ["confirmed", "failed"] }
+      }
+    },
+    "OwnerDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "offerId",
+        "offerIssuedAt",
+        "offerExpiresAt",
+        "name",
+        "deviceKind",
+        "signPub",
+        "hostInstalled"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "device" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "offerId": { "type": "string", "maxLength": 128 },
+        "offerIssuedAt": { "type": "integer", "minimum": 0 },
+        "offerExpiresAt": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "maxLength": 255 },
+        "deviceKind": { "type": "string", "enum": ["mac", "phone"] },
+        "signPub": { "type": "string", "maxLength": 128 },
+        "approvePub": { "type": "string", "maxLength": 128 },
+        "hostInstalled": { "type": "boolean" }
+      }
+    },
+    "OwnerBody": {
+      "oneOf": [
+        { "$ref": "#/$defs/OwnerPolicy" },
+        { "$ref": "#/$defs/OwnerLimit" },
+        { "$ref": "#/$defs/OwnerProposal" },
+        { "$ref": "#/$defs/OwnerAutomation" },
+        { "$ref": "#/$defs/OwnerPurge" },
+        { "$ref": "#/$defs/OwnerResume" },
+        { "$ref": "#/$defs/OwnerFolder" },
+        { "$ref": "#/$defs/OwnerResolve" },
+        { "$ref": "#/$defs/OwnerDevice" }
+      ]
+    },
+    "PairingOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "offerId", "name", "kind", "signPub", "hostInstalled", "issuedAt", "expiresAt", "proof"],
+      "properties": {
+        "v": { "const": 1 },
+        "offerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 255 },
+        "kind": { "const": "mac" },
+        "signPub": { "type": "string", "maxLength": 128 },
+        "approvePub": { "type": "string", "maxLength": 128 },
+        "hostInstalled": { "type": "boolean" },
+        "issuedAt": { "type": "integer", "minimum": 0 },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "proof": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ProofBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "id", "refs"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "type": "string", "enum": ["purge", "device", "key"] },
+        "id": { "type": "string", "maxLength": 128 },
+        "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 10000 }
+      }
+    },
+    "Proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keyId", "sig"],
+      "properties": { "keyId": { "type": "string", "maxLength": 128 }, "sig": { "type": "string", "maxLength": 128 } }
+    },
+    "ClientEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "refs", "proof"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["purge", "device", "key"] },
+        "id": { "type": "string", "maxLength": 128 },
+        "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 10000 },
+        "proof": { "$ref": "#/$defs/Proof" }
+      }
+    }
+  }
+}

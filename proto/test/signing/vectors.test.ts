@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ActionContent, Json, JsonObject, PairingOffer, SignedKind } from '../../gen/ts/index.ts';
+import type { Vector } from '../../src/make-vectors.ts';
+import {
+  actionDigest,
+  canonicalJson,
+  hostTag,
+  offerProofText,
+  parseSignedBody,
+  sha256Hex,
+  verifySignature,
+} from '../../src/signing.ts';
+import { readJson, validatorOf } from '../helpers.ts';
+
+const vectors = readJson('proto/vectors/signing-v1.json') as Vector[];
+
+const KINDS: Record<string, SignedKind[]> = {
+  ApprovalBody: ['approval'],
+  GrantBody: ['grant'],
+  OwnerBody: ['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve', 'device'],
+};
+
+function accepts(body: string, type: string): boolean {
+  try {
+    parseSignedBody(body, KINDS[type] ?? []);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function verdict(v: Vector): boolean {
+  const { signature = '', publicKey = '' } = v;
+  const text = typeof v.input === 'string' ? v.input : canonicalJson(v.input);
+  const value = JSON.parse(text) as JsonObject;
+  switch (v.type) {
+    case 'ActionContent':
+      return validatorOf(v.type)(value) && actionDigest(value as unknown as ActionContent) === v.sha256;
+    case 'HostTag': {
+      const [secret, hash, offerId] = [value['secret'], value['daemonKeyHash'], value['offerId']].map(String);
+      return hostTag(Buffer.from(secret ?? '', 'base64url'), hash ?? '', offerId ?? '') === signature;
+    }
+    case 'PairingOffer': {
+      const offer = value as unknown as PairingOffer;
+      assert.equal(offer.proof, signature);
+      return validatorOf(v.type)(value) && verifySignature(offerProofText(offer), offer.proof, offer.signPub);
+    }
+    case 'ProofBody':
+      return validatorOf(v.type)(value) && verifySignature(text, signature, publicKey);
+    default:
+      return accepts(text, v.type) && verifySignature(text, signature, publicKey);
+  }
+}
+
+function canonicalOf(v: Vector): string {
+  const value = (typeof v.input === 'string' ? JSON.parse(v.input) : v.input) as Json;
+  if (v.type === 'PairingOffer') return offerProofText(value as unknown as PairingOffer);
+  if (v.type !== 'HostTag') return canonicalJson(value);
+  const { daemonKeyHash = '', offerId = '' } = value as JsonObject;
+  return canonicalJson({ daemonKeyHash, offerId });
+}
+
+test('signing.vectors: every case gives the listed text, digest and verdict', () => {
+  assert.ok(vectors.length > 50);
+  assert.equal(new Set(vectors.map((v) => v.name)).size, vectors.length);
+  for (const v of vectors) {
+    assert.equal(canonicalOf(v), v.canonical, v.name);
+    assert.equal(sha256Hex(v.canonical), v.sha256, v.name);
+    assert.equal(verdict(v), v.valid, v.name);
+    assert.equal(v.why === undefined, v.valid, v.name);
+  }
+});
+
+test('signing.vectors: each valid signature fails with one byte changed', () => {
+  for (const v of vectors) {
+    if (!v.valid || v.publicKey === undefined || v.signature === undefined) continue;
+    const { canonical, signature, publicKey } = v;
+    assert.ok(verifySignature(canonical, signature, publicKey), v.name);
+    assert.equal(verifySignature(`${canonical} `, signature, publicKey), false, v.name);
+    const bytes = Buffer.from(signature, 'base64url');
+    bytes[10] = (bytes[10] ?? 0) ^ 1;
+    assert.equal(verifySignature(canonical, bytes.toString('base64url'), publicKey), false, v.name);
+  }
+});
+
+test('signing.vectors: a body is refused where its kind is not expected', () => {
+  const approval = vectors.find((v) => v.name === 'approval, once');
+  assert.ok(approval);
+  assert.equal(parseSignedBody(approval.canonical, ['grant', 'approval']).kind, 'approval');
+  assert.throws(() => parseSignedBody(approval.canonical, []));
+  assert.throws(() => parseSignedBody(approval.canonical, ['grant']));
+  for (const text of ['', 'null', '[]', '{}', '"approval"', '{"kind":"approval"}']) {
+    assert.throws(() => parseSignedBody(text, ['approval']), text);
+  }
+});
