@@ -35,6 +35,7 @@ async function daemon(
       return link;
     },
     shutdown: () => (shutdowns += 1),
+    dir: { startPaused: '/no/such/file' },
     parts: () => running?.health() ?? [],
   });
   let running: Running | null = null;

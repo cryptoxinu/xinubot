@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { RUNTIME_OPTIONS, checkRuntime } from '../../src/runtime-check.ts';
@@ -23,6 +24,23 @@ void test('the started daemon uses the channel, and an orderly end is code 0', a
   assert.equal((await d.helper.call('daemon.status', {})).epoch, 1);
   assert.deepEqual(await d.helper.call('daemon.shutdown', {}), { ok: true });
   assert.deepEqual(await d.ended, { code: 0, signal: null });
+});
+
+void test('after a Stop the daemon comes back paused, once', async (t) => {
+  const data = tempRoot(t);
+  const run = async (): Promise<boolean> => {
+    const d = startDaemon(t, { data });
+    await d.logged('module.ready');
+    const { paused } = await d.helper.call('daemon.status', {});
+    await d.helper.call('daemon.shutdown', {});
+    await d.ended;
+    return paused;
+  };
+  assert.equal(await run(), false);
+  const mark = join(data, 'run', 'start-paused');
+  writeFileSync(mark, '', { mode: 0o600 });
+  assert.equal(await run(), true);
+  assert.equal(existsSync(mark), false);
 });
 
 void test('a daemon whose helper is gone ends too', async (t) => {

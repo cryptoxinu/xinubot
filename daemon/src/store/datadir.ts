@@ -24,6 +24,8 @@ export interface DataDir {
   root: string;
   database: string;
   lock: string;
+  /** Xinu Host leaves this file when the owner starts everything again after a Stop. */
+  startPaused: string;
   blobs: string;
 }
 
@@ -31,6 +33,7 @@ export const dataDir = (root: string): DataDir => ({
   root,
   database: join(root, 'xinu.db'),
   lock: join(root, 'run', 'writer.lock'),
+  startPaused: join(root, 'run', 'start-paused'),
   blobs: join(root, 'blobs'),
 });
 

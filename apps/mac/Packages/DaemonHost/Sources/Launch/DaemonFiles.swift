@@ -5,7 +5,7 @@ import Foundation
 public struct DaemonFiles: Sendable {
   public static let manifestName = "manifest.json"
   static let runtimeName = "xinud"
-  static let scriptName = "main.js"
+  static let scriptName = "xinud.mjs"
 
   struct Manifest: Codable, Equatable {
     /// SHA-256 in hex, by path below the folder.

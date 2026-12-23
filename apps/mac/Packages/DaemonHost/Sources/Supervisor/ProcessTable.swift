@@ -64,10 +64,26 @@ public struct RunFolder: Sendable {
 
   private var processes: URL { folder.appending(path: "processes") }
   private var mark: URL { folder.appending(path: "stopped") }
+  /// The daemon reads it before its parts begin, pauses itself, and removes it.
+  private var pause: URL { folder.appending(path: "start-paused") }
 
   private func make(_ folder: URL) throws {
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  }
+
+  /// Whole or not at all, and for this account only: the daemon does not start beside a file that others may read.
+  private func write(_ data: Data, to file: URL) throws {
+    let new = folder.appending(path: ".\(UUID().uuidString)")
+    let path = new.path(percentEncoded: false)
+    guard
+      FileManager.default.createFile(
+        atPath: path, contents: data, attributes: [.posixPermissions: 0o600]),
+      rename(path, file.path(percentEncoded: false)) == 0
+    else {
+      try? FileManager.default.removeItem(at: new)
+      throw CocoaError(.fileWriteUnknown)
+    }
   }
 
   public var isStopped: Bool {
@@ -77,17 +93,20 @@ public struct RunFolder: Sendable {
   }
   public func markStopped() throws {
     try make(folder)
-    try Data().write(to: mark)
+    try write(Data(), to: mark)
   }
+  /// The owner starts it again. It comes back paused (rule 20), so that comes first.
   public func clearStopped() throws {
-    if isStopped { try FileManager.default.removeItem(at: mark) }
+    guard isStopped else { return }
+    try write(Data(), to: pause)
+    try FileManager.default.removeItem(at: mark)
   }
 
   public func add(_ record: ProcessRecord) throws {
     try make(folder)
     try make(processes)
     let file = processes.appending(path: "\(record.pid).json")
-    try JSONEncoder().encode(record).write(to: file, options: .atomic)
+    try write(JSONEncoder().encode(record), to: file)
   }
   public func remove(pid: Int32) {
     try? FileManager.default.removeItem(at: processes.appending(path: "\(pid).json"))

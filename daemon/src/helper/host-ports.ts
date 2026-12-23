@@ -1,8 +1,10 @@
+import { existsSync, rmSync } from 'node:fs';
 import type { HealthResult, Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
+import type { DataDir } from '../store/datadir.ts';
 import type { Health } from '../works.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
@@ -95,6 +97,7 @@ function carried(name: string, value: string): Json {
 export function helperModule(o: {
   link: () => HelperLink;
   shutdown: () => void;
+  dir: Pick<DataDir, 'startPaused'>;
   /** Every part of the daemon and how it is, for the health window of Xinu Host. */
   parts: () => Health[];
 }): DaemonModule {
@@ -149,6 +152,10 @@ export function helperModule(o: {
       h.provide('hostStatus', hostStatus);
       answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
     },
+    reconcile(h) {
+      startPaused(h, o.dir.startPaused);
+      return Promise.resolve();
+    },
     async work(h) {
       dates.close();
       const { client } = o.link();
@@ -172,6 +179,14 @@ export function helperModule(o: {
       return Promise.resolve();
     },
   };
+}
+
+/** After a Stop the daemon comes back paused: before any part begins, and also when it falls in between. */
+function startPaused(h: Host, mark: string): void {
+  if (!existsSync(mark)) return;
+  h.store.tx((t) => t.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run([]));
+  rmSync(mark);
+  h.log.info('start.paused');
 }
 
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */

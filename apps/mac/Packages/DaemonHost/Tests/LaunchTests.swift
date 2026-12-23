@@ -52,7 +52,7 @@ import Testing
     let files = DaemonFiles(folder: URL(filePath: "/a"))
     let release = LaunchPlan(files: files, home: "/h", temporary: "/t")
     #expect(release.program == "/a/xinud")
-    #expect(release.arguments == ["--disable-sigusr1", "/a/main.js"])
+    #expect(release.arguments == ["--disable-sigusr1", "/a/xinud.mjs"])
     // The daemon refuses any other option, so both sides must agree.
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
@@ -91,14 +91,14 @@ import Testing
   init() throws {
     scratch = try Scratch()
     try scratch.write("xinud", "runtime")
-    try scratch.write("main.js", "script")
+    try scratch.write("xinud.mjs", "script")
     try scratch.write("native/a.node", "module")
     try seal()
   }
 
   private func seal() throws {
     var manifest = DaemonFiles.Manifest(files: [:])
-    for name in ["xinud", "main.js", "native/a.node"] {
+    for name in ["xinud", "xinud.mjs", "native/a.node"] {
       manifest.files[name] = DaemonFiles.digest(of: scratch.url.appending(path: name))
     }
     try JSONEncoder().encode(manifest).write(
@@ -123,12 +123,12 @@ import Testing
   }
 
   @Test func aLinkIsFound() throws {
-    let file = scratch.url.appending(path: "main.js")
+    let file = scratch.url.appending(path: "xinud.mjs")
     let other = try Scratch()
-    try other.write("main.js", "script")
+    try other.write("xinud.mjs", "script")
     try FileManager.default.removeItem(at: file)
     try FileManager.default.createSymbolicLink(
-      at: file, withDestinationURL: other.url.appending(path: "main.js"))
+      at: file, withDestinationURL: other.url.appending(path: "xinud.mjs"))
     #expect(!files.areIntact())
   }
 
