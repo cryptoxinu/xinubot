@@ -1817,6 +1817,44 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `ImportRequest.defaultZone?` | L15 | Optional. Left out, the daemon fills the owner's zone (R-514) |
 | `GET /imports/{id}/list`, `POST /imports/{id}/keep` | L15 | The list to tick, and the one tap: `{clientOpId, proposalIds[]}`, each accepted as L12 accepts a memory proposal; a sensitive or contradicting id in it answers `conflict` and keeps none of the call |
 
+### 13.24 The gaps that got a home (R-515 to R-518)
+
+| Name | Lane | What |
+|---|---|---|
+| `registerWikiFeed`, `WikiFeed`, `FeedItem` | L38c | One file for each of `slack`, `telegram`, `text`, `event`; registered only when the lane behind it is merged. `wiki_sources.kind` gains those four and `found`; the row gains `by` |
+| `wiki.<space>` | L38c | Its signed value lists every kind that is read; one offer and one signature for each kind |
+| `readBy: 'model'` on a `Candidate`; the class `read` | L91d | A find from the one reading of R-516. `HeldReason` gains `not_read` |
+| The reading's answer | L91d | `{ kind, quote, day?, amount? }`, closed; kept only when code finds `quote`, `day` and `amount` in the message |
+| `shared/grammar/common-en.json` | L91d | The list of common English words, the same file for the daemon and both apps |
+| `sheet_links`, `sheet_base` | L94 | Content tables: the link of a tracker and a sheet, and each cell's value at the last step |
+| `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`, `source`. No other operation of the tool changes |
+| `SourceKind` `conversation`; `imported_chats` | L15b | Text files of old conversations, and the content table they are stored in; entries of L12's `indexer`, never returned for `purpose: 'auto'` |
+
+### 13.25 Names the next briefs bring (round B, R-519)
+
+Each is added to the schema by its lane, not before.
+
+| Name | Lane | What |
+|---|---|---|
+| `PairingOffer.link` | L35a, L88a | The new Mac's link key and where it can be dialled, inside what `proof` signs (R-519). Enrolment may answer `unreachable` |
+| `notYet` rows `changes` and `imap_labels` of `mail` | L20a, L20b | `label` and `archive` before L20b; labels on an IMAP account |
+| `contacts.same_person` | L21 | internal_write. `a`, `b`. Waits on one `question` card; only the owner's "Yes" joins the two rows |
+| `People.narrow` | L21 | A name with several matches, narrowed by code: the thread, the channel, the last 90 days |
+| The hold `site_rules`; the key `hook.<hook>` made by code | L19b | A watched page that its site closes to programs; a hook's key that nobody types |
+| `file_job.start` and `.status` hold their answer | L50a | Up to 50 seconds, so no request is spent on waiting; `notYet` rows for a kind of L50b, a row that is off, a locked host |
+| `looked[].state` `not_allowed_yet` | L47b | A paired Mac whose switch is off, named once on the card of a search that found too little |
+| `daemon/src/compose/default-style/` | L51a | The look that ships, with no font file |
+| `config.backend: 'dav'`; the descriptor `dav` | L21b | CalDAV and CardDAV with an app-specific password, `signIn: 'key'` (R-520) |
+| `apple.calendar.*`, `apple.contacts.*`; the account kinds `apple_calendar`, `apple_contacts` | L21 | Taken out of the schema and of the tables above in L21's first commit: the Mac's own store is not built (R-520) |
+| `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
+| The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
+| Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |
+| `NoticeCard.opens?`: `{ place, id?, values? }` | L36d, then each lane for its place | What the action `open` of a notice opens, as data that code wrote and no model: `connection_sheet` with the service and the space (L36d), `editor_at` with one rule, limit or grant (L25a), `host_restart` with a time (L85b), `lost_device` with the device (L81b), `card_limits` with the shop and the sum (L83), `vault_item_read` with the item (L84b). An app that does not know a place opens nothing and says so |
+| Helper method `vault.file_text` | L84a | The text of a picture or a file, read with the system's reader; answers text and keeps nothing (R-522) |
+| `POST /secrets/vault` field `sort` | L84a | The body is text as scanned or shared, and the host's `recognise` sorts it into fields before it is sealed (R-522) |
+| View sources `usage`, `health`, `waiting` | L25a | Three more names of the closed list of R-411: money by day, bot and provider under the limits; components with state and next step; what waits by kind and bot, never a body |
+| `shared/grammar/talk.<language>.json` | L26 | The whole messages that set how a device listens and speaks; read by the app, never sent |
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or
