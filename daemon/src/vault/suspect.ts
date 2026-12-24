@@ -28,8 +28,8 @@ const TO_SAY =
 /** What people get into, without a word for the secret: "i need to log in to the pharmacy", "geht mit … auf". */
 const GETS_IN =
   /(?<!\p{L})(?:(?:log|sign|logging|signing|get|gets|lets?) (?:\p{L}+ )?(?:in|into|on to|onto)|opens? (?:with|to)|unlocks?|locked|accounts?|an(?:zu)?melden|ein(?:zu)?loggen|(?:geht|gehen|geht's) (?:\p{L}+ )?mit|auf mit|gesperrt|konto|iniciar sesión|(?:se )?abren? con|cuenta|bloquead[oa]|(?:me |se )connecter|s['’]ouvre(?:nt)? avec|compte|accedere|si apr(?:e|ono) con|maiden name|mädchenname|(?:apellido|nombre) de soltera|jeune fille|first (?:pet|car|school|street|teacher)|erste[srn]? (?:haustier|auto|schule)|primer[ao]? (?:mascota|coche|colegio))(?!\p{L})/iu;
-/** "0 4 7", "2, 5, 8, 0": digits said one by one. */
-export const ONE_BY_ONE = /(?<![\d.,:/-])\d(?:[ ,.-]{1,2}\d){2,}(?![\d:/])/;
+/** "0 4 7", "2, 5, 8, 0", "88 30": figures said one by one or two by two. */
+export const ONE_BY_ONE = /(?<![\d.,:/-])(?:\d(?:[ ,.-]{1,2}\d){2,}|\d{2}(?:[ -]\d{2})+)(?![\d:/])/;
 
 export const isInWords = (t: Token | undefined): boolean =>
   t !== undefined &&

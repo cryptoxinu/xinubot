@@ -16,7 +16,7 @@ interface Place {
 }
 
 const STANDS_FOR_ANOTHER = /\[(?:vault|removed): [^\][\n]{0,400}\]/g;
-/** A place that has more words than this behind its name is a sentence. */
+/** So many words behind the name of a secret wait. */
 const MOST_WORDS = 6;
 const MOST_HELD = 50;
 
@@ -48,14 +48,17 @@ function* sentences(text: string, list: readonly Token[]): Generator<{ from: num
   }
 }
 
-/** "my hulu one is marigold": the words behind the name of a secret, when nothing in them looks like a value. */
+/**
+ * "My hulu one is marigold and lunch was great": the words behind the first "is" of a sentence that names a secret, when
+ * nothing in them looks like a value. Too much of it comes back with the answer; too little would have been read.
+ */
 function behindName(list: readonly Token[], from: number, to: number): Token | undefined {
   if (list[to]!.text.endsWith('?')) return undefined;
-  const link = list.findLastIndex((t, i) => i >= from && i <= to && LINK.test(bare(t.text)));
+  const link = list.findIndex((t, i) => i > from && i < to && LINK.test(bare(t.text)));
   const cue = list.findLastIndex((t, i) => i >= from && i <= to && cueOf(bare(t.text)) !== undefined);
-  const first = Math.max(link, cue) + 1;
-  if (first <= from || first > to || to - first >= MOST_WORDS) return undefined;
-  return span(list, first, to);
+  const first = (link < 0 ? cue : link) + 1;
+  if (first <= from || first > to) return undefined;
+  return span(list, first, Math.min(to, first + MOST_WORDS - 1));
 }
 
 /**
