@@ -1,7 +1,7 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
 import { isObject, nearest } from './form.ts';
 import type { Report } from './report.ts';
-import { fold, omit, same } from './rows.ts';
+import { fold, omit, same, textOf } from './rows.ts';
 
 /** One row of a block by its id: a list to tick off is not sent whole for each tick (rule 20). */
 
@@ -34,15 +34,34 @@ function withoutName(b: Block, row: JsonObject): JsonObject {
   return isObject(row['cells']) ? { ...row, cells: omit(row['cells'], key) } : row;
 }
 
-function placeOf(b: Block, row: JsonObject): number {
+/** The places of the rows that this names: by the id, also as code has told it apart, else by the title. */
+function placesOf(b: Block, row: JsonObject): number[] {
   const rows = rowsIn(b);
+  const all = (is: (r: JsonObject) => boolean): number[] => rows.flatMap((r, i) => (is(r) ? [i] : []));
   const { id } = row;
   if (id !== undefined) {
-    const at = rows.findIndex((r) => r['id'] === id);
-    return at >= 0 ? at : rows.findIndex((r) => r['id'] === undefined && same(nameOf(b, r), id));
+    const [own, apart] = [id, `${b.id}_${textOf(id)}`].map((x) => all((r) => r['id'] === x));
+    if (own !== undefined && own.length > 0) return own;
+    if (apart !== undefined && apart.length > 0) return apart;
+    return all((r) => r['id'] === undefined && same(nameOf(b, r), id));
   }
   const name = nameOf(b, row);
-  return name === undefined ? -1 : rows.findIndex((r) => same(nameOf(b, r), name));
+  return name === undefined ? [] : all((r) => same(nameOf(b, r), name));
+}
+
+const sayRow = (b: Block, r: JsonObject): string => {
+  const [id, title] = [textOf(r['id']), textOf(nameOf(b, r))];
+  return id === '' || id === title ? title : `${id} (${title})`;
+};
+
+/** Two rows of one name: which one is for the bot to say. */
+function twoRows(b: Block, places: readonly number[], path: string, report: Report): undefined {
+  const rows = rowsIn(b);
+  const said = places.flatMap((i) =>
+    rows[i] === undefined ? [] : [`${sayRow(b, rows[i])} in place ${i + 1}`],
+  );
+  const how = 'Name the one you mean by its `id`; where they have none, set the block with an `id` for each';
+  return report.fault(path, 'same_name', `the block ${b.id} has ${said.join(' and ')}. ${how}`);
 }
 
 /** The fields of a table that are named beside the row stand in its cells. */
@@ -80,10 +99,7 @@ function noRow(b: Block, name: string, path: string, report: Report): undefined 
   const rows = rowsIn(b);
   const said = rows
     .slice(0, 12)
-    .map((r) => {
-      const [id, title] = [r['id'], nameOf(b, r)].map((v) => (typeof v === 'object' ? '' : String(v ?? '')));
-      return id === '' || id === title ? title : `${id} (${title})`;
-    })
+    .map((r) => sayRow(b, r))
     .join(', ');
   const near = nearest(
     name,
@@ -116,22 +132,35 @@ export function withRow(
   if (ROWS_IN[b.type] === undefined) return noRows(b, path, report);
   const row = inCells(b, sent);
   const rows = rowsIn(b);
-  const at = placeOf(b, row);
+  const places = placesOf(b, row);
+  if (places.length > 1) return twoRows(b, places, path, report);
+  const [at = -1] = places;
   const old = rows[at];
   if (old !== undefined) {
-    const own = old['id'] === undefined ? omit(row, 'id') : 'id' in row ? row : withoutName(b, row);
+    const named = old['id'] === undefined || old['id'] !== row['id'] ? omit(row, 'id') : row;
+    const own = 'id' in row ? named : withoutName(b, row);
     return withRows(view, b, rows.with(at, merged(old, own)));
   }
   const name = row['id'] ?? nameOf(b, row);
   const full = b.type === 'table' ? isObject(row['cells']) : 'title' in row || b.type === 'tree';
   if (!full) return noRow(b, typeof name === 'string' ? fold(name) : '', path, report);
+  const twin = rows.find((r) => row['id'] !== undefined && same(nameOf(b, r), nameOf(b, row)));
+  if (twin !== undefined)
+    report.ask(
+      path,
+      'same_name',
+      `the block ${b.id} has no row ${JSON.stringify(row['id'])}, and it has ${sayRow(b, twin)}`,
+      'If you mean that one, use its `id`',
+    );
   return withRows(view, b, [...rows, row]);
 }
 
 export function withoutRow(view: View, b: Block, id: string, path: string, report: Report): View | undefined {
   if (ROWS_IN[b.type] === undefined) return noRows(b, path, report);
   const rows = rowsIn(b);
-  const at = placeOf(b, { id });
+  const places = placesOf(b, { id });
+  if (places.length > 1) return twoRows(b, places, path, report);
+  const [at = -1] = places;
   if (at < 0) return noRow(b, id, path, report);
   if (rows.length === 1)
     return report.fault(path, 'missing', `it is the only row; remove the block ${b.id} instead`);

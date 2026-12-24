@@ -1,5 +1,7 @@
 import type { Block, View } from '@xinu/proto';
-import { type Amount, amountOf, canonical, dayIn, instant, tidy } from './numbers.ts';
+import { sayValue } from './derive.ts';
+import { type Amount, amountOf, canonical, tidy } from './numbers.ts';
+import { placesIn } from './order.ts';
 import type { Report } from './report.ts';
 import { fold, isWorked } from './rows.ts';
 
@@ -7,13 +9,11 @@ import { fold, isWorked } from './rows.ts';
 
 type Chart = Extract<Block, { type: 'chart' }>;
 
-/** Days are drawn from the first to the last, each with its own values. */
+/** Days, months and years are drawn from the first to the last, each with its own values. */
 export function inOrder(view: View, report: Report): View {
   const blocks = view.blocks.map((b): Block => {
     if (b.type !== 'chart' || b.rows !== undefined || b.x === undefined) return b;
-    const days = b.x.map((x) => dayIn(x));
-    if (days.some((d) => d === null)) return b;
-    const at = days.map((d, i) => ({ i, at: d === null ? 0 : instant(d) }));
+    const at = (placesIn(b.x, b.kind === 'line') ?? []).map((n, i) => ({ i, at: n }));
     const sorted = at.toSorted((p, q) => p.at - q.at || p.i - q.i);
     if (sorted.every((d, i) => d.i === i) || b.series.some((s) => s.values?.length !== at.length)) return b;
     const moved = <T>(list: readonly T[]): T[] => sorted.flatMap(({ i }) => list.slice(i, i + 1));
@@ -57,15 +57,8 @@ export function checkChanges(view: View, report: Report): void {
     const [one] = found;
     if (one === undefined || found.length > 1 || one.values.length < 2) continue;
     if (changes(one.values, typed.unit === '%').some((n) => isRounded(n, typed, s.change))) continue;
-    const rule = {
-      rule: 'change',
-      of: `${one.block}.${one.name}`,
-      ...(typed.unit === '%' ? { as: 'percent' } : {}),
-    };
-    report.fault(
-      `blocks.${s.id}.change`,
-      'wrong_number',
-      `the chart goes from ${one.values[0]} to ${one.values.at(-1)}. Let code work it out: ${JSON.stringify(rule)}`,
+    report.lookAt(
+      `blocks.${s.id}.change says ${sayValue(s.change)}, and the chart ${one.block} goes from ${one.values[0]} to ${one.values.at(-1)}. The rule \`change\` works it out.`,
     );
   }
 }

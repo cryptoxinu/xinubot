@@ -82,9 +82,42 @@ const INSIDE =
 describe('view.check on views with one thing wrong', () => {
   const all = planted();
 
-  it('finds each of them and draws none as it was sent', () => {
-    assert.ok(all.length >= 120, `${all.length} planted`);
-    const missed = all.flatMap((p, i): object[] => {
+  it('draws a number in free words as it was sent, and says at most one line of it', () => {
+    const own = all.filter((p) => p.own !== undefined);
+    assert.ok(own.length >= 60, `${own.length} planted`);
+    const missed = own.flatMap((p, i): object[] => {
+      const found = checkView(plainJson(p.view), context());
+      const drawn = found.view !== undefined && p.drawn(found.view);
+      const told = found.look !== undefined || (found.typed ?? []).length > 0;
+      return found.ok &&
+        found.mended.every((m) => m.code === 'plain') &&
+        drawn &&
+        (told || p.own === 'unseen')
+        ? []
+        : [{ i, kind: p.kind, drawn, told, faults: found.faults, mended: found.mended }];
+    });
+    assert.deepEqual(missed, []);
+  });
+
+  it('asks about a typed total, or two times of one thing, once, and then draws it', () => {
+    const asked = all.filter((p) => p.asks === true);
+    assert.ok(asked.length >= 18, `${asked.length} planted`);
+    for (const p of asked) {
+      const { view, kind } = p;
+      const first = checkView(plainJson(view), context());
+      assert.deepEqual(
+        [kind, first.ok, first.faults.map((f) => f.code)],
+        [kind, false, [kind.startsWith('one dinner') ? 'two_copies' : 'wrong_number']],
+      );
+      const second = checkView(plainJson(view), context({ last: true }));
+      assert.ok(second.view !== undefined && p.drawn(second.view) && second.look !== undefined, kind);
+    }
+  });
+
+  it('finds each of the others and draws none as it was sent', () => {
+    const wrong = all.filter((p) => p.own === undefined && p.asks !== true);
+    assert.ok(wrong.length >= 55, `${wrong.length} planted`);
+    const missed = wrong.flatMap((p, i): object[] => {
       const rows: CheckContext['rows'] = () => p.rows ?? null;
       const first = checkView(plainJson(p.view), context({ rows }));
       const found = first.faults.length > 0 || first.mended.length > 0;

@@ -1,13 +1,13 @@
 import type { Json, JsonObject, LeftOutBlock } from '@xinu/proto';
-import { LOOK } from './aliases.ts';
+import { LOOK, LOOK_OF_PART } from './aliases.ts';
 import { type LeftOutReason, leftOutText } from './compose.ts';
 import { KINDS, isObject, nodeOf } from './form.ts';
 import { ROWS_IN } from './one-row.ts';
 import type { Fault, FaultCode } from './report.ts';
 import { blockOf } from './report.ts';
-import { fold, omit, textOf } from './rows.ts';
+import { omit, textOf } from './rows.ts';
 import { inWords, readable, rowWords, sayField } from './spoken.ts';
-import { SENTENCE, shortened, withoutCodeTalk } from './words.ts';
+import { SENTENCE, shortened } from './words.ts';
 
 /**
  * What code does with a view that is at fault for the second time (K90-7). It takes out what is wrong and keeps what is
@@ -32,8 +32,7 @@ const OF_SUMS: ReadonlySet<FaultCode> = new Set([
     'too_large',
     'no_dates',
   ] as const),
-  ...(['other_unit', 'mixed_units', 'mixed_zones', 'going_round', 'uneven', 'wrong_number'] as const),
-  ...(['typed_count', 'wrong_shares', 'cut_unsaid'] as const),
+  ...(['other_unit', 'mixed_units', 'mixed_zones', 'going_round', 'uneven'] as const),
 ]);
 /** Faults that may come from what was taken out before. */
 const OF_PLACES: ReadonlySet<FaultCode> = new Set([
@@ -42,19 +41,6 @@ const OF_PLACES: ReadonlySet<FaultCode> = new Set([
 ]);
 
 export const NO_TITLE = 'An answer';
-
-/** "Four heat pumps" is "Heat pumps" when four is not what the rows make. */
-export function withoutNumbers(title: Json | undefined): string {
-  if (typeof title !== 'string' || withoutCodeTalk(title) !== title) return NO_TITLE;
-  const rest = title
-    .replace(
-      /(?<![\p{L}\p{N}])(\d[\d.,]*\s?%?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\p{L}\p{N}])/giu,
-      '',
-    )
-    .replace(/\s+/g, ' ')
-    .trim();
-  return rest.length < 3 ? NO_TITLE : rest.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
-}
 
 const names = (text: string, name: string): boolean => text.split(/[^\p{L}\p{N}_-]+/u).includes(name);
 const lastName = (path: string): string[] => /[^.[\]]+$/.exec(path)?.slice(0, 1) ?? [];
@@ -108,12 +94,15 @@ export class Salvage {
 
   /** Takes out what these faults are about. False where nothing is left to do but a plain sentence. */
   mend(faults: readonly Fault[]): boolean {
+    const spoken = new Set(this.#spoken);
     for (const f of faults) {
       if (f.path === '' || f.path === 'blocks') return false;
       const key = `${f.path} ${f.code}`;
       const times = this.#seen.get(key) ?? 0;
       this.#seen.set(key, times + 1);
       const id = blockOf(f.path);
+      // It stands in words since this round: its other faults were of the form that is gone.
+      if (id !== null && this.#spoken.has(id) && !spoken.has(id)) continue;
       if (id === null) this.#head(f, times);
       else if (!this.out.blocks.has(id)) this.#inBlock(id, f, times);
       this.#touched.push(f.path);
@@ -125,8 +114,9 @@ export class Salvage {
   #head(f: Fault, times: number): void {
     const [first = '', ...rest] = stepsOf(f.path);
     if (first === 'title') {
+      const most = nodeOf('View').properties?.['title']?.maxLength ?? 0;
       this.sent['title'] =
-        times > 0 || f.code === 'speaks_as_app' ? NO_TITLE : withoutNumbers(this.sent['title']);
+        times === 0 && f.code === 'too_long' ? shortened(textOf(this.sent['title']), most) : NO_TITLE;
       return;
     }
     if (first === 'actions') return this.#action(f, rest, times);
@@ -204,8 +194,6 @@ export class Salvage {
         else this.#leave(id, f);
         return true;
       },
-      wrong_shares: () => this.#withoutShares(b, id, String(key), f),
-      two_copies: () => this.#secondCopy(b, String(steps.at(-1)), f),
       no_such_file: () => withoutPicture(b, Number(at)),
       no_such_action: () => {
         if (type === 'button') this.#drop(id);
@@ -219,20 +207,9 @@ export class Salvage {
         [b['from'], b['to']] = [b['to'] ?? null, b['from'] ?? null];
         return true;
       },
-      wrong_number: () =>
-        key === 'text' || key === 'strong' ? this.#withoutSentence(b, String(key), f) : undefined,
       too_long: () => (key === 'text' && type === 'text' ? this.#inParts(b, id) : undefined),
     };
     return ways[f.code]?.();
-  }
-
-  /** The second of two figures that do not agree goes; the first stands. */
-  #secondCopy(b: JsonObject, field: string, f: Fault): boolean {
-    const row = this.#rows(b).find((r) => fold(textOf(nameOfRow(b, r))).trim() === f.row);
-    if (row === undefined) return false;
-    if (isObject(row['cells']) && field in row['cells']) row['cells'][field] = null;
-    else row[field] = GONE;
-    return true;
   }
 
   /** A field of the block itself, or something inside it. */
@@ -253,7 +230,7 @@ export class Salvage {
     }
     if (v === undefined) return false;
     b[key] = GONE;
-    if (!OF_SUMS.has(f.code) && !LOOK.test(key) && !HIDDEN_FIELDS.has(key))
+    if (!OF_SUMS.has(f.code) && !isLook(key, v) && !HIDDEN_FIELDS.has(key))
       this.#addText(id, sayField(key, v));
     return true;
   }
@@ -345,41 +322,6 @@ export class Salvage {
     }
     if (columns.filter((c) => c !== GONE).length < 2) return false;
     columns[at] = GONE;
-    return true;
-  }
-
-  #withoutShares(b: JsonObject, id: string, key: string, f: Fault): boolean {
-    if (key === 'columns' && Array.isArray(b['columns']) && b['columns'].length > 1) {
-      const gone = b['columns'].find((c) => isObject(c) && c['key'] === f.key);
-      if (!isObject(gone)) return false;
-      b['columns'] = b['columns'].filter((c) => c !== gone);
-      for (const r of this.#rows(b))
-        if (isObject(r['cells']) && f.key !== undefined) r['cells'][f.key] = GONE;
-      this.#beside(id, textOf(gone['title']));
-      return true;
-    }
-    if (key !== 'rows' || f.key === undefined) {
-      return this.#leave(id, f);
-    }
-    for (const r of this.#rows(b)) r[f.key] = GONE;
-    this.#beside(id, 'The shares');
-    return true;
-  }
-
-  /** The sentence with the number that the rows do not make. */
-  #withoutSentence(b: JsonObject, key: string, f: Fault): boolean {
-    const text = textOf(b[key]);
-    const { sentence = '' } = f;
-    const parts = text.match(SENTENCE) ?? [];
-    const left = parts.filter((s) => sentence === '' || !s.includes(sentence.trim()));
-    if (left.length === parts.length) return false;
-    const now = left.join('').trim();
-    if (now !== '') b[key] = now;
-    else if (key === 'strong') b[key] = GONE;
-    else if (typeof b['strong'] === 'string' && b['strong'] !== '') {
-      b['text'] = b['strong'];
-      b['strong'] = GONE;
-    } else this.#leave(textOf(b['id']), f);
     return true;
   }
 
@@ -511,9 +453,6 @@ export class Salvage {
     const list = b[ROWS_IN[textOf(b['type']) as 'list'] ?? 'rows'];
     return Array.isArray(list) ? list : undefined;
   }
-  #rows(b: JsonObject): JsonObject[] {
-    return (this.#listOf(b) ?? []).filter(isObject);
-  }
   #rowAt(b: JsonObject, at: number): JsonObject {
     const row = this.#listOf(b)?.[at];
     return isObject(row) ? row : GONE;
@@ -533,6 +472,9 @@ export class Salvage {
 const SPOKEN = new Set(['aside', 'note', 'means', 'strong', 'placeholder', 'title']);
 const LAYOUTS = ['section', 'columns', 'strip', 'tabs'];
 /** Fields that say nothing to a reader. */
+/** A field that only says how to draw a part: `view: "month"`. More than one word is something to read. */
+const isLook = (key: string, v: Json): boolean =>
+  LOOK.test(key) || (LOOK_OF_PART.test(key) && (typeof v === 'string' ? !/\s/.test(v.trim()) : !isObject(v)));
 const HIDDEN_FIELDS = new Set([
   ...[
     'id',
@@ -554,12 +496,6 @@ const HIDDEN_FIELDS = new Set([
 
 const headingOf = (key: string): string =>
   key.replace(/[_-]+/g, ' ').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
-
-function nameOfRow(b: JsonObject, r: JsonObject): Json | undefined {
-  const [first] = Array.isArray(b['columns']) ? b['columns'] : [];
-  if (b['type'] !== 'table' || !isObject(first)) return r['title'];
-  return isObject(r['cells']) ? r['cells'][textOf(first['key'])] : undefined;
-}
 
 const ROW_TYPES: Record<string, string> = {
   ...{ list: 'ListRow', timeline: 'TimelineEvent', calendar: 'CalendarEvent', map: 'Stop' },

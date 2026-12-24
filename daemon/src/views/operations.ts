@@ -5,13 +5,14 @@ import type { JSONSchema } from '../models/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolContext, ToolResult } from '../tools/types.ts';
 import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
+import { resultsOf } from './agree.ts';
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
 import { isObject } from './form.ts';
 import { help } from './help.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
 import { picturesFor } from './pictures.ts';
-import { type Fault, Report } from './report.ts';
+import { type Fault, Report, type Typed } from './report.ts';
 import { omit, textOf } from './rows.ts';
 import { readable } from './spoken.ts';
 import { askedToRead, blocksFor, namesOf, readBack } from './read-back.ts';
@@ -106,7 +107,7 @@ class BotViews {
   }
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
-    const clean = this.#clean(given, ctx.runId);
+    const clean = await this.#clean(given, ctx.runId);
     const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
@@ -129,20 +130,21 @@ class BotViews {
   }
 
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
-    const asked = this.#clean(given, ctx.runId);
+    const asked = await this.#clean(given, ctx.runId);
     const before = this.#mine(asked, ctx);
     if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
     const ops = opsOf(change);
     if (ops === undefined) return saidOf(before, readBack(shown(before.whole), askedToRead(change)));
     if (change['rev'] !== before.rev) return this.#stale(before, change['rev']);
-    const report = new Report();
+    const report = new Report(() => this.#sentBack.has(`change ${ctx.runId}`));
     const now = changed(before.whole, ops, report);
     if (now === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
     const { view: raw, parts } = now;
     const around = await this.#around(raw, ctx, { id: before.id, rev: before.rev + 1, last: false });
     const found = checkView(raw, {
-      ...{ ...around, out: standsOut(before.whole) },
+      ...{ ...around, out: standsOut(before.whole), asked: this.#wasAsked(before.whole, around, ctx.runId) },
+      stood: resultsOf(before.whole),
       untrusted: around.untrusted || before.untrusted,
     });
     // A part that is at fault never takes the place of one that was right.
@@ -162,6 +164,13 @@ class BotViews {
       then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
     }));
     return said(answerOf(found, whole, before.cardId));
+  }
+
+  /** What a change does not touch is asked about no second time. */
+  #wasAsked(before: View, around: CheckContext, runId: string): (f: Fault) => boolean {
+    if (this.#sentBack.has(`change ${runId}`)) return () => true;
+    const stood = new Set(checkView(before, { ...around, out: standsOut(before) }).faults.map((f) => f.says));
+    return (f) => stood.has(f.says);
   }
 
   #keepWarnings(view: View, runId: string): void {
@@ -223,11 +232,14 @@ class BotViews {
     return askedAsPage(JSON.parse(String(row?.['body'])) as ViewCard, v.whole);
   }
 
-  /** Without secrets, before anything of it is looked at or kept. */
-  /** Without secrets, and with the site of each source that a text names as `[s3]`. */
-  #clean(given: Json, runId: string): Json {
+  /**
+   * Without secrets, and with the site of each source that a text names as `[s3]`. The view keeps the name, so that no
+   * later run is needed to read it.
+   */
+  async #clean(given: Json, runId: string): Promise<Json> {
     const h = this.#p.host();
     const sources = h.optional('citations');
+    await sources?.load(runId);
     const named = (v: Json): Json => {
       if (typeof v === 'string') return sources?.named(runId, v) ?? v;
       if (Array.isArray(v)) return v.map(named);
@@ -282,19 +294,30 @@ function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
 }
 
 /** What a card does not show is said beside it. */
-const SAY_IT = 'The parts in `leftOut` are not shown. Say in your answer, in words, what they were to say.';
+const SAY_IT =
+  'The parts in `leftOut` are not drawn, or only as words. Say in your answer what they were to say.';
+
+/** Where a figure was typed. Where code has another number, that one is drawn, and both are told. */
+const typedOf = (typed: readonly Typed[]): Json[] =>
+  typed
+    .toSorted((a, b) => Number(b.is !== undefined) - Number(a.is !== undefined))
+    .slice(0, 12)
+    .map(({ path, sent, is }) => (is === undefined ? path : { path, sent: sent ?? null, drawn: is }));
 
 /** The result of the step, which is the record of the run: what code changed, and what it left out and why (rule 10). */
 function answerOf(found: ViewCheck, whole: View, cardId: string): Json {
   const { mended, faults } = found;
-  const out = shown(whole).blocks.flatMap((b) => (b.type === 'left_out' ? [b] : []));
+  const out = shown(whole).blocks.flatMap((b) => (b.type === 'left_out' ? [b.id] : []));
+  const undrawn = whole.blocks.flatMap((b) => (DRAWN.has(b.type) ? [] : [b.id]));
+  const lacks = [...new Set([...out, ...found.leftOut, ...undrawn])];
   return {
     ...{ viewId: whole.id, rev: whole.rev, cardId },
-    mended: mended.slice(0, 20).map(({ path, code }) => ({ path, code })),
-    leftOut: out.map((b) => b.id),
+    mended: mended.slice(0, 20).map((m) => ({ ...m })),
+    leftOut: lacks,
     // A figure that the bot typed though code could have worked it out (R-405).
-    ...((found.typed ?? []).length === 0 ? {} : { typed: (found.typed ?? []).slice(0, 12) }),
-    ...(out.some((b) => b.why === 'fault') ? { say: SAY_IT } : {}),
+    ...((found.typed ?? []).length === 0 ? {} : { typed: typedOf(found.typed ?? []) }),
+    ...(found.look === undefined ? {} : { look: found.look }),
+    ...(lacks.length === 0 ? {} : { say: SAY_IT }),
     ...(faults.length === 0
       ? {}
       : { faults: faults.slice(0, 12).map(({ path, code, says }) => ({ path, code, says })) }),

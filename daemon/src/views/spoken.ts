@@ -1,8 +1,8 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { LOOK } from './aliases.ts';
 import { isObject } from './form.ts';
-import { sayAmount } from './numbers.ts';
-import { textOf } from './rows.ts';
+import { sayAmount, saySpan } from './numbers.ts';
+import { omit, textOf } from './rows.ts';
 
 /** The words that stand in a part of a view, for where the part itself cannot be drawn. */
 
@@ -102,11 +102,13 @@ export function inWords(b: JsonObject): JsonObject | undefined {
   const title = readable(b['title'] ?? b['label'] ?? null).slice(0, 80);
   const key = LISTS.find((k) => Array.isArray(b[k]) && b[k].length > 0);
   const lanes = Array.isArray(b['lanes']) ? b['lanes'].filter(isObject) : [];
-  const given = key === undefined ? lanes : (b[key] as Json[]);
-  const rows = (chartRows(b) ?? given.map(rowFrom)).filter((r) => r['title'] !== '');
+  const given = key === undefined ? lanes.flatMap(laneRows) : (b[key] as Json[]).map(rowFrom);
+  const rows = (chartRows(b) ?? given).filter((r) => r['title'] !== '');
   if (rows.length > 0)
     return { type: 'list', id, ...(title === '' ? {} : { title }), rows: rows.slice(0, 200) };
-  const value = [b['value'], b['unit']].filter(isScalar).map(plain).join(' ');
+  const { seconds, until } = b;
+  const runs = typeof seconds === 'number' ? (seconds < 60 ? `${seconds} s` : saySpan(seconds / 60)) : until;
+  const value = [b['value'] ?? runs, b['unit']].filter(isScalar).map(plain).join(' ');
   const text = ['strong', 'text', 'content', 'note', 'detail', 'description', 'caption', 'pictures']
     .map((k) => readable(b[k] ?? null))
     .filter((s) => s !== '')
@@ -124,6 +126,14 @@ function rowFrom(r: Json): JsonObject {
   const { title, rest } = partsOf(r);
   if (title === '') return { title: rest.slice(0, 200) };
   return { title: title.slice(0, 200), ...(rest === '' ? {} : { detail: rest.slice(0, 600) }) };
+}
+
+/** The things of a lane under its name; a lane with nothing in it says its name. */
+function laneRows(lane: JsonObject): JsonObject[] {
+  const { tokens } = lane;
+  if (!Array.isArray(tokens) || tokens.length === 0) return [rowFrom(omit(lane, 'tokens'))];
+  const group = readable(lane['title'] ?? null).slice(0, 80);
+  return tokens.map((x) => ({ ...rowFrom(x), ...(group === '' ? {} : { group }) }));
 }
 
 /** A chart as its names, each with its numbers. */

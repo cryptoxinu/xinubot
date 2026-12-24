@@ -1,7 +1,7 @@
 import type { Block, Value, View } from '@xinu/proto';
 import { cutRows } from './cut.ts';
 import { sayMissing, sayValue } from './derive.ts';
-import { clockOf, dayIn } from './numbers.ts';
+import { clockOf, dayIn, dayText } from './numbers.ts';
 import { cellIn } from './operands.ts';
 import { isWorked, stateOf, textOf } from './rows.ts';
 import { shortened } from './words.ts';
@@ -39,7 +39,23 @@ function dateOf(view: View, v: Value): string | undefined {
   if (!isWorked(v) || v.rule !== 'until' || typeof v.a !== 'string') return undefined;
   const cell = cellIn(view, v.a);
   const text = cell === undefined ? v.a : textOf(cell.row[cell.field]);
-  return dayIn(text) === null ? undefined : text;
+  return dayIn(text) === null ? undefined : dateText(text);
+}
+/** "2026-12-24 15:10". */
+function dateText(text: string): string {
+  const day = dayIn(text);
+  if (day?.day == null) return text;
+  return day.minute === null ? dayText(day.day) : `${dayText(day.day)} ${clockOf(text)}`;
+}
+const say = (view: View, v: Value | undefined, unit?: string): string =>
+  (v === undefined ? undefined : dateOf(view, v)) ?? joined(sayValue(v, unit), missing(v));
+
+const LEFT = /^\s*\d[\d.,]*\s*(?:days?|weeks?|hours?|h|min(?:utes?)?|tage?|wochen?|stunden?|minuten?)\b/i;
+/** What a stat says beside its moment: not the moment again, and not how long it is until then. */
+function withUntil(said: string, until: string | undefined): string {
+  if (until === undefined) return said;
+  const moment = dateText(until);
+  return moment.includes(said) || LEFT.test(said) ? moment : `${said}, ${moment}`;
 }
 
 const STATES: Partial<Record<string, string>> = { not_checked: 'not checked', problem: 'a problem' };
@@ -58,17 +74,15 @@ function inWords(view: View, b: Block): string[] {
     case 'stat': {
       const change = sayValue(b.change);
       const goal = b.goal === undefined ? undefined : `of ${sayValue(b.goal, b.unit)}`;
-      const gap = missing(b.value);
-      const said = dateOf(view, b.value) ?? sayValue(b.value, b.unit);
-      const value = joined(said, gap, goal, change === '' ? '' : `(${change})`);
-      return [named(b.label, joined(value, sayValue(b.note), b.until))];
+      const value = joined(say(view, b.value, b.unit), goal, change === '' ? '' : `(${change})`);
+      return [named(b.label, joined(withUntil(value, b.until), say(view, b.note)))];
     }
     case 'list':
       return rows(view, b, (i) => {
         const r = b.rows[i];
         return r === undefined
           ? ''
-          : row(joined(at(r.at), r.title), joined(sayValue(r.end, b.unit), missing(r.end)), r.state);
+          : row(joined(at(r.at), r.title), joined(say(view, r.end, b.unit), say(view, r.endNote)), r.state);
       });
     case 'table': {
       const foot = (b.total ?? []).flatMap((key, i) => {

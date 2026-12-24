@@ -1,7 +1,7 @@
 import type { Action, Block, BlockId, Json, JsonObject, LeftOutBlock, Value, View } from '@xinu/proto';
 import { overLimit } from '@xinu/proto/validator';
 import { validateView } from '@xinu/proto/validators';
-import { Agreement, checkCopies, checkShares, countedByCode, withRange, withoutTotalRows } from './agree.ts';
+import { checkCopies, lookThrough, questionTotals, tellWorked, withTotalRows } from './agree.ts';
 import { accepted } from './accept.ts';
 import { withAge } from './ages.ts';
 import { checkChanges, inOrder } from './charts.ts';
@@ -10,9 +10,9 @@ import { type DeriveFault, derive } from './derive.ts';
 import { standsOn } from './operands.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
-import { type LeftOut, NO_TITLE, Salvage, withoutNumbers } from './salvage.ts';
+import { type LeftOut, NO_TITLE, Salvage } from './salvage.ts';
 import { checkSliders } from './readers.ts';
-import { type Fault, type Mend, Report, blockOf } from './report.ts';
+import { type Fault, type Mend, Report, type Typed, blockOf, isQuestion } from './report.ts';
 import { type Row, isWorked, omit } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
 import { checkUnits } from './sums.ts';
@@ -41,6 +41,10 @@ export interface CheckContext {
   drawn: ReadonlySet<string>;
   /** The second try: what is at fault is left out instead of sent back. */
   last: boolean;
+  /** Of a change: the figures that code worked out before, which are none of the bot's. */
+  stood?: ReadonlyMap<string, Json>;
+  /** Whether the bot was asked this before, and sent the view as it was. */
+  asked?: (question: Fault) => boolean;
 }
 
 export interface ViewCheck {
@@ -50,8 +54,10 @@ export interface ViewCheck {
   /** As it is stored: with the parts that no app draws yet. */
   whole?: View;
   mended: Mend[];
-  /** Where the bot typed what code could have worked out. It is right, and stands. */
-  typed?: string[];
+  /** The figures that the bot typed though code could have worked them out (R-405). */
+  typed?: Typed[];
+  /** One line about two numbers that may not agree. The view is drawn all the same. */
+  look?: string;
   leftOut: BlockId[];
   /** For the bot and the record of the run, never for a screen. */
   faults: Fault[];
@@ -67,6 +73,8 @@ interface Pass {
   kinds: Map<string, string>;
   titles: Map<string, string>;
   lead: string | undefined;
+  /** The stats that went with the part that they stand on. */
+  gone: string[];
 }
 
 /** A view is stored and drawn only as this gives it back, never as it was sent (rules 1 to 10). */
@@ -88,22 +96,29 @@ const MOST_ROUNDS = 40;
 function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
   const { sent, report } = acceptedOnce(raw, ctx);
   if (sent === undefined) {
-    const nothing: Pass = { view: null, report, kinds: new Map(), titles: new Map(), lead: undefined };
+    const nothing: Pass = {
+      view: null,
+      report,
+      kinds: new Map(),
+      titles: new Map(),
+      lead: undefined,
+      gone: [],
+    };
     if (!ctx.last) return { ok: false, mended: [], leftOut: [], faults: report.faults, kinds: new Map() };
-    return { ...done(plainAnswer(nothing, ctx), [], ['answer'], new Map(), []), faults: report.faults };
+    return { ...done(plainAnswer(nothing, ctx), [], ['answer'], new Map()), faults: report.faults };
   }
   const { mends } = report;
   const first = pass(sent, ctx, { blocks: new Map(), head: new Set() });
   if (first.report.count === 0 && first.view !== null)
-    return done(first.view, [...mends, ...first.report.mends], [], first.kinds, first.report.typedAt);
+    return done(first.view, [...mends, ...first.report.mends], [], first.kinds, first.report);
 
   // One fault may hide another. They are found by taking out the first, whether the bot is told or code goes on.
   const salvage = new Salvage(sent, ctx.bot.name);
   const faults = [...first.report.faults];
   let now = first;
   let stands = true;
-  for (let i = 0; i < MOST_ROUNDS && stands && now.report.count > 0; i++) {
-    stands = salvage.mend(now.report.faults);
+  for (let i = 0; i < MOST_ROUNDS && stands && !now.report.faults.every(isQuestion); i++) {
+    stands = salvage.mend(now.report.faults.filter((f) => !isQuestion(f)));
     if (!stands) break;
     now = pass(structuredClone(salvage.sent), ctx, salvage.out);
     const known = new Set(faults.map((f) => `${f.path} ${f.code}`));
@@ -112,9 +127,12 @@ function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
   const { kinds } = first;
   if (!ctx.last) return { ok: false, mended: [...mends, ...first.report.mends], leftOut: [], faults, kinds };
   if (!stands || now.report.count > 0 || now.view === null)
-    return { ...done(plainAnswer(now, ctx), mends, [...now.kinds.keys()], kinds, []), faults };
+    return { ...done(plainAnswer(now, ctx), mends, [...now.kinds.keys()], kinds), faults };
   const mended = [...mends, ...now.report.mends];
-  return { ...done(now.view, mended, [...salvage.out.blocks.keys()], kinds, now.report.typedAt), faults };
+  return {
+    ...done(now.view, mended, [...salvage.out.blocks.keys(), ...now.gone], kinds, now.report),
+    faults,
+  };
 }
 
 /** The view as it was meant: it is read once, and every check looks at that. */
@@ -144,14 +162,17 @@ const done = (
   mended: Mend[],
   leftOut: string[],
   kinds: ReadonlyMap<string, string>,
-  typed: string[],
-): ViewCheck => ({ ok: true, whole, mended, typed, leftOut, faults: [], kinds });
+  { typedAt: typed, look }: Pick<Report, 'typedAt' | 'look'> = { typedAt: [], look: undefined },
+): ViewCheck => ({
+  ...{ ok: true, whole, mended, typed, leftOut, faults: [], kinds },
+  ...(look === undefined ? {} : { look }),
+});
 
 function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
-  const report = new Report();
+  const report = new Report((f) => ctx.last || ctx.asked?.(f) === true);
   const kinds = new Map<string, string>();
   const titles = new Map<string, string>();
-  const whole: Pass = { view: null, report, kinds, titles, lead: undefined };
+  const whole: Pass = { view: null, report, kinds, titles, lead: undefined, gone: [] };
   const lead = typeof sent['lead'] === 'string' ? sent['lead'] : undefined;
   const blocks = readBlocks(sent, out, ctx, report, kinds, titles);
   const actions = readActions(sent, out, report);
@@ -167,6 +188,7 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   } as View;
   if (blocks.gone.size > 0) view = without(view, blocks.gone);
   if (actions.gone.size > 0) view = withoutActions(view, actions.gone);
+  const stated = view;
   view = checkReferences(view, { blocks: bad, actions: actions.bad }, report);
   view = checkLabels(view, ctx, report);
   checkSliders(view, bad, report);
@@ -175,29 +197,49 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   if (ctx.by === 'bot') view = inOwnWords(view, report);
   view = withAge(view, ctx, report);
   view = withForms(view, ctx, report);
-  view = withoutTotalRows(view, report);
+  if (ctx.by === 'bot') view = withTotalRows(view, report);
   view = inOrder(view, report);
-  view = countedByCode(view, report);
   const derived = derive(view, {}, ctx.today);
   for (const f of derived.faults) explain(f, view, bad, report);
+  const { view: known, gone } = withoutUnknown(derived.view, out);
   checkUnits(view, ctx.today, report);
   checkDots(view, derived.view, report);
-  view = cutToLimits(derived.view, report);
+  view = cutToLimits(known, report);
   checkShape(view, report);
   if (ctx.by === 'bot') {
-    view = agreed(view, report);
-    checkShares(view, report);
+    tellWorked(stated, view, ctx.stood ?? new Map(), report);
+    questionTotals(view, report);
     checkCopies(view, report);
     checkChanges(view, report);
+    lookThrough(view, ctx.today, report);
   }
   const leads = view.lead ?? composed(view, ctx, new Report()).lead;
-  if (report.count > 0) return { view, report, kinds, titles, lead: leads };
+  if (report.count > 0) return { view, report, kinds, titles, lead: leads, gone };
   view = composed(view, ctx, report);
   if (!validateView(view)) {
     const [f] = validateView.faults;
     report.fault('', 'not_checkable', `the view does not fit its schema (${f?.rule ?? 'unknown'})`);
   }
-  return { view, report, kinds, titles, lead: view.lead };
+  return { view, report, kinds, titles, lead: view.lead, gone };
+}
+
+/** A stat over a part that was left out has nothing to say, and goes with it. */
+function withoutUnknown(view: View, out: LeftOut): { view: View; gone: string[] } {
+  const gone = new Set(out.blocks.keys());
+  const stats = view.blocks.filter((b) => b.type === 'stat');
+  const rests = (v: Value): boolean =>
+    isWorked(v) &&
+    v.result === undefined &&
+    [v.of?.block, ...standsOn(v)].some((x) => x !== undefined && gone.has(x));
+  for (let before = -1; before !== gone.size;) {
+    before = gone.size;
+    for (const b of stats) if (rests(b.value)) gone.add(b.id);
+  }
+  const own = stats.flatMap((b) => (gone.has(b.id) ? [b.id] : []));
+  const left = view.blocks.length - own.length;
+  return own.length === 0 || left === 0
+    ? { view, gone: [] }
+    : { view: without(view, new Set(own)), gone: own };
 }
 
 /** A picture is one that this conversation shows already, by its bytes and never by an address (R-415, point 5). */
@@ -335,9 +377,11 @@ const SAYS: Record<DeriveFault, string> = {
   no_such_field: 'no row has that field; `of.field` is a cell of the rows',
   no_such_value:
     'each side is a number, an amount such as "1200 EUR", a date, the id of a stat, slider, stepper or picker, a cell as "block.row.field", or a rule such as {"rule":"sum","of":"block.field"}',
-  unclear_number: '"1.450" may be 1450 or 1.45; send the bare number, 1450',
+  unclear_number:
+    'a cell is no one number: "1.450" may be 1450 or 1.45, and "2 x 30" is two; put the bare number, 1450, and the rest into a cell of its own',
   too_large: 'a number may have a size of up to 1,000,000,000,000,000',
-  no_dates: 'code cannot tell which row came first; give each row `at` with its date, 2027-03-11',
+  no_dates:
+    'code cannot tell which came first; give each row `at`, or each point of `x`, as a date: 2027-03-11 or 2027-03',
   no_numbers: 'the field holds no numbers in those rows; put the bare number into the cells',
   mixed_units: 'the rows have two units; count each unit by itself with `where`',
   mixed_zones: 'some times have a zone and some have none; write them all the same way',
@@ -424,25 +468,10 @@ function inOwnWords(view: View, report: Report): View {
   return gone.size === 0 || gone.size === blocks.length ? now : without(now, gone);
 }
 
-/** Holds each text of a view against what its rows make. */
-function agreed(view: View, report: Report): View {
-  const rows = new Agreement(view);
-  const say = <T>(v: T, path: string): T =>
-    typeof v === 'string' ? (rows.text(withRange(v, view, path, report), path, report) as T) : v;
-  const blocks = view.blocks.map((b): Block => {
-    if (b.type === 'stat') rows.stat(b.id, `blocks.${b.id}.value`, report);
-    const out: Record<string, unknown> = { ...b };
-    const keys = b.type === 'text' ? ['strong', 'text'] : ['title', 'aside', 'label', 'note', 'means'];
-    for (const key of keys) if (key in out) out[key] = say(out[key], `blocks.${b.id}.${key}`);
-    return out as unknown as Block;
-  });
-  const title = say(view.title, 'title');
-  return { ...view, title, blocks, ...(view.aside === undefined ? {} : { aside: say(view.aside, 'aside') }) };
-}
-
 /** Where the lead itself, or the whole, is at fault: one plain sentence, and a table or a list that is whole. */
 function plainAnswer(now: Pass, ctx: CheckContext): View {
-  const title = withoutNumbers(now.view?.title);
+  const said = now.view?.title;
+  const title = said === undefined || withoutCodeTalk(said) !== said ? NO_TITLE : said;
   const faulty = new Set(now.report.faults.map((f) => blockOf(f.path)));
   const lead = now.lead === undefined ? undefined : titleAt(now, now.lead);
   // The words of code stand in a block of code, so that a later change does not take them for the bot's.

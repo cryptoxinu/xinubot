@@ -1,10 +1,12 @@
-import type { Action, Block, FixedNote, LeftOutBlock, View } from '@xinu/proto';
+import type { Action, Block, FixedNote, JsonObject, LeftOutBlock, View } from '@xinu/proto';
 import type { CheckContext } from './check.ts';
 import { cutRows } from './cut.ts';
 import { nodeOf } from './form.ts';
-import { ROWS_IN, rowsIn } from './one-row.ts';
+import { rowsIn } from './one-row.ts';
 import { Report } from './report.ts';
+import { withRowIds } from './row-ids.ts';
 import { blockRows, fold, isWorked, matches, omit, plainOf, stateOf, textOf } from './rows.ts';
+import { inWords } from './spoken.ts';
 import { cleaned } from './words.ts';
 
 /** What code sets in a view that is right: its lead, its one main act, its notes, and what no app can draw yet. */
@@ -37,9 +39,8 @@ export function leftOutText(
   bot: string,
   reason: LeftOutReason = 'sum',
 ): string {
-  // A title with a number may be the fault itself.
   const plain = title === undefined ? null : cleaned(title, false);
-  const named = plain === null || /\d/.test(plain) || plain.length > 60 ? undefined : plain.trim();
+  const named = plain === null || plain.length > 60 ? undefined : plain.trim();
   const what =
     named === undefined || named === ''
       ? 'One part'
@@ -185,7 +186,7 @@ const LEADS = [...FIRST_LEADS, 'chart', 'table', 'list', 'timeline', 'calendar',
 /** The last hand of code on a view without a fault. */
 export function composed(given: View, ctx: CheckContext, report: Report): View {
   let view = ctx.by === 'bot' ? withoutPlainPicks(given, report) : given;
-  view = withRowIds(oneMain(view, report));
+  view = withRowIds(oneMain(view, report), report);
   const fixed = ctx.by === 'engine' ? view.fixed : fixedNotes(view, ctx, report);
   view = {
     ...omit(view, 'fixed'),
@@ -195,13 +196,16 @@ export function composed(given: View, ctx: CheckContext, report: Report): View {
 }
 
 /**
- * A stored view as the apps get it: each part that they do not draw yet stands as "not yet". It is stored whole, as
+ * A stored view as the apps get it: each part that they do not draw yet stands in its words, and only one that has none
+ * as "not yet" (K90-25). It is stored whole, as
  * other parts may count its rows, and as it is there by itself once it can be drawn.
  */
 export function shown(view: View, drawn: ReadonlySet<string> = DRAWN, report = new Report()): View {
   if (view.blocks.every((b) => drawn.has(b.type))) return view;
   const blocks = view.blocks.map((b): Block => {
     if (drawn.has(b.type)) return b;
+    const words = inWords(b as unknown as JsonObject);
+    if (words !== undefined) return report.mended(`blocks.${b.id}`, 'not_yet', words as unknown as Block);
     const title = 'title' in b ? b.title : 'label' in b ? b.label : undefined;
     return report.mended(`blocks.${b.id}`, 'not_yet', {
       ...{ type: 'left_out', id: b.id, was: b.type, why: 'not_yet' },
@@ -247,26 +251,6 @@ function oneMain(view: View, report: Report): View {
     return report.mended(`actions.${a.id}.role`, 'one_main', { ...a, role: 'soft' });
   });
   return { ...view, actions };
-}
-
-/** A row with an action has an id, so that a tap can say which one it was. */
-function withRowIds(view: View): View {
-  const blocks = view.blocks.map((b): Block => {
-    const rows = rowsIn(b);
-    if (rows.every((r) => r['action'] === undefined || r['id'] !== undefined)) return b;
-    const used = new Set(rows.map((r) => r['id']));
-    let n = 0;
-    const next = (): string => {
-      do n++;
-      while (used.has(`r${n}`));
-      return `r${n}`;
-    };
-    const named = rows.map((r) =>
-      r['action'] === undefined || r['id'] !== undefined ? r : { id: next(), ...r },
-    );
-    return { ...b, [ROWS_IN[b.type] ?? 'rows']: named };
-  });
-  return { ...view, blocks };
 }
 
 function fixedNotes(view: View, ctx: CheckContext, report: Report): FixedNote[] {

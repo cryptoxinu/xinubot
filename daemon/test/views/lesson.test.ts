@@ -22,7 +22,8 @@ describe('view.lesson: every fault in one, so that one more try is enough', () =
       // The names come first; that the parts do not make the whole is seen only with them right.
       { type: 'list', id: 'pots', title: 'Pots', rows: [{ title: 'Basil', soil: 'sandy' }] },
       { type: 'chart', id: 'c', kind: 'bar', x: ['a', 'b'], series: [{ name: 'n', values: [1, 2, 3] }] },
-      { type: 'text', id: 't', text: 'All 7 pots are full.' },
+      { type: 'list', id: 'costs', rows: ['40 EUR', '60 EUR'].map((end) => ({ title: 'Soil', end })) },
+      { type: 'stat', id: 't', label: 'Total', value: '120 EUR' },
       { type: 'stat', id: 's', label: 'Height', value: { rule: 'sum', of: 'pots.height' } },
     ]);
     const codes = new Set(faults.map((f) => f.code));

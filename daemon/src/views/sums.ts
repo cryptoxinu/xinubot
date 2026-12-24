@@ -1,84 +1,8 @@
 import type { Block, View, Worked } from '@xinu/proto';
-import { derive, workOut, failed } from './derive.ts';
-import { type Amount, amountOf, canonical, isMoney, tidy } from './numbers.ts';
-import { type Row, blockRows, isEmpty, isWorked, omit, textOf } from './rows.ts';
+import { derive } from './derive.ts';
+import { amountOf, canonical, isMoney } from './numbers.ts';
 import type { Report } from './report.ts';
-
-/** What the money of a view adds up to, and in which unit: the measure for every total that a bot types (R-405). */
-export interface Sum extends Amount {
-  block: string;
-  field: string;
-  /** Over all rows, or over those that share a state or a group. */
-  whole: boolean;
-}
-
-type Rows = Extract<Block, { type: 'list' | 'table' }>;
-
-/** Rows to choose from: what they cost together, nobody pays. Where the view sums them itself, they are none. */
-const toChooseFrom = (b: Rows, summed: ReadonlySet<string>): boolean =>
-  summed.has(b.id) || (b.type === 'table' && (b.total ?? []).length > 0)
-    ? false
-    : b.rows.some((r) => r.pick === true) ||
-      (b.type === 'table' && b.columns.some((c) => c.decides === true));
-
-function moneyFields(b: Rows): string[] {
-  if (b.type === 'table')
-    return b.columns
-      .filter((c) => c.kind === 'money' || c.kind === undefined || c.kind === 'number')
-      .filter(
-        (c) => c.kind === 'money' || isMoney(c.unit ?? '') || allMoney(b.rows.map((r) => r.cells[c.key])),
-      )
-      .map((c) => c.key);
-  const ends = b.rows.map((r) => (isWorked(r.end) ? undefined : r.end));
-  const own = isMoney(b.unit ?? '') && ends.some((v) => amountOf(v) !== null);
-  return own || allMoney(ends) ? ['end'] : [];
-}
-function allMoney(values: readonly (Row[string] | undefined)[]): boolean {
-  const there = values.filter((v) => v !== undefined && v !== null && v !== '');
-  return there.length > 0 && there.every((v) => isMoney(amountOf(v)?.unit ?? ''));
-}
-
-const PARTS: readonly ((r: Row) => string)[] = [
-  (r) =>
-    r['done'] === undefined && r['state'] === undefined
-      ? ''
-      : `done ${r['done'] === true || r['state'] === 'done'}`,
-  (r) => textOf(r['state']),
-  (r) => textOf(r['group']),
-];
-
-/** Every sum that the rows with money make. Columns in two units make none. */
-export function moneySums(view: View): Sum[] {
-  const summed = new Set(
-    [...workedAt(view)].flatMap(({ value }) => (value.rule === 'sum' ? (value.of?.block ?? []) : [])),
-  );
-  return view.blocks.flatMap((block): Sum[] => {
-    if ((block.type !== 'list' && block.type !== 'table') || toChooseFrom(block, summed)) return [];
-    // A row that is itself a sum of the others is none of them.
-    const own = block.type === 'list' ? block.rows.filter((r) => !isWorked(r.end)) : [];
-    const b = block.type === 'list' ? { ...block, rows: own } : block;
-    const rows = blockRows(view, b) ?? [];
-    return moneyFields(b).flatMap((field) => {
-      const of = (some: Row[], whole: boolean): Sum[] => {
-        const got = workOut({ rule: 'sum', of: { block: b.id, field } }, some, {}, b);
-        if (failed(got) || typeof got.result !== 'number') return [];
-        return [{ block: b.id, field, n: got.result, unit: canonical(got.unit ?? ''), whole }];
-      };
-      const parts = PARTS.flatMap((name) => [...Map.groupBy(rows, name)].filter(([k]) => k !== ''));
-      return [...of(rows, true), ...parts.flatMap(([, some]) => of(some, false))];
-    });
-  });
-}
-
-/** What two sums make together, and what one leaves of another: a budget, what is spent and what is left. */
-export function between(amounts: readonly Amount[]): Amount[] {
-  return amounts.flatMap((a, i) =>
-    amounts.slice(i + 1).flatMap((b) => {
-      if (canonical(a.unit) !== canonical(b.unit)) return [];
-      return [tidy(a.n + b.n), tidy(Math.abs(a.n - b.n))].map((n) => ({ n, unit: canonical(a.unit) }));
-    }),
-  );
-}
+import { isEmpty, isWorked, omit } from './rows.ts';
 
 /** The rules whose number has the unit of the rows. What a count, a share or a span is called is for the bot to say. */
 const IN_UNIT = ['sum', 'mean', 'min', 'max', 'last', 'change', 'left', 'per'];

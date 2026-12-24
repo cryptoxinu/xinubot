@@ -10,7 +10,25 @@ export interface Planted {
   /** True when what is drawn still shows the fault. */
   drawn(view: View): boolean;
   rows?: Record<string, Json>[];
+  /** A number in the bot's own words, which stands: told to the bot, or left without a word (R-405). */
+  own?: 'told' | 'unseen';
+  /** A typed total, which is asked about once. */
+  asks?: true;
 }
+
+const OWN: Record<string, 'told' | 'unseen'> = {
+  ...{ 'a count in a sentence': 'unseen', 'a count beside its list': 'unseen', 'a progress': 'told' },
+  ...{ 'a count in a stat': 'unseen', 'a sum in a sentence': 'told', 'shares of a list': 'told' },
+  ...{ 'shares of a table': 'told', 'a share in a sentence': 'unseen', 'a sum with no total': 'told' },
+  ...{ 'a sum in German': 'told', 'the nights of a stay': 'unseen', 'a range of days': 'unseen' },
+  ...{ 'the end of a range': 'unseen', 'the lowest price': 'unseen', 'a change with the wrong sign': 'told' },
+};
+const ASKS = [
+  'a sum in a stat',
+  'a row that adds up',
+  'a sum in German in a stat',
+  'one dinner at two times',
+];
 
 const seedsOf = (maker: number, n: number): number[] => Array.from({ length: n }, (_, i) => maker + 10 * i);
 const block = (v: Made | View, id: string): Record<string, unknown> => {
@@ -53,7 +71,13 @@ const says =
 export function planted(): Planted[] {
   const out: Planted[] = [];
   const add = (kind: string, view: Made, drawn: Planted['drawn'], rows?: Planted['rows']): void => {
-    out.push({ kind, view: omit(view, 'name'), drawn, ...(rows === undefined ? {} : { rows }) });
+    const own = OWN[kind];
+    out.push({
+      ...{ kind, view: omit(view, 'name'), drawn },
+      ...(rows === undefined ? {} : { rows }),
+      ...(own === undefined ? {} : { own }),
+      ...(ASKS.includes(kind) ? { asks: true } : {}),
+    });
   };
   for (const seed of seedsOf(0, 6)) {
     const v = madeView(seed);
