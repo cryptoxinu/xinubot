@@ -1,12 +1,10 @@
+import { reasonsIn } from './asks.ts';
 import type { Case } from './case.ts';
 import { isFirstContact } from './contacts-sent.ts';
 import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
 import { floorRules } from './registries.ts';
 import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
-
-/** What a registered floor may answer. Anything else could carry words of a page into the log. */
-const REASON = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
 export interface Floor {
   /** Empty: the action is not on the floor. */
@@ -43,8 +41,9 @@ export function floorOf(c: Case): Floor {
   for (const fn of floorRules(c.where)) {
     try {
       // A copy, so that one rule cannot change what the next one reads.
-      const reason: unknown = fn({ ...a, payload: Uint8Array.from(a.payload) });
-      if (reason !== null) add(typeof reason === 'string' && REASON.test(reason) ? reason : 'error');
+      const found = reasonsIn(fn({ ...a, payload: Uint8Array.from(a.payload) }));
+      // An answer in words of its own could carry those of a page into the log.
+      for (const reason of found ?? ['error']) add(reason);
     } catch {
       add('error');
     }

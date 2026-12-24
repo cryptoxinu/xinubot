@@ -27,6 +27,7 @@ import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from '
 import {
   type SettingItem,
   folderDiff,
+  type FoundPlace,
   folderItem,
   grantText,
   mintFrom,
@@ -71,7 +72,7 @@ export class PolicyChanges {
   }
 
   /** What a device asks for. */
-  stage(t: Tx, given: readonly Json[], deviceId: string): PolicyPendingAnswer {
+  stage(t: Tx, given: readonly Json[], deviceId: string, found?: FoundPlace): PolicyPendingAnswer {
     const [first] = given;
     const kind = typeof first === 'object' && first !== null && !Array.isArray(first) ? first['kind'] : null;
     if (kind === 'grant') {
@@ -81,7 +82,7 @@ export class PolicyChanges {
       return this.#keep(t, { of: 'grant', body, switches }, textOf([grantText(body, switches)]));
     }
     if (kind === 'folder') {
-      const item = folderItem(given, () => this.#o.newId('fld'));
+      const item = folderItem(given, () => this.#o.newId('fld'), found);
       return this.#keep(t, { of: 'folder', item }, folderDiff(item));
     }
     const items = settingItems(given).map((i) => wholeEntry(t, i));
@@ -337,11 +338,13 @@ export class PolicyChanges {
       .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
       .get([`folder:${body.folderId}`]);
     const { waiting } = this.#open(t, String(row?.['id'] ?? ''));
-    const same = (['path', 'access', 'space'] as const).every(
+    const same = (['path', 'access', 'space', 'copiedBy'] as const).every(
       (k) => waiting.of === 'folder' && waiting.item[k] === body[k],
     );
     if (waiting.of !== 'folder' || !same)
       throw new XinuError('approval_mismatch', 'another folder was signed');
+    if (body.editsCopied === true && (body.copiedBy === undefined || body.access !== 'write'))
+      throw new XinuError('invalid_argument', 'this choice is for a folder that a service copies');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
     applier.fn(t, { ...waiting.item, authority: { ...signed } });
@@ -351,6 +354,9 @@ export class PolicyChanges {
       kind: 'policy',
       body: {
         ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...(body.copiedBy === undefined
+          ? {}
+          : { copiedBy: body.copiedBy, editsCopied: body.editsCopied === true }),
         ...{ deviceId: body.deviceId, keyId: signed.keyId },
         policyVersion: policyVersion(t),
       },

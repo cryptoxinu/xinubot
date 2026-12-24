@@ -23,7 +23,9 @@ import type {
   LabelStore,
   Policy,
   ProposedAction,
+  StoreAccess,
 } from './types.ts';
+import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
 
@@ -76,7 +78,9 @@ export class StoredPolicy implements Policy {
   }
 
   /** What must be read before the transaction. The send keys are those by which the engine will store the action. */
-  async #prepare(p: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
+  async #prepare(given: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
+    const access = await readAccess(this.#o, given);
+    const p = access === undefined ? given : { ...given, store: access };
     const store = this.#o.store();
     const send = sendTargetOf(p.target);
     if (send === null) {
@@ -118,8 +122,8 @@ export class StoredPolicy implements Policy {
     return this.#o.approvals.offer(t, actionId);
   }
 
-  verifyAndConsume(t: Tx, actionId: string): void {
-    this.#o.verify(t, actionId);
+  verifyAndConsume(t: Tx, actionId: string, fresh?: StoreAccess): void {
+    this.#o.verify(t, actionId, fresh);
   }
 
   refusalCode(d: Decision): ErrorCode {
@@ -161,10 +165,11 @@ export class StoredPolicy implements Policy {
   }
 }
 
-/** What the caller says of the run is left out: it is read from the rows. */
+/** What the caller says of the run and of who has access is left out: the policy reads both itself. */
 function copyOf(p: ProposedAction): ProposedAction {
   const { payload, ...rest } = p;
   if (!(payload instanceof Uint8Array)) throw new XinuError('invalid_argument', 'an action has a payload');
   delete rest.run;
+  delete rest.store;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }
