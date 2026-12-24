@@ -118,6 +118,7 @@ test('undo.each_guard_alone', async (t) => {
   };
   await t.test('the dispatch transaction, when the pass is wrong', async (t) => {
     const { x, w, id } = await begin(t);
+    x.e.queue.close();
     x.approve(id);
     const lease = x.tx((tx) => x.e.fence.takeAction(tx, id, 120_000));
     assert.ok(lease !== null);
