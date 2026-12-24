@@ -1,0 +1,166 @@
+## node run-scale.ts <folder> 5000 2>/dev/null | 18:20:06 load 14.00
+{
+ "rows": 5000,
+ "load at start": "14",
+ "disk_mb rows": 0.8,
+ "build_s rows": 0.015,
+ "disk_mb l12": 0.5,
+ "build_s l12": 0.018,
+ "disk_mb plain": 0.4,
+ "build_s plain": 0.017,
+ "disk_mb tri": 1.4,
+ "build_s tri": 0.029,
+ "index_one_ms p50/p95": "0.05 / 0.12",
+ "disk_mb vectors, whole numbers, and the short ones apart": 2.8,
+ "L12 as written, ms p50/p95 (processor)": "1.6 / 2.4 (1.6 / 2.4)",
+ "better query, ms p50/p95 (processor)": "0.2 / 1.4 (0.3 / 1.4)",
+ "float scan, ms p50/p95 (processor)": "0.7 / 0.8 (0.7 / 0.9)",
+ "sign bits, then 200 exact, ms p50/p95 (processor)": "0.6 / 0.8 (0.6 / 1.1)",
+ "128 whole numbers, then 200 exact, ms p50/p95 (processor)": "0.8 / 0.9 (0.8 / 1.2)",
+ "hybrid without the question to embed, ms p50/p95 (processor)": "1.2 / 2.6 (1.2 / 3.0)",
+ "process alone, MB": 92.9,
+ "start: read the short vectors, ms": "3",
+ "with the short vectors, MB": 99.9,
+ "after letting go, MB": 100.5,
+ "load at end": "14"
+}
+   done 18:20:08 load 14.24 swap 10300
+## node run-scale.ts <folder> 50000 2>/dev/null | 18:20:08 load 14.24
+{
+ "rows": 50000,
+ "load at start": "14",
+ "disk_mb rows": 7.8,
+ "build_s rows": 0.088,
+ "disk_mb l12": 5.2,
+ "build_s l12": 0.168,
+ "disk_mb plain": 5.1,
+ "build_s plain": 0.169,
+ "disk_mb tri": 14.1,
+ "build_s tri": 0.386,
+ "index_one_ms p50/p95": "0.06 / 0.16",
+ "disk_mb vectors, whole numbers, and the short ones apart": 26.8,
+ "L12 as written, ms p50/p95 (processor)": "1.8 / 4.8 (1.8 / 4.8)",
+ "better query, ms p50/p95 (processor)": "0.3 / 4.1 (0.4 / 4.2)",
+ "float scan, ms p50/p95 (processor)": "6.4 / 7.3 (6.4 / 7.3)",
+ "sign bits, then 200 exact, ms p50/p95 (processor)": "1.2 / 1.3 (1.2 / 1.3)",
+ "128 whole numbers, then 200 exact, ms p50/p95 (processor)": "3.5 / 3.8 (3.5 / 3.8)",
+ "hybrid without the question to embed, ms p50/p95 (processor)": "4.2 / 8.2 (4.3 / 8.3)",
+ "process alone, MB": 94,
+ "start: read the short vectors, ms": "28",
+ "with the short vectors, MB": 118.6,
+ "after letting go, MB": 118.8,
+ "load at end": "14"
+}
+   done 18:20:14 load 13.82 swap 10300
+## node run-faults.ts <folder> bekko-a25m 0 2>/dev/null | 18:20:14 load 13.82
+{
+ "model": "bekko-a25m",
+ "gpu": false,
+ "cold start ms, three times": "10279 434 448",
+ "one question ms p50/p95": "3.5 / 5.0",
+ "resident MB after use": 267,
+ "processor time while idle for 3 s": "0:01.07 to 0:01.09",
+ "ready": "hybrid after 7 ms",
+ "hung": "text after 121 ms",
+ "killed": "text after 1 ms",
+ "model file missing": "Error: embedder ended at start",
+ "missing": "text after 1 ms"
+}
+   done 18:20:30 load 13.43 swap 10300
+## node run-faults.ts <folder> bekko-a25m 99 2>/dev/null | 18:20:30 load 13.43
+{
+ "model": "bekko-a25m",
+ "gpu": true,
+ "cold start ms, three times": "640 446 423",
+ "one question ms p50/p95": "4.5 / 6.3",
+ "resident MB after use": 246,
+ "processor time while idle for 3 s": "0:00.52 to 0:00.53",
+ "ready": "hybrid after 44 ms",
+ "hung": "text after 122 ms",
+ "killed": "text after 1 ms",
+ "model file missing": "Error: embedder ended at start",
+ "missing": "text after 1 ms"
+}
+   done 18:20:36 load 13.96 swap 10300
+## node run-faults.ts <folder> bge-small 0 2>/dev/null | 18:20:36 load 13.96
+{
+ "model": "bge-small",
+ "gpu": false,
+ "cold start ms, three times": "118 100 88",
+ "one question ms p50/p95": "5.4 / 20.3",
+ "resident MB after use": 124,
+ "processor time while idle for 3 s": "0:01.38 to 0:01.39",
+ "ready": "hybrid after 10 ms",
+ "hung": "text after 123 ms",
+ "killed": "text after 1 ms",
+ "model file missing": "Error: embedder ended at start",
+ "missing": "text after 1 ms"
+}
+   done 18:20:42 load 14.55 swap 10300
+## node run-faults.ts <folder> granite-97m 0 2>/dev/null | 18:20:42 load 14.55
+{
+ "model": "granite-97m",
+ "gpu": false,
+ "cold start ms, three times": "724 669 624",
+ "one question ms p50/p95": "3.9 / 7.1",
+ "resident MB after use": 279,
+ "processor time while idle for 3 s": "0:01.30 to 0:01.31",
+ "ready": "hybrid after 6 ms",
+ "hung": "text after 121 ms",
+ "killed": "text after 1 ms",
+ "model file missing": "Error: embedder ended at start",
+ "missing": "text after 1 ms"
+}
+   done 18:20:49 load 13.94 swap 10300
+## node run-faults.ts <folder> qwen3-0.6b 0 2>/dev/null | 18:20:49 load 13.94
+{
+ "model": "qwen3-0.6b",
+ "gpu": false,
+ "cold start ms, three times": "971 680 657",
+ "one question ms p50/p95": "27.5 / 39.5",
+ "resident MB after use": 1223,
+ "processor time while idle for 3 s": "0:07.11 to 0:07.12",
+ "ready": "hybrid after 29 ms",
+ "hung": "text after 121 ms",
+ "killed": "text after 1 ms",
+ "model file missing": "Error: embedder ended at start",
+ "missing": "text after 1 ms"
+}
+   done 18:20:57 load 14.03 swap 10300
+## node embed-world.ts <folder> bekko-a25m header 10000 2>/dev/null | 18:20:57 load 14.03
+bekko-a25m header 10000 seconds 14
+   done 18:21:13 load 12.17 swap 10300
+## node embed-world.ts <folder> bge-small header 10000 2>/dev/null | 18:21:13 load 12.17
+bge-small header 10000 seconds 12
+   done 18:21:27 load 11.76 swap 10300
+## node embed-world.ts <folder> granite-97m header 10000 2>/dev/null | 18:21:27 load 11.76
+granite-97m header 10000 seconds 14
+   done 18:21:45 load 12.13 swap 10300
+## node run-rerank.ts <folder> 10000 bekko-a25m minilm 2>/dev/null | 18:21:45 load 12.13
+minilm ms for 20 items p50/p95 20 30
+   done 18:21:59 load 11.52 swap 10300
+## node run-rerank.ts <folder> 10000 bekko-a25m bge-m3 2>/dev/null | 18:21:59 load 11.52
+bge-m3 ms for 20 items p50/p95 139 204
+   done 18:23:24 load 10.73 swap 10300
+## node run-scale.ts <folder> 500000 2>/dev/null | 18:23:24 load 10.73
+{
+ "rows": 500000,
+ "load at start": "11",
+ "disk_mb rows": 78.7,
+ "build_s rows": 0.905,
+ "disk_mb plain": 45.6,
+ "build_s plain": 2.094,
+ "index_one_ms p50/p95": "0.04 / 0.23",
+ "disk_mb vectors, whole numbers, and the short ones apart": 273.1,
+ "L12 as written, ms p50/p95 (processor)": "7.5 / 32.0 (7.5 / 32.0)",
+ "better query, ms p50/p95 (processor)": "0.8 / 33.6 (0.8 / 33.4)",
+ "128 whole numbers, then 200 exact, ms p50/p95 (processor)": "31.4 / 46.5 (30.0 / 37.1)",
+ "hybrid without the question to embed, ms p50/p95 (processor)": "46.5 / 81.4 (40.7 / 75.3)",
+ "process alone, MB": 93.6,
+ "start: read the short vectors, ms": "418",
+ "with the short vectors, MB": 178.5,
+ "after letting go, MB": 178.7,
+ "load at end": "13"
+}
+   done 18:23:47 load 13.13 swap 10300
+END 18:23:47 load 13.13 swap 10300

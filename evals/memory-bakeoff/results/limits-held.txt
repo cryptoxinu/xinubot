@@ -1,0 +1,35 @@
+| Model | Hard | Between turns | held by | Within a run | held by | Start after a compaction | One result | Talks |
+| Claude Opus 5.6 | 901000 | 45000 | cost | 71000 | cost | 18000 | 15000 | yes |
+| Claude Sonnet 5.6 | 901000 | 45000 | cost | 73000 | cost | 18000 | 16000 | yes |
+| Claude Haiku 5.5 | 901000 | 32000 | room for a run | 48000 | use | 14488 | 8000 | yes |
+| GPT-6.2 Sol | 838000 | 49000 | room for a run | 73000 | cost | 18000 | 16000 | yes |
+| Gemini 3.8 Flash | 901000 | 38000 | room for a run | 57000 | cost | 18000 | 10000 | yes |
+| DeepSeek V4.1 Flash | 901000 | 32000 | room for a run | 48000 | use | 14488 | 8000 | yes |
+| local, about 30B, 128K | 111000 | 16000 | room for a run | 24000 | use | 6089 | 3000 | yes |
+| local, 4B to 12B, 32K | 22000 | 8000 | room for a run | 12000 | use | 1887 | 1000 | no |
+
+| Model | Limits | Dollars a week | Compactions a week | Largest request | Too long | Value in front, same thread |
+| Claude Opus 5.6 | rule | 12.29 (12.16, 12.86, 11.85) | 9.8 | 71667 | 0 | 71 |
+| Claude Opus 5.6 | fixed | 12.24 (12.09, 12.80, 11.84) | 9.9 | 90523 | 0 | 67 |
+| Claude Opus 5.6 | late | 19.55 (18.70, 20.67, 19.27) | 0.0 | 453077 | 0 | 74 |
+| Claude Sonnet 5.6 | rule | 6.21 (6.15, 6.51, 5.98) | 9.7 | 73625 | 0 | 70 |
+| Claude Sonnet 5.6 | fixed | 6.18 (6.10, 6.46, 5.97) | 9.9 | 90523 | 0 | 67 |
+| Claude Sonnet 5.6 | late | 9.81 (9.38, 10.37, 9.67) | 0.0 | 453077 | 0 | 74 |
+| Claude Haiku 5.5 | rule | 0.46 (0.46, 0.48, 0.44) | 18.0 | 48670 | 0 | 63 |
+| Claude Haiku 5.5 | fixed | 0.47 (0.47, 0.50, 0.45) | 9.9 | 90523 | 0 | 67 |
+| Claude Haiku 5.5 | late | 1.78 (1.63, 1.97, 1.73) | 0.0 | 453077 | 0 | 74 |
+| GPT-6.2 Sol | rule | 4.79 (4.81, 5.04, 4.52) | 9.0 | 73632 | 0 | 69 |
+| GPT-6.2 Sol | fixed | 4.83 (4.84, 5.08, 4.56) | 9.9 | 90523 | 0 | 67 |
+| GPT-6.2 Sol | late | 6.11 (5.79, 6.53, 6.00) | 0.0 | 453077 | 0 | 74 |
+| Gemini 3.8 Flash | rule | 4.73 (4.69, 4.96, 4.53) | 13.3 | 57699 | 0 | 68 |
+| Gemini 3.8 Flash | fixed | 4.86 (4.82, 5.11, 4.65) | 9.9 | 90523 | 0 | 67 |
+| Gemini 3.8 Flash | late | 8.09 (7.74, 8.69, 7.85) | 0.0 | 453077 | 0 | 74 |
+| DeepSeek V4.1 Flash | rule | 0.38 (0.38, 0.40, 0.36) | 18.0 | 48670 | 0 | 63 |
+| DeepSeek V4.1 Flash | fixed | 0.37 (0.37, 0.39, 0.35) | 9.9 | 90523 | 0 | 67 |
+| DeepSeek V4.1 Flash | late | 0.34 (0.34, 0.36, 0.33) | 0.0 | 453077 | 0 | 74 |
+| local, about 30B, 128K | rule | 0.13 (0.13, 0.13, 0.12) | 50.7 | 24699 | 0 | 56 |
+| local, about 30B, 128K | fixed | 0.12 (0.12, 0.12, 0.11) | 9.9 | 90523 | 0 | 67 |
+| local, about 30B, 128K | late | 0.10 (0.10, 0.10, 0.09) | 3.3 | 92435 | 0 | 73 |
+| local, 4B to 12B, 32K | rule | 0.09 (0.09, 0.10, 0.09) | 137.3 | 12699 | 0 | 40 |
+| local, 4B to 12B, 32K | fixed | 0.15 (0.15, 0.16, 0.14) | 65.5 | 23637 | 0 | 58 |
+| local, 4B to 12B, 32K | late | 0.15 (0.15, 0.16, 0.14) | 65.5 | 23637 | 0 | 58 |
