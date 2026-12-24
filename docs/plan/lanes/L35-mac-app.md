@@ -169,7 +169,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 ### L35a: window, sidebar and composer
 | # | Rule |
 |---|---|
-| 15 | One main window: the sidebar of bots, the chat, and one panel beside it, with a `Settings` window. The sidebar has the pinned bots, then every other bot in one list with no sections by space, hidden bots last, and at its foot the one count of what waits, as "3 need you". A bot row shows its avatar in its state, name, time and one line; it has no count of its own, and a bot that waits for the owner shows it by a dot and a bold name. The foot shows the link state and the time of the last contact. |
+| 15 | One main window: the sidebar of bots, the chat, and one panel beside it, with a `Settings` window. The sidebar has the pinned bots, then every other bot in one list with no sections by space, hidden bots last, and at its foot the one count of what waits, as "3 need you". A bot row shows its avatar in its state, name, time and one line; it has no count of its own, and a bot that waits for the owner shows it by a dot and a bold name. The foot shows the link state and the time of the last contact. The panel takes any content of a least width of 520 points: the bot's computer, a card opened whole, and from L90a a page of the kit (`08-rulings.md`, R-404), with the page's title beside the bot's face in the header. |
 | 16 | A bot's row opens its chat with the composer; there is no column of threads. Its other talks open from its name and from search, with unread and unsent marks. "Needs you" opens the inbox list and the card beside it. "Set up" is the first item until its rows are done. Usage and Health are in the Settings window, as "Models" and "This Mac"; limits, lock, notices and paired devices are in Settings too. Connections is L36a's item. |
 | 17 | The sidebar draws the `roster` state. Pin and Hide are in a row's menu and write that state with its revision. On `conflict` the app redraws from the stored value and says that the other device changed it. |
 | 18 | Return sends and Shift-Return starts a line; a setting swaps this for Command-Return. Typed, pasted and attached input, unsent text and Stop follow L09a. A file dropped on the composer is `attached`. |
@@ -227,7 +227,8 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
     bot and space shown as in rule 35. Text or a file that arrives while the panel holds something for another space
     opens a new, empty question and keeps the old one. Nothing is sent before Return. The app reads no screen and no
     selection by any other way.
-37. **Windows.** "Open in New Window" gives a thread or the inbox a window of its own; one that is open comes to the
+37. **Windows.** "Open in New Window" gives a thread, the inbox or a kept view (R-417; `KitWindow` of L90b, from
+    480 points wide) a window of its own; one that is open comes to the
     front. Layout is restored from ids and stays on this Mac. The main window comes forward for a signing sheet.
 38. **Keyboard.** One table in code feeds the menus and the sheet "Keyboard Shortcuts" under Help, so they cannot
     differ. Every action has a menu item. A command that cannot run is dimmed with its reason. Find and "Go to"

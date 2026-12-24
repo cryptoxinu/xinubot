@@ -50,9 +50,11 @@ L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); 
 - **Later, not in the first version:** the owner's own picture for a bot (R-340), cut to the bot's shape; its state
   is said by the pose of the frame and the word.
 - **L25b.** Tracker tables and trip view; the full metrics table and its drafts; the automation editor; the task board;
-  live-view polish and the list of open tabs.
-- **L25c.** Live Activity for a running task, the next-trip widget, the small widget "who needs you", the share
-  extension, quick capture.
+  live-view polish and the list of open tabs. The tracker table, the trip view and the task board are drawn with the
+  kit of `08-rulings.md`, section 27 (`table`, `timeline`, `board` of `XinuKit`, L90); this slice adds their own
+  actions (edit with `rev`, Undo, "Changes", "Approve") and no drawing of its own.
+- **L25c.** Live Activity for a running task, the next-trip widget, the small widget "who needs you", the widget of
+  a kept view (R-420; drawn by L90b's `KitWidget`), the share extension, quick capture.
 
 ## Out of scope
 | Not here | Owner |
@@ -62,7 +64,7 @@ L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); 
 | The Connections screen: services, accounts, provider keys and consent. The signature sheets of a connector; trust screen; skill files; speech; the phone as a node | L36a. L28a; L28b; L27; L26; nobody |
 | The memory sheet; the import sheet; the form for prices, the lines for pace and credit and the list "Dates" in plain form; the approval of metrics and the list of a record's changes | L12; L15; L09b; L24. This lane restyles or opens them and builds none again |
 | Any daemon rule or route. The app shows and signs; the daemon decides | L06, L11 to L14, L17, L19, L24 |
-| Watch, CarPlay, iPad layout; a medium widget; the surfaces of L25c on a Mac (exception `optional-surfaces` of L35) | not built |
+| Watch, CarPlay, iPad layout; a medium widget but the one of a kept view (R-420); the surfaces of L25c on a Mac (exception `optional-surfaces` of L35) | not built |
 | A task the owner taught: its screens (`docs/design/screens.html`, section 17 and Mac windows M7 and M8; `DESIGN.md` section 9, "A taught task"), reached from "Can do" on a bot's page, from "What it can do" in the chat and from the task's name in the line under the message that taught or changed it | the lane of branch `t3/taught-tasks`, which writes its rules |
 
 ## Interfaces
@@ -236,6 +238,10 @@ works. No screen is a list of labels with switches.
 47. The trip widget is privacy sensitive and shows a placeholder while the phone is locked. It says "as of" when its
     file is older than 6 hours. The small widget shows the bots that need the owner, or "Nothing needs you". A widget
     never shows content, only names and the kind of thing that waits: no count, no draft, no question, no sum.
+    **The widget of a kept view** (R-420, kinds `view.small` and `view.medium`) is the one that is placed by the
+    owner for one view: it shows the view's title and its bot's avatar, and nothing else while the phone is locked
+    or previews are off for this device. Whether it may show the view's lead with previews on is the owner's to
+    rule (`CHANGES.md`, entry 297); until then it does not. A tick on it is the owner's `record` (R-413).
 48. The share extension never talks to the host, holds no signing key and cannot read the store. It seals one envelope
     to the push key's public half, says "Saved. Open the app to send it", and ends.
 49. On the next unlock the app opens each envelope, shows it, and asks for bot and space. Nothing is sent without that
