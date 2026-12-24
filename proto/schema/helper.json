@@ -61,9 +61,11 @@
         "posture": { "type": "array", "items": { "$ref": "#/$defs/PostureCheck" } },
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } },
         "loadPerCore": { "x-json": true },
-        "freeDiskBytes": { "type": "integer", "minimum": 0 }
+        "freeDiskBytes": { "type": "integer", "minimum": 0 },
+        "memoryPressure": { "$ref": "#/$defs/MemoryPressure" }
       }
     },
+    "MemoryPressure": { "type": "string", "enum": ["normal", "warning", "critical"] },
     "SessionState": {
       "type": "object",
       "additionalProperties": false,

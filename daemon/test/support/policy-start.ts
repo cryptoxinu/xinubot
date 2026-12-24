@@ -19,7 +19,7 @@ import { botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
-import type { Action, Run, RunContext } from '../../src/engine/types.ts';
+import type { Action, HostProbe, Run, RunContext } from '../../src/engine/types.ts';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
@@ -100,6 +100,8 @@ export interface PolicyTest {
   labels: FakeLabels;
   worker: ScriptedWorker;
   service: Counting;
+  /** What the Mac has free, as the engine is told. */
+  host: Awaited<ReturnType<HostProbe['sample']>>;
   newId: ReturnType<typeof idMaker>;
   /** The device that signs unless a test says another. */
   phone: Signer;
@@ -192,12 +194,15 @@ export async function policyStart(
     bots?: (() => BotRecord[]) | 'real';
     /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
     tools?: (dir: DataDir) => DaemonModule[];
+    /** The last ones, which need the data folder of this test. */
+    late?: (dir: DataDir) => DaemonModule[];
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t);
   const labels = new FakeLabels();
   const worker = new ScriptedWorker();
   const service = new Counting();
+  const free: PolicyTest['host'] = { loadPerCore: 0, freeDiskBytes: 100 * GB };
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
@@ -214,7 +219,7 @@ export async function policyStart(
       host = h;
       if (o.tools === undefined) h.provide('labels', labels);
       h.provide('worker', worker);
-      h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 100 * GB }) });
+      h.provide('hostProbe', { sample: () => Promise.resolve({ ...free }) });
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
@@ -248,12 +253,13 @@ export async function policyStart(
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
+      ...(o.late?.(f.dir) ?? []),
     ]);
     await rest();
   };
 
   const p: PolicyTest = {
-    ...{ f, clock, labels, worker, service, port, read, tx, start, newId },
+    ...{ f, clock, labels, worker, service, host: free, port, read, tx, start, newId },
     ...{ mail: accountId('mail'), slack: accountId('slack'), server: accountId('server') },
     ...{ texts: accountId('texts'), phone: newSigner(newId('dev')) },
     async crash(meanwhile) {

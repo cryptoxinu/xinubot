@@ -113,8 +113,9 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var dates: [DateRow]
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
+  public var memoryPressure: MemoryPressure?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, memoryPressure: MemoryPressure? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -125,6 +126,34 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.dates = dates
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
+    self.memoryPressure = memoryPressure
+  }
+}
+
+public enum MemoryPressure: OpenEnum {
+  case normal
+  case warning
+  case critical
+  case unknown(String)
+
+  public static let known: [Self] = [.normal, .warning, .critical]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "normal": self = .normal
+    case "warning": self = .warning
+    case "critical": self = .critical
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .normal: "normal"
+    case .warning: "warning"
+    case .critical: "critical"
+    case .unknown(let value): value
+    }
   }
 }
 

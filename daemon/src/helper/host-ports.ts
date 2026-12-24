@@ -190,9 +190,9 @@ export function helperModule(o: {
       };
       const hostProbe: HostProbe = {
         async sample() {
-          const { loadPerCore, freeDiskBytes } = await refresh(client);
+          const { loadPerCore, freeDiskBytes, memoryPressure } = await refresh(client);
           if (typeof loadPerCore !== 'number') throw new XinuError('tool_failed', 'the load is not a number');
-          return { loadPerCore, freeDiskBytes };
+          return { loadPerCore, freeDiskBytes, ...(memoryPressure === undefined ? {} : { memoryPressure }) };
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };

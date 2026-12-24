@@ -12,6 +12,7 @@ public protocol MacFacts: Sendable {
   func macosBuild() -> String
   func loadPerCore() -> Double
   func freeDiskBytes() -> Int
+  func memoryPressure() -> MemoryPressure?
 }
 
 public struct ThisMac: MacFacts {
@@ -64,6 +65,21 @@ public struct ThisMac: MacFacts {
     let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
     let values = try? dataFolder.resourceValues(forKeys: [key])
     return Int(clamping: values?.volumeAvailableCapacityForImportantUsage ?? 0)
+  }
+
+  /// The level that macOS gives every program: 1, 2 or 4.
+  public func memoryPressure() -> MemoryPressure? {
+    var level: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
+      return nil
+    }
+    return switch level {
+    case 1: .normal
+    case 2: .warning
+    case 4: .critical
+    default: nil
+    }
   }
 }
 

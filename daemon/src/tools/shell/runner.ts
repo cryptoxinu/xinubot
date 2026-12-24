@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { constants } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -58,6 +58,11 @@ export interface SandboxRunner {
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
   /** Whether something of the job in this folder may still be alive. Then no job runs any more. */
   isAlive(folder: string): boolean;
+  /**
+   * For a job outside of the workspace of a run that may still be alive: from here on this module sees to its end, and
+   * whoever ran it leaves the folder.
+   */
+  abandoned(folder: string): void;
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -100,6 +105,8 @@ export class MacSandbox implements SandboxRunner {
   readonly #parts: Parts;
   readonly #running = new Set<{ stop: () => void; ended: Promise<unknown> }>();
   readonly #alive = new Set<string>();
+  /** The names of the folders of jobs in hand, which the look for what others left must not touch. */
+  readonly atWork = new Set<string>();
 
   /** `runtime`: what a job gets as `node`. `records`: the folder of the records that Stop reads. */
   constructor(o: Omit<Parts, 'records'> & { records?: string }) {
@@ -116,6 +123,12 @@ export class MacSandbox implements SandboxRunner {
   isAlive(folder: string): boolean {
     return this.#alive.has(folder);
   }
+  /** Set by the module, which looks for it again and again. */
+  onAbandoned: () => void = () => undefined;
+  abandoned(folder: string): void {
+    this.takeOver(folder);
+    this.onAbandoned();
+  }
   /** Something may be alive for which `takeOver` was not called yet. */
   get hasAlive(): boolean {
     return this.#alive.size > 0;
@@ -127,7 +140,15 @@ export class MacSandbox implements SandboxRunner {
 
   async run(job: Job, signal: AbortSignal): Promise<JobResult> {
     if (!this.#holds) throw unavailable();
-    return this.start(job, signal);
+    const name = basename(job.folder);
+    // Whoever has put it there takes it away, too.
+    const isKnown = this.atWork.has(name);
+    this.atWork.add(name);
+    try {
+      return await this.start(job, signal);
+    } finally {
+      if (!isKnown) this.atWork.delete(name);
+    }
   }
 
   /** The same without the word of the canary, for the canary itself. */

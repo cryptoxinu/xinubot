@@ -3359,7 +3359,10 @@ export interface HealthResult {
   dates: DateRow[];
   loadPerCore: Json;
   freeDiskBytes: number;
+  memoryPressure?: MemoryPressure;
 }
+
+export type MemoryPressure = "normal" | "warning" | "critical";
 
 export interface SessionState {
   loggedIn: boolean;

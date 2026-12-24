@@ -1,0 +1,215 @@
+import type { Json } from '@xinu/proto';
+import { putNotice } from '../engine/health.ts';
+import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import type { Automation } from './automation.ts';
+import { dollars } from './cost-line.ts';
+import { count, deliver, deliveredBy } from './delivery.ts';
+import { type StoredHolds, inForce, tellIn } from './holds.ts';
+import { foldedIn, move, saveState, stateAccount } from './occurrences.ts';
+import type { Parts } from './parts.ts';
+import { findJob, isOnTime } from './registries.ts';
+import {
+  type Occurrence,
+  type OccurrenceState,
+  type Stored,
+  findAutomation,
+  patchStored,
+  readOccurrence,
+} from './rows.ts';
+import { type Ended, queueRun, takePending } from './runs.ts';
+import type { Versions } from './versions.ts';
+import type { Found } from './works.ts';
+
+const TOLD_AT = 3;
+const HELD_AT = 10;
+const BUDGET_HITS = 2;
+const REPAIR_EVERY_MS = 24 * 60 * 60_000;
+const REPAIR = 'repair';
+
+/** One firing with what it belongs to. */
+export interface Fired {
+  s: Stored;
+  a: Automation;
+  /** Itself first, and then those that it stands for. */
+  all: readonly Occurrence[];
+}
+
+/** What becomes of a firing, each in one transaction with everything that hangs on it (rules 16 to 18, 22, 24, 28, 30). */
+export class Outcomes {
+  readonly #p: Parts;
+  readonly #holds: StoredHolds;
+  readonly #versions: Versions;
+
+  constructor(p: Parts, o: { holds: StoredHolds; versions: Versions }) {
+    this.#p = p;
+    this.#holds = o.holds;
+    this.#versions = o.versions;
+  }
+
+  /** The code of a firing has answered. A run that is wanted is given by its id. */
+  found(t: Tx, given: Fired, found: Found): string | null {
+    const [first, ...others] = given.all;
+    if (first === undefined) return null;
+    const labels = unionLabels(first.labels ?? NONE, found.labels ?? NONE);
+    // Its cards and its run begin with these, and so does a run that starts again after a crash.
+    t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(labels), first.id]);
+    const o = { ...first, labels };
+    const f = { ...given, all: [o, ...others] };
+    const state = found.state === undefined ? {} : { state: found.state };
+    if (found.is === 'gate') {
+      if (!found.wake) {
+        this.#well(t, f, 'gated_out', 0, found.state);
+        return null;
+      }
+      const context = found.context === undefined ? {} : { context: found.context };
+      return queueRun(this.#p, t, f, { task: f.a.prompt ?? '', ...context, ...state });
+    }
+    if (found.wake !== undefined)
+      return queueRun(this.#p, t, f, { task: JUDGE, context: found.wake.context, ...state });
+    const cards = found.result === 'nothing' ? [] : cardsOf(found);
+    const ids = deliver(this.#p, t, f, cards);
+    this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
+    findJob(f.a.job?.runner ?? '')?.ended?.(t, o, f.a.job?.params ?? {}, ids[0] ?? null);
+    return null;
+  }
+
+  #well(t: Tx, f: Fired, to: OccurrenceState, results: number, state: Json | undefined): void {
+    const [o] = f.all;
+    if (o === undefined) return;
+    move(this.#p, t, o.id, to);
+    if (state !== undefined) saveState(this.#p, t, f.s, state);
+    patchStored(t, f.s, { failures: 0 });
+    const enough = results > 0 ? count(t, this.#holds, f.s, f.a, results) : null;
+    if (enough !== null) this.#versions.disable(t, f.s, enough);
+    else this.#endOnce(t, f);
+  }
+  /** Nothing starts it again. */
+  #endOnce(t: Tx, { s, a }: Fired): void {
+    if (a.trigger.kind !== 'once' || findJob(a.job?.runner ?? '')?.endsItself === true) return;
+    if (findAutomation(t, s)?.nextDueAt === null) this.#versions.disable(t, s, 'over');
+  }
+
+  /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
+  failed(t: Tx, f: Fired, reason: string): string | null {
+    const [o] = f.all;
+    if (o === undefined) return null;
+    const { a, s } = f;
+    if ((a.script === undefined && a.task === undefined) || a.budget.perRunMicro === 0) {
+      this.#badly(t, f, reason);
+      return null;
+    }
+    const at = [stateAccount(s), REPAIR];
+    const last = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at)?.[
+      'position'
+    ];
+    const now = this.#p.clock.now();
+    if (last !== undefined && now - Number(last) < REPAIR_EVERY_MS) {
+      move(this.#p, t, o.id, 'failed', { reason });
+      patchStored(t, s, { failures: s.failures + 1 });
+      this.#holds.add(t, s, 'check_failed');
+      return null;
+    }
+    t.prepare(
+      'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
+    ).run([...[...at, String(now), now]]);
+    const code =
+      a.script === undefined ? `The task “${a.task?.name ?? ''}”` : `This script:\n${a.script.source}\n\n`;
+    return queueRun(this.#p, t, f, {
+      task: `${code} failed (${reason}). Do its work this once, with the tools you have. Then say on the card what failed.`,
+    });
+  }
+
+  #badly(t: Tx, { s, a, all }: Fired, reason: string): void {
+    const [o] = all;
+    if (o === undefined) return;
+    move(this.#p, t, o.id, 'failed', { reason });
+    if (isOnTime(a)) return;
+    const failures = s.failures + 1;
+    patchStored(t, s, { failures });
+    if (failures === TOLD_AT)
+      this.tell(
+        t,
+        s,
+        'automation_failed',
+        `“${a.name}” failed ${TOLD_AT} times in a row. It is tried again at its next time.`,
+      );
+    if (failures === HELD_AT) this.#holds.add(t, s, 'failures');
+  }
+
+  /** The run of a firing is over. */
+  settled(t: Tx, e: Ended): void {
+    const o = readOccurrence(t, e.id);
+    if (o.state !== 'running') return;
+    const s = findAutomation(t, o);
+    const a = s === null ? null : inForce(this.#p, t, s);
+    const pending = takePending(t, o, o.id);
+    if (e.state === null || s === null || a === null) {
+      if (e.state !== null) deliveredBy(this.#p, t, o, e.runId);
+      return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
+    }
+    const f = { s, a, all: foldedIn(t, o) };
+    const results = deliveredBy(this.#p, t, o, e.runId);
+    switch (e.state) {
+      case 'succeeded':
+      case 'nothing_to_do':
+        return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
+      case 'cancelled':
+        if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
+        // It was held back before it began: what holds it decides when, or whether, it starts again.
+        t.prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?").run([
+          o.id,
+        ]);
+        return;
+      case 'out_of_budget':
+        return this.#outOfBudget(t, f, e.reason);
+      case 'failed':
+      case 'outcome_unknown':
+        return this.#badly(t, f, e.reason === '' ? e.state : e.reason);
+      case 'queued':
+      case 'running':
+      case 'needs_owner':
+        // It is not over.
+        return;
+    }
+  }
+
+  #outOfBudget(t: Tx, { s, a, all }: Fired, why: string): void {
+    const [o] = all;
+    if (o === undefined) return;
+    move(this.#p, t, o.id, 'failed', { reason: 'out_of_budget' });
+    const [limit, sent] = why.split('.', 2);
+    // Any other limit is not of its making, and whoever keeps it tells of it.
+    if (limit !== 'run' && limit !== 'automation') return;
+    const own = limit === 'run' ? a.budget.perRunMicro : a.budget.perDayMicro;
+    if (sent === 'no_request') {
+      this.tell(
+        ...([t, s, 'automation_budget'] as const),
+        `“${a.name}” cannot begin: ${dollars(own)} ${limit === 'run' ? 'a run' : 'a day'} is less than its first request can cost. Give it more, for example ${dollars(2 * own)}.`,
+      );
+      return;
+    }
+    const budgetHits = s.budgetHits + 1;
+    patchStored(t, s, { budgetHits });
+    if (budgetHits >= BUDGET_HITS) return this.#holds.add(t, s, 'budget');
+    this.tell(
+      ...([t, s, 'automation_budget'] as const),
+      `“${a.name}” stopped at its budget of ${dollars(own)} ${limit === 'run' ? 'a run' : 'a day'}. If that happens again, it stands still until you start it.`,
+    );
+  }
+
+  tell(t: Tx, s: Stored, code: string, text: string): void {
+    const threadId = tellIn(this.#p, t, s);
+    putNotice(t, { code, text, actions: ['open', 'ack'], threadId, labels: s.labels });
+  }
+}
+
+const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
+const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
+  ...(found.card === undefined ? [] : [found.card]),
+  ...(found.cards ?? []),
+  ...(found.text === undefined || found.card !== undefined || found.cards !== undefined
+    ? []
+    : [{ kind: 'text' as const, body: { markdown: found.text } }]),
+];

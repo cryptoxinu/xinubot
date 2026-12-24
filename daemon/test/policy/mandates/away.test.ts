@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { mandateLine } from '../../../src/policy/mandates/lines.ts';
-import { schedulerModule } from '../../../src/scheduler/module.ts';
+import { silenceModule } from '../../../src/scheduler/silence-module.ts';
 import { read } from '../../fakes/fixture-tools.ts';
 import { rest } from '../../support/engine-start.ts';
 import { DAY, type MandateLab, SAM, mandateLab } from '../../support/mandate-lab.ts';
@@ -9,7 +9,7 @@ import { reasonOf, settled } from '../../support/race.ts';
 
 const HOUR = DAY / 24;
 const withSilence = (t: TestContext): Promise<MandateLab> =>
-  mandateLab(t, { more: [{ module: schedulerModule(), whenPaused: true }] });
+  mandateLab(t, { more: [{ module: silenceModule(), whenPaused: true }] });
 /** What the gateway writes when the owner says, answers, sees or decides something (L02, rule 22). */
 const ownerActs = ({ p }: MandateLab): void =>
   p.tx(

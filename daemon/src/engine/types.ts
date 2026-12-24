@@ -451,8 +451,14 @@ export interface ResourceLeases {
   onExpire(kind: LeaseKind, fn: (l: Lease) => Promise<void>): void;
 }
 
+/** What the Mac has free now. */
 export interface HostProbe {
-  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }>;
+  sample(): Promise<{
+    loadPerCore: number;
+    freeDiskBytes: number;
+    /** As macOS tells it. Absent when nobody has said. */
+    memoryPressure?: 'normal' | 'warning' | 'critical';
+  }>;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

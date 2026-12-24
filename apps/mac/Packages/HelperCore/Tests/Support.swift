@@ -57,6 +57,7 @@ final class FakeMac: MacFacts {
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0.25 }
   func freeDiskBytes() -> Int { 100_000_000_000 }
+  func memoryPressure() -> MemoryPressure? { .normal }
 }
 
 final class FakeSleepBlock: SleepBlocking {

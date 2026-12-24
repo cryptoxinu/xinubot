@@ -1,0 +1,428 @@
+import { fault } from '../engine/fault.ts';
+import { waitsFor } from '../engine/budget.ts';
+import { isPaused } from '../engine/rows.ts';
+import type { HostProbe } from '../engine/types.ts';
+import { Wakes } from '../engine/wakes.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import type { EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import { type AutomationId, isTimed, nameOf } from './automation.ts';
+import { opened, openedIn } from './delivery.ts';
+import { formOf } from './forms.ts';
+import { type StoredHolds, inForce } from './holds.ts';
+import { moved, tooLate } from './missed.ts';
+import { advance, begin, foldedIn, move, setNext, takeBack } from './occurrences.ts';
+import type { Fired, Outcomes } from './outcomes.ts';
+import { isImmediate, isOnTime } from './registries.ts';
+import { REFUSED, type Refusal, isBotThere, judge } from './right.ts';
+import {
+  type Occurrence,
+  type Stored,
+  automationsWhere,
+  findAutomation,
+  occurrenceOf,
+  occurrencesWhere,
+  patchStored,
+  readOccurrence,
+} from './rows.ts';
+import { endedRuns } from './runs.ts';
+import type { Versions } from './versions.ts';
+import { type Found, type WorkParts, doWork } from './works.ts';
+
+const MINUTE = 60_000;
+/** The clock of the host may jump, and a sleep stops every timer, so it is looked at this often while anything waits. */
+const LOOK_AGAIN_MS = MINUTE;
+const RETRY_MS = 5000;
+/** After a start the daemon settles before what was missed is made up for, one thing at a time (rule 59). */
+const CATCH_UP_MS = 2 * MINUTE;
+/** So long at most code waits for a quieter host. */
+const BUSY_MS = 10 * MINUTE;
+const MAX_LOAD = 1.5;
+const SCRIPTS_AT_ONCE = 2;
+/** What fires at once and was not taken in this time is over: a light is not switched on an hour later. */
+const IMMEDIATE_MS = MINUTE;
+/** What an event of another part of the daemon may change here. Any other leaves the scheduler asleep. */
+const WAKES_IT = new Set([
+  ...['run.state', 'automation.changed', 'bot.changed', 'mandate.changed', 'device.changed'],
+  ...['system.paused', 'system.resumed', 'budget.reached'],
+]);
+
+export interface SchedulerParts extends WorkParts {
+  probe: () => HostProbe;
+  notify: (threadId: string) => void;
+}
+interface AtWork {
+  abort: AbortController;
+  isScript: boolean;
+  ended: PromiseWithResolvers<void>;
+}
+type Verdict = { go: true; f: Fired } | { go: false; again?: number };
+
+/**
+ * Starts work by itself. One pass reads the rows and does whatever is due; nothing is remembered between two, so a lost
+ * call or a crash loses nothing. It sleeps until the nearest time, and does not wake while nothing is due.
+ */
+export class Scheduler {
+  readonly #p: SchedulerParts;
+  readonly #holds: StoredHolds;
+  readonly #versions: Versions;
+  readonly #outcomes: Outcomes;
+  readonly #wakes: Wakes;
+  readonly #work = new Map<string, AtWork>();
+  /** When this process began. What was due before that is made up for. */
+  #since = 0;
+  #open = false;
+  #passing = false;
+  #again = false;
+  #unhook: (() => void)[] = [];
+
+  constructor(p: SchedulerParts, o: { holds: StoredHolds; versions: Versions; outcomes: Outcomes }) {
+    this.#p = p;
+    this.#holds = o.holds;
+    this.#versions = o.versions;
+    this.#outcomes = o.outcomes;
+    this.#wakes = new Wakes(p.clock, { error: (...a) => p.log().error(...a) });
+  }
+
+  begin(): void {
+    const store = this.#p.store();
+    this.#since = this.#p.clock.now();
+    // Nothing of this process works yet, so what looks as if it did was left by one that is gone.
+    store.tx(takeBack);
+    this.#unhook = [
+      store.onCommit((events) => this.#saw(events)),
+      store.onState((states) => this.#opened([], states)),
+    ];
+    this.#open = true;
+    this.pulse();
+  }
+  async close(): Promise<void> {
+    this.#open = false;
+    for (const undo of this.#unhook.splice(0)) undo();
+    this.#wakes.close();
+    this.#stopWork();
+    await Promise.all([...this.#work.values()].map((w) => w.ended.promise));
+  }
+  /** What is at work here ends without a word, and begins again later. */
+  #stopWork(): void {
+    for (const w of this.#work.values()) w.abort.abort();
+  }
+
+  #saw(events: readonly EventRow[]): void {
+    if (events.some((e) => e.type === 'system.paused')) this.#stopWork();
+    if (events.some((e) => e.type === 'card.seen' || e.type === 'card.updated')) this.#opened(events);
+    if (events.some((e) => WAKES_IT.has(e.type))) this.pulse();
+  }
+  #opened(events: readonly EventRow[], states: readonly OwnerStateRow[] = []): void {
+    const store = this.#p.store();
+    const found = store.readTx((r) => openedIn(r, events, states));
+    if (found.ids.length + found.cards.length > 0)
+      queueMicrotask(() => {
+        try {
+          store.tx((t) => opened(this.#p, t, this.#holds, found));
+        } catch (e) {
+          this.#p.log().error('scheduler.opened', e);
+        }
+      });
+  }
+
+  pulse(): void {
+    if (!this.#open) return;
+    if (this.#passing) {
+      this.#again = true;
+      return;
+    }
+    this.#passing = true;
+    queueMicrotask(() => {
+      this.#pass()
+        .catch((error: unknown) => {
+          this.#p.log().error('scheduler.pass', error);
+          this.#wakes.set('retry', this.#p.clock.now() + RETRY_MS, () => this.pulse());
+        })
+        .finally(() => {
+          this.#passing = false;
+          if (!this.#again) return;
+          this.#again = false;
+          this.pulse();
+        });
+    });
+  }
+
+  async #pass(): Promise<void> {
+    const store = this.#p.store();
+    if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
+    for (const e of store.readTx(endedRuns)) store.tx((t) => this.#outcomes.settled(t, e));
+    this.#fireDue();
+    const again = await this.#startDue();
+    this.#sleep(again);
+  }
+
+  // -- What the clock fires
+
+  #fireDue(): void {
+    const { clock } = this.#p;
+    const store = this.#p.store();
+    const [owner, late] = store.readTx((r) => {
+      const zone = ownerZone(r);
+      const rows = automationsWhere(
+        r,
+        'enabled = 1 AND next_due_at IS NOT NULL AND (next_due_at <= ? OR (zone IS NOT NULL AND zone <> ?))',
+        [clock.now(), zone],
+      );
+      return [zone, rows];
+    });
+    for (const { bot, slug } of late) store.tx((t) => this.#fireOne(t, { bot, slug }, owner));
+  }
+  #fireOne(t: Tx, id: AutomationId, owner: string): void {
+    let s = findAutomation(t, id);
+    if (s?.enabled !== true || s.nextDueAt === null) return;
+    const now = this.#p.clock.now();
+    const a = inForce(this.#p, t, s);
+    if (a === null || !isTimed(a.trigger)) {
+      // Its file cannot be read any more. A version that can be puts it in order.
+      patchStored(t, id, { nextDueAt: null, nextKey: null, zone: null });
+      return this.#refused(t, s, 'digest', 'unreadable');
+    }
+    if (s.zone !== null && s.zone !== owner) {
+      const waits = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}` };
+      setNext(t, id, a, moved(a.trigger, waits, owner, now));
+      s = { ...s, ...findAutomation(t, id) };
+    }
+    if (s.nextDueAt === null || s.nextDueAt > now) return;
+    // Under a hold nothing is written. When the last one ends, the time that was missed is judged (rule 14).
+    if (s.holds.length > 0 || !isBotThere(this.#p, t, s)) return;
+    if (a.expiresAt !== undefined && a.expiresAt <= now) return this.#versions.disable(t, id, 'expired');
+    advance(this.#p, t, s, a, owner);
+  }
+
+  // -- What may start
+
+  /** The firings that wait for their turn, one for each automation: the oldest. */
+  #waiting(): Occurrence[] {
+    return this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT o.*, min(o.due_at) FROM occurrences o
+           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT EXISTS (
+             SELECT 1 FROM occurrences b WHERE b.bot = o.bot AND b.automation = o.automation
+               AND (b.state = 'running' OR (b.state = 'due' AND b.started_at IS NOT NULL)))
+           GROUP BY o.bot, o.automation ORDER BY o.due_at, o.id`,
+        )
+        .all([this.#p.clock.now()])
+        .map(occurrenceOf),
+    );
+  }
+
+  /** The time at which something that waits is looked at again. */
+  async #startDue(): Promise<number | null> {
+    let again: number | null = null;
+    let busy: boolean | null = null;
+    const later = (at: number): void => void (again = Math.min(again ?? Infinity, at));
+    for (const o of this.#waiting()) {
+      const now = this.#p.clock.now();
+      const store = this.#p.store();
+      const v = store.tx((t) => this.#look(t, o.id));
+      if (!v.go) {
+        if (v.again !== undefined) later(v.again);
+        continue;
+      }
+      const { a, all } = v.f;
+      const isCode = a.prompt === undefined || a.gate !== undefined;
+      if (isCode && !isOnTime(a) && !isImmediate(a.trigger)) {
+        const isScript = a.script !== undefined || (a.gate !== undefined && 'source' in a.gate);
+        if (isScript && [...this.#work.values()].filter((w) => w.isScript).length >= SCRIPTS_AT_ONCE)
+          continue;
+        busy ??= await this.#isBusy();
+        const until = Math.max(o.createdAt, this.#startable(all)) + BUSY_MS;
+        if (busy && now < until) {
+          later(Math.min(until, now + MINUTE));
+          continue;
+        }
+      }
+      this.#start(o.id);
+      if (!this.#open) return null;
+    }
+    return again;
+  }
+  async #isBusy(): Promise<boolean> {
+    try {
+      const { loadPerCore, memoryPressure = 'normal' } = await this.#p.probe().sample();
+      return loadPerCore >= MAX_LOAD || memoryPressure !== 'normal';
+    } catch (e) {
+      // Nobody knows, so nothing waits for it.
+      this.#p.log().error('scheduler.host_probe', e);
+      return false;
+    }
+  }
+
+  readonly #isCatchUp = (all: readonly Occurrence[]): boolean =>
+    all.every((o) => o.dueAt < this.#since && !o.key.startsWith('n:'));
+  readonly #startable = (all: readonly Occurrence[]): number =>
+    this.#isCatchUp(all) ? this.#since + CATCH_UP_MS : 0;
+
+  /** Rules 2, 4, 13, 23, 53 and 59 for one that waits. What will not run any more is settled here. */
+  #look(t: Tx, occurrence: string): Verdict {
+    const { clock } = this.#p;
+    const now = clock.now();
+    const o = readOccurrence(t, occurrence);
+    if (o.state !== 'due' || o.startedAt !== undefined) return { go: false };
+    const s = findAutomation(t, o);
+    const all = foldedIn(t, o);
+    const skip = (reason: string): Verdict => (move(this.#p, t, o.id, 'skipped', { reason }), { go: false });
+    if (s === null) return skip('removed');
+    const j = judge(this.#p, t, s);
+    if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
+    const { a } = j;
+    const isManual = all.some((x) => x.key.startsWith('n:'));
+    const dueAt = Math.max(...all.map((x) => x.dueAt));
+    if (isImmediate(a.trigger)) {
+      if (now - dueAt > IMMEDIATE_MS) return skip('missed');
+    } else if (!isManual && !isOnTime(a)) {
+      if (this.#isCatchUp(all)) {
+        if (now < this.#since + CATCH_UP_MS) return { go: false, again: this.#since + CATCH_UP_MS };
+        // The end of the one at work wakes this again.
+        if (this.#isCatchingUp(t)) return { go: false };
+      }
+    }
+    if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) return skip('missed');
+    const form = formOf(a, s.bot, this.#p.taskForm());
+    if (form === 'model' && this.#ranToday(t, s, dueAt)) return skip('once_a_day');
+    if (form !== 'code') {
+      const limit = waitsFor(t, { ...s, priority: a.priority }, now);
+      if (limit !== null) return { go: false, again: now + LOOK_AGAIN_MS };
+    }
+    return { go: true, f: { s, a, all } };
+  }
+  #isCatchingUp(t: Tx): boolean {
+    return (
+      t
+        .prepare(
+          `SELECT 1 AS n FROM occurrences o LEFT JOIN runs r ON r.id = o.run_id
+           WHERE o.due_at < ? AND substr(o.trigger_key, 1, 2) <> 'n:'
+             AND (o.state = 'due' AND o.started_at IS NOT NULL OR o.state = 'running' AND r.state IN ('queued', 'running'))
+           LIMIT 1`,
+        )
+        .get([this.#since]) !== undefined
+    );
+  }
+  /** A prompt alone runs once in a day of its zone, by hand or by the clock. The hours of a day differ (rule 53). */
+  #ranToday(t: Tx, s: Stored, dueAt: number): boolean {
+    const last = occurrencesWhere(
+      t,
+      'bot = ? AND automation = ? AND run_id IS NOT NULL AND due_at <= ?',
+      [s.bot, s.slug, dueAt],
+      'due_at DESC, id DESC LIMIT 1',
+    )[0];
+    if (last === undefined) return false;
+    const zone = ownerZone(t);
+    const at = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone);
+    return at(last.dueAt).add({ days: 1 }).epochMilliseconds > dueAt;
+  }
+
+  #mayNot(t: Tx, s: Stored, o: Occurrence, why: Refusal, digest?: string): Verdict {
+    // What fired it is kept until the hold ends, or its bot is back (rule 14).
+    if (why === 'held' || why === 'archived') return { go: false };
+    move(this.#p, t, o.id, 'skipped', { reason: why });
+    if (why === 'expired') this.#versions.disable(t, s, why);
+    else if (why !== 'disabled' && why !== 'unsigned') this.#refused(t, s, why, digest);
+    return { go: false };
+  }
+  /** One notice for each thing that has changed (rule 4). */
+  #refused(t: Tx, s: Stored, why: Refusal, digest: string = why): void {
+    if (s.toldDigest === digest) return;
+    patchStored(t, s, { toldDigest: digest });
+    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    this.#outcomes.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
+  }
+
+  // -- The work
+
+  #start(occurrence: string): void {
+    const store = this.#p.store();
+    FAULT: fault('before_occ_start');
+    // Judged again: the look at the host took its time.
+    const f = store.tx((t) => {
+      const v = this.#look(t, occurrence);
+      return v.go && begin(this.#p, t, occurrence) ? v.f : null;
+    });
+    FAULT: fault('after_occ_start');
+    if (f === null) return;
+    const { a, s } = f;
+    const abort = new AbortController();
+    const ended = Promise.withResolvers<void>();
+    const isScript = a.script !== undefined || (a.gate !== undefined && 'source' in a.gate);
+    this.#work.set(occurrence, { abort, isScript, ended });
+    this.#do(f, occurrence, abort.signal)
+      .catch((e: unknown) => {
+        // Nothing of it was written, so it is taken up again.
+        this.#p.log().error('scheduler.work', e, { automation: nameOf(s) });
+        this.#wakes.set(`retry:${occurrence}`, this.#p.clock.now() + RETRY_MS, () => {
+          this.#p.store().tx((t) => this.#giveBack(t, occurrence));
+          this.pulse();
+        });
+      })
+      .finally(() => {
+        this.#work.delete(occurrence);
+        ended.resolve();
+        this.pulse();
+      });
+  }
+  #giveBack(t: Tx, occurrence: string): void {
+    t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([occurrence]);
+  }
+
+  async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
+    let found: Found | null = null;
+    let reason = '';
+    try {
+      found = await doWork(this.#p, f.s, f.a, f.all, signal);
+    } catch (e) {
+      if (!signal.aborted) {
+        reason = reasonOf(e);
+        this.#p.log().error('scheduler.failed', e, { automation: nameOf(f.s) });
+      }
+    }
+    const store = this.#p.store();
+    if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
+    FAULT: fault('before_occ_answer');
+    const threadId = store.tx((t) => {
+      const [o, s] = [readOccurrence(t, occurrence), findAutomation(t, f.s)];
+      if (o.state !== 'due') return null;
+      // Somebody stopped it meanwhile, so nothing that it found is told.
+      if (s?.enabled !== true || s.holds.length > 0) {
+        move(this.#p, t, o.id, 'skipped', { reason: s?.enabled === true ? 'held' : 'disabled' });
+        return null;
+      }
+      const now = { ...f, s };
+      const runId =
+        found === null ? this.#outcomes.failed(t, now, reason) : this.#outcomes.found(t, now, found);
+      return runId === null ? null : (findAutomation(t, s)?.threadId ?? null);
+    });
+    FAULT: fault('after_occ_answer');
+    if (threadId !== null) this.#p.notify(threadId);
+  }
+
+  // -- Sleep
+
+  /** One timer, for the nearest time at which something is due. Without one, none. */
+  #sleep(again: number | null): void {
+    const { clock } = this.#p;
+    const next = this.#p.store().readTx((r) => {
+      const times = automationsWhere(r, "enabled = 1 AND next_due_at IS NOT NULL AND holds = '[]'")
+        .filter((s) => isBotThere(this.#p, r, s))
+        .map((s) => s.nextDueAt ?? Infinity);
+      const due = r
+        .prepare("SELECT min(due_at) AS at FROM occurrences WHERE state = 'due' AND due_at > ?")
+        .get([clock.now()])?.['at'];
+      return Math.min(...times, typeof due === 'number' ? due : Infinity, again ?? Infinity);
+    });
+    const at = next === Infinity ? null : Math.min(next, clock.now() + LOOK_AGAIN_MS);
+    this.#wakes.set('next', at, () => this.pulse());
+  }
+}
+
+function reasonOf(e: unknown): string {
+  if (!(e instanceof XinuError)) return 'error';
+  const reason = e.details?.['reason'];
+  return typeof reason === 'string' ? reason : e.code;
+}

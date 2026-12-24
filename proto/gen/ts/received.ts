@@ -2856,7 +2856,10 @@ export interface HealthResult {
   dates: DateRow[];
   loadPerCore: Json;
   freeDiskBytes: number;
+  memoryPressure?: MemoryPressure;
 }
+
+export type MemoryPressure = "normal" | "warning" | "critical" | "unknown";
 
 export interface SessionState {
   loggedIn: boolean;
@@ -4202,6 +4205,7 @@ export interface ReceivedTypes {
   "PostureCheck": PostureCheck;
   "HealthParams": HealthParams;
   "HealthResult": HealthResult;
+  "MemoryPressure": MemoryPressure;
   "SessionState": SessionState;
   "FilePlaceParams": FilePlaceParams;
   "FilePlace": FilePlace;

@@ -204,7 +204,8 @@ final class HelperSession: Sendable {
         macosBuild: parts.mac.macosBuild(), bootTime: parts.mac.bootTime(),
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
-        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes()))
+        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
+        memoryPressure: parts.mac.memoryPressure()))
   }
 
   private func system(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {

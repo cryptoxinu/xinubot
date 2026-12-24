@@ -1,0 +1,135 @@
+import type { JsonObject, Labels } from '@xinu/proto';
+import { withDeadline } from '../clock.ts';
+import { XinuError } from '../errors.ts';
+import type { FetchPage } from '../tools/web/fetch-tool.ts';
+import { NONE } from '../tools/labels.ts';
+import { readJson } from '../tools/stored.ts';
+import type { Automation, Script } from './automation.ts';
+import { isScript } from './automation.ts';
+import { stateOf } from './occurrences.ts';
+import type { Parts } from './parts.ts';
+import { type GateInput, type JobInput, type JobOutput, gateOf, jobOf } from './registries.ts';
+import type { Occurrence, Stored } from './rows.ts';
+import { type ReadPage, type Scripts, checkState, gateOutput, scriptOutput } from './scripts.ts';
+
+/** A job of ours that has not ended after this has failed. */
+const JOB_MS = 5 * 60_000;
+const CONTEXT_CHARS = 8000;
+
+export interface WorkParts extends Parts {
+  scripts: () => Scripts;
+  /** Null: this build reads no pages. */
+  fetchPage: () => FetchPage | null;
+  /** L89c. */
+  runTask: () => TaskRunner | null;
+}
+/** L89c: runs a taught task of a bot without a model. */
+export type TaskRunner = (
+  i: JobInput,
+  task: { name: string; inputs: Record<string, string> },
+  signal: AbortSignal,
+) => Promise<JobOutput>;
+declare module '../host.ts' {
+  interface PortMap {
+    taskRunner: TaskRunner;
+  }
+}
+
+/** What the code of a firing found. Without code before it a prompt is always wanted. */
+export type Found =
+  | { is: 'gate'; wake: boolean; context?: string; state?: JobOutput['state']; labels?: Labels }
+  | ({ is: 'job' } & JobOutput);
+const FROM_OUTSIDE: Labels = { ...NONE, untrusted: true };
+
+const failed = (what: string, reason: string): XinuError => new XinuError('tool_failed', what, { reason });
+
+/** Does the part of a firing that is code (rules 15 to 18). It writes nothing: its answer goes into one transaction. */
+export async function doWork(
+  p: WorkParts,
+  s: Stored,
+  a: Automation,
+  all: readonly Occurrence[],
+  signal: AbortSignal,
+): Promise<Found> {
+  const [o] = all;
+  if (o === undefined) throw failed('nothing fired it', 'none');
+  const events: JsonObject[] = [];
+  for (const { eventBlob } of all)
+    if (eventBlob !== undefined) events.push(await readJson<JsonObject>(p.blobs(), eventBlob));
+  const state = p.store().readTx((r) => stateOf(r, s)) as GateInput['state'];
+  const input: GateInput = {
+    ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
+    ...{ state, events },
+  };
+  const forJob: JobInput = { ...input, missed: all.length - 1 };
+  const told = events.length === 0 ? {} : { context: shortened(events) };
+  if (a.prompt !== undefined) {
+    if (a.gate === undefined) return { is: 'gate', wake: true, ...told };
+    const found = isScript(a.gate)
+      ? gateOutput(await runScript(p, s, a.gate, input, signal))
+      : await timed(p, gateOf(a.gate.builtin)(input, a.gate.params), signal);
+    const context = [found.context, told.context].filter((c) => c !== undefined && c !== '').join('\n\n');
+    return {
+      ...{ is: 'gate', wake: found.wake },
+      ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
+      ...checkState(found.state),
+      ...(isScript(a.gate) ? { labels: madeFrom(a.gate, input) } : {}),
+    };
+  }
+  if (a.script !== undefined) {
+    const out = scriptOutput(await runScript(p, s, a.script, forJob, signal));
+    return { is: 'job', ...out, labels: madeFrom(a.script, input) };
+  }
+  const out = await timed(p, jobFor(p, a)(forJob, signal), signal);
+  return { is: 'job', ...out, ...checkState(out.state) };
+}
+
+/** What a page, an event or an earlier look has given a script may stand in all that it says. */
+const madeFrom = (script: Script, i: GateInput): Labels =>
+  (script.reads ?? []).length > 0 || i.events.length > 0 || i.state !== null ? FROM_OUTSIDE : NONE;
+
+const shortened = (events: readonly JsonObject[]): string => {
+  const all = events.map((e) => JSON.stringify(e)).join('\n');
+  return all.length <= CONTEXT_CHARS ? all : `${all.slice(0, CONTEXT_CHARS)}\n(shortened)`;
+};
+
+function jobFor(p: WorkParts, a: Automation): (i: JobInput, signal: AbortSignal) => Promise<JobOutput> {
+  if (a.job !== undefined) {
+    const { runner, params } = a.job;
+    return (i, signal) => jobOf(runner).run(i, params, signal);
+  }
+  const run = p.runTask();
+  const { task } = a;
+  if (task === undefined || run === null)
+    throw new XinuError('unsupported', 'a task cannot be run by the clock yet');
+  return (i, signal) => run(i, task, signal);
+}
+
+async function timed<T>(p: WorkParts, work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const stopped = Promise.withResolvers<never>();
+  const stop = (): void =>
+    stopped.reject(new XinuError('timeout', 'it was stopped', { reason: 'cancelled' }));
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    if (signal.aborted) stop();
+    return await withDeadline(p.clock, JOB_MS, Promise.race([work, stopped.promise]), () =>
+      failed('it took too long', 'timeout'),
+    );
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+async function runScript(p: WorkParts, s: Stored, script: Script, input: GateInput, signal: AbortSignal) {
+  const pages: ReadPage[] = [];
+  for (const url of script.reads ?? []) pages.push(await readPage(p, s, url, signal));
+  return p.scripts().run({ id: input.occurrenceId, script, input, pages, otherwise: 'not declared' }, signal);
+}
+/** One that cannot be read is a failure and no change: the script would take an empty page for one (rule 39). */
+async function readPage(p: WorkParts, s: Stored, url: string, signal: AbortSignal): Promise<ReadPage> {
+  const fetch = p.fetchPage();
+  if (fetch === null) throw new XinuError('unsupported', 'no page can be read now', { reason: 'web_off' });
+  const page = await fetch(s.space, url, 'owner', signal);
+  if (page.status !== 'ok') throw failed('a page that it reads could not be read', 'page_unread');
+  return { url, text: page.text };
+}

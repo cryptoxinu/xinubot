@@ -164,8 +164,15 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'home_edit', 'skill', 'automation'] as const)
+  for (const kind of ['soul', 'home_edit', 'skill'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
+  const files = applierOfFiles('automation', { home: repo, edits });
+  queue.addApplier({
+    kind: 'automation',
+    // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
+    apply: (t, p, accepted) =>
+      h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+  });
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));
   h.extend('toolRegistry', (r) =>

@@ -484,6 +484,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "PostureCheck": PostureCheck.self,
   "HealthParams": HealthParams.self,
   "HealthResult": HealthResult.self,
+  "MemoryPressure": MemoryPressure.self,
   "SessionState": SessionState.self,
   "FilePlaceParams": FilePlaceParams.self,
   "FilePlace": FilePlace.self,

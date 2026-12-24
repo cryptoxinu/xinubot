@@ -111,6 +111,39 @@ const botLimit = (r: Reader, bot: string, day: Period): Limit[] => {
   ];
 };
 
+/** What an automation may spend in a day: what its version says, unless the owner signed another limit for it. */
+function automationLimit(r: Reader, bot: string, slug: string, day: Period): Limit[] {
+  const row = r.prepare('SELECT per_day_micro FROM automations WHERE bot = ? AND slug = ?').get([bot, slug]);
+  const name = `automation:${bot}/${slug}`;
+  const ceiling = ceilingOf(r, name) ?? (row === undefined ? null : Number(row['per_day_micro']));
+  if (ceiling === null) return [];
+  const money = { ...ofAutomation(bot, slug), period: day };
+  return [{ name: 'automation', scope: `${name}:${day.name}`, money, ceiling }];
+}
+const markOf = (priority: unknown): 80 | 90 | 100 =>
+  priority === 'low' || priority === 'normal' ? PRIORITY_MARK[priority] : 100;
+/**
+ * The limit for which work of an automation waits before it begins: one that is reached, or stands at the mark of its
+ * priority (rule 23 of L19). Null: it may begin.
+ */
+export function waitsFor(
+  r: Reader,
+  a: { bot: string; slug: string; mandateId: string | null; priority: string },
+  now: number,
+): LimitName | null {
+  const at = countingTime(r, now);
+  const [day, month] = [periodAt(r, 'day', at), periodAt(r, 'month', at)];
+  for (const name of ['day', 'month'] as const) if (ceilingOf(r, name) === null) return name;
+  const all = [
+    ...automationLimit(r, a.bot, a.slug, day),
+    ...(a.mandateId === null ? [] : mandateLimits(r, a.mandateId, day, month)),
+    ...botLimit(r, a.bot, day),
+    ...systemLimits(r, day, month),
+  ];
+  const mark = markOf(a.priority);
+  return all.find((l) => l.unsure === true || usedOf(r, l) * 100 >= l.ceiling * mark)?.name ?? null;
+}
+
 /**
  * Money (R-070, R-071). The worst case of a request is held before it goes out, in one transaction against every limit
  * it counts under, so that what is spent and what is held together never pass one.
@@ -149,13 +182,7 @@ export class Budgets implements Budget {
       });
     }
     const root = readRun(r, run.rootId);
-    if (root.automation !== undefined) {
-      const name = `${root.bot}/${root.automation}`;
-      const ceiling = ceilingOf(r, `automation:${name}`);
-      const money = { ...ofAutomation(root.bot, root.automation), period: day };
-      if (ceiling !== null)
-        found.push({ name: 'automation', scope: `automation:${name}:${day.name}`, money, ceiling });
-    }
+    if (root.automation !== undefined) found.push(...automationLimit(r, root.bot, root.automation, day));
     if (run.mandate !== undefined) found.push(...mandateLimits(r, run.mandate, day, month));
     found.push(...botLimit(r, run.bot, day));
     return [...found, ...systemLimits(r, day, month).filter((l) => !run.attended || !isUnattended(l.name))];
@@ -168,8 +195,7 @@ export class Budgets implements Budget {
     const row = r
       .prepare('SELECT priority FROM automations WHERE bot = ? AND slug = ?')
       .get([root.bot, root.automation]);
-    const priority = row === undefined ? 'normal' : row['priority'];
-    return priority === 'low' || priority === 'normal' ? PRIORITY_MARK[priority] : 100;
+    return markOf(row === undefined ? 'normal' : row['priority']);
   }
 
   /** Why a request of this size may not go out at that time; null when it may. */

@@ -1,33 +1,111 @@
+import { join } from 'node:path';
+import { idMaker } from '../ids.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { setAutomationGate } from '../engine/module.ts';
 import type { Run } from '../engine/types.ts';
-import type { DaemonModule } from '../host.ts';
-import { setUnattendedGate } from '../policy/index.ts';
-import { mayAct, noteSilence } from './silence.ts';
+import type { DataDir } from '../store/datadir.ts';
+import type { Tx } from '../store/index.ts';
+import { developerTools } from '../tools/shell/developer.ts';
+import { type AutomationId, accountsOf } from './automation.ts';
+import { AutomationFiles } from './digest.ts';
+import type { TaskForm } from './forms.ts';
+import { type Holds, StoredHolds, inForce } from './holds.ts';
+import { type Fired, type Firing, fire } from './occurrences.ts';
+import { Outcomes } from './outcomes.ts';
+import { judge } from './right.ts';
+import { findAutomation, readOccurrence } from './rows.ts';
+import { Scheduler, type SchedulerParts } from './scheduler.ts';
+import { SandboxedScripts, type Scripts } from './scripts.ts';
+import { Versions } from './versions.ts';
 
-/** Work that begins by itself, and the limits within which it may. */
-export function schedulerModule(): DaemonModule {
+/** Starts an automation once for this key, in the transaction of whoever saw why. */
+export type Fire = (t: Tx, id: AutomationId, f: Firing) => Fired;
+declare module '../host.ts' {
+  interface PortMap {
+    fire: Fire;
+    holds: Holds;
+    /** L89c: which form a taught task has. */
+    taskForm: TaskForm;
+  }
+}
+
+export interface SchedulerOptions {
+  dir: Pick<DataDir, 'root'>;
+  /** Only a test gives it: scripts that no sandbox runs. */
+  scripts?: Scripts;
+}
+
+/** Work that begins by itself: reminders, jobs and prompts, at their time or when something happens. */
+export function schedulerModule(o: SchedulerOptions): DaemonModule {
+  let scheduler: Scheduler | null = null;
+  const pulse = (): void => scheduler?.pulse();
   return {
     name: 'scheduler',
-    core: true,
-    requires: ['policy'],
+    core: false,
+    requires: ['engine', 'homeRepo', 'roster', 'proposals', 'mandates', 'blobs', 'hostSample'],
     wire(h) {
-      /** Written after the judgement, whose own transaction may be taken back. */
-      const held: Run[] = [];
-      const tell = (): void => {
-        const runs = held.splice(0);
-        if (runs.length === 0) return;
-        try {
-          h.store.tx((t) => {
-            for (const run of runs) noteSilence(t, run, h.clock.now());
-          });
-        } catch (e) {
-          h.log.error('scheduler.silence_notice', e);
-        }
-      };
-      setUnattendedGate((run, r) => {
-        if (mayAct(r, run, h.clock.now())) return true;
-        if (held.push(run) === 1) queueMicrotask(tell);
-        return false;
+      const p = partsOf(h, o);
+      const holds = new StoredHolds(p, pulse);
+      const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
+      const outcomes = new Outcomes(p, { holds, versions });
+      scheduler = new Scheduler(p, { holds, versions, outcomes });
+
+      h.provide('automations', versions);
+      h.provide('automationApplier', versions);
+      h.provide('automationDigests', versions);
+      h.provide('holds', holds);
+      h.provide('fire', (t, id, f) => fire(p, t, id, f));
+      h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
+      h.extend('mandates', (m) => {
+        m.onStop((t, id) => {
+          const rows = t.prepare('SELECT bot, slug FROM automations WHERE mandate_id = ?').all([id]);
+          for (const r of rows) holds.add(t, { bot: String(r['bot']), slug: String(r['slug']) }, 'mandate');
+        });
       });
+      setAutomationGate(
+        (t, run) => whyNot(p, t, run),
+        (run) => accountsIn(p, run),
+      );
     },
+    work(_, attempt) {
+      scheduler?.begin();
+      attempt.signal.addEventListener('abort', () => void scheduler?.close(), { once: true });
+      return Promise.resolve();
+    },
+    stop: () => scheduler?.close() ?? Promise.resolve(),
   };
 }
+
+function partsOf(h: Host, o: SchedulerOptions): SchedulerParts {
+  const scripts =
+    o.scripts ??
+    new SandboxedScripts({
+      sandbox: () => h.optional('sandbox'),
+      folder: join(o.dir.root, 'workspaces', '.automations'),
+      developer: developerTools(),
+    });
+  return {
+    ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
+    ...{ home: () => h.port('homeRepo'), files: new AutomationFiles(join(o.dir.root, 'home')) },
+    ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
+    ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
+    ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
+    ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
+  };
+}
+
+/** Why a run of an automation may not be taken up now, in the transaction that would (rule 4). */
+function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
+  const s = run.automation === undefined ? null : findAutomation(t, { bot: run.bot, slug: run.automation });
+  if (s === null || run.occurrenceId === undefined) return 'removed';
+  const o = readOccurrence(t, run.occurrenceId);
+  if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
+  const j = judge(p, t, s);
+  return j.ok ? null : j.why;
+}
+const accountsIn = (p: SchedulerParts, run: Run): string[] => {
+  const { automation: slug } = run;
+  if (slug === undefined) return [];
+  const a = p.store().readTx((r) => inForce(p, r, { bot: run.bot, slug }));
+  return a === null ? [] : accountsOf(a);
+};

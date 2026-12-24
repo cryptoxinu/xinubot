@@ -43,8 +43,6 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     records: join(o.folder, 'run', 'processes'),
     ...(o.keeper === undefined ? {} : { keeper: o.keeper }),
   };
-  /** The jobs that the look for what others left behind must not touch. */
-  const atWork = new Set<string>();
   /** Counts the finds, so that a look which was under way at one does not open the shell again. */
   let finds = 0;
   /** One notice for one event, also when the owner has put it away. */
@@ -54,7 +52,7 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   /** Ends what is left of earlier jobs, and lets commands run when nothing is left and the sandbox holds. */
   async function look(h: Host, mac: MacSandbox, signal: AbortSignal): Promise<void> {
     const before = finds;
-    const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept, atWork });
+    const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept, atWork: mac.atWork });
     if (signal.aborted || finds !== before) return;
     const files = h.port('workspace');
     for (const runId of alive) files.hold(runId);
@@ -97,6 +95,7 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     wire(h) {
       const mac = new MacSandbox({ clock: h.clock, log: h.log, developer, runtime: ownRuntime(), ...kept });
       sandbox = mac;
+      mac.onAbandoned = () => later(h, mac, stopping.signal);
       h.provide('sandbox', mac);
       let parts: FileParts | null = null;
       h.extend('fileParts', (p) => (parts = p));
@@ -107,7 +106,7 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
           shellTool({
             ...{ ...parts, sandbox: mac, developer },
             ...{ parser: () => parse, redactor: () => h.port('redactor'), data: o.folder },
-            atWork,
+            atWork: mac.atWork,
             onAlive(runId, folder) {
               mac.takeOver(folder);
               h.port('workspace').hold(runId);

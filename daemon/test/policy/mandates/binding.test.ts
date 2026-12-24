@@ -117,7 +117,7 @@ test('mandate.binding: a job that two could carry asks once, before it costs any
       t
         .prepare(
           `INSERT INTO automations (bot, slug, file_sha, version, enabled, priority, provenance, unread_count, failure_count,
-             budget_hits, holds, created_at) VALUES ('primary', ?, 's', 1, 1, 'normal', 'user', 0, 0, 0, '[]', 0)`,
+             budget_hits, holds, space, per_run_micro, per_day_micro, created_at) VALUES ('primary', ?, 's', 1, 1, 'normal', 'user', 0, 0, 0, '[]', 'work', 1000000000, 1000000000, 0)`,
         )
         .run([slug]),
     ),

@@ -1,0 +1,148 @@
+import type { Reader } from '../engine/rows.ts';
+import { threadRecord } from '../gateway/records.ts';
+import type { CardContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import { titleInShort } from '../vault/short.ts';
+import type { Automation, AutomationId } from './automation.ts';
+import type { StoredHolds } from './holds.ts';
+import { labelsOfAll } from './occurrences.ts';
+import type { Parts } from './parts.ts';
+import { isOnTime } from './registries.ts';
+import { type Occurrence, type Stored, findAutomation, patchStored, readStored } from './rows.ts';
+
+/** So many deliveries in a row that nobody opened, and it stops (rule 27). */
+const MOST_UNREAD = 3;
+const LONGEST_TITLE = 60;
+/** The cards of a run that are a result. Any other asks something, or says how the work went. */
+const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
+
+/** The thread of an automation: the one it has, unless the owner has put that away, else a new one. */
+export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'>): string {
+  const own = readStored(t, s).threadId;
+  const isThere =
+    own !== null &&
+    t.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([own]) !== undefined;
+  if (isThere) return own;
+  const id = p.newId('thr');
+  t.prepare(
+    `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
+     VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
+  ).run([
+    id,
+    s.bot,
+    s.space,
+    t.clean(titleInShort(a.name, LONGEST_TITLE)),
+    JSON.stringify(NONE),
+    p.clock.now(),
+  ]);
+  const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
+  t.append({ type: 'thread.created', threadId: id, payload: { thread } });
+  patchStored(t, s, { threadId: id });
+  return id;
+}
+
+function insertDelivery(p: Parts, t: Tx, key: string, occurrence: string, card: string): boolean {
+  const now = p.clock.now();
+  return (
+    t
+      .prepare(
+        `INSERT OR IGNORE INTO deliveries (occurrence_id, card_id, dedupe_key, delivered_at, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run([occurrence, card, key, now, now]).changes === 1
+  );
+}
+
+/** What code has to say: each card with its row, in one transaction, once however often this is called (rule 24). */
+export function deliver(
+  p: Parts,
+  t: Tx,
+  { s, a, all }: { s: Stored; a: Automation; all: readonly Occurrence[] },
+  cards: readonly CardContent[],
+): string[] {
+  const [o] = all;
+  if (o === undefined) return [];
+  return cards.map((content, i) => {
+    const key = `${o.id}:${i}`;
+    const there = t.prepare('SELECT card_id FROM deliveries WHERE dedupe_key = ?').get([key]);
+    if (there !== undefined) return String(there['card_id']);
+    const id = p.newId('crd');
+    insertDelivery(p, t, key, o.id, id);
+    return t.putCard({
+      ...{ id, threadId: threadFor(p, t, s, a), createdBy: 'engine', labels: labelsOfAll(all, s.labels) },
+      ...content,
+    });
+  });
+}
+/** What a run has shown the owner. */
+export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): number {
+  const cards = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
+       WHERE r.root_id = ? AND c.kind IN (SELECT value FROM json_each(?)) ORDER BY c.id`,
+    )
+    .all([runId, JSON.stringify(RESULTS)]);
+  cards.forEach((c, i) => insertDelivery(p, t, `${o.id}:${i}`, o.id, String(c['id'])));
+  return cards.length;
+}
+
+/** After results went out: they count until the owner opens one, and towards the number after which it stops. */
+export function count(
+  t: Tx,
+  h: StoredHolds,
+  id: AutomationId,
+  a: Automation,
+  results: number,
+): 'enough' | null {
+  const s = readStored(t, id);
+  const isTold = a.delivery.notify === 'push' || a.delivery.notify === 'inbox';
+  const mayBeUnread = a.priority === 'high' || isOnTime(a);
+  const unread = isTold ? s.unread + 1 : s.unread;
+  patchStored(t, id, { results: s.results + results, unread });
+  if (unread >= MOST_UNREAD && isTold && !mayBeUnread) h.add(t, id, 'unread');
+  return a.stopAfterResults !== undefined && s.results + results >= a.stopAfterResults ? 'enough' : null;
+}
+
+/**
+ * The automations of which the owner has opened or answered something, by a card or by the read mark of a thread
+ * (rule 27). A push that was shown is no such sign.
+ */
+export function openedIn(
+  r: Reader,
+  events: readonly EventRow[],
+  states: readonly OwnerStateRow[] = [],
+): { ids: AutomationId[]; cards: string[] } {
+  const threads = states.filter((x) => x.key.startsWith('read:')).map((x) => x.key.slice('read:'.length));
+  const cards = events.flatMap((e) => {
+    if (e.type !== 'card.seen' && e.type !== 'card.updated') return [];
+    const { card } = e.payload as { card: { id: string; resolvedBy?: string | null } };
+    return e.type === 'card.seen' || typeof card.resolvedBy === 'string' ? [card.id] : [];
+  });
+  if (threads.length + cards.length === 0) return { ids: [], cards };
+  const ids = r
+    .prepare(
+      `SELECT DISTINCT a.bot, a.slug FROM automations a WHERE a.unread_count > 0 AND (
+         a.thread_id IN (SELECT value FROM json_each(?1)) OR EXISTS (
+           SELECT 1 FROM cards c LEFT JOIN deliveries d ON d.card_id = c.id LEFT JOIN runs r ON r.id = c.run_id
+             JOIN occurrences o ON o.id = ifnull(d.occurrence_id, r.occurrence_id)
+           WHERE c.id IN (SELECT value FROM json_each(?2)) AND o.bot = a.bot AND o.automation = a.slug))`,
+    )
+    .all([JSON.stringify(threads), JSON.stringify(cards)])
+    .map((x) => ({ bot: String(x['bot']), slug: String(x['slug']) }));
+  return { ids, cards };
+}
+export function opened(
+  p: Parts,
+  t: Tx,
+  h: StoredHolds,
+  found: { ids: AutomationId[]; cards: string[] },
+): void {
+  t.prepare(
+    'UPDATE deliveries SET seen_at = ? WHERE seen_at IS NULL AND card_id IN (SELECT value FROM json_each(?))',
+  ).run([p.clock.now(), JSON.stringify(found.cards)]);
+  for (const id of found.ids) {
+    if (findAutomation(t, id) === null) continue;
+    patchStored(t, id, { unread: 0 });
+    h.end(t, id, 'unread');
+  }
+}
