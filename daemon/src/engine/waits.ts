@@ -56,6 +56,7 @@ function answered(
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
     }
     case 'question':
+      return cardAnswer(t, run, ['question', 'secret_form']);
     case 'challenge':
     case 'sign_in':
       return cardAnswer(t, run, [needs]);

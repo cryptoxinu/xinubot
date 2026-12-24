@@ -11,6 +11,7 @@ type Check = (body: unknown) => boolean;
 const CHECKS: Partial<Record<CardKind, Check | null>> = {
   text: validators.validateTextCard,
   question: validators.validateQuestionCard,
+  secret_form: validators.validateSecretFormCard,
   file: validators.validateFileCard,
   progress: validators.validateProgressCard,
   table: validators.validateTableCard,

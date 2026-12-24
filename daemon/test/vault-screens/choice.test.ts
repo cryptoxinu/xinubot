@@ -63,7 +63,7 @@ test('choice.always_signed: "Always" is what the owner signed for this item, and
   x.g.host.store.tx((tx) => tx.prepare("UPDATE vault_items SET choice = 'always' WHERE id = ?").run([id]));
   assert.equal((await listed(x)).find((i) => i.id === id)?.choice, 'ask');
   // The signature of another item does not carry over either.
-  await x.choose(other, 'always', { places: [{ kind: 'command', command: 'gh' }] });
+  await x.choose(other, 'always', { places: [{ kind: 'command', prefix: ['gh'] }] });
   x.g.host.store.tx((tx) =>
     tx
       .prepare(
@@ -75,13 +75,12 @@ test('choice.always_signed: "Always" is what the owner signed for this item, and
   const now = await listed(x);
   assert.equal(now.find((i) => i.id === id)?.choice, 'ask');
   const its = now.find((i) => i.id === other);
-  assert.deepEqual([its?.choice, its?.places], ['always', [{ kind: 'command', command: 'gh' }]]);
+  assert.deepEqual([its?.choice, its?.places], ['always', [{ kind: 'command', prefix: ['gh'] }]]);
   assert.equal(x.mac.vault.chosen.get(id), undefined);
 
-  // The same request again changes nothing, and once "Always" was taken back its signature is used up.
+  // A signature counts once, so an old one brings nothing back.
   await x.choose(id, 'never', null);
   const again = await x.signChoice(id, 'ask');
-  await post(id, again);
   await post(id, again);
   await x.choose(id, 'never', null);
   await assert.rejects(post(id, again), { code: 'conflict' });

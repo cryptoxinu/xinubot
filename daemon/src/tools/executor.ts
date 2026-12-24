@@ -639,7 +639,8 @@ export class Executor implements ToolExecutor {
 const withoutQuestions = (cards: BotCards): BotCards => ({
   ...cards,
   create(kind, body) {
-    if (kind === 'question') throw new XinuError('policy_blocked', 'nothing can be asked now');
+    if (kind === 'question' || kind === 'secret_form')
+      throw new XinuError('policy_blocked', 'nothing can be asked now');
     return cards.create(kind, body);
   },
 });
