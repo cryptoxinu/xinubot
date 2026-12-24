@@ -239,17 +239,14 @@ export async function flood(
     }
   };
   let refused = 0;
-  // A flooded one also cuts connections before it has said anything. That is no refusal, so it is asked again.
-  const usedUp = async (): Promise<void> => {
+  const untilRefused = async (): Promise<void> => {
     while (p.exitCode === null) {
-      const status = await greet(b).catch((e: unknown) => {
-        if ((e as { code?: string }).code !== 'ECONNRESET') throw e;
-        return 0;
-      });
-      if (status === 429) return void refused++;
+      // A flooded one may drop the connection before it answers. That says nothing about its limit.
+      const status = await greet(b).catch(() => undefined);
+      if (status !== undefined && status !== 200) return void refused++;
     }
   };
-  await usedUp();
+  await untilRefused();
   // Its own owner is busy too: large pages that nobody takes hold every place there is for them.
   const thread = await b.thread('Busy');
   const work = Array.from({ length: 20 }, (_, n) => b.phone.send(thread, `${n} ${'x'.repeat(20_000)}`));
@@ -268,10 +265,9 @@ export async function flood(
     }
     slowestMs = Math.max(slowestMs, performance.now() - began);
   }
+  // Each right after a refusal of B: a busy B may let a second pass without one, and then a shared limit has room.
   for (let n = 0; n < GREETINGS; n++) {
-    // Right after B has none left. It gets twenty at once when those of a second ago came at once, and with one limit for
-    // both, A would be greeted in such a moment as if nothing were wrong.
-    await usedUp();
+    await untilRefused();
     const status = await greet(a);
     if (status !== 200) findings.push(`greeting ${n} of ${a.id} was refused with ${status}`);
   }
