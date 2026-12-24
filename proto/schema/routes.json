@@ -205,7 +205,8 @@
       "properties": {
         "rev": { "type": "integer", "minimum": 0 },
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "value": { "x-json": true }
+        "value": { "x-json": true },
+        "localOnly": { "type": "boolean" }
       }
     },
     "BackupSet": {
@@ -1515,6 +1516,60 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "VaultPutBackRequest": {
+      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
+    "VaultPutBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "runId": { "$ref": "common.json#/$defs/RunId" } }
+    },
+    "VaultForgetAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId"],
+      "properties": { "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" } }
+    },
+    "VaultSaveRequest": {
+      "description": "A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "message"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "message": { "$ref": "#/$defs/VaultSaveMessage" }
+      }
+    },
+    "VaultSaveMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "blocks"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+      }
+    },
+    "VaultSaveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "item"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",
       "type": "object",
@@ -2097,6 +2152,24 @@
       "response": { "x-json": true }
     },
     "WS /computer/{id}": { "auth": "device", "mutation": false },
+    "POST /vault/items/{id}/put-back": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultPutBackRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/forget": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/VaultForgetAnswer" }
+    },
+    "POST /vault/save": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultSaveRequest" },
+      "response": { "$ref": "#/$defs/VaultSaveAnswer" }
+    },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,
