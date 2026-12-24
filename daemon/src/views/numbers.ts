@@ -9,21 +9,48 @@ export interface Amount {
   unit: string;
 }
 
-/** "1,284.30", "1 200", "1.284,30", "2.350.000", "12.5" and "12,5". No group of thousands begins with a zero. */
-export const NUMBER = String.raw`[1-9]\d{0,2}(?:[,\u00a0\u202f ]\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?`;
-const AMOUNT = new RegExp(String.raw`^([€$£¥]?)\s?([+\-−–]?)\s?(${NUMBER})\s?([^\d\s,.;:]\D{0,19})?$`, 'u');
-
 export const CURRENCIES =
   'EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|JPY|CZK|HUF|RON|TRY|CAD|AUD|NZD|INR|CNY|BRL|MXN|ZAR';
-const CURRENCY = new RegExp(`^(?:[€$£¥]|${CURRENCIES}|[Ee]uros?|kr|zł|Kč)$`, 'u');
-/** Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else. */
-export const isMoney = (unit: string): boolean => CURRENCY.test(unit);
+const SIGNS = String.raw`(?:US|CA|AU|A|NZ|MX|R)?\$|[€£¥]`;
 
-/** Two signs of one currency. */
+/** "1 200,50" and "1'200.50", "1,284.30", "1.284,30" and "2.350.000", "12.5" and "12,5". No group begins with a zero. */
+export const NUMBER = [
+  String.raw`[1-9]\d{0,2}(?:['’\u00a0\u2009\u202f ]\d{3})+(?:[.,]\d+)?`,
+  String.raw`[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?`,
+  String.raw`[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?`,
+  String.raw`\d+(?:[.,]\d+)?`,
+].join('|');
+/** "€12", "EUR 300", "−6.2%", "300,- €", "300.– CHF". */
+const AMOUNT = new RegExp(
+  String.raw`^([+\-−–]?)\s?((?:${SIGNS}|(?:${CURRENCIES})(?=[\s\d+\-−–]))?)\s?([+\-−–]?)\s?(${NUMBER})(?:[.,][-–—]{1,2})?\s?([^\d\s,.;:]\D{0,19})?$`,
+  'u',
+);
+/** What may stand before and behind an amount and is no part of it: "ca. 300 EUR", "300 EUR*". */
+const ABOUT = /^(?:[~≈]|(?:ca|approx)\.|(?:ca|circa|about|approx|etwa|rund)(?=\s))\s?/i;
+const STARS = /\s?[*†‡]+$/;
+const SITE = String.raw`(?:[\p{L}\p{N}_:-]+\.)+\p{L}[\p{L}\p{N}:-]+|source not found`;
+/** The mark of a source, as the bot writes it and as the view shows it: "[s3]", "(shop.example)". */
+const SOURCE = new RegExp(
+  String.raw`\s*(?:\[s\d+(?:[,;]\s?s\d+)*\]|\((?:${SITE})(?:, (?:${SITE}))*\))$`,
+  'u',
+);
+
+/** Signs and ways to write one currency. "3 try" is no money. */
 const SAME_UNIT: Record<string, string> = {
   ...{ '€': 'EUR', '£': 'GBP', euro: 'EUR', euros: 'EUR', Euro: 'EUR', Euros: 'EUR' },
+  ...{ US$: 'USD', CA$: 'CAD', AU$: 'AUD', A$: 'AUD', NZ$: 'NZD', MX$: 'MXN', R$: 'BRL' },
 };
-export const canonical = (unit: string): string => SAME_UNIT[unit] ?? unit;
+const CODES: ReadonlySet<string> = new Set(CURRENCIES.split('|'));
+const coded = (unit: string): string => {
+  const code = unit.toUpperCase();
+  if (CODES.has(code) && code !== 'TRY') return code;
+  return unit.length > 1 && unit.endsWith('$') ? (SAME_UNIT[unit] ?? unit) : unit;
+};
+export const canonical = (unit: string): string => SAME_UNIT[unit] ?? coded(unit);
+
+const CURRENCY = /^(?:[€$£¥]|kr|zł|Kč)$/;
+/** Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else. */
+export const isMoney = (unit: string): boolean => CURRENCY.test(unit) || CODES.has(canonical(unit));
 
 /** 12 digits, so that 0.1 + 0.2 is 0.3 in both languages. */
 export const tidy = (n: number): number => Number(n.toPrecision(12));
@@ -37,7 +64,8 @@ const EITHER_WAY = /^[1-9]\d{0,2}\.\d{3}$/;
 
 /** The number of a text that `NUMBER` matches, or null where only the writer knows it: "1.450 km". Money has no third decimal. */
 export function digits(text: string, unit = ''): number | null {
-  const plain = text.replace(/[\u00a0\u202f ]/g, '');
+  const plain = text.replace(/['’\u00a0\u2009\u202f ]/g, '');
+  if (plain !== text) return Number(plain.replace(',', '.'));
   if (EITHER_WAY.test(plain) && !isMoney(unit)) return unit === '%' ? Number(plain) : null;
   if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(plain))
     return Number(plain.replaceAll('.', '').replace(',', '.'));
@@ -56,10 +84,22 @@ export function amountOf(v: Json | undefined): Amount | null {
 
 function partsOf(v: Json | undefined): { number: string; unit: string; minus: boolean } | null {
   if (typeof v !== 'string') return null;
-  const [, sign = '', minus = '', number = '', after = ''] = AMOUNT.exec(v.trim()) ?? [];
-  if (number === '') return null;
-  return { number, unit: sign === '' ? after.trim() : sign, minus: minus !== '' && minus !== '+' };
+  const text = withoutSource(v.trim()).replace(ABOUT, '').replace(STARS, '');
+  const [, before = '', front = '', after = '', number = '', behind = ''] = AMOUNT.exec(text) ?? [];
+  if (number === '' || (before !== '' && after !== '')) return null;
+  const sign = before + after;
+  return { number, unit: coded(front === '' ? behind.trim() : front), minus: sign !== '' && sign !== '+' };
 }
+
+export function withoutSource(text: string): string {
+  let now = text;
+  while (SOURCE.test(now)) now = now.replace(SOURCE, '');
+  return now;
+}
+
+/** Whether a text holds a digit and is no number that can be read: "2 x 30 EUR". */
+export const isUnread = (v: Json | undefined): boolean =>
+  typeof v === 'string' && /[0-9]/.test(withoutSource(v)) && partsOf(v) === null;
 
 /** Whether it is a number, or a text of one, that no view may hold. */
 export function isTooLarge(v: Json | undefined): boolean {

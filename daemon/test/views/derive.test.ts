@@ -61,7 +61,9 @@ test('view.derive: a gap is left out of the number and counted beside it', () =>
   });
   assert.equal(worked('mean', cells(1, null, 3), 'n').result, 2);
   assert.equal(worked('max', cells(1, null, 3), 'n').missing, 1);
-  assert.equal(worked('sum', cells(1, '42,000 pts + 96'), 'n').missing, 1);
+  assert.equal(worked('sum', cells(1, 'not known'), 'n').missing, 1);
+  // A short sum beside a row that shows an amount would be a lie.
+  assert.equal(faultOf('sum', cells(1, '42,000 pts + 96'), 'n'), 'unclear_number');
 });
 
 test('view.derive: no rows give a zero that is true, or nothing at all', () => {
@@ -242,6 +244,35 @@ test('view.derive: numbers are read as people write them, and said one way', () 
   assert.deepEqual([255, 45, 240].map(saySpan), ['4 h 15', '45 min', '4 h']);
 });
 
+test('view.derive: the common ways to write money are read, and what is no one number is told', () => {
+  for (const [text, n, unit] of [
+    ['EUR 300', 300, 'EUR'],
+    ['US$300', 300, 'USD'],
+    ['300 US$', 300, 'USD'],
+    ['300,- €', 300, '€'],
+    ['1.200,– EUR', 1200, 'EUR'],
+    ['300.– CHF', 300, 'CHF'],
+    ['ca. 300 EUR', 300, 'EUR'],
+    ['~300 EUR', 300, 'EUR'],
+    ["1'200.50 CHF", 1200.5, 'CHF'],
+    ['1’200 CHF', 1200, 'CHF'],
+    ['1 200,50 EUR', 1200.5, 'EUR'],
+    ['1\u00a0200,50 €', 1200.5, '€'],
+    ['300 Eur', 300, 'EUR'],
+    ['300 EUR*', 300, 'EUR'],
+    ['−€12', -12, '€'],
+    ['300 EUR (shop.example)', 300, 'EUR'],
+    ['300 EUR [s1]', 300, 'EUR'],
+    ['300 EUR (a.example, www.b.example)', 300, 'EUR'],
+  ] as const)
+    assert.deepEqual(amountOf(text), { n, unit }, text);
+  for (const text of ['300 EUR (2.50)', '2 x 30 EUR', '3–5 EUR', '- 12 - EUR 3'])
+    assert.equal(amountOf(text), null, text);
+  assert.equal(result('sum', cells('300 Eur', '300 EUR*', 'EUR 300', '300,- EUR'), 'n'), 1200);
+  assert.equal(faultOf('sum', cells('300 EUR', '2 x 30 EUR'), 'n'), 'unclear_number');
+  assert.equal(worked('sum', cells('300 EUR', 'not known'), 'n').missing, 1);
+});
+
 test('view.derive: money written the German way is added right, and what has two readings is sent back', () => {
   const sum = worked('sum', cells('1.450 EUR', '612,50 EUR', '1.200,00 EUR'), 'n');
   assert.deepEqual([sum.result, sum.unit, sum.missing], [3262.5, 'EUR', undefined]);
@@ -257,8 +288,9 @@ test('view.derive: money written the German way is added right, and what has two
 test('view.derive: a change goes by dates that code can read, or is a fault', () => {
   const months = (...names: string[]): object[] =>
     names.map((month, i) => ({ title: month, cells: { month, n: [300, 200, 100][i] ?? 0 } }));
-  assert.equal(faultOf('change', months('December', 'November', 'October'), 'n'), 'no_dates');
-  assert.equal(faultOf('last', months('December', 'November', 'October'), 'n'), 'no_dates');
+  assert.equal(result('change', months('December', 'November', 'October'), 'n'), 200);
+  assert.equal(faultOf('change', months('December', 'some day', 'October'), 'n'), 'no_dates');
+  assert.equal(faultOf('last', months('January', 'December'), 'n'), 'no_dates');
   const dated = months('2026-12', '2026-11', '2026-10');
   assert.equal(result('change', dated, 'n', { as: 'percent' }), 200);
   assert.equal(result('last', dated, 'n'), 300);

@@ -20,41 +20,64 @@ public struct Amount: Equatable, Sendable {
   static func holds(_ n: Double) -> Bool { abs(n) <= most }
 
   public init?(_ value: JSONValue?) {
-    if let n = value?.double {
-      guard Amount.holds(n) else { return nil }
-      self.init(n: n)
-      return
+    guard case .number(let amount) = Amount.read(value) else { return nil }
+    self = amount
+  }
+
+  /// What a cell says: a number, or why it is none.
+  enum Reading {
+    case number(Amount)
+    /// It can be read in two ways: "1.450 km".
+    case unclear
+    /// No view may hold it.
+    case tooLarge
+    /// It holds a digit and is no number that can be read: "2 x 30 EUR".
+    case unread
+    case none
+  }
+
+  static func read(_ value: JSONValue?) -> Reading {
+    if let n = value?.double { return holds(n) ? .number(Amount(n: n)) : .tooLarge }
+    guard case .string(let text) = value, let parts = AmountText.scalars(text) else { return .none }
+    guard let found = AmountText(parts) else {
+      return parts.contains(where: AmountText.isDigit) ? .unread : .none
     }
-    guard let parts = AmountText(value?.text), let n = parts.digits, Amount.holds(n)
-    else { return nil }
-    self.init(n: parts.minus ? -n : n, unit: parts.unit)
+    guard let n = found.digits else { return .unclear }
+    return holds(n) ? .number(Amount(n: found.minus ? -n : n, unit: found.unit)) : .tooLarge
   }
 
-  /// Whether a text is a number that can be read in two ways.
-  static func isUnclear(_ value: JSONValue?) -> Bool {
-    AmountText(value?.text).map { $0.digits == nil } ?? false
-  }
-
-  /// Whether it is a number, or a text of one, that no view may hold.
   static func isTooLarge(_ value: JSONValue?) -> Bool {
-    if let n = value?.double { return !holds(n) }
-    return AmountText(value?.text)?.digits.map { !holds($0) } ?? false
+    if case .tooLarge = read(value) { true } else { false }
+  }
+  static func isUnread(_ value: JSONValue?) -> Bool {
+    if case .unread = read(value) { true } else { false }
   }
 
-  private static let currencies: Set<String> = [
-    "€", "$", "£", "¥", "EUR", "USD", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "JPY", "CZK", "HUF",
-    "RON", "TRY", "CAD", "AUD", "NZD", "INR", "CNY", "BRL", "MXN", "ZAR", "euro", "euros", "Euro",
-    "Euros", "kr", "zł", "Kč",
+  fileprivate static let codes: Set<String> = [
+    "EUR", "USD", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "JPY", "CZK", "HUF", "RON", "TRY",
+    "CAD",
+    "AUD", "NZD", "INR", "CNY", "BRL", "MXN", "ZAR",
+  ]
+  /// Signs and ways to write one currency. "3 try" is no money.
+  private static let sameUnit = [
+    "€": "EUR", "£": "GBP", "euro": "EUR", "euros": "EUR", "Euro": "EUR", "Euros": "EUR",
+    "US$": "USD", "CA$": "CAD", "AU$": "AUD", "A$": "AUD", "NZ$": "NZD", "MX$": "MXN", "R$": "BRL",
   ]
 
+  fileprivate static func coded(_ unit: String) -> String {
+    if codes.contains(unit) { return unit }
+    let code = unit.uppercased()
+    if codes.contains(code), code != "TRY" { return code }
+    return unit.count > 1 && unit.hasSuffix("$") ? sameUnit[unit] ?? unit : unit
+  }
+
   /// Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else.
-  static func isMoney(_ unit: String) -> Bool { currencies.contains(unit) }
+  static func isMoney(_ unit: String) -> Bool {
+    ["€", "$", "£", "¥", "kr", "zł", "Kč"].contains(unit) || codes.contains(canonical(unit))
+  }
 
   /// Two signs of one currency.
-  static func canonical(_ unit: String) -> String {
-    ["€": "EUR", "£": "GBP", "euro": "EUR", "euros": "EUR", "Euro": "EUR", "Euros": "EUR"][unit]
-      ?? unit
-  }
+  static func canonical(_ unit: String) -> String { sameUnit[unit] ?? coded(unit) }
 }
 
 /// The parts of a text that is one number with its unit. It is read by hand: a table has a thousand such cells, and each
@@ -63,45 +86,143 @@ private struct AmountText {
   var number: [UInt8] = []
   var unit = ""
   var minus = false
+  /// Its thousands are parted by spaces or apostrophes, so that a dot or a comma is its decimal.
+  private var spaced = false
 
-  init?(_ text: String?) {
-    // Longer than any number with its unit; most cells of words end at the first letter.
-    guard let text, let first = text.unicodeScalars.first(where: { !AmountText.isSpace($0) }),
-      AmountText.isDigit(first) || "€$£¥+-−–".unicodeScalars.contains(first)
-    else { return nil }
-    var all = Array(text.unicodeScalars)
-    while let last = all.last, AmountText.isSpace(last) { all.removeLast() }
-    var at = all.firstIndex(of: first) ?? 0
-    var sign = ""
-    if "€$£¥".unicodeScalars.contains(all[at]) {
-      sign = String(all[at])
-      at += 1
+  private static let signs = "+-−–".unicodeScalars
+  private static let fronts =
+    ["€", "£", "¥", "$", "US$", "CA$", "AU$", "A$", "NZ$", "MX$", "R$"].map {
+      Array($0.unicodeScalars)
     }
-    if at < all.count, AmountText.isSpace(all[at]) { at += 1 }
-    if at < all.count, "+-−–".unicodeScalars.contains(all[at]) {
-      minus = all[at] != "+"
-      at += 1
+  private static let codes = Amount.codes.map { Array($0.unicodeScalars) }
+  private static let about = ["ca", "circa", "about", "approx", "etwa", "rund"]
+
+  /// The text without what stands around it, or nil where it holds no digit: most cells are words.
+  static func scalars(_ text: String) -> ArraySlice<Unicode.Scalar>? {
+    guard text.utf8.contains(where: { (48...57).contains($0) }) else { return nil }
+    return withoutSource(trimmed(Array(text.unicodeScalars)[...]))
+  }
+
+  private static func trimmed(_ text: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar> {
+    var text = text.drop(while: isSpace)
+    while let last = text.last, isSpace(last) { text.removeLast() }
+    return text
+  }
+
+  init?(_ text: ArraySlice<Unicode.Scalar>) {
+    guard let first = text.first else { return nil }
+    let plain = AmountText.isDigit(first)
+    var rest = plain ? text : AmountText.withoutAbout(text)
+    if let last = rest.last, AmountText.isStar(last) {
+      while let last = rest.last, AmountText.isStar(last) { rest.removeLast() }
+      if let last = rest.last, AmountText.isSpace(last) { rest.removeLast() }
     }
-    if at < all.count, AmountText.isSpace(all[at]) { at += 1 }
-    let rest = all[at...]
-    for end in [
-      AmountText.grouped(rest, by: ",\u{a0}\u{202f} ", decimal: "."),
-      AmountText.grouped(rest, by: ".", decimal: ","), AmountText.plain(rest),
+    let space = { (rest: inout ArraySlice<Unicode.Scalar>) in
+      if let first = rest.first, AmountText.isSpace(first) { rest.removeFirst() }
+    }
+    let sign = { (rest: inout ArraySlice<Unicode.Scalar>) -> Unicode.Scalar? in
+      guard let first = rest.first, AmountText.signs.contains(first) else { return nil }
+      rest.removeFirst()
+      return first
+    }
+    let before = sign(&rest)
+    space(&rest)
+    let front = plain ? [] : AmountText.front(rest)
+    rest = rest.dropFirst(front.count)
+    space(&rest)
+    let after = sign(&rest)
+    space(&rest)
+    if before != nil, after != nil { return nil }
+    minus = (before ?? after).map { $0 != "+" } ?? false
+    for (end, isSpaced) in [
+      (AmountText.grouped(rest, by: "'’\u{a0}\u{2009}\u{202f} ", decimals: ".,"), true),
+      (AmountText.grouped(rest, by: ",", decimals: "."), false),
+      (AmountText.grouped(rest, by: ".", decimals: ","), false), (AmountText.plain(rest), false),
     ] {
-      guard let end, let after = AmountText.unit(rest[end...]) else { continue }
-      number = rest[..<end].filter { !AmountText.isSpace($0) }.map { UInt8($0.value) }
-      unit = sign.isEmpty ? after : sign
+      guard let end, let behind = AmountText.unit(AmountText.withoutDash(rest[end...])) else {
+        continue
+      }
+      number = rest[..<end].filter { AmountText.isDigit($0) || $0 == "." || $0 == "," }
+        .map { UInt8($0.value) }
+      spaced = isSpaced
+      let own = AmountText.trimmed(front.isEmpty ? behind : front)
+      unit = own.isEmpty ? "" : Amount.coded(String(String.UnicodeScalarView(own)))
       return
     }
     return nil
   }
 
-  private static func isDigit(_ c: Unicode.Scalar) -> Bool { ("0"..."9").contains(c) }
-  private static func isSpace(_ c: Unicode.Scalar) -> Bool { c.properties.isWhitespace }
+  /// "€", "US$", or a code before a number.
+  private static func front(_ text: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar> {
+    if let sign = fronts.first(where: { text.starts(with: $0) }) { return text.prefix(sign.count) }
+    guard let code = codes.first(where: { text.starts(with: $0) }),
+      let next = text.dropFirst(code.count).first,
+      isSpace(next) || isDigit(next) || signs.contains(next)
+    else { return [] }
+    return text.prefix(code.count)
+  }
+
+  /// Without the mark of a source, as the bot writes it and as the view shows it: "[s3]", "(shop.example)".
+  private static func withoutSource(
+    _ text: ArraySlice<Unicode.Scalar>
+  ) -> ArraySlice<Unicode.Scalar> {
+    var now = text
+    while let last = now.last, last == ")" || last == "]",
+      let open = now.lastIndex(of: last == ")" ? "(" : "[")
+    {
+      let inside = String(String.UnicodeScalarView(now[(open + 1)...].dropLast()))
+      let site = /(?:(?:[\p{L}\p{N}_:\-]+\.)+\p{L}[\p{L}\p{N}:\-]+|source not found)/
+      let isSource =
+        last == "]"
+        ? inside.wholeMatch(of: /s[0-9]+(?:[,;]\s?s[0-9]+)*/) != nil
+        : inside.split(separator: ", ", omittingEmptySubsequences: false).allSatisfy {
+          $0.wholeMatch(of: site) != nil
+        }
+      if !isSource { break }
+      now = trimmed(now[..<open])
+    }
+    return now
+  }
+
+  /// "ca. 300 EUR" is 300 EUR.
+  private static func withoutAbout(
+    _ text: ArraySlice<Unicode.Scalar>
+  ) -> ArraySlice<Unicode.Scalar> {
+    guard let first = text.first else { return text }
+    var rest = text
+    if first == "~" || first == "≈" {
+      rest = rest.dropFirst()
+    } else {
+      let letters = rest.prefix { $0.isASCII && $0.properties.isAlphabetic }
+      let word = String(String.UnicodeScalarView(letters)).lowercased()
+      guard about.contains(word), let next = rest.dropFirst(letters.count).first else {
+        return text
+      }
+      let dotted = next == "." && (word == "ca" || word == "approx")
+      if !dotted, !isSpace(next) { return text }
+      rest = rest.dropFirst(letters.count + (dotted ? 1 : 0))
+    }
+    if let next = rest.first, isSpace(next) { rest = rest.dropFirst() }
+    return rest
+  }
+
+  /// "300,- €" and "300.– CHF" are whole.
+  private static func withoutDash(_ text: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar>
+  {
+    guard let first = text.first, first == "." || first == "," else { return text }
+    let dashes = text.dropFirst().prefix(2).prefix { "-–—".unicodeScalars.contains($0) }.count
+    return dashes == 0 ? text : text.dropFirst(1 + dashes)
+  }
+
+  static func isDigit(_ c: Unicode.Scalar) -> Bool { ("0"..."9").contains(c) }
+  private static func isStar(_ c: Unicode.Scalar) -> Bool { c == "*" || c == "†" || c == "‡" }
+  private static func isSpace(_ c: Unicode.Scalar) -> Bool {
+    c.isASCII ? c == " " || (9...13).contains(c.value) : c.properties.isWhitespace
+  }
 
   /// The end of "1,284.30": at most three digits, then groups of three. No group of thousands begins with a zero.
   private static func grouped(
-    _ text: ArraySlice<Unicode.Scalar>, by marks: String, decimal: Unicode.Scalar
+    _ text: ArraySlice<Unicode.Scalar>, by marks: String, decimals: String
   ) -> Int? {
     guard let first = text.first, first != "0" else { return nil }
     var at = digits(text, from: text.startIndex)
@@ -111,7 +232,8 @@ private struct AmountText {
       text[at + 1...at + 3].allSatisfy(isDigit)
     { at += 4 }
     if at == start { return nil }
-    return decimals(text, at, decimal)
+    guard at < text.endIndex, decimals.unicodeScalars.contains(text[at]) else { return at }
+    return self.decimals(text, at, text[at])
   }
 
   private static func plain(_ text: ArraySlice<Unicode.Scalar>) -> Int? {
@@ -134,19 +256,20 @@ private struct AmountText {
   }
 
   /// What stands behind the number: nothing, or up to 20 letters and signs with no digit among them.
-  private static func unit(_ text: ArraySlice<Unicode.Scalar>) -> String? {
+  private static func unit(_ text: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar>? {
     var text = text
     if let first = text.first, isSpace(first) { text = text.dropFirst() }
-    guard let first = text.first else { return "" }
+    guard let first = text.first else { return text }
     guard !isSpace(first), !",.;:".unicodeScalars.contains(first), text.count <= 20,
       !text.contains(where: isDigit)
     else { return nil }
-    return String(String.UnicodeScalarView(text))
+    return text
   }
 
   /// The number, or nil where only the writer knows it: "1.450 km". Money has no third decimal.
   var digits: Double? {
     let (dot, comma) = (UInt8(ascii: "."), UInt8(ascii: ","))
+    if spaced { return value(number.map { $0 == comma ? dot : $0 }) }
     let dots = number.count { $0 == dot }
     let commas = number.count { $0 == comma }
     let thousands = { (mark: UInt8, other: UInt8) in

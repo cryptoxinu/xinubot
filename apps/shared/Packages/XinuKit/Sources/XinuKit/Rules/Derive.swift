@@ -73,28 +73,38 @@ extension Rules {
     return (now, [DeriveFault(path: "blocks", code: .goingRound)])
   }
 
-  /// One moment for each row: of the fields that say when, else of the first field that is a date in every row.
-  private static func moments(_ rows: [KitRow]) -> [Moment?] {
-    let own = rows.map { row in
+  /// Where each row stands in time: by the fields that say when, else by the first field that does so in every row.
+  private static func places(_ rows: [KitRow]) -> [Double]? {
+    let own = rows.compactMap { row in
       ["at", "day", "date", "x"].lazy.compactMap { Moment.day(row[$0]) }.first
     }
-    if own.allSatisfy({ $0 != nil }) { return own }
-    let clocks = rows.map { Moment($0["at"]) }
+    if own.count == rows.count { return own.map { Double($0.instant) } }
     // A day in which nothing names its date.
-    if clocks.allSatisfy({ $0 != nil && $0?.day == nil }) { return clocks }
-    let field = rows.first?.keys.sorted { $0.utf16.lexicographicallyPrecedes($1.utf16) }.first {
-      field in rows.allSatisfy { Moment.day($0[field]) != nil }
+    let clocks = rows.compactMap { Moment($0["at"]) }.filter { $0.day == nil }
+    if clocks.count == rows.count { return clocks.map { Double($0.minute ?? 0) } }
+    let labels = { (key: String, along: Bool) -> [Double]? in
+      let year = ["year", "jahr", "season", "saison"].contains { key.lowercased().hasPrefix($0) }
+      let texts = rows.map { row in
+        if case .string(let label) = row[key] { label } else { year ? text(row[key]) : "" }
+      }
+      return texts.contains("") ? nil : Order.places(texts, along: along)
     }
-    return field.map { field in rows.map { Moment.day($0[field]) } } ?? own
+    // A plan or an axis.
+    for key in ["at", "x"] where rows.allSatisfy({ $0[key] != nil }) { return labels(key, true) }
+    for key in (rows.first?.keys).map(Array.init)?.sorted(by: {
+      $0.utf16.lexicographicallyPrecedes($1.utf16)
+    }) ?? [] where key != "id" {
+      if let found = labels(key, false) { return found }
+    }
+    return nil
   }
 
-  /// Oldest first, or nil where code cannot read a date in each of them.
+  /// Oldest first, or nil where code cannot tell which of them came first.
   static func inTime(_ rows: [KitRow]) -> [KitRow]? {
-    let dated = zip(rows, moments(rows)).enumerated().map {
-      (i: $0.offset, row: $0.element.0, at: $0.element.1?.instant)
+    places(rows).map { places in
+      zip(rows, places).enumerated()
+        .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element.0)
     }
-    if dated.contains(where: { $0.at == nil }) { return nil }
-    return dated.sorted { ($0.at ?? 0, $0.i) < ($1.at ?? 0, $1.i) }.map(\.row)
   }
 
   /// What a block says of the unit of a field, for a cell that is a bare number.
@@ -110,10 +120,22 @@ extension Rules {
   }
 
   private static func amounts(_ given: [Given], _ unit: String) throws(Failed) -> Amounts {
-    if given.contains(where: { Amount.isUnclear($0.v) }) { throw Failed(code: .unclearNumber) }
-    if given.contains(where: { Amount.isTooLarge($0.v) }) { throw Failed(code: .tooLarge) }
-    let found = given.compactMap { Amount($0.v) }
+    var found: [Amount] = []
+    var (unclear, tooLarge, unread) = (false, false, false)
+    for g in given {
+      switch Amount.read(g.v) {
+      case .number(let amount): found.append(amount)
+      case .unclear: unclear = true
+      case .tooLarge: tooLarge = true
+      case .unread: unread = true
+      case .none: break
+      }
+    }
+    if unclear { throw Failed(code: .unclearNumber) }
+    if tooLarge { throw Failed(code: .tooLarge) }
     if found.isEmpty, given.contains(where: { !isEmpty($0.v) }) { throw Failed(code: .noNumbers) }
+    // A short sum would stand beside a row that shows its amount.
+    if !found.isEmpty, unread { throw Failed(code: .unclearNumber) }
     let units = found.map { $0.unit.isEmpty ? unit : $0.unit }.filter { !$0.isEmpty }
     if Set(units.map(Amount.canonical)).count > 1 { throw Failed(code: .mixedUnits) }
     return Amounts(
@@ -147,14 +169,7 @@ extension Rules {
     }
     let given = { (rows: [KitRow]) in rows.map { Given(row: $0, v: $0[field]) } }
     let own = unit(of: field, in: block)
-    // The points of a chart and the events of a plan stand in their order.
-    let ordered = { (rows: [KitRow]) -> [KitRow]? in
-      if let dated = inTime(rows) { return dated }
-      switch block {
-      case .chart, .timeline: return rows
-      default: return rows.count < 2 ? rows : nil
-      }
-    }
+    let ordered = { (rows: [KitRow]) -> [KitRow]? in inTime(rows) ?? (rows.count < 2 ? rows : nil) }
     if [.min, .max, .last].contains(rule) {
       return try choose(rule, given(kept), w.show, own, ordered)
     }
@@ -296,13 +311,15 @@ extension Rules {
     let read = { (row: JSONObject, key: String) in Amount(row[key])?.n }
     if c.kind == .sum, let keys = c.of {
       return rows.map { row in
+        if keys.contains(where: { Amount.isUnread(row[$0]) }) { return nil }
         let parts = keys.map { read(row, $0) }
         return parts.allSatisfy { $0 == nil } ? nil : tidy(parts.reduce(0) { $0 + ($1 ?? 0) })
       }
     }
     if c.kind == .share, let key = c.of?.first {
       let list = rows.map { read($0, key) }
-      let whole = tidy(list.reduce(0) { $0 + ($1 ?? 0) })
+      let unread = rows.contains { Amount.isUnread($0[key]) }
+      let whole = unread ? 0 : tidy(list.reduce(0) { $0 + ($1 ?? 0) })
       return list.map { n in n.flatMap { whole == 0 ? nil : tidy($0 / whole * 100) } }
     }
     guard c.kind == .score, let asked = c.parts else { return nil }
