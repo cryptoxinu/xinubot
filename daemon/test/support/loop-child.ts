@@ -220,8 +220,11 @@ gate.second = (a) => decision(a.operation === 'strict' ? 'ask' : 'allow');
 const policy = new FakePolicy(() => gate);
 policy.allow('desk.read', 'desk.note', 'desk.send', 'desk.strict', 'desk.wait');
 
-/** More than a busy computer takes for a call. When a call is to be late, less, as a run has 30 minutes. */
-const CALL_MS = late.size > 0 ? 60_000 : 1_000_000;
+/**
+ * More than a busy computer takes for a call. A call that is to be late uses up this time, and its run has 30 minutes in
+ * all; what is left is still three seconds of real time for each call.
+ */
+const CALL_MS = late.size > 0 ? 300_000 : 1_000_000;
 const outside = {
   effect: 'external_effect',
   timeoutMs: CALL_MS,

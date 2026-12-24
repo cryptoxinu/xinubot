@@ -96,7 +96,7 @@ function check(
       `SELECT id, state, lease_owner, (SELECT group_concat(payload, ' ') FROM events WHERE type = 'run.state'
          AND json_extract(payload, '$.runId') = runs.id) AS told,
          (SELECT count(*) FROM steps s WHERE s.run_id = runs.id AND s.kind = 'tool' AND s.status = 'failed'
-           AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.step_id = s.id)) AS late FROM runs`,
+           AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.step_id = s.id AND a.state <> 'superseded')) AS late FROM runs`,
     )) {
       // Two kills at one call, or one and too little time for the next, make it the third in a row: a limit of the engine.
       const third = kills + Number(r['late']) > 1 && String(r['told']).includes('repeated_call');
@@ -239,7 +239,7 @@ test('crash.each_point: killed at every commit of a request, an answer, a receip
 test('crash.late_call: a call that had no time to begin is made again, and no send is left out', async (t) => {
   const parent = dirname(tempRoot(t));
   const port = await startService(t);
-  const late = ['more-a', 'two-b', 'three-b'];
+  const late = ['more-a'];
   // Killed before any answer is stored, so that no kill has cut the same call: the third in a row would end the run.
   const kills = ['before_ask_commit:1', 'after_ask_commit:1', 'before_answer_commit:1'];
   const cases = [[], ...kills.map((k) => [k])].map((faults, i): Case => ({

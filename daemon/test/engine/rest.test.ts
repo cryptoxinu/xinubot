@@ -50,6 +50,8 @@ test('clock.slow_read: no time passes while a file is read, and what waits after
   assert.deepEqual(told, ['late, at 0', 'the end, at 100', 'the limit, at 500']);
 });
 
+// `race.expiry_dispatch` failed by this: `race` let the send go on while the clock was still 20 s before the end of the
+// approval, so the send was right and the test was wrong.
 test('rest.beside_clock: a clock that goes on meanwhile is there first, as the looks of `rest` at the disk hold nobody up', async () => {
   const clock = new FakeClock(0);
   clock.setTimer(500, () => undefined);
