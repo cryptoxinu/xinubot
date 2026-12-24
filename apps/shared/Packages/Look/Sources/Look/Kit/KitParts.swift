@@ -52,6 +52,8 @@ public struct PictureDivider: View {
         Image(systemName: "chevron.left")
         Image(systemName: "chevron.right")
       }
+      // One points to each side, whichever way the words run.
+      .environment(\.layoutDirection, .leftToRight)
       .font(KitSymbol.chevron).foregroundStyle(Tint.onPaper)
       .frame(width: KitSize.handle, height: KitSize.handle)
       .background(Color.white, in: .circle)

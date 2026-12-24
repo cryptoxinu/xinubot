@@ -63,6 +63,8 @@ private struct ChartPicture: View {
         GeometryReader { place in
           if let shown { ReadOut(words: words, plan: plan(place.size), index: shown, y: readTop) }
         }
+        // The points are counted from the left, as the lines are drawn.
+        .environment(\.layoutDirection, .leftToRight)
       }
       .contentShape(.rect)
       .simultaneousGesture(read, including: form == .card ? .none : .all)
@@ -481,6 +483,8 @@ struct Spark: View {
 }
 
 private struct SparkLine: Shape {
+  /// Time runs to the right in a chart, whichever way the words run. Turned round, a gain would be a loss.
+  var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
   let values: [Double]
   let low: Double
   let high: Double

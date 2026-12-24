@@ -23,7 +23,7 @@ struct TableView: View {
         VStack(alignment: .leading, spacing: isTable ? KitSpace.macPage : 0) {
           if words.groups.isEmpty, words.notes.isEmpty {
             NothingLine(hasRows: !block.rows.isEmpty)
-          } else if isTable, words.width <= KitSize.twoColumns {
+          } else if isTable, words.width <= KitSize.tableSure {
             TableGrid(words: words)
           } else if isTable {
             // Columns that do not fit side by side become facts of rows. None is cut.

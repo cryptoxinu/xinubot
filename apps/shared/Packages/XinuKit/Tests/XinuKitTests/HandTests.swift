@@ -5,10 +5,6 @@ import XinuProtocol
 
 @testable import XinuKit
 
-#if os(macOS)
-  import AppKit
-#endif
-
 /// What a finger, a key and a voice reach.
 @MainActor @Suite struct HandTests {
   /// A scroll that begins on a slider is a scroll to its end.
@@ -22,37 +18,42 @@ import XinuProtocol
     #expect(along.next(CGSize(width: -11, height: 200)) == .sideways)
   }
 
+  /// Three words of which one is long: together they fit, though not each in a third.
+  @Test func theWordsOfASegmentShareTheirRow() {
+    #expect(Evenly.widths([30, 40, 20], in: 150) == [50, 50, 50])
+    #expect(Evenly.widths([10, 100, 20], in: 150) == [25, 100, 25])
+    #expect(Evenly.widths([10, 60, 70], in: 150) == [20, 60, 70])
+  }
+
   #if os(macOS)
-    /// What the system reads of a view, in its order: the role and the words of each part.
-    static func read(_ view: some View, width: CGFloat) -> [(role: String, words: String)] {
-      let host = NSHostingView(rootView: view.frame(width: width))
-      let window = NSWindow(
-        contentRect: NSRect(x: -9000, y: -9000, width: width, height: 900),
-        styleMask: [.borderless], backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.alphaValue = 0
-      window.contentView = host
-      defer { window.close() }
-      window.orderFrontRegardless()
-      host.layoutSubtreeIfNeeded()
-      // SwiftUI makes its tree for assistive technology only where one asks for it.
-      let set = Selector(("accessibilitySetValue:forAttribute:"))
-      NSApplication.shared.perform(set, with: true as NSNumber, with: "AXEnhancedUserInterface")
-      RunLoop.main.run(until: .now.addingTimeInterval(0.2))
-      var found: [(String, String)] = []
-      func walk(_ element: AnyObject) {
-        func get(_ name: String) -> Any? {
-          let read = Selector((name))
-          return element.responds(to: read)
-            ? element.perform(read)?.takeUnretainedValue() : nil
-        }
-        let words = [get("accessibilityLabel"), get("accessibilityValue")]
-          .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
-        if !words.isEmpty { found.append((get("accessibilityRole") as? String ?? "", words)) }
-        for child in get("accessibilityChildren") as? [AnyObject] ?? [] { walk(child) }
-      }
-      walk(host)
-      return found
+    /// The thumb comes to where the pointer is, also where a line runs from right to left.
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func aSliderFollowsThePointer(way: LayoutDirection) throws {
+      let model = KitModel(
+        try TrustTests.view(
+          #"{"type":"slider","id":"s","label":"Much","min":0,"max":100,"value":50}"#))
+      let seen = Seen(
+        KitPage(model, bot: .app) { _ in }.environment(\.layoutDirection, way), width: 500)
+      let part = try #require(seen.parts.first { $0.words.contains("Much") })
+      seen.click(CGPoint(x: part.frame.minX + part.frame.width / 4, y: part.frame.minY + 15))
+      let value = try #require(model.state["s"]?.double, "\(part)")
+      #expect(abs(value - (way == .leftToRight ? 25 : 75)) < 3, "\(value)")
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func theLineBetweenTwoPicturesFollowsThePointer(way: LayoutDirection) throws {
+      let blob = String(repeating: "a", count: 64)
+      let model = KitModel(
+        try TrustTests.view(
+          "{\"type\":\"media\",\"id\":\"m\",\"kind\":\"before_after\",\"pictures\":[{\"blob\":\"\(blob)\",\"alt\":\"Old\"},{\"blob\":\"\(blob)\",\"alt\":\"New\"}]}"
+        ))
+      let seen = Seen(
+        KitPage(model, bot: .app) { _ in }.environment(\.layoutDirection, way), width: 500)
+      let part = try #require(seen.parts.first { $0.words.contains("Old") })
+      seen.click(CGPoint(x: part.frame.minX + part.frame.width / 4, y: part.frame.midY))
+      let after = try #require(seen.parts.first { $0.words.contains("Old") }).words
+      #expect(after != part.words)
+      #expect(after.contains(way == .leftToRight ? "75" : "25"), "\(after)")
     }
 
     @Test func aRowOfATableIsAButtonAndItsCellsSayTheirColumn() throws {
@@ -63,8 +64,9 @@ import XinuProtocol
          "rows":[{"id":"a","action":"o","cells":{"n":"Larkwing","cost":212}},
           {"id":"b","cells":{"n":"Marlin"}}]}
         """, #","actions":[{"id":"o","label":"Open the flight","does":{"ask":"x"}}]"#)
-      let read = Self.read(
-        KitPage(KitModel(view), bot: .app) { _ in }.drawnStill(at: .now), width: 620)
+      let read = Seen(
+        KitPage(KitModel(view), bot: .app) { _ in }.drawnStill(at: .now), width: 620
+      ).parts
       let said = read.map { "\($0.role) \($0.words)" }
       #expect(
         read.contains { $0.role == "AXButton" && $0.words.contains("Larkwing") }, "\(said)")

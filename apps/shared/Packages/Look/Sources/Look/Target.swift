@@ -130,6 +130,12 @@ private struct DrawnLayout: Layout {
   private static func drawn(_ own: ViewDimensions) -> CGRect {
     CGRect(
       x: own[.drawnLeading], y: own[.drawnTop],
-      width: own[.drawnTrailing] - own[.drawnLeading], height: own[.drawnBottom] - own[.drawnTop])
+      width: whole(own[.drawnTrailing] - own[.drawnLeading]),
+      height: whole(own[.drawnBottom] - own[.drawnTop]))
+  }
+
+  /// A difference may be a hair too small, and then what is drawn does not fit in its own size.
+  private static func whole(_ length: CGFloat) -> CGFloat {
+    (length * 1024).rounded(.up) / 1024
   }
 }

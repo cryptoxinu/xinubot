@@ -27,6 +27,41 @@ import XinuProtocol
     }
   }
 
+  #if os(macOS)
+    /// One letter into a field beside a table of 200 rows by 10 columns, until the window stands again.
+    @Test(.enabled(if: isMeasured)) func aLetterIsDrawnWithinAFrame() throws {
+      let model = KitModel(try TrustTests.heavy())
+      let page = ScrollView { KitPage(model, bot: .app) { _ in } }.frame(height: 900)
+      let seen = Seen(page, width: 920, isRead: false)
+      RunLoop.main.run(until: .now.addingTimeInterval(1))
+      let all = (1...9).map { count in
+        time {
+          model.set("f", to: .string(String(repeating: "a", count: count)))
+          seen.host.layoutSubtreeIfNeeded()
+          seen.window.displayIfNeeded()
+          RunLoop.main.run(until: .now.addingTimeInterval(0.03))
+        }
+      }.sorted()
+      print("a letter | \(all.map { ($0 * 10).rounded() / 10 }) ms")
+      #expect(all[4] < 16, "\(all)")
+    }
+
+    /// Only what is near the screen of a long page is laid out.
+    @Test(.enabled(if: isMeasured), arguments: Rows.allCases)
+    func twoHundredRowsOpenAtOnce(kind: Rows) {
+      let page = { (rows: Int) in
+        ScrollView { Self.page(kind, rows: rows, isPicture: false) }.frame(height: 900)
+      }
+      _ = Seen(page(3), width: 640, isRead: false)
+      let least =
+        (0..<3).map { _ in
+          time { _ = Seen(page(kind == .timeline ? 60 : 200), width: 640, isRead: false) }
+        }.min() ?? 0
+      print("\(kind) | \(least.rounded()) ms")
+      #expect(least < 100, "\(kind.rawValue): \(least) ms")
+    }
+  #endif
+
   enum Rows: String, CaseIterable, Sendable { case list, table, timeline }
 
   /// Twice the rows take about twice as long, on any machine. A layout that measures its rows again for each of them,
@@ -45,7 +80,7 @@ import XinuProtocol
     #expect(most <= least * 2.5, "\(kind.rawValue): \(least) ms, then \(most) ms")
   }
 
-  private static func page(_ kind: Rows, rows: Int) -> some View {
+  private static func page(_ kind: Rows, rows: Int, isPicture: Bool = true) -> some View {
     let numbers = 0..<rows
     let block: Block =
       switch kind {
@@ -83,7 +118,8 @@ import XinuProtocol
       }
     let view = KitView(
       id: "vw_01JZ0000000000000000000098", rev: 1, title: "Rows", lead: "rows", blocks: [block])
-    return KitPage(KitModel(view), bot: .app) { _ in }.drawnStill(at: .now)
+    return KitPage(KitModel(view), bot: .app) { _ in }.environment(\.kitIsPicture, isPicture)
+      .drawnStill(at: .now)
   }
 
   private func time(_ work: () -> Void) -> Double {

@@ -59,8 +59,7 @@ public enum KitSpace {
 }
 
 public enum KitSize {
-  /// The width of a page on the Mac from which it has two columns, and of the first of them.
-  public static let twoColumns: CGFloat = 520
+  /// The first of two columns of a page on the Mac.
   public static let firstColumn: CGFloat = 520
   /// Lines and tables are not drawn out over a wide window.
   public static let oneColumn: CGFloat = 640
@@ -91,6 +90,8 @@ public enum KitSize {
   public static let meterSmall: CGFloat = 44
   public static let score: CGFloat = 22
   /// The room that the names of a table need beside its numbers.
+  /// A table that is no wider by its letters has room in the smallest window of the Mac.
+  public static let tableSure: CGFloat = 400
   public static let tableName: CGFloat = 160
   public static let triangle = CGSize(width: 10, height: 9)
 

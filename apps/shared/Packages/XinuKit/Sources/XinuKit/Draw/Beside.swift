@@ -9,13 +9,26 @@ struct Beside: Layout {
   /// How it stands beside a name of more lines: on its first line, or in the middle of a row.
   var isOnLine = true
 
-  private struct Plan {
+  struct Plan {
     var widths: [CGFloat]
     var sizes: [CGSize]
     var baselines: [CGFloat]
     var width: CGFloat
     var above: CGFloat
     var height: CGFloat
+  }
+
+  /// The plans of one pass. A stack asks for the same width many times.
+  typealias Cache = [CGFloat?: Plan]
+  func makeCache(subviews: Subviews) -> Cache { [:] }
+
+  private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: inout Cache)
+    -> Plan
+  {
+    if let known = cache[proposal.width] { return known }
+    let plan = plan(proposal, subviews)
+    cache[proposal.width] = plan
+    return plan
   }
 
   private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Plan {
@@ -25,8 +38,10 @@ struct Beside: Layout {
     var widths = ideals
     if let width = proposal.width, width.isFinite {
       let room = max(width - gaps, 0)
+      // Inside of a part that is narrow itself there may be less room than the least: then all get the same.
+      let least = min(KitSize.besideLeast, room / CGFloat(max(ideals.count, 1)))
       let rest = Self.shared(
-        Array(ideals.dropFirst()), in: max(room / 2, room - first), least: KitSize.besideLeast)
+        Array(ideals.dropFirst()), in: max(room / 2, room - first), least: least)
       widths = [max(room - rest.reduce(0, +), 0)] + rest
     } else if proposal.width != nil {
       widths = [.infinity] + ideals.dropFirst()
@@ -60,15 +75,15 @@ struct Beside: Layout {
     return widths
   }
 
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let plan = plan(proposal, subviews)
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+    let plan = plan(proposal, subviews, &cache)
     return CGSize(width: plan.width, height: plan.height)
   }
 
   func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
   ) {
-    let plan = plan(proposal, subviews)
+    let plan = plan(proposal, subviews, &cache)
     var x = bounds.minX
     for (place, view) in subviews.enumerated() {
       let size = plan.sizes[place]
@@ -82,10 +97,10 @@ struct Beside: Layout {
 
   func explicitAlignment(
     of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-    subviews: Subviews, cache: inout ()
+    subviews: Subviews, cache: inout Cache
   ) -> CGFloat? {
     guard isOnLine, guide == .firstTextBaseline else { return nil }
-    return bounds.minY + plan(proposal, subviews).above
+    return bounds.minY + plan(proposal, subviews, &cache).above
   }
 }
 
@@ -105,4 +120,46 @@ struct AtMost: Layout {
   func placeSubviews(
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
   ) { subviews.first?.place(at: bounds.origin, proposal: proposed(subviews)) }
+}
+
+/// Parts of one row that share its width evenly. A part that is wider than its share keeps its own width, and the others
+/// share the rest.
+struct Evenly: Layout {
+  /// How wide each part is in a row of this width.
+  static func widths(_ ideals: [CGFloat], in width: CGFloat) -> [CGFloat] {
+    var widths = ideals
+    var (left, count) = (width, ideals.count)
+    for place in ideals.indices.sorted(by: { ideals[$0] > ideals[$1] }) {
+      widths[place] = max(ideals[place], left / CGFloat(count))
+      left -= widths[place]
+      count -= 1
+    }
+    return widths
+  }
+
+  private func widths(_ proposal: ProposedViewSize, _ subviews: Subviews) -> [CGFloat] {
+    let ideals = subviews.map { $0.sizeThatFits(.unspecified).width }
+    guard let width = proposal.width, width.isFinite else { return ideals }
+    return Self.widths(ideals, in: width)
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let widths = widths(proposal, subviews)
+    let heights = Swift.zip(subviews, widths).map {
+      $0.sizeThatFits(ProposedViewSize(width: $1, height: proposal.height)).height
+    }
+    return CGSize(width: widths.reduce(0, +), height: heights.max() ?? 0)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    var x = bounds.minX
+    for (view, width) in Swift.zip(subviews, widths(proposal, subviews)) {
+      view.place(
+        at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+        proposal: ProposedViewSize(width: width, height: bounds.height))
+      x += width
+    }
+  }
 }

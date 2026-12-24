@@ -163,9 +163,17 @@ struct TableWords {
   /// by laying it out twice takes longer than a large table may take.
   var width: CGFloat {
     numbers.reduce(KitSize.tableName) { width, column in
-      let cells = block.rows.compactMap { cell($0, column, withUnit: false)?.count }
+      let cells = block.rows.compactMap { cell($0, column, withUnit: false).map(Self.digits) }
       return width + KitSpace.row
-        + CGFloat(max(head(column).count, cells.max() ?? 0)) * KitSize.digit
+        + max(Self.digits(head(column)), cells.max() ?? 0) * KitSize.digit
+    }
+  }
+
+  /// How wide a word is, in digits. Capitals are wider, and the letters of many scripts as wide as two.
+  private static func digits(_ text: String) -> CGFloat {
+    text.reduce(0) { width, letter in
+      let isWide = letter.isASCII ? "MW@%".contains(letter) : !letter.isNumber
+      return width + (isWide ? 2 : letter.isUppercase ? 1.3 : 1)
     }
   }
 

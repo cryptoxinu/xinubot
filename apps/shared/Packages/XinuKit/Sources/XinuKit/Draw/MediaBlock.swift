@@ -83,6 +83,7 @@ struct BeforeAfter: View {
   let before: Picture
   let after: Picture
   @State private var share = 0.56
+  @Environment(\.layoutDirection) private var direction
 
   var body: some View {
     GeometryReader { place in
@@ -102,7 +103,11 @@ struct BeforeAfter: View {
         .padding(Space.ten)
       }
       .contentShape(.rect)
-      .pulled { share = min(max($0 / max(place.size.width, 1), 0), 1) }
+      .pulled { x in
+        // The older picture stands where the words begin.
+        let along = (direction == .rightToLeft ? place.size.width - x : x) / place.size.width
+        share = min(max(along, 0), 1)
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: spoken))

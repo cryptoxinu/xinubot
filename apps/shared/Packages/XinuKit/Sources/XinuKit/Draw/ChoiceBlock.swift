@@ -157,7 +157,7 @@ struct SegmentControl: View {
   }
 
   private var row: some View {
-    HStack(spacing: 0) { each }
+    Evenly { each }
       .padding(KitSpace.segment)
       .background(Tint.fill, in: .capsule)
   }
