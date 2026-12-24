@@ -91,8 +91,9 @@ function namesOpenPane(texts: readonly { key: string; value: string }[]): boolea
   return !isGuarded && texts.some((t) => PANE_KEYS.has(t.key) && t.value.trim() !== '');
 }
 
-const networks = new BlockList();
-for (const [net, prefix, family] of PRIVATE_NETWORKS) networks.addSubnet(net, prefix, family);
+/** One list for each kind of address: in a common one the range of IPv4 inside IPv6 would hold every IPv4 address. */
+const networks = { ipv4: new BlockList(), ipv6: new BlockList() };
+for (const [net, prefix, family] of PRIVATE_NETWORKS) networks[family].addSubnet(net, prefix, family);
 
 export function isPrivateHost(name: string): boolean {
   const host = name
@@ -100,7 +101,8 @@ export function isPrivateHost(name: string): boolean {
     .replace(/^\[|\]$/g, '')
     .replace(/\.$/, '');
   const family = isIP(host);
-  if (family !== 0) return networks.check(host, family === 4 ? 'ipv4' : 'ipv6');
+  if (family === 4) return networks.ipv4.check(host, 'ipv4');
+  if (family === 6) return networks.ipv6.check(host, 'ipv6');
   return !host.includes('.') || PRIVATE_NAMES.test(host);
 }
 
