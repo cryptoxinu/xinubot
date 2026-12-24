@@ -1,0 +1,78 @@
+import { randomUUID } from 'node:crypto';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+import { reasonOf } from './destination.ts';
+import { type Claim, readClaim, readManifest } from './manifest.ts';
+import type { SealedPlace } from './place.ts';
+import { inOrder, inSet, readSetName } from './set.ts';
+
+const INSTALL_ID = 'install_id';
+
+export const metaOf = (r: Reader, key: string): string | null => {
+  const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
+  return row === undefined ? null : String(row['value']);
+};
+export function putMeta(t: Tx, key: string, value: string | number | null, now: number): void {
+  if (value === null) t.prepare('DELETE FROM meta WHERE key = ?').run([key]);
+  else
+    t.prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    ).run([key, String(value), now]);
+}
+
+/** Names this installation at a destination. A restore makes a new one. */
+export const newInstallId = (): string => randomUUID();
+export function installIdIn(t: Tx, now: number): string {
+  const there = metaOf(t, INSTALL_ID);
+  if (there !== null) return there;
+  const id = newInstallId();
+  putMeta(t, INSTALL_ID, id, now);
+  return id;
+}
+
+export type Holder = 'ours' | 'taken';
+/**
+ * Reads who may write here (rule 34), and says so for us when it is free or was held by an install before ours. `taken`:
+ * another one with an epoch as high as ours has restored from here, so this Mac has been replaced.
+ */
+export async function claimPlace(
+  place: SealedPlace,
+  me: { installId: string; epoch: number },
+  now: number,
+): Promise<Holder> {
+  const { claim, stated } = await readHolder(place);
+  if (claim !== null && claim.installId !== me.installId && claim.epoch >= me.epoch) return 'taken';
+  if (!stated || claim?.installId !== me.installId || claim.epoch !== me.epoch)
+    await place.putText('claim.age', JSON.stringify({ ...me, at: now } satisfies Claim));
+  return 'ours';
+}
+
+/**
+ * A claim that is lost or cannot be read is worked out from the newest set, so that one bad file never ends the backups.
+ * `stated`: it was read as it stands.
+ */
+export async function readHolder(place: SealedPlace): Promise<{ claim: Claim | null; stated: boolean }> {
+  try {
+    const text = await place.getText('claim.age');
+    if (text !== null) return { claim: readClaim(text), stated: true };
+  } catch (e) {
+    if (!['set_damaged', 'set_forged'].includes(reasonOf(e) ?? '')) throw e;
+  }
+  const files = await place.to.list('sets/');
+  const names = new Set(
+    files.flatMap((f) => (f.name.endsWith('/manifest.age') ? [f.name.split('/')[1] ?? ''] : [])),
+  );
+  const sets = [...names].flatMap((n) => readSetName(n) ?? []).sort(inOrder);
+  for (const s of sets.toReversed()) {
+    try {
+      const text = await place.getText(inSet(s.name, 'manifest.age'));
+      if (text === null) continue;
+      const { installId, epoch, at } = readManifest(text, s.name);
+      return { claim: { installId, epoch, at }, stated: false };
+    } catch (e) {
+      if (!['set_damaged', 'set_forged', 'schema_newer'].includes(reasonOf(e) ?? '')) throw e;
+    }
+  }
+  return { claim: null, stated: false };
+}

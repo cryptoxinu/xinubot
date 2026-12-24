@@ -28,8 +28,10 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@ai-sdk/provider` | 4.0.41 | Apache-2.0 | the types of the four above | yes | L04 | 2026-12-23 |
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
+| `@scure/base` | 2.5.1 | MIT | `daemon/src/backup/recovery-key.ts`: bech32 for the text of an age key and Crockford base32 for the recovery key | yes | L34 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
+| `age-encryption` | 0.3.1 | BSD-3-Clause | `daemon/src/backup/seal.ts` and `recovery-key.ts`: every file of a backup is sealed to one X25519 recipient, as a stream. It brings `@noble/ciphers`, `curves`, `hashes` and `post-quantum` (MIT) | yes | L34 | 2026-12-24 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |

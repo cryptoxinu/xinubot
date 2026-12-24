@@ -31,9 +31,7 @@ export async function* reachable(
 
 export async function packOf(objects: Objects, commit: string): Promise<Uint8Array> {
   if (!objects.has(commit)) throw new XinuError('not_found', 'there is no such commit');
-  const all: GitObject[] = [];
-  for await (const { type, body } of reachable(objects, commit)) all.push({ type, body });
-  return writePack(all);
+  return writePack(reachable(objects, commit));
 }
 
 /** Beside `.git` until it is whole. */

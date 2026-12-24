@@ -1,3 +1,4 @@
+import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
@@ -5,10 +6,12 @@ import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
+import { ledgerModule } from './ledger/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
+import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
@@ -34,6 +37,7 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
 }): ModuleEntry[] => [
   { module: storeModule(o) },
+  { module: restoreModule({ dir: o.dir }), whenPaused: true },
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
   // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
@@ -49,5 +53,7 @@ export const modules = (o: {
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: ledgerModule({ dir: o.dir }), whenPaused: true },
+  { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

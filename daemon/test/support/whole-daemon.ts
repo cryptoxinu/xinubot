@@ -8,8 +8,9 @@ import { createLogger } from '../../src/log.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import type { OpenedStore } from '../../src/store/index.ts';
+import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { signed } from './engine-start.ts';
@@ -24,6 +25,7 @@ import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
 import { ScriptedProvider, type Turn } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { shipped } from './shipped.ts';
+import { type Signer, signerOf } from './signer.ts';
 import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
@@ -61,18 +63,21 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 };
 
 export interface WholeDaemon {
-  /** The data folder. */
-  root: string;
   host: Host;
   store: OpenedStore;
   port: number;
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
+  /** The Xinu Host that started it, and the data folder. */
+  mac: FakeHelper;
+  root: string;
   /** The log. */
   lines: string[];
-  /** A phone that is paired, and holds an approval key. */
+  /** A phone that is paired, and holds an approval key. With `again` it is not paired yet. */
   phone: ScriptedDevice;
+  /** More devices of the same daemon. */
+  clients: ScriptedClients;
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
   /** A new thread, made as an app makes one. */
   thread(): Promise<string>;
@@ -84,6 +89,9 @@ export interface WholeDaemon {
   ask(threadId: string, text: string): Promise<string>;
   /** The yes of the owner on the phone, for the one action that waits. Gives its run. */
   approve(): Promise<string>;
+  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
+  signIn(): void;
+  stop(): Promise<void>;
 }
 
 /**
@@ -101,6 +109,10 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule) => DaemonModule;
+    /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
+    backup?: { root: string; key: string };
+    /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
+    again?: { root: string; secrets?: Record<string, string> };
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
@@ -112,7 +124,7 @@ export async function wholeDaemon(
     without?: string;
   } = {},
 ): Promise<WholeDaemon> {
-  const root = tempRoot(t);
+  const root = o.again?.root ?? tempRoot(t);
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
@@ -144,8 +156,11 @@ export async function wholeDaemon(
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
       [KEY]: 'a-key-of-the-test',
+      ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
       ...o.secrets,
+      ...o.again?.secrets,
     },
+    ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
   let link!: HelperLink;
 
@@ -184,8 +199,14 @@ export async function wholeDaemon(
         link = await connectHelper({ transport: mac.transport, clock, log });
         return () => link.client.close();
       },
-      restore: () => {
+      restore: async () => {
         const lock = takeWriterLock(dir);
+        try {
+          await placeRestore(link.client, root, { log });
+        } catch (e) {
+          lock.release();
+          throw e;
+        }
         return () => lock.release();
       },
       store: () => (store = quickStore({ dir, clock, redactor, log })),
@@ -194,26 +215,33 @@ export async function wholeDaemon(
   });
   onEnd(t, () => running.stop());
 
-  store.tx((tx) => {
-    const at = clock.now();
+  /** What the owner sets up and signs, so that a model may be asked. `by`: once more, after a restore. */
+  const signIns = (tx: Tx, by?: Signer): void => {
     const first: Omit<SignIn, 'baseUrl' | 'keyName'> = {
       ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
     };
     for (const s of [first, ...more]) {
       const keyName = s === first ? KEY : keyOf(s.id);
-      putSignIn(tx, { ...s, baseUrl: server.baseUrl(s.wire), keyName, store: () => store, clock });
+      const at = { baseUrl: server.baseUrl(s.wire), keyName };
+      putSignIn(tx, { ...s, ...at, store: () => store, clock, ...(by === undefined ? {} : { by }) });
     }
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
-  });
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() }, by);
+  };
+  if (o.again === undefined) store.tx((tx) => signIns(tx));
 
-  const phone = await new ScriptedClients(t, { port, clock })
-    .device('phone')
-    .pair(host.port('pairing').begin().qr);
+  const clients = new ScriptedClients(t, { port, clock });
+  const phone = clients.device('phone');
+  if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, lines, phone, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
     later: (ms) => void (passed += ms),
+    stop: () => running.stop(),
+    signIn: () =>
+      store.tx((tx) => {
+        if (phone.approve !== null) signIns(tx, signerOf(phone.id, phone.approve));
+      }),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;

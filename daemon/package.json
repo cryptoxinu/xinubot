@@ -5,7 +5,8 @@
   "type": "module",
   "license": "MIT",
   "exports": {
-    "./build-info": "./src/build-info.ts"
+    "./build-info": "./src/build-info.ts",
+    "./backup-set": "./src/backup/set.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -18,7 +19,9 @@
     "@ai-sdk/openai-compatible": "3.0.106",
     "@ai-sdk/provider": "4.0.41",
     "@mozilla/readability": "0.6.0",
+    "@scure/base": "2.5.1",
     "@xinu/proto": "workspace:*",
+    "age-encryption": "0.3.1",
     "ajv": "8.20.0",
     "linkedom": "0.18.15",
     "pdfjs-dist": "6.5.438",

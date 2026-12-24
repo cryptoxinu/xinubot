@@ -1,0 +1,175 @@
+import { randomBytes } from 'node:crypto';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import type { BackupStatus, Json, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
+import { RestoreFiles } from '../../src/restore/journal.ts';
+import type { Tool } from '../../src/tools/types.ts';
+import { startDaemon } from './daemon-process.ts';
+import type { NewMac } from './new-mac.ts';
+import type { ScriptedDevice } from './scripted-client.ts';
+import type { Turn } from './scripted-provider/script.ts';
+import { tempRoot, typed } from './temp-store.ts';
+import { type FakeTool, factsOf, fakeTool } from './tool-start.ts';
+import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const posts = (text: string): Turn => ({
+  events: [{ tool_call: { name: 'post', args: { op: 'send', text } } }, { stop: 'tool_calls' }],
+});
+/** A tool whose every use asks the owner. */
+export const postTool = (): FakeTool =>
+  fakeTool(
+    'post',
+    { send: { effect: 'external_effect' } },
+    { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload: Buffer.from('noon') })) },
+  );
+
+/** Until no backup runs, one question at a time, so that the waiting does not slow down what it waits for. */
+export async function rested(d: WholeDaemon): Promise<BackupStatus> {
+  const limit = performance.now() + 120_000;
+  for (;;) {
+    const last = (await d.phone.call('GET', '/backup')) as unknown as BackupStatus;
+    if (last.state !== 'running') return last;
+    if (performance.now() > limit) throw new Error(`the backup does not rest: ${JSON.stringify(last)}`);
+    await setTimeout(20);
+  }
+}
+
+export interface UsedDaemon {
+  d: WholeDaemon;
+  key: KeyBundle;
+  disk: string;
+  /** Made while one action waited for the owner. */
+  set: string;
+  thread: string;
+  post: FakeTool;
+  /** A second phone, which is in the set and was revoked after it. */
+  stolen: ScriptedDevice;
+}
+
+/** A daemon that has talked, read a picture, sent one thing and asked for another, with a set of all that. It is stopped. */
+export async function usedDaemon(
+  t: TestContext,
+  /** Before the set is made, and after it while the daemon still runs. */
+  o: { before?: (d: WholeDaemon) => void; after?: (d: WholeDaemon) => Promise<void> } = {},
+): Promise<UsedDaemon> {
+  const disk = join(dirname(tempRoot(t)), 'disk');
+  mkdirSync(disk);
+  const key = await deriveBundle(randomBytes(32));
+  const post = postTool();
+  const d = await wholeDaemon(t, [says('It is noted.'), posts('one'), says('It is sent.'), posts('two')], {
+    ...{ tools: [post], backup: { root: disk, key: JSON.stringify(key) } },
+  });
+  const thread = await d.thread();
+  const text = 'a list that the owner has sent\n';
+  await d.phone.raw('POST', '/blobs', new Uint8Array(Buffer.from(text)), {
+    headers: { 'content-type': 'text/plain' },
+  });
+  const blob = sha256Hex(Buffer.from(text));
+  const file = { type: 'attachment', blob, name: 'list.txt', mediaType: 'text/plain', size: text.length };
+  const blocks = [
+    ...typed('remember the word marzipan'),
+    { ...file, inputKind: 'attached' },
+  ] as unknown as Json;
+  const { runId } = await d.phone.change('POST', `/threads/${thread}/messages`, { blocks });
+  await d.settled(runId as string);
+  await d.ask(thread, 'Tell them.');
+  await d.settled(await d.approve(), 'needs_owner');
+  const stolen = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  await d.ask(thread, 'And once more.');
+  o.before?.(d);
+  await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+  const [set = ''] = (await rested(d)).sets.map((s) => s.name);
+  await d.host.port('backupService').idle();
+  await d.phone.change('POST', `/devices/${stolen.id}/revoke`);
+  await o.after?.(d);
+  await d.host.port('backupService').idle();
+  await d.stop();
+  return { d, key, disk, set, thread, post, stolen };
+}
+
+export interface Tried {
+  signal: NodeJS.Signals | null;
+  lines: string[];
+  /** The answer to `daemon.restore_status`, once the restore had ended. */
+  status: { state: string; journal: null; report: Record<string, unknown> } | null;
+}
+/** The daemon of a new Mac in this process, with everything real but the outside world. */
+export const onNewMac = (
+  t: TestContext,
+  mac: NewMac,
+  turns: Turn[],
+  tools: Tool[] = [],
+): Promise<WholeDaemon> =>
+  wholeDaemon(t, turns, {
+    ...{ tools, backup: { root: mac.backup.root, key: mac.secrets['backup.key'] ?? '' } },
+    again: { root: mac.root, secrets: mac.secrets },
+  });
+
+/** The owner's phone again, with the key that it had. It hands in what it knows and takes a snapshot. */
+export async function pairAgain(
+  d: WholeDaemon,
+  was: ScriptedDevice,
+  entries: JsonObject[] = [],
+): Promise<ScriptedDevice> {
+  const phone = d.clients.device('phone');
+  phone.sign = was.sign;
+  await phone.pair(d.host.port('pairing').begin().qr, { rePair: { deviceId: was.id, epoch: was.epoch } });
+  await phone.call('POST', '/sync/ledger', { entries });
+  await phone.snapshot();
+  return phone;
+}
+export const resume = (phone: ScriptedDevice): Promise<JsonObject> =>
+  phone.change('POST', '/resume', { authority: phone.own({ kind: 'resume' }) as unknown as JsonObject });
+
+/** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
+export async function tryRestore(
+  t: TestContext,
+  mac: NewMac,
+  env: NodeJS.ProcessEnv = {},
+  main?: string,
+): Promise<Tried> {
+  const run = await startDaemon(t, {
+    ...(main === undefined ? {} : { main }),
+    ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
+    env: { NODE_COMPILE_CACHE: join(dirname(mac.root), '..', '..', 'compiled'), ...env },
+  });
+  let over = false;
+  void run.ended.then(() => (over = true));
+  let status: Tried['status'] = null;
+  while (!over) {
+    if (!run.lines().some((l) => l.includes('"step":"work"'))) {
+      await setTimeout(20);
+      continue;
+    }
+    const now = await Promise.race([
+      run.helper.call('daemon.restore_status', {}),
+      run.ended.then(() => null),
+    ]);
+    const said = now as { journal: unknown } | null;
+    if (said !== null && said.journal === null) {
+      status = said as unknown as Tried['status'];
+      run.child.kill('SIGTERM');
+      break;
+    }
+    await setTimeout(20);
+  }
+  const { signal } = await run.ended;
+  return { signal, lines: run.lines(), status };
+}
+
+/** The same new Mac and its disk once more, as they were before the first start. */
+export function copyOf(mac: NewMac, disk: string, to: string): { mac: NewMac; disk: string } {
+  const [root, itsDisk] = [join(to, 'data', 'new'), join(to, 'disk')];
+  rmSync(to, { recursive: true, force: true });
+  cpSync(mac.root, root, { recursive: true });
+  cpSync(disk, itsDisk, { recursive: true });
+  return {
+    mac: { ...mac, root, files: new RestoreFiles(root), backup: { root: itsDisk, data: root } },
+    disk: itsDisk,
+  };
+}

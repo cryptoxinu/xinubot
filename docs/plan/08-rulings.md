@@ -3734,8 +3734,8 @@ and nothing else; the device key still signs every request and the approval key 
 3. **A phone that is not paired yet** has a key nobody listed. For the five minutes of a code, both sides work out one
    temporary link key from the code itself, `HKDF-SHA256(code, info "XINU1LINK")`, and the host lists that key. It reaches
    the pairing routes only and goes with the code. At the match the phone's own key takes its place.
-4. The host's link key does not run out. It is part of the sealed backup, so a restored host is found by the same devices. If
-   it was taken, the host makes a new one and every device pairs again.
+4. The host's link key does not run out. No key is in a backup: a restored host makes a new one, and every device pairs
+   again (L34, rules 6 and 35), as it does when the key was taken.
 
 **R-353. Two relays, one switch.** A relay passes sealed bytes when no direct way exists, and helps two sides to find one.
 

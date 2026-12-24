@@ -1,0 +1,179 @@
+import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { readHolder } from '../backup/claim.ts';
+import { trouble } from '../backup/destination.ts';
+import { HelperDestination } from '../backup/helper-destination.ts';
+import { SealedPlace, type Worker, emptyFolders } from '../backup/place.ts';
+import { type KeyBundle, parseBundle } from '../backup/recovery-key.ts';
+import { WorkerLink } from '../backup/worker-link.ts';
+import { flushFolder } from '../bots/git/objects.ts';
+import { Repository } from '../bots/git/branch.ts';
+import { faultAt } from '../engine/fault.ts';
+import { XinuError, diskError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import type { Logger } from '../log.ts';
+import { dataDir } from '../store/datadir.ts';
+import { fetchSet, fetchSnapshot, partsOf, verifyStaged } from './fetch.ts';
+import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
+
+/**
+ * Step `restore` of a start (R-101), once the writer's lock is held and before anything opens the database: puts the
+ * files of a restore that Xinu Host has asked for in their places. Without a journal nothing is restored. In any case no
+ * plain copy of an earlier process stays.
+ */
+export async function placeRestore(
+  helper: Helper,
+  root: string,
+  o: { log?: Logger; free?: () => Promise<number> } = {},
+): Promise<void> {
+  emptyFolders(join(root, 'backup'));
+  const files = new RestoreFiles(root);
+  const j = files.journal();
+  if (j === null || isPast(j, 'placed')) {
+    files.emptyStaging();
+    return;
+  }
+  const worker = new WorkerLink();
+  try {
+    await place(files, {
+      ...{ worker, ...(o.free === undefined ? {} : { free: o.free }) },
+      async open() {
+        const { value } = await helper.call('system.secret_get', { name: 'backup.key' });
+        const key = await parseBundle(value);
+        return sealed({ helper, root, key, worker });
+      },
+    });
+    o.log?.info('restore.placed', { kind: j.kind, set: j.set });
+  } finally {
+    await worker.end();
+    emptyFolders(join(root, 'backup'));
+  }
+}
+
+const sealed = (o: { helper: Helper; root: string; key: KeyBundle; worker: Worker }): SealedPlace =>
+  new SealedPlace({
+    ...{ to: new HelperDestination({ helper: o.helper, dataDir: o.root }), worker: o.worker, key: o.key },
+    backup: join(o.root, 'backup'),
+  });
+
+export interface PlaceParts {
+  worker: Worker;
+  /** The destination with its key, read when it is needed. */
+  open: () => Promise<SealedPlace>;
+  /** For a test of a set: so many of its blobs. */
+  sample?: number;
+  free?: () => Promise<number>;
+}
+
+/** The steps `fetched`, `verified` and `placed`. Each can run twice, and the journal moves when one is on the disk. */
+export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
+  const j = files.journal();
+  if (j === null) throw new XinuError('conflict', 'no restore is under way');
+  try {
+    if (!isPast(j, 'fetched')) {
+      if (j.kind === 'restore') refuseOverData(files.root);
+      FAULT: await faultAt('before_restore_fetched');
+      await fetched(files, j, p);
+      FAULT: await faultAt('after_restore_fetched');
+      files.moved('fetched');
+    }
+    if (!isPast(j, 'verified')) {
+      FAULT: await faultAt('before_restore_verified');
+      files.writeFound(await verifyStaged({ worker: p.worker, files }));
+      FAULT: await faultAt('after_restore_verified');
+      files.moved('verified');
+    }
+    FAULT: await faultAt('before_restore_placed');
+    await intoPlace(files, j.kind, files.found(), p.worker);
+    FAULT: await faultAt('after_restore_placed');
+    files.moved('placed');
+    files.emptyStaging();
+  } catch (e) {
+    const known = diskError(e);
+    if (files.journal()?.step === 'fetched') {
+      // What does not hold is fetched again from the start, or another set is.
+      files.emptyStaging();
+      files.failed(known, 'begun');
+    } else files.failed(known);
+    throw known;
+  }
+}
+
+async function fetched(files: RestoreFiles, j: Journal, p: PlaceParts): Promise<void> {
+  const { worker } = p;
+  if (j.kind === 'restore')
+    return fetchSet({
+      ...{ place: await p.open(), worker, set: j.set, files },
+      ...(p.sample === undefined ? {} : { sample: p.sample }),
+      ...(p.free === undefined ? {} : { free: p.free }),
+    });
+  return fetchSnapshot({
+    ...{ worker, files },
+    // Only read, and only when it can be: `minEpoch` is above what this Mac itself has seen.
+    async claimed() {
+      try {
+        return (await readHolder(await p.open())).claim?.epoch ?? 0;
+      } catch {
+        return 0;
+      }
+    },
+  });
+}
+
+/** A restore begins in an empty folder. What lies here now may be the only copy of what it is (rule 22). */
+function refuseOverData(root: string): void {
+  const dir = dataDir(root);
+  const holds = (path: string): boolean => existsSync(path) && readdirSync(path).length > 0;
+  if (
+    existsSync(dir.database) ||
+    holds(dir.blobs) ||
+    holds(join(root, 'home')) ||
+    holds(join(root, 'ledger'))
+  )
+    throw new XinuError('conflict', 'this folder already holds the data of an Xinu Bot', {
+      reason: 'data_present',
+    });
+}
+
+/**
+ * One file after the other, by renaming. What is in place already is not in staging any more, and is checked instead, so
+ * a kill between two files goes on where it was. The ledger here is newer than any snapshot, so a rollback leaves it.
+ */
+async function intoPlace(
+  files: RestoreFiles,
+  kind: Journal['kind'],
+  found: Found,
+  worker: Worker,
+): Promise<void> {
+  const { root, staging } = files;
+  const from = partsOf(staging);
+  const dir = dataDir(root);
+  const move = async (what: string, to: string): Promise<void> => {
+    FAULT: await faultAt('before_restore_file');
+    renameSync(what, to);
+    FAULT: await faultAt('after_restore_file');
+  };
+  if (existsSync(from.database)) {
+    // They belong to the database that goes: read together with the new one they would damage it.
+    for (const end of ['-wal', '-shm']) rmSync(`${dir.database}${end}`, { force: true });
+    await move(from.database, dir.database);
+  } else if ((await worker.do('digest', { path: dir.database })) !== found.database) lost();
+  const home = join(root, 'home');
+  if (existsSync(from.home)) {
+    rmSync(home, { recursive: true, force: true });
+    await move(from.home, home);
+  } else if (new Repository(join(home, '.git')).branch() !== found.homeCommit) lost();
+  for (const name of existsSync(from.blobs) ? readdirSync(from.blobs) : [])
+    await move(join(from.blobs, name), join(dir.blobs, name));
+  if (found.tried === found.blobs.length && found.blobs.some((b) => !existsSync(join(dir.blobs, b))))
+    throw trouble('blob_missing');
+  if (kind === 'restore' && existsSync(from.ledger))
+    await move(from.ledger, join(root, 'ledger', 'revocations.jsonl'));
+  for (const folder of [dir.blobs, join(root, 'ledger'), root]) flushFolder(folder);
+}
+
+function lost(): never {
+  throw new XinuError('tool_failed', 'a file of the restore is not where it was put', {
+    reason: 'journal_damaged',
+  });
+}

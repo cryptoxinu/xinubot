@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import store from '@xinu/proto/store.json' with { type: 'json' };
+
+/**
+ * Every table that holds something of the owner's, column by column, with who lets it go in a purge. What a purge does
+ * not reach comes back with the next set, so a lane that adds such a table or column names it here, after its purge is
+ * written. A column that names a file counts whatever its mark says: the bytes stay as long as a row names them.
+ */
+const GOES: Record<string, Record<string, string>> = {
+  'the rows of memory (L12)': {
+    ...{ facts: 'subject predicate value search_terms', chunks: 'path heading text' },
+    ...{ entities: 'name handles', contacts_sent: 'handle', recall_log: 'query items' },
+    ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
+    ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
+    proposals: 'target diff source diff_blob change',
+  },
+  'the conversation and what was done in it (L12, by the calls of the store)': {
+    ...{ threads: 'title', events: 'payload', messages: 'blocks', cards: 'body', client_ops: 'response' },
+    ...{ owner_state: 'value', sessions: 'prefix_blob observation_blob', steps: 'result_blob' },
+    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint' },
+    ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
+    ...{ tasks: 'title body', records: 'data', record_history: 'before after evidence', leases: 'resource' },
+    ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },
+  },
+  'what was decided (L05 and L06, called by L12)': {
+    ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
+    ...{ policy_items: 'value signature', outward_text: 'origin learned_from', audit_log: 'body salt' },
+  },
+  'triggers of the store: with the talk or the message that it was chosen in (L40)': {
+    model_changes: 'steps',
+  },
+  // Nothing writes this table before then.
+  'nobody yet: the automations (L19a) write it and let it go': { occurrences: 'event_blob' },
+};
+
+/** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */
+const COMING: Record<string, string> = {
+  kept_files:
+    'L42a: `path` and `old_blob` are both content; a purge of a chat, a bot or a space drops the row and its reference',
+  vectors: 'L12: `v`, which goes with its row by a trigger',
+  ...Object.fromEntries(
+    ['views', 'view_revs', 'view_state', 'view_examples', 'view_bundles'].map((name) => [
+      name,
+      'L90a: all of it is content, purged by bot, space and source',
+    ]),
+  ),
+};
+
+interface Column {
+  mark: string;
+}
+type Tables = Record<string, { columns: Record<string, Column> }>;
+
+const NAMES_A_FILE = /(^|_)(blob|path)$/;
+const contentOf = (tables: Tables): string[] =>
+  Object.entries(tables).flatMap(([table, { columns }]) =>
+    Object.entries(columns)
+      .filter(([name, { mark }]) => mark === 'content' || NAMES_A_FILE.test(name))
+      .map(([name]) => `${table}.${name}`),
+  );
+const NAMED = Object.values(GOES).flatMap((tables) =>
+  Object.entries(tables).flatMap(([table, columns]) => columns.split(' ').map((c) => `${table}.${c}`)),
+);
+
+/** The columns that nobody named, with what is known of the table; and the names that stand for nothing any more. */
+function compare(tables: Tables, named = NAMED): { unnamed: string[]; gone: string[] } {
+  const there = contentOf(tables);
+  return {
+    unnamed: there
+      .filter((c) => !named.includes(c))
+      .map((c) => `${c}: ${COMING[c.split('.')[0] ?? ''] ?? 'who lets it go in a purge?'}`),
+    gone: named.filter((c) => !there.includes(c)),
+  };
+}
+
+test('purge.content_tables: somebody is named for every column that holds something of the owner', () => {
+  assert.deepEqual(compare(store.tables), { unnamed: [], gone: [] });
+  assert.equal(new Set(NAMED).size, NAMED.length, 'each stands once');
+});
+
+test('purge.content_tables: a new table, a new column and a file under another mark are found', () => {
+  const kept_files = {
+    columns: { id: { mark: 'metadata' }, path: { mark: 'content' }, old_blob: { mark: 'metadata' } },
+  };
+  const tasks = { columns: { ...store.tables.tasks.columns, note: { mark: 'content' } } };
+  const { unnamed, gone } = compare({ ...store.tables, kept_files, tasks });
+  assert.deepEqual(
+    unnamed.map((l) => l.split(':')[0]),
+    ['tasks.note', 'kept_files.path', 'kept_files.old_blob'],
+  );
+  assert.ok(unnamed[2]?.includes('drops the row and its reference'));
+  assert.deepEqual(gone, []);
+  const less = Object.fromEntries(Object.entries(store.tables).filter(([table]) => table !== 'threads'));
+  assert.deepEqual(compare(less).gone, ['threads.title']);
+});

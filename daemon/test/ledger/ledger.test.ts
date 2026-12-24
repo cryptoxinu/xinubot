@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { newKey } from '@xinu/proto/keys';
+import { putMeta } from '../../src/backup/claim.ts';
+import { proofHolds } from '../../src/gateway/identity.ts';
+import type { IdentityKey } from '../../src/gateway/ports.ts';
+import { proofBodyOf } from '../../src/ledger/entries.ts';
+import { identityOf } from '../support/fake-gateway.ts';
+import { rest } from '../support/engine-start.ts';
+import { type LedgerLab, LedgerPlace, ledgerLab } from '../support/ledger-lab.ts';
+import { reply, send } from '../fakes/fixture-tools.ts';
+
+const TOMB = (n: number): string => `tmb_${String(n).padStart(26, '0')}`;
+const HOST = 'mac_approval_on_host';
+
+/** Switches approving at the host off, as the confirmed change of the owner does it (L06). */
+const hostOff = (x: LedgerLab): void =>
+  x.p.tx((t) => {
+    t.prepare("DELETE FROM policy_items WHERE key = ? AND state = 'in_force'").run([HOST]);
+    x.ledger.hostApprovalOff(t, HOST);
+  });
+const isPaused = (x: LedgerLab): boolean => x.meta('paused') === '1';
+
+test('ledger.order: a line is on the disk before anything goes, with a proof, and one act gives one line', async (t) => {
+  const x = await ledgerLab(t);
+  const message = x.message('the secret of the pantry');
+  const seen: { lines: number; blocks: string; halted: boolean }[] = [];
+  const halt = x.backups.halt.bind(x.backups);
+  x.backups.halt = async () => {
+    seen.push({ lines: x.lines().length, blocks: x.blocks(message), halted: true });
+    await halt();
+  };
+  await x.purger.purge(TOMB(1), [message]);
+  assert.equal(seen.length, 1, 'a backup that is under way is stopped and wiped before anything goes');
+  assert.equal(seen[0]?.lines, 1);
+  assert.match(String(seen[0]?.blocks), /pantry/);
+  assert.equal(x.blocks(message), '[]');
+
+  const [a, b] = [x.p.device('one'), x.p.device('two')];
+  x.p.port('devices').dropApproval(a.deviceId, a.keyId, 'owner');
+  x.p.port('devices').revoke(b.deviceId, 'owner');
+  x.p.port('devices').revoke(b.deviceId, 'owner');
+  assert.equal(await x.ledger.append({ ...x.purger.entries()[0]! }), 1, 'a repeat gives the same number');
+  assert.deepEqual(
+    x.lines().map((l) => [l.n, l.kind]),
+    [
+      [1, 'purge'],
+      [2, 'key'],
+      [3, 'device'],
+    ],
+  );
+  const key = x.p.port('identity').publicKey();
+  for (const l of x.lines()) {
+    const body = proofBodyOf(l);
+    assert.ok(body !== null && l.proof !== undefined && proofHolds(body, l.proof, [key]), l.kind);
+    assert.deepEqual(x.ledger.proof(body.id), l.proof);
+  }
+  assert.equal(x.meta('ledger_n'), '3');
+  assert.deepEqual([x.ledger.revoked(b.deviceId, ''), x.ledger.revoked('', a.keyId)], [true, true]);
+  assert.equal(x.ledger.revoked(a.deviceId, b.deviceId.slice(1)), false);
+  const { proof } = x.p.events('device.changed').at(-1) as { proof: unknown };
+  assert.deepEqual(proof, x.ledger.proof(b.deviceId), 'the event carries the word of the line');
+  await x.p.crash();
+  assert.deepEqual(x.purger.again, [], 'a usual start has nothing to do again');
+  assert.equal(x.lines().length, 3);
+});
+
+test('ledger.order: a transaction that is undone leaves its line, and then the change is made', async (t) => {
+  const x = await ledgerLab(t);
+  const d = x.p.device('one');
+  assert.throws(
+    () =>
+      x.p.tx((tx) => {
+        tx.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([d.deviceId]);
+        x.ledger.deviceRevoked(tx, d.deviceId, [d.keyId]);
+        throw new Error('the disk is full');
+      }),
+    /full/,
+  );
+  await rest();
+  assert.equal(x.deviceState(d.deviceId), 'revoked');
+  assert.equal(x.keyState(d.keyId), 'retired');
+  assert.equal(x.lines().length, 1);
+  assert.equal(x.meta('ledger_n'), '1');
+});
+
+test('ledger.no_content: no text, name or reason is in any byte of it', async (t) => {
+  const x = await ledgerLab(t);
+  const message = x.message('canary-text');
+  const d = x.p.device('one');
+  x.p.tx((tx) => tx.prepare("UPDATE devices SET name = 'canary-name' WHERE id = ?").run([d.deviceId]));
+  await x.purger.purge(TOMB(1), [message]);
+  await x.purger.forget(TOMB(2), [message]);
+  x.p.port('devices').revoke(d.deviceId, 'canary-reason');
+  assert.doesNotMatch(readFileSync(x.path, 'utf8'), /canary/);
+  assert.equal(x.lines().length, 3);
+});
+
+test('ledger.first_start: a ledger that never was is built from the database, without a pause', async (t) => {
+  const x = await ledgerLab(t);
+  const [a, b] = [x.p.device('one'), x.p.device('two')];
+  const message = x.message('gone');
+  await x.purger.purge(TOMB(1), [message], x.p.clock.now());
+  await x.p.clock.advance(10);
+  x.p.port('devices').dropApproval(a.deviceId, a.keyId, 'owner');
+  await x.p.clock.advance(10);
+  x.p.port('devices').revoke(b.deviceId, 'owner');
+  const before = x.lines();
+  await x.p.crash((db) => {
+    db.exec("DELETE FROM meta WHERE key LIKE 'ledger_%'");
+    rmSync(x.path);
+  });
+  const strip = (l: object): object => ({ ...l, prev: '', proof: '' });
+  assert.deepEqual(x.lines().map(strip), before.map(strip));
+  assert.equal(isPaused(x), false);
+  assert.equal(x.ledger.state(), 'ok');
+  assert.deepEqual([x.meta('ledger_n'), x.ledger.head()], ['3', 3]);
+});
+
+test('ledger.union: a torn end, a shortened, a changed and a lost file all heal, and no number is used twice', async (t) => {
+  const x = await ledgerLab(t);
+  const messages = [1, 2, 3].map((n) => x.message(`text ${n}`));
+  for (const [i, m] of messages.entries()) await x.purger.purge(TOMB(i + 1), [m], x.p.clock.now() + i);
+  const whole = readFileSync(x.path, 'utf8');
+  const ids = (): string[] => x.ledger.purges().map((p) => `${p.n} ${p.id}`);
+  const all = ids();
+
+  await x.p.crash(() => appendFileSync(x.path, '{"n":4,"prev":"ab'));
+  assert.deepEqual([ids(), isPaused(x)], [all, false], 'a torn end was never told to anybody');
+  assert.equal(readFileSync(x.path, 'utf8'), whole);
+
+  const damage: [string, () => void, string[]][] = [
+    [
+      'shortened',
+      () => writeFileSync(x.path, `${whole.split('\n').slice(0, 2).join('\n')}\n`),
+      [...all.slice(0, 2), `4 ${TOMB(3)}`],
+    ],
+    [
+      'a byte changed in an id of the second line',
+      () => writeFileSync(x.path, whole.replace(`"${TOMB(2)}"`, `"${TOMB(9)}"`)),
+      [`1 ${TOMB(1)}`, `3 ${TOMB(3)}`, `4 ${TOMB(2)}`],
+    ],
+    ['lost', () => rmSync(x.path), [1, 2, 3].map((n) => `${n + 3} ${TOMB(n)}`)],
+  ];
+  for (const [name, spoil, wanted] of damage) {
+    await x.p.crash((db) => {
+      db.exec("UPDATE meta SET value = '0' WHERE key = 'paused'");
+      db.exec("UPDATE meta SET value = '3' WHERE key = 'ledger_n'");
+      writeFileSync(x.path, whole);
+      spoil();
+    });
+    assert.deepEqual(ids(), wanted, name);
+    assert.equal(isPaused(x), true, `${name}: the owner looks first`);
+    assert.equal(x.ledger.state(), 'corrupt');
+    assert.equal(x.purger.again.length, 3, `${name}: all of it is done again`);
+    await x.ledger.exchange(new LedgerPlace().place);
+    assert.equal(x.ledger.state(), 'ok');
+  }
+});
+
+test('ledger.union: the copy at the destination and the file each give what the other lacks', async (t) => {
+  const x = await ledgerLab(t);
+  const [m1, m2] = [x.message('one'), x.message('two')];
+  const back = await x.snapshot();
+  const d = x.p.device('lost');
+  const back2 = await x.snapshot();
+  await x.purger.purge(TOMB(1), [m1]);
+  x.p.port('devices').revoke(d.deviceId, 'owner');
+  const there = new LedgerPlace();
+  await x.ledger.exchange(there.place);
+  const copy = String(there.text);
+  await x.ledger.exchange(there.place);
+  assert.equal(there.puts, 1, 'what is the same is not written again');
+
+  // The file and the database are of the time before, so nothing here knows.
+  rmSync(x.path);
+  await back2();
+  assert.equal(x.deviceState(d.deviceId), 'enrolled');
+  await x.purger.purge(TOMB(2), [m2]);
+  await x.ledger.exchange(there.place);
+  assert.deepEqual([x.blocks(m1), x.blocks(m2)], ['[]', '[]']);
+  assert.equal(x.deviceState(d.deviceId), 'revoked');
+  assert.equal(x.meta('ledger_n'), '3');
+  const [head, ...lines] = String(there.text).trim().split('\n');
+  assert.deepEqual(JSON.parse(String(head)), { v: 1, keys: [x.p.port('identity').publicKey()] });
+  assert.equal(lines.length, 3);
+
+  // A line on what this database never knew still counts.
+  rmSync(x.path);
+  await back();
+  there.text = copy;
+  await x.ledger.exchange(there.place);
+  assert.equal(x.deviceState(d.deviceId), 'none');
+  assert.equal(x.ledger.revoked(d.deviceId, ''), true);
+
+  for (const bad of ['', 'no json', '{"v":1}', `{"v":1,"keys":[]}\n{"n":1}`]) {
+    there.text = bad;
+    await x.ledger.exchange(there.place);
+    assert.equal(String(there.text).trim().split('\n').length, 3, 'ours is written over what is damaged');
+  }
+  there.text = '{"v":2,"keys":[]}';
+  await assert.rejects(x.ledger.exchange(there.place), /newer/);
+  assert.equal(there.text, '{"v":2,"keys":[]}', 'and never over what a newer version wrote');
+});
+
+test('ledger.replay: in the order of the lines, only what the database lacks, and a line that fails stops the start', async (t) => {
+  const x = await ledgerLab(t);
+  const [m1, m2] = [x.message('one'), x.message('two')];
+  await x.purger.purge(TOMB(1), [m1]);
+  const back = await x.snapshot();
+  await x.purger.forget(TOMB(2), [m2]);
+  await x.purger.forget(TOMB(2), [m2], true);
+  await x.purger.purge(TOMB(3), [m2]);
+  await x.ledger.append({ v: 1, kind: 'service_delete', id: 'x1', at: 1, account: 'acc_1', digests: ['d'] });
+  await back();
+  assert.deepEqual(x.purger.again, [
+    ...[`forget ${TOMB(2)}`, `forget_undone ${TOMB(2)}`, `purge ${TOMB(3)}`, 'service_delete x1'],
+  ]);
+  assert.deepEqual([x.blocks(m2), x.shown(m2)], ['[]', true]);
+  assert.equal(x.lines().length, 5, 'what is done again adds no line');
+  assert.equal(x.meta('ledger_n'), '5');
+
+  const { reapply } = Object.getPrototypeOf(x.purger) as { reapply: unknown };
+  const proto = Object.getPrototypeOf(x.purger) as { reapply: unknown };
+  proto.reapply = () => Promise.reject(new Error('the file is locked'));
+  try {
+    await assert.rejects(back(), new RegExp(`line 2 of the ledger \\(forget ${TOMB(2)}\\)`));
+    assert.equal(x.p.f.serving, true);
+  } finally {
+    proto.reapply = reapply;
+  }
+});
+
+test('ledger.trust_lines: what ended stays ended in a copy from before, and a switch signed on again stands', async (t) => {
+  const x = await ledgerLab(t);
+  const [dropped, revoked, kept] = [x.p.device('a'), x.p.device('b'), x.p.device('c')];
+  const beside = x.p.device('beside the host', { hostInstalled: true });
+  x.p.item('thing_setting', HOST, 'allow');
+  x.p.grant(
+    { tool: 'fixture_send', operation: 'send', subject: { account: x.p.mail, peer: 'sam' } } as never,
+    dropped,
+  );
+  const back = await x.snapshot();
+
+  x.p.port('devices').dropApproval(dropped.deviceId, dropped.keyId, 'owner');
+  x.p.port('devices').revoke(revoked.deviceId, 'owner');
+  hostOff(x);
+  await back();
+  assert.deepEqual(
+    [x.keyState(dropped.keyId), x.deviceState(dropped.deviceId)],
+    ['retired', 'enrolled'],
+    'before anything listens',
+  );
+  assert.deepEqual([x.keyState(revoked.keyId), x.deviceState(revoked.deviceId)], ['retired', 'revoked']);
+  assert.equal(x.p.port('hostApproval').allowed(), false);
+  assert.equal(x.keyState(kept.keyId), 'active');
+  const grants = x.p.read((r) => r.prepare('SELECT state FROM grants').all()).map((g) => g['state']);
+  assert.deepEqual(grants, ['suspended'], 'what the key had signed is suspended with it');
+
+  // Nothing that an old key signs counts, and one of a key that is in force does.
+  x.p.known(x.p.mail, 'sam@known.example');
+  const w = await x.p.atWork();
+  const asked = await x.p.propose(w.ctx, send(reply(x.p.mail, 'thread-1'), 'Text'));
+  const id = String(asked.action?.id);
+  for (const by of [dropped, revoked, beside]) assert.throws(() => x.p.decide(id, 'once', { by }));
+  assert.equal(x.p.action(id).state, 'proposed');
+  x.p.decide(id, 'once', { by: kept });
+  assert.equal(x.p.action(id).state, 'approved');
+
+  x.p.item('thing_setting', HOST, 'allow', kept);
+  await x.p.crash();
+  assert.equal(x.p.port('hostApproval').allowed(), true, 'the owner signed it on again after that line');
+  assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 1);
+  hostOff(x);
+  assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 2, 'each time has its own line');
+});
+
+test('ledger.stopped: what the owner stopped stays stopped with an old copy, and what is signed again later stands', async (t) => {
+  const x = await ledgerLab(t);
+  const mandate = (state: string): void =>
+    x.p.tx((tx) => {
+      putMeta(tx, 'fake_mandate:man_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+    });
+  mandate('runs');
+  const back = await x.snapshot();
+  mandate('stopped');
+  await back();
+  assert.equal(x.meta('fake_mandate:man_1'), 'stopped');
+  mandate('runs');
+  await x.p.crash();
+  assert.equal(x.meta('fake_mandate:man_1'), 'runs');
+  mandate('stopped');
+  assert.deepEqual(
+    x.lines().map((l) => [l.kind, l.proof]),
+    [
+      ['stopped', undefined],
+      ['stopped', undefined],
+    ],
+  );
+
+  // Rather no start than one in which something runs that was stopped.
+  const again = await x.snapshot();
+  x.p.tx((tx) => x.ledger.stopped(tx, 'unheard_of', 'a'));
+  await assert.rejects(again(), /unheard_of/);
+});
+
+test('ledger.since: every purge, revoked device and ended key with the word of the present key', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const m = x.message('one');
+  const d = x.p.device('a');
+  await x.purger.purge(TOMB(1), [m]);
+  await x.purger.forget(TOMB(2), [m]);
+  x.p.port('devices').revoke(d.deviceId, 'owner');
+  hostOff(x);
+  const all = x.ledger.since(0, x.ledger.head(), 100);
+  assert.deepEqual(
+    all.map((e) => [e.n, e.kind, e.id, e.refs]),
+    [
+      [1, 'purge', TOMB(1), [m]],
+      [3, 'device', d.deviceId, [d.keyId]],
+    ],
+  );
+  assert.deepEqual(
+    x.ledger.since(0, 4, 1).map((e) => e.n),
+    [1],
+  );
+  assert.deepEqual(x.ledger.since(1, 2, 9), []);
+  const checks = (key: IdentityKey) =>
+    x.ledger.since(0, 9, 9).map(({ kind, id, refs, proof }) => {
+      const holds = [proof, x.ledger.proof(id)].map((p) =>
+        proofHolds({ v: 1, kind, id, refs }, p, [key.publicKey()]),
+      );
+      return holds.every(Boolean);
+    });
+  assert.deepEqual(checks(old), [true, true]);
+  const now = identityOf(newKey());
+  x.setIdentity(now);
+  await x.p.crash();
+  assert.deepEqual(checks(now), [true, true], 'who paired after a restore knows only the present key');
+});

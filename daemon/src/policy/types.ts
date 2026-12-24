@@ -231,7 +231,7 @@ export interface Grants {
   suspend(t: Tx, grantId: string, reason: string): void;
   /** In the transaction that raises `accounts.binding`. */
   suspendAccount(t: Tx, account: string): void;
-  /** After a restore. */
+  /** In a restore: a standing grant waits for a new signature, one for a task ends with its run. */
   suspendAll(t: Tx): void;
   /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
   endBot(t: Tx, bot: string): void;

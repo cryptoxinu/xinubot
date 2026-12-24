@@ -1,0 +1,179 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { JsonObject } from '@xinu/proto';
+import { reasonOf } from '../backup/destination.ts';
+import type { BackupManifest } from '../backup/manifest.ts';
+import type { Check } from '../backup/service.ts';
+import { flushFolder } from '../bots/git/objects.ts';
+import { defineFaultPoints } from '../engine/fault.ts';
+import { XinuError, diskError } from '../errors.ts';
+
+/** The last step that is done and on the disk. `begun`: Xinu Host has written the journal, and nothing is done yet. */
+export const STEPS = ['begun', 'fetched', 'verified', 'placed', 'committed', 'replayed', 'claimed'] as const;
+export type Step = (typeof STEPS)[number];
+
+FAULT: defineFaultPoints(
+  'restore',
+  [...STEPS.slice(1), 'done', 'file'].flatMap((s) => [`before_restore_${s}`, `after_restore_${s}`]),
+);
+
+/** What L33 notes of each account before a rollback, from the database that is left behind (rule 42). */
+export interface AccountNote {
+  id: string;
+  state: 'ok' | 'needs_sign_in' | 'removing';
+  paused: boolean;
+  binding: number;
+  generation: number;
+  /** The number of the slot in force. */
+  inForce?: number;
+  suite?: string;
+  localOnly?: true;
+}
+
+/** `restore/journal.json`. Xinu Host writes the first one, and reads it while the daemon is down (rule 23). */
+export interface Journal {
+  v: 1;
+  kind: 'restore' | 'rollback';
+  /** The name of the set; of a rollback, any text without a word of the owner's. */
+  set: string;
+  /** One above what Xinu Host has seen. */
+  minEpoch: number;
+  /** Names this restore. */
+  startedAt: number;
+  step: Step;
+  /** Why the last start stopped, as a reason or a code. */
+  error?: string;
+  /** Of a rollback. Null: the database could not be read. */
+  accounts?: AccountNote[] | null;
+}
+
+/** What the steps before the database is opened found, for the ones after it. No key and no text. */
+export interface Found {
+  v: 1;
+  /** When the set was taken. */
+  setAt: number;
+  epoch: number;
+  ledgerN: number;
+  auditHead: BackupManifest['auditHead'];
+  homeCommit: string;
+  /** The public halves of the keys that signed for this data before. */
+  keys: string[];
+  /** The highest epoch that was claimed at the destination. */
+  claimEpoch: number;
+  ledgerCopy: 'ok' | 'missing';
+  /** By name in `blobs/`. `tried`: how many were opened. */
+  blobs: string[];
+  tried: number;
+  /** The digest of the database as it goes into place. */
+  database: string;
+  checks: Check[];
+}
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
+
+/** The files of one restore. `root`: a data folder, or the copy of one that a test works in. */
+export class RestoreFiles {
+  readonly root: string;
+  readonly staging: string;
+  readonly #at: (name: string) => string;
+
+  constructor(root: string) {
+    this.root = root;
+    this.staging = join(root, 'restore', 'staging');
+    this.#at = (name) => join(root, 'restore', `${name}.json`);
+  }
+
+  journal(): Journal | null {
+    const j = this.#read('journal');
+    if (j === null) return null;
+    const right =
+      isObject(j) &&
+      j['v'] === 1 &&
+      (j['kind'] === 'restore' || j['kind'] === 'rollback') &&
+      typeof j['set'] === 'string' &&
+      isCount(j['minEpoch']) &&
+      isCount(j['startedAt']) &&
+      STEPS.some((s) => s === j['step']) &&
+      (j['accounts'] === undefined || j['accounts'] === null || Array.isArray(j['accounts']));
+    // It is never guessed at: what is half in place would be taken for a whole system.
+    if (!right)
+      throw new XinuError('tool_failed', 'the journal of the restore cannot be read', {
+        reason: 'journal_damaged',
+      });
+    return j as unknown as Journal;
+  }
+  /** Goes on to the next step, once all that it stands on is on the disk. */
+  moved(step: Step): void {
+    const j = { ...this.#here(), step };
+    delete j.error;
+    this.write(j);
+  }
+  failed(e: unknown, step?: Step): void {
+    const j = this.#here();
+    const error = reasonOf(e) ?? (e instanceof XinuError ? e.code : 'tool_failed');
+    this.write({ ...j, error, step: step ?? j.step });
+  }
+  #here(): Journal {
+    const j = this.journal();
+    if (j === null) throw new XinuError('conflict', 'no restore is under way');
+    return j;
+  }
+  write(j: Journal): void {
+    this.#put('journal', j);
+  }
+  done(): void {
+    this.emptyStaging();
+    rmSync(this.#at('found'), { force: true });
+    rmSync(this.#at('journal'), { force: true });
+    flushFolder(dirname(this.staging));
+  }
+
+  found(): Found {
+    const f = this.#read('found');
+    if (!isObject(f) || f['v'] !== 1)
+      throw new XinuError('tool_failed', 'what the restore had found cannot be read', {
+        reason: 'journal_damaged',
+      });
+    return f as unknown as Found;
+  }
+  writeFound(f: Found): void {
+    this.#put('found', f);
+  }
+
+  report<T>(): T | null {
+    return this.#read('report') as T | null;
+  }
+  writeReport(r: object): void {
+    this.#put('report', r);
+  }
+
+  /** Every plain copy that is not in its place yet. */
+  emptyStaging(): void {
+    rmSync(this.staging, { recursive: true, force: true });
+    mkdirSync(this.staging, { recursive: true, mode: 0o700 });
+  }
+
+  #read(name: string): unknown {
+    if (!existsSync(this.#at(name))) return null;
+    try {
+      return JSON.parse(readFileSync(this.#at(name), 'utf8'));
+    } catch (e) {
+      if (e instanceof SyntaxError) return undefined;
+      throw diskError(e);
+    }
+  }
+  #put(name: string, v: object): void {
+    const part = `${this.#at(name)}.part`;
+    try {
+      rmSync(part, { force: true });
+      writeFileSync(part, JSON.stringify(v), { flag: 'wx', mode: 0o600, flush: true });
+      renameSync(part, this.#at(name));
+      flushFolder(dirname(part));
+    } catch (e) {
+      throw diskError(e);
+    }
+  }
+}
+
+export const isPast = (j: Journal, step: Step): boolean => STEPS.indexOf(j.step) >= STEPS.indexOf(step);

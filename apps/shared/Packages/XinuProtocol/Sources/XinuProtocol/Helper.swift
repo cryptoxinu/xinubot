@@ -1702,6 +1702,14 @@ public struct BackupConfigureParams: Codable, Sendable, Equatable {
   }
 }
 
+public struct RestoreDrillParams: Codable, Sendable, Equatable {
+  public var set: String?
+
+  public init(set: String? = nil) {
+    self.set = set
+  }
+}
+
 public struct BackupKeepParams: Codable, Sendable, Equatable {
   public var set: String
   public var keep: Bool
@@ -1787,6 +1795,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupConfigure = "daemon.backup_configure"
   case daemonBackupStatus = "daemon.backup_status"
   case daemonBackupKeep = "daemon.backup_keep"
+  case daemonRestoreDrill = "daemon.restore_drill"
   case daemonRestoreStatus = "daemon.restore_status"
   case daemonShutdown = "daemon.shutdown"
 }

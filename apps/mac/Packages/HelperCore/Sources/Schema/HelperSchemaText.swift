@@ -77,6 +77,7 @@ let helperSchemaText = #"""
   "daemon.backup_configure":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/BackupConfigureParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.backup_status":{"from":"helper","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/BackupStatus"}},
   "daemon.backup_keep":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/BackupKeepParams"},"result":{"$ref":"#/$defs/Done"}},
+  "daemon.restore_drill":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/RestoreDrillParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.restore_status":{"from":"helper","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{}},
   "daemon.shutdown":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}}
   },"$defs":{
@@ -201,6 +202,7 @@ let helperSchemaText = #"""
   "ReminderListParams":{"type":"object","additionalProperties":false,"required":[],"properties":{"list":{"type":"string","maxLength":512},"dueBefore":{"type":"string","maxLength":64},"completed":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":100}}},
   "ReminderUpdateParams":{"type":"object","additionalProperties":false,"required":["id","version","changes"],"properties":{"id":{"type":"string","maxLength":512},"version":{"type":"string","maxLength":128},"changes":{"$ref":"#/$defs/JsonObject","maxSize":100000}}},
   "RemindersResult":{"type":"object","additionalProperties":false,"required":["reminders"],"properties":{"reminders":{"type":"array","items":{}}}},
+  "RestoreDrillParams":{"type":"object","additionalProperties":false,"required":[],"properties":{"set":{"type":"string","maxLength":200}}},
   "RestorePurpose":{"type":"object","additionalProperties":false,"required":["kind","set"],"properties":{"kind":{"type":"string","const":"restore"},"set":{"type":"string","maxLength":200}}},
   "ResumePurpose":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"type":"string","const":"resume"}}},
   "SecretName":{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string","maxLength":200}}},

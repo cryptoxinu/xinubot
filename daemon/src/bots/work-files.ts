@@ -13,9 +13,11 @@ import {
   rmdirSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fault } from '../engine/fault.ts';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { FRESH, flushFolder, freshFile, oidOf } from './git/objects.ts';
 import { HOME_FOLDERS, MAX_TEXT } from './home-paths.ts';
+
+FAULT: defineFaultPoints('home-files', ['home_aside']);
 
 /** Why a file on the disk is none that we can take: it is a link, a folder, too large, or no text. */
 export class NoPlainFile extends Error {}

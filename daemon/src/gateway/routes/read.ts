@@ -55,9 +55,10 @@ export function mountReads(p: Parts): void {
       const proven = body.entries.filter(({ kind, id, refs, proof }) =>
         proofHolds({ v: 1, kind, id, refs }, proof, keys),
       );
-      const unproven = body.entries.filter((e) => !proven.includes(e)).map((e) => e.id);
+      const unproven = body.entries.filter((e) => !proven.includes(e));
       const { applied, open } = ledger.apply(t, c.deviceId, proven);
-      return ok({ applied, open: [...open, ...unproven] });
+      if (unproven.length > 0) ledger.unproven?.(t, c.deviceId, unproven);
+      return ok({ applied, open: [...open, ...unproven.map((e) => e.id)] });
     },
   });
 
@@ -122,13 +123,15 @@ export function mountReads(p: Parts): void {
   mount<RouteInput, HealthAnswer>('GET /health', {
     handle() {
       const parts = p.owners.now('healthParts');
+      const own = parts?.components() ?? [];
       const modules = h()
         .health()
+        .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
         .map(({ module, state, reason }) => ({
           ...{ component: module, state },
           ...(reason === undefined ? {} : { detail: reason }),
         }));
-      return ok({ components: [...modules, ...(parts?.components() ?? [])], dates: parts?.dates() ?? [] });
+      return ok({ components: [...modules, ...own], dates: parts?.dates() ?? [] });
     },
   });
 
