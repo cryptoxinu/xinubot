@@ -236,6 +236,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     less.limit?.perPurchase = 5_000
     card.change(less)
     try await eventually { desk.item(DemoVault.id(3))?.limit?.perPurchase == 5_000 }
+    try await eventually { !card.isBusy }
     #expect(prompts(demo).isEmpty)
     var more = card.shown
     more.limit?.perPurchase = nil

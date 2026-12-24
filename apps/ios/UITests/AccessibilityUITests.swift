@@ -39,10 +39,18 @@ final class AccessibilityUITests: DemoCase {
       if element.label.count == 1 { return true }
       switch issue.auditType {
       case .contrast where !element.isEnabled: return true
+      // Its words are ink on grey. What is measured there is the face of the bot beside them.
+      case .contrast where element.identifier == "vault.bots": return true
       case .dynamicType where Self.capped.contains(element.label): return true
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):
         return true
+      // The second line of a thing in the vault, and an address in a sentence, go on where they are opened.
+      case .textClipped
+      where element.identifier.hasPrefix("vault.item.") || element.identifier == "vault.place":
+        return true
+      // An address is what it is.
+      case .sufficientElementDescription where element.label.hasSuffix(".example"): return true
       default:
         XCTFail("\(screen): \(issue.compactDescription): \(element.label.prefix(60)) \(frame)")
         return true
@@ -116,15 +124,41 @@ final class AccessibilityUITests: DemoCase {
     ).height
   }
 
+  /// Growing letters move these pages: a row leaves the list, a name stands above its button and not beside it. The audit
+  /// takes what went for text that does not grow. So growth is measured with the largest letters below.
   func testVault() throws {
     start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "vault"])
-    let shop = "vault.item.itm_01JZ0000000000000000000001"
-    try audit("vault", with: shop)
-    tap(shop)
-    try audit("something in the vault", with: "vault.choice.1")
+    try audit("vault", with: Self.shop, without: .dynamicType)
+    tap(Self.shop)
+    try audit("something in the vault", with: "vault.choice.1", without: .dynamicType)
     tap("vault.show")
-    try audit("a value", with: "show.value.password")
+    try audit("a value", with: "show.value.password", without: .dynamicType)
   }
+
+  func testTheVaultGrowsWithTheLetters() {
+    let usual = heightsInTheVault()
+    app.launchArguments = Self.largestText
+    for (words, height) in heightsInTheVault() {
+      XCTAssertGreaterThan(height, (usual[words] ?? 0) * 1.5, "“\(words)” does not grow")
+    }
+  }
+
+  private func heightsInTheVault() -> [String: CGFloat] {
+    start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "vault"])
+    var heights = ["the row": see(Self.shop).frame.height]
+    func measure(_ words: String) {
+      let text = app.staticTexts[words].firstMatch
+      XCTAssertTrue(comes(text), "no “\(words)”")
+      heights[words] = text.frame.height
+    }
+    tap(Self.shop)
+    for words in ["Northern Market", "market.example"] { measure(words) }
+    tap("vault.show")
+    for words in ["Password", "Only you can see this."] { measure(words) }
+    return heights
+  }
+
+  private static let shop = "vault.item.itm_01JZ0000000000000000000001"
 
   func testDraft() throws {
     start("card.draft", ["XINU_FACTS": "0"])
