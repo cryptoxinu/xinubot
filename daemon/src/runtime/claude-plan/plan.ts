@@ -7,7 +7,7 @@
 
 /** What a child session is opened with. Derived from the real `SessionSpec` (chain, prefix) plus the login config. */
 export interface PlanSpec {
-  /** The provider-qualified model the resolver chose, e.g. `claude-sonnet-5-6` (chain[0].model). */
+  /** The provider-qualified model id the resolver chose (`chain[0].model`). */
   model: string;
   /** The sign-in this turn goes through: `chain[0].profile`, or the bare provider when none is named. */
   profile: string;
