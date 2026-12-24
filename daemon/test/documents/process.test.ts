@@ -195,10 +195,29 @@ function hostile(): Record<string, [file: Buffer, says: RegExp]> {
 
 test('open.hostile: each hostile file ends its own call with a reason, and the next file is read', async (t) => {
   // What holds it in from outside is the Mac's; what the program refuses by itself is the same everywhere.
-  const x = lab(t, ON_MAC.skip === false ? sandboxLab(t).sandbox : new PlainRunner());
+  const inner = ON_MAC.skip ? new PlainRunner() : sandboxLab(t).sandbox;
+  let used = { memoryBytes: 0, cpuMs: 0 };
+  // These end within one look of the usual length.
+  const x = lab(
+    t,
+    {
+      available: () => inner.available(),
+      isAlive: (folder) => inner.isAlive(folder),
+      leave: (folder) => inner.leave(folder),
+      run: async (job, signal) => {
+        const result = await inner.run(job, signal);
+        ({ used } = result);
+        return result;
+      },
+    },
+    { limits: { lookMs: 20 } },
+  );
   for (const [name, [file, says]] of Object.entries(hostile())) {
     assert.match(await refusal(x.ask(file)), says, name);
     assert.deepEqual(x.jobs(), [], name);
+    const [peak, cpu] = [Math.round(used.memoryBytes / 1024 ** 2), Math.round(used.cpuMs)];
+    t.diagnostic(`${name}: at most ${peak} MB and ${cpu} ms of work`);
+    assert.ok(peak < 512 && cpu < 20_000, name);
   }
   const sum: Ask = {
     op: 'query',
