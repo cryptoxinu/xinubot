@@ -94,6 +94,8 @@ interface PurgeMatch extends Match {
   left: string[];
   keepOldSets?: true;
 }
+/** What the tombstone of an item of the vault has beside its id. */
+const NOTHING: PurgeMatch = { refs: [], keyDigests: [], valueDigests: [], lines: [], others: [], left: [] };
 /** What the card shows (rule 24). */
 export interface PurgeCard {
   items: (PlaceItem & { goesWith?: true })[];
@@ -521,8 +523,9 @@ export class DataPurger implements Purger {
         r.prepare('SELECT match, git_objects, created_at FROM tombstones WHERE id = ?').get([id]),
       );
     if (row === undefined) throw new XinuError('not_found', 'no such purge');
+    const { item, ...match } = JSON.parse(String(row['match'])) as PurgeMatch & { item?: string };
     return {
-      match: JSON.parse(String(row['match'])) as PurgeMatch,
+      match: item === undefined ? match : { ...NOTHING, refs: [item] },
       objects: JSON.parse(String(row['git_objects'] ?? '[]')) as string[],
       at: Number(row['created_at']),
     };
@@ -546,7 +549,8 @@ export class DataPurger implements Purger {
     return this.#p.store().readTx((r) =>
       r
         .prepare(
-          `SELECT id FROM tombstones t WHERE mode = 'purge' AND NOT EXISTS (
+          // "Don't keep that" of the vault is done in the transaction that writes its tombstone.
+          `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind <> 'vault_item' AND NOT EXISTS (
              SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id) ORDER BY created_at, id`,
         )
         .all()

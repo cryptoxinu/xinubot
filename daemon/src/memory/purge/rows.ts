@@ -36,6 +36,7 @@ export interface Others {
   audit(t: Tx, rows: number[], tombstoneId: string): void;
   contact(t: Tx, account: string, handle: string): void;
   grant(t: Tx, id: string): void;
+  vaultItem(t: Tx, id: string): void;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -119,6 +120,36 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
              OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
+  },
+  // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
+  // these rows of a value is sealed.
+  {
+    name: `vault_versions.envelope vault_versions.host_wrap vault_versions.blob vault_versions.hint
+           vault_versions.plain`.replace(/\s+/g, ' '),
+    ...{ table: 'vault_versions', kind: 'vault', ids: 'vlv:', key: "x.item_id || ':' || x.version" },
+    ...{ at: 'x.created_at', blobs: ['blob'] },
+    goes: `SELECT 'vlv:' || item_id || ':' || version AS ref FROM vault_versions WHERE item_id IN ${REFS}`,
+    remove: "DELETE FROM vault_versions WHERE item_id || ':' || version = :key",
+  },
+  {
+    ...{ name: 'vault_items.title vault_items.person vault_items.places vault_items.hint vault_items.plain' },
+    ...{ table: 'vault_items', kind: 'vault', ids: 'itm_', key: 'x.id', at: 'x.created_at' },
+    goes: `SELECT item_id AS ref FROM vault_versions WHERE 'vlv:' || item_id || ':' || version IN ${REFS}
+             UNION SELECT item_id FROM vault_takes WHERE 'vlt:' || source || ':' || item_id IN ${REFS}
+             UNION SELECT item_id FROM vault_files WHERE 'vlf:' || source || ':' || item_id IN ${REFS}`,
+    remove: (t, keys) => keys.forEach((k) => o.vaultItem(t, k)),
+  },
+  {
+    ...{ name: 'vault_takes.said', table: 'vault_takes', kind: 'vault', ids: 'vlt:' },
+    ...{ key: "x.source || ':' || x.item_id", at: 'x.created_at' },
+    goes: `SELECT 'vlt:' || source || ':' || item_id AS ref FROM vault_takes WHERE item_id IN ${REFS}`,
+    remove: "DELETE FROM vault_takes WHERE source || ':' || item_id = :key",
+  },
+  {
+    ...{ name: 'vault_files.stand_in vault_files.kept', table: 'vault_files', kind: 'vault', ids: 'vlf:' },
+    ...{ key: "x.source || ':' || x.item_id", at: 'x.created_at' },
+    goes: `SELECT 'vlf:' || source || ':' || item_id AS ref FROM vault_files WHERE item_id IN ${REFS}`,
+    remove: "DELETE FROM vault_files WHERE source || ':' || item_id = :key",
   },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {

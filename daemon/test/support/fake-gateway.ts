@@ -248,6 +248,11 @@ export class FakeLedger implements LedgerPort {
 
   hostApprovalOff(): void {}
 
+  purged(_t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof } {
+    const proof = this.add('purge', tombstoneId, refs);
+    return { n: this.lines.length, proof };
+  }
+
   apply(_t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] } {
     this.waits.delete(deviceId);
     this.applied.push(...entries);
@@ -325,6 +330,8 @@ export interface GatewayOptions {
   /** The policy, the agent loop and the engine as `modules.ts` has them, in the place of the fakes. */
   realEngine?: boolean;
   modules?: DaemonModule[];
+  /** Another recogniser for the vault's intake. */
+  recognise?: Parameters<typeof gatewayModule>[0]['recognise'];
   /** Registers something as a module of its own, in its `wire`. */
   wire?: (h: Host) => void;
   address?: Address;
@@ -379,7 +386,10 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
         ? shipped({ dir: f.dir, redactor: f.redactor, address }).filter(({ module }) => REAL.has(module.name))
         : []),
       ...(o.modules ?? []),
-      gatewayModule({ listener, release: o.release ?? false }),
+      gatewayModule({
+        ...{ listener, release: o.release ?? false },
+        ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
+      }),
     ];
     g.running = await f.start(modules, {
       ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),

@@ -1,3 +1,5 @@
+import { remembered } from '../redact/remembered.ts';
+
 /** A piece of text between two blanks, by its place. */
 export interface Token {
   text: string;
@@ -31,7 +33,7 @@ export function distance(a: string, b: string): number {
 }
 
 /** A word without the signs around it, in small letters. */
-export const bare = (s: string): string => s.toLowerCase().replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
+export const bare = remembered((s) => s.toLowerCase().replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''));
 
 /** A value without the marks of the sentence around it. A mark that passwords use stays. */
 export const trim = (s: string): string => s.replace(/^[("'“„]+/, '').replace(/[,.;:)"'”]+$/, '');
@@ -52,6 +54,10 @@ const hasSign = (s: string): boolean => /[!#$%^&*_+=?~-]/.test(s.slice(1));
 export const isPlain = (s: string): boolean => /^["'(]?\p{Lu}?\p{Ll}*['’]?\p{Ll}*[.,;:!?)"']*$/u.test(s);
 /** Nobody types a password as long as this. What the net knows it finds at any length. */
 const LONGEST = 1_000;
+/** "acc_01J…": the name of a row of ours. */
+const IS_OUR_ID = /^[a-z]{2,8}_[\dA-HJKMNP-TV-Z]{26}$/;
+/** "$200K+/year", "~€1.2M". */
+const IS_PRICE = /^[~<>]?[$€£]\d[\d.,]*[kmb]?(?:bn)?(?![\p{L}\d])/iu;
 /** Things that look odd and open nothing: addresses, files, ids, versions, code. */
 export const isOther = (s: string): boolean =>
   s.length > LONGEST ||
@@ -60,31 +66,33 @@ export const isOther = (s: string): boolean =>
   ) ||
   /^[\w.-]+@\d/.test(s) ||
   /^[\da-f]{8}-[\da-f]{4}-/i.test(s) ||
+  IS_OUR_ID.test(s) ||
+  IS_PRICE.test(s) ||
   /^(?:WIFI:|process\.|--|\$|#)[A-Za-z]/.test(s) ||
   /^[a-z]+(?:[-_/][a-z0-9]+)*[-/][a-z0-9-]+$/.test(s) ||
   /^v?\d+(?:\.\d+){1,3}$/.test(s) ||
   /[()[\]{}<>"]/.test(s);
 /** Made to be a secret: letters with digits, and a sign or a capital inside. */
-export const isStrong = (raw: string): boolean => {
+export const isStrong = remembered((raw): boolean => {
   const s = trim(raw);
   return (
     s.length >= 8 &&
     !isOther(s) &&
     /\p{L}/u.test(s) &&
     hasDigit(s) &&
-    (hasInnerCapital(s) || /[!#$%^&*+=?~]/.test(s))
+    (hasInnerCapital(s) || /[!#$%^&*+=?~]/.test(s.replace(/\?$/, '')))
   );
-};
+});
 /** Stronger still: small and capital letters, a digit and a sign. No name of a product is written so. */
 export const isUnmistakable = (raw: string): boolean => {
   const s = trim(raw);
   return isStrong(s) && /\p{Ll}/u.test(s) && /\p{Lu}/u.test(s) && /[!#$%^&*+=?~]/.test(s);
 };
 /** Not a word of a sentence. */
-export const isOdd = (raw: string): boolean => {
+export const isOdd = remembered((raw): boolean => {
   const s = trim(raw);
   return s.length >= 4 && !isOther(s) && !isPlain(s) && (hasDigit(s) || hasInnerCapital(s) || hasSign(s));
-};
+});
 /** After `name /`: anything with a digit or a sign in it that is no word, address or file. */
 export const isPairValue = (raw: string): boolean => {
   const s = trim(raw);
@@ -98,12 +106,17 @@ export const isPairValue = (raw: string): boolean => {
 export const isAddress = (raw: string): boolean => /^[\w.+-]+@[\w-]+\.[\w.]+$/.test(trim(raw));
 
 export const endsClause = (t: Token): boolean => /[.;!?]$/.test(t.text) && !/\d[.]\d/.test(t.text);
+/** The same at a place of a list: "no. 4471" and "Nr. 55120" go on. */
+export const endsAt = (list: readonly Token[], i: number): boolean =>
+  endsClause(list[i]!) &&
+  !(/^(?:no|nr|num|núm)\.$/iu.test(list[i]!.text) && hasDigit(list[i + 1]?.text ?? ''));
 export const endsMark = (t: Token): boolean => /[.,;!?)]$/.test(t.text);
 
 /** A number at the end of a question or a call: no lock has these two signs. */
 const asked = (s: string): string => trim(s).replace(/[?!]+$/, '');
-export const isNumber = (s: string): boolean =>
-  /^[#*]?\d[\d-]*[#*]?$/.test(asked(s)) && asked(s).replace(/\D/g, '').length >= 3;
+export const isNumber = remembered(
+  (s): boolean => /^[#*]?\d[\d-]*[#*]?$/.test(asked(s)) && asked(s).replace(/\D/g, '').length >= 3,
+);
 export const isShortNumber = (s: string): boolean => /^\d{1,4}$/.test(asked(s));
 /** The number in this place, without the "?" of its sentence. */
 export function onlyNumber(text: string, t: Token): Token {

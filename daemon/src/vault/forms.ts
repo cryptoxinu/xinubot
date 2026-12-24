@@ -52,6 +52,11 @@ function luhn(raw: string): boolean {
   return sum % 10 === 0;
 }
 
+/** Groups of one length, or groups that mix letters and digits. "SUPPLY-CHAIN-DEEP" and "ACME-TEST-0300" are names. */
+const isKeyOfProduct = (groups: readonly string[]): boolean =>
+  groups.filter((g) => /\d/.test(g) && /[A-Z]/.test(g)).length >= 2 ||
+  (groups.every((g) => g.length === groups[0]!.length) && (groups.length > 3 || /\d/.test(groups.join(''))));
+
 /** Forms that prove themselves: a check digit, a prefix, a fixed layout (R-312, step 1). */
 export function forms(text: string): Found[] {
   const found: Found[] = [];
@@ -70,7 +75,7 @@ export function forms(text: string): Found[] {
     if (luhn(m[0])) add(m, 'card', 'number');
   }
   for (const m of text.matchAll(/(?<![\w-])[A-Z0-9]{4,6}(?:-[A-Z0-9]{4,6}){2,6}(?![\w-])/g)) {
-    if (!/[A-Z]/.test(m[0])) continue;
+    if (!/[A-Z]/.test(m[0]) || !isKeyOfProduct(m[0].split('-'))) continue;
     const restores = /(?:recovery|backup)[^\n.]{0,40}$/i.test(text.slice(Math.max(0, m.index - 60), m.index));
     if (restores) add(m, 'recovery', 'codes');
     else add(m, 'licence', 'key');
@@ -78,9 +83,10 @@ export function forms(text: string): Found[] {
   // The line of a passport that a machine reads.
   for (const m of text.matchAll(/(?<!\w)[A-Z0-9<]{30,44}(?!\w)/g))
     if (m[0].includes('<<')) add(m, 'identity', 'number');
-  for (const m of text.matchAll(/\bWIFI:[^\n]*?;P:([^;\n]+);/g)) add(m, 'wifi', 'password', 1);
-  for (const m of text.matchAll(/\bWIFI:[^\n]*?\bS:([^;\n]+);(?=[^\n]*\bP:)/g)) add(m, 'wifi', 'network', 1);
-  for (const m of text.matchAll(/\botpauth:\/\/[^\s]*?[?&]secret=([A-Z2-7]{16,})/gi))
+  for (const m of text.matchAll(/\bWIFI:[^\n]{0,300}?;P:([^;\n]+);/g)) add(m, 'wifi', 'password', 1);
+  for (const m of text.matchAll(/\bWIFI:[^\n]{0,300}?\bS:([^;\n]+);(?=[^\n]{0,300}\bP:)/g))
+    add(m, 'wifi', 'network', 1);
+  for (const m of text.matchAll(/\botpauth:\/\/[^\s]{0,500}?[?&]secret=([A-Z2-7]{16,})/gi))
     add(m, 'login', 'seed', 1);
   // A card as it is spoken: thirteen to nineteen digit words that pass the check.
   for (const m of text.matchAll(
