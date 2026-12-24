@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import { killOnEnd } from '../support/on-end.ts';
 import { DEVICE, type TempStore, codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
 
 const CHILD = join(import.meta.dirname, '..', 'support', 'child.ts');
@@ -22,7 +23,7 @@ function child(t: TestContext, s: TempStore, ...args: string[]): Child {
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
   const p = spawn(process.execPath, [CHILD, s.dir.root, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => p.kill('SIGKILL'));
+  killOnEnd(t, p);
   const said: string[] = [];
   createInterface(p.stdout).on('line', (l) => said.push(l));
   let errors = '';

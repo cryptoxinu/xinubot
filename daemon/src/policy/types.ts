@@ -66,6 +66,8 @@ export interface StoredFacts {
   subject: Subject | null;
   risks: Risk[];
   address?: AddressFacts;
+  /** Of `web_fetch` alone: a call with several addresses, each of which it has judged as an action of its own. */
+  eachAddress?: true;
   sink?: Sink;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
   typed?: { origin: string; text: string };
@@ -168,6 +170,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
   return {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
     ...(p.address === undefined ? {} : { address: p.address }),
+    ...(p.eachAddress === undefined ? {} : { eachAddress: p.eachAddress }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),

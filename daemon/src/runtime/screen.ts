@@ -4,12 +4,15 @@ import type { DeltaSink } from '../gateway/ports.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import type { Citations } from '../web/citations.ts';
 
 interface ScreenParts {
   store: () => Store;
   redactor: () => Redactor;
   deltas: () => DeltaSink | null;
   newId: (p: IdPrefix) => string;
+  /** Puts links in the place of the marks of sources, when something here knows them. */
+  citations?: () => Pick<Citations, 'render'> | null;
 }
 
 /** Well under what the store takes for one block, as it cleans each of them once more. */
@@ -164,7 +167,8 @@ export class Screen {
    */
   #settle(text: string): { messageId: string; blockIndex: number; block: MessageBlock }[] {
     if (text.trim() === '') return [];
-    const clean = this.#p.redactor().redact(text, 'store').text;
+    const cited = this.#p.citations?.()?.render(this.#ctx.run.id, text) ?? text;
+    const clean = this.#p.redactor().redact(cited, 'store').text;
     return pieces(clean, BLOCK).map((piece) => {
       const block: MessageBlock = { type: 'text', text: piece };
       const bytes = sizeOf(block);
