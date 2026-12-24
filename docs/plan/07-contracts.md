@@ -986,14 +986,16 @@ default that one lane alone uses is stated in that lane's brief.
 
 | Setting | Default |
 |---|---|
-| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 3 (R-246) |
+| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 3 (R-246). 1 in total while the owner's switch for a site is on, and while the list of advertising hosts is missing or broken, which is no error (spike E3) |
 | Tab idle expiry; browser exit | 2 minutes; 2 minutes after its last use, and never while the owner looks at the live view or has taken over (R-062) |
+| Restart of a browser that never rests | When it holds more than 0.5 GB with no tab open, or after 12 hours, whichever comes first; only while no run and no owner holds a lease on it. The profile, and so what is signed in, stays (spike E3) |
 | Open Chrome at a time; picture scale | 1 for each installation; 1 |
-| Known advertising and tracking hosts | Blocked in the installation's own proxy, from a list in the release; a switch for each site that the owner sets when a page breaks |
+| Known advertising and tracking hosts | Blocked in the installation's own proxy, from a list the installation fetches itself once a week, the last good one kept (L17, "From spike E3"); never shipped by us. A switch for each site that the owner sets when a page breaks |
 | Pinned challenge tabs; lifetime | 2; up to 24 hours |
 | Live-view control session | 15 minutes, renewable |
 | Accounts per site per space | 1 |
-| Browser memory limit before a watchdog restart | 1.2 GB, for spike E3 to confirm with a signed-in mail page |
+| Browser memory limit before a watchdog restart | 1.2 GB, as the sum of the physical footprints of its processes, not of their resident size. Confirmed by spike E3 with advertising hosts blocked; a signed-in mail page is measured at L17's gate |
+| Check of a new Chrome version | 5 seconds. Out of time: once more with 30 seconds. A wrong answer switches off at once (SEC-072) |
 | Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
 | Notice at the first paid search call | 1 a day for each provider |
 | Children at a time; children in total for a root; depth | 2; 6; 1 |

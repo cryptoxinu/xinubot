@@ -100,7 +100,7 @@ A row is one change and names one pull request. `Before` and `After` give metric
 | `prefix.tokens`, `prefix.tools`; `prefix.part.<name>` | at most the cap of the session type (rule 18); at most 20; each part watched against its own figure | Rules 18 and 19 | CI and live, now; each starter bot from L11 |
 | `cache.read_share` | at least 0.70 from turn 3 | `cached_read / (input + cached_read + cache_write)` on the fixed ten-turn warm trace, for each provider | CI on the scripted provider, and live, now |
 | `recall.tokens`, `recall.items` | at most 900; at most 6 | The recall block in the memory suite | CI, L12 |
-| `browser.after_exit`, `browser.over_cap` | 0 | Process list 10 minutes after the last lease or pin; limit checks | CI and host, L17 |
+| `browser.after_exit`, `browser.over_cap` | 0 | Process list 3 minutes after the last use or pin; limit checks | CI and host, L17 |
 | `recovery.double_effects`, `recovery.lost_messages`; `reconnect.lost`, `reconnect.doubled` | 0 in 100 kills; 0 in 1,000 cuts | L03's recovery suite; L02's protocol suite | CI, now |
 | `inbox.after_reconnect` | at most 2,000 ms | The scripted client, with push off | CI, now; the phone at the gate |
 | `sync.daemon_ms` | at most 1,000 ms at the 95th percentile | Rule 21: from the daemon's acceptance of a change to its frame at the last of two connected clients, while three threads stream | CI, now |

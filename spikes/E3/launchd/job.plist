@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Filled in by job.sh. Loaded from the spike's own folder, never from a LaunchAgents folder, and booted out after the step. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>xinubot.spike-e3</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/zsh</string><string>@DIR@/launchd/job.sh</string><string>inside</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>Nice</key><integer>19</integer>
+  <key>ProcessType</key><string>@TYPE@</string>
+  <key>StandardOutPath</key><string>@DIR@/data/job.log</string>
+  <key>StandardErrorPath</key><string>@DIR@/data/job.log</string>
+</dict>
+</plist>
