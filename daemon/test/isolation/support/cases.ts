@@ -218,7 +218,14 @@ export async function flood(
     }
   };
   let refused = 0;
-  while (refused === 0 && p.exitCode === null) if ((await greet(b)) !== 200) refused++;
+  const untilRefused = async (): Promise<void> => {
+    while (p.exitCode === null) {
+      // A flooded one may drop the connection before it answers. That says nothing about its limit.
+      const status = await greet(b).catch(() => undefined);
+      if (status !== undefined && status !== 200) return void refused++;
+    }
+  };
+  await untilRefused();
   // Its own owner is busy too: large pages that nobody takes hold every place there is for them.
   const thread = await b.thread('Busy');
   const work = Array.from({ length: 20 }, (_, n) => b.phone.send(thread, `${n} ${'x'.repeat(20_000)}`));
@@ -237,7 +244,9 @@ export async function flood(
     }
     slowestMs = Math.max(slowestMs, performance.now() - began);
   }
+  // Each right after a refusal of B: a busy B may let a second pass without one, and then a shared limit has room.
   for (let n = 0; n < GREETINGS; n++) {
+    await untilRefused();
     const status = await greet(a);
     if (status !== 200) findings.push(`greeting ${n} of ${a.id} was refused with ${status}`);
   }

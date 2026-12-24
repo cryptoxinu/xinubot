@@ -49,12 +49,22 @@ export class Files {
 
   /** To read it. */
   held(sha: string): Held | null {
-    return this.#uploaded(sha) ?? this.#shown(sha, (id) => this.#seen.thread(id), null);
+    return (
+      this.#uploaded(sha) ?? this.#shown(sha, (id) => this.#seen.thread(id), null) ?? this.#proposed(sha)
+    );
   }
 
   /** To name it in a thread: another thread that shows it does not count, as its labels stay there. */
   mayName(sha: string, threadId: string): boolean {
     return (this.#uploaded(sha) ?? this.#shown(sha, (id) => id === threadId, threadId)) !== null;
+  }
+
+  /** The whole text of a change that waits for the owner, or did. It may stand in no thread. */
+  #proposed(sha: string): Held | null {
+    const all = this.#r.prepare('SELECT id FROM proposals WHERE diff_blob = ?').all([sha]);
+    return all.some((p) => this.#seen.shows('proposalId', String(p['id'])))
+      ? { mediaType: 'text/plain' }
+      : null;
   }
 
   #uploaded(sha: string): Held | null {

@@ -47,15 +47,15 @@ Trial data only. No real account is connected.
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L01 | Protocol and store | todo | | | | | | | | |
-| L02 | Gateway and CLI | todo | | | | | | | | |
-| L03 | Run engine | todo | | | | | | | | |
-| L04 | Model layer | todo | | | | | | | | |
-| L05 | Native agent loop | todo | | | | | | | | |
-| L06 | Policy engine | todo | | | | | | | | |
-| L07 | Core tools | todo | | | | | | | | |
-| L08 | Mac app shell | todo | | | | | | | | |
-| L09a | Phone app, first version: chat and approvals | todo | | | | | | | | |
+| L01 | Protocol and store | done | | | | | | | | |
+| L02 | Gateway and CLI | done | | | | | | | | |
+| L03 | Run engine | done | | | | | | | | |
+| L04 | Model layer | done | | | | | | | | |
+| L05 | Native agent loop | done | | | | | | | | |
+| L06 | Policy engine | done | | | | | | | | |
+| L07 | Core tools | done | | | | | | | | |
+| L08 | Mac app shell | done | | | | | | | | |
+| L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
 | L88a | The link | todo | | | | | | | | After L02, L08 and L09a, before L09b. The library is seven days old on 2026-12-28 |
 | L88b | Our relay and the switch | todo | | | | | | | | After L88a. The relay's folder exists; the owner puts it on Railway at this gate (row 90) |
@@ -70,7 +70,7 @@ Trial data only. No real account is connected.
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
-| L11 | Bots and spaces | todo | | | | | | | | |
+| L11 | Bots and spaces | done | | | | | | | | |
 | L12 | Memory | todo | | | | | | | | |
 | L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | todo | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |

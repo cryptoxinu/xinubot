@@ -63,11 +63,19 @@ export class OwnerWords {
     const files = new Files({ store, r: t, deviceId: c.deviceId, now: clock.now() });
     for (const b of taken.blocks)
       if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
+    // A word that stops a run is heard whatever has become of the bot.
+    if (m.stops === undefined) this.#requireBot(t, m.threadId);
     const chips = this.write(t, space, taken);
     const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
     this.#devices.ownerActed(t, c.deviceId);
     return accepted;
+  }
+
+  /** A bot that was put away or removed begins nothing new. */
+  #requireBot(t: Tx, threadId: string): void {
+    const row = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+    if (row !== undefined) this.#h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
   }
 
   write(t: Tx, space: string, { items, stamp }: Taken): ReturnType<typeof writeItems> {

@@ -1,6 +1,6 @@
 == tool tool_search
 Find more tools, for example for mail, calendar, contacts or a tracker, by words for what they do. Then use tool_call.
-{"type":"object","properties":{"op":{"type":"string","enum":["search"],"description":"search(query, limit?)"},"query":{"type":"string","minLength":1,"maxLength":200},"limit":{"type":"integer","minimum":1,"maximum":8}},"required":["op"],"additionalProperties":false}
+{"type":"object","properties":{"op":{"type":"string","enum":["search"],"description":"search(query, limit?)"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":["op"],"additionalProperties":false}
 == tool tool_call
 Use a tool that tool_search found. Give its name, one of its operations and the arguments for that operation.
 {"type":"object","properties":{"op":{"type":"string","enum":["call"],"description":"call(name, operation, args)"},"name":{"type":"string"},"operation":{"type":"string"},"args":{"type":"object"}},"required":["op"],"additionalProperties":false}
@@ -76,4 +76,4 @@ busy person would miss: the meeting that moved, the reply that is still owed, th
 # What you remember
 
 Nothing yet.
-== sha256 a6dc9839697c393a6b98850746571a4caecec867796881519da3223d9cd7ff1a
+== sha256 e2dda9d3697c509c7b58824868d5d1d7e93a2ee817088558e8872e985a0c2b0b

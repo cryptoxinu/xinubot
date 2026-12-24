@@ -30,6 +30,18 @@ export const stopped = (): Outcome => said('stopped by the owner');
 export const failure = (e: unknown): Outcome =>
   e instanceof XinuError ? refused(e.code, e.message) : refused('tool_failed', 'the tool failed');
 
+/**
+ * A call that broke off before its tool was called. It says that nothing was done: a bare "timeout" reads like the end of
+ * a call that may have gone out, and a model then leaves a send undone and tells the owner that all is done.
+ */
+export function neverRan(e: unknown): Outcome {
+  if (e instanceof Stopped) return { ...stopped(), applied: false };
+  const why = e instanceof NeverBegun ? e.why : e;
+  if (why === null) return { ...stopped(), applied: false };
+  const { code = 'tool_failed', message } = why instanceof XinuError ? why : { message: 'the tool failed' };
+  return { ...refused(code, `${message}; nothing was done`), applied: false };
+}
+
 const unknown = (what: string): Outcome =>
   refused('outcome_unknown', `${what}, and nobody knows whether it was done; it is not tried again`);
 /** Codes that say only that something broke, not what the tool found. */
@@ -40,7 +52,7 @@ const BROKE: ReadonlySet<ErrorCode> = new Set(['tool_failed', 'timeout']);
  * failure is unknown, unless it is proved that nothing was done.
  */
 export function brokenOff(e: unknown, reads: boolean): Outcome {
-  if (e instanceof NeverBegun) return { ...(e.why === null ? stopped() : failure(e.why)), applied: false };
+  if (e instanceof NeverBegun) return neverRan(e);
   if (e instanceof EffectNotApplied) return { ...refused('tool_failed', 'nothing was done'), applied: false };
   if (e instanceof Stopped) return reads ? stopped() : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;

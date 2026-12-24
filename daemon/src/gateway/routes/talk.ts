@@ -36,6 +36,7 @@ export function mountTalk(p: Parts): void {
   mount<RouteInput<ThreadRequest>, ThreadAnswer>('POST /threads', {
     handle(t, { body }) {
       const { clock } = h();
+      h().optional('roster')?.require(t, body.bot, body.space);
       const id = idMaker(clock)('thr');
       const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
       t.prepare(

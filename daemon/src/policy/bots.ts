@@ -1,12 +1,6 @@
-import type { BotRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { Tx } from '../store/index.ts';
 import type { BotList } from '../gateway/ports.ts';
-
-/** The bot that every installation begins with. It stands for the list until L11 keeps one. */
-const FIRST_BOT: BotRecord = {
-  ...{ slug: 'primary', name: 'primary', state: 'active', primary: true, spaces: ['work', 'personal'] },
-};
+import type { Tx } from '../store/index.ts';
 
 /** Which bots there are, and where each of them works. */
 export class Bots {
@@ -18,7 +12,7 @@ export class Bots {
 
   /** Whether a grant for this bot may come into force: it exists, is not archived, and has this space. */
   canHold(t: Tx, bot: string, space: string): boolean {
-    const all = this.#list()?.list(t) ?? [FIRST_BOT];
+    const all = this.#list()?.list(t) ?? [];
     return all.some((b) => b.slug === bot && b.state === 'active' && b.spaces.includes(space));
   }
 

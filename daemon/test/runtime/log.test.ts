@@ -12,6 +12,7 @@ import {
   showNotes,
   withAdded,
 } from '../../src/runtime/log.ts';
+import { until } from '../support/engine-start.ts';
 import { BACKGROUND, type LoopTest, MAIN, filler, loopLab, says, textOf } from '../support/loop-lab.ts';
 import type { ScriptEvent, Turn } from '../support/scripted-provider/script.ts';
 
@@ -209,7 +210,7 @@ test('kept.first: rows that fail, or never come, hold nothing up', async (t) => 
   await x.clock.advance(31 * 60_000);
   x.script.add(says('three'));
   const run = x.say(thread, 'and again');
-  while (!asked) await new Promise((resolve) => setImmediate(resolve));
+  await until('it is asked', () => asked);
   await x.clock.advance(2_100);
   await x.settled(run);
   assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));

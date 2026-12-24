@@ -6,6 +6,7 @@ import type { Clock } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
 import type { Prefix, PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { jsonBlob, readJson } from '../tools/stored.ts';
 import { versioned } from './context.ts';
 import type { Entry } from './history.ts';
@@ -39,6 +40,12 @@ export interface Session {
   /** The last event before the newest reset: what is older belongs to another conversation. */
   fromSeq: number;
   opening: Opening | null;
+}
+
+export interface BuiltPrefix {
+  prefix: Prefix;
+  /** Of all its texts together. */
+  labels: Labels;
 }
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -81,13 +88,13 @@ export class Sessions {
     return Number(this.#p.store().readTx((r) => rowOf(r, threadId))?.['from_seq'] ?? 0);
   }
 
-  /** Builds the prefix of a new session from the files as they are now. */
-  async build(bot: string, space: string): Promise<Prefix> {
+  /** Builds the prefix of a new session from the files as they are now, with the labels that the session begins with. */
+  async build(bot: string, space: string): Promise<BuiltPrefix> {
     const { sources, harness, log } = this.#p;
     const s = sources();
     const [owner, identity, memory, indexes] = await Promise.all([
       s.owner(),
-      s.bot(bot),
+      s.bot(bot, space),
       s.memory(bot, space),
       s.indexes(bot, space),
     ]);
@@ -99,7 +106,8 @@ export class Sessions {
     };
     const { prefix, over } = assemble({ tools: s.tools(bot), texts });
     if (over.length > 0) log().info('prompt.over', { bot, parts: over.join(), ...prefix.tokens });
-    return prefix;
+    const labels = [owner, identity, memory, indexes].map((x) => x.labels).reduce(unionLabels);
+    return { prefix, labels };
   }
 
   /** Writes the row of a new session and makes it the one in force, in the caller's transaction (rule 32). */

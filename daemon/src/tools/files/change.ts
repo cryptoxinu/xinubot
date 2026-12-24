@@ -1,0 +1,122 @@
+import type { JsonObject } from '@xinu/proto';
+import type { FileRecord } from '../../engine/workspace.ts';
+import { XinuError } from '../../errors.ts';
+import type { Resolved } from '../paths/guard.ts';
+import type { ToolContext, ToolResult } from '../types.ts';
+import { type Edit, applyEdits, diffOf } from './edit.ts';
+import { sha256 } from './hash.ts';
+import { isPage, withoutOutward } from './outward.ts';
+import { type FileParts, bytes, facts, joined, nameOf, writable } from './parts.ts';
+import { textOf } from './read.ts';
+import { present, replaceFile, requireUnchanged } from './safe-write.ts';
+
+export interface WriteArgs {
+  path: string;
+  content: string;
+  expectedSha256?: string;
+}
+export interface EditArgs {
+  path: string;
+  edits: Edit[];
+  expectedSha256: string;
+}
+
+/** What a write or an edit would do, worked out from what stands there now. Nothing is changed by it. */
+export interface Change {
+  at: Resolved;
+  old: string | null;
+  next: Uint8Array;
+  sha256: string;
+  replacements?: number;
+  /** Outward references that were taken out of a page (S1). */
+  removed: number;
+  /** What the owner reads. */
+  diff: string;
+  record: Pick<FileRecord, 'origin' | 'labels'>;
+}
+
+export async function planChange(
+  p: FileParts,
+  args: WriteArgs | EditArgs,
+  ctx: ToolContext,
+): Promise<Change> {
+  const at = writable(p, args.path, ctx.runId);
+  if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp')
+    throw new XinuError('invalid_argument', `${args.path} is a folder; name a file in it`);
+  const now = await present(at.real);
+  if ('edits' in args && now === null) throw new XinuError('not_found', `there is nothing at ${args.path}`);
+  requireUnchanged(now, args.expectedSha256, args.path);
+  const before = now === null ? null : textOf(now.data);
+  if ('edits' in args && before === null)
+    throw new XinuError('invalid_argument', `${args.path} is no text, so it cannot be edited`);
+  const made = 'edits' in args ? applyEdits(before ?? '', args.edits) : { text: args.content };
+
+  const context = p.labels(ctx.threadId);
+  const was =
+    now === null || at.inWorkspace === undefined ? null : p.workspaces.labelsOf(ctx.runId, at.inWorkspace);
+  const labels = joined([context, ...('edits' in args && was !== null ? [was.labels] : [])]);
+  // A page that a stranger had a word in could tell the outside that it was opened (S1).
+  const cleaned =
+    labels.untrusted && isPage(at.real, made.text)
+      ? withoutOutward(made.text)
+      : { text: made.text, removed: 0 };
+  const next = bytes(cleaned.text);
+  return {
+    ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next), removed: cleaned.removed },
+    ...('replacements' in made ? { replacements: made.replacements } : {}),
+    diff:
+      now !== null && before === null ? 'It replaces a file that is no text.' : diffOf(before, cleaned.text),
+    // A stranger's file stays one, whatever part of it is edited.
+    record: { labels, origin: 'edits' in args && was?.origin === 'untrusted' ? 'untrusted' : 'agent' },
+  };
+}
+
+export const targetOfChange = (p: FileParts, c: Change, space: string): JsonObject => {
+  const folder = p.folders.list(space).find((f) => f.id === c.at.folderId);
+  return {
+    ...{ path: c.at.real, folderId: c.at.folderId ?? '', relPath: relativeTo(folder?.path, c.at.real) },
+    ...{ oldSha256: c.old, newSha256: c.sha256 },
+  };
+};
+const relativeTo = (root: string | undefined, real: string): string =>
+  root === undefined ? real : real.slice(root.length + 1);
+
+export async function makeChange(
+  p: FileParts,
+  args: WriteArgs | EditArgs,
+  ctx: ToolContext,
+): Promise<ToolResult> {
+  const c = await planChange(p, args, ctx);
+  const allowed = ctx.approved?.target;
+  if (c.at.inWorkspace === undefined && allowed === undefined)
+    throw new XinuError('policy_blocked', 'this write was not allowed');
+  if (
+    allowed !== undefined &&
+    (allowed['path'] !== c.at.real || allowed['oldSha256'] !== c.old || allowed['newSha256'] !== c.sha256)
+  )
+    throw new XinuError(
+      'conflict',
+      `${args.path} is not what it was when this was allowed. Read it again; nothing was changed`,
+    );
+  p.room();
+  if (c.at.inWorkspace !== undefined)
+    p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
+  await replaceFile(c.at.real, c.next, { old: c.old, folders: true });
+  return {
+    origin: 'system',
+    content: facts({
+      ...{ path: nameOf(c.at), sha256: c.sha256 },
+      ...(c.replacements === undefined ? { created: c.old === null } : { replacements: c.replacements }),
+      ...(c.removed === 0
+        ? {}
+        : {
+            removed: c.removed,
+            note: 'Scripts and whatever the page would load from outside were taken out, because this conversation holds text of others. Put pictures and styles into the file itself.',
+          }),
+    }),
+    receipt: {
+      ...{ level: 'read_back', at: ctx.clock.now() },
+      ref: { path: c.at.real, sha256: c.sha256 },
+    },
+  };
+}

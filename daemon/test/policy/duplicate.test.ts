@@ -76,6 +76,7 @@ test('duplicate.table', async (t) => {
     await t.test(`after ${source}`, async (t) => {
       const p = await start(t);
       // Another run, of another bot, in another thread.
+      p.item('bot_permission', 'other.tools.allow', ['fixture_send']);
       const old = await p.atWork({ thread: p.thread('work', 'other') });
       const { action } = await p.propose(old.ctx, first(p));
       const a = p.action(action?.id ?? '');
