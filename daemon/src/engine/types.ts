@@ -360,8 +360,11 @@ export interface PauseSwitch {
    * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
    */
   write(t: Tx, on: boolean, by: string): void;
-  /** After the commit, also of a repeated operation: ends what runs, within two seconds of `begin`. */
-  after(on: boolean): Promise<void>;
+  /**
+   * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed: when
+   * it is on, what runs has ended within two seconds of `begin`.
+   */
+  after(): Promise<void>;
 }
 
 export type LeaseKind = LeaseRecord['kind'];

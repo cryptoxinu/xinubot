@@ -83,12 +83,12 @@ export class Lookups {
     }
     return e.store.tx((t) => {
       const a = readAction(t, id);
-      if (a.state === 'unconfirmed') noteUnknown(t, a);
+      if (a.state === 'unconfirmed') noteUnknown(t, a, 'outcome_unknown');
       return a;
     });
   }
 
-  /** Every unknown result that has no card yet: at the start, after a resume, and when a run ended in the middle. */
+  /** Every unknown result that was not looked up to the end: at the start, after a resume, and when a run ended in the middle. */
   pass(): void {
     const open = this.#e.store.readTx((r) => unknownActions(r));
     for (const a of open) {

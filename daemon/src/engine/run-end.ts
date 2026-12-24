@@ -8,26 +8,38 @@ import type { Action, Run } from './types.ts';
 export interface End {
   state: EndState;
   reason?: string;
-  /** Also what the owner wrote and the run has not read counts as read: the owner has stopped it. */
-  readAll?: true;
+  /** Up to this event all that the owner wrote counts as read, instead of up to where the run last looked. */
+  readTo?: number;
 }
+/** For `readTo`: whatever there is. */
+export const ALL_READ = Number.MAX_SAFE_INTEGER;
 
 /** Allowed without the owner, so only the run that asked may send it. */
-export const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a);
+const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a);
+
+/**
+ * Ends the live actions of a run and the steps it was in the middle of; the only place that does. What waits for the owner
+ * on a card stays. `ends`: the run is over. `winds_down`: it was cancelled and its worker still ends its step. `goes_on`:
+ * another worker takes it over, and only what the last one was allowed to send is void.
+ */
+export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' | 'goes_on'): void {
+  for (const a of actionsWhere(t, "run_id = ? AND state IN ('proposed', 'approved')", [run.id]))
+    if (byPolicy(a) || (how !== 'goes_on' && !sentByEngine(a))) e.states.supersede(t, a.id, 'run_ended');
+  if (how !== 'winds_down')
+    t.prepare(
+      "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
+    ).run([...[e.clock.now(), run.id]]);
+}
 
 /** Ends a run with everything that hangs on it, in one transaction. */
 export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
   const now = e.clock.now();
   const unknown = actionsWhere(t, "run_id = ? AND state = 'unconfirmed'", [run.id]).length > 0;
   // First, so that no hook and no parent sees an ended run with a live action.
-  for (const a of actionsWhere(t, "run_id = ? AND state IN ('proposed', 'approved')", [run.id]))
-    if (!sentByEngine(a) || byPolicy(a)) e.states.supersede(t, a.id, 'run_ended');
-  t.prepare(
-    "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
-  ).run([...[now, run.id]]);
+  endWork(e, t, run, 'ends');
   e.budget.settleLeft(t, run.id);
   e.leases.endOf(t, run.id);
-  const unread = readBefore(t, run, end.readAll === true || run.state === 'queued');
+  const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
   const ended = moveRun(t, run, unknown ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {
@@ -42,20 +54,18 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
 }
 
 /**
- * Marks as read what was there when the run last looked. What came later stays for the next run; true when there is
+ * Marks as read what the owner had written up to that event. What came later stays for the next run; true when there is
  * some. So a run that fails before it reads anything does not start again for ever.
  */
-function readBefore(t: Tx, run: Run, all: boolean): boolean {
-  const later = all
-    ? []
-    : t
-        .prepare(
-          `SELECT json_extract(payload, '$.message.id') AS id FROM events
-           WHERE thread_id = ? AND seq > ? AND type = 'message.created'
-             AND json_extract(payload, '$.message.role') = 'owner'`,
-        )
-        .all([run.threadId, run.inputSeq])
-        .map((r) => r['id']);
+function readUpTo(t: Tx, run: Run, seq: number): boolean {
+  const later = t
+    .prepare(
+      `SELECT json_extract(payload, '$.message.id') AS id FROM events
+       WHERE thread_id = ? AND seq > ? AND type = 'message.created'
+         AND json_extract(payload, '$.message.role') = 'owner'`,
+    )
+    .all([run.threadId, seq])
+    .map((r) => r['id']);
   t.prepare(
     `UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL
        AND id NOT IN (SELECT value FROM json_each(?))`,

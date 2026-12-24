@@ -9,7 +9,7 @@ import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
 import { byOwner, sentByEngine, specOf } from './registry.ts';
-import { epochOf, isBlanked, isPaused, readAction } from './rows.ts';
+import { epochOf, findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import {
   type Action,
   type EffectCall,
@@ -306,10 +306,20 @@ export class StoredEffects implements Effects {
     }
   }
 
-  /** Nothing sends it by itself any more: a draft's card offers "Send now", any other "Ask again" (rule 32). */
+  /**
+   * Nothing sends it by itself any more (rule 32). A draft's card offers "Send now". Any other expires, and since the owner
+   * had said yes, a card says that it was not done.
+   */
   holdBack(t: Tx, a: Action): void {
-    if (!sentByEngine(a)) this.#e.states.expire(t, a.id);
-    else if (a.undoUntil !== undefined) this.#e.states.hold(t, a.id);
+    if (!sentByEngine(a)) {
+      this.#e.states.expire(t, a.id, 'held');
+      const run = findRun(t, a.runId);
+      putNotice(t, {
+        ...{ code: 'approval_lapsed', actionId: a.id, runId: a.runId, actions: ['open', 'ack'] },
+        text: 'You approved this, but Xinu Bot could not do it then. It was not done, and it will not happen by itself.',
+        ...(run === null ? {} : { threadId: run.threadId }),
+      });
+    } else if (a.undoUntil !== undefined) this.#e.states.hold(t, a.id);
   }
 
   auditFailed(): void {

@@ -5,7 +5,7 @@ import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { stepLimit } from './limits.ts';
 import { automationGate } from './registry.ts';
-import { actionsWhere, isPaused, readRun, runsWhere } from './rows.ts';
+import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
 import { type StoredInput, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
@@ -234,6 +234,8 @@ export class Workers {
     }
     // An effect that the worker did not wait for still gets its receipt.
     while (h.effects.size > 0) await Promise.allSettled(h.effects);
+    // Stopped with the daemon and not by anybody's wish: the next start goes on with it.
+    if (this.#e.stopping && h.verdict === undefined) return;
     if (this.#held.get(h.run.id) !== h) return;
     this.#finish(h, outcome, 0);
   }
@@ -366,10 +368,15 @@ export class Workers {
     return this.#held.get(runId)?.abort.signal;
   }
 
+  /** At a stop of the daemon: each worker and each of its effects hears of it at once. No run ends by this. */
+  abortAll(): void {
+    for (const h of this.#held.values()) h.abort.abort(new LeaseLost());
+  }
+
   /** The run cannot know what its own effect did, so it ends (rule 15). */
   unknownEffect(runId: string): void {
     const h = this.#held.get(runId);
-    if (h === undefined) return;
+    if (h === undefined || this.#e.stopping) return;
     h.unknown = true;
     h.abort.abort(new LeaseLost());
     this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
@@ -458,10 +465,4 @@ function takeInputs(t: Tx, runId: string): InputEvent[] {
   writeInputs(t, runId, []);
   t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
-}
-
-/** The runs below this one that have not ended, the deepest first. */
-export function activeBelow(t: Pick<Tx, 'prepare'>, run: Run): Run[] {
-  const below = runsWhere(t, "parent_id = ? AND state IN ('queued', 'running', 'needs_owner')", [run.id]);
-  return below.flatMap((child) => [...activeBelow(t, child), child]);
 }
