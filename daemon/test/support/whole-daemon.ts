@@ -280,7 +280,7 @@ export async function wholeDaemon(
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
     later: (ms) => void (passed += ms),
-    stop: () => running.stop(),
+    stop,
     signIn: () =>
       store.tx((tx) => {
         if (phone.approve !== null) signIns(tx, signerOf(phone.id, phone.approve));

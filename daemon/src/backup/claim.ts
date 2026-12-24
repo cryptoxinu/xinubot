@@ -31,21 +31,46 @@ export function installIdIn(t: Tx, now: number): string {
   return id;
 }
 
-export type Holder = 'ours' | 'taken';
+export interface Holder {
+  /** `taken`: another Mac has restored from here. */
+  is: 'ours' | 'taken';
+  /** When a second copy of this installation was turned away here. */
+  twin: number | null;
+}
 /**
  * Reads who may write here (rule 34), and says so for us when it is free or was held by an install before ours. `taken`:
- * another one with an epoch as high as ours has restored from here, so this Mac has been replaced.
+ * another one with an epoch as high as ours has restored from here, so this Mac has been replaced. `anew`: the owner
+ * has just chosen this Mac, so what was said of a second copy is over.
  */
 export async function claimPlace(
   place: SealedPlace,
   me: { installId: string; epoch: number },
   now: number,
+  anew: boolean,
 ): Promise<Holder> {
   const { claim, stated } = await readHolder(place);
-  if (claim !== null && claim.installId !== me.installId && claim.epoch >= me.epoch) return 'taken';
-  if (!stated || claim?.installId !== me.installId || claim.epoch !== me.epoch)
+  if (claim !== null && claim.installId !== me.installId && claim.epoch >= me.epoch)
+    return { is: 'taken', twin: null };
+  const isNew = !stated || claim?.installId !== me.installId || claim.epoch !== me.epoch;
+  if (isNew || (anew && claim.twin !== undefined)) {
     await place.putText('claim.age', JSON.stringify({ ...me, at: now } satisfies Claim));
-  return 'ours';
+    return { is: 'ours', twin: null };
+  }
+  return { is: 'ours', twin: claim.twin ?? null };
+}
+
+/** For the first copy, which reads it at its next run. It is the last thing that a second copy writes there. */
+export async function noteTwin(
+  place: SealedPlace,
+  me: { installId: string; epoch: number },
+  now: number,
+): Promise<void> {
+  const { claim } = await readHolder(place);
+  if (claim?.twin === undefined)
+    await place.putText(
+      'claim.age',
+      JSON.stringify({ ...me, at: claim?.at ?? now, twin: now } satisfies Claim),
+    );
 }
 
 /**

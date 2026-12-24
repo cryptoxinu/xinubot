@@ -85,6 +85,34 @@ test('ledger.order: a transaction that is undone leaves its line, and then the c
   assert.equal(x.meta('ledger_n'), '1');
 });
 
+test('ledger.own_purge: a part that purges by itself has its line in the same transaction, and its work is done when that is undone', async (t) => {
+  const x = await ledgerLab(t);
+  const again: string[] = [];
+  x.ledger.onPurged('itm_', {
+    entries: () => [],
+    again: (_, e, line) => void again.push(`${e.tombstoneId} ${e.refs.join()} ${line.n}`),
+  });
+  x.p.tx((tx) => {
+    const { n, proof } = x.ledger.purged(tx, TOMB(1), ['itm_1']);
+    assert.deepEqual([n, x.lines().length], [1, 1], 'on the disk before anything goes');
+    assert.deepEqual(proof, x.ledger.proof(TOMB(1)));
+  });
+  await rest();
+  assert.ok(x.backups.told.includes('halt'), 'no plain copy of it stays');
+  assert.deepEqual([again, x.meta('ledger_n')], [[], '1']);
+  assert.throws(
+    () =>
+      x.p.tx((tx) => {
+        x.ledger.purged(tx, TOMB(2), ['itm_2']);
+        throw new Error('the disk is full');
+      }),
+    /full/,
+  );
+  await rest();
+  assert.deepEqual([again, x.meta('ledger_n')], [[`${TOMB(2)} itm_2 2`], '2']);
+  assert.deepEqual(x.purger.again, [], 'the purger of memory is not asked');
+});
+
 test('ledger.no_content: no text, name or reason is in any byte of it', async (t) => {
   const x = await ledgerLab(t);
   const message = x.message('canary-text');
@@ -116,6 +144,7 @@ test('ledger.first_start: a ledger that never was is built from the database, wi
   assert.equal(isPaused(x), false);
   assert.equal(x.ledger.state(), 'ok');
   assert.deepEqual([x.meta('ledger_n'), x.ledger.head()], ['3', 3]);
+  assert.equal(x.meta('ledger_rebuilt'), null, 'nothing was lost, so old sets may go as ever');
 });
 
 test('ledger.union: a torn end, a shortened, a changed and a lost file all heal, and no number is used twice', async (t) => {
@@ -129,6 +158,7 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
   await x.p.crash(() => appendFileSync(x.path, '{"n":4,"prev":"ab'));
   assert.deepEqual([ids(), isPaused(x)], [all, false], 'a torn end was never told to anybody');
   assert.equal(readFileSync(x.path, 'utf8'), whole);
+  assert.equal(x.meta('ledger_rebuilt'), null);
 
   const damage: [string, () => void, string[]][] = [
     [
@@ -147,12 +177,14 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
     await x.p.crash((db) => {
       db.exec("UPDATE meta SET value = '0' WHERE key = 'paused'");
       db.exec("UPDATE meta SET value = '3' WHERE key = 'ledger_n'");
+      db.exec("DELETE FROM meta WHERE key = 'ledger_rebuilt'");
       writeFileSync(x.path, whole);
       spoil();
     });
     assert.deepEqual(ids(), wanted, name);
     assert.equal(isPaused(x), true, `${name}: the owner looks first`);
     assert.equal(x.ledger.state(), 'corrupt');
+    assert.equal(x.meta('ledger_rebuilt'), '2', `${name}: the next two runs remove no set`);
     assert.equal(x.purger.again.length, 3, `${name}: all of it is done again`);
     await x.ledger.exchange(new LedgerPlace().place);
     assert.equal(x.ledger.state(), 'ok');
@@ -272,6 +304,12 @@ test('ledger.trust_lines: what ended stays ended in a copy from before, and a sw
   await x.p.crash();
   assert.equal(x.p.port('hostApproval').allowed(), true, 'the owner signed it on again after that line');
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 1);
+  // Also when the file is damaged elsewhere and every line is gone through again.
+  const [first = '', ...rest] = readFileSync(x.path, 'utf8').split('\n');
+  await x.p.crash(() => writeFileSync(x.path, [`${first}?`, ...rest].join('\n')));
+  assert.equal(x.meta('ledger_rebuilt'), '2');
+  assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 1);
+  assert.equal(x.p.port('hostApproval').allowed(), true);
   hostOff(x);
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 2, 'each time has its own line');
 });

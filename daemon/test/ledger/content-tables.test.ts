@@ -16,7 +16,13 @@ const GOES: Record<string, Record<string, string>> = {
     proposals: 'target diff source diff_blob change',
   },
   'the conversation and what was done in it (L12, by the calls of the store)': {
-    ...{ threads: 'title', events: 'payload', messages: 'blocks', cards: 'body', client_ops: 'response' },
+    ...{
+      threads: 'title',
+      events: 'payload',
+      messages: 'blocks',
+      cards: 'body fallback',
+      client_ops: 'response',
+    },
     ...{ owner_state: 'value', sessions: 'prefix_blob observation_blob', steps: 'result_blob' },
     ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint' },
     ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
@@ -27,6 +33,16 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
     ...{ policy_items: 'value signature', outward_text: 'origin learned_from', audit_log: 'body salt' },
   },
+  // "Don't keep that" empties an item and its versions in its own transaction, and a line of the ledger does it again.
+  'the vault, by its own purge (L80, `forget`)': {
+    ...{ vault_items: 'title person places hint plain', vault_takes: 'said' },
+    ...{ vault_versions: 'envelope host_wrap blob hint plain', vault_files: 'path stand_in kept' },
+  },
+  // The tables came with other lanes, and the list of what L12 purges names them at its join.
+  'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
+    ...{ views: 'title body name', view_revs: 'body change', view_state: 'state' },
+    kept_files: 'path temporary old_blob',
+  },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
   },
@@ -36,11 +52,9 @@ const GOES: Record<string, Record<string, string>> = {
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */
 const COMING: Record<string, string> = {
-  kept_files:
-    'L42a: `path` and `old_blob` are both content; a purge of a chat, a bot or a space drops the row and its reference',
   vectors: 'L12: `v`, which goes with its row by a trigger',
   ...Object.fromEntries(
-    ['views', 'view_revs', 'view_state', 'view_examples', 'view_bundles'].map((name) => [
+    ['view_examples', 'view_bundles'].map((name) => [
       name,
       'L90a: all of it is content, purged by bot, space and source',
     ]),
@@ -80,16 +94,16 @@ test('purge.content_tables: somebody is named for every column that holds someth
 });
 
 test('purge.content_tables: a new table, a new column and a file under another mark are found', () => {
-  const kept_files = {
-    columns: { id: { mark: 'metadata' }, path: { mark: 'content' }, old_blob: { mark: 'metadata' } },
+  const view_bundles = {
+    columns: { id: { mark: 'metadata' }, body: { mark: 'content' }, page_blob: { mark: 'metadata' } },
   };
   const tasks = { columns: { ...store.tables.tasks.columns, note: { mark: 'content' } } };
-  const { unnamed, gone } = compare({ ...store.tables, kept_files, tasks });
+  const { unnamed, gone } = compare({ ...store.tables, view_bundles, tasks });
   assert.deepEqual(
     unnamed.map((l) => l.split(':')[0]),
-    ['tasks.note', 'kept_files.path', 'kept_files.old_blob'],
+    ['tasks.note', 'view_bundles.body', 'view_bundles.page_blob'],
   );
-  assert.ok(unnamed[2]?.includes('drops the row and its reference'));
+  assert.ok(unnamed[2]?.includes('L90a'));
   assert.deepEqual(gone, []);
   const less = Object.fromEntries(Object.entries(store.tables).filter(([table]) => table !== 'threads'));
   assert.deepEqual(compare(less).gone, ['threads.title']);

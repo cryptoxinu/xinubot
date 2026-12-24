@@ -1,10 +1,11 @@
 import type { MemoryLedgerEntry } from '../../src/ledger/entries.ts';
 import type { Purger, RevocationLedger } from '../../src/ledger/port.ts';
+import { dropRef } from '../../src/store/blob-rows.ts';
 import { type Store, openOf } from '../../src/store/index.ts';
 
 /**
- * Stands for memory (L12), with messages as its only place: a purge blanks them, a forget hides them, an undo shows
- * them again. As the real one it notes a tombstone first, asks for its line, and only then removes; and a repeat of what
+ * Stands for memory (L12), with messages and their files as its only place: a purge blanks them and lets their files go,
+ * a forget hides them, an undo shows them again. As the real one it notes a tombstone first, asks for its line, and only then removes; and a repeat of what
  * it knows ends the work without a new tombstone.
  */
 export class FakePurger implements Purger {
@@ -72,9 +73,15 @@ export class FakePurger implements Purger {
     const visible = e.kind === 'forget' ? '0' : '1';
     this.#store().tx((t) => {
       for (const ref of e.refs)
-        if (e.kind === 'purge')
-          openOf(t).db.prepare("UPDATE messages SET blocks = '[]' WHERE id = ?").run([ref]);
-        else
+        if (e.kind === 'purge') {
+          const { db } = openOf(t);
+          const files = db.prepare(
+            `SELECT json_extract(b.value, '$.blob') AS sha256 FROM messages m, json_each(m.blocks) b
+             WHERE m.id = ? AND json_extract(b.value, '$.blob') IS NOT NULL`,
+          );
+          for (const { sha256 } of files.all([ref])) dropRef(db, String(sha256));
+          db.prepare("UPDATE messages SET blocks = '[]' WHERE id = ?").run([ref]);
+        } else
           t.prepare(
             `INSERT INTO meta (key, value, created_at) VALUES (?, ?, 0)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value`,

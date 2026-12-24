@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { readCommit } from '../../src/bots/git/commits.ts';
 import { Objects } from '../../src/bots/git/objects.ts';
@@ -311,4 +311,59 @@ test('home.pack_round_trip', async (t) => {
   assert.ok(
     new Home({ store: () => b.store, clock: b.clock, newId: b.newId, root: b.root, room: () => true }),
   );
+});
+
+test('home.pack_round_trip: what the owner made by hand travels under its names, and git reads the bundle', async (t) => {
+  const [a, b, c] = [homeStart(t), homeStart(t), homeStart(t)];
+  const { commit } = await a.edit({ path: NOTE, text: 'ours\n' });
+  // Two lines of work and their merge, which stands in no branch.
+  const git = (...args: string[]): string => gitIn(a.root, ...args);
+  git('checkout', '-q', '--detach');
+  const made = (text: string, path = NOTE): string => {
+    writeFileSync(join(a.root, path), text);
+    git('add', '--', path);
+    git('commit', '-qm', text.trim());
+    return git('rev-parse', 'HEAD');
+  };
+  const one = made('one\n');
+  git('checkout', '-q', commit);
+  const two = made('two\n', SOUL);
+  git('merge', '-q', '--no-edit', one);
+  const merge = git('rev-parse', 'HEAD');
+  git('checkout', '-q', 'main');
+  git('update-ref', `refs/xinu/kept/${merge}`, merge);
+  git('update-ref', `refs/xinu/done/${two}`, two);
+  // One whose commit is gone: git cannot read it either, and it ends no backup.
+  const nowhere = 'e'.repeat(40);
+  writeFileSync(join(a.root, '.git/refs/xinu/kept', nowhere), `${nowhere}\n`);
+
+  const bundle = await a.home.exportAt(commit);
+  await importInto(b.root, bundle, commit);
+  const names = gitIn(b.root, 'for-each-ref', '--format=%(refname) %(objectname)');
+  assert.deepEqual(names.split('\n'), [
+    `refs/heads/main ${commit}`,
+    `refs/xinu/done/${two} ${two}`,
+    `refs/xinu/kept/${merge} ${merge}`,
+  ]);
+  assert.equal(gitIn(b.root, 'fsck', '--strict', '--no-dangling'), '');
+  assert.equal(gitIn(b.root, 'show', `${merge}:${NOTE}`), 'one');
+  assert.equal(gitIn(b.root, 'status', '--porcelain'), '');
+  const file = join(dirname(b.root), 'home.bundle');
+  writeFileSync(file, bundle);
+  assert.match(gitIn(b.root, 'bundle', 'verify', file), /complete history/);
+
+  // A set of before has the pack alone.
+  const end = Buffer.from(bundle).indexOf('\n\n');
+  await importInto(c.root, bundle.subarray(end + 2), commit);
+  assert.equal(gitIn(c.root, 'rev-parse', 'main'), commit);
+  // A name that is none of ours, or a branch at another commit, is no bundle of ours.
+  const text = Buffer.from(bundle).toString('latin1');
+  for (const other of [
+    text.replace('refs/xinu/done/', 'refs/xinu/else/'),
+    text.replace(`${commit} refs/heads/main`, `${two} refs/heads/main`),
+  ])
+    await assert.rejects(
+      importInto(join(c.root, 'x'), Buffer.from(other, 'latin1'), commit),
+      codeIs('tool_failed'),
+    );
 });

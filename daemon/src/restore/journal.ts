@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { reasonOf } from '../backup/destination.ts';
 import type { BackupManifest } from '../backup/manifest.ts';
+import { isDigest } from '../backup/set.ts';
 import type { Check } from '../backup/service.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
@@ -45,6 +46,15 @@ export interface Journal {
   error?: string;
   /** Of a rollback. Null: the database could not be read. */
   accounts?: AccountNote[] | null;
+  /** The owner's word, written by Xinu Host: go on without these files of `restore/staging/lost.json`, by name. */
+  without?: string[];
+}
+
+/** A file that a restore cannot bring back. */
+export interface LostFile {
+  plain: string;
+  /** What lies there under its name does not open; null: it was damaged before the set was made. */
+  stored: string | null;
 }
 
 /** What the steps before the database is opened found, for the ones after it. No key and no text. */
@@ -54,6 +64,8 @@ export interface Found {
   setAt: number;
   epoch: number;
   ledgerN: number;
+  /** The purges that the set knows; null: of a snapshot, whose numbers are those of the ledger here. */
+  purges: string[] | null;
   auditHead: BackupManifest['auditHead'];
   homeCommit: string;
   /** The public halves of the keys that signed for this data before. */
@@ -61,9 +73,13 @@ export interface Found {
   /** The highest epoch that was claimed at the destination. */
   claimEpoch: number;
   ledgerCopy: 'ok' | 'missing';
-  /** By name in `blobs/`. `tried`: how many were opened. */
+  /** By name in `blobs/`. */
   blobs: string[];
-  tried: number;
+  /** Not among `blobs`. */
+  lost: LostFile[];
+  /** Of `blobs`, those that were opened. `kept`: they were in staging, and go into place. */
+  opened: string[];
+  kept: boolean;
   /** The digest of the database as it goes into place. */
   database: string;
   checks: Check[];
@@ -95,7 +111,8 @@ export class RestoreFiles {
       isCount(j['minEpoch']) &&
       isCount(j['startedAt']) &&
       STEPS.some((s) => s === j['step']) &&
-      (j['accounts'] === undefined || j['accounts'] === null || Array.isArray(j['accounts']));
+      (j['accounts'] === undefined || j['accounts'] === null || Array.isArray(j['accounts'])) &&
+      (j['without'] === undefined || (Array.isArray(j['without']) && j['without'].every(isDigest)));
     // It is never guessed at: what is half in place would be taken for a whole system.
     if (!right)
       throw new XinuError('tool_failed', 'the journal of the restore cannot be read', {

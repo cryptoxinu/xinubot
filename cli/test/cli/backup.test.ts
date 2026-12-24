@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { deriveBundle } from '../../../daemon/src/backup/recovery-key.ts';
 import { setsIn } from '../../../daemon/test/support/backup-lab.ts';
 import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
@@ -61,8 +63,22 @@ test('cli.backup: makes a backup, checks it, tries it, and says what is not good
     assert.ok(said.includes(words), `${words} is not in ${said}`);
   assert.ok(!said.includes(key.macKey) && !said.includes(key.ageIdentity));
 
+  // A file that is damaged on this Mac: the backup is made, and says so.
+  const lost = Buffer.from('the harbour');
+  await d.phone.raw('POST', '/blobs', new Uint8Array(lost), { headers: { 'content-type': 'text/plain' } });
+  const file = { type: 'attachment', blob: sha256Hex(lost), name: 'a.txt', mediaType: 'text/plain' };
+  const blocks = [{ ...file, size: lost.length, inputKind: 'attached' }] as unknown as Json;
+  await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
+  rmSync(join(d.root, 'blobs', sha256Hex(lost)));
+  const without = await xinu.run(['backup', 'run']);
+  assert.equal(without.exit, 0, without.err);
+  assert.match(without.out, /done: .*, but something in it or on this Mac is damaged/);
+  const lacks = await xinu.run(['backup', 'status']);
+  assert.equal(lacks.exit, 1);
+  assert.match(lacks.out, /damaged files that no backup has: 1/);
+
   // One byte.
-  const path = join(disk, 'sets', set, 'manifest.age');
+  const path = join(disk, 'sets', setsIn(disk).at(-1) ?? '', 'manifest.age');
   const bytes = readFileSync(path);
   bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
   writeFileSync(path, bytes);

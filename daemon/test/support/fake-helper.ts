@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { join } from 'node:path';
 import { type Duplex, duplexPair } from 'node:stream';
 import {
   type ErrorCode,
@@ -13,7 +14,6 @@ import {
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
-import { join } from 'node:path';
 import { FolderDestination } from '../../src/backup/folder-destination.ts';
 import { XinuError } from '../../src/errors.ts';
 import { FakeVault, VaultRefusal } from './fake-vault.ts';

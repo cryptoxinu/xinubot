@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Checked, checkChain } from '../audit/chain.ts';
 import { importInto } from '../bots/transfer.ts';
 import { XinuError, diskError } from '../errors.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
-import { trouble } from './destination.ts';
+import { reasonOf, trouble } from './destination.ts';
 import type { KeyBundle } from './recovery-key.ts';
 import { type SealedFile, checkTag, openBytes, openFile, sealBytes, sealFile, withTag } from './seal.ts';
 import { type CopyFacts, checkCopy, cleanCopy, readFacts } from './snapshot.ts';
+import { type Whereabouts, whereaboutsIn } from './whereabouts.ts';
 
 /** What takes processor time in a backup or a restore. It runs in a thread of its own, so that the daemon answers. */
 export interface Work {
@@ -21,6 +23,10 @@ export interface Work {
   openText(p: { from: string; key: KeyBundle; most: number }): Promise<string>;
   /** Null when there is no such file. */
   digest(p: { path: string }): Promise<string | null>;
+  /** Of files of `blobs/`, those that are not as their names and sizes say. `read`: these are read whole. */
+  unsound(p: { dir: string; files: { sha256: string; size: number }[]; read: string[] }): Promise<string[]>;
+  /** What the owner knows these files as, from a database that nobody has open. */
+  whereabouts(p: { path: string; files: string[] }): Whereabouts[];
   /** Reads a whole database that nobody has open, and every row of its audit log. It changes nothing. */
   examine(p: { path: string }): { facts: CopyFacts; audit: Checked };
   /** Makes `home/` out of its history, with every object read. */
@@ -28,11 +34,18 @@ export interface Work {
 }
 
 export const work: Work = {
-  clean: ({ path }) => cleanCopy(path),
+  clean({ path }) {
+    try {
+      return cleanCopy(path);
+    } catch (e) {
+      throw reasonOf(e) === 'database_damaged' ? trouble('copy_damaged') : e;
+    }
+  },
   seal: ({ from, to, key }) => sealFile(from, to, key),
   async sealBlob({ from, to, sha256, key }) {
-    const made = await sealFile(from, to, key).catch((e: unknown) => {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw trouble('blob_missing');
+    const made = await sealFile(from, to, key).catch(async (e: unknown) => {
+      // A bad place on the disk fails on reading, and is then no trouble of the file that is written.
+      if (!(await isSound(from, sha256))) throw trouble('blob_missing');
       throw e;
     });
     if (made.plainSha256 !== sha256) throw trouble('blob_missing');
@@ -42,14 +55,32 @@ export const work: Work = {
   sealText: ({ text, to, key }) => sealBytes(Buffer.from(withTag(text, key)), to, key),
   openText: async ({ from, key, most }) => checkTag(await openBytes(from, key, most), key),
   async digest({ path }) {
-    const hash = createHash('sha256');
     try {
-      for await (const part of createReadStream(path)) hash.update(part as Buffer);
+      return await digestOf(path);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw diskError(e);
     }
-    return hash.digest('hex');
+  },
+  async unsound({ dir, files, read }) {
+    const whole = new Set(read);
+    const found: string[] = [];
+    for (const { sha256, size } of files) {
+      const path = join(dir, sha256);
+      const right =
+        statSync(path, { throwIfNoEntry: false })?.size === size &&
+        (!whole.has(sha256) || (await isSound(path, sha256)));
+      if (!right) found.push(sha256);
+    }
+    return found;
+  },
+  whereabouts({ path, files }) {
+    const db = openDatabase(path, { waitMs: 0, readOnly: true });
+    try {
+      return whereaboutsIn(db, files);
+    } finally {
+      db.close();
+    }
   },
   examine({ path }) {
     const db = openDatabase(path, { waitMs: 0, readOnly: true });
@@ -63,6 +94,15 @@ export const work: Work = {
   },
   unpack: ({ pack, to, commit }) => importInto(to, readFileSync(pack), commit),
 };
+
+async function digestOf(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const part of createReadStream(path)) hash.update(part as Buffer);
+  return hash.digest('hex');
+}
+/** One that cannot be read at all is as bad as one that says something else. */
+const isSound = async (path: string, sha256: string): Promise<boolean> =>
+  (await digestOf(path).catch(() => null)) === sha256;
 
 export type WorkName = keyof Work;
 export type WorkArgs<N extends WorkName> = Parameters<Work[N]>[0];

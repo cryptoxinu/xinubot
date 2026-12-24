@@ -20,7 +20,7 @@ const ZONE = 'Europe/Berlin';
 const set = (at: number, headSeq: number, o: Partial<KnownSet> = {}): KnownSet => {
   const name = readSetName(setName(at, o.epoch ?? 1, headSeq));
   if (name === null) throw new Error('no such name');
-  return { ...name, ledgerN: 0, kept: null, ...o };
+  return { ...name, purges: [], kept: null, damaged: 0, ...o };
 };
 const reasonIs =
   (reason: string) =>
@@ -69,7 +69,7 @@ test('retention.table: a set that the owner keeps is not counted, and a later pu
   const purges: PurgeLine[] = [{ n: 1, id: 'tmb_1', at: NOON }];
   const kept = set(NOON - DAY, 1, { kept: ['tmb_1'] });
   const old = set(NOON - DAY, 2);
-  const best = set(NOON + 8 * DAY, 9, { ledgerN: 1 });
+  const best = set(NOON + 8 * DAY, 9, { purges: ['tmb_1'] });
   const sets = [kept, old, best];
   const at = (now: number, more: PurgeLine[] = [], verified = best): string[] =>
     toRemove({ sets, purges: [...purges, ...more], verified: verified.name, now, zone: ZONE });
@@ -82,20 +82,49 @@ test('retention.table: a set that the owner keeps is not counted, and a later pu
   // The newest good set does not know the second purge, so nothing goes for it.
   const second = { n: 2, id: 'tmb_2', at: NOON + DAY };
   assert.deepEqual(at(NOON + 40 * DAY, [second]), [old.name]);
-  const newer = set(NOON + 9 * DAY, 12, { ledgerN: 2 });
+  const newer = set(NOON + 9 * DAY, 12, { purges: ['tmb_1', 'tmb_2'] });
   sets.push(newer);
   assert.deepEqual(at(NOON + 40 * DAY, [second], newer), [kept.name, old.name, best.name]);
 });
 
 test('retention.table: the set of a restore outlives its day, and a purge still takes it away', () => {
   const from = set(NOON, 5);
-  const best = set(NOON + 3600_000, 6, { epoch: 9, ledgerN: 1 });
+  const best = set(NOON + 3600_000, 6, { epoch: 9, purges: ['tmb_1'] });
   const o = { sets: [from, best], verified: best.name, now: best.at, zone: ZONE };
   assert.deepEqual(toRemove({ ...o, purges: [] }), [from.name]);
   assert.deepEqual(toRemove({ ...o, purges: [], held: [from.name] }), []);
   const purges = [{ n: 1, id: 'tmb_1', at: NOON }];
   assert.deepEqual(toRemove({ ...o, purges, held: [from.name] }), []);
   assert.deepEqual(toRemove({ ...o, purges, held: [from.name], now: NOON + STALE_MS }), [from.name]);
+});
+
+test('retention.table: the set that was read back and all newer ones stay, whatever else the table says', () => {
+  const older = set(NOON - DAY, 1);
+  const best = set(NOON, 5);
+  const newer = [set(NOON + 60_000, 6), set(NOON + 120_000, 7)];
+  const o = { sets: [older, best, ...newer], purges: [], now: NOON + DAY, zone: ZONE };
+  // By age only the last of the day would stay.
+  assert.deepEqual([...keptByAge(o.sets, ZONE)], [newer[1]?.name, older.name]);
+  assert.deepEqual(toRemove({ ...o, verified: best.name }), []);
+  // Nor does a purge take them: the verified one does not know it.
+  const purges = [{ n: 1, id: 'tmb_1', at: NOON - 30 * DAY }];
+  assert.deepEqual(toRemove({ ...o, purges, verified: best.name }), []);
+  // Of one that knows it, the older ones go, and still nothing that is newer.
+  const knows = { ...best, purges: ['tmb_1'] };
+  const sets = [older, knows, ...newer];
+  assert.deepEqual(toRemove({ ...o, sets, purges, verified: best.name }), [older.name]);
+});
+
+test('retention.table: of one day or week a set that is whole stays before a newer one that is damaged', () => {
+  const [whole, damaged] = [set(NOON, 1), set(NOON + 3600_000, 2, { damaged: 1 })];
+  assert.deepEqual([...keptByAge([whole, damaged], ZONE)], [whole.name]);
+  const days = Array.from({ length: 14 }, (_, i) => set(NOON + (20 + i) * DAY, 10 + i));
+  const week = [set(NOON + DAY, 3), set(NOON + 2 * DAY, 4, { damaged: 2 })];
+  const kept = keptByAge([...week, ...days], ZONE);
+  assert.deepEqual(
+    week.map((s) => kept.has(s.name)),
+    [true, false],
+  );
 });
 
 test('destination.missing and prune.new_set_first: away for 40 days, and no old set goes before a new one is good', async (t) => {
@@ -256,11 +285,11 @@ test('sets.stale: a set made while a purge is under way does not claim to know i
   lab.purge(TWO);
   tombstone(TWO);
   const { set: during } = await lab.runner.run('nightly');
-  assert.equal((await lab.open(during)).manifest.ledgerN, 1);
+  assert.deepEqual((await lab.open(during)).manifest.purges, [ONE]);
   assert.equal(lab.runner.stale().length, 1);
   done(TWO);
   await lab.clock.advance(1000);
   const { set: after } = await lab.runner.run('nightly');
-  assert.equal((await lab.open(after)).manifest.ledgerN, 2);
+  assert.deepEqual((await lab.open(after)).manifest.purges, [ONE, TWO]);
   assert.deepEqual(lab.runner.stale(), []);
 });

@@ -65,8 +65,6 @@ export const modules = (o: {
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
     { module: engineModule({ folder: o.dir.root }), whenPaused: true },
-    { module: vaultModule(), whenPaused: true },
-    { module: viewsModule(), whenPaused: true },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
     {
       module: ledgerModule({ dir: o.waits === undefined ? o.dir : dataDir(o.waits.root) }),
@@ -74,6 +72,8 @@ export const modules = (o: {
     },
     // A backup of that copy would take the place of the newest one.
     ...(o.waits === undefined ? [{ module: backupModule({ dir: o.dir }), whenPaused: true as const }] : []),
+    { module: vaultModule(), whenPaused: true },
+    { module: viewsModule(), whenPaused: true },
     {
       module: updateModule({
         ...{ dir: o.dir, waits: o.waits ?? null, shutdown: o.shutdown, judged },

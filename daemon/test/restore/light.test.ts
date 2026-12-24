@@ -28,19 +28,21 @@ async function withFiles(t: TestContext) {
     const blocks = [...typed('Keep these'), ...files.slice(i, i + 10)] as unknown as Json;
     await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
   }
+  // The last that writes at its start: its prices.
+  await d.host.need('web');
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await rested(d);
   await d.host.port('backupService').idle();
   return { d, disk };
 }
 /** Every row but those that note the test itself. */
-const allRows = (d: WholeDaemon): string =>
-  JSON.stringify(
+const allRows = (d: WholeDaemon): Record<string, unknown[]> =>
+  Object.fromEntries(
     d
       .rows(
         "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('meta', 'audit_log', 'owner_state') ORDER BY 1",
       )
-      .map(({ name }) => [name, d.rows(`SELECT * FROM "${String(name)}"`)]),
+      .map(({ name }) => [String(name), d.rows(`SELECT * FROM "${String(name)}"`)]),
   );
 
 test('restore_test.isolated: the test runs the whole restore on a copy, which is gone after it, and touches nothing here', async (t) => {
@@ -50,8 +52,23 @@ test('restore_test.isolated: the test runs the whole restore on a copy, which is
   const there = readdirSync(disk, { recursive: true }).sort();
   const before = [allRows(d), d.store.head().epoch];
   const seen = d.mac.calls.length;
+  // When each file was opened last: the next test takes those whose turn it is.
+  const read = (): number[] => {
+    const index = readFileSync(join(d.root, 'backup-index.json'), 'utf8');
+    const { blobs } = JSON.parse(index) as { blobs: Record<string, [string, number, number]> };
+    return Object.values(blobs).map(([, , at]) => at);
+  };
+  const newer = (than: number): number => read().filter((at) => at > than).length;
+  const since = [Math.max(...read())];
   const light = await tests.test('light');
+  assert.equal(newer(since[0] ?? 0), 20);
+  since.push(Math.max(...read()));
+  await tests.test('light');
+  assert.equal(new Set(read()).size, 2, 'the second takes the others first');
+  assert.ok(Math.min(...read()) > (since[0] ?? 0));
+  since.push(Math.max(...read()));
   const drill = await tests.test('drill');
+  assert.equal(newer(since[2] ?? 0), read().length);
   assert.deepEqual([allRows(d), d.store.head().epoch], before);
   assert.deepEqual(readdirSync(disk, { recursive: true }).sort(), there);
   const asked = d.mac.calls.slice(seen).map((c) => c.method);

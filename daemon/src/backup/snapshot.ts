@@ -2,19 +2,24 @@ import { closeSync, fsyncSync, openSync } from 'node:fs';
 import { type SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { trouble } from './destination.ts';
+import { LET_GO } from './known.ts';
 import { TABLES_OUT } from './set.ts';
 
 /** What a copy of the database says of itself. The live one has gone on meanwhile. */
 export interface CopyFacts {
   epoch: number;
   headSeq: number;
+  /** The highest number of a migration that it had, and all of them: a number may be missing. */
   schemaVersion: number;
+  migrations: number[];
   installId: string | null;
   homeCommit: string | null;
   auditHead: { n: number; hash: string };
   ledgerN: number;
   /** Purges that have not come to their end in this copy: it may still hold what they remove. */
   openPurges: string[];
+  /** Lost files that the owner has let go. */
+  letGo: string[];
   /** With a reference; `sha256` is the name in `blobs/`. */
   blobs: { sha256: string; size: number }[];
 }
@@ -32,13 +37,19 @@ export function readFacts(db: Pick<SqlDriver, 'prepare'>): CopyFacts {
   const noted = meta('audit_head');
   return {
     ...{ epoch: Number(meta('epoch')), schemaVersion: Number(meta('schema_version')) },
+    migrations: db
+      .prepare("SELECT key FROM meta WHERE key LIKE 'migration:%'")
+      .all()
+      .map((r) => Number(String(r['key']).slice('migration:'.length))),
     headSeq: Number(db.prepare('SELECT ifnull(max(seq), 0) AS seq FROM events').get()?.['seq']),
     ...{ installId: meta('install_id'), homeCommit: meta('home_commit') },
     auditHead: noted === null ? NO_AUDIT : (JSON.parse(noted) as CopyFacts['auditHead']),
     ledgerN: Number(meta('ledger_n') ?? 0),
+    letGo: JSON.parse(meta(LET_GO) ?? '[]') as string[],
     openPurges: db
       .prepare(
-        `SELECT id FROM tombstones t WHERE mode = 'purge' AND NOT EXISTS (
+        // One of an item of the vault is over with the transaction that notes it.
+        `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind <> 'vault_item' AND NOT EXISTS (
            SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id)`,
       )
       .all()

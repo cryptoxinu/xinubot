@@ -29,6 +29,33 @@ export const lastGoodAt = (r: Reader): number | null => numberOf(r, 'backup_last
 export const lastTested = (r: Reader): Tested | null => read<Tested>(r, 'restore_last_tested_at');
 export const lastDrillAt = (r: Reader): number | null => numberOf(r, 'restore_last_drill_at');
 export const drillDueAt = (r: Reader): number | null => numberOf(r, 'restore_drill_due_at');
+/** Why the last run failed; null: it was good. */
+export const lastFailure = (r: Reader): string | null => metaOf(r, 'backup_last_why');
+export const noteFailure = (t: Tx, why: string | null, now: number): void =>
+  putMeta(t, 'backup_last_why', why, now);
+/** Whether the last test failed. A later one that passes ends that. */
+export const testFailed = (r: Reader): boolean => metaOf(r, 'restore_test_failed_at') !== null;
+export const noteTestFailed = (t: Tx, failed: boolean, now: number): void =>
+  putMeta(t, 'restore_test_failed_at', failed ? now : null, now);
+/** So many more runs remove nothing: the ledger had to be made again, and may lack a line or say one twice. */
+export const RUNS_AFTER_REBUILD = 2;
+export const removesNothing = (r: Reader): number => numberOf(r, 'ledger_rebuilt') ?? 0;
+export const noteRemovesNothing = (t: Tx, runs: number, now: number): void =>
+  putMeta(t, 'ledger_rebuilt', runs === 0 ? null : runs, now);
+/** The damaged files that the owner has heard of. */
+export const toldFiles = (r: Reader): string[] => read<string[]>(r, 'backup_files_told') ?? [];
+export const noteTold = (t: Tx, files: readonly string[], now: number): void =>
+  putMeta(t, 'backup_files_told', files.length === 0 ? null : JSON.stringify(files), now);
+
+/** Lost files that the owner has let go: nobody counts or asks about them any more. */
+export const letGoFiles = (r: Reader): string[] => read<string[]>(r, LET_GO) ?? [];
+export const noteLetGo = (t: Tx, files: readonly string[], now: number): void =>
+  putMeta(t, LET_GO, files.length === 0 ? null : JSON.stringify(files), now);
+export const LET_GO = 'backup_files_let_go';
+/** So many damaged files came back from the destination by themselves since the last notice said so. */
+export const putBackSince = (r: Reader): number => numberOf(r, 'backup_files_put_back') ?? 0;
+export const notePutBack = (t: Tx, files: number, now: number): void =>
+  putMeta(t, 'backup_files_put_back', files === 0 ? null : files, now);
 
 /**
  * The owner chose a place, or another one. Under another key everything that was proven belongs to the old one: a set, a
@@ -41,6 +68,8 @@ export function choosePlace(t: Tx, p: Omit<Place, 'at'>, now: number): void {
       putMeta(t, key, null, now);
     if (drillDueAt(t) !== null) putMeta(t, 'restore_drill_due_at', now + FIRST_DRILL_MS, now);
   }
+  // The owner means this Mac, whatever a second copy of it has written there meanwhile (rule 34).
+  putMeta(t, 'backup_wrote', null, now);
   putMeta(t, 'backup_destination', JSON.stringify({ ...p, at: now } satisfies Place), now);
 }
 

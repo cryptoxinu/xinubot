@@ -18,10 +18,14 @@ export interface BackupManifest {
   homeCommit: string;
   auditHead: { n: number; hash: string };
   identityPub: string;
-  /** The lines of the ledger at the snapshot. */
+  /** How far the ledger went at the snapshot. */
   ledgerN: number;
+  /** The purges that were over in it. By id, as a ledger that is made again gives new numbers. */
+  purges: string[];
   files: { name: 'db.age' | 'home.age'; sha256: string; plainSha256: string; size: number }[];
   blobs: { plain: string; stored: string; size: number }[];
+  /** Files that the database names and that were damaged on the Mac, with no good copy anywhere. */
+  lost?: { plain: string; size: number }[];
 }
 
 /** `claim.age`: the one installation that may write at a destination. */
@@ -29,6 +33,8 @@ export interface Claim {
   installId: string;
   epoch: number;
   at: number;
+  /** When a second copy of the same installation found the sets of the first and stopped (rule 34). */
+  twin?: number;
 }
 /** `kept.age`: the owner keeps this set although these purges came after it. */
 export interface Kept {
@@ -65,6 +71,7 @@ const isFile = (v: unknown, name: string): boolean =>
   isCount(v['size']);
 const isBlob = (v: unknown): boolean =>
   isObject(v) && isDigest(v['plain']) && isDigest(v['stored']) && isCount(v['size']);
+const isLost = (v: unknown): boolean => isObject(v) && isDigest(v['plain']) && isCount(v['size']);
 
 /**
  * Reads a manifest whose MAC has been checked. `set`: the folder it lies in, so that no manifest speaks for another set.
@@ -75,7 +82,7 @@ export function readManifest(text: string, set: string): BackupManifest {
   if (isCount(m['v']) && m['v'] > 1) isNewer();
   const head = m['auditHead'];
   const name = readSetName(set);
-  const { files, blobs } = m;
+  const { files, blobs, purges, lost } = m;
   const right =
     m['v'] === 1 &&
     name !== null &&
@@ -93,13 +100,20 @@ export function readManifest(text: string, set: string): BackupManifest {
     isFile(files[0], 'db.age') &&
     isFile(files[1], 'home.age') &&
     Array.isArray(blobs) &&
-    blobs.every(isBlob);
+    blobs.every(isBlob) &&
+    Array.isArray(purges) &&
+    purges.every(isText) &&
+    (lost === undefined || (Array.isArray(lost) && lost.every(isLost)));
   return right ? (m as unknown as BackupManifest) : damaged('manifest');
 }
 
 export function readClaim(text: string): Claim {
   const c = parsed(text, 'claim');
-  const right = isText(c['installId']) && isCount(c['epoch']) && isCount(c['at']);
+  const right =
+    isText(c['installId']) &&
+    isCount(c['epoch']) &&
+    isCount(c['at']) &&
+    (c['twin'] === undefined || isCount(c['twin']));
   return right ? (c as unknown as Claim) : damaged('claim');
 }
 

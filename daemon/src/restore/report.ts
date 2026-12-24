@@ -22,6 +22,8 @@ export interface RestoreReport {
   remaining: string[];
   /** Sends whose text was purged and that may have gone out. */
   unresolved: string[];
+  /** Files that could not be brought back. The owner let the restore go on without them. */
+  lost: string[];
   devicesRevoked: number;
   /** Purges that are newer than the set. They were done again. */
   olderThanPurges: number;
@@ -39,7 +41,7 @@ export interface RestoreReport {
 
 export function reportOf(
   r: Reader,
-  o: { journal: Journal; found: Found; replayed: Replayed; purges: readonly { n: number }[] },
+  o: { journal: Journal; found: Found; replayed: Replayed; purges: readonly { n: number; id: string }[] },
 ): RestoreReport {
   const did = didIn(r);
   if (did === null) throw new XinuError('conflict', 'nothing was restored');
@@ -49,7 +51,10 @@ export function reportOf(
     installId: metaOf(r, 'install_id') ?? '',
     ...{ checks: found.checks, ledgerCopy: found.ledgerCopy, replayed: replayed.applied },
     ...{ remaining: replayed.remaining, unresolved: replayed.unresolved },
-    olderThanPurges: purges.filter((p) => p.n > found.ledgerN).length,
+    olderThanPurges: purges.filter((p) =>
+      found.purges === null ? p.n > found.ledgerN : !found.purges.includes(p.id),
+    ).length,
+    lost: found.lost.map((l) => l.plain),
     ...did,
     settingsToSign: itemsInForce(r)
       .filter((i) => i.trust === 'lapsed')

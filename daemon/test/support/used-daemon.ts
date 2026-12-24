@@ -55,7 +55,12 @@ export interface UsedDaemon {
 export async function usedDaemon(
   t: TestContext,
   /** Before the set is made, and after it while the daemon still runs. */
-  o: { before?: (d: WholeDaemon) => void; after?: (d: WholeDaemon) => Promise<void> } = {},
+  o: {
+    before?: (d: WholeDaemon) => void;
+    /** Once the set is there, before the second phone is revoked. */
+    made?: (d: WholeDaemon, disk: string) => Promise<void>;
+    after?: (d: WholeDaemon) => Promise<void>;
+  } = {},
 ): Promise<UsedDaemon> {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
@@ -85,6 +90,7 @@ export async function usedDaemon(
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   const [set = ''] = (await rested(d)).sets.map((s) => s.name);
   await d.host.port('backupService').idle();
+  await o.made?.(d, disk);
   await d.phone.change('POST', `/devices/${stolen.id}/revoke`);
   await o.after?.(d);
   await d.host.port('backupService').idle();
@@ -136,7 +142,7 @@ export async function tryRestore(
   const run = await startDaemon(t, {
     ...(main === undefined ? {} : { main }),
     ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
-    env: { NODE_COMPILE_CACHE: join(dirname(mac.root), '..', '..', 'compiled'), ...env },
+    env,
   });
   let over = false;
   void run.ended.then(() => (over = true));

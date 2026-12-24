@@ -2,23 +2,25 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { JsonObject } from '@xinu/proto';
-import { trouble } from '../backup/destination.ts';
+import { reasonOf, trouble } from '../backup/destination.ts';
 import type { Backups, LightTest } from '../backup/jobs.ts';
 import { noteDrill, noteTested } from '../backup/known.ts';
 import type { Trial } from '../backup/service.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
-import { openDataDir } from '../store/datadir.ts';
+import { dataDir, openDataDir } from '../store/datadir.ts';
 import { RestoreFiles } from './journal.ts';
 import { place } from './place.ts';
 import type { RestoreReport } from './report.ts';
 
-/** So many of the blobs are opened each week. The drill of the owner opens all of them. */
-const SAMPLE = 20;
 /** The bundler puts it beside the daemon. */
 const BUNDLED = join(import.meta.dirname, 'rehearsal.mjs');
 const PROGRAM = existsSync(BUNDLED) ? BUNDLED : join(import.meta.dirname, 'rehearsal-worker.ts');
+
+const DID = { light: 'test', drill: 'drill' } as const;
+/** The set itself is not as it was written. */
+const BROKEN = ['set_damaged', 'set_forged', 'file_missing'];
 
 export interface RestoreService {
   /** Restores a set, without a name the newest good one, into a copy that is gone afterwards. The data here is not touched. */
@@ -41,29 +43,47 @@ export class RestoreTests implements RestoreService {
   }
 
   async test(mode: 'light' | 'drill', wanted?: string): Promise<RestoreReport> {
-    const { clock, store, audit, backups, free } = this.#p;
-    const set = wanted ?? backups().newestGood();
+    const { clock, store, backups, free } = this.#p;
+    const set = wanted ?? backups().newestToTest();
     if (set === null) throw new XinuError('not_found', 'there is no backup yet', { reason: 'no_backup' });
-    const report = await backups().lend(async (trial) => {
-      const root = join(trial.folder, 'trial');
-      const files = new RestoreFiles(openDataDir(root).root);
-      files.emptyStaging();
-      files.write({ v: 1, kind: 'restore', set, minEpoch: 1, startedAt: clock.now(), step: 'begun' });
-      await place(files, {
-        ...{ worker: trial.worker, open: () => Promise.resolve(trial.place) },
-        ...(mode === 'light' ? { sample: SAMPLE } : {}),
-        ...(free === undefined ? {} : { free }),
+    const report = await backups()
+      .lend(async (trial) => {
+        const root = join(trial.folder, 'trial');
+        const files = new RestoreFiles(openDataDir(root).root);
+        files.emptyStaging();
+        files.write({ v: 1, kind: 'restore', set, minEpoch: 1, startedAt: clock.now(), step: 'begun' });
+        try {
+          await place(files, {
+            ...{ worker: trial.worker, open: () => Promise.resolve(trial.place), isTest: true },
+            ...(mode === 'light' ? { sample: (blobs) => trial.choose(blobs) } : {}),
+            ...(free === undefined ? {} : { free }),
+          });
+          const report = await inThread(root, trial);
+          const { opened, lost } = files.found();
+          const bad = lost.flatMap((l) => l.stored ?? []);
+          await trial.noted({ set, opened, bad, broken: false }, dataDir(root).database);
+          return report;
+        } catch (e) {
+          if (BROKEN.includes(reasonOf(e) ?? ''))
+            await trial.noted({ set, opened: [], bad: [], broken: true });
+          throw e;
+        }
+      })
+      .catch((e: unknown) => {
+        this.#audit({ did: DID[mode], set, ok: false });
+        throw e;
       });
-      return inThread(root, trial);
-    });
     const ok = held(report);
     store().tx((t) => {
       const now = clock.now();
       if (ok) noteTested(t, set, now);
       if (ok && mode === 'drill') noteDrill(t, now);
-      audit().append(t, { kind: 'backup', body: { did: mode === 'light' ? 'test' : 'drill', set, ok } });
     });
+    this.#audit({ did: DID[mode], set, ok });
     return report;
+  }
+  #audit(body: JsonObject): void {
+    this.#p.store().tx((t) => this.#p.audit().append(t, { kind: 'backup', body }));
   }
 
   readonly light: LightTest = async (set, mode = 'light') => {
