@@ -23,7 +23,7 @@ function dataFolder(given: string | undefined): string {
   return given;
 }
 
-async function run(data: string | undefined): Promise<void> {
+async function run(data: string | undefined, keys: string | undefined): Promise<void> {
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
   // Node would print the message, which can hold content.
@@ -46,7 +46,7 @@ async function run(data: string | undefined): Promise<void> {
   daemon = await start({
     clock: systemClock,
     log,
-    entries: modules({ dir, redactor }),
+    entries: modules({ dir, redactor, ...(keys === undefined ? {} : { keys }) }),
     steps: {
       guard: () => void openDataDir(dir.root),
       helper: () => undefined, // L08: the channel to Xinu Host
@@ -62,12 +62,15 @@ async function run(data: string | undefined): Promise<void> {
   systemClock.setTimer(Number.MAX_SAFE_INTEGER, () => undefined);
 }
 
-const { values } = parseArgs({ options: { version: { type: 'boolean' }, data: { type: 'string' } } });
+const { values } = parseArgs({
+  // `keys`: a file with keys of providers, for a development build that runs without Xinu Host
+  options: { version: { type: 'boolean' }, data: { type: 'string' }, keys: { type: 'string' } },
+});
 if (values.version === true) {
   console.log(versionLine('xinud'));
 } else {
   try {
-    await run(values.data);
+    await run(values.data, values.keys);
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);

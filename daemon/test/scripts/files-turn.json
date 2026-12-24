@@ -1,0 +1,26 @@
+{
+  "models": [
+    { "provider": "fake", "model": "strong", "contextTokens": 200000, "capabilities": ["cache", "reasoning"], "bindsHistory": true },
+    { "provider": "fake", "model": "main", "contextTokens": 200000, "capabilities": ["cache"] },
+    { "provider": "fake", "model": "background", "contextTokens": 200000, "capabilities": ["cache"] }
+  ],
+  "turns": [
+    {
+      "expect": { "model": "strong", "lastTextIncludes": "hello", "tools": ["files"] },
+      "events": [
+        { "think": "The folder first." },
+        { "text": "Hi there", "chunks": 3 },
+        { "tool_call": { "name": "files", "args": { "op": "list" } } },
+        { "raw_tool_call": { "name": "files", "args": "{broken" } },
+        { "stall_ms": 5000 },
+        { "usage": "auto" },
+        { "stop": "tool_calls" }
+      ]
+    },
+    {
+      "expect": { "model": "strong" },
+      "events": [{ "error": { "code": "provider_error" } }]
+    },
+    { "expect": { "model": "main" }, "events": [{ "text": "Two files" }, { "stop": "end" }] }
+  ]
+}

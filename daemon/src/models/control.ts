@@ -1,0 +1,69 @@
+import { type Breakers, profileKey } from './breakers.ts';
+import type { Catalogue } from './catalogue.ts';
+import type { Chain } from './chain.ts';
+import type { FallbackClient } from './client.ts';
+import type { Clock } from '../ports.ts';
+import type { Health } from './health.ts';
+import type { PriceBook } from './prices.ts';
+import type { Profile, Profiles } from './profiles.ts';
+import type { ModelControl, ProfileState, QuotaSeen } from './types.ts';
+
+/** What was seen, without the counts whose own time of reset has passed. */
+function inForce(q: QuotaSeen | undefined, now: number): QuotaSeen | null {
+  if (q === undefined) return null;
+  const counts = (['requests', 'tokens'] as const).flatMap((kind) => {
+    const c = q[kind];
+    return c === undefined || (c.resetsAt !== undefined && c.resetsAt <= now) ? [] : [[kind, c] as const];
+  });
+  return counts.length === 0 ? null : { ...Object.fromEntries(counts), seenAt: q.seenAt };
+}
+
+/** What the part that chooses between profiles needs to know, and its way to order a chain. */
+export function control(o: {
+  clock: Clock;
+  catalogue: Catalogue;
+  chain: Chain;
+  profiles: Profiles;
+  breakers: Breakers;
+  prices: PriceBook;
+  health: Health;
+  client: FallbackClient;
+}): ModelControl {
+  const { breakers, client } = o;
+  const stateOf = (p: Profile): Pick<ProfileState, 'state' | 'until' | 'usable'> => {
+    if (p.paused) return { state: 'paused', usable: false };
+    if (p.signInLost) return { state: 'sign_in_lost', usable: false };
+    const hold = breakers.hold(p);
+    const usable = hold === null;
+    const until = hold === null ? {} : { until: hold.until };
+    if (breakers.signInLost(p)) return { state: 'sign_in_lost', ...until, usable };
+    if (hold === null) return { state: 'ok', usable };
+    return { state: hold.cause === 'quota' ? 'quota' : 'cooling', ...until, usable };
+  };
+  return {
+    profiles() {
+      const credits = o.prices.credits();
+      return o.profiles.read().profiles.map((p): ProfileState => {
+        const credit = (profile: string | null): number | undefined =>
+          credits.find((c) => c.provider === p.provider && c.profile === profile)?.leftMicro;
+        const [own, shared] = [credit(p.profile), credit(null)];
+        const quota = inForce(client.quota.get(profileKey(p)), o.clock.now());
+        return {
+          ...{ provider: p.provider, profile: p.profile, ...stateOf(p) },
+          ...(quota === null ? {} : { quota }),
+          ...(own === undefined ? {} : { creditLeftMicro: own }),
+          ...(shared === undefined ? {} : { sharedCreditLeftMicro: shared }),
+        };
+      });
+    },
+    models(profile) {
+      const p = o.profiles.read().profiles.find((x) => x.profile === profile);
+      return p === undefined ? [] : o.catalogue.modelsOf(p);
+    },
+    choices: (chain, policy) => o.chain.choices(chain, policy),
+    health: () => o.health.list(),
+    orderChain(fn) {
+      client.order = fn;
+    },
+  };
+}

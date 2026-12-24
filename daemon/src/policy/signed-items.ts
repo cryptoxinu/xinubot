@@ -166,14 +166,14 @@ export interface ItemInForce extends Checked {
   value: Json;
   since: number;
 }
-/** Everything that stands as in force, the newest of each key, with what its signature is worth and its revision. */
-export function itemsInForce(r: Reader): ItemInForce[] {
+/** Everything that stands as in force, or all `of` one kind, the newest of each key, with what its signature is worth and its revision. */
+export function itemsInForce(r: Reader, of?: string): ItemInForce[] {
   const rows = r
     .prepare(
-      `SELECT id, kind, key, value, signature, created_at FROM policy_items WHERE state = 'in_force'
-       ORDER BY kind, key, created_at, rowid`,
+      `SELECT id, kind, key, value, signature, created_at FROM policy_items
+       WHERE state = 'in_force' AND kind = ifnull(?, kind) ORDER BY kind, key, created_at, rowid`,
     )
-    .all();
+    .all([of ?? null]);
   const newest = new Map(rows.map((x) => [`${String(x['kind'])} ${String(x['key'])}`, x]));
   return [...newest.values()].map((x) => {
     const [kind, key] = [String(x['kind']), String(x['key'])];

@@ -22,7 +22,7 @@ no automatic login and other workloads under another account. Where an entry say
 | D03 | One process, one SQLite writer, an append-only event log | agreed |
 | D04 | At most one automatic dispatch per side effect; unknown outcomes are surfaced | agreed |
 | D05 | One runtime interface, two lanes: own loop on API keys, vendor runtimes over ACP | disagreed |
-| D06 | A provider library behind our own model interface, chosen by a contract test | agreed in part |
+| D06 | A provider library behind our own model interface: the Vercel provider packages | agreed in part; live run open |
 | D07 | No subscription token outside a vendor's own runtime | agreed |
 | D08 | A frozen, cached prompt prefix; everything volatile on the newest message | agreed |
 | D09 | Memory is Markdown files plus SQLite full-text search; no vectors at launch | disagreed |
@@ -222,9 +222,15 @@ natively. One subscription tier includes a monthly API credit, which the native 
 ## D06. A provider library behind our own model interface
 
 **Decision.** `xinud` owns a canonical message and tool format and a `ModelClient` interface. A small permissively
-licensed provider library sits behind it. The two candidates are Pi AI (`@earendil-works/pi-ai`, MIT) and the Vercel AI
-SDK (`ai`, Apache-2.0). Spike E1 runs the same contract suite against both and against real providers, and the winner is
-recorded here.
+licensed provider library sits behind it: the provider packages of the Vercel AI SDK (Apache-2.0), without the package
+`ai`: `@ai-sdk/anthropic` 4.0.121, `@ai-sdk/openai` 4.0.136, `@ai-sdk/google` 4.0.141 and `@ai-sdk/openai-compatible`
+3.0.106.
+
+**How it was chosen (2026-12-23, entry 21 of `CHANGES.md`).** The other candidate was Pi AI (`@earendil-works/pi-ai`,
+MIT). By their documentation both can place the three cache marks, so size decided: 11 packages and 23 MB against 85
+and 107 MB. Only the pick was built and run through the contract suite, on the fake providers. One candidate was ruled
+to be enough, because only `daemon/src/models/adapters/` may import the packages and the choice can be reversed there.
+**Open:** the run of the suite against the real providers, which waits for the owner's keys.
 
 **The contract (amended, R-074).** Every route must do text, tool calls and streaming. Images, caching, a provider's own
 search and reasoning are optional: each is tested only where the route advertises it and is otherwise reported as

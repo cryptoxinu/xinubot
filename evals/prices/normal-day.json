@@ -1,0 +1,10 @@
+{
+  "about": "The price classes of the cost gates, in dollars for a million tokens (docs/plan/06-verification.md, 4.13). They are fixed, so that a gate does not move when a provider changes a price. Changed only at a phase gate, with the reason recorded.",
+  "classes": {
+    "strong": { "input": 4.0, "cacheWrite": 5.0, "cachedRead": 0.2, "output": 20.0 },
+    "main": { "input": 2.0, "cacheWrite": 2.5, "cachedRead": 0.1, "output": 10.0 },
+    "background": { "input": 0.1, "cacheWrite": 0.125, "cachedRead": 0.01, "output": 0.5 }
+  },
+  "units": { "search_call": 0.005 },
+  "cacheLifeMinutes": 5
+}

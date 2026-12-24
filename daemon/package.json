@@ -12,7 +12,14 @@
     "test": "node ../tools/src/run-tests.ts --package daemon"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.121",
+    "@ai-sdk/google": "4.0.141",
+    "@ai-sdk/openai": "4.0.136",
+    "@ai-sdk/openai-compatible": "3.0.106",
+    "@ai-sdk/provider": "4.0.41",
     "@xinu/proto": "workspace:*",
-    "yaml": "2.9.1"
+    "ajv": "8.20.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   }
 }
