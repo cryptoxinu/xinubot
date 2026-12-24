@@ -1,10 +1,8 @@
 import { extname } from 'node:path';
 import type { Json, Labels } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
-import type { FilesPlace, PlaceItem } from './index.ts';
 
 export type EditKind = 'in_place' | 'copy' | 'new';
 export type EditState = 'staged' | 'settled' | 'conflict' | 'overwritten' | 'undone';
@@ -205,46 +203,5 @@ export class EditJournal {
       this.#letGo(t, id);
       t.prepare('DELETE FROM doc_edits WHERE id = ?').run([id]);
     }
-  }
-
-  /** As a place of the purge (L12): the diffs name what stood in the files of the owner. */
-  purgePlace(): FilesPlace {
-    const { store } = this.#p;
-    const rows = (of: (r: Reader) => Record<string, unknown>[]): Record<string, unknown>[] =>
-      store().readTx(of);
-    const textOf = (row: Record<string, unknown>): string => `${String(row['path'])}\n${String(row['diff'])}`;
-    const itemOf = (row: Record<string, unknown>): PlaceItem => ({
-      ...{ ref: String(row['id']), kind: 'document', at: Number(row['created_at']) },
-      preview: String(row['path']).split('/').at(-1)?.slice(0, 120) ?? '',
-    });
-    const OF_IDS = 'SELECT * FROM doc_edits WHERE id IN (SELECT value FROM json_each(?))';
-    return {
-      ...{ name: 'doc_edits.path doc_edits.diff doc_edits.earlier', ids: ['dce_'] },
-      find: (text) =>
-        Promise.resolve(
-          rows((r) => r.prepare('SELECT * FROM doc_edits').all())
-            .filter((row) => textOf(row).toLowerCase().includes(text.toLowerCase()))
-            .map(itemOf),
-        ),
-      read: (refs) =>
-        Promise.resolve(
-          rows((r) => r.prepare(OF_IDS).all([JSON.stringify(refs)])).map((row) => ({
-            ...{ item: itemOf(row), text: textOf(row) },
-          })),
-        ),
-      remove: (refs) => {
-        store().tx((t) => this.#remove(t, refs));
-        return Promise.resolve();
-      },
-      derived: (refs) =>
-        Promise.resolve({
-          items: rows((r) =>
-            r
-              .prepare('SELECT * FROM doc_edits WHERE thread_id IN (SELECT value FROM json_each(?))')
-              .all([JSON.stringify(refs)]),
-          ).map(itemOf),
-          digests: [],
-        }),
-    };
   }
 }

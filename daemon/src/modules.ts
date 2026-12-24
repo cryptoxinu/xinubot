@@ -55,7 +55,12 @@ export const modules = (o: {
   // A switch on the wall and its tile stay in step while the bots are paused.
   { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
-  { module: documentsModule({ folder: o.dir.root }) },
+  {
+    module: documentsModule({
+      folder: o.dir.root,
+      places: (h, place) => h.extend('purger', (p) => p.place(place)),
+    }),
+  },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },

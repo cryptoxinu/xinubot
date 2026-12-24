@@ -44,7 +44,7 @@ export interface DocumentsOptions {
   folder: string;
   /** The search that the entries go to. It comes with L12; without it files are read and nothing is indexed. */
   search?: (h: Host) => EntryIndex | null;
-  /** Takes the place where a purge finds what this module keeps. It comes with L12 too. */
+  /** Takes the place where a purge finds the files that this module has read, and stops a reading that is under way. */
   places?: (h: Host, place: FilesPlace) => void;
   /** For tests on machines that have no sandbox. */
   sandbox?: SandboxRunner;
@@ -125,7 +125,6 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       const journal = new EditJournal({
         ...{ clock: h.clock, store: () => h.store, blobs: () => h.port('blobs'), newId: idMaker(h.clock) },
       });
-      o.places?.(h, journal.purgePlace());
       const parser = new ParserProcess({
         ...{ folder: o.folder, sandbox: () => o.sandbox ?? proven(h) },
         isOurFlag: (tag) => journal.isOurFlag(tag),
