@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import { STOP_WORDS } from '@xinu/proto/stop-words';
 import type { Tx } from '../store/index.ts';
+import { leftAtWork } from './links.ts';
 import { runsWhere } from './rows.ts';
 
 /** These stop also a run that has asked something. The softer ones are then the answer. */
@@ -23,7 +24,7 @@ export function stopWordIn(blocks: readonly MessageBlock[]): string | null {
   return (STOP_WORDS as readonly string[]).includes(words) ? words : null;
 }
 
-/** The run of the thread that this message stops. */
+/** The run of the thread that this message stops. When none is at work, the one that has left something at work. */
 export function runStoppedBy(
   r: Pick<Tx, 'prepare'>,
   threadId: string,
@@ -33,7 +34,7 @@ export function runStoppedBy(
   if (word === null) return null;
   const runs = runsWhere(r, "thread_id = ? AND state IN ('queued', 'running', 'needs_owner')", [threadId]);
   const run = runs.find((x) => x.state !== 'queued') ?? runs[0];
-  if (run === undefined) return null;
+  if (run === undefined) return HARD.has(word) ? (leftAtWork(r, threadId)?.id ?? null) : null;
   if (run.state === 'needs_owner' && run.needs === 'question' && !HARD.has(word)) return null;
   return run.id;
 }

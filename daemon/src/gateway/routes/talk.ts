@@ -83,11 +83,9 @@ export function mountTalk(p: Parts): void {
       return { status: 202, response: { ...accept(t, c, m), threadId, stops: stops !== null } };
     },
     after(r, c) {
-      const { store } = h();
       const engine = h().port('engine');
       if (!r.stops) engine.notify(r.threadId);
-      else if (store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active)
-        engine.cancel(r.runId, c.deviceId);
+      else if (engine.underWay(r.runId)) engine.cancel(r.runId, c.deviceId);
     },
     present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
   });
@@ -111,9 +109,8 @@ export function mountTalk(p: Parts): void {
       return { status: 202, response: { runId } };
     },
     after(r, c) {
-      const { store } = h();
-      if (!store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active) return;
-      h().port('engine').cancel(r.runId, c.deviceId);
+      const engine = h().port('engine');
+      if (engine.underWay(r.runId)) engine.cancel(r.runId, c.deviceId);
     },
   });
 }

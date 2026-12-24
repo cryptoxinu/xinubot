@@ -41,6 +41,8 @@ export interface EngineControl {
   notify(threadId: string): void;
   steer(runId: string, messageId: string): void;
   cancel(runId: string, by: string): void;
+  /** Whether anything of this run is left to stop: also of one that is over, when what it began still works. */
+  underWay(runId: string): boolean;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
   /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */

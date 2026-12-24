@@ -2,6 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { markCancelled } from './fence.ts';
+import { endsWith, isBelow } from './links.ts';
 import { findRun, isActive, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
 import { stopMessage } from './stop-words.ts';
@@ -16,12 +17,12 @@ export function cancelRun(e: Engine, runId: string, by: string): { ended: Promis
   const stopped = e.store.tx((t) => {
     const run = findRun(t, runId);
     if (run === null) throw new XinuError('not_found', 'no such run');
-    return isActive(run.state) ? cancelTree(e, t, run, by) : [];
+    return cancelTree(e, t, run, by);
   });
   return { ended: finishStops(e, stopped) };
 }
 
-/** Every run at work or waiting with what is below it, as a pause does. Any other queued one stays where it is. */
+/** Every run at work or waiting, and what others began, as a pause does. Any other queued one stays where it is. */
 export async function cancelActive(e: Engine, by: string): Promise<void> {
   await finishStops(
     e,
@@ -36,29 +37,32 @@ interface Stopped {
 }
 
 /**
- * One run and all below it, in the caller's transaction. When the owner said "stop", it means the next one of the owner's
- * in this thread too, and what was written up to that word counts as read. What came after it starts the next run.
+ * One run and all that ends with it, in the caller's transaction; of a run that is over, what it left at work. When the
+ * owner said "stop", it means the next one of the owner's in this thread too, and what was written up to that word counts
+ * as read. What came after it starts the next run.
  */
 export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   const stop = stopMessage(t, run.id, run.threadId);
   const end: End = { state: 'cancelled', reason: by, ...(stop === null ? {} : { readTo: stop }) };
   const next =
-    stop === null
+    stop === null || !isActive(run.state)
       ? []
       : runsWhere(t, "thread_id = ? AND state = 'queued' AND source = 'owner' AND id <> ?", [
           ...[run.threadId, run.id],
         ]);
   return [
     ...next.map((r) => cancelOne(e, t, r, end)),
-    ...activeBelow(t, run).map((child) => cancelOne(e, t, child, { state: 'cancelled', reason: 'parent' })),
-    cancelOne(e, t, run, end),
+    ...endsWith(t, run)
+      .filter((r) => !next.some((n) => n.id === r.id))
+      .map((child) => cancelOne(e, t, child, { state: 'cancelled', reason: 'parent' })),
+    ...(isActive(run.state) ? [cancelOne(e, t, run, end)] : []),
   ];
 }
 
 /** As `cancelActive`, in the caller's transaction. */
 export function cancelAll(e: Engine, t: Tx, by: string): Stopped[] {
-  const begun = e.activeRuns(t).filter((r) => r.state !== 'queued');
-  const all = new Map(begun.flatMap((run) => [...activeBelow(t, run), run]).map((r) => [r.id, r]));
+  const begun = e.activeRuns(t).filter((r) => r.state !== 'queued' || isBelow(r));
+  const all = new Map(begun.flatMap((run) => [...endsWith(t, run), run]).map((r) => [r.id, r]));
   return [...all.values()].map((run) => cancelOne(e, t, run, { state: 'cancelled', reason: by }));
 }
 
@@ -75,12 +79,4 @@ function cancelOne(e: Engine, t: Tx, run: Run, end: End): Stopped {
 
 async function finishStops(e: Engine, stopped: readonly Stopped[]): Promise<void> {
   await Promise.all(stopped.filter((s) => s.working).map((s) => e.workers.stop(s.runId, s.end)));
-}
-
-/** The runs below this one that have not ended, the deepest first; also those below one that has. */
-function activeBelow(t: Pick<Tx, 'prepare'>, run: Run): Run[] {
-  return runsWhere(t, 'parent_id = ?', [run.id]).flatMap((child) => [
-    ...activeBelow(t, child),
-    ...(isActive(child.state) ? [child] : []),
-  ]);
 }

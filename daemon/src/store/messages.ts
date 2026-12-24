@@ -116,6 +116,18 @@ export function putMessage(o: Open, m: NewMessage): void {
 }
 
 /**
+ * A run that waits to tell what another one has brought becomes the owner's when they write before it starts: it answers
+ * them, with that news at hand, on their time and under the limits of a run of theirs.
+ */
+export function becomesOwners(db: Pick<Open['db'], 'prepare'>, runId: string): void {
+  db.prepare(
+    `UPDATE runs SET source = 'owner', attended = 1, root_id = id, parent_id = NULL, link = NULL, request_ref = NULL,
+       mode = 'ask'
+     WHERE id = ? AND state = 'queued' AND link IN ('result', 'report')`,
+  ).run([runId]);
+}
+
+/**
  * Accepts what the owner sent: the message, the run that will read it, and their events. A thread has at most one run
  * waiting and one at work, so a message joins the one that is there; the engine takes it in later (L03).
  */
@@ -148,11 +160,14 @@ export function acceptOwnerMessage(
 
   const there = o.db
     .prepare(
-      `SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
+      `SELECT id, state FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
        ORDER BY state = 'queued' LIMIT 1`,
     )
     .get([m.threadId]);
-  if (there !== undefined) return { messageId, runId: text(there, 'id'), seq };
+  if (there !== undefined) {
+    if (there['state'] === 'queued') becomesOwners(o.db, text(there, 'id'));
+    return { messageId, runId: text(there, 'id'), seq };
+  }
 
   const runId = o.newId('run');
   o.db

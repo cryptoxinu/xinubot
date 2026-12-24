@@ -1,0 +1,61 @@
+import type { Tx } from '../store/index.ts';
+import { ACTIVE, type Reader, findRun, runsWhere } from './rows.ts';
+import type { Run } from './types.ts';
+
+// How runs hang together (L14). `parentId` says whose words a run began with, and so whose labels, rights and mode hold
+// for it. `rootId` says whose work it is: whose money it spends, and with whom it ends. A hand-off has the first of
+// another bot and the second of its own.
+
+const ACTIVE_STATES = ACTIVE.map((s) => `'${s}'`).join(', ');
+
+/** Why a run below another one ends when its time is over: it was given a part of the time and used it up. */
+export const DEADLINE = 'deadline';
+/** How a run ends whose time is over. */
+export const timeUp = (run: Pick<Run, 'link'>): { state: 'cancelled' | 'failed'; reason: string } =>
+  isBelow(run) ? { state: 'cancelled', reason: DEADLINE } : { state: 'failed', reason: 'timeout' };
+
+/** A question to a bot or a child: it answers the run above it, and nobody asks the owner on its behalf. */
+export const isBelow = (run: Pick<Run, 'link'>): boolean => run.link === 'consult' || run.link === 'spawn';
+/** The news of something that ended after the run that began it. */
+export const isNews = (run: Pick<Run, 'link'>): boolean => run.link === 'result' || run.link === 'report';
+
+/**
+ * 1 for whatever another run began: it begins nothing more, whichever way it came. The news of a child goes on with the
+ * work of its root, whose children are counted, so it is 0. The news of a task is 1: else two bots could hand one thing
+ * to and fro for ever.
+ */
+export const depthOf = (run: Pick<Run, 'link' | 'parentId'>): 0 | 1 =>
+  run.parentId === undefined || run.link === 'result' ? 0 : 1;
+
+/**
+ * The runs that end with this one and have not ended yet. With a run that began the work, or tells of it, ends all of its
+ * root; with one below it, only what it began itself. A task that was handed on has a root of its own and goes on.
+ */
+export function endsWith(r: Reader, run: Run): Run[] {
+  if (run.id === run.rootId || isNews(run))
+    return runsWhere(r, `root_id = ? AND id <> ? AND state IN (${ACTIVE_STATES})`, [run.rootId, run.id]);
+  const found: Run[] = [];
+  for (const child of runsWhere(r, 'parent_id = ? AND root_id = ?', [run.id, run.rootId]))
+    found.push(...endsWith(r, child), ...(ACTIVE.includes(child.state) ? [child] : []));
+  return found;
+}
+/** Whether there is anything of it left to stop: also of a run that is over, when what it began is still at work. */
+export function isUnderWay(r: Reader, runId: string): boolean {
+  const run = findRun(r, runId);
+  return run !== null && (ACTIVE.includes(run.state) || endsWith(r, run).length > 0);
+}
+/** The ended run of this thread that has left a child at work, the newest first. */
+export function leftAtWork(r: Reader, threadId: string): Run | null {
+  return (
+    runsWhere(
+      r,
+      `thread_id = ? AND id IN (SELECT parent_id FROM runs WHERE link IN ('consult', 'spawn') AND state IN (${ACTIVE_STATES}))`,
+      [threadId],
+    ).at(-1) ?? null
+  );
+}
+
+/** The run that this step began, if it did. */
+export function begunBy(r: Pick<Tx, 'prepare'> | Reader, stepId: string): Run | null {
+  return runsWhere(r, 'link_step = ?', [stepId])[0] ?? null;
+}

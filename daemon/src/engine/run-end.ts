@@ -1,8 +1,10 @@
 import type { Tx } from '../store/index.ts';
+import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
-import { byOwner, sentByEngine } from './registry.ts';
-import { actionsWhere, findRun } from './rows.ts';
-import { type EndState, moveRun, pushInput } from './run-states.ts';
+import { DEADLINE, isNews } from './links.ts';
+import { byOwner, linkHooks, sentByEngine } from './registry.ts';
+import { actionsWhere, findRun, isActive, runsWhere } from './rows.ts';
+import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
 import type { Action, Run } from './types.ts';
 
 export interface End {
@@ -42,6 +44,7 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
   e.budget.settleLeft(t, run.id);
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
+  const news = storedInputs(t, run.id).filter((i) => isNewsOf(t, i));
   const ended = moveRun(t, run, unknown ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {
@@ -50,9 +53,12 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
       ...(end.handledBy === undefined ? {} : { handled_by: end.handledBy }),
     },
   });
-  if (run.parentId !== undefined)
-    pushInput(t, findRun(t, run.parentId), { kind: 'child', runId: run.id, state: ended.state });
   if (unread) queueNext(e, t, run);
+  tellAbove(e, t, ended);
+  linkHooks()?.ended(t, ended);
+  // Read by nobody: what ended a moment before this run still has to reach the owner. A run that began only to tell of it
+  // and could not does not begin again for ever.
+  if (!isSilent(ended) && (!isNews(ended) || isWell(ended))) for (const i of news) tellThread(e, t, ended, i);
   return ended;
 }
 
@@ -83,10 +89,11 @@ function readUpTo(t: Tx, run: Run, seq: number): boolean {
 }
 
 function queueNext(e: Engine, t: Tx, run: Run): void {
-  const there = t
-    .prepare("SELECT 1 AS n FROM runs WHERE thread_id = ? AND state = 'queued'")
-    .get([run.threadId]);
-  if (there !== undefined) return;
+  const there = runsWhere(t, "thread_id = ? AND state = 'queued'", [run.threadId])[0];
+  if (there !== undefined) {
+    if (isNews(there)) becomesOwners(t, there.id);
+    return;
+  }
   const id = e.newId('run');
   t.prepare(
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
@@ -94,4 +101,51 @@ function queueNext(e: Engine, t: Tx, run: Run): void {
      SELECT ?, ?, id, bot, space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, ? FROM threads WHERE id = ?`,
   ).run([id, id, e.clock.now(), run.threadId]);
   t.append({ type: 'run.state', threadId: run.threadId, payload: { runId: id, state: 'queued' } });
+}
+
+const isWell = (run: Run): boolean => run.state === 'succeeded' || run.state === 'nothing_to_do';
+const isNewsOf = (t: Tx, i: StoredInput): boolean =>
+  i.kind === 'task' || (i.kind === 'child' && findRun(t, i.runId)?.link !== undefined);
+
+/** Stopped, by the owner or with the run above, or taken back by a restore: there is nothing to go on with. */
+const isSilent = (run: Run): boolean =>
+  (run.state === 'cancelled' && run.stateReason !== DEADLINE) || run.stateReason === 'restore';
+
+/** The run above hears of the end, unless a call of its own waits for it. */
+function tellAbove(e: Engine, t: Tx, run: Run): void {
+  const above = run.parentId === undefined ? null : findRun(t, run.parentId);
+  if (above === null || above.rootId !== run.rootId || run.answers === 'call') return;
+  const input: StoredInput = { kind: 'child', runId: run.id, state: run.state };
+  if (run.link !== 'spawn' && run.link !== 'consult') return pushInput(t, above, input);
+  if (run.stateReason === 'parent') return;
+  // The owner who stopped it knows, so nobody is woken to say so.
+  if (isActive(above.state) || !isSilent(run)) tellThread(e, t, above, input);
+}
+
+/**
+ * News for whoever works in the thread of this run: the run itself while it is not over, else one that waits there, else
+ * a run of its own, which goes on with the same work and the same money.
+ */
+export function tellThread(e: Engine, t: Tx, about: Run, input: StoredInput): void {
+  const now = findRun(t, about.id);
+  if (now === null || isActive(now.state)) return pushInput(t, now, input);
+  const link = input.kind === 'task' ? 'report' : 'result';
+  const waiting = runsWhere(t, "thread_id = ? AND state = 'queued'", [now.threadId])[0];
+  if (waiting !== undefined) {
+    if (isNews(waiting) && link === 'report')
+      t.prepare("UPDATE runs SET link = 'report' WHERE id = ?").run([waiting.id]);
+    return pushInput(t, waiting, input);
+  }
+  const thread = t.prepare('SELECT archived_at FROM threads WHERE id = ?').get([now.threadId]);
+  if (thread?.['archived_at'] !== null) return;
+  const id = e.newId('run');
+  t.prepare(
+    `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,
+       budget_micro, spent_micro, generation, inputs, link, request_ref, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'bot', ?, ?, 'queued', '', 'native', 0, 0, 0, ?, ?, ?, ?)`,
+  ).run([
+    ...[id, now.rootId, now.id, now.threadId, now.bot, now.space, now.mode, now.attended ? 1 : 0],
+    ...[JSON.stringify([input]), link, now.requestRef ?? null, e.clock.now()],
+  ]);
+  t.append({ type: 'run.state', threadId: now.threadId, payload: { runId: id, state: 'queued' } });
 }

@@ -4,6 +4,7 @@ import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
+import { isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
@@ -35,7 +36,7 @@ export function recover(e: Engine, t: Tx): Recovered {
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
-    const by = cancelledBy(run) ?? (stopMessage(t, run.id, run.threadId) === null ? null : 'stop_word');
+    const by = cancelledBy(run) ?? stoppedBy(t, run);
     if (by !== null) cancelTree(e, t, run, by);
   }
   if (isPaused(t)) {
@@ -49,6 +50,13 @@ export function recover(e: Engine, t: Tx): Recovered {
   }
   dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
+}
+
+/** A word of the owner that stops a run stops what it has left at work as well. */
+function stoppedBy(t: Tx, run: Run): string | null {
+  if (stopMessage(t, run.id, run.threadId) !== null) return 'stop_word';
+  const above = isBelow(run) && run.parentId !== undefined ? readRun(t, run.parentId) : null;
+  return above !== null && stopMessage(t, above.id, above.threadId) !== null ? 'parent' : null;
 }
 
 /** The active runs one after the other, each as it is when its turn comes: what was done to another may have ended it. */
@@ -70,7 +78,7 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const down = typeof until === 'number' ? Math.max(0, now - (until - LEASE_MS)) : 0;
   const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
   if (deadline !== null && deadline <= now) {
-    endRun(e, t, run, { state: 'failed', reason: 'timeout' });
+    endRun(e, t, run, timeUp(run));
     return null;
   }
   endWork(e, t, run, 'goes_on');

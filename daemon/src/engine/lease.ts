@@ -4,7 +4,8 @@ import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
-import { automationGate } from './registry.ts';
+import { isBelow, timeUp } from './links.ts';
+import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -65,6 +66,10 @@ export class Workers {
   get size(): number {
     return this.#held.size;
   }
+  /** Those at work that are not an answer to the owner. */
+  get others(): number {
+    return [...this.#held.values()].filter((h) => h.run.source !== 'owner').length;
+  }
   has(runId: string): boolean {
     return this.#held.has(runId);
   }
@@ -91,8 +96,15 @@ export class Workers {
       if (queued.state !== 'queued' || isPaused(t)) return null;
       const now = e.clock.now();
       if (queued.deadlineAt !== undefined && queued.deadlineAt <= now) {
-        endRun(e, t, queued, { state: 'failed', reason: 'timeout' });
+        endRun(e, t, queued, timeUp(queued));
         return null;
+      }
+      if (queued.link === 'handoff') {
+        const refused = linkHooks()?.starts(t, queued) ?? null;
+        if (refused !== null) {
+          endRun(e, t, queued, { state: 'cancelled', reason: refused });
+          return null;
+        }
       }
       if (queued.automation !== undefined) {
         const held = this.#gateSays(t, queued);
@@ -155,7 +167,10 @@ export class Workers {
     return true;
   }
 
-  /** Back to work under a new generation. The time it waited does not count against its deadline. */
+  /**
+   * Back to work under a new generation. The time it waited does not count against its deadline, unless a run above it
+   * counts on it.
+   */
   #goOn(t: Tx, run: Run): Run {
     const since = t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([run.id])?.['waiting_since'];
     const waited = typeof since === 'number' ? this.#e.clock.now() - since : 0;
@@ -163,7 +178,7 @@ export class Workers {
       set: {
         ...this.#lease(run.generation + 1),
         ...{ wait_ref: null, wait_until: null, waiting_since: null },
-        ...(run.deadlineAt === undefined ? {} : { deadline_at: run.deadlineAt + waited }),
+        ...(run.deadlineAt === undefined || isBelow(run) ? {} : { deadline_at: run.deadlineAt + waited }),
       },
     });
   }
@@ -188,7 +203,7 @@ export class Workers {
     this.#renewLater(held);
     if (run.deadlineAt !== undefined)
       this.#e.wakes.set(`deadline:${run.id}`, run.deadlineAt, () => {
-        void this.stop(run.id, { state: 'failed', reason: 'timeout' });
+        void this.stop(run.id, timeUp(run));
       });
     void this.#work(held);
   }
@@ -281,7 +296,8 @@ export class Workers {
       endRun(e, t, run, { state: 'outcome_unknown' });
       return null;
     }
-    if (outcome.state === 'out_of_budget' && !run.attended) {
+    // Of a run below another one it is that one that hears of it.
+    if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
       endRun(e, t, run, { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, outcome.limit) });
       return null;
     }
@@ -367,6 +383,11 @@ export class Workers {
       void effect.catch(() => undefined).finally(() => h.effects.delete(effect));
     }
     return effect;
+  }
+
+  /** Resolves when this process no longer works on the run. */
+  ended(runId: string): Promise<void> {
+    return this.#held.get(runId)?.ended.promise ?? Promise.resolve();
   }
 
   signal(runId: string): AbortSignal | undefined {
