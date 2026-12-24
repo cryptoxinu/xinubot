@@ -9,6 +9,7 @@ import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
 import { byOwner, sentByEngine, specOf } from './registry.ts';
+import { tryLater } from './retry.ts';
 import { epochOf, findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import {
   type Action,
@@ -21,8 +22,6 @@ import {
   type NewAction,
   type Refusal,
 } from './types.ts';
-
-const RECEIPT_RETRY_MS = [1000, 10_000, 60_000];
 
 /** A part of the dispatch transaction that could not be written. Nothing went out. */
 class PartFailed extends Error {
@@ -227,7 +226,7 @@ export class StoredEffects implements Effects {
   #auditDispatch(t: Tx, a: Action): void {
     try {
       FAULT: failPart('audit');
-      this.#e.audit.append(t, {
+      this.#e.trail.write(t, {
         kind: 'dispatch',
         body: {
           ...{ actionId: a.id, runId: a.runId, tool: a.tool, operation: a.operation, digest: a.digest },
@@ -277,7 +276,7 @@ export class StoredEffects implements Effects {
       throw new XinuError('out_of_budget', error.message, { ...withoutOk(error.refusal) });
     if (error instanceof PartFailed) {
       e.log.error('engine.dispatch', error.cause, { action: a.id, part: error.part });
-      if (error.part === 'audit') this.auditFailed();
+      if (error.part === 'audit') e.trail.failed();
       throw new XinuError('tool_failed', 'this could not be written down, so it was not done');
     }
     throw error;
@@ -320,21 +319,6 @@ export class StoredEffects implements Effects {
         ...(run === null ? {} : { threadId: run.threadId }),
       });
     } else if (a.undoUntil !== undefined) this.#e.states.hold(t, a.id);
-  }
-
-  auditFailed(): void {
-    try {
-      this.#e.store.tx((t) => {
-        if (!this.#e.health.isOk('audit')) return;
-        this.#e.health.report(t, 'audit', 'critical', 'the record of what was done cannot be written');
-        putNotice(t, {
-          code: 'audit_broken',
-          text: 'Xinu Bot cannot write its record of what it does, so it sends and changes nothing outside.',
-        });
-      });
-    } catch (error) {
-      this.#e.log.error('engine.audit', error);
-    }
   }
 
   async #call(
@@ -395,8 +379,7 @@ export class StoredEffects implements Effects {
         return after;
       } catch (error) {
         e.log.error('engine.receipt', error, { action: id });
-        const wait = RECEIPT_RETRY_MS[Math.min(tries, RECEIPT_RETRY_MS.length - 1)] ?? 0;
-        await e.sleep(`receipt:${id}`, wait);
+        await new Promise<void>((resolve) => tryLater(e, `receipt:${id}`, tries, resolve));
       }
     }
   }
@@ -418,27 +401,19 @@ export class StoredEffects implements Effects {
     if ('receipt' in result) e.states.confirm(t, id, result.receipt, null);
     else if ('notApplied' in result) e.states.fail(t, id, result.notApplied, null);
     else e.states.unconfirm(t, id, result.unknown, null);
-    this.auditReceipt(t, id);
+    this.noteReceipt(t, id);
     return readAction(t, id);
   }
 
-  /** The receipt itself must not be lost with its audit row, so that row can fail alone. */
-  auditReceipt(t: Tx, id: string): void {
+  noteReceipt(t: Tx, id: string): void {
     const a = readAction(t, id);
-    try {
-      t.savepoint(() =>
-        this.#e.audit.append(t, {
-          kind: 'receipt',
-          body: {
-            ...{ actionId: id, state: a.state },
-            ...(a.receiptLevel === undefined ? {} : { level: a.receiptLevel }),
-          },
-        }),
-      );
-    } catch (error) {
-      this.#e.log.error('engine.audit', error, { action: id });
-      this.#e.health.report(t, 'audit', 'critical', 'the record of what was done cannot be written');
-    }
+    this.#e.trail.note(t, {
+      kind: 'receipt',
+      body: {
+        ...{ actionId: id, state: a.state },
+        ...(a.receiptLevel === undefined ? {} : { level: a.receiptLevel }),
+      },
+    });
   }
 
   #settle(t: Tx, a: Action, reservation: string, result: Result): void {

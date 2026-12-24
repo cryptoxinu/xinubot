@@ -54,7 +54,7 @@ export class Lookups {
       // The owner was first, and what the owner said stands.
       if (now.state !== 'unconfirmed') return now;
       e.states.resolve(t, id, found === 'applied' ? 'confirmed' : 'failed', 'lookup');
-      e.effects.auditReceipt(t, id);
+      e.effects.noteReceipt(t, id);
       return readAction(t, id);
     });
   }

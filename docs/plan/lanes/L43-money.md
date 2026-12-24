@@ -10,6 +10,14 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## Amended by R-325
+
+Purchases leave this lane. A purchase or a paid booking with the owner's own card runs through the checkout gate of
+lane L83, in Phase 4, with a card of the vault and the owner's choice for it ("Always", "Ask me" or "Never") and the
+card's own limits. Slice L43c is dropped and its id is not used again; its rules 22 to 26 are read as L83's, and the
+row "the owner's own card number: nobody" of "Out of scope" goes. Views (L43a) and orders at a broker (L43b) stand as
+written, and so does everything R-159 and R-169 keep out. Where the text below still names L43c, this section wins.
+
 ## Goal
 
 The owner can see a broker account and bank accounts through connections that only read. A trading system a bot built

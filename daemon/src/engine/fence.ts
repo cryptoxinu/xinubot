@@ -21,6 +21,8 @@ export class Fence {
   readonly #e: Engine;
   /** The action leases taken by this process, by id. A row alone proves nothing: it may be left from before. */
   readonly #actionLeases = new Set<string>();
+  /** Those given back whose row could not be deleted. They keep nobody out. */
+  readonly #givenBack = new Set<string>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -55,13 +57,13 @@ export class Fence {
   /** Takes the lease on an action, or null when somebody has it. */
   takeAction(t: Tx, actionId: string, ttlMs: number): string | null {
     const now = this.#e.clock.now();
-    t.prepare("DELETE FROM leases WHERE kind = 'action' AND resource = ? AND expires_at <= ?").run([
-      ...[actionId, now],
-    ]);
     const there = t
-      .prepare("SELECT 1 AS n FROM leases WHERE kind = 'action' AND resource = ?")
+      .prepare("SELECT id, expires_at FROM leases WHERE kind = 'action' AND resource = ?")
       .get([actionId]);
-    if (there !== undefined) return null;
+    if (there !== undefined) {
+      if (Number(there['expires_at']) > now && !this.#givenBack.has(String(there['id']))) return null;
+      t.prepare('DELETE FROM leases WHERE id = ?').run([String(there['id'])]);
+    }
     const id = this.#e.newId('lse');
     t.prepare(
       `INSERT INTO leases (id, kind, run_id, resource, pinned, expires_at, created_at)
@@ -71,8 +73,11 @@ export class Fence {
     return id;
   }
 
-  dropAction(t: Tx, leaseId: string): void {
-    t.prepare('DELETE FROM leases WHERE id = ?').run([leaseId]);
+  /** Holds from this moment, even when its row cannot be deleted now. */
+  dropAction(leaseId: string): void {
     this.#actionLeases.delete(leaseId);
+    this.#givenBack.add(leaseId);
+    this.#e.store.tx((t) => void t.prepare('DELETE FROM leases WHERE id = ?').run([leaseId]));
+    this.#givenBack.delete(leaseId);
   }
 }

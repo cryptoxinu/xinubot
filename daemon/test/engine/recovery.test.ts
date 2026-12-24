@@ -15,7 +15,7 @@ import {
 import { startService } from '../support/counting-service.ts';
 import { type KillCase, inLanes, killAndCheck, runDaemon } from '../support/fault-harness.ts';
 import { at } from '../support/race.ts';
-import { randomFrom, tempRoot } from '../support/temp-store.ts';
+import { codeIs, randomFrom, tempRoot } from '../support/temp-store.ts';
 
 /** The daemons mostly wait, so there may be more of them than processors are free. */
 const LANES = 12;
@@ -122,6 +122,40 @@ test('recovery.receipt_lost', async (t) => {
       await x.clock.advance(60_000);
       assert.equal(x.service.done.length, 1);
       assert.equal(x.cards('notice').length, canLook ? 0 : 1);
+    });
+});
+
+test('recovery.errand_release', async (t) => {
+  for (const canLook of [true, false])
+    await t.test(canLook ? 'the site can be asked' : 'it cannot', async (t) => {
+      const x = await engineStart(t);
+      x.service.canLook = canLook;
+      const target = { kind: 'site', origin: 'https://forms.example.com', formKey: 'form-1' };
+      const release = (n: string, text: string) => ({
+        ...{ target, binding: 0, text, intentId: `errand:ern_1:${n}` },
+        stepId: x.e.newId('stp'),
+      });
+      const w = await atWork(x);
+      const page = await allowed(x, w, release('1', 'page 1'));
+      assert.equal((await x.send(w.ctx, page.id)).state, 'confirmed');
+      // The second release of the same form is another intent, so the first does not stand in its way.
+      const final = await allowed(x, w, release('final', 'the final press'));
+      let down: Promise<void> | undefined;
+      at('after_effect_call', () => (down = x.crash()));
+      void x.send(w.ctx, final.id).catch(() => undefined);
+      await until('it crashes', () => down !== undefined);
+      await down;
+      await x.clock.advance(60_000);
+      await rest();
+      assert.equal(x.state(final.id), canLook ? 'confirmed' : 'unconfirmed');
+      assert.deepEqual(x.service.texts(), ['page 1', 'the final press']);
+      if (canLook) return;
+      // A later run that wants the same press finds the first one, whatever its page says now.
+      const later = await atWork(x);
+      const again = await allowed(x, later, release('final', 'the final press, one field changed'));
+      await assert.rejects(x.send(later.ctx, again.id), codeIs('duplicate_unresolved'));
+      assert.equal(x.service.done.length, 2);
+      assert.deepEqual(x.gate.asked.at(-1)?.target, target);
     });
 });
 

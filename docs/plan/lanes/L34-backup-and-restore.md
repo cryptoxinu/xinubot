@@ -10,6 +10,14 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## Added by R-315
+
+The vault's envelopes are rows and blobs like the rest and are in every set; they hold no value that the set's key
+alone opens. When the recovery key is made, Xinu Host also derives a second key pair from it under the label
+`vault-recovery-v1` and keeps the public half as `vault.recovery_pub`; the private half exists only while the key is
+typed from paper. Lane L81b adds the vault's steps to a restore and one made-up item to the drill of rule 29. This
+lane changes no format for it.
+
 ## Goal
 
 Every night an encrypted, checked backup set leaves the data folder, and no real account is connected before a set has

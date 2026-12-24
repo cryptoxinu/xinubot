@@ -82,6 +82,11 @@ no automatic login and other workloads under another account. Where an entry say
 | D87 | A hosted person's recovery key is made on their phone, and their own device carries the copy off the host | new |
 | D88 | Each installation has its own copy of the app and its own release | new |
 | D89 | Only hosted installations are registered; a root service keeps the host's limits | new |
+| D107 | The five decisions that are dearest to change were judged: four stand, the way to the host changes | audit of the whole plan |
+| D108 | Disk encryption and no automatic login stay; a restart is planned, said and measured | Apple's manual pages |
+| D109 | A page of a system stays data; the blocks grow, HTML does not come | audit of the whole plan |
+| D110 | A pinned base kit needs no question; a line of use may ask with a body | audit of the whole plan |
+| D111 | Long work runs in legs that code lets go on; a limit is a wait, not a failure | audit of the whole plan |
 
 ---
 
@@ -2014,3 +2019,249 @@ from a build with another model needs no care.
 - **Encrypting each vector.** The volume is encrypted already (D90), and a key in reach of the daemon adds nothing.
 
 **Revisit when.** Making the vectors again after a restore takes longer than ten minutes on the host.
+
+## D107. The five decisions that are dearest to change, judged
+
+**Decision.** After the walk of thirty journeys (`CHANGES.md`, entry 180) the five choices that would cost most to
+change later were judged, each on evidence and none for taste.
+
+| Choice | Verdict | Evidence |
+|---|---|---|
+| The way to the host (D22: a private network through a vendor's VPN app on every device) | **Changes now**, by the owner's word: the connection is built into the apps and the daemon (iroh), with a relay of the owner's own and the maker's public one, and a switch. Spike E22 measures it and writes the change | A phone runs one VPN at a time, so the app is cut off whenever another VPN is on (https://tailscale.com/kb/1105/other-vpns). On the Mac the vendor's two app variants do not run before login (https://tailscale.com/kb/1065/macos-variants), so the same client cannot also be the door after a restart. A key runs out after 180 days by default (https://tailscale.com/kb/1028/key-expiry). All read 2026-12-23. The needs are R-331 |
+| One daemon, one SQLite writer, one installation for each person (D03, D80, D90) | **Right** | Every fault journey (OJ14, OJ16, OJ18) ends in a rule that already holds because there is one writer and one log. Two people are two daemons in two accounts, so no code path can mix them; the capacity measurement of 2026-12-23 admits two |
+| The event log with a cursor, and a mirror on each device (D03, R-010) | **Right** | It is what makes the first row cheap: sync is by `seq` and `clientOpId` and knows nothing of the carrier, so the way to the host can change under it. OJ19 to OJ21 pass on it as designed |
+| The policy engine as the only door, with the helper checking signatures again (D13, D45) | **Right** | No journey needed a way round it. Where it nagged the owner's own request (a question for each package, a failure at 50 steps) the repair was a wider signed sheet or a limit read by code, never a second door (R-336, R-338) |
+| Our own model interface and loop, vendors' runtimes on demand (D05, D06) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
+
+**What the first row asks of the lanes in work** is one seam and the pinned key in every installation (R-343, point
+1). Nothing else of the five is touched.
+
+**Rejected.** A rewrite of the store or the loop for a neater shape: no journey failed on either. A second,
+unsandboxed path for "the owner's own code": the journeys were made short with one sheet instead.
+
+**Revisit when.** E22's change is merged; then the first row is closed by its own decision.
+
+## D108. Disk encryption and no automatic login stay; a restart is planned, said and measured
+
+**Decision.** SEC-018 stands. The host is kept up by settings that code checks, a power cut is carried by the laptop's
+battery, a restart is a signed act that every device knows about, and the sign-ins after it are the administrator's,
+at the Mac or through a door of the system that lane L85a measures (R-332).
+
+**Why.** With disk encryption on, macOS starts nothing of an account before that account's password was typed, and
+offers no automatic login. The only supported ways to shorten the wait are the authenticated restart, which opens the
+disk once after a restart the administrator began, and, from macOS 26, unlocking the disk over the system's remote
+login from the same network (Apple's manual pages `fdesetup` and `apple_ssh_and_filevault`, read on macOS 27 on
+2026-12-23). Neither signs an account in. So "comes back by itself" is not something the plan can promise with this
+profile, and it now says so.
+
+**Rejected.**
+- **Disk encryption off and automatic login on.** The Mac would come back after anything. A stolen Mac would then be
+  protected by its lock screen alone, with every connected account's token on it. It also signs in one account only,
+  so a hosted person's installation would still wait. It stays the owner's choice (`01-product.md`, question 85) and
+  is built into no screen.
+- **A root service of ours that holds a password and signs accounts in.** It would be the most valuable secret on the
+  machine, held by the least reviewed code.
+- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain and its data on a volume
+  that the account's sign-in opens (R-260); the helper's grants need the account's session.
+
+**What it costs.** A restart that nobody planned, far from home, ends the service until somebody signs in. The plan
+makes that rare (the battery, restart after a power failure, no automatic macOS installs), short (the door, if L85a
+finds one) and visible (the notice within 10 minutes).
+
+**Revisit when.** L85a's result is in, or Apple offers a supported unattended unlock.
+
+## D109. A page of a system stays data; the blocks grow, HTML does not come
+
+**Decision.** R-270 and L41b's rule 37 stand: a page is typed blocks that the apps draw. Two blocks are added,
+`picture` and `section` (R-335), and L41b moves to Phase 4.
+
+**Why.** The owner asked for small apps and dashboards. The same apps hold the approval keys and draw the approval
+cards. A page that could draw anything could draw a card that looks like ours, and a script in it would run beside
+the owner's signature. With blocks, a dashboard, a log with a form, a report with charts and any chart a library can
+draw as a picture are covered, which is what the walked requests needed.
+
+**Rejected.** A web view with script and no network: it still draws anything, and what it cannot fetch it can ask the
+owner to type. Serving a bot's web app from the daemon to a browser: a second way in beside the apps, with none of
+their checks.
+
+**What it costs.** An interface with its own logic on the device cannot be built. The bot says so with the kind
+`not_allowed` and offers the blocks.
+
+**Revisit when.** The list "Wishes" shows the same refused page three times.
+
+## D110. A pinned base kit needs no question; a line of use may ask with a body
+
+**Decision.** The release pins one environment of well-known packages, proved in CI by the rules of R-281, and using
+it asks nothing. Packages beyond it are resolved first and asked about once as a set, in a run's shell as in a
+system. A line of use may be a `POST` to one exact path with a bounded body, said in a sentence on the sheet (R-336).
+
+**Why.** For "analyse this company" the walk counted one question for each package under L07's rule 17, and none of
+them could be judged by the owner. The proof that makes a package acceptable (a wheel, its digest, its age) is the
+same whether CI or the owner's daemon reads it, so for a fixed set it is done once, at release. And many data
+services take their question in a body: with `GET` alone, "pull my data each night" failed for them by rule, not by
+risk, since the sheet already says that what a system reads can reach the origins it calls (accepted risk 25).
+
+**Rejected.** No question for any package: the age and wheel proof would be all that stands between a new package and
+the owner's data. Any method on a signed origin: a `PUT` or `DELETE` is a change the owner did not read.
+
+**Revisit when.** The base kit is out of date for a real task twice between releases.
+
+## D111. Long work runs in legs that code lets go on; a limit is a wait, not a failure
+
+**Decision.** For a run the owner started, or one under a mandate, 50 steps end a leg and not the run. Code writes a
+checkpoint and goes on while the budget, the deadline, the mandate, pause and progress allow (R-338). A run that may
+not go on waits with the reason.
+
+**Why.** Building and testing software takes hundreds of steps. A hard end at 50 made the owner restart their own
+request by hand, and a failed run loses its place. The guard that matters against a run that spins was never the
+count: it is the three identical calls, the five failures, the money and the time, and those stay.
+
+**Rejected.** A higher fixed limit: it protects less and still ends somewhere. A model that judges whether the work
+is going well (D40). Children of children: depth one stays, and six children for each leg give the room.
+
+**Revisit when.** OJ29 shows legs that go on without getting anywhere; then progress needs a better reading.
+
+## D100. One vault: envelopes in the database, sealed by the helper
+
+**Decision.** Everything the owner gives the bot to keep is one kind of row, an item with typed fields, stored as a
+sealed envelope in the installation's database and blob store. The helper seals and opens; it keeps keys and no
+items (R-310, R-314, R-315).
+
+**Why.** The owner asked that the bot keep anything, hundreds of things of every kind, files included. The helper's
+Keychain store holds one secret in one item of at most 64 KB and lists every name at once; it was made for a few
+dozen tokens. An envelope is ciphertext, so it can lie where the rest of the data lies: one transaction writes a
+message and its item, one backup set carries both, one purge reaches both, and a scan of several megabytes is a blob
+like any other.
+
+**Rejected.**
+- **One Keychain item for each item.** No transaction with the message, no place for a file, no listing that scales,
+  and a backup of its own to design.
+- **A password manager's own vault through a service account.** A second product to trust and to keep signed in, no
+  way to take a value out of a chat message in the same write, and nothing for a card or a passport that manager does
+  not model.
+- **A second, encrypted database file.** One more file to back up and to purge in step with the first, for no gain
+  over sealing each item.
+- **Ten tables for ten kinds.** The envelope, the choice, the log and the screens are the same for all.
+
+**Revisit when.** A measured installation holds more than 5,000 items, or a single list query takes more than 50 ms.
+
+## D101. Two keys, so that "Ask me" is arithmetic
+
+**Decision.** An item's key is wrapped to the owner key always and to the host key only while the owner's choice is
+"Always". The owner key's private half is opened only on an approving device, by its Secure Enclave after Face ID or
+Touch ID, or from the recovery key on paper (R-314).
+
+**Why.** The owner asked for the assurance that "Ask me" means it. A check in code can be walked round by whoever
+changes the code or the row it reads; a key that is not on the machine cannot. With no wrap for the host, nothing on
+the host opens such an item: not a taken-over daemon, not the helper, not an administrator. The cost is small: the
+phone already answers each approval with one Face ID, and the same gesture opens the key. Saving needs no gesture,
+because wrapping to a public key needs none. A restore on another Mac gives nothing away by itself, since the old
+host's wraps are useless there.
+
+**Rejected.**
+- **The helper's check of a signature alone, with the host able to open everything.** Simpler, and the fallback if
+  spike E15 fails. It makes "Ask me" a rule of one program on a machine the owner is not sitting at.
+- **A wrap for each item and each device.** No owner key in an app's memory at any time, but every new device needs
+  one Enclave operation for each item, and a recovery wrap for each item as well.
+- **A passphrase the owner types.** A second thing to remember and to type on a phone, weaker than the Enclave, and a
+  question at every use.
+- **Everything sealed to the phone, nothing to the host.** Then nothing works unattended, which the owner asked for.
+
+**Revisit when.** E15 shows two prompts for one approval on a current system, or Apple offers a key that a second
+device can release remotely with one gesture.
+
+## D102. Saving by itself: code, then a reader on the host, then the model that answers
+
+**Decision.** A secret in the owner's own words is found by code first, then by a small model on the host for the
+messages code hands over, and what both miss is handed back by the model that answers (R-312).
+
+**Why.** The owner does not want to say "save". Measured on text the rules had never seen
+(`evals/vault-intake/`): the redactor as built misses 83 secret values in 100 and loses the ones it finds; code in
+three steps misses 6 to 7; with macOS's on-device model as a second reader 3 to 4, at about half a second for a
+handed-over message and with no memory of ours while it rests. Code is first because it is exact for the forms that
+matter most, costs nothing and cannot be talked into anything. The reader is on the host because the point of the
+step is that nothing has left yet. The answering model is last because it is the only reader that understands a
+sentence such as "the gate is the year we met", and it has seen the message anyway.
+
+**Rejected.**
+- **Ask the answering model to find secrets.** Then every secret goes to a provider first, which is the thing to
+  prevent.
+- **Recognise in the apps.** A second implementation in Swift, and nothing for Telegram, mail, the command line or
+  speech turned to text on the host.
+- **Ask before saving, or only save on request.** The owner ruled it out.
+- **The reader for every message.** Measured: no more found, twice as much taken wrongly, and every message half a
+  second later.
+- **A larger local model that is always loaded.** Against the host's budget (R-168) for a gain nobody has measured.
+
+**Revisit when.** The gate of L80b fails twice on fresh sets, or the on-device model is gone from the host's system.
+
+## D103. One choice of three for every item, and every item starts at "Ask me"
+
+**Decision.** "Always", "Ask me", "Never", the same for a Wi-Fi password and a bank login. Nothing is barred from
+"Always", and nothing starts there (R-316).
+
+**Why.** The owner's ruling, in their words: they give permission to always use it or on approval, and it must then
+be so. Classes that the product decides ("a bank always asks") take that choice away and need a classifier that is
+wrong for some site. Starting everything at "Ask me" costs one tap the first time an item is wanted, on a card that
+is there anyway and offers "Always at" that place; it never surprises.
+
+**Rejected.**
+- **Tiers switched on for the whole installation.** The earlier plan; the owner could not say "this one, always".
+- **Ordinary logins start at "Always".** Then code decides what is ordinary.
+- **A fourth choice, "Always, but tell me".** The log and the brief already tell.
+
+**Revisit when.** The owner asks for a starting value by kind.
+
+## D104. A value goes only to the item's own place, and code puts it there
+
+**Decision.** An item carries its places as exact origins, handles, service fields or command prefixes. A release is
+compared by the helper and set by code at the last moment; a model names the item and never holds the value (R-317,
+R-318).
+
+**Why.** A permission that says "use my card" without saying where is a permission for whatever page asks. Exact
+places make "Always" safe enough to be useful: a passport number goes where it has gone with the owner's word, and a
+new place is one tap. Putting the value in by code keeps it out of prompts, transcripts and provider logs, and makes
+the look-alike check a comparison of two strings.
+
+**Rejected.**
+- **Match by registered domain, as password managers do.** Friendlier for sub-domains, and it fills on any
+  sub-domain a site lets a stranger host. A new sub-domain asks once here.
+- **Give the model the value for hard forms.** Kept as the owner's switch for one item (R-320), off by default.
+- **No places for things that are no login.** Then "Always" for an identity number would have no bound.
+
+**Revisit when.** New places ask more than twice a week in the owner's use.
+
+## D105. Paying with the owner's card, through one gate, in Phase 4
+
+**Decision.** A purchase with a card of the vault runs through the checkout gate (R-323 to R-325), as the last lane of
+Phase 4. It replaces the purchases of L43c, which needed an issuer's limited instrument and came in Phase 6.
+
+**Why.** The owner wants to give the bot their card and decide for themselves whether it asks. The gate needs only
+what Phase 4 has: the browser, the fill and the errand's final press. Its rules are the ones the money lane already
+had for a purchase, reading the final page, reserving, pressing once, never repeating an unclear result, with the
+card's own limits in place of the issuer's.
+
+**Rejected.**
+- **Only a virtual card with an issuer's limit.** Safer by itself and still possible as an item; as the only way it
+  is a sign-up at a third company before the bot can buy a train ticket.
+- **The system's wallet.** It needs the owner's own hand each time, which is "Ask me" without the choice.
+- **Leave purchases out.** The owner asked for them.
+
+**Revisit when.** A payment is made twice, or a shop is paid that the owner did not ask for.
+
+## D106. The phone shows a value and keeps none
+
+**Decision.** A paired device holds titles and hints. To show a value it fetches the envelope and opens it itself
+after Face ID; "Available offline" stores the envelope for one item (R-315, R-320).
+
+**Why.** A phone is lost more often than a server. With nothing at rest there, a lost phone needs no hurry. Opening
+on the device keeps the shown value out of the daemon, the model and the log, and the answer to "what is my passport
+number?" is a card the owner opens with their face.
+
+**Rejected.**
+- **A full copy of the vault on the phone.** Works offline, and makes every phone a second vault to revoke and purge.
+- **Show through the chat.** Then the value is in the transcript.
+- **The helper opens it and sends it to the phone.** Impossible for an item on "Ask me", and a value in the daemon
+  for nothing.
+
+**Revisit when.** The owner is often without a route to the host and wants more than a few items offline.

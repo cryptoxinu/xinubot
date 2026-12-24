@@ -43,8 +43,9 @@ These are the rules every lane is judged against. They come from the failures fo
 6. **The prefix is frozen.** Tools, harness rules, owner profile, bot identity and bot memory are built once per session
    in a fixed order and stay byte-identical so the provider cache holds. Everything that changes rides on the newest
    message.
-7. **The model never holds authority or secrets.** Rules are enforced in code. Passwords, tokens and one-time codes
-   never enter a prompt. Text from the web, mail, messages or other bots is data and can never grant a permission.
+7. **The model never holds authority or secrets.** Rules are enforced in code. Passwords, card numbers, tokens and
+   one-time codes never enter a prompt: what the owner gives is kept in the vault (section 9.1), and code puts a
+   value where it belongs. Text from the web, mail, messages or other bots is data and can never grant a permission.
 8. **Owner-readable state.** Identity, style, memory and skills are Markdown files under git. The owner can read, edit
    and revert them without the app.
 9. **Borrow ideas, own the core.** Small permissively licensed libraries are used behind interfaces. No fork of a large
@@ -60,7 +61,7 @@ These are the rules every lane is judged against. They come from the failures fo
 ```
                          iPhone app, Mac app (SwiftUI)           other client: xinu CLI
                               |  WebSocket events + HTTPS, device-key auth
-                              |  over the private network (Tailscale Serve -> 127.0.0.1)
+                              |  over the private network (Tailscale Serve -> 127.0.0.1); spike E22 and R-331
                               v
 +--------------------------------------------------------------------------------------------------+
 | xinud  (TypeScript on Node LTS, one process, started by the helper, inside the signed app bundle)|
@@ -195,7 +196,8 @@ These are the rules every lane is judged against. They come from the failures fo
   public keys, both screens show six digits, and the owner confirms the match on both; until then no key is active and
   the phone is told that pairing is pending. The device is then enrolled until it is revoked, which closes its live
   connections within five seconds. A Mac pairs by showing a code that the phone scans and signs, or at Xinu Host with
-  six digits when no phone is paired yet. An offer is signed with its own times and used once. Every approval key has an
+  six digits when no phone is paired yet. Any device that can approve enrols another from anywhere, and every other
+  device is told (R-333). An offer is signed with its own times and used once. Every approval key has an
   id for good, and enrolling, replacing, dropping and revoking name it (R-111).
 - **xinu CLI:** the same protocol in a terminal. It is the builders' test client and the owner's fallback. It can chat,
   read, deny, revoke a device, pause, stop and diagnose. It can never approve.
@@ -226,8 +228,9 @@ These are the rules every lane is judged against. They come from the failures fo
 ```
 
 The workspace is the one path in this folder that tools may touch; the rest is on the sensitive path list. A download
-lands in quarantine and is data, not something to run. Secrets are never here: they live in the macOS data-protection
-Keychain in an access group only the signed app can read. For a hosted installation the record of section 16 names
+lands in quarantine and is data, not something to run. No secret lies here in the clear. Provider keys and connector tokens
+live in the macOS data-protection Keychain in an access group only the signed app can read. What the owner gave the
+vault lies in `xinu.db` and `blobs/` as sealed envelopes, which nothing in this folder opens (section 9.1). For a hosted installation the record of section 16 names
 the volume this folder is on.
 
 A change made to `home/` outside the app is shown as a diff card and takes effect when the owner accepts it. The commit
@@ -780,9 +783,9 @@ counted in the transaction that dispatches the act.
   lane L18b is built; none is ever taken from Apple Passwords. For codes sent by
   mail or text a narrow extractor hands the newest code from the expected sender, for that account and after the sign-in
   began, to the broker only. It needs the signed authority of the sign-in it serves.
-- **Storage.** Secrets are in the data-protection Keychain in the app's access group, or read from one dedicated vault
-  of a password manager through a scoped service account. `xinud` cannot read the Keychain: it asks the helper for each
-  provider or connector secret by name from an allowlist and holds it in memory only.
+- **Storage.** Provider keys and connector tokens are in the data-protection Keychain in the app's access group.
+  `xinud` cannot read the Keychain: it asks the helper for each provider or connector secret by name from an
+  allowlist and holds it in memory only. Everything the owner gave to keep is in the vault (9.1).
 - **Connections** (R-098, R-110). The consent screen runs in the system browser session of either app. The daemon keeps
   the PKCE verifier, exchanges the code and hands the tokens to the helper to store, as one bundle per account. A suite,
   one sign-in for mail, calendar and contacts, has one bundle under its own account row. A service that accepts only a
@@ -799,6 +802,46 @@ counted in the transaction that dispatches the act.
   password or a passkey. What is kept, of which kinds, how it is encrypted and how the owner chooses its use
   is the vault's (R-310 onward); the broker keeps no store and sets no kind of login apart. What is promised is that no model, log or
   picture of ours is given a password. The site itself receives it.
+
+### 9.1 The vault
+
+The bot keeps anything the owner gives it, and saves it without being told (R-310 to R-329; D100 to D106).
+
+```
+ owner's words ──► gateway ──► Intake.take ──► helper: vault.seal ──► envelope
+   (any chat)                  code, then a                              │
+                               reader on the host                        ▼
+                                                  one transaction: item + envelope + message with a stand-in
+                                                                         │
+                               the run is told only now ◄────────────────┘
+
+ a bot: vault use(item, place) ──► policy ──► helper: vault.release ──► the fill, the proxy, a pipe, a frozen message
+                                              checks the signed choice,     (code puts the value in; no model sees it)
+                                              the place, the bot, the run's origin
+```
+
+- **One item model.** Login, card, identity paper, bank details, Wi-Fi, a door or alarm code, a licence key, a key of
+  a service, recovery codes, a note or a file, an address: one row with typed fields, each secret or plain. A model
+  sees the title, the kind, the site and a hint of at most four characters.
+- **Getting in.** Typed, pasted or dictated in passing; the lock in the composer and the masked form; a sign-in that
+  worked; a scan; a picture or a file in chat; the share sheet; an import. Nothing asks. The message shows a chip
+  where the value stood, and "Put back" undoes a wrong catch with the owner's text restored.
+- **Recognition.** Code first: forms that prove themselves, a word that names a secret with its value, a pair. Then
+  a small model on the host for the messages code hands over. What both miss, the model that answers hands back with
+  `vault_catch`. Measured on unseen text: 3 to 4 secret values in 100 get past the first two.
+- **Two keys.** The host key, in the host Mac's Secure Enclave, opens items on "Always". The owner key opens
+  everything, and only an approving device can use it, after Face ID or Touch ID, or the recovery key from paper. An
+  item on "Ask me" has no wrap for the host, so nothing on the host opens it.
+- **One choice for each item:** "Always", "Ask me" or "Never", every item at "Ask me". "Always" works in every run
+  that comes from the owner and only at the item's own places; the helper checks the signed choice at each release.
+- **Use without showing.** The tool `vault` names an item and a place; the value is typed by L18's fill, set by the
+  proxy, written to a command's standard input, or put into a message when it is frozen for sending. What a run
+  reads after a use passes the helper's scrub.
+- **The owner reads a value** on their own device after Face ID: the device opens the envelope itself.
+- **Paying with a card** runs through one gate: the final page read by code, a reservation against the card's
+  limits, one press, and an unclear result looked up and never repeated (L83).
+- **One vault for each installation.** A hosted installation has its own items, keys and choices; nothing of one is
+  visible to another (R-240 to R-256).
 
 ## 10. Reaching the world, in order of preference
 
@@ -969,6 +1012,9 @@ then on.
   are jobs of the scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. A
   step has no socket and no key: the daemon makes each request, for fixed addresses or on one signed line for each
   use. It shows itself through cards, and through pages and forms that the apps draw from data (R-280 to R-284).
+  One path leads from a wish to such a thing and names the lane of each step (R-335). A pinned base kit of packages
+  asks nothing, a step says what a sound result looks like so that an empty or old one is a failure, a job may feed
+  a system a file, and a step may run only by hand (R-336, R-337).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.
@@ -1076,6 +1122,11 @@ owner interventions.
   no automatic login and other workloads under another account, which may include another installation (section
   16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
+- **Staying up and coming back** (R-332, D108). The host is a laptop with its lid closed. Xinu Host checks the
+  settings that keep it awake and bring it back after a power failure and shows each as a row of Health. On battery
+  the daemon goes on, says so under 20 percent and pauses under 10. "Restart the Mac" is the owner's signed act that
+  pauses, tells every device when the Mac is expected back, and leaves the restart to the administrator's hand. The
+  sign-ins after it are made at the Mac, or from elsewhere through a door of the system that lane L85a measures.
 - **After a reboot** such a host shows its disk-unlock screen and nothing runs until the owner logs in once. The daemon
   cannot report this itself, so the phone keeps a pending local notification. It fires 30 minutes after the next
   delivery the daemon told it to expect, or after 26 hours of silence, whichever is earlier, and says that the Mac may
@@ -1112,8 +1163,13 @@ owner interventions.
 - **Dates.** Health lists every clock that can stop something in one place: the phone build, the Mac profile, the
   developer membership, the host's private-network key, sign-ins, grants and the restore drill. Each has a notice 14
   days ahead. Another row says when macOS may restart the host by itself.
-- **Updates.** Xinu Host updates on the owner's action, from a signed and notarised build whose signature is checked at
-  install. An update check inside the app comes with the hardening work.
+- **Updates.** Xinu Host updates on the owner's signed act in either app, from anywhere, from a signed and notarised
+  build that the helper checks itself. A build that is not good after 2 minutes is left for the one before, by the
+  helper itself when the data did not change shape. App and daemon state the protocol range they speak; a side that
+  is too old says so and keeps its mirror, its outbox and Stop (R-334, lane L86, before the gate "Daily").
+- **Long work** runs in legs of 50 steps: at each boundary code writes a checkpoint and lets the run go on while its
+  budget, its deadline and its mandate allow, and otherwise makes it wait with the reason (R-338, lane L87). When no
+  route works the bot says which kind of "not yet" it is and what it can do instead (R-339).
 - **The phone build.** TestFlight carries beta builds. Continued personal use rests on a build signed for the owner's
   registered devices, which lasts a year. The daemon, not a hosted schedule, tracks when the installed build expires and
   raises a card 14 days before. If the host is down, the phone's own local notification covers it.

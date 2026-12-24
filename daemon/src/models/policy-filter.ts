@@ -11,12 +11,18 @@ interface Entry {
   /** By the id of the profile: whether this space may use it. */
   profiles: unknown;
   signed: boolean;
-  /** When it was put in force. */
+  /** When the owner read the vendor's terms; for an entry that does not say it, when it was put in force. */
   at: number;
 }
 
 /** A proof that is empty or blank is none. Whether it is a true one was checked before the entry came into force. */
 const says = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
+
+/** `checkedAt` of the file, a date such as 2026-12-23. */
+function readOn(v: unknown): number | null {
+  const at = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isNaN(at) ? null : at;
+}
 
 function readEntries(store: Store): Map<string, Entry> {
   const rows = store.readTx((r) =>
@@ -29,7 +35,7 @@ function readEntries(store: Store): Map<string, Entry> {
   );
   return new Map(
     rows.map((r) => {
-      const v = JSON.parse(String(r['value'])) as Partial<Entry> | null;
+      const v = JSON.parse(String(r['value'])) as (Partial<Entry> & { checkedAt?: unknown }) | null;
       const signed = says(r['signature']) && says(r['confirmed_by']);
       return [
         String(r['key']),
@@ -39,7 +45,7 @@ function readEntries(store: Store): Map<string, Entry> {
           trains: v?.trains,
           profiles: v?.profiles,
           signed,
-          at: Number(r['created_at']),
+          at: readOn(v?.checkedAt) ?? Number(r['created_at']),
         },
       ] as const;
     }),

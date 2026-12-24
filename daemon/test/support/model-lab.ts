@@ -99,6 +99,8 @@ interface Entry {
   profiles: Record<string, boolean>;
   dataClasses: string[];
   trains: string;
+  /** The day the owner read the terms. */
+  checkedAt?: string;
   signed: boolean;
   kind: string;
   /** When it was signed. */
@@ -200,6 +202,7 @@ export async function modelLab(
         trains = 'no',
         at = clock.now(),
         dataClasses = ['public', 'personal', 'work'],
+        checkedAt,
         profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
       store.tx((tx) => {
@@ -209,7 +212,11 @@ export async function modelLab(
           `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
            VALUES (?, 'provider_entry', ?, ?, 'in_force', ?, ?, ?)`,
         ).run([
-          ...[newId('act'), key, JSON.stringify({ slug, kind, dataClasses, trains, models: [], profiles })],
+          ...[
+            newId('act'),
+            key,
+            JSON.stringify({ slug, kind, dataClasses, trains, models: [], profiles, checkedAt }),
+          ],
           ...[signed ? 'dev_1' : null, signed ? 'sig' : null, at],
         ]);
       });

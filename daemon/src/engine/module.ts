@@ -27,6 +27,7 @@ import type {
   ResourceLeases,
   RunPlanner,
   RunWorker,
+  SiteTarget,
 } from './types.ts';
 
 export { actionContent } from './freeze.ts';
@@ -77,7 +78,7 @@ const engine = (): Engine => {
 /** `occ:<occurrence>` or `msg:<message>` of the root: what every send of this run is for. */
 export const intentOf = (runId: string): string => engine().store.readTx((r) => intentIn(r, runId));
 export const sendKeys = (
-  target: SendTarget | DesktopDestination,
+  target: SendTarget | DesktopDestination | SiteTarget,
   text: string,
 ): { targetKey: string; textDigest: string } => keysFor(engine().store, target, text);
 export const desktopDestination = (c: DesktopCommit): Promise<SendTarget | DesktopDestination> =>

@@ -7,6 +7,7 @@ import { actionDigest } from '@xinu/proto/signing';
 import {
   type Action,
   type NewAction,
+  type SiteTarget,
   actionContent,
   desktopDestination,
   epochChanged,
@@ -19,6 +20,7 @@ import {
   sendKeys,
 } from '../../src/engine/module.ts';
 import { findSpec } from '../../src/engine/registry.ts';
+import { keysUnder } from '../../src/engine/send-keys.ts';
 import { RUN_MOVES, moveRun } from '../../src/engine/run-states.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { type AtWork, type EngineTest, allowed, atWork, engineStart, rest } from '../support/engine-start.ts';
@@ -88,7 +90,15 @@ test('action.transition_table', async (t) => {
     }
   await w.end();
 
-  assert.deepEqual(filesWith(/UPDATE actions SET (?!target)/), ['engine/action-states.ts']);
+  // A write of `state`, or one whose columns a search cannot see. Other columns have writers elsewhere.
+  const writesState = /UPDATE actions\s+SET\s(?:(?!\bWHERE\b)[^`"])*?(?:\bstate\s*=|\$\{)/;
+  assert.deepEqual(filesWith(writesState), ['engine/action-states.ts']);
+  for (const [sql, found] of [
+    ["`UPDATE actions SET receipt = ?, state = 'failed' WHERE id = ?`", true],
+    ["`UPDATE actions\n SET state_reason = ? WHERE state = 'approved'`", false],
+    ["'UPDATE actions SET facts = ? WHERE id = ?'", false],
+  ] as const)
+    assert.equal(writesState.test(sql), found, sql);
   assert.deepEqual(filesWith(/INSERT INTO actions/), ['engine/freeze.ts']);
   assert.deepEqual(filesWith(/states\.(dispatch|dispatchWith|confirm|fail)\(/), ['engine/effects.ts']);
 });
@@ -222,6 +232,28 @@ test('send_keys.table', async (t) => {
   const message = x.store.readTx((r) => r.prepare('SELECT max(id) AS id FROM messages').get()?.['id']);
   assert.equal(intentOf(w.run.id), `msg:${String(message)}`);
   await w.end();
+});
+
+/** Worked out by other code than the engine's. A case is never changed: stored actions carry these keys. */
+interface KeyVectors {
+  key: string;
+  cases: {
+    name: string;
+    target: SendTarget | SiteTarget;
+    text: string;
+    destination: string;
+    /** Not called a key, as the secret scan takes a long value beside that word for one. */
+    targetDigest: string;
+    textDigest: string;
+  }[];
+}
+
+test('send_keys.vectors', () => {
+  const file = join(SRC, '..', '..', 'proto', 'vectors', 'send-keys-v1.json');
+  const { key, cases } = JSON.parse(readFileSync(file, 'utf8')) as KeyVectors;
+  assert.ok(cases.length >= 10);
+  for (const { name, target, text, targetDigest, textDigest } of cases)
+    assert.deepEqual(keysUnder(key, target, text), { targetKey: targetDigest, textDigest }, name);
 });
 
 test('binding.changed', async (t) => {

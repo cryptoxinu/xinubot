@@ -200,3 +200,17 @@ test('policy.outdated: an entry of more than a year ago is told, and goes on wor
   const policy: ContextPolicy = { ...secret, private: false };
   assert.equal(textOf(await lab.ask({ chain: [ONE], policy })), 'one');
 });
+
+test('policy.outdated: what counts is the day the owner read the terms, not the day of the entry', async (t) => {
+  const lab = await twoProviders(t, []);
+  const now = lab.clock.now();
+  const old = now - 366 * 24 * 60 * 60_000;
+  lab.allow('personal', 'one', { at: now, checkedAt: new Date(old).toISOString() });
+  lab.allow('work', 'one', { at: old, checkedAt: new Date(now).toISOString() });
+  await lab.ready();
+  const told = lab.host.port('modelControl').health();
+  assert.deepEqual(
+    told.map((h) => [h.component, h.state]),
+    [['personal/one#entry', 'outdated']],
+  );
+});
