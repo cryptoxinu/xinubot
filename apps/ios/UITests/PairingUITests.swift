@@ -93,7 +93,7 @@ final class PairingUITests: DemoCase {
     XCTAssertEqual(fact("keys"), 1)
     tap("pairing.remove")
     let remove = app.buttons["Remove everything"].firstMatch
-    XCTAssertTrue(remove.waitForExistence(timeout: Self.patience))
+    XCTAssertTrue(comes(remove))
     remove.tap()
     see("welcome.pair")
     wait(for: "keys", 0)

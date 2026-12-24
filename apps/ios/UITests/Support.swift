@@ -4,7 +4,8 @@ import XCTest
 @MainActor
 class DemoCase: XCTestCase {
   let app = XCUIApplication()
-  static let patience: TimeInterval = 20
+  /// A hosted Mac can need half a minute for one look at the screen. Only a test that fails waits this long.
+  static let patience: TimeInterval = 60
 
   override func setUp() async throws { continueAfterFailure = false }
 
@@ -21,10 +22,29 @@ class DemoCase: XCTestCase {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
   }
 
+  /// The system looks for the first time after a second, also when the element is there already.
+  func comes(_ element: XCUIElement) -> Bool {
+    element.exists || element.waitForExistence(timeout: Self.patience)
+  }
+
+  /// What comes in with a movement is looked at when it stands still.
+  func comesToRest(_ id: String, _ line: UInt = #line) {
+    let part = see(id, line)
+    let end = Date(timeIntervalSinceNow: Self.patience)
+    var last = CGRect.null
+    while Date() < end {
+      let now = part.frame
+      if now == last { return }
+      last = now
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+    }
+    XCTFail("\(id) still moves", line: line)
+  }
+
   @discardableResult
   func see(_ id: String, _ line: UInt = #line) -> XCUIElement {
     let found = element(id)
-    XCTAssertTrue(found.waitForExistence(timeout: Self.patience), "no \(id)", line: line)
+    XCTAssertTrue(comes(found), "no \(id)", line: line)
     return found
   }
 
@@ -33,7 +53,7 @@ class DemoCase: XCTestCase {
   func seeText(_ words: String, _ line: UInt = #line) {
     let found = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words))
       .firstMatch
-    XCTAssertTrue(found.waitForExistence(timeout: Self.patience), "no “\(words)”", line: line)
+    XCTAssertTrue(comes(found), "no “\(words)”", line: line)
   }
 
   func open(_ bot: String) {
@@ -77,8 +97,10 @@ class DemoCase: XCTestCase {
   }
 
   func isGone(_ id: String, _ line: UInt = #line) {
+    let left = element(id)
     XCTAssertTrue(
-      element(id).waitForNonExistence(timeout: Self.patience), "\(id) is still there", line: line)
+      !left.exists || left.waitForNonExistence(timeout: Self.patience), "\(id) is still there",
+      line: line)
   }
 
   /// Opens the signing sheet of the card in front.
@@ -91,7 +113,9 @@ class DemoCase: XCTestCase {
   func approve(_ line: UInt = #line) {
     let button = see("signing.approve", line)
     if !button.isEnabled { tap("signing.scroll", line) }
-    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
+    XCTAssertTrue(
+      button.isEnabled || button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience),
+      line: line)
     button.tap()
     isGone("signing.sheet", line)
   }

@@ -59,9 +59,8 @@ final class AccessibilityUITests: DemoCase {
     try audit("signing")
     tap("signing.scroll")
     tap("signing.choice.always")
-    see("signing.covers.tainted")
     // The new part comes in with a movement, and half-clear words have no contrast yet.
-    _ = element("signing.approve").wait(for: \.isHittable, toEqual: false, timeout: 1)
+    comesToRest("signing.covers.tainted")
     try audit("signing for longer")
   }
 
