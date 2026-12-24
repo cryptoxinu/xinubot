@@ -71,10 +71,10 @@ Trial data only. No real account is connected.
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a |
-| E13 | A second installation on one host | todo | | | | | | n/a | | Needs the owner as administrator of the host for an hour, two test private networks and a spare phone. After the owner's own lanes of this phase |
-| L70a | Installations: the slot | todo | | | | | | | | Never before a ready lane of the owner's own phase (R-251) |
-| L70b | Installations: join | todo | | | | | | | | Runs S30 |
-| L71 | The isolation suite | todo | | | | | | | | Its host part runs before any hosted person's real data and again in L33 |
+| E13 | A hosted installation beside the operator's own | todo | | | | | | n/a | | Needs the owner as administrator of the host for about an hour and one restart, a second test private network and real test devices. Invented data. An open question is a no |
+| L70a | Hosted installation: the host side | todo | | | | | | | | Never before a ready lane of the owner's own phase (R-251). Invented data and a fake model |
+| L70b | Hosted installation: join, recover and leave | todo | | | | | | | | Runs S30 on invented data. Real data waits for R-256 |
+| L71 | The isolation suite | todo | | | | | | | | The harness comes before L70a; cases land with each slice; the host rows run before any hosted person's real data |
 
 ## Phase 3: channels and schedule
 
@@ -130,7 +130,7 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
 | L33 | Hardening and release | todo | | | | | | | | Needs every lane that is not `dropped` or waiting on demand |
-| L70c | Installations: update, move and removal | todo | | | | | | | | After L33 |
+| L70c | Hosted installation: the release lane's part | todo | | | | | | | | After L33 |
 | L31 | The agent's own computer | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The macOS guest tier also waits for the licence question |
 | E2 | Runtime lane | todo | | | | | | n/a | | On demand, with L32 |
 | L32 | Runtime lane build | todo | | | | | | | | On demand; `dropped` if no vendor passes E2 |
@@ -169,8 +169,8 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
 | 16 | The other Mac that desktop control runs on, and one real task for it | E4, L29, L30 |
-| 30 | For a hosted person: an hour as administrator of the host for E13; the memory to reserve for Xinu Bot on the host; whether the first hosted person is hosted there or gets a Mac of their own; a push key limited to the app's topic; the first external test build and its review | E13, L70a, L70b |
-| 31 | The hosted person's own part: a private network of their own, their own model key or plan, their own registrations, their own recovery key, and the signed notice | L70b, journey S30 |
+| 30 | For a hosted person: about an hour and one restart as administrator of the host for E13; signing in to the hosted account after each restart; the friend added as a tester and the first beta review; a test build uploaded at least every 60 days; placing the builds the person agreed to. Decided: hosted on the owner's host, paid by the owner in the friend's own name. Open: how the friend keeps the app after the beta (`01-product.md`, question 32) | E13, L70a, L70b |
+| 31 | The hosted person's own part: a private network of their own, a plan, seat or key in their own name, their own registrations, the recovery key written down from their phone, a place for the backup copy that is not only on the phone, and the signed notice | L70b, journey S30 |
 
 ## Notes for the next session
 

@@ -221,8 +221,8 @@ These are the rules every lane is judged against. They come from the failures fo
 
 The workspace is the one path in this folder that tools may touch; the rest is on the sensitive path list. A download
 lands in quarantine and is data, not something to run. Secrets are never here: they live in the macOS data-protection
-Keychain in an access group only the signed app can read. On a host with slots this folder is the root of the
-installation's own data volume (section 16).
+Keychain in an access group only the signed app can read. For a hosted installation the record of section 16 names
+the volume this folder is on.
 
 A change made to `home/` outside the app is shown as a diff card and takes effect when the owner accepts it. The commit
 then carries origin `owner`.
@@ -899,7 +899,7 @@ owner interventions.
 
 - Teams, sharing and billing. A public marketplace. Cloud pods. A graph database or an external memory service.
 - A second person inside an installation, and a hosting service for many. Another person gets an installation of
-  their own, added by hand, and at most two hosted ones on a host (section 16, R-251).
+  their own, added by hand, and one hosted one on a host in the first delivery (section 16, R-251).
 - Payments and purchases, shopping and paid bookings included. Tracking a booking is in; buying is a hard block.
 - Stealth browsing, fingerprint spoofing and CAPTCHA solving.
 - Automating Apple Passwords, or reading from it. Standing grants for group texts.
@@ -955,55 +955,75 @@ owner interventions.
   registered devices, which lasts a year. The daemon, not a hosted schedule, tracks when the installed build expires and
   raises a card 14 days before. If the host is down, the phone's own local notification covers it.
 
-## 16. More than one installation on one host
+## 16. A hosted installation beside the operator's own
 
-Everything above describes one installation. A machine may carry more than one, each for one owner (R-240, D80 to D85).
-An installation is the whole of sections 3 and 4 once more, in a standard account of its own. Nothing is added inside
-the daemon to tell people apart, because a daemon never holds more than one.
+Everything above describes one installation. A machine may carry a second one for another person, hosted by the
+machine's administrator, who is called the operator (R-240 to R-256, D80 to D89). An installation is the whole of
+sections 3 and 4 once more, in a standard account and on an encrypted volume of its own. Nothing is added inside the
+daemon to tell people apart, because a daemon never holds more than one. The first delivery hosts one person.
 
 ```
 the host
-  /Applications/Xinu Host.app          one copy, owned by root, code only
-  /Library/Application Support/XinuHost/
-    slots/<uid>.json                   one record for each installation, written by the operator's command
-    acts/<uid>.jsonl                   what the operator did, for that installation to read
+  /Applications/Xinu Host.app                the operator's own copy; also holds xinu-install and xinu-warden
+  /Library/Application Support/XinuHost/     owned by root
+    registry/<generation>.json               one record for each hosted installation; none for the operator's own
+    releases/<generation>/                   the hosted installation's own copy of the app, its link and its journal
+    drop/<generation>/                       the operator's acts and the level, for that installation to read
+    status/<generation>/                     fixed fields that installation's helper writes, for the operator to read
+    acts.jsonl, warden.json, receipts/       what was asked and done; what the warden measured; what a removal left
 
-  account A (the operator's own)       account B (a hosted person)
-    Xinu Host, as a login item           Xinu Host, as a login item
-      xinud  127.0.0.1:47615               xinud  127.0.0.1:47616
-    Keychain of A                        Keychain of B
-    data volume A, encrypted, limited    data volume B, encrypted, limited
-      xinu.db, home/, blobs/, profiles/, workspaces/, logs/, run/, tmp/
+  the operator's account                     the hosted account
+    Xinu Host, from /Applications              Xinu Host, from releases/<generation>/current
+      xinud  127.0.0.1:47615, TLS                xinud  127.0.0.1:(47615 + generation), TLS
+    Keychain of that account                   Keychain of that account
+    data volume, encrypted (R-260)             data volume, encrypted, with a size limit
+                                                 home, temporary files and caches of every child are on it
 ```
 
-- **The slot.** One record for each installation holds what differs: the account, whether it is hosted, the port, the
-  name on the private network, the data volume, the limits, the hour of the nightly jobs, and whether it may start a
-  container machine or a macOS guest. The helper reads it and hands it to the daemon at start. A machine with no slot
-  holds one installation with the defaults of this file (R-242).
-- **Data.** With a slot, the folder of section 4.1 is the root of that installation's data volume and not a path in
-  the home folder. Temporary files, caches, named sockets and locks are there too. The helper checks the volume, its
-  owner and its encryption before any writer starts, and stops when one is wrong (R-243).
-- **Keys.** Each account has its own Keychain, so the same access group holds different items in each. A data
-  volume is unlocked when its account signs in; spike E13 settles whether the helper does that itself or the operator
-  does it in the same step.
-- **Reach.** Each daemon listens on its own loopback port and the operator publishes that port on the private network.
-  A hosted person has a private network of their own; the host is shared with it as one machine, with a rule for the
-  one port. A device is known to one installation and pins one daemon key (R-244).
-- **Limits.** The volume's size is enforced by the system. Memory and processor are budgets kept by the daemon's
-  watchdogs, the helper and the priority it gives its children; a hosted installation runs below the operator's own
-  (R-246).
-- **The operator** adds, lists, stops, starts, limits, updates, exports and removes installations with `xinu-install`,
-  a command inside the signed app. It talks to no daemon. It writes slots and acts, and reads a status file of fixed
-  fields that it treats as untrusted input. Each act becomes an audit row and a push in the installation it touched
-  (R-247, R-249).
-- **A hosted installation** asks its owner to sign the notice of R-247 before it accepts anything, and answers
-  `unsupported` for the host's screen, the Mac's own stores and the host's folders (R-250).
-- **After a restart** each account is signed in once before its installation runs. The reminder of section 15 works
-  for each installation by itself.
-- **Updates** replace the one app copy while every installation is stopped, then start the operator's own first and
-  the others one after another (R-249).
+- **The registry holds hosted installations only.** A record binds an account, a volume, a generation that is used
+  once, a port, a release folder and the limits. The operator's own installation has no record, reads none and
+  cannot be named by the operator's command, so nothing the command writes or loses can move it. A hosted helper
+  keeps its generation and volume in its Keychain and does not start when its record is missing or changed (R-242,
+  D89).
+- **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
+  itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
+  Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
+- **The warden.** One small root service measures the whole hosted account every few seconds and writes a level:
+  `green`, `amber` or `red`. The hosted installation gives way by that level: no unattended work, then paused runs
+  and a closed browser, with every message still accepted. Over its budget the warden stops the whole hosted account,
+  and after the third stop in a day it stays off. The operator's own installation is never slowed or stopped by any
+  of this. A hosted installation is added only after a measurement of the host shows room beside the operator's own
+  reserve (R-246).
+- **Reach.** The operator publishes the hosted daemon's port on the private network as a plain TCP forward and shares
+  the machine with the person's own network, with a rule for that one port. Each daemon on such a host ends TLS
+  itself with a key of its own. The app pins that key from the pairing code or the invitation and checks it in every
+  connection's handshake, so no byte of a request reaches a daemon it did not pair with, also after a port changed
+  hands (R-244, D86).
+- **Joining.** The operator's command checks the forward and prints an invitation. The person's app shows the notice
+  first, pairs only with the daemon the invitation names, and only if it is hosted and has no owner. After pairing
+  the person signs the notice; until then the gateway answers `notice_pending` to everything off a short list
+  (R-247, R-255).
+- **One pairing in the app.** Everything an app stores belongs to the daemon whose keys it pinned. It moves to a
+  restored daemon only with that daemon's proof, and to another bot only after a completed wipe (R-245).
+- **Recovery belongs to the person.** The recovery key is made and shown on the person's phone. The nightly set goes
+  to a relay folder on the installation's volume; a paired device fetches the sealed files, stores them where the
+  person chose and checks them. A new phone needs the code at the host and proof of that key. A tool in the Mac
+  release opens a carried copy with the key alone (R-252, D87).
+- **The operator** adds, checks reach, lists, stops, starts, limits, places and removes a hosted installation with
+  `xinu-install`. The command talks to no daemon and reads no store. It reads a status file of fixed fields as
+  untrusted input and the system's own facts first. Each act that changes something is logged outside the
+  installation and becomes an audit row inside it (R-247, R-249).
+- **What a hosted installation does without at first:** virtual machines, containers, local models, the host's
+  screen and input, the Mac's own stores, the host's folders, nodes, and any export by the operator. The daemon
+  refuses them and the helper refuses them again (R-250).
+- **After a restart** nothing runs until the disk is unlocked and each account is signed in. The reminder of section
+  15 works for each installation by itself.
+- **Leaving.** The person makes and carries a last copy and signs; the operator's command then ends the forward,
+  lets the installation end its connections, deletes what the plan lists and writes a receipt of what was removed
+  and what stays with others (R-249).
 
-Two installations share the program files, the processor, the memory, loopback and the list of processes, and nothing
-else (R-243). What the operator could read of a hosted installation is everything, and its owner is told so first
-(D84). The contracts are in `07-contracts.md`, section 13, and the proof is the isolation suite of
-`06-verification.md`, section 4.15.
+Two installations share the machine, macOS, the app's identity with the permissions macOS gives for the whole
+machine, Chrome's program files and the private-network client, and nothing else (R-243). What the operator could
+read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
+nobody but the person could look in. The contracts are in `07-contracts.md`, section 13, and the proof is the
+isolation suite of `06-verification.md`, section 4.15.

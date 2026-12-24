@@ -12,7 +12,8 @@ no teams, no accounts for other people inside an installation and no billing.
 
 A second person does not join the owner's bot. They get an installation of their own: their own bot with its own
 memory, keys, accounts, browser and backups, in its own account of the machine (R-240). It may run on the same Mac,
-looked after by that Mac's administrator, who is called the operator. Nothing in one installation names the other.
+hosted by that Mac's administrator, who is called the operator: one hosted person at first. Nothing in one
+installation names the other.
 Everything this file says about "the owner" is true for the owner of each installation.
 
 It is designed for one deployment profile: a shared Mac that is always on and normally locked, with disk encryption, no
@@ -52,8 +53,8 @@ The owner uses an assistant for two kinds of work:
 | Node | Another device that offers its screen, apps or data to the daemon. |
 | Lease | A time-limited claim on a resource such as a browser tab. |
 | Installation | One person's whole Xinu Bot: one account of the machine with its helper, daemon, store, keys and devices. It has one owner. |
-| Operator | The person who administers the machine. They add, pause, update and remove installations and see their health, never their content. |
-| Hosted installation | An installation whose owner is not the operator. Its owner signs a notice of what the operator could read before typing a first word (R-247). |
+| Operator | The person who administers the machine. They add, stop, limit and remove a hosted installation and place the builds its owner agreed to. In normal use they see its state and never its content; as administrator they could look in, and the notice says so. |
+| Hosted installation | An installation whose owner is not the operator. Its owner reads, before pairing, what the operator could do and what they see, and signs it before a first word (R-247). |
 
 ### 1.2 Principles
 
@@ -432,41 +433,57 @@ opening the other app shows the same rows and states. The minutes are taken with
 
 ### S30. A friend gets a bot of their own
 
-Setup: the owner's own installation runs on the host. The owner is the operator. A friend has an iPhone, an account
-with a model provider and a free private network of their own. The two are on a call.
+Setup: the owner's own installation runs on the host. The owner is the operator. A friend has an iPhone, a private
+network of their own and a place for a backup copy that is not only on the phone.
 
-1. **Add.** The operator runs `xinu-install add` and gives an account name and a size. The command makes a standard
-   account, an encrypted volume with a size limit, a slot with its own port, and prints what to do next. It asks for
-   no detail about the friend.
-2. **Share the machine.** The operator shares the host with the friend's private network as one machine, with a rule
-   that lets the friend's devices reach the friend's port and nothing else.
-3. **The app.** The operator adds the friend's e-mail address as an external tester. The friend installs the app from
-   the test build.
-4. **Pair.** The operator signs in to the new account once and opens "Pair a phone". The friend scans the code over
-   the call; both read six digits aloud and confirm.
-5. **The notice.** Before anything else the friend's app shows, in the app's own words, what the person who runs the
-   machine could read. The friend signs it with Face ID. Until then nothing can be typed, connected or stored.
-6. **Their own key.** The friend sets limits, pastes a model key of their own and asks a first question.
-7. **Their own backup.** The friend picks a destination of their own and writes down a recovery key the operator
-   never sees. Accounts unlock after it, as in S11.
-8. **Later.** The operator runs `list` and sees: running, the app's version, the last backup's time, disk used. No
-   name of a bot, a thread or an account. The operator pauses the installation for a restart; the friend's phone says
-   so, with the operator's reason.
-9. **Leaving.** The friend asks for an export, or makes a last backup themselves. The operator removes the
-   installation. The command lists what stays with other parties: the friend's own backups, their provider accounts,
-   their app.
+**Before the call, and not timed.** The spikes have passed and the host's capacity is measured (R-246). The operator
+has added the friend's e-mail address as a tester, and the test build has passed the beta review, which takes days
+the first time. The friend has installed the app and the private-network client. The operator has run
+`xinu-install add`, signed in to the new account once, published its port and shared the machine with a rule for
+that one port. `xinu-install reach` has checked the forward and printed the invitation.
 
-| Measured from the start of the call | At most |
+1. **The invitation.** The operator sends the invitation as text. The friend opens it in the app, which says "A bot
+   that [name] hosts for you".
+2. **The notice, read.** Before any pairing the app shows, in its own words: who runs the computer, what they could
+   do with it, what they see in normal use, who pays for the model, that the bot waits when the computer is busy,
+   and that the recovery key stays on the phone. It ends with one sentence: on a Mac of your own none of this would
+   apply.
+3. **Pair.** The operator opens "Pair a phone" in the new account. The window says "A hosted bot, number 1". The
+   friend scans the code. The app checks that it is the invited bot, that it is hosted and that it has no owner yet.
+   Both read six digits aloud and confirm.
+4. **The notice, signed.** The friend signs it with Face ID. Until then nothing can be typed, connected or stored.
+5. **The recovery key.** The friend's app makes the recovery key and shows it. The friend writes it down and types a
+   part again. It is never shown at the host.
+6. **The copy.** The friend picks a place for the backup copy. The first set is made, fetched by the phone, stored
+   there and checked.
+7. **The model.** The friend signs in to a plan or seat in their own name inside their own installation, or enters a
+   key, and says who pays: "I pay" or "Paid by the person who runs this computer". The app shows the account the
+   service reports, and the friend confirms. Then a first question and a first answer.
+8. **Later.** The operator runs `list` and sees: running, the app's version, the time the last copy left the host,
+   disk used. No name of a bot, a thread or an account. When the operator stops the installation for a restart, the
+   friend's phone says so in one fixed sentence. When the computer is busy, the phone says "Your bot is waiting: the
+   computer it runs on is busy. Your message is kept." A new version comes only after the friend agreed to it on the
+   phone; the operator then places it, and the owner's own bot is not touched by that.
+9. **Leaving.** The friend taps "Leave this computer": a last copy is made and checked, the app lists what a copy
+   leaves out, and the friend signs. The operator runs `remove`. The receipt lists what was removed and what stays
+   with others. The friend can open the copy on any Mac with the key, with no bot running anywhere.
+
+Until every line of R-256 holds, the journey runs on invented data and a fake model, and step 7 enters no real key
+or account.
+
+| Measured from the invitation | At most |
 |---|---|
-| The operator's own steps (1 to 4) | 12 taps or commands |
-| To the friend's first answer (steps 1 to 6) | 20 minutes |
+| The operator's own steps in the call (1 and 3) | 4 taps or commands |
+| To the signed notice (steps 1 to 4) | 10 minutes |
+| To the friend's first answer (steps 1 to 7) | 25 minutes |
 
-**Acceptance check:** the hermetic journey runs steps 1 and 4 to 9 on a fake host. Before the notice is signed, every
-changing route answers `notice_pending`, and no model request and no stored key exist. The first answer is paid by the
-key entered in step 6. `list` prints no mark of the friend's data (ST-165). After step 9 a sweep of the host finds
-nothing of the installation (ST-166), and the owner's own store and Keychain have the digests they had before step 1.
-Through every step the isolation suite of `06-verification.md`, section 4.15, finds zero marks of one installation in
-the other. The live check is done once, with a real second person on a second private network.
+**Acceptance check:** the hermetic journey runs every step on a fake host with the fake model. Before the notice is
+signed, every route off the list of `07-contracts.md`, section 13, answers `notice_pending`, and no model request and
+no stored secret exist. No account is connected before the first copy was carried and checked. `list` prints no mark
+of the friend's data (ST-165). After step 9 every place on the list of managed things is gone (ST-166), and the
+operator's own installation answers the fixed query as before step 1 and no file of it was written. Through every
+step the isolation suite of `06-verification.md`, section 4.15, counts zero reads of one installation by the other.
+The live check is done once, with a real second person on a second private network.
 
 ## 4. Feature matrix
 
@@ -658,12 +675,12 @@ X50 to X55 are Xinu Bot additions. A row records what a client shows. It does no
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
-| X50 | A bot of their own for a second person, on the same host | Should | A second person can have the product, and the two people's data never meet. Phase 2, after the owner's own bot | A whole installation in an account of its own: L70a, L70b (R-240, D80, D81) |
-| X51 | One app, paired to one bot | Should | The friend installs the same app; a second pairing is refused, so a phone cannot hold two people's bots | Pinned daemon key, `already_paired` (R-245) |
-| X52 | The notice a hosted person signs first | Should | The person who runs a machine can read what is on it, and the friend must know before a first word | `hosted_notice`, `notice_pending` (R-247, D84) |
-| X53 | The operator's status without content | Should | The operator must see that a bot is healthy without seeing what it knows | `xinu-install list` from a file of fixed fields (R-247) |
-| X54 | Pause, export, move and removal that leaves nothing | Should | A friend must be able to leave with their data, and the host must be clean after | The eight acts of `xinu-install`; a move is a backup and a restore (R-249) |
-| X55 | Several installations updated in order, the owner's own first | Should | One app copy serves all; a bad build must not take every bot down. Phase 6 | L70c (R-249) |
+| X50 | A bot of their own for one other person, hosted on the same Mac | Should | A second person can have the product, and the two people's data never meet. Phase 2, after the owner's own bot; one hosted person at first | A whole installation in an account and on a volume of its own: L70a, L70b (R-240, R-251, D80, D81) |
+| X51 | One app, one pairing | Should | The friend installs the same app; a second pairing is refused, and the app talks only to the bot whose keys it pinned | Pinned identity and TLS keys, `already_paired`, the proof for a restored bot (R-245, D86) |
+| X52 | The notice, read before pairing and signed before a first word | Should | The person who runs a machine could look in, and the friend must know before they join | `hosted_notice`, `notice_pending` (R-247, D84) |
+| X53 | The operator's status without content, and every act of the operator shown to the person | Should | The operator must see that a bot is healthy without seeing what it knows; the person must see what was done to their bot | `xinu-install list` from fixed fields; `operator.*` rows (R-247) |
+| X54 | A recovery key and a backup copy that the person holds, and leaving with them | Should | A friend must be able to recover and to leave without anybody's help | The key made on the phone, the relay, the carried copy, `retire`, the receipt (R-249, R-252, D87) |
+| X55 | A release of its own for each installation | Should | Each bot moves to a new build by itself, after its owner agreed; a bad build takes one bot down, not both | `place`, `place --back`; L70b, and L70c in Phase 6 (R-254, D88) |
 
 ### 4.9 What each milestone holds
 
@@ -683,8 +700,9 @@ that an account the owner depends on needs the browser, the browser service move
 **Extended, at the end of Phase 5,** adds the full phone app, voice, skills, the bot designer, connectors and plug-ins,
 so S9 passes. Automatic learning from use and the optional phone surfaces come last.
 
-**A second person** is not part of a milestone. Rows X50 to X54 are built in Phase 2 after the owner's own lanes and
-never hold them up; a hosted person gets every later phase as the owner does, without what R-250 leaves out.
+**A second person** is not part of a milestone. Rows X50 to X55 are built in Phase 2 after the owner's own lanes and
+never hold them up; a hosted person gets every later phase as the owner does, without what R-250 leaves out. Their
+real data waits for R-256.
 
 **Phase 6** first adds desktop control and the node it runs on, then hardening and the soak. The container, the macOS
 guest and vendor runtimes are each opened only when a real task has failed without them.
@@ -739,8 +757,10 @@ its automations off. Each answers one fixed question about its job. The full pre
 ## 6. Non-goals
 
 - Teams, shared bots, roles, billing, credits and referrals.
-- A hosting service. No sign-up, no self-service, no plans, no payment taken from another person, and no more than two
-  hosted installations on one host (R-251). A second person is added by the operator, by hand.
+- A hosting service. No sign-up, no self-service, no plans, no payment taken from another person, and one hosted
+  installation on a host in the first delivery (R-251). A second person is added by the operator, by hand.
+- An export or a move of a hosted installation done by the operator, and one update for two installations at once.
+  The person's own copy and key are the way out (R-252), and each installation has its own release (R-254).
 - A promise that the operator cannot read a hosted installation. The notice says the opposite (R-247).
 - Anything shared between two installations: a bot, a memory, a thread, a file, a tracker or a message from one to the
   other.
@@ -767,7 +787,7 @@ its automations off. Each answers one fixed question about its job. The full pre
 
 ## 7. Open questions for the owner
 
-Work continues on the default until the owner answers. Questions 1, 12, 14 and 15 were answered on 2026-12-23, and the
+Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 30 and 31 were answered on 2026-12-23, and the
 table shows the answers.
 
 | # | Decision needed | Recommended default |
@@ -793,8 +813,9 @@ table shows the answers.
 | 19 | Whether the macOS licence and the host's disk allow a macOS guest for the agent | Do not build it. Use the workspace; the Linux container comes first if a task fails without one. |
 | 20 | Which outside services come first in the directory | Two or three the owner uses every week, each proven by a real sign-in. Others are added by address. |
 | 21 | How many seconds Send can be undone | 10. The owner can set 0 to 30. |
-| 30 | Whether the first hosted person runs on the owner's host or on a Mac of their own | On the host, once spike E13 has passed and the host has the memory R-251 asks for. A Mac of their own is the better advice for anyone who must not be readable by the operator, and for a third person. |
-| 31 | Whether the owner pays for a friend's model use | No: the friend brings a key or plan of their own. If the owner wants to pay, a separate key in a separate workspace with a hard monthly limit, entered by the friend, and never the owner's own key or subscription (R-248). |
+| 30 | Whether the first hosted person runs on the owner's host or on a Mac of their own | **On the owner's host,** beside the owner's own installation (D81), once spikes E13 and E14 have passed and the measurement admits it (R-246). One hosted person at first. On a Mac of their own nobody but the person could look in; the notice says that in one sentence, and it is not the path. |
+| 31 | Whether the owner pays for a friend's model use | **Yes.** The plan, seat or key is in the friend's own name and is signed in or entered inside the friend's installation; the owner's own sign-in is never used for it (R-248, D85). No cut-off is promised. A key in a workspace of its own can carry a limit at the provider. |
+| 32 | How a hosted person keeps the phone app after the beta. A test build stops opening 90 days after its upload | Upload a build at least every 60 days while a person is hosted; the app warns 14 days before. The bot itself keeps working on the host meanwhile. Open: whether the owner later wants the app in the store, or the friend's phone registered for a signed build, which shows the owner that device's identifier. |
 
 ### 7.1 What the owner commits to
 
@@ -806,7 +827,8 @@ table shows the answers.
 | Phase 2 gate | Review 30 drafts once, on the phone: sendable as it is, or not, and why | 30 to 60 minutes, at one to two minutes a draft |
 | Phase 3 gate | The same review again, with samples from Slack and texts | 30 to 60 minutes |
 | Phase 3 gate | One week of real use beside the reference product | Part of normal work |
-| Before a hosted person, once | Spike E13 as administrator of the host; then S30 with the friend on a call | About an hour, then about half an hour |
+| Before a hosted person, once | Spike E13 as administrator of the host, with one restart. Adding the friend as a tester and waiting for the beta review. `add`, the first sign-in, the port and the share. Then S30 with the friend on a call | About an hour; days of waiting with no work; about half an hour; about half an hour |
+| While a person is hosted | Sign in to the hosted account after each restart of the host. Upload a test build at least every 60 days. Place the builds the person agreed to | Minutes each time |
 
 After the second review there are no more scoring sessions. How much the owner changes the drafts they send is watched
 and changes nothing by itself.
