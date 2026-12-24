@@ -13,7 +13,8 @@ struct Remains: Sendable, Equatable {
 
 extension ProcessTable {
   func remains(of record: ProcessRecord) -> Remains {
-    if let then = record.boot, let now = boot(), then != now { return Remains() }
+    let now = boot()
+    if let then = record.boot, let now, then != now { return Remains() }
     var left = Remains()
     var leads = false
     switch look(record.pid) {
@@ -37,11 +38,14 @@ extension ProcessTable {
       left.isUnclear = true
       return left
     }
+    // Without its leader a group is the recorded one only in the same start of the Mac. When that cannot be said, its
+    // members are nobody's: they are not signalled, and the record stays.
+    let isSameStart = now != nil && record.boot == now
     for (pid, facts) in members.sorted(by: { $0.key < $1.key })
     where pid != record.pid && pid != getpid() {
       let isLater =
         (facts.seconds, facts.micros) >= (record.startedAt, record.startedMicros ?? 0)
-      if facts.account == getuid() && (leads || isLater) {
+      if facts.account == getuid() && (leads || isSameStart && isLater) {
         left.ours.append(pid)
       } else {
         left.isUnclear = true

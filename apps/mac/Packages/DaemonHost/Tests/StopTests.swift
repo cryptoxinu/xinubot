@@ -164,6 +164,55 @@ private struct StopBench {
     #expect(await b.stop().isUnclear)
   }
 
+  @Test func aRecordThatStaysIsNotAnEndSeen() async throws {
+    let b = try StopBench([10: .init(start: 5, group: 10, obeys: all)])
+    try b.add(10, 5)
+    let folder = b.run.folder.appending(path: "processes").path()
+    // It can be read, and nothing in it can be removed.
+    chmod(folder, 0o500)
+    defer { chmod(folder, 0o700) }
+    #expect(await b.stop() == StopOutcome(isUnclear: true))
+    #expect(b.living.isEmpty)
+    #expect(b.run.mark == .incomplete)
+    chmod(folder, 0o700)
+    #expect(await b.stop().isStopped)
+    #expect(b.run.records().all.isEmpty && b.run.mark == .stopped)
+  }
+
+  /// Without the start of the Mac nobody can say that the group is still the one that was recorded.
+  @Test func aGroupWithoutItsLeaderNeedsTheSameStartOfTheMac() async throws {
+    for (recorded, now) in [(nil, "boot 1"), ("boot 1", nil), (nil, nil)] as [(String?, String?)] {
+      let b = try StopBench([12: .init(start: 9, group: 11, obeys: all)])
+      try b.run.add(
+        .init(pid: 11, startedAt: 6, role: "job", group: true, startedMicros: 0, boot: recorded))
+      b.table.started.withLock { $0 = now }
+      #expect(await b.stop() == StopOutcome(isUnclear: true))
+      #expect(b.living == [12] && b.signalled.isEmpty)
+      #expect(b.run.records().all.count == 1)
+    }
+    // A leader that is there with the time of its record is known without it, and so is its group.
+    let b = try StopBench([
+      11: .init(start: 6, group: 11, obeys: all), 12: .init(start: 9, group: 11, obeys: all),
+    ])
+    try b.run.add(.init(pid: 11, startedAt: 6, role: "job", group: true, startedMicros: 0))
+    #expect(b.table.remains(of: b.run.records().all[0]).ours == [11, 12])
+  }
+
+  @Test func whatIsRecordedAtTheVeryEndCounts() async throws {
+    let b = try StopBench()
+    let run = b.run
+    // launchd is asked after the processes have ended, and something still begins there.
+    b.launchd.whenAsked.withLock {
+      $0 = {
+        try? run.add(
+          .init(pid: 30, startedAt: 7, role: "job", group: true, startedMicros: 0, boot: "boot 1"))
+      }
+    }
+    b.table.rows.withLock { $0[30] = .init(start: 7, group: 30, obeys: []) }
+    #expect(await b.stop() == StopOutcome(stillRuns: true))
+    #expect(b.run.mark == .incomplete)
+  }
+
   @Test func withoutItsMarkItMayStartAgain() async throws {
     let b = try StopBench()
     // A file where the folder should be.

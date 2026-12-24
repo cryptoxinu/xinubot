@@ -45,6 +45,8 @@ public struct HostView: Sendable {
   /// The answer of the daemon that runs now. Nil when it gave none.
   public var status: DaemonStatus?
   public var inputs: HealthInputs
+  /// Revoked here, and the daemon has not said that it knows. It is told apart from this look.
+  public var pendingRevocations: Set<String> = []
   public var rows: [HealthRow] { healthRows(inputs) }
 }
 
@@ -101,6 +103,8 @@ public final class HostCore: Sendable {
     let isStopping = Mutex(false)
     /// Also when the mark itself could not be written.
     let stopFailed = Mutex(false)
+    /// Tells this daemon what was revoked at the Mac. One at a time, and no look waits for it.
+    let telling = Mutex<(peer: RpcPeer, task: Task<Void, Never>)?>(nil)
     var peer: RpcPeer? { now.withLock { $0?.peer } }
   }
 
@@ -120,7 +124,7 @@ public final class HostCore: Sendable {
           _ = await service.serve(channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
             greeted()
-            Task { await Self.deliver(service, peer) }
+            Self.tell(peer, line, service)
           }
           line.now.withLock { $0 = nil }
         },
@@ -217,9 +221,12 @@ public final class HostCore: Sendable {
       if status != nil { now?.hasAnswered = true }
       return true
     }
-    guard isSame, let status else { return (condition, nil) }
+    // It ended while it was asked, so what it was before that says nothing.
+    guard isSame else { return (await supervisor.condition, nil) }
+    guard let status else { return (condition, nil) }
     service.noteEpoch(status.epoch)
-    await Self.deliver(service, peer)
+    // Apart: the state is judged from an answer that was just given, not from one before a slow delivery.
+    Self.tell(peer, line, service)
     return (condition, status)
   }
 
@@ -268,7 +275,9 @@ public final class HostCore: Sendable {
       case .notOurs: .down("Xinu Bot was not started.")
       }
     inputs.signatureFault = state == .notOurs
-    return HostView(state: state, status: status, inputs: inputs)
+    return HostView(
+      state: state, status: status, inputs: inputs,
+      pendingRevocations: service.enrolment.pendingRevocations)
   }
 
   /// Says "paused" only on the daemon's word.
@@ -303,22 +312,53 @@ public final class HostCore: Sendable {
   /// Here at once. The daemon is told now, and again at each look and each start until it has said that it knows.
   public func revoke(_ deviceId: String) async throws {
     try service.enrolment.deviceRevoked(deviceId, keyIds: [], isPending: true)
-    if let peer = line.peer { await Self.deliver(service, peer) }
+    if let peer = line.peer { await Self.tell(peer, line, service)?.value }
   }
 
-  /// Tells the daemon what was revoked at the Mac. Saying it twice changes nothing.
-  private static func deliver(_ service: HelperService, _ daemon: any DaemonCalling) async {
-    for id in service.enrolment.pendingRevocations.sorted() {
-      do {
-        let done: Done = try await daemon.call(.daemonDeviceRevoke, DeviceParams(deviceId: id))
-        guard done.ok else { continue }
-      } catch let failure as HelperFailure where failure.code == .notFound {
-        // It has no such device, so there is nothing left to revoke.
-      } catch {
-        continue
+  /// Tells the daemon what was revoked at the Mac, each once. What it does not take is told again at the next look.
+  @discardableResult
+  private static func tell(
+    _ peer: RpcPeer, _ line: Line, _ service: HelperService
+  ) -> Task<Void, Never>? {
+    line.telling.withLock { now in
+      if let now, now.peer === peer { return now.task }
+      guard !service.enrolment.pendingRevocations.isEmpty else { return nil }
+      let task = Task {
+        var told: Set<String> = []
+        while let id = next(told, peer, line, service) {
+          told.insert(id)
+          await deliver(id, service, peer)
+        }
       }
-      try? service.enrolment.revocationArrived(id)
+      now = (peer, task)
+      return task
     }
+  }
+
+  /// One that was revoked meanwhile is taken along, up to the moment this says that there is no more.
+  private static func next(
+    _ told: Set<String>, _ peer: RpcPeer, _ line: Line, _ service: HelperService
+  ) -> String? {
+    line.telling.withLock { now in
+      let id = service.enrolment.pendingRevocations.subtracting(told).min()
+      if id == nil, now?.peer === peer { now = nil }
+      return id
+    }
+  }
+
+  /// Saying it twice changes nothing.
+  private static func deliver(
+    _ id: String, _ service: HelperService, _ daemon: any DaemonCalling
+  ) async {
+    do {
+      let done: Done = try await daemon.call(.daemonDeviceRevoke, DeviceParams(deviceId: id))
+      guard done.ok else { return }
+    } catch let failure as HelperFailure where failure.code == .notFound {
+      // It has no such device, so there is nothing left to revoke.
+    } catch {
+      return
+    }
+    try? service.enrolment.revocationArrived(id)
   }
 
   public func devices() async -> HostDevices {

@@ -101,8 +101,11 @@ public struct RunFolder: Sendable {
     let file = processes.appending(path: "\(record.pid).json")
     try write(JSONEncoder().encode(record), to: file)
   }
-  public func remove(pid: Int32) {
-    try? FileManager.default.removeItem(at: processes.appending(path: "\(pid).json"))
+  /// False when it is still there. Whoever says that everything ended has to look at the answer.
+  @discardableResult
+  public func remove(pid: Int32) -> Bool {
+    unlink(processes.appending(path: "\(pid).json").path(percentEncoded: false)) == 0
+      || errno == ENOENT
   }
 
   public struct Records: Sendable, Equatable {

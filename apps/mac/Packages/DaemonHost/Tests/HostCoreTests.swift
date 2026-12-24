@@ -222,12 +222,39 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     await until { log.text.contains("device_revoke") && clock.waits(10) }
     #expect(!core.service.enrolment.pendingRevocations.isEmpty)
     clock.advance(10)
-    // The next look tells it again.
-    #expect(await core.look().state == .serving)
+    // The next look tells it again, and does not wait for it.
+    while !core.service.enrolment.pendingRevocations.isEmpty {
+      #expect(await core.look().state == .serving)
+    }
     devices = await core.devices()
     #expect(devices == HostDevices(paired: [], pending: []))
     #expect(core.service.enrolment.isRevoked("dev_01JZ0000000000000000000000"))
     b.kill()
+  }
+
+  /// The daemon answers for its status and then not for the revocation.
+  @Test func aRevocationHoldsUpNoLookAndKeepsNoOldAnswer() async throws {
+    let log = Lines()
+    let b = try Bench(daemon(missing: "device_revoke", ["daemon.status": status()], log))
+    let (core, clock) = (b.core, b.clock)
+    await core.begin()
+    await b.running()
+    try core.service.enrolment.deviceRevoked(
+      "dev_01JZ0000000000000000000000", keyIds: [], isPending: true)
+    let isDone = Mutex(false)
+    let look = Task {
+      defer { isDone.withLock { $0 = true } }
+      return await core.look()
+    }
+    await until { log.text.contains("device_revoke") && clock.waits(10) }
+    for _ in 0..<2000 where !isDone.withLock({ $0 }) { await Task.yield() }
+    #expect(isDone.withLock { $0 }, "the look waits for the revocation")
+    b.kill()
+    let view = await look.value
+    #expect(view.pendingRevocations == ["dev_01JZ0000000000000000000000"])
+    for await now in await core.supervisor.conditions() where now == .retrying { break }
+    #expect(await core.look().state == .retrying)
+    await core.end()
   }
 
   @Test func aRevokedDeviceIsNotAmongThePaired() async throws {

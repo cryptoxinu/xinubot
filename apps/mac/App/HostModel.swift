@@ -16,6 +16,8 @@ final class HostModel {
   /// What the last look at the Mac and the daemon gave.
   private(set) var inputs = HealthInputs()
   private(set) var rows: [HealthRow] = []
+  /// Revoked here, and the daemon has not said that it knows.
+  private(set) var pendingRevocations: Set<String> = []
   private(set) var needsLoginApproval = false
   /// Nil until the Mac was looked at once.
   private(set) var setup: [SetupStep]?
@@ -73,6 +75,9 @@ final class HostModel {
     if view.state != .serving && view.state != .silent { pauseFailed = false }
     inputs = view.inputs
     if rows != view.rows { rows = view.rows }
+    if pendingRevocations != view.pendingRevocations {
+      pendingRevocations = view.pendingRevocations
+    }
     needsLoginApproval = login == .requiresApproval
     let steps =
       view.inputs.isChecked ? setupSteps(view.inputs, startsAtLogin: login == .enabled) : nil

@@ -124,7 +124,7 @@ final class StubTable: ProcessTable {
   let signals = Mutex<[(pid: Int32, signal: Int32)]>([])
   /// What the kernel does not answer.
   let blind = Mutex(Blind())
-  let started = Mutex("boot 1")
+  let started = Mutex<String?>("boot 1")
   /// The test itself stands for Xinu Host.
   let hostLives = Mutex(true)
   init(_ rows: [Int32: Row] = [:]) { self.rows = Mutex(rows) }
@@ -163,6 +163,7 @@ final class StubLaunchd: Launchd {
   struct Job { var isLoaded: Bool? = true, isDisabled: Bool? = false, obeys = true }
   let calls = Mutex<[String]>([])
   let job = Mutex(Job())
+  let whenAsked = Mutex<@Sendable () -> Void>({})
   private func note(_ call: String) { calls.withLock { $0.append(call) } }
   func disable(_ label: String) async -> Bool {
     note("disable \(label)")
@@ -183,7 +184,10 @@ final class StubLaunchd: Launchd {
     job.withLock { if $0.obeys { $0.isLoaded = false } }
   }
   func isLoaded(_ label: String) async -> Bool? { job.withLock { $0.isLoaded } }
-  func isDisabled(_ label: String) async -> Bool? { job.withLock { $0.isDisabled } }
+  func isDisabled(_ label: String) async -> Bool? {
+    whenAsked.withLock { $0 }()
+    return job.withLock { $0.isDisabled }
+  }
 }
 
 /// Moves the clock on whenever somebody waits for it, until the work is done.

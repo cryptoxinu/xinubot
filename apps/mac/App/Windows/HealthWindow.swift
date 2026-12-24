@@ -84,6 +84,9 @@ struct HealthWindow: View {
       membership = model.core.service.membershipEnd ?? membership
       await check()
     }
+    .onChange(of: model.pendingRevocations) {
+      Task { devices = await model.core.devices() }
+    }
     .confirmationDialog(
       "Revoke \(revoking?.name ?? "")?",
       isPresented: .constant(revoking != nil), presenting: revoking

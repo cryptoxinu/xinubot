@@ -108,22 +108,12 @@ public struct StopCore: Sendable {
     return all
   }
 
-  /// Looks at everything once more. A record stays until nothing of its process is left.
+  /// Looks at everything once more. A record stays until nothing of its process is left, and while one is there, or one
+  /// that is not needed cannot be removed, nobody says that everything ended.
   private func outcome(
     _ known: RunFolder.Records, _ part: Part, _ isMarked: Bool
   ) async -> StopOutcome {
-    let left = part.of(known).map { table.remains(of: $0) }
-    var outcome = StopOutcome(
-      stillRuns: left.contains { $0.state == .there },
-      isUnclear: !known.isWhole || left.contains { $0.isUnclear }, mayStartAgain: !isMarked)
-    for record in part.of(known) { run.settle(record, table) }
-    if let programs = table.programs(under: app) {
-      let host = part == .others ? known.all.filter { $0.role == "host" }.map(\.pid) : []
-      let mine = programs.filter { $0.account == getuid() && !$0.isStopTool }
-      if mine.contains(where: { !host.contains($0.pid) }) { outcome.stillRuns = true }
-    } else {
-      outcome.isUnclear = true
-    }
+    var outcome = StopOutcome(mayStartAgain: !isMarked)
     for label in labels {
       if await launchd.isDisabled(label) != true { outcome.mayStartAgain = true }
       // The job is the app itself.
@@ -134,6 +124,28 @@ public struct StopCore: Sendable {
       case nil: outcome.isUnclear = true
       }
     }
+    // launchd took its time, so the processes come after it.
+    let written = run.records()
+    let all = merged(known, written)
+    if !all.isWhole { outcome.isUnclear = true }
+    for record in part.of(all) {
+      let remains = table.remains(of: record)
+      if remains.state == .there { outcome.stillRuns = true }
+      if remains.isUnclear { outcome.isUnclear = true }
+      // Only what was just read is removed: the number of an older record may be that of a new one.
+      if remains.state == .gone, written.all.contains(record), !run.remove(pid: record.pid) {
+        outcome.isUnclear = true
+      }
+    }
+    if let programs = table.programs(under: app) {
+      let host = part == .others ? known.all.filter { $0.role == "host" }.map(\.pid) : []
+      let mine = programs.filter { $0.account == getuid() && !$0.isStopTool }
+      if mine.contains(where: { !host.contains($0.pid) }) { outcome.stillRuns = true }
+    } else {
+      outcome.isUnclear = true
+    }
+    let last = run.records()
+    if !last.isWhole || !outcome.stillRuns && !part.of(last).isEmpty { outcome.isUnclear = true }
     return outcome
   }
 
