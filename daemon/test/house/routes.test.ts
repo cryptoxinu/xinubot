@@ -82,6 +82,20 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
     ['Reading', 'scene', 'Saved: Reading, with Floor lamp as it is now.'],
   );
   await assert.rejects(change('POST', '/house/scenes', { name: 'Office' }), /conflict/, 'a room has it');
+  // What it learnt of his words stands in "What it knows about you", and each line takes itself back.
+  d.store.tx((x) => d.host.port('house').edits.alias(x, 'the reader', two.id));
+  const known = async () => {
+    const { lines = [] } = (await d.phone.call('GET', '/memory/search?space=personal')) as unknown as {
+      lines?: { from: string; text: string; undo: { route: string; body: JsonObject } }[];
+    };
+    return lines.filter((l) => l.from === 'house');
+  };
+  const [learnt] = await known();
+  assert.equal(learnt?.text, 'By "reader" you mean Floor lamp.');
+  const [method = '', path = ''] = learnt.undo.route.split(' ');
+  await change(method, path, learnt.undo.body);
+  assert.deepEqual(await known(), []);
+
   // A name that is given means nothing else any more, and the answer says so.
   d.store.tx((x) => d.host.port('house').edits.alias(x, 'the tall one', one.id));
   assert.deepEqual(await change('PATCH', `/house/parts/${two.id}`, { name: 'Tall one' }), {

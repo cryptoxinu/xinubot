@@ -169,6 +169,7 @@ export const saved = (
 /** What a plug, or a lamp, runs decides whether it may be switched on with a tap (R-476). */
 export const guardedNow = (name: string): string =>
   `Because of what it runs, ${name} goes on only with your signature from now on. I can still switch it off. If what it runs does not heat, say "It does not heat" on its page and sign that.`;
+export const called = (alias: string, name: string): string => `By "${alias}" you mean ${name}.`;
 export const noLonger = (name: string, meant: readonly string[]): string =>
   `${name} no longer means ${meant.join(' or ')}.`;
 export const NOTHING_TO_SAVE =

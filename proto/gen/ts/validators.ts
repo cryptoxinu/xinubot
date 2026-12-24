@@ -62573,7 +62573,7 @@ return errors === 0;
 }
 
 const checkHousePartPatch = validate1646;
-const schema534 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"name":{"type":"string","maxLength":64},"room":{"anyOf":[{"$ref":"#/$defs/RoomId"},{"type":"null"}]},"newRoom":{"type":"string","maxLength":64},"runs":{"type":"string","maxLength":40},"heats":{"type":"boolean"},"leaveAlone":{"type":"boolean"},"order":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
+const schema534 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"name":{"type":"string","maxLength":64},"room":{"anyOf":[{"$ref":"#/$defs/RoomId"},{"type":"null"}]},"newRoom":{"type":"string","maxLength":64},"runs":{"type":"string","maxLength":40},"heats":{"type":"boolean"},"notCalled":{"type":"string","maxLength":40},"leaveAlone":{"type":"boolean"},"order":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
 
 function validate1646(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -62588,7 +62588,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "clientOpId") || (key0 === "name")) || (key0 === "room")) || (key0 === "newRoom")) || (key0 === "runs")) || (key0 === "heats")) || (key0 === "leaveAlone")) || (key0 === "order"))){
+if(!(func2.call(schema534.properties, key0))){
 validate1646.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -62738,11 +62738,20 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.leaveAlone !== undefined){
+if(data.notCalled !== undefined){
+let data6 = data.notCalled;
 const _errs16 = errors;
-if(typeof data.leaveAlone !== "boolean"){
-validate1646.errors = [{instancePath:instancePath+"/leaveAlone",schemaPath:"#/properties/leaveAlone/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(errors === _errs16){
+if(typeof data6 === "string"){
+if(data6.length > 40){
+validate1646.errors = [{instancePath:instancePath+"/notCalled",schemaPath:"#/properties/notCalled/maxLength",keyword:"maxLength",params:{limit: 40},message:"must NOT have more than 40 characters"}];
 return false;
+}
+}
+else {
+validate1646.errors = [{instancePath:instancePath+"/notCalled",schemaPath:"#/properties/notCalled/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
 }
 var valid0 = _errs16 === errors;
 }
@@ -62750,31 +62759,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.order !== undefined){
-let data7 = data.order;
+if(data.leaveAlone !== undefined){
 const _errs18 = errors;
-if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
+if(typeof data.leaveAlone !== "boolean"){
+validate1646.errors = [{instancePath:instancePath+"/leaveAlone",schemaPath:"#/properties/leaveAlone/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs18 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.order !== undefined){
+let data8 = data.order;
+const _errs20 = errors;
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
 validate1646.errors = [{instancePath:instancePath+"/order",schemaPath:"#/properties/order/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
-if(errors === _errs18){
-if((typeof data7 == "number") && (isFinite(data7))){
-if(data7 > 9007199254740991 || isNaN(data7)){
+if(errors === _errs20){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 9007199254740991 || isNaN(data8)){
 validate1646.errors = [{instancePath:instancePath+"/order",schemaPath:"#/properties/order/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
 return false;
 }
 else {
-if(data7 < 0 || isNaN(data7)){
+if(data8 < 0 || isNaN(data8)){
 validate1646.errors = [{instancePath:instancePath+"/order",schemaPath:"#/properties/order/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 }
 }
 }
-var valid0 = _errs18 === errors;
+var valid0 = _errs20 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

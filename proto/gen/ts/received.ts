@@ -2841,6 +2841,7 @@ export interface HousePartPatch {
   newRoom?: string;
   runs?: string;
   heats?: boolean;
+  notCalled?: string;
   leaveAlone?: boolean;
   order?: number;
 }

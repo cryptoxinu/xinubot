@@ -3272,16 +3272,18 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
   public var newRoom: String?
   public var runs: String?
   public var heats: Bool?
+  public var notCalled: String?
   public var leaveAlone: Bool?
   public var order: Int?
 
-  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
+  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.room = room
     self.newRoom = newRoom
     self.runs = runs
     self.heats = heats
+    self.notCalled = notCalled
     self.leaveAlone = leaveAlone
     self.order = order
   }
