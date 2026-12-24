@@ -334,7 +334,7 @@ public final class VaultDesk {
   public func keep(_ item: ItemId) async throws {
     let sealed: VaultEnvelopeAnswer = try await get("/vault/items/\(item)/envelope")
     guard sealed.envelope.item == item else { throw VaultProblem.broken }
-    try await store.keep(sealed)
+    try await store.keepOffline(sealed)
   }
   public func dropKept(_ item: ItemId) async throws { try await store.dropKept(item) }
 

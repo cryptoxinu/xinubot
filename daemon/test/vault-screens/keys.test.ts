@@ -92,7 +92,7 @@ test('keys.setup: a further device that approves opens the vault once the first 
   };
   await add(mac.id);
   const { ownerWrap } = await mac.call('GET', at);
-  assert.equal(chip.open(String(ownerWrap)), x.owner.secret);
+  assert.equal(chip.open(ownerWrap as string), x.owner.secret);
   // A program lists what there is and opens nothing, and nobody can add it.
   await assert.rejects(add(cli.id), { code: 'policy_blocked' });
   assert.equal((await cli.raw('GET', at)).status, 403);

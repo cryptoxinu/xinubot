@@ -72,7 +72,7 @@ extension Store {
   // MARK: Without a connection
 
   /// Keeps the sealed form of an item here. It opens only with the vault key of this device.
-  public func keep(_ sealed: VaultEnvelopeAnswer) async throws {
+  public func keepOffline(_ sealed: VaultEnvelopeAnswer) async throws {
     try await db.write { db in
       try db.execute(
         sql: "INSERT OR REPLACE INTO vault_kept (id, version, json) VALUES (?, ?, ?)",
