@@ -48,11 +48,13 @@ func snapshot(
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
 
-func unsentEntry(_ text: String?, rev: Int, stateSeq: Int = 1) -> OwnerStateEntry {
+func unsentEntry(
+  _ text: String?, rev: Int, stateSeq: Int = 1, from device: DeviceId = "dev_2"
+) -> OwnerStateEntry {
   let value: JSONValue =
     text.map {
       .object(["text": .string($0), "ranges": .array([]), "attachments": .array([])])
     } ?? .null
   return OwnerStateEntry(
-    key: "unsent:\(thread)", rev: rev, stateSeq: stateSeq, deviceId: "dev_2", at: 1, value: value)
+    key: "unsent:\(thread)", rev: rev, stateSeq: stateSeq, deviceId: device, at: 1, value: value)
 }

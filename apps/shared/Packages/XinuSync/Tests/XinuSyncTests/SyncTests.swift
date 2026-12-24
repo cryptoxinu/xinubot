@@ -189,7 +189,7 @@ import XinuVerify
 
   /// The greeting goes well each time and nothing after it does. Such a server is asked less and less, or a phone would
   /// be empty by the evening.
-  @Test(arguments: FakeDaemon.Broken.allCases)
+  @Test(arguments: FakeDaemon.Broken.connecting)
   func aHalfBrokenServerIsAskedLessAndLess(how: FakeDaemon.Broken) async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
@@ -231,6 +231,102 @@ import XinuVerify
     }
     await daemon.turn { $0.refusals = [:] }
     try await eventually("sent") { try await workspace.texts() == ["later"] }
+    await workspace.close()
+  }
+
+  /// Each flush and each new value is one more try, and never one more timer.
+  @Test func aRefusalForNowSetsOneTimer() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let clock = StoppedClock()
+    let workspace = try await Device(daemon, id: "dev_1", clock: clock).open()
+    let refusal = ErrorBody(code: .paused, message: "", retryable: true)
+    let route = "/threads/\(thread)/messages"
+    await daemon.turn { $0.refusals = [route: refusal, "/state/roster": refusal] }
+    let longest = try #require(Pauses.refused.steps.last)
+    try await workspace.say("later")
+    for n in 1...6 {
+      await workspace.ownerState.put(.roster, .object(["n": .integer(Int64(n))]))
+      await workspace.engine.flush()
+    }
+    for path in [route, "/state/roster"] {
+      #expect(await daemon.seen.count { $0.path == path } >= 6)
+    }
+    // The engine also looks for silence every 5 seconds.
+    try await eventually("one for the lane and one for the key") {
+      clock.timers.count { $0 == longest } == 2 && clock.timers.count { $0 == .seconds(5) } == 1
+    }
+    await workspace.pauseSync()
+    try await eventually("a closed app waits for no lane") {
+      clock.timers.count { $0 == longest } <= 1
+    }
+    await workspace.close()
+  }
+
+  /// The system can call a request cancelled when only its connection was closed.
+  @Test func aCancelledRequestDoesNotEndTheLoop() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let before = await daemon.openings
+    await daemon.cut(CancellationError())
+    try await eventually("a new stream") { await daemon.openings > before }
+    try await eventually("live again") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  /// The host takes the stream and says nothing. Neither a locked phone nor a new way waits for it.
+  @Test func aStreamWithoutAWordHoldsNothingUp() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    func opensAgain(_ why: Comment, _ cause: () async -> Void) async throws {
+      let before = await daemon.openings
+      await cause()
+      try await eventually(why) { await daemon.openings > before }
+    }
+    await daemon.turn { $0.isMuteOnStreams = true }
+    try await opensAgain("it waits") { await daemon.cut() }
+    try await opensAgain("another network") { daemon.way.change() }
+    let ended = Mutex(false)
+    Task {
+      await workspace.pauseSync()
+      ended.withLock { $0 = true }
+    }
+    try await eventually("the app is closed at once") { ended.withLock { $0 } }
+    await daemon.turn { $0.isMuteOnStreams = false }
+    try await opensAgain("back in front") { await workspace.resumeSync() }
+    try await eventually("live again") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  /// The greeting is enough for Stop and Deny, also when reading what was missed fails each time.
+  @Test func stopWaitsForNoCatchUp() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.turn { $0.run("run_1", .running, in: thread) }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await workspace.pauseSync()
+    try await workspace.cancel(run: "run_1", in: thread)
+    try await workspace.say("this waits")
+    await daemon.turn { $0.broken = .alwaysTooOld }
+    let before = await daemon.seen.count
+    await workspace.resumeSync()
+    try await eventually("it stops") {
+      await daemon.log.contains {
+        if case .runState(let run) = $0.payload { run.state == .cancelled } else { false }
+      }
+    }
+    #expect(!workspace.link.isLive)
+    let after = await daemon.seen.dropFirst(before).map(\.path)
+    #expect(after.first == "/runs/run_1/cancel")
+    #expect(await daemon.messages.isEmpty)
+    // The same for a tap while it goes on trying.
+    await daemon.turn { $0.run("run_2", .running, in: thread) }
+    try await workspace.cancel(run: "run_2", in: thread)
+    try await eventually("it stops too") {
+      await daemon.seen.contains { $0.path == "/runs/run_2/cancel" }
+    }
+    await daemon.turn { $0.broken = nil }
+    try await eventually("then the rest") { await daemon.messages.count == 1 }
     await workspace.close()
   }
 
@@ -506,6 +602,82 @@ import XinuVerify
         .text == "second"
     }
     #expect(try await workspace.store.composer(thread).text.text == "second")
+  }
+
+  private func words(_ daemon: FakeDaemon) async -> String? {
+    await daemon.state["unsent:\(thread)"].flatMap { Lenient.decode($0.value) as UnsentText? }?.text
+  }
+
+  /// The line is slow. Send is done at the tap, and what is typed after it is another text.
+  @Test func sendWaitsForNoDraft() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn { $0.holds = "/state/unsent" }
+    await workspace.ownerState.type(unsent("first"), in: thread)
+    try await eventually("the draft is on its way") {
+      await daemon.seen.contains { $0.method == "PUT" }
+    }
+    try await workspace.say("first")
+    #expect(try await workspace.store.composer(thread).text.isEmpty)
+    await workspace.ownerState.type(unsent("second"), in: thread)
+    await daemon.letGo()
+    try await eventually("sent") { try await workspace.texts() == ["first"] }
+    try await eventually("the new text is put") { await words(daemon) == "second" }
+    #expect(try await workspace.store.composer(thread).text.text == "second")
+    await workspace.close()
+  }
+
+  /// A draft that lands after its message is taken away again, there and on the other device.
+  @Test(arguments: [true, false])
+  func whatWasSentComesBackNowhere(answerIsLost: Bool) async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let one = try await Device(daemon, id: "dev_1").open()
+    let two = try await Device(daemon, id: "dev_2").open()
+    await daemon.turn {
+      $0.holds = "/state/unsent"
+      if answerIsLost { $0.lostRoutes = ["/state/unsent:\(thread)": 1] }
+    }
+    await one.ownerState.type(unsent("sent"), in: thread)
+    try await eventually("the draft is on its way") {
+      await daemon.seen.contains { $0.method == "PUT" }
+    }
+    try await one.say("sent")
+    try await eventually("the message is there") { await daemon.messages.count == 1 }
+    await daemon.letGo()
+    try await eventually("the draft came and went") {
+      let rev = await daemon.state["unsent:\(thread)"]?.rev ?? 0
+      let left = await words(daemon)
+      return rev >= 2 && (left ?? "").isEmpty
+    }
+    for workspace in [one, two] {
+      try await eventually("nothing in the field") {
+        let composer = try await workspace.store.composer(thread)
+        return composer.text.isEmpty && composer.other == nil && !composer.dirty
+      }
+    }
+    #expect(await daemon.messages.count == 1)
+    await one.close()
+    await two.close()
+  }
+
+  /// Another device was first, and meanwhile the owner changed the list once more here.
+  @Test func aNewerValueOutlivesARefusal() async throws {
+    let daemon = FakeDaemon()
+    let one = try await Device(daemon, id: "dev_1").open()
+    func pinned(_ bot: String) -> JSONValue { .object(["pinned": .array([.string(bot)])]) }
+    await daemon.turn { $0.holds = "/state/roster" }
+    let first = Task { await one.ownerState.put(.roster, pinned("sage")) }
+    try await eventually("it is on its way") { await daemon.seen.contains { $0.method == "PUT" } }
+    await one.ownerState.put(.roster, pinned("quill"))
+    await daemon.store("roster", pinned("atlas"), "dev_2")
+    await daemon.letGo()
+    await first.value
+    try await eventually("the last one counts") {
+      await daemon.state["roster"]?.value == pinned("quill")
+    }
+    await one.close()
   }
 
   @Test func aReadMarkNeverGoesBack() async throws {

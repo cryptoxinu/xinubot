@@ -321,6 +321,19 @@ private func newClient(
     #expect(device.vault.state.withLock { $0.prompts.count } == 1)
   }
 
+  /// Another device answered while the face was asked. The signature goes nowhere.
+  @Test func whatIsAskedNoLongerIsNotSent() async throws {
+    let card = try card()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await #expect(throws: WorkspaceError.askedNoLonger) {
+      try await workspace.decide(
+        verify(card), .once, reason: "Send", thread: nil, card: card.id, ifStill: { false })
+    }
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await !daemon.seen.contains { $0.path.hasSuffix("/decision") })
+    await workspace.close()
+  }
+
   @Test func aClosedFaceIDChangesNothing() async throws {
     let card = try card()
     let device = try await Device(daemon, id: "dev_1")

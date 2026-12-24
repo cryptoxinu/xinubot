@@ -105,10 +105,25 @@ import XinuProtocol
     #expect(try await store.thread(thread).cards.map(\.state) == [.resolved])
   }
 
+  /// While the bot works, a page of history holds events that the log did not bring yet. It brings them after it.
+  @Test func anEventThatComesByBothWaysStopsNothing() async throws {
+    let start = RunStateChanged(runId: "run_1", state: .running)
+    let step = StepProgress(runId: "run_1", tool: "web", summary: "Reads")
+    try await store.replace(with: snapshot(seq: 2, messages: [message(1, "one")]))
+    let news = [event(3, .runState(start)), event(4, .stepProgress(step)), said(5)]
+    try await store.backfill([said(1), event(2, .runState(start))] + news, of: thread)
+    #expect(try await store.thread(thread).messages.count == 1)
+    #expect(try await store.apply(news) == 5)
+    let content = try await store.thread(thread)
+    #expect(content.messages.count == 2 && content.run?.progress == "Reads")
+    #expect(try await store.firstSeq(of: thread) == 1)
+  }
+
   /// A type that this version does not know can still say something about a message, live and from history.
   @Test func anEventOfAskedTypeComesWithTheThread() async throws {
     func kept(_ seq: Int) -> EventFrame {
-      event(seq, .unknown("sample.kept", .object(["messageId": .string("msg_\(seq)")])))
+      let about: JSONValue = .object(["messageId": .string(ulid("msg", 2))])
+      return event(seq, .unknown("sample.kept", about))
     }
     try await store.replace(with: snapshot())
     _ = try await store.apply([kept(1), said(2)])
@@ -117,6 +132,21 @@ import XinuProtocol
     #expect(await shown.next()?.notes.map(\.seq) == [-1, 1])
     var plain = store.observeThread(thread, limit: 5).makeAsyncIterator()
     #expect(await plain.next()?.notes.isEmpty == true)
+  }
+
+  /// A long thread brings the notes of its page only.
+  @Test func notesComeWithTheirMessages() async throws {
+    try await store.replace(with: snapshot())
+    let events = (1...20).flatMap { n in
+      [
+        said(2 * n - 1),
+        event(
+          2 * n, .unknown("sample.kept", .object(["messageId": .string(ulid("msg", 2 * n - 1))]))),
+      ]
+    }
+    _ = try await store.apply(events)
+    var page = store.observeThread(thread, limit: 3, notes: ["sample.kept"]).makeAsyncIterator()
+    #expect(await page.next()?.notes.map(\.seq) == [36, 38, 40])
   }
 
   @Test func aCardIsFollowedToItsEnd() async throws {

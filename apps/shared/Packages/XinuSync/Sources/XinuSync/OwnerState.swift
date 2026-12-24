@@ -42,6 +42,7 @@ public actor OwnerState: OwnerStateStore {
   /// Files of unsent text that the daemon has.
   private var uploaded: Set<Sha256> = []
   private var refusals: [StateKey: Pauses] = [:]
+  private var retries: [StateKey: Task<Void, Never>] = [:]
   private var conflicts: AsyncStream<StateKey>.Continuation?
 
   init(
@@ -100,7 +101,8 @@ public actor OwnerState: OwnerStateStore {
         later(key) { await $0.send(key) }
         return
       } catch DaemonError.refused(let body) {
-        waiting[key] = nil
+        // A newer value came in the meantime. It still goes.
+        if waiting[key] == value { waiting[key] = nil }
         if body.code == .conflict, let stored = Self.stored(key, body) {
           _ = try? await store.applyState([stored])
           conflicts?.yield(key)
@@ -112,14 +114,24 @@ public actor OwnerState: OwnerStateStore {
     }
   }
 
+  /// One timer for each key. A new one takes the place of the last.
   private func later(
     _ key: StateKey, _ work: @escaping @Sendable (OwnerState) async -> Void
   ) {
     let pause = refusals[key, default: .refused].next()
-    Task { [weak self, clock] in
-      try? await clock.sleep(for: pause)
-      if let self { await work(self) }
+    retries[key]?.cancel()
+    retries[key] = Task { [weak self, clock] in
+      guard (try? await clock.sleep(for: pause)) != nil else { return }
+      await self?.again(key, work)
     }
+  }
+
+  private func again(
+    _ key: StateKey, _ work: @Sendable (OwnerState) async -> Void
+  ) async {
+    // It has rung, so the next one must not end what follows here.
+    retries[key] = nil
+    await work(self)
   }
 
   private func entry(_ key: StateKey, _ answer: StatePutAnswer) -> OwnerStateEntry {
@@ -147,7 +159,9 @@ public actor OwnerState: OwnerStateStore {
     }
   }
 
-  private func putUnsent(_ thread: ThreadId) async {
+  /// Puts what the daemon does not have yet. After Send that can be the empty text: a put of the sent one can still be
+  /// on its way, or have arrived without an answer.
+  func putUnsent(_ thread: ThreadId) async {
     let key = StateKey.unsent(thread: thread)
     guard !sending.contains(key) else {
       late.insert(thread)
@@ -203,16 +217,6 @@ public actor OwnerState: OwnerStateStore {
   public func settle(_ thread: ThreadId, useOther: Bool) async {
     try? await store.choose(useOther: useOther, in: thread)
     await putUnsent(thread)
-  }
-
-  /// The revision that the message grew from and names, so that only that one is cleared. A put that is on its way is
-  /// waited for, or it would bring the sent text back.
-  func revisionToSend(_ thread: ThreadId) async -> Int? {
-    pauses[thread]?.cancel()
-    let key = StateKey.unsent(thread: thread)
-    while sending.contains(key) { try? await clock.sleep(for: .milliseconds(20)) }
-    let rev = (try? await store.composer(thread).baseRev) ?? 0
-    return rev > 0 ? rev : nil
   }
 }
 

@@ -35,15 +35,19 @@ public actor SyncEngine {
   private var loop: Task<Void, Never>?
   private var watch: Task<Void, Never>?
   private var socket: (any Socket)?
+  /// The stream is being opened.
+  private var opening: Task<any Socket, any Error>?
   private var heard: ContinuousClock.Instant = .now
   private var current: LinkState = .connecting
   private var paused = false
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
+  /// The host proved itself and nothing stands before Stop and Deny, whatever else goes wrong.
   private var takesStop = false
   private var flushing: Set<Lane> = []
   private var flushAgain: Set<Lane> = []
   private var refusals: [Lane: Pauses] = [:]
+  private var retries: [Lane: Task<Void, Never>] = [:]
   /// Something new came or went over this connection, so it was worth making.
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
@@ -102,6 +106,7 @@ public actor SyncEngine {
     nap?.cancel()
     watch?.cancel()
     socket?.close()
+    for retry in retries.values { retry.cancel() }
     let ending = loop
     loop = nil
     await ending?.value
@@ -122,6 +127,7 @@ public actor SyncEngine {
   /// new one begins at once, and what was missed is read before it.
   func pathChanged() {
     socket?.close()
+    opening?.cancel()
     nap?.cancel()
   }
 
@@ -141,11 +147,12 @@ public actor SyncEngine {
 
   /// What the way itself knows is worth more than how a single try ended.
   private func reason(_ error: any Error) -> any Error {
-    guard error is TransportError else { return error }
+    // The system also calls a request cancelled when only its connection was closed.
+    guard error is TransportError || error is CancellationError else { return error }
     return switch daemon.transport.path {
     case .noInternet: TransportError.noInternet
     case .unreachable: TransportError.hostSilent
-    case .open: error
+    case .open: error as? TransportError ?? .hostSilent
     }
   }
 
@@ -160,7 +167,7 @@ public actor SyncEngine {
       var readsAgain = false
       do {
         try await connect { (failures, clocks, liveSince) = (0, 0, .now) }
-      } catch is CancellationError {
+      } catch  where Task.isCancelled {
         break
       } catch StoreError.hole, DaemonError.refused(ErrorBody.snapshotNeeded),
         TransportError.closed(4409)
@@ -220,10 +227,7 @@ public actor SyncEngine {
     }
   }
 
-  private func isOpen(_ lane: Lane) -> Bool {
-    if case .tooOld = current { return takesStop && lane == .urgent }
-    return isLive
-  }
+  private func isOpen(_ lane: Lane) -> Bool { isLive || (takesStop && lane == .urgent) }
 
   /// Returns true when there is nothing left to try.
   private func report(_ error: any Error) async -> Bool {
@@ -253,9 +257,14 @@ public actor SyncEngine {
   private func connect(_ connected: () -> Void) async throws {
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
     try await daemon.hello()
+    if try await store.link().needsLedger { try await bringLedger() }
+    // Reading what was missed can take long, or fail each time. Stop and Deny do not wait for it.
+    takesStop = true
+    defer { takesStop = false }
+    await flush(.urgent)
     try await catchUp()
     let link = try await store.link()
-    let socket = try await daemon.stream(epoch: link.epoch, after: link.lastSeq)
+    let socket = try await openStream(link)
     defer {
       socket.close()
       self.socket = nil
@@ -283,6 +292,20 @@ public actor SyncEngine {
     }
   }
 
+  /// Ends when this try ends, and when the way to the host becomes another one.
+  private func openStream(_ link: Link) async throws -> any Socket {
+    let opening = Task { [daemon] in
+      try await daemon.stream(epoch: link.epoch, after: link.lastSeq)
+    }
+    self.opening = opening
+    defer { self.opening = nil }
+    return try await withTaskCancellationHandler {
+      try await opening.value
+    } onCancel: {
+      opening.cancel()
+    }
+  }
+
   private func watchForSilence(_ socket: any Socket) {
     watch?.cancel()
     watch = Task { [clock] in
@@ -298,7 +321,6 @@ public actor SyncEngine {
   /// After it returns the mirror is as the daemon's log was a moment ago.
   private func catchUp() async throws {
     var link = try await store.link()
-    if link.needsLedger { try await bringLedger() }
     do {
       try await read(&link)
     } catch DaemonError.refused(let body) where body.code == .conflict {
@@ -545,15 +567,27 @@ public actor SyncEngine {
       return true
     }
     if body.retryable {
-      let pause = refusals[lane, default: .refused].next()
-      Task {
-        try? await clock.sleep(for: pause)
-        await flush()
-      }
+      later(lane)
       return true
     }
     try? await store.settle(item.id, .refused, error: body.code, maxBytes: body.maxBytes)
     return false
+  }
+
+  /// One timer for each lane. A new one takes the place of the last.
+  private func later(_ lane: Lane) {
+    let pause = refusals[lane, default: .refused].next()
+    retries[lane]?.cancel()
+    retries[lane] = Task { [weak self, clock] in
+      guard (try? await clock.sleep(for: pause)) != nil else { return }
+      await self?.again(lane)
+    }
+  }
+
+  private func again(_ lane: Lane) async {
+    // It has rung, so the next one must not end what follows here.
+    retries[lane] = nil
+    await flush(lane)
   }
 
   /// Ends the stream. The loop begins a new one, and what waits goes with it.

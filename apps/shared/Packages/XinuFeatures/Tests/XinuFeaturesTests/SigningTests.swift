@@ -20,6 +20,7 @@ import XinuVerify
     let card = Samples().card(make(Samples()))
     await demo.daemon.add(card: card)
     await demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: card.threadId)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
     final class Closed { var value = false }
     let closed = Closed()
     let model = SigningModel(
@@ -139,6 +140,33 @@ import XinuVerify
     await model.sign()
     #expect(try await decisions(demo).isEmpty)
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  /// The answer of another device, or another action on the same card, comes while the face is asked.
+  @Test(arguments: [true, false])
+  func theCardIsReadAgainAfterTheFace(isAnswered: Bool) async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval() }
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    model.end(of: model.reading, isVisible: true)
+    let id = try #require(model.item.card?.id)
+    let other = Samples().floorApproval("act_01JZ0000000000000000000001")
+    guard case .open(let workspace) = demo.client.phase else { return }
+    demo.vault.state.withLock {
+      $0.whileAsked = {
+        await demo.daemon.update(id) {
+          if isAnswered { $0.state = .resolved } else { $0.body = other }
+        }
+        for await card in workspace.store.observeCard(id)
+        where card?.state != .open || card?.body == other { break }
+      }
+    }
+    await model.sign()
+    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    #expect(!isClosed() && !model.isDone && !model.canSign && model.problem == nil)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(try await decisions(demo).isEmpty)
+    if case .refused = model.content { #expect(isAnswered) } else { #expect(!isAnswered) }
   }
 
   @Test func aChangedCardIsCheckedAndReadAgain() async throws {

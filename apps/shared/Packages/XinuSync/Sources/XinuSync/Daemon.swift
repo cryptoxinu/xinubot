@@ -146,6 +146,17 @@ struct Daemon: Sendable {
   ) async throws -> any Socket {
     let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
     let socket = try await transport.open(request)
+    // A wait on a socket ends only when that is closed, also for a caller that was cancelled.
+    return try await withTaskCancellationHandler {
+      try await prove(socket, nonce, epoch: epoch, after: after, speaking: range)
+    } onCancel: {
+      socket.close()
+    }
+  }
+
+  private func prove(
+    _ socket: any Socket, _ nonce: String, epoch: Int, after: Int, speaking range: ProtocolRange
+  ) async throws -> any Socket {
     do {
       let frame = try JSONDecoder().decode(
         StreamChallenge.self, from: Data(try await socket.receive().utf8))

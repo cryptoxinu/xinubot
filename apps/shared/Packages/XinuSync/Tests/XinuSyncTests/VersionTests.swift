@@ -99,28 +99,32 @@ import XinuStore
     await workspace.close()
   }
 
-  /// The daemon can say it as an error too. Only one that it signed lets anything out.
+  /// The daemon can say it as an error too. Only one that it signed lets anything out; after another one Stop waits for
+  /// the next greeting that the daemon signed.
   @Test(arguments: [true, false])
   func theErrorSaysTheSame(isSigned: Bool) async throws {
-    let device = try await Device(daemon, id: "dev_1")
-    let workspace = try await device.open()
+    // No try follows by itself.
+    let workspace = try await Device(daemon, id: "dev_1", clock: StoppedClock()).open()
     await daemon.turn {
       $0.refusalsAreSigned = isSigned
       $0.refusals["/sync"] = ErrorBody(
         code: ErrorCode(rawValue: "client_too_old"), message: "", retryable: false)
-      $0.cut()
     }
+    await workspace.retry()
     try await eventually("it says so") { workspace.link == .tooOld(.app) }
     try await workspace.cancel(run: "run_1", in: thread)
-    if isSigned {
-      try await eventually("stop arrives") {
-        await daemon.seen.contains { $0.path == "/runs/run_1/cancel" }
-      }
-    } else {
-      try await eventually("it tries again") {
-        await daemon.seen.filter { $0.path.hasPrefix("/sync") }.count > 3
-      }
+    await workspace.engine.flush()
+    if !isSigned {
       #expect(await !daemon.seen.contains { $0.path == "/runs/run_1/cancel" })
+      await daemon.turn { $0.impostor = true }
+      await workspace.retry()
+      try await eventually("nor to another host") { workspace.link == .notVerified }
+      #expect(await !daemon.seen.contains { $0.path == "/runs/run_1/cancel" })
+      await daemon.turn { $0.impostor = false }
+      await workspace.retry()
+    }
+    try await eventually("stop arrives") {
+      await daemon.seen.contains { $0.path == "/runs/run_1/cancel" }
     }
     await workspace.close()
   }

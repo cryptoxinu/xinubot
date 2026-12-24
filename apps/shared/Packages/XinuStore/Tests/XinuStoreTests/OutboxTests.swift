@@ -192,7 +192,8 @@ private let hour: Millis = 3_600_000
     try await store.applyState([unsentEntry("theirs", rev: 3, stateSeq: 2)])
     #expect(try await store.composer(thread).baseRev == 2)
     try await store.enqueue(
-      Mutation(kind: .message, route: route), id: UUID(), at: 0, emptying: thread)
+      Mutation(kind: .message, route: route, threadId: thread), id: UUID(), at: 0,
+      emptying: (unsent("mine"), thread))
     var composer = try await store.composer(thread)
     #expect(composer.text.isEmpty && composer.other?.text == "theirs")
     // What the other device writes from here on is what is offered, and what it empties is not.
@@ -223,6 +224,75 @@ private let hour: Millis = 3_600_000
     try await store.applyState([unsentEntry("one", rev: 4)])
     let composer = try await store.composer(thread)
     #expect(composer.other == nil && composer.baseRev == 4 && composer.dirty)
+  }
+
+  private func send(_ text: String, from composer: ThreadId = thread) async throws -> String {
+    let id = UUID()
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, threadId: thread), id: id, at: 0,
+      emptying: (unsent(text), composer))
+    return id.uuidString.lowercased()
+  }
+
+  /// The put arrived and its answer did not. Then the text was sent, and the echo of the put comes last.
+  @Test func whatWasSentNeverComesBackIntoTheField() async throws {
+    try await store.speak(as: "dev_1", at: 0)
+    try await store.type(unsent("sent"), in: thread)
+    _ = try await send("sent")
+    try await store.applyState([unsentEntry("sent", rev: 1, from: "dev_1")])
+    let composer = try await store.composer(thread)
+    #expect(composer.text.isEmpty && composer.other == nil && composer.baseRev == 1)
+    #expect(composer.dirty, "the empty text goes on top")
+    // On a device that knows nothing of it the text comes back, as after its store was lost.
+    let new = try Store(.memory, of: "two")
+    try await new.speak(as: "dev_1", at: 0)
+    try await new.applyState([unsentEntry("sent", rev: 1, from: "dev_1")])
+    #expect(try await new.composer(thread).text.text == "sent")
+  }
+
+  /// Only what was sent leaves the field.
+  @Test func sendTakesOnlyTheTextThatWasSent() async throws {
+    try await store.type(unsent("second"), in: thread)
+    _ = try await send("first")
+    #expect(try await store.composer(thread).text.text == "second")
+    // Sent to another thread, so that message clears nothing here. This device puts the empty text itself.
+    try await store.type(unsent("elsewhere"), in: otherThread)
+    _ = try await send("elsewhere", from: otherThread)
+    let left = try await store.composer(otherThread)
+    #expect(left.text.isEmpty && left.dirty)
+  }
+
+  /// A message names the revision that holds its text when it leaves, and the same one at every later try.
+  @Test func aMessageNamesItsRevisionWhenItLeaves() async throws {
+    func named(_ item: OutboxItem?) -> JSONValue? { item?.mutation.body["composerRev"] }
+    try await store.type(unsent("one"), in: thread)
+    let first = try await send("one")
+    try await store.typed(unsent("one"), took: 4, in: thread)
+    #expect(named(try await store.nextToSend(at: 1)) == .integer(4))
+    try await store.applyState([unsentEntry("theirs", rev: 5)])
+    #expect(named(try await store.nextToSend(at: 1)) == .integer(4))
+    try await store.settle(first, .refused)
+    // Something else is in the field now, so the message says nothing of it.
+    try await store.type(unsent("newer"), in: thread)
+    let second = try await send("two")
+    let item = try await store.nextToSend(at: 1)
+    #expect(item?.id == second && named(item) == nil)
+    #expect(item?.mutation.body.keys.contains("composerRev") == false)
+  }
+
+  /// After a restore the daemon counts from an earlier number again.
+  @Test func textOutlivesARestore() async throws {
+    try await store.applyState([unsentEntry("old", rev: 9)])
+    try await store.replace(with: snapshot(epoch: 2, state: [unsentEntry("restored", rev: 2)]))
+    let composer = try await store.composer(thread)
+    #expect(composer.text.text == "old" && composer.dirty)
+    #expect(composer.other?.text == "restored" && composer.otherRev == 2)
+    try await store.choose(useOther: false, in: thread)
+    #expect(try await store.composer(thread).baseRev == 2)
+    // With nothing from the daemon the text is put as a new one.
+    try await store.replace(with: snapshot(epoch: 3))
+    let alone = try await store.composer(thread)
+    #expect(alone.text.text == "old" && alone.dirty && alone.baseRev == 0)
   }
 
   @Test func anUnchangedTextFollowsTheOtherDevice() async throws {

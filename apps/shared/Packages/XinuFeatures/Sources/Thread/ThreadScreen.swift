@@ -76,6 +76,11 @@ public struct ThreadScreen: View {
           WorkingLine(bot: bot, run: run, startsTurn: startsTurn).id("working")
             .transition(.opacity)
         }
+        if model.stopWaits {
+          let words = String(localized: "Stops as soon as there is a connection")
+          QuietLine(line: MessageLine(words), stage: stage).id("stop waits")
+            .accessibilityIdentifier("thread.stop_waits")
+        }
       }
       .font(Letters.message)
       .padding(.horizontal, Space.l)

@@ -54,6 +54,17 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(ranges.isEmpty)
   }
 
+  /// The owner chooses between two texts, so each says what it holds.
+  @Test func anotherTextNamesItsFiles() {
+    let files = ["plan.pdf", "map.png"].map {
+      AttachmentBlock(blob: "", name: $0, mediaType: "", size: 1, inputKind: "attached")
+    }
+    let onlyFiles = UnsentText(text: " ", ranges: [], attachments: files)
+    #expect(Composition.offered(onlyFiles) == "plan.pdf, map.png")
+    let both = UnsentText(text: "Look", ranges: [], attachments: files)
+    #expect(Composition.offered(both) == "Look\nplan.pdf, map.png")
+  }
+
   @Test func spacesAroundTheTextAreNotSent() {
     let (text, ranges) = Composition.trimmed(
       "  hello  ", [TextSpan(start: 0, end: 4, kind: .pasted)])
@@ -144,7 +155,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(await demo.daemon.uploads == before)
   }
 
-  /// The message waits for its files, and the button does not turn into Stop meanwhile.
+  /// The message waits for its files, and Send keeps its place beside Stop meanwhile.
   @Test func aFileOfAnotherAppIsReadBesideTheScreen() async throws {
     let (_, workspace) = try await open()
     let id = try #require(try await first("quill", workspace))
@@ -160,11 +171,72 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     model.text = "with it"
     let reading = Task { await model.attach(contentsOf: file, mediaType: "text/plain") }
     try await eventually("reads or has read") { !model.canSend || !model.attachments.isEmpty }
-    if model.attachments.isEmpty { #expect(!model.canStop) }
+    #expect(model.canStop && model.offersSend)
     await reading.value
     #expect(model.canSend && model.attachments.map(\.name) == [file.lastPathComponent])
     await model.attach(contentsOf: file.appending(path: "missing"), mediaType: "text/plain")
     #expect(model.problem == "This file cannot be read." && model.attachments.count == 1)
+  }
+
+  /// Two taps and a key in one go: each text is sent or kept once, and none takes the place of another.
+  @Test func nothingIsLostBetweenTwoTaps() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    await demo.daemon.turn { $0.holds = "/state/unsent" }
+    model.text = "one"
+    async let one: Void = model.send()
+    await Task.yield()
+    try await eventually("the field is empty") { model.text.isEmpty }
+    model.text = "two"
+    async let two: Void = model.send()
+    try await eventually("the field is empty again") { model.text.isEmpty }
+    model.text = "three"
+    _ = await (one, two)
+    #expect(model.text == "three" && model.problem == nil)
+    try await eventually("kept") {
+      try await workspace.store.composer(id).text.text == "three"
+    }
+    await demo.daemon.letGo()
+    try await eventually("both are sent, in order") {
+      await demo.daemon.messages.filter { $0.threadId == id && $0.role == .owner }.suffix(2)
+        .flatMap(\.blocks)
+        == ["one", "two"].map {
+          .text(TextBlock(text: $0, inputKind: .typed))
+        }
+    }
+    #expect(model.text == "three")
+  }
+
+  /// The outbox has no room. What was sent comes back before what was typed since.
+  @Test func whatCannotBeSentComesBackBeforeTheNewText() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { workspace.link == .noInternet }
+    for _ in 0..<OutboxLimits.items {
+      try await workspace.store.enqueue(
+        Mutation(kind: .other, route: "POST /x"), id: UUID(), at: Date().millis)
+    }
+    model.text = "first"
+    let sent = Task { await model.send() }
+    // The next key comes before the answer of the store.
+    for _ in 0..<1000 where !model.text.isEmpty { await Task.yield() }
+    try #require(model.text.isEmpty && model.problem == nil)
+    model.text = "second"
+    await sent.value
+    #expect(model.text == "first\nsecond")
+    #expect(model.problem != nil)
   }
 
   // MARK: What was typed before
@@ -231,6 +303,26 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("all") { model.content.messages.count > 150 && !model.content.more }
   }
 
+  /// The daemon says that there is more and sends nothing. It is asked once and not for ever.
+  @Test func anEmptyPageEndsTheHistory() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    await demo.daemon.turn { $0.broken = .emptyHistory }
+    let before = await demo.daemon.seen.count { $0.path.contains("/events") }
+    let pull = Task { await model.loadOlder() }
+    try await eventually("it asks") {
+      await demo.daemon.seen.count { $0.path.contains("/events") } > before
+    }
+    try await eventually("the pull ends") { !model.isLoadingOlder }
+    await demo.daemon.turn { $0.broken = nil }
+    await pull.value
+    #expect(await demo.daemon.seen.count { $0.path.contains("/events") } == before + 1)
+  }
+
   // MARK: What an event says about a message
 
   private struct KeptLine: MessageLineKind {
@@ -257,6 +349,52 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
       return
     }
     #expect(above.id == message)
+  }
+
+  // MARK: Stop
+
+  /// Words in the field do not take Stop away.
+  @Test func stopStandsBesideSend() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("quill", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    #expect(!model.canStop && model.offersSend)
+    model.text = "wait"
+    await model.send()
+    try await eventually("the run goes on") { model.isRunning }
+    #expect(model.canStop && !model.offersSend)
+    model.text = "and this"
+    #expect(model.canStop && model.offersSend && model.canSend)
+    await model.stop()
+    try await eventually("stopped") { !model.canStop }
+    #expect(model.offersSend && model.text == "and this")
+  }
+
+  /// Without a connection the tap is kept and says so, and it goes first when the line is back.
+  @Test func stopIsTakenWithoutAConnection() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("quill", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    model.text = "wait"
+    await model.send()
+    try await eventually("the run goes on") { model.isRunning }
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { workspace.link == .noInternet }
+    #expect(model.canStop && !model.isRunning && !model.stopWaits)
+    await model.stop()
+    try await eventually("it says so") { model.stopWaits && model.isStopping }
+    let before = await demo.daemon.seen.count
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("stopped") { !model.canStop }
+    #expect(!model.stopWaits)
+    #expect(await demo.daemon.seen[before].path.hasSuffix("/cancel"))
   }
 
   // MARK: What got nowhere

@@ -32,6 +32,10 @@
     public var unreachable: TransportError?
     /// The next requests, greetings included, find a Mac that is too busy to take a connection.
     public var busyFor = 0
+    /// It takes the next streams and never says a word on them.
+    public var isMuteOnStreams = false
+    /// So many streams were asked for.
+    public private(set) var openings = 0
     /// Another program sits between the greeting and the stream.
     public var signsStream = true
     /// Another program holds the port: it answers with a key of its own.
@@ -51,7 +55,7 @@
     /// The next request for a later part finds that the snapshot is gone.
     public var losesSnapshot = false
     /// It greets well and then never gets a client through.
-    public enum Broken: Sendable, CaseIterable {
+    public enum Broken: Sendable {
       /// Each read of the log is answered with "take a snapshot", also right after one.
       case alwaysTooOld
       /// A page says that there is more and brings nothing.
@@ -60,6 +64,11 @@
       case closes
       /// The first event of a stream comes without the ones before it.
       case leavesAGap
+      /// Older events of a thread: there is more, and nothing comes.
+      case emptyHistory
+
+      /// Those that keep a client from getting through.
+      public static let connecting: [Broken] = [.alwaysTooOld, .neverEnds, .closes, .leavesAGap]
     }
     public var broken: Broken?
     /// Those that are kept only with a signature: a rule, a recipe, a change of a bot. A plain fact needs none.
@@ -172,9 +181,9 @@
     /// The way to the client is gone, and neither side is told.
     public func loseStreams() { sockets = [:] }
 
-    public func cut() {
+    public func cut(_ error: any Error = TransportError.hostSilent) {
       cuts += sockets.count
-      for socket in sockets.values { socket.end(TransportError.hostSilent) }
+      for socket in sockets.values { socket.end(error) }
       sockets = [:]
     }
 
@@ -427,6 +436,7 @@
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "threads", 3):
+        if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
         let all = log.filter { $0.threadId == words[1] && $0.seq < before }
         let limit = number("limit") ?? 50
@@ -834,7 +844,8 @@
       let socket = FakeSocket(device, headers) { [weak self] socket, text in
         await self?.join(socket, text, challenge, pub)
       }
-      socket.push(#"{"challenge":"\#(challenge)"}"#)
+      openings += 1
+      if !isMuteOnStreams { socket.push(#"{"challenge":"\#(challenge)"}"#) }
       return socket
     }
 
@@ -943,9 +954,12 @@
     func push(_ text: String) { continuation.yield(text) }
     func end(_ error: any Error) { continuation.finish(throwing: error) }
     func send(_ text: String) async throws { await onText(self, text) }
+    /// As that of a URL session, it does not notice that its caller was cancelled. Only `close` ends the wait.
     func receive() async throws -> String {
-      for try await text in stream { return text }
-      throw TransportError.hostSilent
+      try await Task { [stream] in
+        for try await text in stream { return text }
+        throw TransportError.hostSilent
+      }.value
     }
     func close() { continuation.finish() }
   }

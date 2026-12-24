@@ -15,6 +15,8 @@ public enum WorkspaceError: Error, Equatable {
   case cannotApprove
   /// The owner closed Face ID. Nothing was signed.
   case notSigned
+  /// What was signed changed or was answered while Face ID was asked. The signature is gone.
+  case askedNoLonger
   case wrongBytes
 }
 
@@ -154,20 +156,23 @@ public final class Workspace {
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
 
-  /// Sends what is in the composer of a thread and clears it. Text typed after this stays.
-  public func send(_ blocks: [MessageBlock], in thread: ThreadId) async throws {
-    var body: JSONObject = ["blocks": try json(blocks)]
+  /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
+  /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
+  public func send(
+    _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
+    from composer: ThreadId? = nil
+  ) async throws {
+    let body: JSONObject = ["blocks": try json(blocks)]
     guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
       throw WorkspaceError.messageTooLong(Self.largestMessage)
     }
-    if let revision = await ownerState.revisionToSend(thread) {
-      body["composerRev"] = .integer(Int64(revision))
-    }
+    let composer = composer ?? thread
     try await store.enqueue(
       Mutation(
         kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread),
-      id: UUID(), at: now().millis, emptying: thread)
+      id: UUID(), at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
+    if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }
 
   /// Keeps a copy of the file, which the outbox uploads before the message that names it. Hashing and writing a large
@@ -240,11 +245,21 @@ public final class Workspace {
     return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
   }
 
+  /// Whether what the sheet shows is still what is asked. The face takes a while, and an answer from another device can
+  /// come first. Then the signature goes nowhere.
+  public typealias StillAsked = @MainActor () async throws -> Bool
+
   /// Screens know no error of the key vault, so its two that matter get a name here.
-  private func signing<T>(_ sign: (ApprovalGate) async throws -> T) async throws -> T {
+  private func signing<T>(
+    ifStill isAsked: StillAsked, _ sign: (ApprovalGate) async throws -> T
+  ) async throws -> T {
     isAskingOwner = true
     defer { isAskingOwner = false }
-    do { return try await sign(gate()) } catch KeyVaultError.cancelled {
+    do {
+      let signed = try await sign(gate())
+      guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
+      return signed
+    } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
       canApprove = false
@@ -256,9 +271,10 @@ public final class Workspace {
   /// other and is never signed again.
   public func decide(
     _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch> = [],
-    despite: Bool = false, reason: String, thread: ThreadId?, card: CardId?
+    despite: Bool = false, reason: String, thread: ThreadId?, card: CardId?,
+    ifStill isAsked: StillAsked = { true }
   ) async throws {
-    let signed = try await signing {
+    let signed = try await signing(ifStill: isAsked) {
       try await $0.decide(
         approval, decision, covering: covering, despite: despite, reason: reason)
     }
@@ -282,11 +298,13 @@ public final class Workspace {
         body: ["decision": .string("deny")], expiresAt: expiresAt, threadId: thread, cardId: card))
   }
 
-  public func renew(_ card: CardRecord, reason: String) async throws {
+  public func renew(
+    _ card: CardRecord, reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    let grants = try await signing {
+    let grants = try await signing(ifStill: isAsked) {
       try await $0.renew(body.grants.map(\.body), reason: reason)
     }
     try await now(
@@ -299,11 +317,15 @@ public final class Workspace {
   }
 
   /// Signs an owner's request and sends it to the one route that takes its kind.
-  public func submit(_ body: OwnerBody, reason: String) async throws {
+  public func submit(
+    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
     let epoch = try await store.link().epoch
     let filled = try fill(body, epoch: epoch)
     let route = try Self.route(of: filled)
-    let signed = try await signing { try await $0.sign(filled, reason: reason) }
+    let signed = try await signing(ifStill: isAsked) {
+      try await $0.sign(filled, reason: reason)
+    }
     var fields = route.body
     fields["authority"] = try json(signed)
     try await now(Mutation(kind: .other, route: route.path, body: fields))

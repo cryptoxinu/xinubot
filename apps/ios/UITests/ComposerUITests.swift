@@ -21,6 +21,22 @@ final class ComposerUITests: DemoCase {
     XCTAssertEqual(fact("cancels"), 1)
   }
 
+  func testStopStaysBesideSend() {
+    start("talks")
+    open("quill")
+    send("wait")
+    see("thread.working")
+    write("more")
+    let (stop, send) = (see("composer.stop").frame, see("composer.send").frame)
+    for frame in [stop, send] {
+      XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 43.9)
+    }
+    XCTAssertGreaterThanOrEqual(send.minX - stop.maxX, 11.9)
+    tap("composer.stop")
+    isGone("composer.stop")
+    XCTAssertEqual(see("composer.text").value as? String, "more")
+  }
+
   func testAStopWordStops() {
     start("talks")
     open("quill")

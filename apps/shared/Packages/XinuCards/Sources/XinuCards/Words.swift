@@ -73,6 +73,8 @@ public enum Words {
     case WorkspaceError.cannotApprove:
       "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
+    case WorkspaceError.askedNoLonger:
+      "This was answered or changed in the meantime. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)

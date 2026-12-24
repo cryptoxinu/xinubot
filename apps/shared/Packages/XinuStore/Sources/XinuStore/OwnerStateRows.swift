@@ -60,8 +60,12 @@ extension Store {
       (try? decoded(UnsentText.self, encoded(entry.value))) ?? ComposerText.empty.text
     var mine = try XinuStore.composer(thread, db)
     guard entry.rev > max(mine.baseRev, mine.otherRev ?? 0) else { return }
-    let isEcho = try entry.deviceId == String.fetchOne(db, sql: "SELECT device FROM link")
-    if theirs.isEmpty || theirs == mine.text || isEcho {
+    let isOwn = try entry.deviceId == String.fetchOne(db, sql: "SELECT device FROM link")
+    if try isOwn && knows(thread, db) {
+      // What this device put comes back. The field is newer, also when it was emptied by Send, and goes on top.
+      (mine.baseRev, mine.dirty) = (entry.rev, theirs != mine.text)
+      (mine.other, mine.otherRev) = (nil, nil)
+    } else if theirs.isEmpty || theirs == mine.text {
       // Nothing of another device is left that this text could write over.
       mine.baseRev = entry.rev
       (mine.other, mine.otherRev) = (nil, nil)
@@ -73,6 +77,12 @@ extension Store {
       (mine.text, mine.baseRev) = (theirs, entry.rev)
     }
     try putComposer(mine, thread, db)
+  }
+
+  /// Something was written here before, or came here.
+  private func knows(_ thread: ThreadId, _ db: Database) throws -> Bool {
+    try Bool.fetchOne(
+      db, sql: "SELECT EXISTS (SELECT 1 FROM composer WHERE thread_id = ?)", arguments: [thread])!
   }
 
   public func state(_ key: OwnerStateKey) async throws -> OwnerStateEntry? {
@@ -113,11 +123,17 @@ extension Store {
     }
   }
 
-  /// What was typed is on its way now. The revision stays, and so does what another device wrote.
-  func emptyComposer(_ thread: ThreadId, _ db: Database) throws {
+  /// What was typed is on its way now. The revision stays, and so do words typed since and what another device wrote.
+  /// The daemon clears its copy with a message of the same thread; for another one this device puts the empty text.
+  func emptyComposer(
+    _ thread: ThreadId, of text: UnsentText, isCleared: Bool, _ db: Database
+  ) throws {
     var composer = try XinuStore.composer(thread, db)
+    guard composer.text.text == text.text, composer.text.attachments == text.attachments else {
+      return
+    }
     composer.text = ComposerText.empty.text
-    composer.dirty = false
+    composer.dirty = !isCleared
     try putComposer(composer, thread, db)
   }
 
@@ -138,7 +154,7 @@ extension Store {
     }
   }
 
-  private func putComposer(_ value: ComposerText, _ thread: String, _ db: Database) throws {
+  func putComposer(_ value: ComposerText, _ thread: String, _ db: Database) throws {
     try db.execute(
       sql: """
         INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev)

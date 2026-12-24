@@ -21,11 +21,15 @@ extension Store {
     }
   }
 
-  /// Older events of one thread. They fill gaps in the mirror and never overwrite something newer.
+  /// Older events of one thread. They fill gaps in the mirror and never overwrite something newer. What the log did
+  /// not bring yet is left to it: each event comes in once.
   public func backfill(_ events: [EventFrame], of thread: ThreadId) async throws {
     try await db.write { db in
       // Newest first, so that a card comes in with the state it ended in.
-      for event in events.sorted(by: { $0.seq > $1.seq }) { try backfill(event, db) }
+      let last = try XinuStore.link(db).lastSeq
+      for event in events.sorted(by: { $0.seq > $1.seq }) where event.seq <= last {
+        try backfill(event, db)
+      }
       guard let first = events.map(\.seq).min() else { return }
       try db.execute(
         sql: """
@@ -310,5 +314,13 @@ extension Store {
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');
         """)
+    // The daemon counts from an earlier number again, so what it has now may be anything.
+    for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {
+      var composer = try XinuStore.composer(thread, db)
+      composer.baseRev = 0
+      composer.otherRev = composer.other.map { _ in 0 }
+      composer.dirty = !composer.text.isEmpty
+      try putComposer(composer, thread, db)
+    }
   }
 }

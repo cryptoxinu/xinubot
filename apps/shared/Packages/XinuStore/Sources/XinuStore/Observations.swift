@@ -233,8 +233,9 @@ private func content(
     content.notes = try rows(
       """
       SELECT 'event ' || seq AS id, json FROM events
-      WHERE thread_id = ? AND json IS NOT NULL AND type IN (SELECT value FROM json_each(?)) ORDER BY seq
-      """, [id, encoded(notes.sorted())])
+      WHERE thread_id = ? AND json IS NOT NULL AND type IN (SELECT value FROM json_each(?))
+        AND json ->> '$.payload.messageId' IN (SELECT value FROM json_each(?)) ORDER BY seq
+      """, [id, encoded(notes.sorted()), encoded(content.messages.map(\.id))])
   }
   content.lastSeq = try lastSeq(id, db)
   return content

@@ -117,24 +117,45 @@ public final class ThreadModel {
     isHydrated = true
     other = stored.other
     if text.isEmpty, attachments.isEmpty { return show(stored.text) }
-    let lead = stored.text.text.isEmpty ? "" : stored.text.text + "\n"
+    showFirst(stored.text)
+  }
+
+  /// Puts earlier words before what is in the field.
+  private func showFirst(_ earlier: UnsentText) {
+    let lead = earlier.text.isEmpty || text.isEmpty ? earlier.text : earlier.text + "\n"
     let offset = lead.utf16.count
     show(
       UnsentText(
         text: lead + text,
-        ranges: stored.text.ranges
+        ranges: earlier.ranges
           + ranges.map {
             TextSpan(start: $0.start + offset, end: $0.end + offset, kind: $0.kind)
           },
-        attachments: stored.text.attachments + attachments))
+        attachments: earlier.attachments + attachments))
     changed()
   }
   /// Until then nothing is saved, for it would take the place of what is stored.
   @ObservationIgnored private var isHydrated = false
 
-  /// A keystroke is on its way to the store.
+  /// Keystrokes and sent messages on their way to the store.
   @ObservationIgnored private var saving = 0
+  @ObservationIgnored private var lastSave: Task<Void, any Error>?
   private var isBehind: Bool { saving > 0 }
+
+  /// One after the other, so the store sees a tap on Send between the keys before and after it.
+  @discardableResult
+  private func save(
+    _ work: @escaping @MainActor (Workspace) async throws -> Void
+  ) -> Task<Void, any Error> {
+    saving += 1
+    let task = Task { [workspace, lastSave] in
+      defer { saving -= 1 }
+      _ = await lastSave?.result
+      try await work(workspace)
+    }
+    lastSave = task
+    return task
+  }
 
   private func show(_ unsent: UnsentText) {
     isTakingOver = true
@@ -165,6 +186,9 @@ public final class ThreadModel {
       hasOlder = try await workspace.older(id, before: first)
       let stored = try await workspace.store.thread(id, limit: shown + 1)
       if stored.messages.count > shown { return }
+      // More is said to come, and nothing did.
+      let now = try await workspace.store.firstSeq(of: id)
+      if (now ?? .max) >= (first ?? .max) { hasOlder = false }
     }
   }
 
@@ -176,11 +200,7 @@ public final class ThreadModel {
     problem = nil
     guard isHydrated else { return }
     let unsent = UnsentText(text: text, ranges: ranges, attachments: attachments)
-    saving += 1
-    Task {
-      await workspace.ownerState.type(unsent, in: id)
-      saving -= 1
-    }
+    save { [id] in await $0.ownerState.type(unsent, in: id) }
   }
 
   func quote(_ words: String) {
@@ -232,6 +252,8 @@ public final class ThreadModel {
   }
 
   var canSend: Bool { attaching == 0 && hasWords }
+  /// Stop stands alone only while there is nothing to send.
+  var offersSend: Bool { !canStop || hasWords || attaching > 0 }
 
   private var hasWords: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
@@ -254,30 +276,24 @@ public final class ThreadModel {
     await hydrate()
     // Words from before came into the field just now. The owner has not seen them with these.
     guard text == seen, let blocks = blocks() else { return }
-    // The emptying of the field is on its way to the store with the message.
-    saving += 1
-    defer { saving -= 1 }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
     show(UnsentText(text: "", ranges: [], attachments: []))
     do {
-      try await workspace.send(blocks, in: thread ?? id)
-      if thread != nil {
-        await workspace.ownerState.type(UnsentText(text: "", ranges: [], attachments: []), in: id)
-      }
+      try await save { [id] in
+        try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
+      }.value
     } catch {
-      show(kept)
-      changed()
+      showFirst(kept)
       problem = Words.problem(error)
     }
   }
 
   // MARK: The run
 
-  /// Known to run now, or known to have run last while only Stop goes out.
-  var canStop: Bool {
-    content.run?.isActive == true && workspace.link.takesStop && attaching == 0
-  }
+  /// Known to run now, or to have run when the link was last there. Without one Stop waits in the outbox.
+  var canStop: Bool { content.run?.isActive == true }
   var isRunning: Bool { canStop && workspace.link.isLive }
+  var stopWaits: Bool { canStop && isStopping && !workspace.link.takesStop }
 
   func stop() async {
     guard let run = content.run, run.isActive else { return }

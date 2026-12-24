@@ -95,12 +95,15 @@ private func isOne(of kinds: Set<Mutation.Kind>) -> String {
   "(kind IN (\(kinds.map { "'\($0.rawValue)'" }.sorted().joined(separator: ", "))))"
 }
 private let urgent = isOne(of: Mutation.Kind.urgent)
+/// Null in a message that did not leave yet.
+private let revisionKey = "composerRev"
 
 extension Store {
-  /// With `emptying` the unsent text of that thread goes in the same step, so what the owner wrote is always in one of
-  /// the two places.
+  /// With `emptying` the unsent text of that thread goes in the same step, if it still is that text. So what the owner
+  /// wrote is always in one of the two places.
   public func enqueue(
-    _ mutation: Mutation, id: UUID, at now: Millis, emptying thread: ThreadId? = nil
+    _ mutation: Mutation, id: UUID, at now: Millis,
+    emptying composer: (text: UnsentText, thread: ThreadId)? = nil
   ) async throws {
     try await db.write { db in
       let isUrgent = mutation.kind.isUrgent
@@ -121,16 +124,22 @@ extension Store {
       guard waiting < (isUrgent ? OutboxLimits.urgent : OutboxLimits.items) else {
         throw OutboxError.full
       }
-      try put(mutation, id: id, at: now, db)
-      if let thread { try emptyComposer(thread, db) }
+      let isCleared = composer != nil && composer?.thread == mutation.threadId
+      try put(mutation, id: id, at: now, namesRevision: isCleared, db)
+      if let composer {
+        try emptyComposer(composer.thread, of: composer.text, isCleared: isCleared, db)
+      }
     }
     mutation.files.forEach(files.settle)
   }
 
-  private func put(_ mutation: Mutation, id: UUID, at now: Millis, _ db: Database) throws {
+  private func put(
+    _ mutation: Mutation, id: UUID, at now: Millis, namesRevision: Bool = false, _ db: Database
+  ) throws {
     let epoch = try XinuStore.link(db).epoch
     var body = mutation.body
     body["clientOpId"] = .string(id.uuidString.lowercased())
+    if namesRevision { body[revisionKey] = .null }
     try db.execute(
       sql: """
         INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
@@ -166,11 +175,30 @@ extension Store {
             ORDER BY \(urgent) DESC, n LIMIT 1
             """, arguments: [epoch])
       else { return nil }
-      let item = try OutboxItem(row)
       try db.execute(
-        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?", arguments: [item.id])
+        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?",
+        arguments: [row["client_op_id"] as String])
+      return try nameRevision(OutboxItem(row), db)
+    }
+  }
+
+  /// A message that leaves for the first time names the revision whose text it took, so that only that one is cleared.
+  /// Until then a put of the same text can still be on its way. Words typed since are left alone, and later tries have
+  /// the same bytes.
+  private func nameRevision(_ item: OutboxItem, _ db: Database) throws -> OutboxItem {
+    guard item.mutation.body[revisionKey] == .null, let thread = item.mutation.threadId else {
       return item
     }
+    let composer = try XinuStore.composer(thread, db)
+    var body = item.mutation.body
+    body.removeValue(forKey: revisionKey)
+    if composer.text.isEmpty, composer.baseRev > 0 {
+      body[revisionKey] = .integer(Int64(composer.baseRev))
+    }
+    let row = try Row.fetchOne(
+      db, sql: "UPDATE outbox SET body = ? WHERE client_op_id = ? RETURNING *",
+      arguments: [encoded(body), item.id])!
+    return try OutboxItem(row)
   }
 
   public func settle(

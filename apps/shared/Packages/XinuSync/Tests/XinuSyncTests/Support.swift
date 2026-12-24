@@ -59,6 +59,23 @@ func plainThread(_ id: ThreadId = thread) -> ThreadRecord {
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
 
+/// Every sleep lasts until it is cancelled, so the timers that are set can be counted.
+final class StoppedClock: Clock {
+  private let sleeping = Mutex<[Duration]>([])
+  var timers: [Duration] { sleeping.withLock { $0 } }
+  var now: NotingClock.Instant { .init(at: .zero) }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: NotingClock.Instant, tolerance: Duration?) async throws {
+    sleeping.withLock { $0.append(deadline.at) }
+    defer {
+      sleeping.withLock { all in
+        all.firstIndex(of: deadline.at).map { _ = all.remove(at: $0) }
+      }
+    }
+    try await Task.sleep(for: .seconds(3600))
+  }
+}
+
 /// One device that is paired with a fake daemon.
 @MainActor
 struct Device {
@@ -130,6 +147,7 @@ extension Workspace {
   }
 
   func say(_ text: String) async throws {
-    try await send([.text(TextBlock(text: text, inputKind: .typed))], in: thread)
+    try await send(
+      [.text(TextBlock(text: text, inputKind: .typed))], in: thread, typed: unsent(text))
   }
 }

@@ -60,13 +60,32 @@ final class SigningModel {
     }
   }
 
-  /// Not while the face is asked: what is signed then is what was shown, and the daemon has the last word.
+  /// Asked once more between the face and the outbox.
+  private func isStillAsked() async throws -> Bool {
+    guard let card else { return true }
+    let now = try await workspace.store.card(card.id)
+    newest = .some(now)
+    guard let now, now.state == .open else { return false }
+    if case .draft(_, let rev, _, _) = item.request { return Self.isDraft(now, rev) }
+    return isShown(now)
+  }
+
+  private func isShown(_ now: CardRecord) -> Bool {
+    now.body == card?.body && now.runId == card?.runId
+  }
+
+  private static func isDraft(_ card: CardRecord, _ rev: Int) -> Bool {
+    guard case .draft(let draft) = card.body else { return false }
+    return draft.rev == rev && (draft.state == .open || draft.state == .prepared)
+  }
+
+  /// Not while the face is asked: what is signed then is what was shown.
   private func follow() {
     guard !isSigning, !isDone, let newest else { return }
     guard let now = newest, now.state == .open else {
       return refuse("This was answered already, or it is no longer asked.")
     }
-    guard let shown = card, now.body != shown.body || now.runId != shown.runId else { return }
+    guard card != nil, !isShown(now) else { return }
     card = now
     switch item.request {
     case .decision:
@@ -79,9 +98,9 @@ final class SigningModel {
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
-      guard case .draft(let draft) = now.body, draft.rev == rev,
-        draft.state == .open || draft.state == .prepared
-      else { return refuse("The draft was changed or sent in the meantime.") }
+      guard Self.isDraft(now, rev) else {
+        return refuse("The draft was changed or sent in the meantime.")
+      }
     }
   }
 
@@ -198,12 +217,15 @@ final class SigningModel {
       case .decision(let approval, _):
         try await workspace.decide(
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
-          reason: ActionWords.title(approval.content), thread: card?.threadId, card: card?.id)
+          reason: ActionWords.title(approval.content), thread: card?.threadId, card: card?.id,
+          ifStill: self.isStillAsked)
       case .renewal:
         guard let card else { return }
-        try await workspace.renew(card, reason: "Renew these permissions")
+        try await workspace.renew(
+          card, reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .owner(let body, _):
-        try await workspace.submit(body, reason: OwnerWords.title(body))
+        try await workspace.submit(
+          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
       case .loading, .refused: return
       }
     }
@@ -215,7 +237,7 @@ final class SigningModel {
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,
-        card: item.card?.id)
+        card: item.card?.id, ifStill: self.isStillAsked)
     }
   }
 
@@ -260,6 +282,8 @@ final class SigningModel {
       close()
     } catch WorkspaceError.notSigned {
       // A closed Face ID changes nothing.
+    } catch WorkspaceError.askedNoLonger {
+      // `follow` shows what became of the card.
     } catch { problem = Words.problem(error) }
   }
 }

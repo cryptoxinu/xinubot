@@ -85,7 +85,7 @@ struct Composer: View {
           }
         }
         .padding(.vertical, Space.m - Space.hair)
-        action
+        actions
       }
     }
     .padding(.leading, Space.l)
@@ -93,19 +93,28 @@ struct Composer: View {
     .floating(.field)
   }
 
-  @ViewBuilder private var action: some View {
-    let stops = model.canStop && !model.canSend
-    Button {
-      if stops { Task { await model.stop() } } else { send() }
-    } label: {
-      SendLabel(stops ? "Stop" : "Send", stops: stops, isReady: stops || model.canSend)
+  /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
+  private var actions: some View {
+    HStack(spacing: Space.m) {
+      if model.canStop {
+        Button {
+          Task { await model.stop() }
+        } label: {
+          SendLabel("Stop", stops: true, isReady: !model.isStopping)
+        }
+        .disabled(model.isStopping)
+        .keyboardShortcut(".", modifiers: .command)
+        .accessibilityIdentifier("composer.stop")
+      }
+      if model.offersSend {
+        Button(action: send) { SendLabel("Send", isReady: model.canSend) }
+          .disabled(!model.canSend)
+          .accessibilityIdentifier("composer.send")
+      }
     }
     .buttonStyle(.plain)
     .dynamicTypeSize(...DynamicTypeSize.large)
-    .disabled(stops ? model.isStopping : !model.canSend)
-    .keyboardShortcut(stops ? KeyboardShortcut(".", modifiers: .command) : nil)
     .sensoryFeedback(.impact(weight: .light), trigger: model.canSend) { old, new in old && !new }
-    .accessibilityIdentifier(stops ? "composer.stop" : "composer.send")
   }
 
   private var files: some View {
@@ -145,7 +154,7 @@ struct Composer: View {
   private func offer(_ other: UnsentText) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text("You also wrote this on another device").font(Letters.note).foregroundStyle(Tint.quiet)
-      Text(other.text).font(Letters.text).lineLimit(3)
+      Text(Composition.offered(other)).font(Letters.text).lineLimit(3)
       HStack(spacing: Space.s) {
         QuietButton("Use this", .line, id: "composer.other.use") { model.settle(useOther: true) }
         QuietButton("Keep mine", .line, id: "composer.other.keep") {
