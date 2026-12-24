@@ -219,7 +219,11 @@ export async function flood(
   };
   let refused = 0;
   const untilRefused = async (): Promise<void> => {
-    while (p.exitCode === null) if ((await greet(b)) !== 200) return void refused++;
+    while (p.exitCode === null) {
+      // A flooded one may drop the connection before it answers. That says nothing about its limit.
+      const status = await greet(b).catch(() => undefined);
+      if (status !== undefined && status !== 200) return void refused++;
+    }
   };
   await untilRefused();
   // Its own owner is busy too: large pages that nobody takes hold every place there is for them.
