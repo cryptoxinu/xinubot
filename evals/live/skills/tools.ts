@@ -11,6 +11,7 @@ import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
+import { draftTool } from '../../../daemon/src/voices/tool.ts';
 import { fetchTool } from '../../../daemon/src/tools/web/fetch-tool.ts';
 import { searchTool } from '../../../daemon/src/tools/web/search-tool.ts';
 
@@ -39,6 +40,7 @@ const built: readonly Tool[] = [
   sessionSearch(unused<Parameters<typeof sessionSearch>[0]>({ store: unused() })),
   searchTool(unused()),
   fetchTool(unused()),
+  draftTool(unused()),
 ];
 
 const text = (description?: string): Json => ({
@@ -50,13 +52,6 @@ const text = (description?: string): Json => ({
  * its row out here and puts the real one above; `skills.live_tools` fails when one of a name is there twice or missing.
  */
 const PLANNED: Record<string, { about: string; operations: Record<string, Record<string, Json>> }> = {
-  draft_message: {
-    about:
-      'Prepare a mail, a Slack message or a text for the owner to look at and send. Nothing goes out by itself.',
-    operations: {
-      draft: { channel: text('mail, slack or text'), to: text(), subject: text(), body: text() },
-    },
-  },
   browser: {
     about: 'Use a page that needs clicks or a sign-in: open it, look at it, act on it.',
     operations: {
