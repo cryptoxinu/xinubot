@@ -5,6 +5,7 @@ import { keyIdOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson, verifySignature } from '@xinu/proto/signing';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
+import { ACK, cardOf, withThread } from '../support/newcomers.ts';
 import { type Paired, paired } from '../support/paired.ts';
 import { ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -129,10 +130,14 @@ test('enrol.attacks: a wrong signer, a changed field, a used key and a helper th
 });
 
 test('enrol.any_approver: a Mac adds a phone, which approves and adds the next one', async (t) => {
-  const p = await paired(t);
+  const p = await withThread(t);
   const mac = await p.add('mac');
+  // The owner has said on the phone that the Mac is theirs; until then it could not end the phone.
+  const end = (): Promise<unknown> => mac.change('POST', `/devices/${p.phone.id}/revoke`);
+  await assert.rejects(end(), { code: 'policy_blocked' });
+  await p.phone.answer(cardOf(p, mac), ACK);
   // The first phone is gone. Nobody is at the host.
-  await mac.change('POST', `/devices/${p.phone.id}/revoke`);
+  await end();
   const asked = p.g.mac.asked.length;
   const phone = p.clients.device('phone');
   phone.daemonPub = p.g.identity.publicKey;
