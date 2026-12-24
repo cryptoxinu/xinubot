@@ -33,7 +33,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
   @Test func theSentenceIsMadeOfTheItem() {
     #expect(says(.login, .always) == "Mara can sign in at netflix.example without asking.")
     #expect(says(.login, .ask) == "Mara asks each time.")
-    #expect(says(.login, .never) == "Only you can open this. Bots can't use it.")
+    #expect(says(.login, .never) == "Only you can open this. Bots can’t use it.")
     let kim = VaultPlace.person(PersonPlace(account: "acc_1", handle: "Kim"))
     #expect(says(.identity, .always, [kim]) == "Mara can send it to Kim without asking.")
     let limit = CardLimit(perPurchase: 10_000, currency: "EUR")
@@ -242,6 +242,31 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     card.change(more)
     #expect(card.asks)
     await demo.client.wipe()
+  }
+}
+
+/// What stands under the name of an item, and what a field asks for.
+@Suite struct VaultItemWordsTests {
+  private let items = DemoVault.items(now: Date(timeIntervalSince1970: 1_798_800_000))
+
+  @Test func aCardSaysItsEndAndItsDateAndALoginItsSite() throws {
+    let card = try #require(items.first { $0.kind == .card })
+    #expect(VaultWords.line(card) == "ending 9010, valid to 09/29")
+    let login = try #require(items.first { $0.kind == .login })
+    #expect(VaultWords.line(login) == "market.example")
+    let code = try #require(items.first { $0.kind == .code })
+    #expect(VaultWords.line(code) == nil)
+  }
+
+  @Test func theFieldForSignInCodesAsksForTheirKey() {
+    #expect(VaultWords.entry("seed") == "Setup key for sign-in codes")
+    #expect(VaultWords.entry("password") == "Password")
+  }
+
+  @Test func onlyAGroupWithABankIsNamedAfterBanks() {
+    let cards = items.filter { VaultGroup($0.kind) == .cards }
+    #expect(VaultGroup.cards.title(cards) == "Cards and banks")
+    #expect(VaultGroup.cards.title(cards.filter { $0.kind == .card }) == "Cards")
   }
 }
 

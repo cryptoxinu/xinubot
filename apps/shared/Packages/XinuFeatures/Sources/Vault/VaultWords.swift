@@ -160,7 +160,7 @@ enum VaultWords {
   ) -> [Part] {
     let who = bots(wish, name)
     switch wish.choice {
-    case .never, .unknown: return [.words("Only you can open this. Bots can't use it.")]
+    case .never, .unknown: return [.words("Only you can open this. Bots can’t use it.")]
     case .ask: return [.words("\(who) \(isOne(wish) ? "asks" : "ask") each time.")]
     case .always:
       let spot = Part.place(place(wish.places))
