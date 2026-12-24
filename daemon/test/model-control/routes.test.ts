@@ -170,6 +170,34 @@ test('everyone: all spaces of all bots are shown, it holds as shown, and one und
   d.script.check();
 });
 
+test('undo: a bot has its spare models back, with what the owner wrote beside them', async (t) => {
+  const d = await twoModels(t, [...MAKES_ADA, says('other')]);
+  await madeAda(d);
+  const path = 'bots/ada/BOT.yaml';
+  const file = async (): Promise<{ text: string; commit: string }> =>
+    (await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`)) as never;
+  const made = await file();
+  const text = `${made.text}\n# Only when the others are out.\nmodel:\n  fallback: [other/second] # the cheap one\n`;
+  await d.phone.change('POST', '/home/file', { path, text, baseCommit: made.commit });
+  const own = (await file()).text;
+
+  const { changeId } = await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(second) });
+  await d.ask(await threadOf(d, 'ada'), 'One');
+  await undo(d.phone, changeId);
+  assert.equal((await file()).text, own);
+
+  // The same when the bot was one of all, and something else of it has been changed since.
+  await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(main) });
+  const chosen = (await file()).text;
+  const all = await apply(d.phone, await preview(d.phone));
+  const since = await file();
+  const renamed = since.text.replace('name: Ada', 'name: Ada B');
+  await d.phone.change('POST', '/home/file', { path, text: renamed, baseCommit: since.commit });
+  assert.deepEqual((await undo(d.phone, all['changeId']))['left'], []);
+  assert.equal((await file()).text, chosen.replace('name: Ada', 'name: Ada B'));
+  d.script.check();
+});
+
 test('everyone: bots that keep their own are shown to keep it, and an undo leaves what was chosen since', async (t) => {
   const d = await twoModels(t, MAKES_ADA);
   await madeAda(d);

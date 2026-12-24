@@ -1,5 +1,6 @@
 import type { Json, ModelPickerChange } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { PartChange } from '../bots/model-part.ts';
 import type { Bot, Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -90,9 +91,11 @@ export class Changes {
     }
     const before = places.read(t, place);
     if (same(before, choice)) return {};
-    const step = { ...place, before, after: choice };
-    places.write(t, [{ ...place, choice }], c.deviceId);
-    const id = this.#keep(t, 'applied', place, { choice }, [step], c.threadId);
+    const steps = withParts(
+      [{ ...place, before, after: choice }],
+      places.write(t, [{ ...place, choice }], c.deviceId),
+    );
+    const id = this.#keep(t, 'applied', place, { choice }, steps, c.threadId);
     return { changeId: id };
   }
 
@@ -116,13 +119,13 @@ export class Changes {
     if (row.digest !== digest || seen.digest !== digest)
       throw stale('something has changed since this was shown');
     checkChoice(t, this.#checks(), { scope: 'everyone', id: '', role: row.role }, asked.choice);
-    this.#o.places.write(
+    const parts = this.#o.places.write(
       t,
       seen.steps.map(({ after, ...place }) => ({ ...place, choice: after })),
       deviceId,
     );
     t.prepare("UPDATE model_changes SET state = 'applied', steps = ?, updated_at = ? WHERE id = ?").run([
-      ...[JSON.stringify(seen.steps), this.#o.clock.now(), id],
+      ...[JSON.stringify(withParts(seen.steps, parts)), this.#o.clock.now(), id],
     ]);
     return { changeId: id, lines: seen.lines };
   }
@@ -141,7 +144,10 @@ export class Changes {
     const back = [main, ...others.filter(stands)];
     places.write(
       t,
-      back.map(({ before, scope, id: of, role }) => ({ ...{ scope, id: of, role }, choice: before })),
+      back.map(({ before, scope, id: of, role, part }) => ({
+        ...{ scope, id: of, role, choice: before },
+        ...(part === undefined ? {} : { back: part }),
+      })),
       deviceId,
     );
     t.prepare("UPDATE model_changes SET state = 'undone', updated_at = ? WHERE id = ?").run([
@@ -286,6 +292,12 @@ export class Changes {
   }
 }
 
+/** Each change with what it made of the file of its bot. */
+const withParts = (steps: readonly Step[], parts: ReadonlyMap<string, PartChange>): Step[] =>
+  steps.map((s) => {
+    const part = s.scope === 'bot' ? parts.get(s.id) : undefined;
+    return part === undefined ? s : { ...s, part };
+  });
 const changeOf = (row: Row) => ({
   state: String(row['state']) as 'shown' | 'applied' | 'undone',
   role: String(row['role']) as Role,

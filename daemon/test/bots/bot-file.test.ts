@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  MODEL_ROLES,
-  ownModels,
-  readBot,
-  withModels,
-  withRights,
-  writeBot,
-} from '../../src/bots/bot-file.ts';
+import { MODEL_ROLES, ownModels, readBot, withRights, writeBot } from '../../src/bots/bot-file.ts';
 import { filesOf } from '../../src/bots/folder-text.ts';
 import { diffOf } from '../../src/bots/git/lines.ts';
 import { kindOf, requireLength } from '../../src/bots/home-paths.ts';
+import { withModels } from '../../src/bots/model-part.ts';
 import { newFrom, textOfNew } from '../../src/bots/new-bot.ts';
 import type { Rights } from '../../src/bots/rights.ts';
 import { readProviders, readSharing } from '../../src/bots/space-files.ts';

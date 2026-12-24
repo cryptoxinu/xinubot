@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
-import { type ModelRole, type OwnChoice, ownModels, withModels } from '../bots/bot-file.ts';
+import { type ModelRole, type OwnChoice, ownModels } from '../bots/bot-file.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
+import { type PartChange, modelPart, withModels, withPartBack } from '../bots/model-part.ts';
 import type { Roster } from '../bots/roster.ts';
 import { providersOf } from '../bots/space-files.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -21,7 +22,11 @@ export type ReadPlace = (p: Place) => Stored;
 export interface Step extends Place {
   before: Stored;
   after: Stored;
+  /** Of a bot: the part `model` of its file, so that all of it comes back, its spare models and comments too. */
+  part?: PartChange;
 }
+/** A choice to write. `back`: it is taken back, and the file of the bot gets what stood there. */
+export type Written = Place & { choice: Stored; back?: PartChange };
 
 const DAY_MS = 24 * 60 * 60_000;
 const IN_BOT: Readonly<Record<Role, ModelRole>> = {
@@ -111,8 +116,11 @@ export class Places {
     return row === undefined ? null : (JSON.parse(String(row['choice'])) as Selection);
   }
 
-  /** Puts these choices in their places, those of all bots in one commit. A space is signed instead (`ofSpaceItems`). */
-  write(t: Tx, all: readonly (Place & { choice: Stored })[], deviceId: string): void {
+  /**
+   * Puts these choices in their places, those of all bots in one commit, and says what became of the file of each bot.
+   * A space is signed instead (`ofSpaceItems`).
+   */
+  write(t: Tx, all: readonly Written[], deviceId: string): Map<string, PartChange> {
     const now = this.#o.clock.now();
     for (const { scope, id, role, choice } of all) {
       if (scope === 'space') throw new XinuError('needs_approval', 'the choice for a space is signed');
@@ -139,27 +147,32 @@ export class Places {
     t.prepare("DELETE FROM model_choices WHERE scope_kind = 'message' AND updated_at < ?").run([
       now - DAY_MS,
     ]);
-    this.#writeBots(
+    return this.#writeBots(
       t,
       all.filter((c) => c.scope === 'bot'),
       deviceId,
     );
   }
 
-  #writeBots(t: Tx, all: readonly (Place & { choice: Stored })[], deviceId: string): void {
-    if (all.length === 0) return;
+  #writeBots(t: Tx, all: readonly Written[], deviceId: string): Map<string, PartChange> {
+    if (all.length === 0) return new Map();
     const home = this.#o.home();
     const view = home?.view(t) ?? null;
     if (home === null || view === null)
       throw new XinuError('conflict', 'the first files are being made', { reason: 'starting' });
-    const texts = new Map<string, string>();
-    for (const { id, role, choice } of all) {
-      const text = texts.get(id) ?? view.read(fileOf(id));
-      if (text === null) throw new XinuError('not_found', 'there is no such bot', { bot: id });
-      texts.set(id, withModels(text, IN_BOT[role], ownOf(choice === 'writing' ? null : choice)));
-    }
-    const files = [...texts].map(([id, text]) => ({ path: fileOf(id), text }));
+    const written = all.map(({ id, role, choice, back }) => {
+      const before = view.read(fileOf(id));
+      if (before === null) throw new XinuError('not_found', 'there is no such bot', { bot: id });
+      const own = IN_BOT[role];
+      const text =
+        back === undefined
+          ? withModels(before, own, ownOf(choice === 'writing' ? null : choice))
+          : withPartBack(before, own, back);
+      return { id, text, part: { before: modelPart(before), after: modelPart(text) } };
+    });
+    const files = written.map(({ id, text }) => ({ path: fileOf(id), text }));
     home.commitIn(t, { verb: 'edit', files, actor: { kind: 'owner', deviceId }, origin: 'owner' });
+    return new Map(written.map(({ id, part }) => [id, part]));
   }
 
   /** What the owner signs so that a space has this choice: its entries, each with its part of it. */

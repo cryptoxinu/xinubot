@@ -1,5 +1,5 @@
 import type { Json, JsonObject, Mode } from '@xinu/proto';
-import { isMap, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
 import { NotPlain, plainDocument } from '../plain-yaml.ts';
@@ -266,34 +266,12 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
 }
 
 /** The fields of `model` that say this of a role; null takes one away. */
-function modelFields(role: ModelRole, choice: OwnChoice | null): Record<string, Json> {
+export function modelFields(role: ModelRole, choice: OwnChoice | null): Record<string, Json> {
   const texts = choice?.refs.map(modelText) ?? [];
   const [first = null, ...rest] = texts;
   if (role === 'primary') return { primary: first, fallback: rest.length === 0 ? null : rest };
   return { [role]: rest.length === 0 ? first : texts };
 }
-/** The text with these models for a role, or with none. Every other line of it stays. */
-export function withModels(text: string, role: ModelRole, choice: OwnChoice | null): string {
-  if (same(ownModels(readBot(text).file.model, role), choice)) return text;
-  const { doc } = plainDocument(text);
-  if (doc.getIn(['model']) === null) doc.deleteIn(['model']);
-  const set = (path: string[], value: Json): void => {
-    if (value === null) doc.deleteIn(path);
-    else doc.setIn(path, doc.createNode(value));
-  };
-  for (const [field, value] of Object.entries(modelFields(role, choice))) set(['model', field], value);
-  const left = readBot(doc.toString({ lineWidth: 0 })).file.model.balanced ?? {};
-  const share = choice?.balanced ?? null;
-  if (share !== null) set(['model', 'balanced', role], share);
-  else if (left[role] !== undefined)
-    set(Object.keys(left).length === 1 ? ['model', 'balanced'] : ['model', 'balanced', role], null);
-  const models = doc.getIn(['model']);
-  if (isMap(models) && models.items.length === 0) doc.deleteIn(['model']);
-  const written = doc.toString({ lineWidth: 0 });
-  readBot(written);
-  return written;
-}
-
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** The text with the rights that are in force. Every other byte of it stays when they stand there already. */
 export function withRights(text: string, o: { rights: Rights; archived: boolean }): string {
