@@ -1,4 +1,5 @@
 import type { Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
@@ -11,7 +12,12 @@ export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[]
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
 export type PolicyApplier = (t: Tx, item: Json) => void;
-export type BotAfter = (item: Json) => { bot: string; tools: string[]; mode: string } | null;
+/** `all`: the items of the whole change, so that a new list of tools and a new mode are seen together. */
+export type BotAfter = (
+  item: Json,
+  all: readonly ChangedItem[],
+  r: Reader,
+) => { bot: string; tools: string[]; mode: string } | null;
 /** The kinds of a change in `/policy/pending` that another lane may carry out. */
 export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thing_setting';
 

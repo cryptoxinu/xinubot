@@ -82,6 +82,11 @@ export interface HomeRepo {
   revert(commitOrChangeId: string, actor: Actor): Promise<CommitInfo>;
   /** What taking a change back would write now, and the change. `conflict` when a later one touched the same lines. */
   inverse(r: Reader, commitOrChangeId: string): { change: LoggedChange; files: HomeFile[] };
+  /** A change with `home/` as it was before and after it. */
+  sides(
+    r: Reader,
+    commitOrChangeId: string,
+  ): { change: LoggedChange; before: HomeView | null; after: HomeView };
   outsideEdits(): Promise<HomeFile[]>;
   /** In `wire`, through `Host.extend`. `*` stands for one part of a path, `**` for any number. */
   addCheck(glob: string, check: Check): void;
@@ -306,6 +311,16 @@ export class Home implements HomeRepo {
     }
     if (files.length === 0) throw new XinuError('conflict', 'this change is taken back already');
     return { change, files };
+  }
+
+  sides(r: Reader, id: string): { change: LoggedChange; before: HomeView | null; after: HomeView } {
+    const change = findChange(r, id);
+    if (change === null) throw new XinuError('not_found', 'there is no such change');
+    const { parent } = readCommit(this.#git.objects, change.commit);
+    return {
+      ...{ change, after: this.#viewAt(change.commit) },
+      before: parent === null ? null : this.#viewAt(parent),
+    };
   }
 
   outsideEdits(): Promise<HomeFile[]> {

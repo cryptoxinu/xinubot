@@ -1227,6 +1227,7 @@ export interface PolicyPendingAnswer {
   diff: string;
   diffDigest: string;
   policyVersion: number;
+  inForce?: boolean;
   automations?: AutomationRef[];
 }
 

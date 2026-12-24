@@ -33047,7 +33047,7 @@ return errors === 0;
 }
 
 const checkPolicyPendingAnswer = validate878;
-const schema291 = {"type":"object","additionalProperties":false,"required":["pendingId","diff","diffDigest","policyVersion"],"properties":{"pendingId":{"type":"string"},"diff":{"type":"string"},"diffDigest":{"type":"string"},"policyVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"automations":{"type":"array","items":{"$ref":"#/$defs/AutomationRef"}}}};
+const schema291 = {"type":"object","additionalProperties":false,"required":["pendingId","diff","diffDigest","policyVersion"],"properties":{"pendingId":{"type":"string"},"diff":{"type":"string"},"diffDigest":{"type":"string"},"policyVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"inForce":{"type":"boolean"},"automations":{"type":"array","items":{"$ref":"#/$defs/AutomationRef"}}}};
 
 function validate878(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -33062,7 +33062,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "pendingId") || (key0 === "diff")) || (key0 === "diffDigest")) || (key0 === "policyVersion")) || (key0 === "automations"))){
+if(!((((((key0 === "pendingId") || (key0 === "diff")) || (key0 === "diffDigest")) || (key0 === "policyVersion")) || (key0 === "inForce")) || (key0 === "automations"))){
 validate878.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -33132,20 +33132,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.automations !== undefined){
-let data4 = data.automations;
+if(data.inForce !== undefined){
 const _errs10 = errors;
-if(errors === _errs10){
-if(Array.isArray(data4)){
-var valid1 = true;
-const len0 = data4.length;
-for(let i0=0; i0<len0; i0++){
+if(typeof data.inForce !== "boolean"){
+validate878.errors = [{instancePath:instancePath+"/inForce",schemaPath:"#/properties/inForce/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.automations !== undefined){
+let data5 = data.automations;
 const _errs12 = errors;
-if(!(validate103(data4[i0], {instancePath:instancePath+"/automations/" + i0,parentData:data4,parentDataProperty:i0,rootData}))){
+if(errors === _errs12){
+if(Array.isArray(data5)){
+var valid1 = true;
+const len0 = data5.length;
+for(let i0=0; i0<len0; i0++){
+const _errs14 = errors;
+if(!(validate103(data5[i0], {instancePath:instancePath+"/automations/" + i0,parentData:data5,parentDataProperty:i0,rootData}))){
 vErrors = vErrors === null ? validate103.errors : vErrors.concat(validate103.errors);
 errors = vErrors.length;
 }
-var valid1 = _errs12 === errors;
+var valid1 = _errs14 === errors;
 if(!valid1){
 break;
 }
@@ -33156,10 +33168,11 @@ validate878.errors = [{instancePath:instancePath+"/automations",schemaPath:"#/pr
 return false;
 }
 }
-var valid0 = _errs10 === errors;
+var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

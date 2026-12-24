@@ -1,4 +1,3 @@
-import type { Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { providerAllowed } from '../models/policy-filter.ts';
@@ -116,7 +115,3 @@ function scopesOf(
     ...peers.map((slug) => ({ scope: `bot:${slug}@${space}`, reads: ['note' as const] })),
   ];
 }
-/** The labels that a text of this space carries. */
-export const labelsOf = (space: string): Labels => ({
-  ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
-});

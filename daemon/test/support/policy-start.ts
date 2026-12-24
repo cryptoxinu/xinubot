@@ -14,6 +14,7 @@ import type {
   OwnerBody,
   RouteId,
 } from '@xinu/proto';
+import { botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
@@ -34,6 +35,7 @@ import type { CallContext } from '../../src/ports.ts';
 import { routes } from '../../src/routes.ts';
 import type { OpenedStore, SqlValue, Tx } from '../../src/store/index.ts';
 import { unionLabels } from '../../src/store/tx.ts';
+import { Tools } from '../../src/tools/registry.ts';
 import type { Health } from '../../src/works.ts';
 import { type Call, fixtureSpecs, fixtureSubjects } from '../fakes/fixture-tools.ts';
 import { Counting } from './counting.ts';
@@ -142,7 +144,7 @@ export interface PolicyTest {
   signedRoute(
     id: RouteId,
     body: JsonObject,
-    o?: { params?: Record<string, string>; by?: Signer; grants?: SignedAuthority[] },
+    o?: { params?: Record<string, string>; by?: Signer; grants?: SignedAuthority[]; beside?: JsonObject },
   ): Promise<JsonObject>;
   auditRows(kind?: string): { n: number; kind: string; body: JsonObject }[];
 }
@@ -171,7 +173,12 @@ const jsonOf = (v: unknown): JsonObject => JSON.parse(String(v)) as JsonObject;
  */
 export async function policyStart(
   t: TestContext,
-  o: { wire?: (h: Host) => void; more?: (DaemonModule | ModuleEntry)[]; bots?: () => BotRecord[] } = {},
+  o: {
+    wire?: (h: Host) => void;
+    more?: (DaemonModule | ModuleEntry)[];
+    /** `real`: the module of the bots with its files, in place of a list. */
+    bots?: (() => BotRecord[]) | 'real';
+  } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t);
   const labels = new FakeLabels();
@@ -190,7 +197,8 @@ export async function policyStart(
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
-      h.provide('botList', { list: o.bots ?? (() => BOTS) });
+      if (o.bots === 'real') h.provide('toolRegistry', new Tools());
+      else h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
@@ -212,6 +220,7 @@ export async function policyStart(
       fakes,
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
+      ...(o.bots === 'real' ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }] : []),
       ...(o.more ?? []),
     ]);
     await rest();
@@ -464,12 +473,13 @@ export async function policyStart(
       const h = routes.get(id);
       if (h === undefined) throw new Error(`nobody serves ${id}`);
       const { params = {}, query = {}, body } = q;
-      const { response } = tx((t) => h.handle(t, { params, query, body }, c, undefined));
+      const prepared = await h.prepare?.({ params, query, body }, c);
+      const { response } = tx((t) => h.handle(t, { params, query, body }, c, prepared));
       await h.after?.(response, c);
       return response as T;
     },
     signedRoute(id, body, more = {}) {
-      const { by = p.phone, params = {}, grants } = more;
+      const { by = p.phone, params = {}, grants, beside } = more;
       const full = {
         ...{
           v: 1,
@@ -480,7 +490,7 @@ export async function policyStart(
         },
         ...body,
       } as unknown as OwnerBody;
-      const sent = { authority: by.sign(full), ...(grants === undefined ? {} : { grants }) };
+      const sent = { ...beside, authority: by.sign(full), ...(grants === undefined ? {} : { grants }) };
       return p.route(id, { params, body: sent }, p.context(by, full));
     },
     auditRows: (kind) =>

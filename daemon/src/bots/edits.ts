@@ -1,4 +1,4 @@
-import type { FileEditAnswer, Json, OwnerSigned } from '@xinu/proto';
+import type { FileEditAnswer, Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
@@ -21,7 +21,6 @@ interface Sorted {
   files: HomeFile[];
   items: { kind: string; key: string; value: Json }[];
 }
-export type Signed = OwnerSigned;
 
 const refuse = (message: string, path: string): never => {
   throw new XinuError('invalid_argument', message, { field: 'path', path });
@@ -78,7 +77,8 @@ export class Edits {
   }
 
   /** Commits what holds at once and stages the rest. `t` is the transaction of the caller. */
-  apply(t: Tx, c: HomeChange): FileEditAnswer {
+  apply(t: Tx, c: HomeChange & { actor: { kind: 'owner' } }): FileEditAnswer {
+    requireSeeded(this.#o.home(), t);
     const { files, items } = this.sort(t, c.files);
     const answer: FileEditAnswer = {};
     if (files.length > 0 || items.length === 0) {
@@ -87,9 +87,15 @@ export class Edits {
       const { commit, changeId } = this.#o.home().commitIn(t, { ...c, files: all });
       Object.assign(answer, { commit, changeId });
     }
-    if (items.length > 0) answer.pendingId = this.#o.policy().stage(t, items).pendingId;
+    if (items.length > 0) answer.pendingId = this.#o.policy().stage(t, items, c.actor.deviceId).pendingId;
     return answer;
   }
+}
+
+/** The first commit holds what everything else builds on, so for a moment after the very first start nothing changes. */
+export function requireSeeded(home: HomeRepo, r: Reader): void {
+  if (home.view(r) === null)
+    throw new XinuError('conflict', 'the first files are being made', { reason: 'starting' });
 }
 
 /** Rows of the policy for each entry that the text adds, changes or leaves out. */

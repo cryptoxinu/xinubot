@@ -1,3 +1,4 @@
+import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { development } from './dev/index.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
@@ -27,6 +28,7 @@ export const modules = (o: {
   { module: modelsModule() },
   ...(development === null ? [] : [{ module: development.standIns(o) }]),
   { module: agentLoopModule() },
+  { module: botsModule({ dir: o.dir }), whenPaused: true },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },

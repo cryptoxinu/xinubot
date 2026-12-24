@@ -1,4 +1,4 @@
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { canonicalJson } from '@xinu/proto/signing';
 import type { idMaker } from '../ids.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
@@ -7,6 +7,7 @@ import { dropBotItems, putBotItems } from '../policy/bot-items.ts';
 import { type KeptSignature, itemLine, newBotLine } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import { readBot } from './bot-file.ts';
+import { requireSeeded } from './edits.ts';
 import { diffOf } from './git/lines.ts';
 import { filesOf } from './folder-text.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
@@ -71,8 +72,10 @@ export interface Makers {
 
 /** Refuses a bot that cannot be made, before the owner is asked and again when it is. */
 export function requireNew(t: Pick<Tx, 'prepare'>, o: Makers, { slug, files }: NewBot): void {
-  if ((o.home().view(t)?.list(`bots/${slug}`) ?? []).length > 0)
-    throw new XinuError('conflict', 'a bot has this short name already', {
+  requireSeeded(o.home(), t);
+  // Also of one that was removed: its threads, and what it knew, are still kept under that name.
+  if (o.home().lastChange(t, `bots/${slug}/BOT.yaml`) !== null)
+    throw new XinuError('conflict', 'a bot has or had this short name', {
       reason: 'slug_in_use',
       bot: slug,
     });
@@ -96,7 +99,7 @@ export function makeBot(
     signed: Omit<KeptSignature, 'diff'>;
     deviceId: string;
     actor: Actor;
-    origin: 'owner' | 'agent' | 'imported';
+    origin: 'agent' | 'imported' | 'untrusted';
     proposalId?: string;
     told?: Pick<BotCreated, 'actionId' | 'recipeBlob'>;
   },
@@ -118,6 +121,3 @@ export function makeBot(
   for (const k of listeners.keys()) listeners.get(k)?.(t, { ...m.told, slug, spaces: says.spaces });
   return { ...info, slug };
 }
-
-/** The digest under which a refusal of the same thing is found again. */
-export const digestOf = (v: unknown): string => sha256Hex(canonicalJson(v as never));

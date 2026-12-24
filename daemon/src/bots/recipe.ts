@@ -84,17 +84,30 @@ export function readRecipe(given: unknown): { recipe: BotRecipe; skipped: Skippe
 }
 
 /** Of a job, what only its own installation can say: who it reads as, whether it runs, and who allowed that. */
-const OWN_KEYS = ['account', 'accounts', 'approval', 'binding', 'digest', 'enabled', 'hold', 'provenance'];
+const OWN_KEY = /^(?:accounts?|approv\w*|binding|digest|enabled|holds?|provenance)$/i;
 /** The same value with its keys in order, without those, and in this space. */
 export function plainJob(v: Json, space: string): Json {
   if (Array.isArray(v)) return v.map((x) => plainJob(x, space));
   if (!isObject(v)) return v;
   const entries = Object.entries(v)
-    .filter(([k]) => !OWN_KEYS.includes(k))
+    .filter(([k]) => !OWN_KEY.test(k))
     .sort(([a], [b]) => (a < b ? -1 : 1));
   return Object.fromEntries(entries.map(([k, x]) => [k, k === 'space' ? space : plainJob(x, space)]));
 }
 export const jobText = (v: Json): string => `${JSON.stringify(v, null, 2)}\n`;
+
+/** An automation without what says that it may run. */
+export function jobOff(text: string, provenance: 'bot' | 'imported'): string {
+  let job: unknown;
+  try {
+    job = JSON.parse(text);
+  } catch {
+    job = null;
+  }
+  if (!isObject(job)) return wrong('automation.json', 'is no object of JSON');
+  const own = Object.entries(job).filter(([k]) => !OWN_KEY.test(k));
+  return jobText(plainWith(Object.fromEntries(own), { provenance }));
+}
 
 /** Switches a skill off, and takes from it what would allow it something (rule 28). */
 export const skillOff = (text: string): string =>

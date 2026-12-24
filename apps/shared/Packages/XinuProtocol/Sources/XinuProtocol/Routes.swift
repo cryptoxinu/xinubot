@@ -1138,13 +1138,15 @@ public struct PolicyPendingAnswer: Codable, Sendable, Equatable {
   public var diff: String
   public var diffDigest: String
   public var policyVersion: Int
+  public var inForce: Bool?
   public var automations: [AutomationRef]?
 
-  public init(pendingId: String, diff: String, diffDigest: String, policyVersion: Int, automations: [AutomationRef]? = nil) {
+  public init(pendingId: String, diff: String, diffDigest: String, policyVersion: Int, inForce: Bool? = nil, automations: [AutomationRef]? = nil) {
     self.pendingId = pendingId
     self.diff = diff
     self.diffDigest = diffDigest
     self.policyVersion = policyVersion
+    self.inForce = inForce
     self.automations = automations
   }
 }
