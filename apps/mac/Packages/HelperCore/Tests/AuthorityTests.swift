@@ -322,6 +322,16 @@ private struct Counting: NamespaceHandling {
     #expect(host.state.now.epoch == 7)
   }
 
+  @Test func aSignedActionNeedsBothEpochs() async throws {
+    let host = try TestHost()
+    try host.daemon.on(
+      .daemonStatus, DaemonStatus(serving: true, port: 1, paused: false, epoch: 8, counts: [:]))
+    #expect(host.state.now.epoch == nil)
+    #expect(await lateCode { try await host.service.needEpoch(host.daemon) } == .staleEpoch)
+    // Before the first pairing that is no fault to tell the owner about.
+    #expect(!host.service.isEpochForeign)
+  }
+
   @Test func theSignedOperationsAreKnownFromTheirParameters() {
     let signed = HelperMethod.allCases.filter { HelperSchema.shared.isSigned($0) }.map(\.rawValue)
     #expect(signed.contains("apple.messages.send") && signed.contains("cred.release_for_fill"))

@@ -1033,8 +1033,14 @@
     },
     "system.local_auth": {
       "from": "daemon",
-      "changes": false,
+      "changes": true,
       "params": { "$ref": "#/$defs/LocalAuthParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.pairing_cancel": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PairingCancelParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.device_revoked": {
@@ -1075,7 +1081,7 @@
     },
     "cred.otp_latest": {
       "from": "daemon",
-      "changes": false,
+      "changes": true,
       "params": { "$ref": "#/$defs/CodeParams" },
       "result": { "$ref": "#/$defs/CodeResult" }
     },

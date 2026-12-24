@@ -228,6 +228,35 @@ struct PairingCase {
     #expect(c.isEmpty)
   }
 
+  /// The owner said yes at the Mac, and the phone has not answered yet.
+  @Test func theLockEndsAPairingThatWaitsForThePhone() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    let (clock, mac) = (c.host.clock, c.host.mac)
+    c.host.daemon.on(.daemonPairingConfirm) { _ in
+      try await clock.sleep(seconds: 60)
+      return try jsonValue(PairingConfirmed(state: .active))
+    }
+    for locksInTheLastSecond in [false, true] {
+      let purpose = try await scanned(c)
+      async let answer = lateCode { try await desk.confirm(purpose, c.host.daemon) }
+      await until { clock.waits(60) }
+      if locksInTheLastSecond {
+        // The yes of the phone and the look at the lock come at the same moment.
+        mac.lock()
+        clock.advance(60)
+      } else {
+        await until { clock.waits(1) }
+        mac.lock()
+        clock.advance(1)
+      }
+      #expect(await answer == .hostLocked)
+      #expect(c.isEmpty && c.host.state.now.epoch == nil)
+      #expect(await desk.look() == .ended("The Mac was locked."))
+      mac.lock(false)
+    }
+  }
+
   @Test func aNewCodeClosesTheQuestionOfTheOneBefore() async throws {
     let c = try PairingCase()
     let desk = c.host.service.pairing
@@ -258,6 +287,42 @@ struct PairingCase {
     #expect(
       c.host.daemon.params(.daemonPairingConfirm).map { $0["pairingId"] } == [.string("attempt-2")])
     #expect(await desk.look() == .done(name: "Phone"))
+  }
+
+  /// The phone said no, before or after the yes at the Mac.
+  @Test func theDaemonsCancelClosesTheQuestion() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    let clock = c.host.clock
+    let question = OpenQuestion()
+    for hasSaidYes in [false, true] {
+      c.host.prompts.says { hasSaidYes ? true : try await question.ask(clock) }
+      if hasSaidYes {
+        c.host.daemon.on(.daemonPairingConfirm) { _ in
+          try await clock.sleep(seconds: 100_000)
+          return .null
+        }
+      }
+      let purpose = try await scanned(c)
+      async let answer = lateCode { try await desk.confirm(purpose, c.host.daemon) }
+      await until { clock.waits(100_000) }
+      await desk.cancelled("another")
+      #expect(await desk.look() == .compare)
+      await desk.cancelled(purpose.pairingId)
+      #expect(await answer == .conflict)
+      #expect(await desk.look() == .ended("The device was not paired."))
+      #expect(c.isEmpty)
+    }
+    #expect(question.isClosed.withLock { $0 })
+    // It ended there, so it is not told back.
+    #expect(c.host.daemon.params(.daemonPairingCancel).isEmpty)
+    // One that is done stays.
+    try c.host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
+    let last = try await scanned(c)
+    #expect(try await desk.confirm(last, c.host.daemon))
+    await desk.cancelled(last.pairingId)
+    #expect(await desk.look() == .done(name: "Phone"))
+    #expect(!c.isEmpty)
   }
 
   @Test func theEndOfTheDaemonClosesTheQuestion() async throws {
@@ -391,6 +456,8 @@ private struct OfferCase {
           expiresAt: clock.millis() + 120_000))
     }
     try host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
+    try host.daemon.on(
+      .daemonStatus, DaemonStatus(serving: true, port: 1, paused: false, epoch: 3, counts: [:]))
   }
 
   func offer(of app: TestDevice? = nil, _ change: (inout PairingOffer) -> Void = { _ in }) throws
@@ -422,6 +489,7 @@ private struct OfferCase {
     #expect(await c.take(offer) == .confirmed(hostTag: tag))
     #expect(c.host.state.now.devices[c.app.id]?.kind == "mac")
     #expect(c.host.state.now.keys.isEmpty)
+    #expect(c.host.state.now.epoch == 3)
     #expect(c.told == [true])
     // Used before.
     #expect(await c.take(offer) == .refused)
@@ -528,6 +596,84 @@ private struct OfferCase {
     #expect(c.told == [true])
     #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
     #expect(c.host.state.now.devices.isEmpty)
+  }
+
+  @Test func theLockEndsAnOfferThatWaitsForItsApp() async throws {
+    let c = try OfferCase()
+    let (clock, mac) = (c.host.clock, c.host.mac)
+    c.host.daemon.on(.daemonPairingConfirm) { _ in
+      try await clock.sleep(seconds: 100_000)
+      return .null
+    }
+    let offer = try c.offer()
+    async let answer = c.take(offer)
+    await until { clock.waits(100_000) && clock.waits(1) }
+    mac.lock()
+    clock.advance(1)
+    #expect(await answer == .refused)
+    #expect(c.told == [true])
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
+    #expect(c.host.state.now.devices.isEmpty && c.host.state.now.epoch == nil)
+  }
+
+  /// The chat app went away, which cancels the task that waits for the answer.
+  @Test func whoeverStopsWaitingTakesTheOfferBack() async throws {
+    let c = try OfferCase()
+    let clock = c.host.clock
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let first = try c.offer()
+    let waiting = Task { await c.take(first) }
+    await until { clock.waits(100_000) }
+    waiting.cancel()
+    #expect(await waiting.value == .refused)
+    #expect(question.isClosed.withLock { $0 })
+    #expect(c.told == [false])
+    // After the yes as well.
+    c.host.prompts.says { true }
+    c.host.daemon.on(.daemonPairingConfirm) { _ in
+      try await clock.sleep(seconds: 90_000)
+      return .null
+    }
+    let second = try c.offer()
+    let later = Task { await c.take(second) }
+    await until { clock.waits(90_000) }
+    later.cancel()
+    #expect(await later.value == .refused)
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-2")]])
+    #expect(c.host.state.now.devices.isEmpty)
+  }
+
+  @Test func theDaemonsCancelClosesTheOffer() async throws {
+    let c = try OfferCase()
+    let clock = c.host.clock
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let offer = try c.offer()
+    async let answer = c.take(offer)
+    await until { clock.waits(100_000) }
+    await c.host.service.offers.cancelled("another")
+    #expect(!question.isClosed.withLock { $0 })
+    await c.host.service.offers.cancelled("offer-1")
+    #expect(await answer == .refused)
+    #expect(question.isClosed.withLock { $0 })
+    #expect(c.host.state.now.devices.isEmpty)
+  }
+
+  /// Once the daemon has written the device, both hold it, whatever happens to the one who waits.
+  @Test func whatTheDaemonHasWrittenIsWrittenHere() async throws {
+    let c = try OfferCase()
+    let mac = c.host.mac
+    let active = try jsonValue(PairingConfirmed(state: .active))
+    c.host.daemon.on(.daemonPairingConfirm) { _ in
+      mac.lock()
+      return active
+    }
+    guard case .confirmed = await c.take(try c.offer()) else {
+      Issue.record("the daemon has a device that this Mac does not know")
+      return
+    }
+    #expect(c.host.state.now.devices[c.app.id] != nil)
   }
 
   @Test func theNewDevicesNoIsARefusal() async throws {

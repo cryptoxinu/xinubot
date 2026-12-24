@@ -16,9 +16,25 @@ public protocol OwnerPrompts: Sendable {
   func confirm(_ question: OwnerQuestion) async throws -> Bool
 }
 
+/// Gives a piece of work up when the Mac locks before it is done. It looks each second.
+func whileUnlocked<T: Sendable>(
+  _ clock: any HostClock, _ isLocked: @escaping @Sendable () -> Bool,
+  _ work: @escaping @Sendable () async throws -> T
+) async throws -> T {
+  try await withThrowingTaskGroup(of: T.self) { group in
+    group.addTask(operation: work)
+    group.addTask {
+      while !isLocked() { try await clock.sleep(seconds: 1) }
+      throw HelperFailure(.hostLocked, "the Mac is locked")
+    }
+    defer { group.cancelAll() }
+    guard let first = try await group.next() else { throw CancellationError() }
+    return first
+  }
+}
+
 /// Takes a question back when the Mac locks, so that nothing of it stands behind the lock or on it.
 struct UnlockedPrompts: OwnerPrompts {
-  static let interval: Double = 1
   let inner: any OwnerPrompts
   let clock: any HostClock
   let isLocked: @Sendable () -> Bool
@@ -26,15 +42,7 @@ struct UnlockedPrompts: OwnerPrompts {
   func confirm(_ question: OwnerQuestion) async throws -> Bool {
     let locked = HelperFailure(.hostLocked, "the Mac is locked")
     guard !isLocked() else { throw locked }
-    let yes = try await withThrowingTaskGroup(of: Bool.self) { group in
-      group.addTask { try await inner.confirm(question) }
-      group.addTask {
-        while !isLocked() { try await clock.sleep(seconds: Self.interval) }
-        throw locked
-      }
-      defer { group.cancelAll() }
-      return try await group.next() ?? false
-    }
+    let yes = try await whileUnlocked(clock, isLocked) { try await inner.confirm(question) }
     guard !isLocked() else { throw locked }
     return yes
   }

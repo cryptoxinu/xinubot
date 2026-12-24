@@ -40,6 +40,12 @@ public enum PairingStage: Sendable, Equatable {
   }
 }
 
+/// The epoch that a first pairing stores. Nil when this Mac has one already.
+func firstEpoch(_ state: StateBox, _ daemon: any DaemonCalling) async throws -> Int? {
+  guard state.now.epoch == nil else { return nil }
+  return try await (daemon.call(.daemonStatus, Nothing()) as DaemonStatus).epoch
+}
+
 /// Pairing by a code (rules 12 and 14). The code lives in memory only.
 public actor PairingDesk {
   /// One pairing, from its code to its end. What belongs to an earlier one changes nothing in it.
@@ -122,6 +128,14 @@ public actor PairingDesk {
     guard let current, current.daemon as AnyObject === daemon as AnyObject else { return }
     if current.stage.isOpen { self.current?.stage = .ended("Xinu Bot ended meanwhile.") }
     current.asking?.cancel()
+  }
+
+  /// The daemon has ended this one, as when the phone said no. Its question closes, and nothing of it stays stored.
+  func cancelled(_ id: PairingId) async {
+    guard let now = current, now.pairingId == id, now.stage.isOpen else { return }
+    current?.stage = .ended("The device was not paired.")
+    now.asking?.cancel()
+    _ = await now.asking?.result
   }
 
   private static let wasLocked = "The Mac was locked."
@@ -208,9 +222,9 @@ public actor PairingDesk {
     guard try await prompts.confirm(question) else { return false }
     try Task.checkCancellation()
     guard !isLocked() else { throw Self.locked }
-    let first: Int? =
-      state.now.epoch == nil
-      ? try await (daemon.call(.daemonStatus, Nothing()) as DaemonStatus).epoch : nil
+    // The lock is watched until the decision is final, so also while the new device is waited for.
+    let (state, isLocked) = (state, isLocked)
+    let first = try await whileUnlocked(clock, isLocked) { try await firstEpoch(state, daemon) }
     try state.change { state in
       guard state.devices[deviceId] == nil, id.map({ state.keys[$0] == nil }) ?? true else {
         throw HelperFailure(.conflict, "this device was stored meanwhile")
@@ -222,9 +236,13 @@ public actor PairingDesk {
       }
     }
     stored = true
-    let answer: PairingConfirmed = try await daemon.call(
-      .daemonPairingConfirm, PairingConfirmParams(pairingId: p.pairingId, keyId: id))
+    let answer: PairingConfirmed = try await whileUnlocked(clock, isLocked) {
+      try await daemon.call(
+        .daemonPairingConfirm, PairingConfirmParams(pairingId: p.pairingId, keyId: id))
+    }
+    // Until this side has written it, the daemon has not either, and it takes a refusal for a no.
     try Task.checkCancellation()
+    guard !isLocked() else { throw Self.locked }
     guard answer.state == .active else { return false }
     return try state.change { state in
       guard state.devices[deviceId]?.revoked == false else { return false }

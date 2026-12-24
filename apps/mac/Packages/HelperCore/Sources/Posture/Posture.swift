@@ -217,8 +217,11 @@ public struct Posture: Sendable {
     let answer = await commands.run(
       "/usr/bin/defaults",
       ["read", "/Library/Preferences/com.apple.SoftwareUpdate", "AutomaticallyInstallMacOSUpdates"])
-    let on = answer?.output.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let answer, on == "1" || on == "0" || hasNoKey(answer) else {
+    guard let answer else { return unknown("automatic_restarts", critical: false) }
+    // Only an answer that came with success is one.
+    let on =
+      answer.status == 0 ? answer.output.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+    guard on == "1" || on == "0" || hasNoKey(answer) else {
       return unknown("automatic_restarts", critical: false)
     }
     return on == "1"

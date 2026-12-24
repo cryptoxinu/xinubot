@@ -1714,6 +1714,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemSecretStore = "system.secret_store"
   case systemSecretDelete = "system.secret_delete"
   case systemLocalAuth = "system.local_auth"
+  case systemPairingCancel = "system.pairing_cancel"
   case systemDeviceRevoked = "system.device_revoked"
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"

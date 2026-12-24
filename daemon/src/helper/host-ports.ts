@@ -56,6 +56,13 @@ export async function connectHelper(o: {
   }
 }
 
+/** A no, unless nobody knows: whether something was stored is then settled by `forget`, not by calling it a no. */
+function refused(host: Host, e: unknown, event: string, deviceId: string): false {
+  host.log.error(event, e, { deviceId });
+  if (codeOf(e) === 'outcome_unknown') throw e;
+  return false;
+}
+
 const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
   async confirm({ pairingId, request, deviceId, daemonPub }) {
     // The helper works the digits out itself, so ours are not sent.
@@ -63,9 +70,11 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
     try {
       return (await client.call('system.local_auth', { purpose })).ok;
     } catch (e) {
-      host.log.error('pairing.refused', e, { deviceId });
-      return false;
+      return refused(host, e, 'pairing.refused', deviceId);
     }
+  },
+  async cancel(pairingId) {
+    await client.call('system.pairing_cancel', { pairingId });
   },
   async enrol({ deviceId, keyId, owner, offer }) {
     // Without an approval key the id names the signing key; the helper stores no key then.
@@ -76,8 +85,7 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
         host.optional('trustFeed')?.enrolled({ keyId, deviceId, owner, offer });
       return stored;
     } catch (e) {
-      host.log.error('enrol.refused', e, { deviceId });
-      return false;
+      return refused(host, e, 'enrol.refused', deviceId);
     }
   },
   async forget(deviceId, keyIds) {

@@ -53,18 +53,23 @@ final class OfferService: Sendable {
     guard xpc_connection_set_peer_code_signing_requirement(peer, requirement) == 0 else {
       return xpc_connection_cancel(peer)
     }
-    let asking = Mutex<Task<Void, Never>?>(nil)
+    let asking = Mutex<[UUID: Task<Void, Never>]>([:])
     xpc_connection_set_event_handler(peer) { [self] event in
       guard xpc_get_type(event) == XPC_TYPE_DICTIONARY else {
-        // The app went away, so nobody waits for the window any more.
-        return asking.withLock { $0?.cancel() }
+        // The app went away, so nobody waits for a window any more.
+        return asking.withLock { for one in $0.values { one.cancel() } }
       }
       let message = Message(event)
       guard isAtItsPlace(event), let (offer, secret) = Self.read(event) else {
         return message.answer(.refused)
       }
-      let task = Task { [take] in message.answer(await take(offer, secret)) }
-      asking.withLock { $0 = task }
+      let id = UUID()
+      asking.withLock {
+        $0[id] = Task { [take] in
+          message.answer(await take(offer, secret))
+          asking.withLock { _ = $0.removeValue(forKey: id) }
+        }
+      }
     }
     xpc_connection_activate(peer)
   }

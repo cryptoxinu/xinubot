@@ -191,6 +191,38 @@ void test('an enrolment is true only when the helper stored it, and goes on to t
   assert.deepEqual(d.helper.calls.at(-1)?.params, { deviceId: DEVICE, keyIds: ['k'] });
 });
 
+void test('a pairing or an enrolment without an answer is unknown and not a no', async (t) => {
+  const d = await daemon(t);
+  const host = d.host.port('pairingHost');
+  const p = {
+    ...{ pairingId: 'attempt-1', request: { body: '{}', signature: 's' }, deviceId: DEVICE },
+    ...{ daemonPub: d.host.port('identity').publicKey(), sixDigits: '123456' },
+  };
+  d.helper.drop(2);
+  const seen = [
+    assert.rejects(host.confirm(p), codeIs('outcome_unknown')),
+    assert.rejects(
+      host.enrol({ deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER }),
+      codeIs('outcome_unknown'),
+    ),
+  ];
+  await d.clock.advance(120_000);
+  await Promise.all(seen);
+  const asked = (m: string): number => d.helper.calls.filter((c) => c.method === m).length;
+  assert.deepEqual([asked('system.local_auth'), asked('system.device_enrol')], [1, 1]);
+  // This settles it, and it may be said again.
+  await host.forget(DEVICE, ['k']);
+});
+
+void test('the end of an attempt at the daemon is told to the Mac by its name', async (t) => {
+  const d = await daemon(t);
+  await d.host.port('pairingHost').cancel('attempt-1');
+  assert.deepEqual(d.helper.calls.at(-1), {
+    method: 'system.pairing_cancel',
+    params: { pairingId: 'attempt-1' },
+  });
+});
+
 void test('what the owner does at the Mac reaches the gateway and the engine', async (t) => {
   const done: string[] = [];
   // One Mac shows several offers: each is an attempt of its own, all with the same device id.

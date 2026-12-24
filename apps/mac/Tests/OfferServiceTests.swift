@@ -120,8 +120,10 @@ import XinuProtocol
     text.withUnsafeBytes { xpc_dictionary_set_data(message, "offer", $0.baseAddress!, $0.count) }
     xpc_dictionary_set_data(message, "secret", "ab", 2)
     xpc_connection_send_message(connection, message)
-    for await _ in asked { break }
+    // A second question does not hide the first.
+    xpc_connection_send_message(connection, message)
+    for _ in 0..<2 { for await _ in asked { break } }
     xpc_connection_cancel(connection)
-    for await _ in over { break }
+    for _ in 0..<2 { for await _ in over { break } }
   }
 }

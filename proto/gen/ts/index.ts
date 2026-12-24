@@ -2770,6 +2770,7 @@ export interface HelperParams {
   "system.secret_store": SecretStoreParams;
   "system.secret_delete": SecretName;
   "system.local_auth": LocalAuthParams;
+  "system.pairing_cancel": PairingCancelParams;
   "system.device_revoked": DeviceRevokedParams;
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
@@ -2848,6 +2849,7 @@ export interface HelperResults {
   "system.secret_store": StoredResult;
   "system.secret_delete": DeletedResult;
   "system.local_auth": Done;
+  "system.pairing_cancel": Done;
   "system.device_revoked": DeviceRevokedResult;
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;

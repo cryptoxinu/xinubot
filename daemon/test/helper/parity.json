@@ -82,6 +82,8 @@
     { "method": "system.secret_delete", "params": { "name": "daemon.identity" }, "error": { "code": "policy_blocked" } },
     { "method": "system.local_auth", "params": { "purpose": { "kind": "start" } }, "result": { "ok": true } },
     { "method": "system.local_auth", "params": { "purpose": { "kind": "other" } }, "error": { "code": "invalid_argument" } },
+    { "method": "system.pairing_cancel", "params": { "pairingId": "unknown" }, "result": { "ok": true } },
+    { "method": "system.pairing_cancel", "params": {}, "error": { "code": "invalid_argument" } },
     {
       "method": "system.device_revoked",
       "params": { "deviceId": "dev_01JZ0000000000000000000000", "keyIds": ["k"] },

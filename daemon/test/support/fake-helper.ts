@@ -224,6 +224,8 @@ export class FakeHelper {
         return { deleted: true };
       case 'system.local_auth':
         return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
+      case 'system.pairing_cancel':
+        return { ok: true };
       case 'system.device_revoked':
         return { removed: true };
       case 'system.key_retired':

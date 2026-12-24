@@ -18,7 +18,10 @@ export interface IdentityKey {
   sign(data: Uint8Array): Uint8Array;
 }
 
-/** Pairing as the gateway sees it (L02). Each answers after Xinu Host has made its own checks. */
+/**
+ * Pairing as the gateway sees it (L02). Each answers after Xinu Host has made its own checks. `confirm` and `enrol`
+ * throw `outcome_unknown` when no answer came: the device may be stored there. `forget` settles that, and may be repeated.
+ */
 export interface PairingHost {
   /** True once the owner agreed on both screens and the key is active at Xinu Host. */
   confirm(p: {
@@ -28,6 +31,11 @@ export interface PairingHost {
     daemonPub: string;
     sixDigits: string;
   }): Promise<boolean>;
+  /**
+   * The attempt is over here, for instance by the phone's no: its window at the Mac closes. An id that is unknown there,
+   * or whose pairing is over, changes nothing.
+   */
+  cancel(pairingId: string): Promise<void>;
   enrol(p: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }): Promise<boolean>;
   forget(deviceId: string, keyIds: string[]): Promise<void>;
   retire(keyId: string, activates?: string): Promise<void>;

@@ -130,6 +130,14 @@ private func findings(
     #expect(row?.sentence.contains("waits for your login") == true)
   }
 
+  @Test func aNumberFromACommandThatFailedSaysNothing() async {
+    for text in ["1\n", "0\n"] {
+      let commands = FakeCommands()
+      commands.set("AutomaticallyInstallMacOSUpdates", 1, text)
+      #expect(await findings(commands)["automatic_restarts"]?.state == .unknown)
+    }
+  }
+
   @Test func foldersThatOthersMayUseAreNamed() async {
     for bad in [
       FileFacts(mode: 0o755, owner: 503), .init(mode: 0o700, owner: 502),

@@ -18,7 +18,14 @@ public actor OfferDesk {
   private let clock: any HostClock
   private let isLocked: @Sendable () -> Bool
   /// The offer that is being asked about, and its device.
-  private var asking: (signPub: String, daemon: any DaemonCalling, answer: Task<String?, Never>)?
+  private struct Asking {
+    let signPub: String
+    let daemon: any DaemonCalling
+    let answer: Task<String?, Never>
+    /// The daemon's name for it, once it has one.
+    var pairingId: PairingId?
+  }
+  private var asking: Asking?
   /// Offers seen, by id, until they would be too old in any case.
   private var seen: [String: Int] = [:]
 
@@ -44,18 +51,30 @@ public actor OfferDesk {
       before.answer.cancel()
       _ = await before.answer.value
       // Another one may have come first while this one waited.
-      guard asking == nil, isGood(offer, secret) else { return .refused }
+      guard !Task.isCancelled, asking == nil, isGood(offer, secret) else { return .refused }
     }
     seen[offer.offerId] = offer.expiresAt
     let answer = Task { await opened(offer, secret, daemon) }
-    asking = (offer.signPub, daemon, answer)
-    let tag = await answer.value
+    asking = Asking(signPub: offer.signPub, daemon: daemon, answer: answer)
+    // Whoever asked may stop waiting, as when the chat app goes away.
+    let tag = await withTaskCancellationHandler {
+      await answer.value
+    } onCancel: {
+      answer.cancel()
+    }
     return tag.map { .confirmed(hostTag: $0) } ?? .refused
   }
 
   /// The channel to this daemon has ended, and the question with it.
   func lost(_ daemon: any DaemonCalling) {
     if let asking, asking.daemon as AnyObject === daemon as AnyObject { asking.answer.cancel() }
+  }
+
+  /// The daemon has ended this one, so its question closes.
+  func cancelled(_ id: PairingId) async {
+    guard let asking, asking.pairingId == id else { return }
+    asking.answer.cancel()
+    _ = await asking.answer.value
   }
 
   private func opened(_ offer: PairingOffer, _ secret: Data, _ daemon: any DaemonCalling) async
@@ -66,6 +85,7 @@ public actor OfferDesk {
       let opened: PairingOpened = try? await daemon.call(
         .daemonPairingOffer, PairingOfferParams(offer: offer))
     else { return nil }
+    asking?.pairingId = opened.pairingId
     return await agree(offer, secret, opened, daemon)
   }
 
@@ -93,20 +113,24 @@ public actor OfferDesk {
         name: shownName(offer.name), digits: digits,
         until: Date(timeIntervalSince1970: Double(until) / 1000))
       let left = Double(until - clock.millis()) / 1000
-      let prompts = prompts
+      let (prompts, state, isLocked) = (prompts, state, isLocked)
       guard try await within(seconds: left, clock, { try await prompts.confirm(question) }),
         !isLocked(), clock.millis() < until, !Task.isCancelled
       else { throw HelperFailure(.timeout, "not confirmed") }
+      let first = try await whileUnlocked(clock, isLocked) { try await firstEpoch(state, daemon) }
       let tag = try hostTag(secret, daemonKeyHash(of: own), offer.offerId)
       saidYes = true
-      let answer: PairingConfirmed = try await daemon.call(
-        .daemonPairingConfirm, PairingConfirmParams(pairingId: opened.pairingId, hostTag: tag))
-      try Task.checkCancellation()
+      let answer: PairingConfirmed = try await whileUnlocked(clock, isLocked) {
+        try await daemon.call(
+          .daemonPairingConfirm, PairingConfirmParams(pairingId: opened.pairingId, hostTag: tag))
+      }
+      // The daemon has written the device before it says so. Nothing ends it from here on, or only one side had it.
       guard answer.state == .active else { return nil }
       return try state.change { state in
         guard state.devices[opened.deviceId] == nil else { return nil }
         state.devices[opened.deviceId] = .init(
           name: offer.name, kind: "mac", signPub: offer.signPub)
+        state.epoch = state.epoch ?? first
         return tag
       }
     } catch {

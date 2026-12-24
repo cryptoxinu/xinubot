@@ -80,7 +80,8 @@ public final class HelperService: Sendable {
   /// What the daemon says its epoch is. It never changes the one that is stored here.
   public func noteEpoch(_ epoch: Int?) { namedEpoch.withLock { $0 = epoch } }
 
-  /// The daemon has named another epoch than the one this Mac holds. Then no signed action runs, and Health says so.
+  /// The daemon has named another epoch than the one this Mac holds, and Health says so. Before the first pairing this Mac
+  /// holds none, which is no fault, but no signed action runs then either.
   public var isEpochForeign: Bool {
     guard let named = namedEpoch.withLock({ $0 }), let own = parts.state.now.epoch else {
       return false
@@ -88,7 +89,7 @@ public final class HelperService: Sendable {
     return named != own
   }
 
-  /// Throws `stale_epoch` while the two differ. A daemon that was not asked yet is asked now.
+  /// Throws `stale_epoch` unless both have one and it is the same. A daemon that was not asked yet is asked now.
   func needEpoch(_ daemon: any DaemonCalling) async throws {
     if namedEpoch.withLock({ $0 }) == nil {
       let status: DaemonStatus = try await within(seconds: Self.epochPatience, parts.clock) {
@@ -96,7 +97,9 @@ public final class HelperService: Sendable {
       }
       noteEpoch(status.epoch)
     }
-    if isEpochForeign { throw AuthorityVerifier.stale }
+    guard let own = parts.state.now.epoch, namedEpoch.withLock({ $0 }) == own else {
+      throw AuthorityVerifier.stale
+    }
   }
 
   /// Serves a channel to its end, and says why it ended.
@@ -229,6 +232,11 @@ final class HelperSession: Sendable {
     case .systemLocalAuth:
       let p = try fromJSON(LocalAuthParams.self, params)
       return .object(["ok": .bool(try await ask(p.purpose))])
+    case .systemPairingCancel:
+      let id = try fromJSON(PairingCancelParams.self, params).pairingId
+      await service.pairing.cancelled(id)
+      await service.offers.cancelled(id)
+      return .object(["ok": .bool(true)])
     case .systemDeviceRevoked:
       let p = try fromJSON(DeviceRevokedParams.self, params)
       try service.enrolment.deviceRevoked(p.deviceId, keyIds: p.keyIds)

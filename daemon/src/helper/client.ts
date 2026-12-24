@@ -24,6 +24,9 @@ export interface Helper {
 
 /** Bytes in one line, in both directions. */
 export const MAX_LINE = 4 * 1024 * 1024;
+/** Requests of Xinu Host that are open at once, the same bound as at its end. */
+const MAX_OPEN = 64;
+const REQUEST_FIELDS: ReadonlySet<string> = new Set(['jsonrpc', 'id', 'method', 'params']);
 const CALL_MS = 10_000;
 const OWNER_MS = 120_000;
 /** Calls that wait for the owner. */
@@ -54,6 +57,7 @@ export class HelperClient implements Helper {
   #stream: Duplex | null = null;
   #closed = false;
   #next = 1;
+  #open = 0;
   #parts: Buffer[] = [];
   #size = 0;
 
@@ -184,22 +188,29 @@ export class HelperClient implements Helper {
     const known = typeof name === 'string' && Object.hasOwn(helperMethods, name);
     const method = known ? (name as HelperMethod) : null;
     if (id === null) return this.#refuse(null, RPC.request, 'invalid_argument', 'a request needs an id');
+    // A misspelt `params` would otherwise be a request without any.
+    if (Object.keys(message).some((k) => !REQUEST_FIELDS.has(k)))
+      return this.#refuse(id, RPC.request, 'invalid_argument', 'a request has no such field');
     if (method === null || helperMethods[method].from !== 'helper')
       return this.#refuse(id, RPC.method, 'unsupported', 'no such operation');
     const params = message['params'] ?? {};
     if (!helperMethods[method].params(params))
       return this.#refuse(id, RPC.params, 'invalid_argument', `${method} got a wrong argument`);
-    await this.#ready.promise;
-    const handler = this.#handlers.get(method);
-    if (handler === undefined)
-      return this.#refuse(id, RPC.ours, 'unsupported', `${method} is not in this build`);
+    if (this.#open >= MAX_OPEN) return this.#refuse(id, RPC.ours, 'conflict', 'too many requests are open');
+    this.#open += 1;
     try {
+      await this.#ready.promise;
+      const handler = this.#handlers.get(method);
+      if (handler === undefined)
+        return this.#refuse(id, RPC.ours, 'unsupported', `${method} is not in this build`);
       const result = await handler(params as never);
       this.#send({ jsonrpc: '2.0', id, result });
     } catch (e) {
       this.#log.error('helper.call_failed', e, { method });
       const code = e instanceof XinuError ? e.code : 'tool_failed';
       this.#refuse(id, RPC.ours, code, errorFields(e).message ?? `${method} failed`, detailsOf(e));
+    } finally {
+      this.#open -= 1;
     }
   }
 

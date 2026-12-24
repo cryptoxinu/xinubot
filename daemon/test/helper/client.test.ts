@@ -125,7 +125,11 @@ void test('a read that times out is `timeout`, a write is `outcome_unknown` and 
 
 void test('one description says which operation changes something', () => {
   const changes = (m: HelperMethod): boolean => helperMethods[m].changes;
-  for (const m of ['system.secret_store', 'files.trash', 'desktop.act', 'daemon.resume'] as const)
+  for (const m of [
+    ...['system.secret_store', 'files.trash', 'desktop.act', 'daemon.resume'],
+    // A pairing is written during the question, and a code that was read is used up.
+    ...['system.local_auth', 'system.device_enrol', 'cred.otp_latest'],
+  ] as HelperMethod[])
     assert.ok(changes(m), m);
   for (const m of ['system.health', 'files.read', 'desktop.observe', 'daemon.status'] as const)
     assert.ok(!changes(m), m);
@@ -139,7 +143,7 @@ void test('a call that waits for the owner has 120 seconds', async () => {
   const call = client
     .call('system.local_auth', { purpose: { kind: 'resume' } })
     .finally(() => (ended = true));
-  const seen = assert.rejects(call, codeIs('timeout'));
+  const seen = assert.rejects(call, codeIs('outcome_unknown'));
   await clock.advance(119_999);
   assert.equal(ended, false);
   await clock.advance(1);
@@ -161,6 +165,29 @@ void test('when the helper goes away every call ends, and a later one is refused
   await assert.rejects(client.call('system.session_state', {}), codeIs('tool_failed'));
 });
 
+void test('no more than 64 requests are open at once, also before the parts are wired', async () => {
+  const { client, helper } = connected();
+  await client.open();
+  const { promise: gate, resolve: open } = Promise.withResolvers<void>();
+  let ran = 0;
+  client.handle('daemon.pause', async () => {
+    ran += 1;
+    await gate;
+    return { ok: true };
+  });
+  const calls = Array.from({ length: 64 }, () => helper.call('daemon.pause', {}));
+  await settle();
+  await assert.rejects(helper.call('daemon.pause', {}), codeIs('conflict'));
+  client.serve();
+  await settle();
+  assert.equal(ran, 64);
+  await assert.rejects(helper.call('daemon.pause', {}), codeIs('conflict'));
+  open();
+  await Promise.all(calls);
+  // What was answered makes room.
+  assert.deepEqual(await helper.call('daemon.pause', {}), { ok: true });
+});
+
 void test('hostile lines reach no handler, and one that is too long ends the channel', async () => {
   const { client, helper, why, lines } = connected();
   await client.open();
@@ -176,6 +203,8 @@ void test('hostile lines reach no handler, and one that is too long ends the cha
     '{"jsonrpc":"1.0","id":1,"method":"daemon.pause"}',
     '{"jsonrpc":"2.0","method":"daemon.pause","params":{}}',
     '{"jsonrpc":"2.0","id":7,"method":"daemon.pause","params":{"extra":1}}',
+    '{"jsonrpc":"2.0","id":7,"method":"daemon.pause","params":{},"parans":{}}',
+    '{"jsonrpc":"2.0","id":7,"method":"daemon.pause","result":{}}',
     '{"jsonrpc":"2.0","id":7,"method":"__proto__","params":{}}',
     '{"jsonrpc":"2.0","id":7,"method":"system.health","params":{"schemaVersion":1}}',
     '{"jsonrpc":"2.0","id":99,"result":{}}',
