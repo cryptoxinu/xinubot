@@ -32,6 +32,8 @@ jobs:
       SIM_DEVICE: iPhone 17
       XINU_TEAM: ${{ vars.XINU_TEAM }}
       XINU_PREFIX: ${{ vars.XINU_PREFIX }}
+      # Where Xinu Host looks for the next release: here.
+      XINU_REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +45,8 @@ jobs:
           -derivedDataPath "$RUNNER_TEMP/test" CODE_SIGNING_ALLOWED=NO
       - run: |
           [ -n "$XINU_TEAM" ] && [ -n "$XINU_PREFIX" ] || { echo "XINU_TEAM or XINU_PREFIX is not set"; exit 1; }
-          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$XINU_TEAM" "$XINU_PREFIX" \
+          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\nXINU_REPOSITORY = %s\n' \
+            "$XINU_TEAM" "$XINU_PREFIX" "$XINU_REPOSITORY" \
             > apps/mac/Config/Identity.local.xcconfig
           xcodebuild build -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/build" ARCHS=arm64 \
@@ -78,6 +81,8 @@ jobs:
     env:
       XINU_TEAM: ${{ vars.XINU_TEAM }}
       XINU_PREFIX: ${{ vars.XINU_PREFIX }}
+      # Where Xinu Host looks for the next release: here.
+      XINU_REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,7 +127,8 @@ jobs:
 
           tar -C "$work" -xf "$RUNNER_TEMP/in/host-unsigned.tar"
           app="$work/Xinu Host.app"
-          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$XINU_TEAM" "$XINU_PREFIX" \
+          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\nXINU_REPOSITORY = %s\n' \
+            "$XINU_TEAM" "$XINU_PREFIX" "$XINU_REPOSITORY" \
             > apps/mac/Config/Identity.local.xcconfig
           node tools/src/host-app.ts sign "$app" --profile "$work/host.provisionprofile"
 
@@ -144,9 +150,14 @@ jobs:
           notarise "$image"
           xcrun stapler staple "$image"
           node tools/src/host-app.ts entry "$app" "$image" > "$out/release.json"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/out/Xinu-Host.dmg
+      # An installed Xinu Host checks the provenance of the next build without a login, so it lies beside the image.
+      - env:
+          PROOF: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$PROOF" "$RUNNER_TEMP/out/Xinu-Host.dmg.sigstore.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host

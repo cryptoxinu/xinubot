@@ -21,7 +21,14 @@ const COMMIT = 'a'.repeat(40);
 export function lab(t: TestContext) {
   const root = scratchDir(t);
   const at = (...p: string[]) => join(root, ...p);
-  for (const d of ['scripts', 'apps/mac/Config', 'Applications', 'bin'])
+  for (const d of [
+    'scripts',
+    'apps/mac/Config',
+    'Applications',
+    'bin',
+    'Library/LaunchDaemons',
+    'Library/Application Support',
+  ])
     mkdirSync(at(d), { recursive: true });
   writeFileSync(
     at('apps/mac/Config/Identity.local.xcconfig'),
@@ -51,6 +58,13 @@ esac`,
 esac
 exit 1`,
   );
+  // Nothing of a test becomes a job of this Mac.
+  program(
+    'launchctl',
+    `echo "$*" >> '${at('launchctl.log')}'
+bad=$(cat '${at('bad')}' 2>/dev/null)
+[ "$1" != bootstrap ] || [ "$bad" != launchd ]`,
+  );
   // An account of a test may be no administrator, and gives nothing to root. The install can also end, without a chance
   // to tidy up, right before one of its steps.
   program(
@@ -71,6 +85,10 @@ exec "$@"`,
       .replace(/^CODESIGN=.*$/m, `CODESIGN='${at('bin/codesign')}'`)
       .replace(/^GH=.*$/m, `GH='${at('bin/gh')}'`)
       .replace(/^PGREP=.*$/m, `PGREP='${at('bin/pgrep')}'`)
+      .replace(/^LAUNCHCTL=.*$/m, `LAUNCHCTL='${at('bin/launchctl')}'`)
+      .replace(/^LIBRARY=.*$/m, `LIBRARY='${at('Library')}'`)
+      // It waits for launchd, and nothing here needs time.
+      .replace(/^ *sleep .*$/m, '')
       .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
       // Nothing here belongs to root, so the account of the test stands for it.
       .replace(/^ROOT=.*$/m, `ROOT=${String(process.getuid?.())}`)
@@ -82,7 +100,7 @@ exec "$@"`,
   return {
     at,
     bad: (check: string) => writeFileSync(at('bad'), check),
-    image(kind: Kind, o: { id?: string; version?: string } = {}): string {
+    image(kind: Kind, o: { id?: string; version?: string; placer?: string } = {}): string {
       const folder = at(`image-${kind}`);
       const contents = join(folder, `${APPS[kind].name}.app`, 'Contents');
       mkdirSync(contents, { recursive: true });
@@ -90,9 +108,15 @@ exec "$@"`,
         CFBundleIdentifier: o.id ?? APPS[kind].id,
         CFBundleShortVersionString: '1.2',
         CFBundleVersion: '7',
+        XinuPlaceId: 'dev.example.xinubot.place',
       };
       writeFileSync(join(contents, 'Info.plist'), JSON.stringify(info));
+      if (o.placer !== undefined) {
+        mkdirSync(join(contents, 'MacOS'), { recursive: true });
+        writeFileSync(join(contents, 'MacOS/xinu-place'), o.placer, { mode: 0o755 });
+      }
       const file = at(`${kind}.dmg`);
+      rmSync(file, { force: true });
       execFileSync('/usr/bin/hdiutil', ['makehybrid', '-quiet', '-hfs', '-o', file, folder]);
       const { size } = statSync(file);
       const entry = {

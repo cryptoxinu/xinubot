@@ -4,10 +4,14 @@
 #
 # An administrator runs it. The app then belongs to root, so the standard account that Xinu Bot runs in cannot change it.
 #
-#   scripts/install-mac.sh [--folder <name>] <disk image> [release.json]
+#   scripts/install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]
 #
 # With --folder it goes into that folder of the Applications folder, for a second installation on this Mac. The folder
 # belongs to root as well, and only the copy in it is replaced.
+#
+# With --account it also installs xinu-place, the small program of root that puts later builds of Xinu Host in place when
+# the owner has signed for them in an app. It serves the account of that name and no other. Without it every update needs
+# this script and an administrator.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 APPLICATIONS=/Applications
@@ -15,6 +19,8 @@ APPLICATIONS=/Applications
 ROOT=0
 SUDO=/usr/bin/sudo
 PGREP=/usr/bin/pgrep
+LAUNCHCTL=/bin/launchctl
+LIBRARY=/Library
 # Two folders of one volume change places in one step, so there is no moment without an app. RENAME_SWAP is 2.
 SWAP='function run(argv) {
   ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]]);
@@ -26,19 +32,29 @@ fail() {
   echo "install-mac: $1" >&2
   exit 1
 }
-usage='usage: install-mac.sh [--folder <name>] <disk image> [release.json]'
+usage='usage: install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]'
 place=$APPLICATIONS
-if [ "${1-}" = --folder ]; then
+account=
+while [[ ${1-} == --* ]]; do
   [ $# -ge 2 ] || fail "$usage"
-  one='^[A-Za-z0-9][A-Za-z0-9 ._-]*$'
-  [[ $2 =~ $one && $2 != *.[aA][pP][pP] ]] || fail "--folder takes the name of one folder in the Applications folder"
-  place="$APPLICATIONS/$2"
+  case $1 in
+    --folder)
+      one='^[A-Za-z0-9][A-Za-z0-9 ._-]*$'
+      [[ $2 =~ $one && $2 != *.[aA][pP][pP] ]] || fail "--folder takes the name of one folder in the Applications folder"
+      place="$APPLICATIONS/$2"
+      ;;
+    --account)
+      [[ $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && account=$(id -u "$2" 2>/dev/null) || fail "there is no account $2"
+      [ "$account" -ge 500 ] || fail "$2 is an account of macOS, and Xinu Bot does not run in it"
+      ;;
+    *) fail "$usage" ;;
+  esac
   shift 2
-fi
+done
 [ $# -ge 1 ] && [ $# -le 2 ] || fail "$usage"
-# Xinu Host starts from a folder of its own only when root alone can change it.
+# Only for a folder that root alone can change.
 held() {
-  local owner mode list
+  local place=$1 owner mode list
   [ ! -L "$place" ] || fail "$place is a link"
   [ -d "$place" ] || fail "$place is not a folder"
   read -r owner mode < <(stat -f '%u %Lp' "$place") || fail "$place could not be read"
@@ -65,7 +81,7 @@ closed() {
 exec 9<"$APPLICATIONS"
 /usr/bin/lockf -s -t 0 9 || fail "another install is running. Wait until it has ended"
 
-if [ "$place" != "$APPLICATIONS" ] && { [ -e "$place" ] || [ -L "$place" ]; }; then held; fi
+if [ "$place" != "$APPLICATIONS" ] && { [ -e "$place" ] || [ -L "$place" ]; }; then held "$place"; fi
 
 # An app that an install left aside goes back to its place before anything else, with or without a good image.
 for name in 'Xinu Host' 'Xinu Bot'; do
@@ -89,8 +105,10 @@ cp "${2:-"$(dirname "$1")/release.json"}" "$work/release.json" || fail "release.
 "$here/verify-release.sh" "$work/image.dmg" "$work/release.json" || fail "nothing was installed"
 
 mkdir "$work/mount"
-hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$work/image.dmg" 9<&-
+hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$work/image.dmg" 9<&- || fail "the image does not open. Nothing was installed"
 if [ -d "$work/mount/Xinu Host.app" ]; then name='Xinu Host'; else name='Xinu Bot'; fi
+[ -z "$account" ] || [ -x "$work/mount/$name.app/Contents/MacOS/xinu-place" ] ||
+  fail "this image has no program that puts builds in place, so it takes no --account. Nothing was installed"
 # Any copy of it counts, as the paths of the programs of another account are not told to everybody.
 closed "$name"
 
@@ -103,7 +121,9 @@ if [ ! -d "$place" ]; then
   "$SUDO" /bin/chmod -N "$place"
   "$SUDO" /usr/sbin/chown root:wheel "$place"
 fi
-[ "$place" = "$APPLICATIONS" ] || held
+[ "$place" = "$APPLICATIONS" ] || held "$place"
+tools="$LIBRARY/PrivilegedHelperTools"
+[ -z "$account" ] || [ ! -e "$tools" ] || held "$tools"
 new="$place/.$name.new"
 "$SUDO" /bin/rm -rf "$new"
 "$SUDO" /usr/bin/ditto "$work/mount/$name.app" "$new"
@@ -119,6 +139,56 @@ else
 fi
 "$SUDO" /bin/rm -rf "$new" "$place/.$name.old"
 new=
+# The program of root lies outside of the app, so an update never replaces what is replacing it.
+placer() {
+  local id label jobs="$LIBRARY/LaunchDaemons" support="$LIBRARY/Application Support"
+  id=$(plutil -extract XinuPlaceId raw -o - "$target/Contents/Info.plist") || return 1
+  [[ $id =~ ^[A-Za-z0-9.-]+$ ]] || return 1
+  label="$id.$account"
+  [ -d "$tools" ] || "$SUDO" /bin/mkdir -m 755 "$tools" || return 1
+  "$SUDO" /bin/cp "$target/Contents/MacOS/xinu-place" "$tools/$label.new" || return 1
+  "$SUDO" /usr/sbin/chown root:wheel "$tools/$label.new" || return 1
+  "$SUDO" /bin/chmod 755 "$tools/$label.new" || return 1
+  if [ ! -d "$support/$label" ]; then "$SUDO" /bin/mkdir -m 700 "$support/$label" || return 1; fi
+  "$SUDO" /usr/sbin/chown root:wheel "$support/$label" || return 1
+  cat > "$work/job.plist" <<END || return 1
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>MachServices</key><dict><key>$label</key><true/></dict>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$tools/$label</string>
+    <string>--app</string><string>$target</string>
+    <string>--account</string><string>$account</string>
+    <string>--work</string><string>$support/$label</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>
+END
+  plutil -lint -s "$work/job.plist" || return 1
+  # It is not running, or it ends here. What it was doing goes on when it starts again.
+  "$SUDO" "$LAUNCHCTL" bootout "system/$label" 2>/dev/null || true
+  "$SUDO" /bin/mv -f "$tools/$label.new" "$tools/$label" || return 1
+  "$SUDO" /bin/cp "$work/job.plist" "$jobs/$label.plist" || return 1
+  "$SUDO" /usr/sbin/chown root:wheel "$jobs/$label.plist" || return 1
+  "$SUDO" /bin/chmod 644 "$jobs/$label.plist" || return 1
+  # launchd takes a moment to let go of the one that ended.
+  local n
+  for n in 1 2 3 4 5; do
+    "$SUDO" "$LAUNCHCTL" bootstrap system "$jobs/$label.plist" 2>/dev/null && return 0
+    sleep "$n"
+  done
+  return 1
+}
+if [ -n "$account" ]; then
+  placer || fail "$name is installed, but not the program that puts later builds in place. Run this again"
+  echo "install-mac: later builds are put in place when the owner signs for them in an app"
+fi
 if [ "$name" = 'Xinu Host' ]; then
   echo "install-mac: Xinu Host is installed. Log in to the standard account made for it and open it from $place"
 else
