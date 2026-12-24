@@ -107,15 +107,17 @@ public struct Filter: Codable, Sendable, Equatable {
   public var oneOf: [Scalar]?
   public var atLeast: Scalar?
   public var atMost: Scalar?
+  public var control: String?
   public var set: Bool?
 
-  public init(field: String, `is`: Scalar? = nil, not: Scalar? = nil, oneOf: [Scalar]? = nil, atLeast: Scalar? = nil, atMost: Scalar? = nil, set: Bool? = nil) {
+  public init(field: String, `is`: Scalar? = nil, not: Scalar? = nil, oneOf: [Scalar]? = nil, atLeast: Scalar? = nil, atMost: Scalar? = nil, control: String? = nil, set: Bool? = nil) {
     self.field = field
     self.`is` = `is`
     self.not = not
     self.oneOf = oneOf
     self.atLeast = atLeast
     self.atMost = atMost
+    self.control = control
     self.set = set
   }
 }
@@ -427,15 +429,16 @@ public struct ChartBlock: Codable, Sendable, Equatable {
   public var aside: Value?
   public var kind: Kind
   public var x: [String]?
-  public var rows: BlockId?
+  public var rows: String?
   public var by: String?
   public var series: [Series]
   public var unit: String?
   public var goal: Double?
+  public var range: String?
   public var pick: [String]?
   public var means: String?
 
-  public init(id: BlockId, when: Filter? = nil, title: String? = nil, aside: Value? = nil, kind: Kind, x: [String]? = nil, rows: BlockId? = nil, by: String? = nil, series: [Series], unit: String? = nil, goal: Double? = nil, pick: [String]? = nil, means: String? = nil) {
+  public init(id: BlockId, when: Filter? = nil, title: String? = nil, aside: Value? = nil, kind: Kind, x: [String]? = nil, rows: String? = nil, by: String? = nil, series: [Series], unit: String? = nil, goal: Double? = nil, range: String? = nil, pick: [String]? = nil, means: String? = nil) {
     self.type = "chart"
     self.id = id
     self.when = when
@@ -448,12 +451,13 @@ public struct ChartBlock: Codable, Sendable, Equatable {
     self.series = series
     self.unit = unit
     self.goal = goal
+    self.range = range
     self.pick = pick
     self.means = means
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, id, when, title, aside, kind, x, rows, by, series, unit, goal, pick, means
+    case type, id, when, title, aside, kind, x, rows, by, series, unit, goal, range, pick, means
   }
 
   public init(from decoder: any Decoder) throws {
@@ -466,11 +470,12 @@ public struct ChartBlock: Codable, Sendable, Equatable {
     self.aside = try values.decodeIfPresent(Value.self, forKey: .aside)
     self.kind = try values.decode(Kind.self, forKey: .kind)
     self.x = try values.decodeIfPresent([String].self, forKey: .x)
-    self.rows = try values.decodeIfPresent(BlockId.self, forKey: .rows)
+    self.rows = try values.decodeIfPresent(String.self, forKey: .rows)
     self.by = try values.decodeIfPresent(String.self, forKey: .by)
     self.series = try values.decode([Series].self, forKey: .series)
     self.unit = try values.decodeIfPresent(String.self, forKey: .unit)
     self.goal = try values.decodeIfPresent(Double.self, forKey: .goal)
+    self.range = try values.decodeIfPresent(String.self, forKey: .range)
     self.pick = try values.decodeIfPresent([String].self, forKey: .pick)
     self.means = try values.decodeIfPresent(String.self, forKey: .means)
   }
@@ -955,13 +960,14 @@ public struct CalendarBlock: Codable, Sendable, Equatable {
   public var events: [CalendarEvent]?
   public var values: [DayValue]?
   public var max: Double?
-  public var rows: BlockId?
+  public var rows: String?
+  public var field: String?
   public var marks: [String]?
   public var more: String?
   public var means: String?
   public var action: ViewActionId?
 
-  public init(id: BlockId, when: Filter? = nil, title: String? = nil, aside: Value? = nil, kind: Kind, from: String? = nil, to: String? = nil, day: String? = nil, events: [CalendarEvent]? = nil, values: [DayValue]? = nil, max: Double? = nil, rows: BlockId? = nil, marks: [String]? = nil, more: String? = nil, means: String? = nil, action: ViewActionId? = nil) {
+  public init(id: BlockId, when: Filter? = nil, title: String? = nil, aside: Value? = nil, kind: Kind, from: String? = nil, to: String? = nil, day: String? = nil, events: [CalendarEvent]? = nil, values: [DayValue]? = nil, max: Double? = nil, rows: String? = nil, field: String? = nil, marks: [String]? = nil, more: String? = nil, means: String? = nil, action: ViewActionId? = nil) {
     self.type = "calendar"
     self.id = id
     self.when = when
@@ -975,6 +981,7 @@ public struct CalendarBlock: Codable, Sendable, Equatable {
     self.values = values
     self.max = max
     self.rows = rows
+    self.field = field
     self.marks = marks
     self.more = more
     self.means = means
@@ -982,7 +989,7 @@ public struct CalendarBlock: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, id, when, title, aside, kind, from, to, day, events, values, max, rows, marks, more, means, action
+    case type, id, when, title, aside, kind, from, to, day, events, values, max, rows, field, marks, more, means, action
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1000,7 +1007,8 @@ public struct CalendarBlock: Codable, Sendable, Equatable {
     self.events = try values.decodeIfPresent([CalendarEvent].self, forKey: .events)
     self.values = try values.decodeIfPresent([DayValue].self, forKey: .values)
     self.max = try values.decodeIfPresent(Double.self, forKey: .max)
-    self.rows = try values.decodeIfPresent(BlockId.self, forKey: .rows)
+    self.rows = try values.decodeIfPresent(String.self, forKey: .rows)
+    self.field = try values.decodeIfPresent(String.self, forKey: .field)
     self.marks = try values.decodeIfPresent([String].self, forKey: .marks)
     self.more = try values.decodeIfPresent(String.self, forKey: .more)
     self.means = try values.decodeIfPresent(String.self, forKey: .means)
@@ -1245,6 +1253,19 @@ public struct MapBlock: Codable, Sendable, Equatable {
   }
 }
 
+/// One side of a match.
+public struct Side: Codable, Sendable, Equatable {
+  public var title: String
+  public var score: Scalar?
+  public var won: Bool?
+
+  public init(title: String, score: Scalar? = nil, won: Bool? = nil) {
+    self.title = title
+    self.score = score
+    self.won = won
+  }
+}
+
 /// One box.
 public struct TreeNode: Codable, Sendable, Equatable {
   public var id: RowId
@@ -1252,11 +1273,11 @@ public struct TreeNode: Codable, Sendable, Equatable {
   public var detail: String?
   public var to: RowId?
   public var round: String?
-  public var sides: [String]?
+  public var sides: [Side]?
   public var done: Bool?
   public var pick: Bool?
 
-  public init(id: RowId, title: String? = nil, detail: String? = nil, to: RowId? = nil, round: String? = nil, sides: [String]? = nil, done: Bool? = nil, pick: Bool? = nil) {
+  public init(id: RowId, title: String? = nil, detail: String? = nil, to: RowId? = nil, round: String? = nil, sides: [Side]? = nil, done: Bool? = nil, pick: Bool? = nil) {
     self.id = id
     self.title = title
     self.detail = detail

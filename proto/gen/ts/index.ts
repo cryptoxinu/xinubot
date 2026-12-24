@@ -476,6 +476,7 @@ export interface Filter {
   oneOf?: Scalar[];
   atLeast?: Scalar;
   atMost?: Scalar;
+  control?: string;
   set?: boolean;
 }
 
@@ -555,11 +556,12 @@ export interface ChartBlock {
   aside?: Value;
   kind: "line" | "area" | "bars";
   x?: string[];
-  rows?: BlockId;
+  rows?: string;
   by?: string;
   series: Series[];
   unit?: string;
   goal?: number;
+  range?: string;
   pick?: string[];
   means?: string;
 }
@@ -712,7 +714,8 @@ export interface CalendarBlock {
   events?: CalendarEvent[];
   values?: DayValue[];
   max?: number;
-  rows?: BlockId;
+  rows?: string;
+  field?: string;
   marks?: string[];
   more?: string;
   means?: string;
@@ -788,6 +791,13 @@ export interface MapBlock {
   route?: boolean;
 }
 
+/** One side of a match. */
+export interface Side {
+  title: string;
+  score?: Scalar;
+  won?: boolean;
+}
+
 /** One box. */
 export interface TreeNode {
   id: RowId;
@@ -795,7 +805,7 @@ export interface TreeNode {
   detail?: string;
   to?: RowId;
   round?: string;
-  sides?: string[];
+  sides?: Side[];
   done?: boolean;
   pick?: boolean;
 }
