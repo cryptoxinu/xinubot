@@ -28,13 +28,19 @@ export async function startDaemon(
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
     env?: NodeJS.ProcessEnv;
+    /** Options for the runtime. */
+    runtime?: string[];
   },
 ): Promise<DaemonProcess> {
-  const port = o.port ?? (await freePort());
-  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', String(port)], {
-    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
-    env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
-  });
+  const port = String(o.port ?? (await freePort()));
+  const child = spawn(
+    process.execPath,
+    [...(o.runtime ?? []), o.main ?? MAIN, '--data', o.data, '--port', port],
+    {
+      stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+      env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
+    },
+  );
   killOnEnd(t, child);
   const helper = new FakeHelper({ fixtures: {}, ...o.helper, stream: child.stdio[3] as Duplex });
   let text = '';
@@ -48,7 +54,7 @@ export async function startDaemon(
     child.once('close', (code, signal) => resolve({ code, signal })),
   );
   return {
-    ...{ child, helper, port, lines, ended },
+    ...{ child, helper, lines, ended, port: Number(port) },
     logged(event) {
       return new Promise((resolve, reject) => {
         const look = (): void => {

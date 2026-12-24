@@ -16,6 +16,8 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   tool_failed: 502,
   unsupported: 501,
   timeout: 504,
+  vault_unavailable: 503,
+  needs_device: 403,
   disk_low: 507,
 };
 

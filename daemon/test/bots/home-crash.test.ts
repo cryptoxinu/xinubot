@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Home } from '../../src/bots/home-repo.ts';
@@ -93,4 +93,57 @@ test('home.crash_matrix', async (t) => {
     }
   });
   assert.ok(forward > 0);
+});
+
+/** Whether some name leads to a commit with the second subject whose parent has the first one. Git lists by date. */
+function hasInTurn(home: string, first: string, second: string): boolean {
+  const all = gitIn(home, 'log', '--all', '--format=%H|%P|%s')
+    .split('\n')
+    .map((l) => l.split('|'));
+  const subjects = new Map(all.map(([oid = '', , subject = '']) => [oid, subject]));
+  return all.some(([, parent = '', subject]) => subject === second && subjects.get(parent) === first);
+}
+
+test('home.rewrite_cut_off: wherever it stops, the work of the owner is there afterwards', async (t) => {
+  const first = tempRoot(t);
+  assert.equal(await run(first, 'first'), false);
+  const folder = join(first, 'home');
+  gitIn(folder, 'config', 'alias.last', 'log -1');
+  for (const text of ['mine\n', 'mine again\n']) {
+    writeFileSync(join(folder, 'bots/ada/SOUL.md'), text);
+    gitIn(folder, 'commit', '-qam', text.trim());
+  }
+  const points = faultPoints().filter((p) => p.startsWith('rewrite_'));
+  await inLanes(4, points, async (point) => {
+    const root = join(dirname(first), `owner-${point}`, 'data');
+    cpSync(first, root, { recursive: true });
+    const home = join(root, 'home');
+    assert.equal(await run(root, 'rewrite', `${point}:1`), true, `${point} was not reached`);
+    // While nothing runs, the owner makes a branch in whatever repository stands there.
+    const isThere = existsSync(join(home, '.git'));
+    if (isThere) {
+      gitIn(home, 'checkout', '-qb', 'idea');
+      gitIn(home, 'commit', '-q', '--allow-empty', '-m', 'an idea');
+    }
+    const idea = isThere ? gitIn(home, 'rev-parse', 'idea') : '';
+    const s = tempStore(t, { dir: dataDir(root) });
+    const again = new Home({
+      ...{ store: () => s.store, clock: s.clock, newId: idMaker(s.clock) },
+      ...{ root: home, room: () => true },
+    });
+    const { edits } = again.outside();
+    assert.deepEqual(
+      edits.map((e) => [e.path, e.text]),
+      [['bots/ada/SOUL.md', 'mine again\n']],
+      point,
+    );
+    again.takeBranch();
+    assert.equal(gitIn(home, 'rev-parse', 'main'), s.store.readTx(headOf), point);
+    assert.equal(gitIn(home, 'config', 'alias.last'), 'log -1', point);
+    assert.ok(hasInTurn(home, 'mine', 'mine again'), point);
+    if (isThere) assert.equal(gitIn(home, 'rev-parse', 'idea'), idea, point);
+    assert.equal(gitIn(home, 'fsck', '--strict'), '', point);
+    assert.ok(!readdirSync(home).some((n) => n.startsWith('.git.')), point);
+    s.close();
+  });
 });
