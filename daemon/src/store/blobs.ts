@@ -4,6 +4,7 @@ import {
   existsSync,
   fsyncSync,
   openSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -37,9 +38,14 @@ export interface BlobStore {
   putIn(t: Tx, data: Uint8Array, o: About): { sha256: string; size: number };
   /** Checks the whole file against its name before the first byte goes out. */
   open(sha256: string): AsyncIterable<Uint8Array>;
+  /** The whole of a small file inside a transaction, which cannot wait. Null: it is gone. */
+  readNow(sha256: string): Uint8Array | null;
   addRef(t: Tx, sha256: string): void;
   dropRef(t: Tx, sha256: string): void;
   sweep(olderThanMs: number): Promise<number>;
+  erase(t: Tx, goes: (sha256: string) => boolean): void;
+  /** A crash between the file and its row, or between the row and the file, leaves a file that no row names. */
+  dropOrphans(before?: number): number;
 }
 
 const NAME = /^[0-9a-f]{64}$/;
@@ -177,6 +183,7 @@ export class FileBlobStore implements BlobStore {
   }
 
   async *open(sha256: string): AsyncGenerator<Uint8Array> {
+    if (sha256.startsWith('purged:')) fail('not_found', 'the file was purged');
     if (!NAME.test(sha256)) fail('invalid_argument', 'not the name of a file');
     this.#finish(sha256);
     let file;
@@ -211,12 +218,27 @@ export class FileBlobStore implements BlobStore {
     }
   }
 
+  readNow(sha256: string): Uint8Array | null {
+    if (!NAME.test(sha256)) return null;
+    this.#finish(sha256);
+    return existsSync(this.#path(sha256)) ? readFileSync(this.#path(sha256)) : null;
+  }
+
   addRef(t: Tx, sha256: string): void {
     addRef(openOf(t).db, sha256);
   }
 
   dropRef(t: Tx, sha256: string): void {
     dropRef(openOf(t).db, sha256);
+  }
+
+  /** Deletes files whoever refers to them and whatever their age, also one whose row a crash took alone (L12). */
+  erase(t: Tx, goes: (sha256: string) => boolean): void {
+    for (const sha256 of this.#unnamed.keys()) if (goes(sha256)) this.#finish(sha256);
+    const { db, afterCommit } = openOf(t);
+    const names = readdirSync(this.#dir).filter((name) => NAME.test(name) && goes(name));
+    for (const name of names) db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([name]);
+    afterCommit.push(() => names.forEach((name) => rmSync(this.#path(name), { force: true })));
   }
 
   /**
@@ -278,6 +300,13 @@ export class FileBlobStore implements BlobStore {
       afterCommit.push(() => rows.forEach((r) => rmSync(this.#path(text(r, 'sha256')), { force: true })));
       return rows.length;
     });
+  }
+
+  dropOrphans(before = Infinity): number {
+    return this.#sweepOrphans(
+      readdirSync(this.#dir).filter((name) => NAME.test(name)),
+      before,
+    );
   }
 
   /** From the look at the rows to the last deletion without a pause, so that no file gets its row in between. */

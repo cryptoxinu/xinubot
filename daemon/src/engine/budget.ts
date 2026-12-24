@@ -9,7 +9,7 @@ import { putNotice } from './health.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
-import { ALL, type Scope, UNATTENDED, ofAutomation, ofBot, ofTree, settled, spent } from './usage.ts';
+import { ALL, QUIET, type Scope, UNATTENDED, ofAutomation, ofBot, ofTree, settled, spent } from './usage.ts';
 import { usageReport } from './report.ts';
 import { ratioOf, usedSince } from './usage-months.ts';
 import { type Period, dayOf, monthOf, ownerZone } from './zone.ts';
@@ -19,6 +19,8 @@ type Reader = Pick<Tx, 'prepare'>;
 export const UNATTENDED_SHARE = 60;
 const NOTICE_MARK = 80;
 const PRIORITY_MARK = { low: 80, normal: 90 } as const;
+/** Quiet work leaves this much of every limit that the owner's own answers count under. */
+const LEFT_BY_QUIET = 0.2;
 
 /** One limit as it stands for one request. */
 export interface Limit {
@@ -67,11 +69,11 @@ export class Budgets implements Budget {
   }
 
   /** Every limit that a request of this run at that time counts under, the narrowest first. */
-  #limits(r: Reader, run: Run, at: number): Limit[] {
+  #limits(r: Reader, run: Run, at: number, quiet = false): Limit[] {
     const { day, month } = this.#periods(r, at);
     const found: Limit[] = [];
     for (
-      let up: Run | null = run;
+      let up: Run | null = quiet ? null : run;
       up !== null;
       up = up.parentId === undefined ? null : findRun(r, up.parentId)
     ) {
@@ -82,7 +84,7 @@ export class Budgets implements Budget {
       });
     }
     const root = readRun(r, run.rootId);
-    if (root.automation !== undefined) {
+    if (root.automation !== undefined && !quiet) {
       const name = `${root.bot}/${root.automation}`;
       const ceiling = ceilingOf(r, `automation:${name}`);
       const money = { ...ofAutomation(root.bot, root.automation), period: day };
@@ -95,7 +97,10 @@ export class Budgets implements Budget {
         ...{ name: 'bot_day', scope: `bot_day:${run.bot}:${day.name}`, ceiling: bots },
         money: { ...ofBot(run.bot), period: day },
       });
-    return [...found, ...systemLimits(r, day, month).filter((l) => !run.attended || !isUnattended(l.name))];
+    return [
+      ...found,
+      ...systemLimits(r, day, month).filter((l) => quiet || !run.attended || !isUnattended(l.name)),
+    ];
   }
 
   /** The share of a limit at which this run stops, by the priority of its automation. */
@@ -110,19 +115,20 @@ export class Budgets implements Budget {
   }
 
   /** Why a request of this size may not go out at that time; null when it may. */
-  #refusal(r: Reader, run: Run, amount: number, at: number): Refused | null {
+  #refusal(r: Reader, run: Run, amount: number, at: number, quiet = false): Refused | null {
     if (amount === 0) return null;
     // Until the owner has set both, nothing that costs money goes out.
     for (const name of ['day', 'month'] as const)
       if (ceilingOf(r, name) === null) return { ok: false, limit: name, scope: name, spent: 0, ceiling: 0 };
-    const mark = this.#mark(r, run);
-    for (const l of this.#limits(r, run, at)) {
+    const mark = quiet ? 100 : this.#mark(r, run);
+    for (const l of this.#limits(r, run, at, quiet)) {
       const now = spent(r, l.money);
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
       };
-      if (now + amount > l.ceiling) return refused;
+      const most = quiet && !isUnattended(l.name) ? l.ceiling * (1 - LEFT_BY_QUIET) : l.ceiling;
+      if (now + amount > most) return refused;
       if (mark !== 100 && now * 100 >= l.ceiling * mark) return { ...refused, mark };
     }
     return null;
@@ -154,6 +160,15 @@ export class Budgets implements Budget {
         }),
       ratio: (p, m) => this.ratio(p, m),
       report: (deviceId) => this.report(deviceId),
+      quiet: () => this.quiet(),
+    };
+  }
+
+  quiet(): Pick<Budget, 'reserve' | 'settle' | 'ratio'> {
+    return {
+      reserve: (q) => this.#reserve({ ...q, stepId: `${QUIET}${q.stepId}` }, () => undefined),
+      settle: (id, usage) => this.settle(id, usage),
+      ratio: (p, m) => this.ratio(p, m),
     };
   }
 
@@ -183,10 +198,11 @@ export class Budgets implements Budget {
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
     const now = this.#e.clock.now();
-    const no = this.#refusal(t, run, q.amountMicro, now);
+    const quiet = isQuiet(q.stepId);
+    const no = this.#refusal(t, run, q.amountMicro, now, quiet);
     if (no !== null) {
       this.#reached(t, run, no);
-      if (run.attended) {
+      if (run.attended && !quiet) {
         writeInputs(
           t,
           run.id,
@@ -203,7 +219,13 @@ export class Budgets implements Budget {
          profile, request_bytes, state, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
     ).run([
-      ...[id, q.runId, q.stepId, q.attempt, JSON.stringify(this.#limits(t, run, now).map((l) => l.scope))],
+      ...[
+        id,
+        q.runId,
+        q.stepId,
+        q.attempt,
+        JSON.stringify(this.#limits(t, run, now, quiet).map((l) => l.scope)),
+      ],
       ...[q.amountMicro, q.priceVersion, q.provider ?? null, q.model ?? null, q.profile ?? null],
       ...[q.requestBytes ?? null, now],
     ]);
@@ -258,10 +280,12 @@ export class Budgets implements Budget {
       ...[usage.requestBytes, usage.costMicro, usage.estimated ? 1 : 0],
       ...[usage.assumedFreeMicro ?? null, Number(row['created_at'])],
     ]);
-    t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
+    const quiet = isQuiet(String(row['step_id']));
+    if (!quiet)
+      t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
     this.#ratios.delete(`${usage.provider} ${usage.model}`);
     this.#recorded(t, run, usage.costMicro);
-    this.#warn(t, run);
+    this.#warn(t, run, quiet);
     this.#creditNotice(t, usage.provider);
   }
 
@@ -296,11 +320,14 @@ export class Budgets implements Budget {
     });
   }
 
-  /** What a worker that is gone has left open: its request may have gone out, so all of it counts (R-070). */
+  /**
+   * What a worker that is gone has left open: its request may have gone out, so all of it counts (R-070). Quiet work goes
+   * on when its run ends, so what it holds is left over only at a start.
+   */
   settleLeft(t: Tx, runId?: string): number {
     const open = t
       .prepare(
-        `SELECT id, amount_micro, provider, model, request_bytes FROM reservations WHERE state = 'held' ${runId === undefined ? '' : 'AND run_id = ?'}`,
+        `SELECT id, amount_micro, provider, model, request_bytes FROM reservations WHERE state = 'held' ${runId === undefined ? '' : `AND run_id = ? AND step_id NOT GLOB '${QUIET}*'`}`,
       )
       .all(runId === undefined ? [] : [runId]);
     for (const r of open) {
@@ -329,8 +356,8 @@ export class Budgets implements Budget {
     return this.#e.store.readTx((r) => usageReport(r, this.#e.clock.now(), deviceId));
   }
 
-  #warn(t: Tx, run: Run): void {
-    for (const l of this.#limits(t, run, this.#e.clock.now())) {
+  #warn(t: Tx, run: Run, quiet: boolean): void {
+    for (const l of this.#limits(t, run, this.#e.clock.now(), quiet)) {
       const now = spent(t, l.money);
       if (l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
@@ -406,6 +433,7 @@ export function credit(
 }
 
 type Refused = Refusal & Pick<Limit, 'scope' | 'threadId'>;
+const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
 const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;

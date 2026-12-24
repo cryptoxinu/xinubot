@@ -8,11 +8,9 @@ const BUSY = 5;
 const REFUSED = 23;
 const DAMAGED = [11, 26];
 
-const codeOf = (e: unknown): number => ((e as { errcode?: number }).errcode ?? 0) & 0xff;
-
 /** Gives the failures of the disk and of the lock a code of ours. Any other error goes on as it is. */
 function translated(e: unknown): unknown {
-  const code = codeOf(e);
+  const code = ((e as { errcode?: number }).errcode ?? 0) & 0xff;
   if (code === FULL) return new XinuError('disk_low', 'the disk is full');
   if (code === IO_FAILED) return new XinuError('tool_failed', 'the disk could not be read or written');
   if (code === BUSY) return new XinuError('conflict', 'another process holds the database');
@@ -68,22 +66,19 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
   });
 
   let open = false;
-  /** An error of the disk came while a transaction was open. */
-  let broken = false;
-  const requireWhole = (): void => {
-    if (broken || !db.isTransaction)
-      throw new XinuError('tool_failed', 'the transaction was ended by an earlier error');
-  };
   const wrap = (s: StatementSync): Statement => {
     const call = <T>(fn: (...p: SQLInputValue[]) => T, p: SqlParams = []): T => {
-      // A full disk ends a transaction by itself, but only its own statement where the table has a trigger. What the
-      // caller does after either must not be stored on its own.
-      if (open) requireWhole();
+      // A full disk ends a transaction. What the caller does after that must not be stored on its own.
+      if (open && !db.isTransaction)
+        throw new XinuError('tool_failed', 'the transaction was ended by an earlier error');
       try {
         return Array.isArray(p) ? fn(...(p as SQLInputValue[])) : fn(p as never);
       } catch (e) {
-        if (open && [FULL, IO_FAILED].includes(codeOf(e))) broken = true;
-        throw translated(e);
+        const error = translated(e);
+        // SQLite undoes only the one statement when a trigger writes too, so this ends it in every case.
+        if (error instanceof XinuError && error.code === 'disk_low' && open && db.isTransaction)
+          db.exec('ROLLBACK');
+        throw error;
       }
     };
     return {
@@ -121,11 +116,9 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
       if (db.isTransaction) throw new XinuError('conflict', 'a transaction is already open');
       guarded(() => db.exec('BEGIN IMMEDIATE'));
       open = true;
-      broken = false;
       try {
         const result = fn();
         if (isThenable(result)) throw new TypeError('the work of a transaction must be synchronous');
-        requireWhole();
         guarded(() => db.exec('COMMIT'));
         return result;
       } catch (e) {

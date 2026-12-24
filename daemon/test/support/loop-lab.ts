@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import type { TestContext } from 'node:test';
-import type { JsonObject, MessageBlock } from '@xinu/proto';
+import type { JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { RunWorker } from '../../src/engine/types.ts';
 import { loadAdapter } from '../../src/models/adapters/index.ts';
@@ -89,7 +89,7 @@ export interface LoopTest extends EngineTest {
     id: Parameters<typeof routes.get>[0],
     params: Record<string, string>,
     body?: JsonObject,
-    query?: JsonObject,
+    more?: { query?: JsonObject; signed?: OwnerBody },
   ): Promise<JsonObject>;
 }
 
@@ -333,7 +333,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   y.messages = (threadId) =>
     y.store.readTx((r) =>
       r
-        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY rowid')
+        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY n')
         .all([threadId])
         .map((m) => ({
           ...{ id: String(m['id']), role: String(m['role']), runId: m['run_id'] as string | null },
@@ -355,13 +355,16 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     if (session === null) throw new Error('no session yet');
     return { session, history: await new Contexts(y.clock, store, blobs).load(session, '') };
   };
-  y.route = async (id, params, body = {}, query = {}) => {
+  y.route = async (id, params, body = {}, { query = {}, signed } = {}) => {
     const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
     if (handler === undefined) throw new Error(`nobody mounted ${id}`);
-    const c = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
+    const by = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
+    const c = signed === undefined ? by : { ...by, signed };
     const q = { params, body, query };
     const prepared = await handler.prepare?.(q, c);
-    return y.tx((tx) => handler.handle(tx, q, c, prepared)).response;
+    const { response } = y.tx((tx) => handler.handle(tx, q, c, prepared));
+    await handler.after?.(response, c);
+    return response;
   };
   return y;
 }
