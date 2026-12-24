@@ -100,6 +100,10 @@ export function makeDeck(slides: readonly SlideMade[]): Buffer {
   return writeZip(parts);
 }
 
+/** A Japanese font that is only named and not in the file, as office programs write it. Texts are in Shift JIS. */
+export const JAPANESE =
+  '<< /Type /Font /Subtype /Type0 /BaseFont /Invented-Mincho /Encoding /90ms-RKSJ-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Invented-Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor << /Type /FontDescriptor /FontName /Invented-Mincho /Flags 6 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >> >>] >>';
+
 /** One text of a page with its place from the lower left. */
 export type Placed = readonly [x: number, y: number, text: string];
 /** A PDF with one font, a table of contents if asked, and nothing on a page without texts. */
@@ -110,6 +114,8 @@ export function makePdf(
     size?: string;
     locked?: boolean;
     more?: string;
+    /** The font, in place of a Latin one. */
+    font?: string;
   } = {},
 ): Buffer {
   const { titles = [], size = '0 0 595 842' } = o;
@@ -120,7 +126,7 @@ export function makePdf(
   const [catalog, tree, font] = [
     add(''),
     add(''),
-    add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
+    add(o.font ?? '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
   ];
   const sheets = pages.map((texts) => {
     const drawn = texts

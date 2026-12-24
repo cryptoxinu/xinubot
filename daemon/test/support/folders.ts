@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import { onPolicyConfirm } from '../../src/policy/index.ts';
 import { StoredFolders } from '../../src/tools/paths/folders.ts';
 import { FileGuard } from '../../src/tools/paths/guard.ts';
+import { GONE, onEnd } from './on-end.ts';
 import type { PolicyTest } from './policy-start.ts';
 import { changesStart, stage } from './policy-changes.ts';
 import type { Signer } from './signer.ts';
@@ -12,7 +13,7 @@ import type { Signer } from './signer.ts';
 /** A folder of the owner that is gone when the test ends, by its real path. */
 export function ownerRoot(t: TestContext): string {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'xinu-owner-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  onEnd(t, () => rmSync(root, GONE));
   return root;
 }
 

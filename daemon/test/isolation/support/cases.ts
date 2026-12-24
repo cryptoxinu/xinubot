@@ -4,6 +4,7 @@ import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
+import { page } from '../../support/fixture-web.ts';
 import { until } from '../../support/scripted-client.ts';
 import { fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
@@ -52,6 +53,26 @@ export async function talkBoth(pair: Pair, turns = 2): Promise<void> {
       for (let n = 0; n < turns; n++) await i.ask(thread, formOf(i.mark, n), formOf(i.mark, n + 1));
     }),
   );
+}
+
+/** Each reads a page of a site that has its mark in the name, both at the same moment. */
+export async function fetchBoth(pair: Pair): Promise<Findings> {
+  const read = async (i: Installation): Promise<Findings> => {
+    const url = `https://${i.mark.text}.example.org/about`;
+    i.web.set('/about', { body: page('About', `${formOf(i.mark, 0)}.`) });
+    i.model.script.add({
+      events: [
+        { tool_call: { name: 'web_fetch', args: { op: 'fetch', urls: [url] } } },
+        { stop: 'tool_calls' },
+      ],
+    });
+    const state = await i.ask(await i.thread('A page'), `Read ${url}`, 'It is about something.');
+    const told = /tool_result.{0,400}/.exec(i.model.server.calls().at(-1)?.body ?? '')?.[0];
+    return state === 'succeeded' && i.web.hits('/about') === 1
+      ? []
+      : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
+  };
+  return (await Promise.all([pair.a, pair.b].map(read))).flat();
 }
 
 /** ST-160, routes: with the credentials of one, everything that the other one answers, both ways round. */

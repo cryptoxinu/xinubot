@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import {
+  closeSync,
   constants,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
@@ -19,8 +23,9 @@ import type { EntryDraft } from './entries.ts';
 import type { Ask, Entries, Parsed } from './parse.ts';
 import { INPUT, REQUEST, type Request } from './request.ts';
 
-/** The bundler puts it beside the daemon. */
+/** The bundler puts them beside the daemon. */
 const BUNDLED = join(import.meta.dirname, 'parser.mjs');
+const LETTERS = 'cmaps';
 /** A run of a workspace has a folder `jobs`, and the start of the daemon ends and clears what lies in one. */
 const PLACE = join('workspaces', '.documents', 'jobs');
 /** The heap ends in good order a little before the process is ended from outside. */
@@ -74,6 +79,16 @@ function ours(): Program {
     files: [join(root, 'package.json'), join(root, 'daemon', 'package.json')],
     folders: [source, join(root, 'daemon', modules), join(root, modules)],
   };
+}
+/** The maps of the letters are many files, and only a PDF needs them. */
+function mayBePdf(path: string): boolean {
+  const file = openSync(path, 'r');
+  try {
+    const head = Buffer.alloc(1024);
+    return head.subarray(0, readSync(file, head)).includes('%PDF-');
+  } finally {
+    closeSync(file);
+  }
 }
 const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
 
@@ -179,6 +194,9 @@ export class ParserProcess {
     const limits = this.#limits();
     const own = join(folder, 'parser.mjs');
     if (bundle !== null) copyFileSync(bundle, own, constants.COPYFILE_FICLONE);
+    const letters = join(folder, LETTERS);
+    if (bundle !== null && mayBePdf(join(folder, INPUT)))
+      cpSync(join(dirname(bundle), LETTERS), letters, { recursive: true, mode: constants.COPYFILE_FICLONE });
     const commandFile = join(folder, 'command');
     // What it complains of can hold text of the file, so nobody reads it.
     writeFileSync(
@@ -193,7 +211,12 @@ export class ParserProcess {
         ...{ folder, commandFile, cwd: folder, env: { ...ENV, HOME: scratch, TMPDIR: `${scratch}/` } },
         reach: {
           readFiles: [folder, input, join(folder, REQUEST), ...(bundle === null ? files : [own])],
-          ...{ readRoots: folders, writeRoots: [scratch], noStart: [input], noRead: [] },
+          ...{
+            readRoots: bundle === null ? folders : [letters],
+            writeRoots: [scratch],
+            noStart: [input],
+            noRead: [],
+          },
         },
         limits: {
           ...{ timeoutMs: limits.timeoutMs, cpuMs: limits.cpuMs, lookMs: limits.lookMs },

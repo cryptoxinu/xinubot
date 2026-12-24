@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { DocFault, LIMITS, broken } from '../limits.ts';
 import type { Doc, Unit } from '../text.ts';
 
@@ -34,6 +37,13 @@ interface Library {
 
 /** Drawing is never asked for, and without these two names the library looks for a native module and complains. */
 class Nothing {}
+
+/** How the letters of some scripts are numbered. The folder lies beside the bundle, and in the package else. */
+function charMaps(): string {
+  const beside = join(import.meta.dirname, 'cmaps');
+  if (existsSync(beside)) return `${beside}/`;
+  return `${join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'cmaps')}/`;
+}
 
 async function load(): Promise<Library> {
   const all = globalThis as Record<string, unknown>;
@@ -94,6 +104,8 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
         isEvalSupported: false,
         disableFontFace: true,
         useSystemFonts: false,
+        cMapUrl: charMaps(),
+        cMapPacked: true,
         stopAtErrors: false,
       },
       ...{

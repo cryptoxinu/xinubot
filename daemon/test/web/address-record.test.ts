@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import type { MessageBlock } from '@xinu/proto';
+import type { AtWork } from '../support/engine-start.ts';
+import { policyStart } from '../support/policy-start.ts';
+import { NO_LABELS, typed } from '../support/temp-store.ts';
+import type { AddressFacts } from '../../src/policy/types.ts';
+import { jsonBlob } from '../../src/tools/stored.ts';
+import { StoredAddresses, differing, registerLinks } from '../../src/web/address-record.ts';
+
+const HOUR = 60 * 60_000;
+
+/** A thread with a run at work, in which tools have read things. The tool `page` gives links of a page, `find` of a search. */
+async function lab(t: TestContext) {
+  const p = await policyStart(t, {
+    wire: () => {
+      for (const [tool, from] of [
+        ['page', 'https://news.example.com'],
+        ['find', 'search'],
+        ['mailbox', 'mail:7'],
+      ] as const)
+        registerLinks(tool, ({ result }) =>
+          result.content
+            .flatMap((b) => (b.type === 'text' ? b.text.split(' ') : []))
+            .map((url) => ({ url, from })),
+        );
+    },
+  });
+  const store = () => p.f.store!;
+  const blobs = () => p.f.host!.port('blobs');
+  const record = () => new StoredAddresses({ store, blobs });
+  const read = (w: AtWork, tool: string, text: string): void => {
+    const { id } = w.ctx.beginStep({ kind: 'tool', tool, operation: 'read' });
+    const result = { content: [{ type: 'text' as const, text }], isError: false };
+    const stored = { v: 1, callId: id, call: { name: tool, operation: 'read', args: {} } };
+    const blob = jsonBlob(
+      blobs(),
+      { ...stored, result: { ...result, origin: 'untrusted', labels: NO_LABELS } },
+      { origin: 'untrusted', labels: NO_LABELS },
+    );
+    w.ctx.endStep(id, { status: 'done', resultBlob: blob.sha256 }, (tx) => blob.put(tx));
+  };
+  return { p, record, read };
+}
+const is = (f: AddressFacts): [boolean, boolean, number, string | undefined] => [
+  ...([f.unchanged, f.siteGiven, f.composedLength] as const),
+  f.learnedFrom,
+];
+
+test('address_record.cases: what a source gave is unchanged, and any other difference is counted', async (t) => {
+  const { p, record, read } = await lab(t);
+  const w = await p.atWork();
+  const { threadId } = w.run;
+  read(w, 'page', 'https://shop.example.com/tents/two?sort=price');
+  const facts = async (url: string) => is(await record().facts(threadId, url));
+  const page = 'https://news.example.com';
+
+  assert.deepEqual(await facts('https://shop.example.com/tents/two?sort=price'), [true, true, 0, page]);
+  assert.deepEqual(await facts('https://shop.example.com/tents/two?sort=price#top'), [true, true, 0, page]);
+  assert.deepEqual(await facts('http://shop.example.com/tents/two?sort=price'), [true, true, 0, page]);
+  assert.deepEqual(await facts('https://shop.example.com/tents/six?sort=price'), [false, true, 3, page]);
+  assert.deepEqual(await facts('https://shop.example.com/tents/two?sort=pricey'), [false, true, 1, page]);
+  assert.deepEqual(await facts('https://shop.example.com/tents/two'), [false, true, 1, page]);
+  // Another sub-domain or port is another site, whoever owns it.
+  for (const url of ['https://a.shop.example.com/tents/two', 'https://shop.example.com:8443/tents/two']) {
+    const f = await record().facts(threadId, url);
+    assert.deepEqual([f.unchanged, f.siteGiven, f.learnedFrom], [false, false, undefined]);
+    assert.ok(f.composedLength >= 'a.shop.example.com'.length);
+  }
+  assert.equal((await record().facts(threadId, 'nonsense')).siteGiven, false);
+});
+
+test('address_record.cases: where it was learned is said by code, the owner first and our search second', async (t) => {
+  const { p, record, read } = await lab(t);
+  const thread = p.thread();
+  p.say(thread, 'Look at example.org/plan, and https://example.org/a_(b).');
+  const w = await p.atWork({ thread });
+  const from = async (url: string) => (await record().facts(thread, url)).learnedFrom;
+  read(w, 'mailbox', 'https://one.example.com/ https://two.example.com/ https://example.org/plan');
+  read(w, 'page', 'https://one.example.com/ https://three.example.com/');
+  read(w, 'find', 'https://two.example.com/');
+  // A tool of which nobody says where its addresses stood, as a shell that prints what the model wrote.
+  read(w, 'shell', 'https://made.example.net/up');
+  assert.equal(await from('https://one.example.com/'), 'mail:7');
+  assert.equal(await from('https://two.example.com/'), 'search');
+  assert.equal(await from('https://three.example.com/'), 'https://news.example.com');
+  assert.equal(await from('https://example.org/plan'), 'owner');
+  assert.equal(await from('https://example.org/a_(b)'), 'owner');
+  assert.equal((await record().facts(thread, 'https://example.org/other')).ownerNamed, true);
+  assert.equal((await record().facts(thread, 'https://made.example.net/up')).siteGiven, false);
+});
+
+test('address_record.cases: pasted text and a file are sources of their own', async (t) => {
+  const { p, record } = await lab(t);
+  const file = Buffer.from('see https://file.example.com/x for more');
+  const blob = p.f.store!.tx((tx) =>
+    p.f
+      .host!.port('blobs')
+      .putIn(tx, file, { mediaType: 'text/plain', origin: 'untrusted', labels: NO_LABELS }),
+  );
+  const thread = p.thread();
+  const blocks: MessageBlock[] = [
+    { type: 'text', text: 'as it says: https://pasted.example.com/y', inputKind: 'pasted' },
+    {
+      type: 'attachment',
+      blob: blob.sha256,
+      mediaType: 'text/plain',
+      name: 'notes.txt',
+      size: file.length,
+      inputKind: 'attached',
+    },
+  ];
+  p.say(thread, blocks);
+  const y = await record().facts(thread, 'https://pasted.example.com/y');
+  assert.match(y.learnedFrom ?? '', /^message:msg_/);
+  assert.equal(y.ownerNamed, false);
+  assert.equal(
+    (await record().facts(thread, 'https://file.example.com/x')).learnedFrom,
+    `file:${blob.sha256}`,
+  );
+});
+
+test('address_record.cases: a pause keeps what was given, a reset does not, and a child has what its parent had', async (t) => {
+  const { p, record, read } = await lab(t);
+  const thread = p.thread();
+  p.say(thread, typed('open https://example.org/plan'));
+  const w = await p.atWork({ thread });
+  read(w, 'page', 'https://shop.example.com/tents');
+  const given = async (id: string, url: string) => (await record().facts(id, url)).unchanged;
+  const child = p.run(p.child(w.run.id)).threadId;
+  assert.notEqual(child, thread);
+  assert.equal(await given(child, 'https://shop.example.com/tents'), true);
+
+  const session = (no: number, reason: string): void =>
+    void p.f.store!.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
+           VALUES (?, ?, ?, ?, '', '', ?, ?, 0)`,
+        )
+        .run([`ses_${no}`, thread, no, reason, p.clock.now(), JSON.stringify(NO_LABELS)]),
+    );
+  await p.clock.advance((40 * HOUR) / 60);
+  session(2, 'idle');
+  session(3, 'compaction');
+  assert.equal(await given(thread, 'https://shop.example.com/tents'), true);
+  assert.equal(await given(thread, 'https://example.org/plan'), true);
+  session(4, 'reset');
+  assert.equal(await given(thread, 'https://shop.example.com/tents'), false);
+  assert.equal(await given(thread, 'https://example.org/plan'), false);
+});
+
+test('address_record.cases: text cannot hide between two equal ends', () => {
+  assert.equal(differing('/a/b/c', '/a/secret/c'), 6);
+  assert.equal(differing('/aaaa', '/aa'), 1);
+  assert.equal(differing('/?q=', '/?q=0123456789'), 10);
+  assert.equal(differing('/x', '/1x2x3'), 5);
+});

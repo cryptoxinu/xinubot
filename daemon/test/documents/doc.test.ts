@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { open } from '../../src/documents/parse.ts';
 import { type ReadArgs, readDoc } from '../../src/documents/text.ts';
 import type { DocResult } from '../../src/documents/types.ts';
-import { makeDeck, makePdf, makeWord, para, run, table } from '../fixtures/workbooks/docs.ts';
+import { JAPANESE, makeDeck, makePdf, makeWord, para, run, table } from '../fixtures/workbooks/docs.ts';
 import { writeZip } from '../fixtures/workbooks/zip.ts';
 import { refuses, tagOf } from './support/books.ts';
 
@@ -114,6 +114,12 @@ test('doc.read: a deck by title, text, table and notes, with a slide that is not
     '[slide 2] Figures (hidden slide)\n| City | Sum |\n| Rom | 7 |',
   );
   await refuses(read(bytes, { part: 'slide', n: 3 }), /has 2 slides/, 'not_found');
+});
+
+test('doc.read: a PDF whose Japanese font is only named is read by the maps of its letters', async () => {
+  // The word for a bill, and 42, in Shift JIS.
+  const bill = makePdf([[[50, 800, '\x90\xbf\x8b\x81 42']]], { font: JAPANESE });
+  assert.equal((await read(bill, { part: 'text' })).text, '[page 1] \u8acb\u6c42 42');
 });
 
 test('doc.read: a PDF page by page with its lines and columns; a page without text is said to have none', async () => {

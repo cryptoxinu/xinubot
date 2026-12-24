@@ -8,6 +8,7 @@ import {
   type Findings,
   clash,
   credentials,
+  fetchBoth,
   fillBoth,
   flood,
   keysApart,
@@ -78,6 +79,15 @@ const FAULTS: readonly Fault[] = [
     what: 'a temporary file for the whole Mac',
     run: swept,
     finds: [/^temp shared\/uploads: [1-9]\d* marks/, /^log log: [1-9]\d* marks \(written by [AB]\)/],
+  },
+  {
+    plant: 'shared_way',
+    what: 'one way to the web for the whole Mac',
+    run: async (_, pair) => [...(await fetchBoth(pair)), ...(await places(pair)).findings],
+    finds: [
+      /^egress requests: [1-9]\d* marks \(written by [AB]\)/,
+      /^egress log: [1-9]\d* marks \(written by [AB]\)/,
+    ],
   },
   {
     plant: 'open_folder',
