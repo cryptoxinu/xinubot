@@ -7,10 +7,10 @@ final class ConnectionsUITests: DemoCase {
 
   private func shot(_ name: String) { picture("\(look)-connections-\(name)") }
 
-  private func begin(_ more: [String: String] = [:]) {
+  private func begin(_ more: [String: String] = [:], scene: String = "connections") {
     if look == "largest" { app.launchArguments = Self.largestText }
     start(
-      "scene.connections",
+      "scene.\(scene)",
       ["XINU_FACTS": "0", "XINU_DARK": look == "dark" ? "1" : "0"].merging(more) { $1 })
   }
 
@@ -89,10 +89,50 @@ final class ConnectionsUITests: DemoCase {
     shot("key")
     pullDown("connection.sheet")
     reach("service.microsoft")
-    comesToRest("connect.work")
+    comesToRest("connect.personal")
     shot("microsoft")
-    tap("connect.work")
+    tap("connect.personal")
     comesToRest("guide.open")
     shot("guide")
+  }
+
+  /// The window of the service was closed: it may have shown an error that leads nowhere.
+  private func isNotFinished() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_closed")
+    reach("service.google")
+    comesToRest("connect.personal")
+    shot("first-google")
+    tap("connect.personal")
+    comesToRest("help.organisation")
+    shot("unanswered")
+    tap("help.organisation")
+    comesToRest("help.request")
+    shot("administrator")
+  }
+  func testAClosedWindowLeadsOnLight() { isNotFinished() }
+  func testAClosedWindowLeadsOnLargest() {
+    look = "largest"
+    isNotFinished()
+  }
+
+  func testAnAccountAtWorkIsToldWhomItNeeds() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_closed")
+    reach("service.microsoft")
+    comesToRest("connect.work")
+    tap("connect.work")
+    comesToRest("work.continue")
+    shot("work")
+    tap("work.continue")
+    comesToRest("guide.open")
+  }
+
+  func testAnotherAccountCanBeUsed() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_choice")
+    tap("connection.acc_firm")
+    comesToRest("help.sign_in")
+    shot("lost")
+    tap("help.sign_in")
+    comesToRest("choice.another")
+    shot("choice")
   }
 }

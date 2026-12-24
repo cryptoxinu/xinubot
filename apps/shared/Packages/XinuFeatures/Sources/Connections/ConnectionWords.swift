@@ -42,7 +42,7 @@ enum ConnectionWords {
     }
   }
 
-  static func connect(to space: Slug) -> String { "Connect to \(Words.space(space))" }
+  static func connect(to space: Slug) -> String { "Connect for \(Words.space(space))" }
 
   // MARK: Set-up
 
@@ -91,7 +91,18 @@ enum ConnectionWords {
   static let tooLong = "That took too long, so Xinu Bot did not use it."
   static let notHeard =
     "Your bot’s computer did not answer. Xinu Bot cannot tell yet whether this worked."
-  static let onYourMac = "Finish this one on your Mac."
+  static let unanswered = "The sign-in was not finished."
+  static func noWayBack(_ s: String) -> String {
+    "Another app on this \(Compat.deviceWord) is in the way of the answer from \(s). Close your other apps, then try again."
+  }
+  /// What works, by name: "Mail and calendar work."
+  static func works(_ s: String, _ parts: [ConnectionPart]?) -> String {
+    let on = (parts ?? []).filter { $0.words == "working" }.map(\.name)
+    guard !on.isEmpty else { return "\(s) works." }
+    let words = list(on)
+    let areMany = on.count > 1 || words.hasSuffix("s")
+    return "\(words.prefix(1).uppercased())\(words.dropFirst()) \(areMany ? "work" : "works")."
+  }
   static func finishedOn(_ device: String) -> String { "Finished on your \(device)." }
   static func resuming(_ s: String) -> String { "Resuming lets Xinu Bot read \(s) again." }
   static func removing(_ s: String) -> String { "Removing. Ending access at \(s)." }
@@ -112,6 +123,8 @@ enum ConnectionWords {
     var ask: String?
     var since: String?
     var hasEntries = false
+    /// The labels of the values that a service asks for: "App password".
+    var wants: [String] = []
     /// A key from before goes on working.
     var keeps = false
   }
@@ -142,12 +155,13 @@ enum ConnectionWords {
     case "server_unreachable":
       x.since.map { "\(s) has not answered since \($0). Xinu Bot keeps trying." }
         ?? "\(s) does not answer. Xinu Bot keeps trying."
-    case "key_missing": "\(s) needs a key."
+    case "key_missing": x.wants.isEmpty ? "\(s) needs a key." : "\(s) needs your \(list(x.wants))."
     case "key_rejected":
       (x.hasEntries ? "\(s) did not accept these." : "\(s) did not accept that key.")
         + (x.keeps ? " The old one stays in use." : "")
     case "restore_not_proven": "Finish the backup step first. Then connect your accounts."
-    case "drill_overdue": "Test your backup once by restoring it, then add more accounts."
+    case "drill_overdue":
+      "Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test."
     case "host_permission": "Click Grant once in Xinu Host, at the Mac."
     case "access_unknown": "Xinu Bot could not tell what \(s) allows."
     default: "\(s) needs a new sign-in."

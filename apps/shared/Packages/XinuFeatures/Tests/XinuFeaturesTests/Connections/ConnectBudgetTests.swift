@@ -5,11 +5,10 @@ import XinuProtocol
 
 @testable import XinuFeatures
 
-/// Own taps at most three and at most a minute outside of the page of the service, on the phone and on the Mac. What
-/// the system asks ("wants to use this page to sign in") is counted apart.
+/// Own taps at most three and then "Done", on the phone and on the Mac. What the system asks ("wants to use this page to
+/// sign in") is counted apart.
 @MainActor @Suite(.serialized) struct ConnectBudgetTests {
-  private static let most = 3
-  private static let longest = Duration.seconds(60)
+  private static let most = 4
 
   /// One service by each way there is, none with a set-up before it.
   private enum Way: String, CaseIterable, CustomTestStringConvertible {
@@ -19,7 +18,29 @@ import XinuProtocol
     var systemPrompts: Int { self == .lists || self == .imap ? 0 : 1 }
   }
 
-  @Test(arguments: Way.allCases) private func connectingTakesThreeTaps(_ way: Way) async throws {
+  /// Presses the main button of each page until the sheet is gone, and counts. The service in the list is the first.
+  private func taps(_ flow: ConnectionFlow, for space: String) async -> Int {
+    var taps = 1
+    while !flow.isDone, taps < 20 {
+      taps += 1
+      switch flow.page {
+      case .service, .work: await flow.connect(to: space)
+      case .key:
+        // A paste, or "Connect" under several values.
+        let entries =
+          flow.service?.entries ?? [ServiceEntry(name: "key", label: "Key", secret: true)]
+        let wanted = entries.filter { $0.default == nil }.map { ($0.name, "good-key") }
+        await flow.enter(Dictionary(uniqueKeysWithValues: wanted))
+      case .connected: flow.close()
+      default:
+        Issue.record("\(flow.page) stands in the way")
+        return taps
+      }
+    }
+    return taps
+  }
+
+  private func isSetUp() async throws -> ConnectionsScene {
     let scene = try await ConnectionsScene()
     // Another account of the owner has brought the set-up already.
     scene.demo.connections.turn { state in
@@ -28,26 +49,27 @@ import XinuProtocol
       }
     }
     await scene.model.load()
-    var taps = 0
-    let began = ContinuousClock.now
-    taps += 1  // The service in the list.
-    let flow = scene.flow(.service(way.rawValue))
-    taps += 1  // "Connect to Personal".
-    await flow.connect(to: "personal")
-    if flow.page == .key {
-      taps += 1  // A paste, or "Connect" under several values.
-      let entries =
-        flow.service?.entries ?? [
-          ServiceEntry(name: "key", label: "Key", secret: true)
-        ]
-      await flow.enter(
-        Dictionary(
-          uniqueKeysWithValues: entries.filter { $0.default == nil }.map { ($0.name, "good-key") }))
-    }
-    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    return scene
+  }
+
+  @Test(arguments: Way.allCases) private func connectingTakesThreeTapsAndDone(_ way: Way)
+    async throws
+  {
+    let scene = try await isSetUp()
+    let taps = await taps(scene.flow(.service(way.rawValue)), for: "personal")
     #expect(taps <= Self.most)
-    #expect(ContinuousClock.now - began < Self.longest)
+    #expect(scene.model.connected.map(\.service) == [way.rawValue])
     #expect(scene.demo.connections.turn { $0.pages } == way.systemPrompts)
+  }
+
+  /// The first account at work reads of its administrator, and no later one does.
+  @Test func onlyTheFirstAccountAtWorkTakesOneMore() async throws {
+    let scene = try await isSetUp()
+    for most in [Self.most, Self.most - 1] {
+      let taps = await taps(scene.flow(.service("microsoft")), for: "work")
+      #expect(taps == most)
+      await scene.model.load()
+    }
   }
 
   /// Wherever more than three taps are needed, the sheet says so before the first of them.

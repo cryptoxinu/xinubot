@@ -11,7 +11,7 @@ struct KeyPage: View {
     AskSheet {
       VaultFace(service: flow.name)
       HeroWords(title: Text(verbatim: flow.name).exactly(), line: nil)
-      Say(sentence, colour: Tint.ink)
+      Say(flow.sentence("key_missing"), colour: Tint.ink)
     } buttons: {
       EntryBox(entries: flow.service?.entries ?? [Self.key]) { await flow.enter($0) }
       if let page = flow.service?.keyPage.flatMap({ URL(string: $0) }) {
@@ -21,14 +21,6 @@ struct KeyPage: View {
   }
 
   private static let key = ServiceEntry(name: "key", label: "Key", secret: true)
-
-  private var sentence: String {
-    guard let entries = flow.service?.entries, entries.count > 1 else {
-      return flow.sentence("key_missing")
-    }
-    return
-      "\(flow.name) needs \(ConnectionWords.list(entries.filter { $0.optional != true }.map(\.label)))."
-  }
 }
 
 /// What the owner pastes or types. It goes to the Mac at once and stays nowhere on this device.

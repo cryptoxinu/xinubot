@@ -21,9 +21,17 @@ struct PhoneLinks: LinkOpener {
 @MainActor
 private final class PhoneConsent: NSObject, ASWebAuthenticationPresentationContextProviding {
   private var session: ASWebAuthenticationSession?
+  private var time = UIBackgroundTaskIdentifier.invalid
 
   func run(_ url: URL, _ scheme: String) async throws -> URL {
-    defer { session = nil }
+    // Whoever leaves for a code in another app comes back to a sign-in that still waits.
+    time = UIApplication.shared.beginBackgroundTask(withName: "Sign-in") { [weak self] in
+      self?.endTime()
+    }
+    defer {
+      session = nil
+      endTime()
+    }
     return try await withCheckedThrowingContinuation { continuation in
       let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) {
         found, error in
@@ -39,6 +47,12 @@ private final class PhoneConsent: NSObject, ASWebAuthenticationPresentationConte
       self.session = session
       session.start()
     }
+  }
+
+  private func endTime() {
+    guard time != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(time)
+    time = .invalid
   }
 
   func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

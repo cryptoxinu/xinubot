@@ -10,34 +10,51 @@ final class Loopback: Sendable {
   static let ports: [UInt16] = [49391, 51873, 60217]
   private static let largest = 16_384
 
-  var port: UInt16 { listener.port?.rawValue ?? 0 }
-  private let listener: NWListener
-  private let queue: DispatchQueue
+  var port: UInt16 { held.withLock(\.port) }
+  private let queue = DispatchQueue(label: "connections.loopback")
   private let held = Mutex(Held())
 
   private struct Held {
+    var listener: NWListener?
+    var port: UInt16 = 0
     var state: String?
     var home: URL?
     var answer: SignInReturn?
+    var isClosed = false
   }
 
   /// Open on the first of the ports that is free, or nil. A test gives 0, for any that is free.
   static func open(on ports: [UInt16] = ports) async -> Loopback? {
-    for port in ports { if let open = await Loopback(port: port)?.ready() { return open } }
+    for port in ports {
+      let way = Loopback()
+      if await way.listen(on: port) { return way }
+    }
     return nil
   }
 
-  private init?(port: UInt16) {
-    guard let place = NWEndpoint.Port(rawValue: port) else { return nil }
+  /// The system closes the listener of an app that it put to sleep. The service knows one address, so it is the same
+  /// port again, and an answer that came already stays.
+  func reopen() async {
+    let (old, port) = held.withLock { ($0.listener, $0.port) }
+    old?.cancel()
+    for _ in 0..<Self.tries {
+      if held.withLock({ $0.isClosed || $0.answer != nil }) { return }
+      if await listen(on: port) { return }
+      // The old one may be a moment in giving the port back.
+      try? await Task.sleep(for: Self.betweenTries)
+    }
+  }
+  /// What the system does to an app that waits. Only a test asks for it.
+  func sleep() { held.withLock(\.listener)?.cancel() }
+  private static let tries = 40
+  private static let betweenTries: Duration = .milliseconds(50)
+
+  private func listen(on port: UInt16) async -> Bool {
+    guard let place = NWEndpoint.Port(rawValue: port) else { return false }
     let ways = NWParameters.tcp
     ways.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: place)
     ways.allowLocalEndpointReuse = true
-    guard let listener = try? NWListener(using: ways) else { return nil }
-    self.listener = listener
-    queue = DispatchQueue(label: "connections.loopback")
-  }
-
-  private func ready() async -> Loopback? {
+    guard let listener = try? NWListener(using: ways) else { return false }
     let isOpen = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
       let isAnswered = Mutex(false)
       let say = { @Sendable (isOpen: Bool) in
@@ -57,8 +74,15 @@ final class Loopback: Sendable {
       listener.newConnectionHandler = { [weak self] in self?.take($0) }
       listener.start(queue: queue)
     }
-    if !isOpen { listener.cancel() }
-    return isOpen ? self : nil
+    let isWanted =
+      isOpen
+      && held.withLock { held in
+        if held.isClosed { return false }
+        (held.listener, held.port) = (listener, listener.port?.rawValue ?? port)
+        return true
+      }
+    if !isWanted { listener.cancel() }
+    return isWanted
   }
 
   /// Only an answer with this state counts. `home` brings the browser back to the app.
@@ -68,7 +92,12 @@ final class Loopback: Sendable {
 
   var answer: SignInReturn? { held.withLock(\.answer) }
 
-  func close() { listener.cancel() }
+  func close() {
+    held.withLock { held in
+      held.isClosed = true
+      return held.listener
+    }?.cancel()
+  }
 
   private func take(_ connection: NWConnection) {
     connection.start(queue: queue)
@@ -140,11 +169,6 @@ struct SignInReturn: Sendable, Equatable {
     }
     if code == nil, error == nil { return nil }
   }
-
-  init(state: String, error: String) { (self.state, self.error) = (state, error) }
-
-  /// The owner closed the window.
-  static func cancelled(_ state: String) -> Self { Self(state: state, error: "access_denied") }
 
   private static let longest = 2000
 }

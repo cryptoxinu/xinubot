@@ -142,7 +142,7 @@ private struct DetailActs: View {
           }
           .frame(maxWidth: .infinity)
         } else {
-          Pill("Refresh", .pale, id: "connection.refresh") { Task { await flow.check() } }
+          Pill("Check now", .pale, id: "connection.check") { Task { await flow.check() } }
             .frame(maxWidth: .infinity)
           Pill("Pause", .pale, id: "connection.pause") { Task { await flow.pause() } }
             .frame(maxWidth: .infinity)
@@ -195,8 +195,9 @@ extension ConnectionWords {
         return ahead(flow.name, day(end))
       }
       if row.reason == "catching_up" { return "Catching up." }
-      return row.lastSync.map { "Works. Last looked \(Words.at(Date(millis: $0), now: now))." }
-        ?? "Works."
+      let works = works(flow.name, row.parts)
+      return row.lastSync.map { "\(works) Last looked \(Words.at(Date(millis: $0), now: now))." }
+        ?? works
     }
   }
 }
