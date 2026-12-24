@@ -1068,6 +1068,16 @@ then on.
   page. Steps that held become data that code replays with a check after each; a model repairs them once and the
   repair is proved before it replaces the old. A task grants no right: the mandate, the mode and the vault's choices
   decide as without it.
+- **Screens that bots compose** (R-400 to R-429, lane L90). A bot never draws. It sends a view through `send_card`:
+  typed data that names blocks and fills them, with no field for a size, a colour or a place. The host checks it
+  before it is stored: the schema and limits, what can be counted worked out from the rows, a cut that says what it
+  hides, a warning never cut; what fails is mended by code, repaired once by the bot, or left out. Both apps draw
+  the stored view from one Swift package in the look of the design, as a card, a page, a panel on the Mac and a
+  widget. A tap is one of four things: a change of the view's own state on the device, a fact of the owner's
+  recorded through the route of the lane that owns the row, a declared step, or a typed event to the bot that is
+  never his word. Kept views are filled from typed sources with no model call and no timer. The one free page is
+  the only web view in the apps, closed against the network, the device and the app, and built only if a spike
+  proves that on devices.
 - **Connectors** beyond the built-in ones are MCP servers, from Phase 3; plug-ins follow in Phase 5. Their tools are
   deferred behind `tool_search` and `tool_call`, so adding a connector does not grow every prompt. Each connector tool
   has its own allow, ask or block setting. A local server that the owner installed and approved runs in the workspace

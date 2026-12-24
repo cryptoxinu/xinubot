@@ -1121,7 +1121,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L41a | type | `Use` | `{ name; origin; operation: { method: 'GET'; pathPrefix }; credential?: { secret; place } }`: one signed line of a sheet's reach |
 | L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
-| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}` |
+| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
 
 ### 13.5 L45 to L48 and L36c: documents, errands, finding a file, pictures (R-170 to R-183)
 
@@ -1450,6 +1450,33 @@ Defaults that come with them:
 | A note for a site | 300 characters, 5 for a site, dropped after 2 failures | L89f |
 | Picks before one question; a "no" is kept | 3; 90 days | L89f |
 | A recording of "Show me" | in memory and one sealed row, at most 30 minutes | L89g |
+
+### 13.20 L90, L41b and the changes of R-400 to R-429: screens that bots compose
+
+Names that wait for their lane, as the rest of this section; L90a adds the card `view` and its four operations of
+`send_card` to the tables of the cards and the tools together with their schemas. How a view looks is `docs/design/DESIGN.md`, section
+15; the rows below say what each name holds. The run card and the comparison of section 13.19 and the parts of
+Today of section 13.21 are drawn through these names and keep what those sections say they hold.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L90a | schema | `View`, `Block`, `Value`, `Rule`, `Action`, `Source`, `FixedNote` in `proto/` | R-401, version `v: 1`. At most 256 KB and the limits of R-404. No field for a size, a colour, a font, a distance, a position or a style; every string plain text. Validators in TypeScript and types in Swift are generated from the one source, with the fixture views of `06-verification.md`, section 4.29, as vectors |
+| L90a | tool operations | `send_card.view` (`view`), `send_card.page` (`view`), `send_card.change` (`viewId`, `baseRev`, `ops[]`), `send_card.help` (`blocks[]?`, `words?`) | The first three: `internal_write`, free in every mode. `help`: read. Result of the three: `{viewId, rev, cardId, mended[], leftOut[]}`, or `{faults[]}` with `path`, `code`, the schema of the block at fault and one example. `ops`: `set`, `put_after`, `remove`, `title`, `lead`, `action`. No tool is added: the always-loaded tools stay 18 (R-407) |
+| L90a | card | `view` | `{viewId, rev}`. Created by `bot` through `send_card`, or by `engine` for the run card and the comparison (13.19), Today's card (13.21) and the `table`, `progress` and `trip` of L07. Fallback text: the title and the lead in words, made by code. Owner actions: those of the view, `keep`, `undo_change` |
+| L90a | tables | `views` (`id` with prefix `vw`, `bot`, `space`, `thread_id`, `message_id?`, `rev`, `title`, `body`, `labels`, `origin`: `trusted` or `untrusted`, `kept_at?`, `name?`, `places`, `shared_with[]`, `removed_at?`); `view_revs` (`view_id`, `rev`, `body`, `by`: `bot`, `owner` or `code`, `change`, `at`); `view_state` (`view_id`, `state`, `rev`) | Content, with the labels of the thread the view was made in; registered with `Purger` by bot, space and source and with `PurgePlace`. A kept view holds its last ten revisions for 90 days; a view that is not kept goes with its message. `view_state` is at most 64 KB a view |
+| L90a | routes, event | `GET /views/{id}?rev=`; `POST /views/{id}/act` (`rev`, `action`, `values`, `opId`); `view.changed` (`viewId`, `rev`, `blocks[]`, ids only) | `act` carries the classes `step` and `ask`; `local` never reaches the host. Signed by the device; one effect for each `opId` |
+| L90a | block of a run | `view_action` | `{view, rev, action, label, values, device}`, made by code from an `ask` and told to the model as the words of a program (R-414, SEC-388) |
+| L90a | files | `daemon/src/views/examples/*.json`, `daemon/src/views/guide.md` | The eight examples of R-407, each with its wish, and the short guide of at most 700 tokens. Shipped with the release, the same for every bot |
+| L90a | package | `XinuKit` in the shared packages | Every block, control and layout, the composition and the states, for iPhone, Mac and the widget extension. It depends on `Look` and links nothing of the signing sheet (SEC-385) |
+| L90b | interface | `registerViewSource(name, querySchema, read(query, ctx), changedOn[])` | A source is a typed query with no code of a bot in it. `read` answers rows under the view's labels and space and under the rights of the view's bot. `changedOn` names the events on which the host sends `view.changed`; there is no timer |
+| L19a, L21, L24, L91a, L89d, L41b, L90a | sources | `reminders`, `calendar`, `tracker`, `today`, `task`, `system`, `state` | R-411: L89d and L41b register their own; for L19a, L21, L24 and L91a, which are built first, L90b registers the source over that lane's own way of reading; a view that names a source that is not registered shows that part as "not yet" and the rest whole |
+| L90b | routes | `POST /views/{id}/record` (`block`, `row`, `rowRev`, `op`, `opId`); `POST /views/{id}/keep` (`name?`); `POST /views/{id}/places` (`pin`, `home`, `widget`, each on or off); `GET /views?bot=&kept=`; `GET /views/{id}/revs`; `POST /views/{id}/bring-back` (`rev`); `POST /views/{id}/simpler`; `POST /views/{id}/share` (`bots[]`); `DELETE /views/{id}` and `POST /views/{id}/restore` | The device key only: each is the owner's own act on his own things. `record` is handed to the route of the lane that owns the row and falls under its checks (R-413) |
+| L90b; the widget L25c | device | `KeptViews` in the shared packages; the App Shortcut `OpenView`; the widget kinds `view.small` and `view.medium` | The last answer of each kept view and its age, in the sealed store. The widget's file in the app group holds what R-420 allows: with previews off, the title and the name of the bot's look and nothing else |
+| L90b | interface | `ViewPicture.draw(view, rows): png` at Xinu Host | The picture for the model's look (R-408), drawn off screen from `XinuKit` in at most 2 seconds, at the phone's size, light; it holds only rows the run has read (SEC-391) |
+| L90b | table | `view_examples` (`bot`, `view_id`, `wish`, `worth`) | At most six examples a bot learnt from what he kept or brought back (R-419). Content, purged with the bot |
+| L41b | file, source | `out/pages/<name>.json` is a `View`; the source `system` (`system`, `page`) | Replaces the `Page` of L41's brief. `media` takes a PNG the step wrote under `out/` (rule 50); a form is controls and one `button` whose action is `{ step }`; the routes of section 13 for pages stay as they are |
+| L90c | bundle, table | `free: { files[] }` on `send_card.page`: each file `{name, kind: 'html' \| 'css' \| 'js', text}`, at most 8 files and 512 KB; `view_bundles` (`view_id`, `rev`, `digest`, `files`) | R-425. Content, purged with its view. Refused when the check of SEC-397 finds an address, a scheme, an import, a worker, a frame, a hidden field or the mark's colour |
+| L90c | bridge | `page.get()`, `page.set(state)`, `page.act(id, values)`, `page.size(height)` | R-424. The only names a free page's script can reach; `act` is a tap on the view beside the page |
 
 ### 13.21 L91, what the bots do unasked (R-430 to R-459)
 

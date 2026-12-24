@@ -3469,7 +3469,7 @@ where it is:
 | 4. Tests | A version exists only when its tests pass; a system with a book also passes the three checks (R-284); a step states what a sound result looks like (R-337) | L41a |
 | 5. One sheet | Free, full access or one mandate, as L41's rule 5 says; packages resolved before the owner is asked, so the owner signs once | L42 |
 | 6. It runs | As steps of the scheduler, or by hand: a step may have the trigger `manual` and run only from the chat, the screen "Systems" or a button | L19a, L41a |
-| 7. It shows | Cards from the first run; pages the apps draw, on iPhone and Mac, from Phase 4 (R-341) | L41a, L41b |
+| 7. It shows | Cards from the first run; pages the apps draw, on iPhone and Mac, from Phase 4 (R-341; from Phase 3 and as views of the kit since R-427) | L41a, L41b |
 | 8. Upkeep | Health from the run log, one repair within bounds (R-283), a new version inside the sheet with no question, Roll back | L41a |
 | 9. The end | Pause, Remove with 30 days of Undo, purge by source | L41a |
 
@@ -3479,6 +3479,8 @@ sleeps between runs and holds no socket: something that must listen all day is a
 and code from outside or code that must be compiled waits for the container (L31), which such a wish now opens
 (R-339). To make pages less narrow two blocks are added: `picture`, a PNG the step drew itself and wrote under
 `out/`, at most 2 MB, and `section`, a titled group that the app can fold. Nothing in them loads from outside.
+Section 27 later widens what a page can hold to the whole kit (R-402) and decides the one narrow exception to the
+first limit, the free page (R-421).
 
 **R-336. No question for what the release vouches for, and one question for the rest.**
 
@@ -3551,6 +3553,7 @@ Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
    L27a in Phase 2, which needs L07 and L11 only; the rest is L27b, in Phase 3 as here.)
 2. **L41b, pages and small apps,** moves from Phase 5 to Phase 4 and needs L41a, L09b and L35a. It no longer waits
    for L25a and L35b: the screen "Systems" and the blocks are built in the shared packages for both apps at once.
+   R-427 later moves it to Phase 3 behind L90b, which draws its blocks.
 3. **L85, the host stays up and comes back.** L85a, the measurement, runs in Phase 0 beside E3 and E6, which are on
    the host already. L85b is built in Phase 2, needs L08 and L09b, and is part of the Phase 2 gate: no real account
    on a host that does not come back.
@@ -4303,6 +4306,361 @@ file. A model as judge of whether a rule was kept: code checks what it can and s
 him. Free notes in a bot's standing prompt: a note is data
 for one site. Ranking that drifts with his picks: he is asked once. A public place to share tasks: R-159 keeps that
 out. Getting past a block by any means: D15 stands.
+
+## 27. Screens that bots compose
+
+The owner's word of 2026-12-23: "There's gonna be a lot of arbitrary and weird cases. Make sure the bot is equipped
+to create front-end elements like that ... If I have it create a stock picker or whatever ideas I come up with, have
+it be able to generate front-end elements to display that very cleanly and nicely ... give me a wow factor ...
+especially with reminders, calendars, tracking ... make sure the tools all work across iOS and macOS ... a tool I can
+literally use every day."
+
+The plan had screens made by bots in one place only: L41b, Phase 4, eight plain blocks, for a finished system. That
+is too little, too late and too plain. Rules R-400 to R-429 put one kit under every card and page that a bot or the
+engine shows, from the first version he uses. Lane L90 builds it in three slices and spike E23 decides its last part
+(`lanes/L90-screens-bots-compose.md`, `lanes/E23-closed-page.md`). L41b shrinks, and L07, L09, L24, L25, L35, L89 and
+L91 change in small ways (`CHANGES.md`, entries 290 to 309).
+
+The look is `docs/design/DESIGN.md`, section 15, and the measure is the drawn page
+`docs/design/screens-made-by-bots.html`: thirteen examples on iPhone and Mac, light and dark, each made only from the
+kit. What the answer of a taught task, its run card and its comparison hold is section 26; what stands on Today and
+when a bot speaks is section 28. This section says how all of that is drawn and what a tap on it may do.
+
+What does not change: a signed decision is made on the app's own sheet (L09, rule 23) and nothing here can draw in
+its place; every effect passes the policy engine; what a bot makes loads nothing from outside (R-270); the apps draw
+and a bot sends data.
+
+**R-400. The measure is thirteen drawn views, and each is made of the kit alone.** A stock picker on paper, today
+with calendar and reminders, a tracker, a trip as a timeline, a table plan, a tier list, a sourdough log, a decision
+with sliders, a cup with a quiz and a before and after, the run and result of a taught task, every size and state,
+keeping, and the free page. A release of L90a or L90b is judged against the page: each of its examples that the
+slice covers is built as a fixture view, drawn on both apps, light and dark, and compared by a person and by snapshot.
+A block that the page does not use is not built.
+
+**R-401. A view is typed data, and the schema has no word for how it looks.** One schema in the protocol package,
+with generated validators and Swift types:
+
+```ts
+interface View { v: 1; id: string; rev: number; title: string; lead?: BlockId; blocks: Block[];
+  actions?: Action[]; sources?: Source[]; fixed?: FixedNote[] }
+type Block = { id: BlockId; when?: Filter } & (Text | Stat | Chart | List | Table | Timeline | Calendar | Board
+  | Media | Map | Tree | Drawing | Choice | Slider | Stepper | Picker | Field | Button | Timer
+  | Section | Columns | Tabs | Strip);
+type Value = string | number | { from: SourceRef } | { rule: Rule; of: RowsRef; where?: Filter };
+type Rule = 'count' | 'sum' | 'share' | 'mean' | 'min' | 'max' | 'last' | 'booked' | 'free_from' | 'nights'
+  | 'days' | 'progress' | 'change';
+type Action = { id: string; label: string; role?: 'main' | 'soft' | 'quiet';
+  does: { local: LocalOp } | { record: RecordOp } | { step: string } | { ask: string } };
+```
+
+There is no field for a size, a colour, a font, a distance, a position, an icon outside the list of
+`DESIGN.md` or a style of any kind. A colour is the bot's own and comes from its look (L11); the bot cannot name
+another. Every string is plain text; code that draws it takes no Markdown. An unknown kind or field is a fault of
+the whole view at the host and a left-out part in an app that is older than the host.
+
+**R-402. Twelve blocks.** `text`, `stat` (with a goal it is a meter, with `until` a countdown), `chart` (line,
+area, bars; up to 5 series; a goal; points that stand out), `list` (rows with a lead, a title, a detail and an
+end; ticks, numbers, states, times, pictures), `table` (typed columns, groups, the pick, the total), `timeline`
+(done, now, next, a problem; legs), `calendar` (week, month, day), `board` (lanes and tokens), `media` (pictures
+of the owner's or of a step; a row; before and after; a clip), `map` (named stops and their order), `tree` (a cup,
+a family, a chain) and `drawing` (a closed set of shapes on a grid of 100: room, wall, door, table, seat, plate,
+label). The set is the smallest that draws the cases of R-400 and the list the owner gave. A recipe, a packing
+list, a training plan, spending and a habit are lists, stats, charts and timers and need no block of their own. A
+new block is a ruling, a drawing in the design and a new version of the schema; no lane adds one alone.
+
+**R-403. Seven controls and four layouts.** `choice` (chips, a segment, lettered answers, a quiz that holds its
+answer), `slider`, `stepper`, `picker`, `field`, `button` and `timer`. `section`, `columns`, `tabs` and `strip`.
+Sorting and filtering a list or a table, and dragging a token or a seat, are part of the block and need no control.
+
+**R-404. Code composes.** These hold in the host's check and again in the apps, so that a weak model still makes
+something that looks drawn:
+
+1. **One lead.** Exactly one block leads. With none marked, the first block that can lead does; with two, the first.
+2. **One colour.** The bot's. What stands on it is white where that reads at 3 to 1 and ink where it does not, worked
+   out for each of the twelve colours. Tints are mixed by the kit. Good and danger show only as the sign of a change
+   and as a warning. The colour of the app's mark is not in the kit.
+3. **Rhythm and roles.** Distances and text roles are constants of the design; a block has no say.
+4. **Limits.** 40 blocks and 256 KB a view; 8 controls a view and 2 on a card; 200 rows a list; 12 columns and
+   200 rows a table, of which a place shows as many columns as fit and names the rest; 60 events; 8 lanes and 60 tokens; 25 stops; 64 nodes; 200 shapes; 12 pictures; 5 series of 2,000
+   points, drawn as at most 400 (thinned by code, the extremes kept); 600 characters a text on a card and 4,000 on a
+   page; 80 a title; 40 a label of an action. What is over is cut by code and the cut is said (R-406).
+5. **One black pill at most,** and only for an act that changes something of his. Soft pills open and show. A quiet
+   action is ink with its sign, from a fixed table of words and signs.
+6. **Every place from one view.** The bot sends one view. Code makes the card (the lead and at most three more
+   blocks, three rows a group), the page, the two columns of the Mac, the panel, the window and the widget.
+
+**R-405. What can be counted is counted by code.** A model that fills a view contradicts itself: seven nights
+booked as five and one, a count of two on the phone and three on the Mac, a dot that does not match its day. So a
+count, a sum, a share, a mean, a change, the hours booked, "free from", the nights and days of a range, the progress
+of a list and the dots of a calendar are never typed by the bot. It names the rule and the rows (`Value` in R-401);
+code works the number out, once, at the host, and the same number stands in every place. A number that a bot types
+into a text beside the rows it could be counted from is found by code (a number in a sentence that equals or nearly
+equals a countable value of the view) and replaced by the worked-out one, or the sentence is refused (R-406).
+Numbers that are facts of the world, a price or a temperature, are rows with their source and time.
+
+**R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
+In this order, at the host, on every view and every change of one:
+
+1. The schema, the limits and the labels of R-415.
+2. The values of R-405 are worked out.
+3. **A cut says what it leaves out.** A list, a table or a group that is cut for a place carries a line made by
+   code from the rows it hides: "2 more: the dentist at 15:30, the print at 18:00", "6 more: one on points, five
+   fares to 421 EUR". What was not checked or not known is a row that no cut may drop (R-380).
+4. **An emphasis has its key.** A point, bar, block or row that stands out needs a key or a sentence in the view
+   that names what the emphasis means; without one it is drawn plain.
+5. **A warning is never cut** and always wraps.
+6. **A form that would write a row that exists says so:** code looks the row up, names the form for it ("Today's
+   entry"), makes its pill change that row and offers an empty one beside it.
+7. **One source.** The same thing in two views, or twice in one, comes from one row. A view that carries its own
+   copy of a time, a price or a name that a source of his holds gets the source's value.
+8. Fixed notes are set (R-415, point 6).
+
+Code mends what has one right answer: a count, a cut, a second lead, a missing key (plain), an over-long title. For
+the rest the bot gets the faults as typed data and one repair. A second failure leaves the faulty part out and puts
+the note of `DESIGN.md` ("The split by shop is left out: its parts came to 104% of the sum") in its place, or, when
+the lead itself is at fault, sends the answer as plain text with a table. A view that failed is never drawn as the
+bot sent it. Each mend and each part left out is one line of the run's record.
+
+**R-407. No tool of its own, no manual, strong examples.** The always-loaded tools stay 18 and the prefix stays
+inside R-072: the kit is reached through `send_card` (L07), which gains four operations in L90a:
+
+| Operation | Does | Class |
+|---|---|---|
+| `view` | Puts a view into the thread as a card of kind `view` | `internal_write`, free in every mode |
+| `page` | The same, with a page behind the card | `internal_write` |
+| `change` | Changes a view of this bot in place (R-410) | `internal_write` |
+| `help` | Returns the short guide, or the schema of the named blocks with two examples for each | read, no effect |
+
+The schema of `send_card` in the prefix names the four with one line and grows by at most 60 tokens inside the
+tools' share. The short guide names the blocks, controls and layouts with one line each and is at most 700 tokens; a
+bot pays for it once in a session, when it first asks `help`, and after that it stands in the history. A bot that
+sends a view without asking gets, with the faults, the schema of the blocks at fault and one example: the repair is
+the lesson. No prompt holds a manual of the kit. There are eight whole examples, the ones of R-400 as data, each
+with the wish that led to it, and `help` returns the two nearest to the blocks named or the words given. The other
+kinds of `send_card` stay; from L90a its `table`, `progress` and `trip` are drawn by the kit from the payload they
+have (R-427). A bot never needs a view for plain words: an answer that is a sentence stays a sentence.
+
+**R-408. For a bigger page the model looks at what it made.** A page with more than twelve blocks, a drawing, a
+board or a map is drawn by the host's helper into one picture of the phone's size, light, from the same Swift
+package the apps use, and the picture goes back to the model as the tool's result with one question: does it show
+what was asked. The model may change the view once. Code has already checked everything that code can check; this
+look is for sense, never for rules. Rows of a source that this run did not read are drawn blank in it (SEC-391). It
+costs one request with one picture and is skipped for a card, for a change of one block, in a job (R-384) and when
+the run's budget is short. L90b builds it and measures first whether it finds anything: on 100 hidden pages it must
+turn at least 10 that a person rejects into ones a person accepts, and break none; else it is left out and the row
+says so.
+
+**R-409. Sizes, states and access are the kit's.**
+
+1. **Largest text:** from the first accessibility size a view is one column; stats stack; a week strip gives way
+   to the date in words; a table is rows; a chart keeps its height and drops labels; nothing but a title is cut.
+2. **States:** waiting (the frame at its final size, the bot's avatar working, one line), old ("as of", how old,
+   why, "Try now"), nothing yet (the avatar, one line of how to start, one pill), a part left out (R-406), an act
+   that waits to be sent (R-416). No bot draws a state.
+3. **VoiceOver:** a chart has a summary written by code and an audio graph; a timeline reads state before title;
+   a token and a seat have actions to move; a drawing reads its parts in the order of its list. Reduce Motion
+   stills a token in flight and the avatar. Every target is 44 for a finger and 24 for a pointer.
+4. **Both apps from one package.** The kit is a Swift package of the shared packages; iPhone, Mac and the widget
+   extension draw from it, and the parity test of L35a covers it.
+
+**R-410. A view changes in place.** Each block has an id; a view has a revision. `send_card.change` carries the base
+revision and a list of operations (set a block, put one after another, remove one, set the title, the lead or an
+action); code applies them, runs R-406 on the whole and writes the next revision. An open app gets `view.changed`
+and moves the blocks that changed with no jump of the rest; a slider he holds and a field he types in are not
+touched under his finger. A change by the bot leaves the foot line "Changed · Undo" under the card for 30 seconds
+and in the versions after that (R-418). A stale base is refused with the current revision. A bot changes only its
+own views.
+
+**R-411. Live data without a model.** A value or the rows of a block may come from a source:
+
+| Source | Rows of | Rows owned by |
+|---|---|---|
+| `reminders` | His reminders, by list, day or state | L19a |
+| `calendar` | Events of a span | L21 |
+| `tracker` | A tracker's rows and its sums by day, week or month | L24 |
+| `today` | The parts of Today (R-455) | L91a |
+| `task` | The sources of a run and the rows of a comparison (R-378, R-380) | L89d |
+| `system` | What a step wrote under `out/` (L41, rule 38) | L41b |
+| `state` | The view's own state, at most 64 KB | L90a |
+
+A lane built after L90b registers its own source (L89d, L41b); for the lanes built before it, L90b registers the
+source over that lane's own way of reading and adds nothing to its store. A source is a typed query with no code of
+the bot in it. The host answers it under the view's labels and space,
+sends `view.changed` when rows of it change, and holds no timer for it: a still day costs nothing (R-167). An app
+keeps the last answer and its age. No source can read another space, a vault value, a message body or the open web;
+a price or a headline reaches a view only as a row that a step or a tool wrote, with its source and time.
+
+**R-412. A tap can do four things and no fifth.**
+
+| Class | What | Needs |
+|---|---|---|
+| `local` | Changes the view's own state: sort, filter, a tab, a slider, a stepper, a quiz answer, a drag, a timer | Nothing: no host, no model, offline |
+| `record` | Writes a fact that is his to state: a tick, a snooze, a row of a tracker, a value of the view's state | His device key; no question; Undo (R-413) |
+| `step` | Starts a step that the view declared | The digest in force (R-414) |
+| `ask` | Sends the bot a typed event | A run (R-414) |
+
+No action names an address, a tool, a file path, another bot, another thread or an amount. An action that would
+reach another person, spend, sign in, read the vault or leave the host is not in the kit: the bot's run asks for it
+as from anywhere else, and the app's sheet decides.
+
+**R-413. Recording is his own act.** A `record` is the same route his finger uses elsewhere: the state of a
+reminder (L19a), a row of a tracker of this view's bot in fields he may write (L24, rule 32), the view's state. It
+carries the row's revision, is written at once, shows "Undo" for 30 seconds and stays undoable where the route is.
+A stale revision is refused and the row is drawn again. A view can never record into a row that it does not show,
+a row of another space or a field that only a signed act may change. Sliders that weigh a decision and the order
+of a board are state, not rows: they are kept on the device and at the host and the bot reads them when it next
+runs.
+
+**R-414. A step and a question, bound and labelled.** A `step` posts `{view, rev, action, digest, values}` and is
+accepted only when the system's version in force declares that action (L41, rules 38 to 40); a task's "Search
+again" is the engine's own action. An `ask` puts one event into the thread, made by code: who tapped, on which
+view, the action's id and label, and the values as data. The run it starts has the owner as its origin and carries
+these limits: the label and the values are data of the view and never his words, so they teach nothing (R-373),
+approve nothing, answer no card and lift no `untrusted`; and a view that was made in an `untrusted` run passes
+`untrusted` on to every run its taps start. One tap starts one run; a second tap while it runs is held.
+
+**R-415. Nothing in a view can pass for the app, a person or a secret.**
+
+1. A view is drawn inside a frame of the app: the card frame or the page with the bot's face in the header. It
+   cannot draw over the header, the composer or a sheet, and it has no sheet of its own.
+2. The app's mark, its colour and Face ID's sign are not in the kit, and no colour a bot can have is near the
+   mark's (L09, rule 23).
+3. A label of an action that names a signed act ("Pay", "Approve", "Allow", "Confirm", "Sign in", "Send to", a sum
+   of money with a verb) is refused, in every language the app ships. The engine's own actions (`sign_in`,
+   `open_computer`, `open_link`, `search_again`) carry labels that code writes.
+4. A `field` is never masked, never offers a saved password or a card, and is refused when its label asks for a
+   password, a code, a card number or a key; such a value belongs in the vault's own form (R-320).
+5. No picture comes from an address. A picture is a blob of his files or of a step, checked by its bytes. A link
+   in a view is text with its whole address, opened as L09's rule 29 says.
+6. **Fixed notes.** Where a rule of the plan demands a sentence (paper results are "play money, past and paper
+   results, not a forecast"; a comparison says what was not checked; old data says its age), code sets it and the
+   bot cannot remove or reword it.
+
+**R-416. Offline.** `local` works always. A `record` is applied on the device at once, waits in the outbox and
+shows "Waiting to send" on its row; it is subject to R-413 when it arrives, and a refusal puts the row back and says
+so. A `step` and an `ask` wait in the outbox and say that they wait; they are dropped after 24 hours with a line.
+A view shows its last data and its age. A timer is the device's and rings without the host.
+
+**R-417. Keeping.** "Keep" on a card, and the menu of a page, make a view a kept view of that bot: it has a name,
+its own page, its sources stay registered, and it is found in search. From the menu it can stand at the top of the
+talk with the bot ("Pin to [bot]"), on Home between the pinned bots and the rows as a tile that shows its lead, in
+a widget (R-420), and on the Mac in a window of its own that opens again where it was. On the phone a kept view is
+also an App Shortcut ("Open Headaches") for Siri, Spotlight and the Action button. That is the small app: no icon
+of its own on the Home Screen, because the system gives none to a part of an app. At most 40 kept views a bot and
+12 on Home. "Remove" has 30 days of Undo. A view that is not kept lives with its message.
+
+**R-418. Versions, "Simpler" and "Bring back".** The last ten revisions of a kept view are kept for 90 days. "Make
+it simpler", said or tapped, is code first: the card form of the view becomes the page (the lead and three blocks),
+the rest goes behind one soft pill, and no model runs; a bot is asked only when he names what should go. "Earlier
+versions" lists each revision with one line made by code of what changed, and "Bring back". A version changes how
+things are shown and never what was recorded: rows live in their source, and the sheet says so.
+
+**R-419. Shared between bots, and learnt.** A kept view can be read by other bots of the same space when he says
+so on its menu or in words: they get its rows through the source and may show them in views of their own. No bot
+changes another bot's view, and nothing crosses a space (R-444). A view that he kept, and the form he brought back
+after a change, are examples for that bot: at most six, as data with the wish, placed before the shipped ones by
+R-407. A view he removed inside a minute, or made simpler, counts against its form. Counting, no model.
+
+**R-420. Outside the app.** A kept view that he put on the Home Screen is a widget, small (title and lead) or
+medium (the lead and three rows of the first list); a tick on it is his `record`. Content shows only when previews
+are on for that device, the switch that notices already have; with previews off, and always while the phone is
+locked, the widget shows the title and the bot's avatar. Today keeps its own stricter rule: counts and no text in
+any widget (`07-contracts.md`, section 13.21, point 6). A view never stands in a notification, on the lock screen
+or in a Live Activity; a timer of a view is a notice of the system with the view's title. This is the one change to
+"one widget, the small one" (`CHANGES.md`, entry 282), and it is his to switch on by placing the widget.
+
+**R-421. The odd case, decided anew.** R-335 said that a page is data the apps draw and never HTML or script of a
+bot, because the apps hold approval keys and a page that could draw anything could draw an approval. That reason
+stands. What a weird idea gets is three rungs, and a bot takes the lowest that works:
+
+1. **The kit,** with `drawing` for plans and seats and `tree` for what branches. Most odd wishes end here.
+2. **A picture that a step drew** (L41, rule 50), still and exact, for a chart of a kind the kit lacks.
+3. **A free page:** a page the bot writes itself, shown by the app in a closed frame (R-422 to R-425). For a thing
+   that moves or is played with and is made of no block: a wheel, a small game for a child, an instrument.
+
+The free page is accepted, narrowly, as slice L90c in Phase 5, and only if spike E23 proves on a real iPhone and a
+real Mac that the frame is closed. The danger R-335 named is met by three things together and by none alone: the
+page can reach nothing, it cannot stand where a decision is made, and the app marks it on every screen it is on.
+R-270 stays as it is for files. R-335's sentence, SEC-199 and L09's rule 29 ("The app has no web view") get this
+one exception, in one file of one lane, and a test over the sources refuses a web view anywhere else.
+
+**R-422. What the free page is closed against.** The page is one bundle of at most 512 KB: HTML, a style sheet and
+script, with no reference that leaves it. The app shows it in the system's web view, set so that all of these hold,
+each proved by E23 with a capture of the network and of the screen:
+
+1. **No network.** Every load is refused but the bundle itself, served by the app from a scheme of its own.
+   Fetches, sockets, pictures, styles, fonts, frames, forms, beacons, prefetches, workers and peer connections
+   reach nothing. Where one of them cannot be shown to be off, scripts are off for the free page in that release.
+2. **Nowhere to go.** Every navigation is cancelled, among them links, schemes of other apps, universal links,
+   new windows and downloads.
+3. **Nothing kept by the page.** Its data store is not written to disk and is thrown away when the page closes.
+   The only thing that lasts is the state it hands over the bridge (R-424).
+4. **None of the device.** No camera, microphone, place, motion, clipboard, files, printing, sharing, dialogs,
+   full screen or pointer lock, and no auto-fill.
+5. **Its own process, with nothing of the app in it:** no key, no token, no address of the host. Its script runs
+   in a world that sees only the bridge.
+6. **A leash.** It is stopped when it is not on screen, when a sheet is up, and when it holds the processor for
+   more than 5 seconds or takes more than 150 MB; then the frame says so and offers "Start again".
+
+**R-423. The frame, the sheet and the keys.** A free page is always a whole page: never in a card, a tile, a
+widget, a notice or on the lock screen; a card can only open it. Above it the app writes "A free page made by
+[bot]. It cannot reach the internet, your files or your vault.", and the header carries the bot's face. The page
+gets the design's colours, roles and corners as a style sheet, the soft pill and the field. It does not get the
+black pill, the mark, the mark's colour, an avatar or the shape of a sheet, and a pixel of the mark's colour in a
+bundle fails the check of R-425. When the app shows any sheet or the system any prompt, the page is dimmed and
+held still and receives no touch and no key; the sheet names it ("from its page"). While he types into it a bar of
+the app above the keys says "Typing into a page made by [bot]". It has no field that hides what is typed.
+
+**R-424. One bridge, four calls.** `get()` returns the page's state; `set(state)` keeps at most 64 KB of it;
+`act(id, values)` asks for one of the actions the page's view declared (classes `record`, `step`, `ask` of R-412,
+with every limit of R-413 and R-414); `size(height)` asks the frame for room. Arguments are checked by the
+generated validators. More than 10 calls a second are dropped. No call returns anything but the page's own state,
+so a page learns nothing of him that the bot did not put into it.
+
+**R-425. How a bot makes one.** `send_card.page` with `free: { files }`. Code refuses a bundle with any address,
+scheme, import, worker or frame in it, builds its digest, and stores it as a version of a kept view; its rows and
+actions are an ordinary view beside it, so that R-406, R-412 and the sources hold for what it shows and does. A
+free page made in an `untrusted` run is not shown until he opens its card, which says where the run read from, and
+its `act` is off until then. It is purged with its bot and by source. The model's look (R-408) is used for every
+free page. At most 5 free pages a bot.
+
+**R-426. If the frame cannot be proved closed.** Then L90c is not built, R-335 stands without exception, and the
+bot says so when a wish needs a free page: it offers the nearest thing from the kit, a picture from a step, or a
+file he opens himself outside the app (a file card, with R-270). Nothing of L90a and L90b depends on L90c.
+
+**R-427. Order and lanes.**
+
+| Lane | Phase | Size | Needs | Brings |
+|---|---|---|---|---|
+| L90a, the kit | 2 | L | L07, L09b, L35a | The schema, the check of R-406, the four operations of `send_card`, the package with every block and control of R-402 and R-403 but `map`, `board`, `tree`, `drawing` and `timer`, cards and pages on both apps, `local` and `ask`, states, largest text. `table`, `progress` and `trip` of `send_card` drawn by the kit. The run card and the comparison of L89d and the cards of L91a are views |
+| L90b, kept and live | 3 | L | L90a, L19a, L24 | Sources and `view.changed`, `record`, the five blocks left, keeping, Home, the drawing of the widget and of the Mac window (their targets are L25c's and L35b's, Phase 5), versions, "Simpler", sharing, the bot's own examples, the model's look |
+| E23, the closed page | 4 | S | L90a | The proof of R-422 on devices, or a no |
+| L90c, the free page | 5 | M | L90b, E23 | R-421 to R-425 |
+
+L41b's page becomes a view with the source `system`; the lane keeps the screen "Systems", the steps behind forms and
+buttons and the pictures a step draws, falls to size S, needs L41a and L90b, and moves from Phase 4 to Phase 3
+behind L41a, so that a stock picker on paper is in the gate "Daily". L24's views of a tracker and L25b's "tracker
+views" are views of the kit; L25c's widget target gains the kept view, in Phase 5. L35a's panel beside the chat
+takes a view as it takes a computer. In the first version he uses (Phase 2) he has: any answer as a card or a page
+that looks drawn, on both apps, changed in place; Today's card and the run card of a task as views; a quiz, a
+decision with sliders and a comparison. Kept and live views, the tracker, the trip and the table plan come in Phase
+3, kept on the bot and on Home; the comparison of a taught search over sites with L89d in Phase 4; the widget of
+a kept view and its own window on the Mac in Phase 5.
+
+**R-428. What the lanes in work hold in place now** is `CHANGES.md`, entry 300, with the text for each of L05,
+L07, L09a, L11 and the lane of the new look. In short: no payload of a card names how it looks; the card framework
+draws a kind it does not know as its fallback text and lets one module draw nested blocks; a tool result can carry
+one picture; the bot's look is the one source of its colour; `Look` stays a package that a second package can use,
+with the mark shut away from it; the kinds of `send_card` are an open list in code.
+
+**R-429. What was weighed and left out, and what is not yet known.** HTML or a web view for ordinary pages: every
+card would be a place to imitate the sheet, and no two would look alike. A layout language for bots (stacks,
+paddings, colours): a weak model makes ugly things with it and a strong one inconsistent ones. A block for every
+case (recipe, habit, budget): the twelve compose them. Script inside a view: the four taps cover what the examples
+need. Letting the bot type its own totals with a check afterwards: R-405 is cheaper and cannot be wrong. Not known
+until built: whether the helper can draw the package off screen fast enough for R-408 (a measure of L90b, with a
+budget of 2 seconds); whether twelve blocks hold for a year of his wishes (each wish that falls to rung 2 or 3 of
+R-421 is counted, and three of a kind are a case for a block); and whether E23 passes.
 
 ## 28. What the bots do unasked, and when they speak
 
