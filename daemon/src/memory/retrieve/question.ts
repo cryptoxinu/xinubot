@@ -13,6 +13,8 @@ export interface Question {
   terms: string[];
   /** Of these, the ones that few enough rows hold to say something alone. */
   telling: string[];
+  /** And the ones that do so two at a time. */
+  paired: string[];
   /** Days that it names. */
   days: string[];
   /** People and things it names, each with its other names. */
@@ -100,21 +102,19 @@ function rarest(r: Reader, stems: Stems, text: string): { word: string; rows: nu
     .sort((a, b) => a.rows - b.rows);
 }
 
-/** A word that stands in more rows than this says nothing alone: in five, or in one of `COMMON`. */
+/** Few enough rows hold a word for it to say something alone: five, or one row in so many. */
 const FEW = 5;
-const COMMON = 250;
-/** Of so many of the rarest words, any two together say something. */
+const ALONE = 250;
+/** With another one of the six rarest it does when this share of the rows holds it at most. */
 const PAIRED = 6;
-const manyRows = (r: Reader): number =>
-  Math.max(
-    FEW,
-    Number(
-      r
-        .prepare(
-          'SELECT (SELECT coalesce(max(n), 0) FROM facts) + (SELECT coalesce(max(n), 0) FROM chunks) AS n',
-        )
-        .get()?.['n'],
-    ) / COMMON,
+const TOGETHER = 10;
+const rowsIn = (r: Reader): number =>
+  Number(
+    r
+      .prepare(
+        'SELECT (SELECT coalesce(max(n), 0) FROM facts) + (SELECT coalesce(max(n), 0) FROM chunks) AS n',
+      )
+      .get()?.['n'],
   );
 const ISO = /\b\d{4}-\d{2}-\d{2}\b/g;
 
@@ -124,12 +124,14 @@ export function questionOf(
   q: { text: string; previous?: string; space: string; today: Day; more?: readonly string[] },
 ): Question {
   const text = absolute(q.text, q.today);
-  const all = `${text} ${(q.previous ?? '').slice(-PREVIOUS_CHARS)}`;
-  const terms = rarest(r, stems, all.replace(ISO, ' '));
-  const most = manyRows(r);
+  const read = `${text} ${(q.previous ?? '').slice(-PREVIOUS_CHARS)}`;
+  const terms = rarest(r, stems, read.replace(ISO, ' ')).slice(0, MOST_TERMS);
+  const all = rowsIn(r);
+  const held = (share: number): string[] =>
+    terms.filter((t) => t.rows <= Math.max(FEW, all / share)).map((t) => t.word);
   return {
-    ...{ terms: terms.slice(0, MOST_TERMS).map((t) => t.word), ...namesIn(r, all, q.space) },
-    telling: terms.slice(0, MOST_TERMS).flatMap((t) => (t.rows <= most ? [t.word] : [])),
+    ...{ terms: terms.map((t) => t.word), ...namesIn(r, read, q.space) },
+    ...{ telling: held(ALONE), paired: held(TOGETHER).slice(0, PAIRED) },
     days: [...new Set(text.match(ISO) ?? [])],
     ...{ predicates: stems.predicates(q.text, q.more), range: rangeIn(q.text, q.today) },
   };
@@ -143,8 +145,8 @@ export interface Search {
 
 /**
  * The searches of one question, the narrowest first. With a known name: what holds the name and any other word or a
- * synonym of what is asked, then what holds the name. Then the words alone: a row counts when
- * it holds a rare one, or two. One common word in two texts says nothing, "website copy" does.
+ * synonym of what is asked, then what holds the name. Then the words alone: a row counts when it holds a rare
+ * one, or two. One common word in two texts says nothing, "website copy" does.
  */
 export function searches(q: Question, rare = true): Search[] {
   const own = new Set(q.names.flatMap((n) => n.all).flatMap(wordsOf));
@@ -157,10 +159,9 @@ export function searches(q: Question, rare = true): Search[] {
   ];
   const either = (words: readonly string[]): string => [...words.map(quoted), ...others].join(' OR ');
   const near = either([...q.terms.filter((t) => !own.has(t)), ...asked.flatMap((p) => p.words)]);
-  const few = q.terms.slice(0, PAIRED).map(quoted);
-  const pairs = few.flatMap((a, i) => few.slice(i + 1).map((b) => `(${a} AND ${b})`));
-  const [two, any] = [[...q.telling.map(quoted), ...pairs, ...others].join(' OR '), either(q.terms)];
-  const alone = rare ? (two === '' ? '' : `(${two}) AND (${any})`) : any;
+  const few = q.paired.map(quoted);
+  const pairs = few.slice(0, -1).map((a, i) => `(${a} AND (${few.slice(i + 1).join(' OR ')}))`);
+  const alone = rare ? [...q.telling.map(quoted), ...pairs, ...others].join(' OR ') : either(q.terms);
   return [
     ...(names !== '' && near !== '' ? [{ match: `(${names}) AND (${near})`, loose: false }] : []),
     ...(names === '' ? [] : [{ match: names, loose: false }]),

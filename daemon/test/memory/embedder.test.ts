@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { EmbedderChild, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
 import { LOAD_MARK, VectorKeeper } from '../../src/memory/embed/keeper.ts';
+import { CachedVectors } from '../../src/memory/embed/text-vectors.ts';
 import { profileFor, tied } from '../../src/memory/embed/sandbox.ts';
 import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
 import type { Clock } from '../../src/ports.ts';
@@ -262,4 +263,35 @@ test('embedder.orphan: the program ends with the daemon, also when that is kille
   const gone = new Promise((go) => child.once('exit', (_, signal) => go(signal)));
   child.kill('SIGKILL');
   assert.equal(await gone, 'SIGKILL');
+});
+
+test('embedder.text_vectors: another part gets vectors of its texts in time or none, and each line is made once', async () => {
+  const clock = new FakeClock();
+  const embedder = new FakeEmbedder();
+  const vectors = new CachedVectors({ clock, embedder: () => embedder });
+  const lines = ['books a table', 'draws a chart', 'books a table'];
+  const first = await vectors.of(['a table for two', ...lines], 50);
+  assert.deepEqual(
+    first,
+    ['a table for two', ...lines].map((x) => embedder.of(x)),
+  );
+  assert.deepEqual(embedder.asked, ['a table for two', 'books a table', 'draws a chart']);
+  embedder.asked = [];
+  await vectors.of(['a chart of sales', ...lines], 50);
+  assert.deepEqual(embedder.asked, ['a chart of sales']);
+
+  const { answer } = embedder;
+  embedder.answer = () => new Promise(() => undefined);
+  const late = vectors.of(['something new', ...lines], 50);
+  await clock.advance(50);
+  assert.equal(await late, null);
+  assert.equal((await vectors.of(lines, 50))?.length, 3, 'what is there needs no program');
+  embedder.answer = () => Promise.reject(new Error('it sleeps'));
+  assert.equal(await vectors.of(['something new'], 50), null);
+  // Another model has other vectors.
+  embedder.answer = answer;
+  embedder.model = 2;
+  embedder.asked = [];
+  await vectors.of(lines, 50);
+  assert.equal(embedder.asked.length, 2);
 });

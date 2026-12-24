@@ -22,6 +22,7 @@ import { readJson } from '../tools/stored.ts';
 import { TOLD, toldBy, underAnswer } from './after-run.ts';
 import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
+import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
@@ -62,6 +63,8 @@ declare module '../host.ts' {
     memoryService: MemoryService;
     retriever: Retriever;
     embedder: Embedder;
+    /** For another part that asks how alike short texts are (L27a). */
+    textVectors: TextVectors;
     /** For text that other parts hold and want found (R-173). */
     indexer: Indexer;
     /** L34. */
@@ -253,6 +256,7 @@ function build(h: Host, o: MemoryOptions) {
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });
   h.provide('retriever', retriever);
   h.provide('embedder', awake);
+  h.provide('textVectors', new CachedVectors({ clock, embedder: () => awake }));
   h.provide('indexer', documents);
   h.extend('proposals', (q) =>
     q.addApplier(
