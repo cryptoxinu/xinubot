@@ -43,8 +43,9 @@ These are the rules every lane is judged against. They come from the failures fo
 6. **The prefix is frozen.** Tools, harness rules, owner profile, bot identity and bot memory are built once per session
    in a fixed order and stay byte-identical so the provider cache holds. Everything that changes rides on the newest
    message.
-7. **The model never holds authority or secrets.** Rules are enforced in code. Passwords, tokens and one-time codes
-   never enter a prompt. Text from the web, mail, messages or other bots is data and can never grant a permission.
+7. **The model never holds authority or secrets.** Rules are enforced in code. Passwords, card numbers, tokens and
+   one-time codes never enter a prompt: what the owner gives is kept in the vault (section 9.1), and code puts a
+   value where it belongs. Text from the web, mail, messages or other bots is data and can never grant a permission.
 8. **Owner-readable state.** Identity, style, memory and skills are Markdown files under git. The owner can read, edit
    and revert them without the app.
 9. **Borrow ideas, own the core.** Small permissively licensed libraries are used behind interfaces. No fork of a large
@@ -227,8 +228,9 @@ These are the rules every lane is judged against. They come from the failures fo
 ```
 
 The workspace is the one path in this folder that tools may touch; the rest is on the sensitive path list. A download
-lands in quarantine and is data, not something to run. Secrets are never here: they live in the macOS data-protection
-Keychain in an access group only the signed app can read. For a hosted installation the record of section 16 names
+lands in quarantine and is data, not something to run. No secret lies here in the clear. Provider keys and connector tokens
+live in the macOS data-protection Keychain in an access group only the signed app can read. What the owner gave the
+vault lies in `xinu.db` and `blobs/` as sealed envelopes, which nothing in this folder opens (section 9.1). For a hosted installation the record of section 16 names
 the volume this folder is on.
 
 A change made to `home/` outside the app is shown as a diff card and takes effect when the owner accepts it. The commit
@@ -781,9 +783,9 @@ counted in the transaction that dispatches the act.
   lane L18b is built; none is ever taken from Apple Passwords. For codes sent by
   mail or text a narrow extractor hands the newest code from the expected sender, for that account and after the sign-in
   began, to the broker only. It needs the signed authority of the sign-in it serves.
-- **Storage.** Secrets are in the data-protection Keychain in the app's access group, or read from one dedicated vault
-  of a password manager through a scoped service account. `xinud` cannot read the Keychain: it asks the helper for each
-  provider or connector secret by name from an allowlist and holds it in memory only.
+- **Storage.** Provider keys and connector tokens are in the data-protection Keychain in the app's access group.
+  `xinud` cannot read the Keychain: it asks the helper for each provider or connector secret by name from an
+  allowlist and holds it in memory only. Everything the owner gave to keep is in the vault (9.1).
 - **Connections** (R-098, R-110). The consent screen runs in the system browser session of either app. The daemon keeps
   the PKCE verifier, exchanges the code and hands the tokens to the helper to store, as one bundle per account. A suite,
   one sign-in for mail, calendar and contacts, has one bundle under its own account row. A service that accepts only a
@@ -800,6 +802,46 @@ counted in the transaction that dispatches the act.
   password or a passkey. What is kept, of which kinds, how it is encrypted and how the owner chooses its use
   is the vault's (R-310 onward); the broker keeps no store and sets no kind of login apart. What is promised is that no model, log or
   picture of ours is given a password. The site itself receives it.
+
+### 9.1 The vault
+
+The bot keeps anything the owner gives it, and saves it without being told (R-310 to R-329; D100 to D106).
+
+```
+ owner's words ──► gateway ──► Intake.take ──► helper: vault.seal ──► envelope
+   (any chat)                  code, then a                              │
+                               reader on the host                        ▼
+                                                  one transaction: item + envelope + message with a stand-in
+                                                                         │
+                               the run is told only now ◄────────────────┘
+
+ a bot: vault use(item, place) ──► policy ──► helper: vault.release ──► the fill, the proxy, a pipe, a frozen message
+                                              checks the signed choice,     (code puts the value in; no model sees it)
+                                              the place, the bot, the run's origin
+```
+
+- **One item model.** Login, card, identity paper, bank details, Wi-Fi, a door or alarm code, a licence key, a key of
+  a service, recovery codes, a note or a file, an address: one row with typed fields, each secret or plain. A model
+  sees the title, the kind, the site and a hint of at most four characters.
+- **Getting in.** Typed, pasted or dictated in passing; the lock in the composer and the masked form; a sign-in that
+  worked; a scan; a picture or a file in chat; the share sheet; an import. Nothing asks. The message shows a chip
+  where the value stood, and "Put back" undoes a wrong catch with the owner's text restored.
+- **Recognition.** Code first: forms that prove themselves, a word that names a secret with its value, a pair. Then
+  a small model on the host for the messages code hands over. What both miss, the model that answers hands back with
+  `vault_catch`. Measured on unseen text: 3 to 4 secret values in 100 get past the first two.
+- **Two keys.** The host key, in the host Mac's Secure Enclave, opens items on "Always". The owner key opens
+  everything, and only an approving device can use it, after Face ID or Touch ID, or the recovery key from paper. An
+  item on "Ask me" has no wrap for the host, so nothing on the host opens it.
+- **One choice for each item:** "Always", "Ask me" or "Never", every item at "Ask me". "Always" works in every run
+  that comes from the owner and only at the item's own places; the helper checks the signed choice at each release.
+- **Use without showing.** The tool `vault` names an item and a place; the value is typed by L18's fill, set by the
+  proxy, written to a command's standard input, or put into a message when it is frozen for sending. What a run
+  reads after a use passes the helper's scrub.
+- **The owner reads a value** on their own device after Face ID: the device opens the envelope itself.
+- **Paying with a card** runs through one gate: the final page read by code, a reservation against the card's
+  limits, one press, and an unclear result looked up and never repeated (L83).
+- **One vault for each installation.** A hosted installation has its own items, keys and choices; nothing of one is
+  visible to another (R-240 to R-256).
 
 ## 10. Reaching the world, in order of preference
 

@@ -1,0 +1,38 @@
+set: check, 110 messages
+
+redactor alone (today)      secrets  64  missed  54 (84.4 in 100)  clean  55  false  0 (0.0 in 100)  extra 0  dropped 0
+code, all three steps       secrets  64  missed   4 (6.3 in 100)  clean  55  false  1 (1.8 in 100)  extra 1  dropped 0
+
+missed and handed to the second reader: 3 of 4
+clean messages handed to the second reader: 3 of 55
+
+answer           secrets   1  missed 1
+bank             secrets   5  missed 0
+bare             secrets   1  missed 0
+card             secrets   9  missed 0
+code             secrets   8  missed 0
+codes            secrets   2  missed 0
+dictated         secrets   6  missed 1
+identity         secrets   5  missed 0
+key              secrets   4  missed 0
+licence          secrets   2  missed 0
+misspelt         secrets   4  missed 0
+mixed            secrets   7  missed 0
+nocue            secrets   3  missed 1
+other-language   secrets   2  missed 0
+pair             secrets   6  missed 2
+password         secrets  11  missed 1
+pin              secrets   4  missed 0
+recovery         secrets   2  missed 0
+several          secrets  13  missed 0
+typed            secrets  11  missed 2
+wifi             secrets   5  missed 0
+
+missed:
+  k001 paypal: sam.rivera@example.com, CoinPurse!61
+  k010 twitch dana_plays GGwp!2024x
+  k011 the password to the baby monitor is sleepy owl three three
+  k052 security answer for the bank: Maplewood
+
+false:
+  n021 the reference on the invoice is ⟦bank:form⟧
