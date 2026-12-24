@@ -1,0 +1,178 @@
+import Foundation
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuVerify
+
+public enum DaemonError: Error, Equatable {
+  /// The answer was not signed by the pinned key.
+  case notVerified
+  /// The host answers and the daemon does not.
+  case down
+  /// Signed by the pinned key, so it may be believed.
+  case refused(ErrorBody)
+  /// A refusal that nobody signed. It never wipes anything.
+  case unsigned(ErrorBody)
+  /// The clocks differ by this many seconds.
+  case clock(Int)
+  /// The pinned key signed the greeting, and the versions do not meet.
+  case tooOld(LinkState.TooOld)
+  case unreadable
+
+  public var body: ErrorBody? {
+    if case .refused(let body) = self { body } else { nil }
+  }
+
+  public var code: ErrorCode? { body?.code }
+}
+
+/// Signs each request as it is sent, with a fresh time and nonce, and checks each answer against the pinned key.
+struct Daemon: Sendable {
+  let transport: any Transport
+  let signer: any DeviceSigner
+  /// The device id; while pairing, the id of the claimed key.
+  let deviceId: String
+  let daemonPub: String
+  var epoch: Int?
+  var now: @Sendable () -> Date = { Date() }
+
+  static let prefix = "/v1"
+
+  /// Sends nothing but a random number and the versions of this app. Throws unless the pinned key signed it, and then
+  /// when the versions do not meet.
+  func hello() async throws {
+    let answer = try await Self.hello(transport)
+    guard answer.daemonPub == daemonPub else { throw DaemonError.notVerified }
+    if let side = answer.tooOld { throw DaemonError.tooOld(side) }
+  }
+
+  /// The answer with the key that signed it, checked against itself only.
+  static func hello(_ transport: any Transport) async throws -> HelloAnswer {
+    let nonce = Wire.nonce()
+    let body = try JSONEncoder().encode(HelloRequest(nonce: nonce, protocol: .own))
+    let answer = try await transport.send(
+      WireRequest(method: "POST", path: prefix + "/hello", headers: json, body: body))
+    if (502...504).contains(answer.status) { throw DaemonError.down }
+    // Too many at once, for one. Nothing private was sent, and the next try asks again.
+    if answer.status != 200,
+      let error = try? JSONDecoder().decode(ErrorBody.self, from: answer.body)
+    {
+      throw DaemonError.unsigned(error)
+    }
+    guard answer.status == 200,
+      let hello = try? JSONDecoder().decode(HelloAnswer.self, from: answer.body),
+      verifySignature(
+        Wire.hello(nonce: nonce, protocol: hello.protocol, refused: hello.refused),
+        hello.signature, hello.daemonPub)
+    else { throw DaemonError.notVerified }
+    return hello
+  }
+
+  private static let json = ["Content-Type": "application/json"]
+
+  func get<A: Decodable>(_ path: String, as type: A.Type = A.self) async throws -> A {
+    try read(await send("GET", path))
+  }
+
+  func call<A: Decodable>(
+    _ method: String, _ path: String, _ body: some Encodable, as type: A.Type = A.self
+  ) async throws -> A {
+    try read(await send(method, path, Self.bytes(body), mutation: true))
+  }
+
+  /// The daemon keeps a digest of each operation, so a repeat has to be the same bytes, also after the app was started
+  /// again. Without sorted keys their order changes with each start.
+  static func bytes(_ body: some Encodable) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return try encoder.encode(body)
+  }
+
+  private func read<A: Decodable>(_ data: Data) throws -> A {
+    do { return try JSONDecoder().decode(A.self, from: data) } catch {
+      throw DaemonError.unreadable
+    }
+  }
+
+  func send(
+    _ method: String, _ path: String, _ body: Data = Data(), type: String = "application/json",
+    mutation: Bool = false
+  ) async throws -> Data {
+    let (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
+    let answer = try await transport.send(request)
+    let genuine = verifySignature(
+      Wire.answer(nonce: nonce, status: answer.status, bodyDigest: sha256Hex(answer.body)),
+      answer.headers["x-xinu-daemon-sig"] ?? "", daemonPub)
+    if (200..<300).contains(answer.status) {
+      guard genuine else { throw DaemonError.notVerified }
+      return answer.body
+    }
+    guard let error = try? JSONDecoder().decode(ErrorBody.self, from: answer.body) else {
+      throw (502...504).contains(answer.status) ? DaemonError.down : DaemonError.notVerified
+    }
+    if genuine { throw DaemonError.refused(error) }
+    // A time from before the daemon's start is refused in the same way. Then the clocks agree, and the next try is good.
+    if error.code == .unauthenticated, case .integer(let time)? = error.details?["now"] {
+      let seconds = Int(time) / 1000 - now().millis / 1000
+      if abs(seconds) > 60 { throw DaemonError.clock(seconds) }
+    }
+    throw DaemonError.unsigned(error)
+  }
+
+  func signed(
+    _ method: String, _ path: String, _ body: Data, type: String = "application/json",
+    mutation: Bool
+  ) throws -> (WireRequest, nonce: String) {
+    let nonce = Wire.nonce()
+    let time = now().millis
+    let digest = sha256Hex(body)
+    let path = Self.prefix + path
+    let text = Wire.request(
+      method: method, path: path, bodyDigest: digest, time: time, nonce: nonce,
+      deviceId: deviceId, epoch: mutation ? epoch : nil)
+    var headers = [
+      "X-Xinu-Device": deviceId, "X-Xinu-Time": String(time), "X-Xinu-Nonce": nonce,
+      "X-Xinu-Body": digest, "X-Xinu-Sig": try signer.sign(Data(text.utf8)),
+    ]
+    if !body.isEmpty { headers["Content-Type"] = type }
+    if mutation, let epoch { headers["X-Xinu-Epoch"] = String(epoch) }
+    return (WireRequest(method: method, path: path, headers: headers, body: body), nonce)
+  }
+
+  /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
+  func stream(
+    epoch: Int, after: Int, speaking range: ProtocolRange = .own
+  ) async throws -> any Socket {
+    let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
+    let socket = try await transport.open(request)
+    // A wait on a socket ends only when that is closed, also for a caller that was cancelled.
+    return try await withTaskCancellationHandler {
+      try await prove(socket, nonce, epoch: epoch, after: after, speaking: range)
+    } onCancel: {
+      socket.close()
+    }
+  }
+
+  private func prove(
+    _ socket: any Socket, _ nonce: String, epoch: Int, after: Int, speaking range: ProtocolRange
+  ) async throws -> any Socket {
+    do {
+      let frame = try JSONDecoder().decode(
+        StreamChallenge.self, from: Data(try await socket.receive().utf8))
+      let proof = Wire.answer(nonce: nonce, status: 101, bodyDigest: sha256Hex(Data()))
+      guard verifySignature(proof, socket.header("x-xinu-daemon-sig") ?? "", daemonPub) else {
+        throw DaemonError.notVerified
+      }
+      let text = Wire.stream(
+        challenge: frame.challenge, epoch: epoch, after: after, protocol: range)
+      let hello = StreamHello(
+        epoch: epoch, after: after, protocol: range, signature: try signer.sign(Data(text.utf8)))
+      try await socket.send(String(decoding: JSONEncoder().encode(hello), as: UTF8.self))
+      return socket
+    } catch {
+      socket.close()
+      throw error
+    }
+  }
+}

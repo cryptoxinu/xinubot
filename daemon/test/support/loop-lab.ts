@@ -103,6 +103,8 @@ export interface LoopOptions extends EngineOptions {
   extend?: (h: Host) => void;
   /** How many sign-ins a provider has, when it is not one. */
   signIns?: Record<string, number>;
+  /** The names of the limits that the sign-ins of every provider draw on, one for each. */
+  allowances?: string[];
 }
 
 /** The real store, engine, model layer and agent loop, with a scripted provider and, unless given, a policy that asks. */
@@ -210,7 +212,10 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
           tx.prepare(
             `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
              VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-          ).run([profileOf(slug, n), JSON.stringify({ provider })]);
+          ).run([
+            profileOf(slug, n),
+            JSON.stringify({ provider: { ...provider, allowance: o.allowances?.[n] } }),
+          ]);
       }
       o.prepare?.(tx);
     },

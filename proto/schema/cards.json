@@ -19,6 +19,7 @@
         "proposal",
         "grant_renewal",
         "notice",
+        "model_picker",
         "view"
       ]
     },
@@ -421,6 +422,54 @@
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
       }
     },
+    "ModelRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 128 },
+        "profile": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PickerOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "label"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ModelRef" },
+        "label": { "type": "string" }
+      }
+    },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone"] },
+    "ModelPickerChange": {
+      "description": "A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest", "lines"],
+      "properties": {
+        "id": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ModelPickerCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope", "title", "current", "options", "actions"],
+      "properties": {
+        "role": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+        "scope": {
+          "type": "string",
+          "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+        },
+        "title": { "type": "string" },
+        "current": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/PickerOption" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/ModelPickerAction" } },
+        "change": { "$ref": "#/$defs/ModelPickerChange" }
+      }
+    },
     "ViewCard": {
       "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
       "type": "object",
@@ -448,6 +497,7 @@
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
     "notice": { "$ref": "#/$defs/NoticeCard" },
+    "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
     "view": { "$ref": "#/$defs/ViewCard" }
   }
 }

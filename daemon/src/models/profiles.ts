@@ -1,22 +1,42 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import type { ConfiguredModel, ConfiguredProvider, ModelRef, Wire } from './types.ts';
+import {
+  type ConfiguredModel,
+  type ConfiguredPlan,
+  type ConfiguredProvider,
+  type ModelRef,
+  PLAN_RUNTIMES,
+  type PlanRuntime,
+  type Wire,
+} from './types.ts';
 
 /** One sign-in at a provider: a row of `accounts` of kind `provider`, with `config.provider` as its settings. */
-export interface Profile {
+export type Profile = EndpointProfile | PlanProfile;
+interface SignIn {
   provider: string;
   profile: string;
-  wire: Wire;
-  baseUrl: string;
-  auth: 'api_key' | 'none';
-  keyName: string;
   models: ConfiguredModel[];
+  /** What the owner calls the limit it draws on; null when they did not say. */
+  allowance: string | null;
   paused: boolean;
   signInLost: boolean;
   /** Counts the changes of the row, and those of what its key stands for. */
   rev: number;
   binding: number;
+}
+/** An address that the daemon itself asks, with a key or without one. */
+export interface EndpointProfile extends SignIn {
+  kind: 'endpoint';
+  wire: Wire;
+  baseUrl: string;
+  auth: 'api_key' | 'none';
+  keyName: string;
+}
+/** The owner's plan at a vendor. Only the vendor's own program uses it, so there is nothing here to send a request with. */
+export interface PlanProfile extends SignIn {
+  kind: 'plan_login';
+  runtime: PlanRuntime;
 }
 
 /** Where each vendor itself answers. */
@@ -25,6 +45,7 @@ export const OWN_ADDRESS: Partial<Record<Wire, string>> = {
   openai: 'https://api.openai.com/v1',
   google: 'https://generativelanguage.googleapis.com/v1beta',
 };
+const PLAN_FIELDS: readonly string[] = ['slug', 'kind', 'runtime', 'models', 'allowance'];
 const WIRES: readonly string[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -65,23 +86,40 @@ interface AccountRow {
 }
 
 function readProfile(row: AccountRow): Profile {
-  const c: Partial<Record<keyof ConfiguredProvider, unknown>> =
+  const c: Partial<Record<keyof ConfiguredProvider | keyof ConfiguredPlan, unknown>> =
     (row.config as { provider?: object } | null)?.provider ?? {};
-  const { slug, wire, baseUrl, auth = 'api_key', keyName, models = [] } = c;
+  const { slug, kind, wire, baseUrl, auth = 'api_key', keyName, models = [], allowance = null } = c;
   if (typeof slug !== 'string' || !SLUG.test(slug)) return bad('the slug is not valid');
+  if (allowance !== null && (typeof allowance !== 'string' || !SLUG.test(allowance)))
+    return bad('the name of the allowance is not valid');
+  const signIn: SignIn = {
+    ...{ provider: slug, profile: row.id, allowance },
+    models: Array.isArray(models) ? models.map(readModel) : [],
+    ...{ paused: row.paused, signInLost: row.state === 'needs_sign_in' },
+    ...{ rev: row.rev, binding: row.binding },
+  };
+  if (kind === 'plan_login') {
+    const more = Object.keys(c).filter((k) => !PLAN_FIELDS.includes(k));
+    if (more.length > 0) return bad(`a plan sign-in holds no ${more.join(', ')}`);
+    const runtime = PLAN_RUNTIMES.find((r) => r === c.runtime);
+    if (runtime === undefined) return bad('there is no such program for a plan sign-in');
+    if (signIn.models.length === 0) return bad('a plan sign-in needs the models that it offers');
+    return { ...signIn, kind, runtime };
+  }
+  if (kind !== undefined && kind !== 'endpoint') return bad('there is no such kind of sign-in');
   if (typeof wire !== 'string' || !WIRES.includes(wire)) return bad('there is no such wire format');
   if (auth !== 'api_key' && auth !== 'none') return bad('auth is api_key or none');
   const address = typeof baseUrl === 'string' ? baseUrl : OWN_ADDRESS[wire as Wire];
   if (address === undefined) return bad('a compatible endpoint needs a base address');
   return {
-    ...{ provider: slug, profile: row.id, wire: wire as Wire, baseUrl: checkedAddress(address), auth },
+    ...{ ...signIn, kind: 'endpoint', wire: wire as Wire, baseUrl: checkedAddress(address), auth },
     keyName: typeof keyName === 'string' ? keyName : `provider.${slug}.${row.id}`,
-    models: Array.isArray(models) ? models.map(readModel) : [],
-    ...{ paused: row.paused, signInLost: row.state === 'needs_sign_in' },
-    ...{ rev: row.rev, binding: row.binding },
   };
 }
 
+/** What a request to it reaches: an address, or the program of a plan. */
+const placeOf = (p: Profile): string =>
+  p.kind === 'plan_login' ? `plan:${p.runtime}` : `${p.wire} ${p.baseUrl}`;
 /** Reads the profiles from the database each time, so that a change counts from the next attempt. */
 export class Profiles {
   readonly #store: () => Store;
@@ -111,10 +149,11 @@ export class Profiles {
           ...{ id, config, paused: row['paused'] === 1, state: String(row['state']) },
           ...{ rev: Number(row['rev']), binding: Number(row['binding']) },
         });
-        if (!this.#released.includes(p.wire)) bad(`the adapter for ${p.wire} is not released`);
+        if (p.kind === 'endpoint' && !this.#released.includes(p.wire))
+          bad(`the adapter for ${p.wire} is not released`);
         // One slug is one bill: prices, credit and use are kept by it.
         const first = profiles.find((x) => x.provider === p.provider);
-        if (first !== undefined && (first.wire !== p.wire || first.baseUrl !== p.baseUrl))
+        if (first !== undefined && placeOf(first) !== placeOf(p))
           bad(`${p.provider} already stands for another address, so this one needs a slug of its own`);
         profiles.push(p);
       } catch (e) {
@@ -125,8 +164,10 @@ export class Profiles {
   }
 
   /** The one address of a provider. */
-  endpoint = (provider: string): string | null =>
-    this.read().profiles.find((p) => p.provider === provider)?.baseUrl ?? null;
+  endpoint = (provider: string): string | null => {
+    const p = this.read().profiles.find((x) => x.provider === provider);
+    return p?.kind === 'endpoint' ? p.baseUrl : null;
+  };
 
   /** The profile that a reference means. */
   find(ref: ModelRef): Profile | null {

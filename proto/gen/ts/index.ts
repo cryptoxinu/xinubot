@@ -163,6 +163,7 @@ export type Subject = ContactSubject | ConversationSubject | SiteSubject | Folde
 export interface SignedAttachment {
   name: string;
   sha256: string;
+  size?: number;
 }
 
 export interface MailReplyTo {
@@ -1518,6 +1519,7 @@ export interface DeviceChanged {
   device: DeviceRecord;
   change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped";
   proof?: Proof;
+  entry?: ClientEntry;
 }
 
 /** To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host. */
@@ -1562,7 +1564,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "view";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "view";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1796,6 +1798,36 @@ export interface NoticeCard {
   actions: NoticeAction[];
 }
 
+export interface ModelRef {
+  provider: string;
+  model: string;
+  profile?: string;
+}
+
+export interface PickerOption {
+  ref: ModelRef;
+  label: string;
+}
+
+export type ModelPickerAction = "set" | "change_for_everyone";
+
+/** A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot. */
+export interface ModelPickerChange {
+  id: string;
+  digest: Sha256;
+  lines: string[];
+}
+
+export interface ModelPickerCard {
+  role: "talk" | "write_out" | "background" | "vision";
+  scope: "message" | "thread" | "automation" | "bot" | "space" | "everyone";
+  title: string;
+  current: string;
+  options: PickerOption[];
+  actions: ModelPickerAction[];
+  change?: ModelPickerChange;
+}
+
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
 export interface ViewCard {
   viewId: ViewId;
@@ -1863,6 +1895,13 @@ export interface SnapshotQuery {
   part?: string;
 }
 
+/** A run that has not ended, as run.state tells it. */
+export interface SnapshotRun {
+  threadId: ThreadId;
+  startedAt: Millis;
+  run: RunStateChanged;
+}
+
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -1875,6 +1914,7 @@ export interface Snapshot {
   bots: BotRecord[];
   inbox: InboxChanged;
   cards: CardRecord[];
+  runs: SnapshotRun[];
   state: OwnerStateEntry[];
   next: string | null;
 }
@@ -2615,6 +2655,54 @@ export interface ModelsQuery {
   provider: Slug;
   spaces: string;
   profile?: AccountId;
+}
+
+export type ModelRole = "talk" | "write_out" | "background" | "vision";
+
+export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" | "everyone";
+
+/** An ordered chain of refs and the switching mode for it (L40). An absent choice means clear. */
+export interface Selection {
+  refs: ModelRef[];
+  mode: "fixed" | "balanced";
+  headroomPct?: number;
+}
+
+export interface ModelChoiceQuery {
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  space?: string;
+}
+
+/** Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`). */
+export interface ModelChoiceRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  choice?: Selection;
+}
+
+/** What a choice for every bot would do, or what taking it away would do when `choice` is left out. */
+export interface EveryonePreviewRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice?: Selection;
+  keepPerBot: boolean;
+}
+
+/** Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed. */
+export interface EveryoneApplyRequest {
+  clientOpId: ClientOpId;
+  id: string;
+  digest: Sha256;
+}
+
+/** Takes back the change with this id, once. The daemon holds what was there before. */
+export interface EveryoneUndoRequest {
+  clientOpId: ClientOpId;
+  id: string;
 }
 
 export interface ModelInfo {
@@ -3458,6 +3546,7 @@ export type CardRecord =
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
+  | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
   | (CardFields & { kind: "view"; body: ViewCard });
 
 /** The events that are stored in `events`. */
@@ -3617,6 +3706,12 @@ export const ROUTES = {
   "GET /models": {"method":"GET","path":"/models","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /prices": {"method":"GET","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /prices": {"method":"POST","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/choice": {"method":"GET","path":"/models/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /models/choice": {"method":"POST","path":"/models/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/preview": {"method":"POST","path":"/models/everyone/preview","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/apply": {"method":"POST","path":"/models/everyone/apply","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/undo": {"method":"POST","path":"/models/everyone/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/usage": {"method":"GET","path":"/models/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},

@@ -1,7 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import { mount } from '../routes.ts';
+import { type RouteInput, mount } from '../routes.ts';
 import type { Catalogue } from './catalogue.ts';
 import { type PriceBook, type PriceRow, type PriceSet, readPriceEntry } from './prices.ts';
 import { type Profile, type Profiles, SLUG } from './profiles.ts';
@@ -30,11 +30,11 @@ const shown = (r: PriceRow): JsonObject => ({
 
 export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts): void {
   mount<
-    { provider: string; spaces: string; profile?: string },
+    RouteInput<unknown, { provider: string; spaces: string; profile?: string }>,
     { models: ModelInfo[]; suggested: JsonObject[] }
   >('GET /models', {
     // One profile alone: the list of another says nothing about this key, nor can this key use it.
-    async prepare({ provider, profile }): Promise<Profile> {
+    async prepare({ query: { provider, profile } }): Promise<Profile> {
       const p = profiles.find({ provider, model: '', ...(profile === undefined ? {} : { profile }) });
       if (p === null) throw new XinuError('not_found', `there is no such profile in use for ${provider}`);
       try {
@@ -45,7 +45,7 @@ export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts
       }
       return p;
     },
-    handle(_t, { provider, spaces }, _c, prepared) {
+    handle(_t, { query: { provider, spaces } }, _c, prepared) {
       const asked = [...new Set(spaces.split(',').map((s) => s.trim()))];
       if (asked.some((s) => !SLUG.test(s)))
         throw new XinuError('invalid_argument', 'a space is not named rightly');
@@ -56,7 +56,7 @@ export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts
     },
   });
 
-  mount<unknown, JsonObject>('GET /prices', {
+  mount<RouteInput, JsonObject>('GET /prices', {
     handle() {
       const all = new Map(prices.rows().map((r) => [JSON.stringify([r.provider, r.model]), r]));
       const inForce = [...all.values()].map((r) => prices.current(r)).filter((r) => r !== null);
@@ -72,8 +72,8 @@ export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts
     },
   });
 
-  mount<{ entry: JsonObject }, JsonObject>('POST /prices', {
-    handle(t, q, c) {
+  mount<RouteInput<{ entry: JsonObject }>, JsonObject>('POST /prices', {
+    handle(t, { body: q }, c) {
       const sink = audit();
       if (sink === null)
         throw new XinuError('unsupported', 'a price is not taken while nothing keeps the audit log');
