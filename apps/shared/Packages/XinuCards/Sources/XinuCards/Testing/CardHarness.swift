@@ -91,7 +91,10 @@
       let view = CardFrame(
         card: fixture.card, status: CardStatus(state: fixture.card.state),
         bot: BotFace(slug: "sage", name: "Sage"), stage: stage, fullScreen: look.full)
-      guard let image = picture(view, look) else { return ["\(fixture.name): no picture"] }
+      // A busy simulator sometimes has no surface to draw on. A card that cannot be drawn fails twice.
+      guard let image = picture(view, look) ?? picture(view, look) else {
+        return ["\(fixture.name) (\(look.name)): no picture"]
+      }
       var problems: [String] = []
       if CGFloat(image.width) > width + 1 {
         problems.append("\(fixture.name) (\(look.name)): \(image.width) wide")
