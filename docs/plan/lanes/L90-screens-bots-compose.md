@@ -119,7 +119,9 @@ function registerViewSource(name, querySchema, read, changedOn): void           
     of a card (moved to the page). Everything else returns `faults`, each with the schema of its block and one
     example, and the run may send the view once more. The second failure leaves the part out with the design's note
     in its place, or sends plain text and a table when the lead is at fault. No view is drawn as the bot sent it
-    after a failure.
+    after a failure. What the owner reads about a fault is a fixed sentence of the kit in his words ("The split by
+    shop didn't add up. Ledger is checking it."); the validator's own text, a path, a code or a figure of the fault
+    goes to the bot and to the run's record and never to a screen.
 11. `send_card.help` without arguments returns the short guide, at most 700 tokens; with `blocks` the schema of each
     and two examples; with `words` the two nearest of the eight examples. The schema of `send_card` in the prefix
     grows by at most 60 tokens, and L10's measure of the prefix decides.
@@ -128,9 +130,12 @@ function registerViewSource(name, querySchema, read, changedOn): void           
     takes a colour, a font or a distance from a view.
 13. **Places.** One view gives the card (the lead and at most three more blocks, three rows a group, two controls),
     the page, the two columns of the Mac from 520 points, and the panel beside the chat. The card's foot actions are
-    the framework's (L09, rule 12).
+    the framework's (L09, rule 12). A value that stands out by the bot's word (the emphasis of R-406, point 4, and
+    a table's pick) is never cut in any place: the layout drops a meter first, then a second detail, then a column,
+    and sets the value whole at the row's end.
 14. **States** are drawn by the kit alone: waiting, old, nothing yet, a part left out, an act that waits. A view has
-    no way to draw a spinner, an error or an empty state of its own.
+    no way to draw a spinner, an error or an empty state of its own. The age an old view says is worked out by code
+    from the one time stamp its head shows ("as of 9:12" read at 9:41 is "29 minutes old"); a bot types neither.
 15. An action's label is checked against the list of signed acts in every shipped language, after look-alike
     characters are folded; a hit is a fault. At most one action has the role `main`, and only where its class is
     `record` or `step`.
@@ -265,6 +270,7 @@ C  daemon/src/views/bundle.ts   apps/shared/Packages/XinuKit/Sources/Free/FreePa
 | `view.change`, `view.old_app` | integration | Only changed blocks move; a held control is untouched; a stale base is refused; an older app shows the fallback |
 | `view.help`, `prefix.send_card` | unit | The guide at most 700 tokens; the prefix grows by at most 60; the nearest two examples by fixed wishes |
 | `view.weak_model` | eval | ST-268 on the hidden set |
+| `view.owner_words` | unit, snapshot | Rules 10, 13 and 14: the age equals the clock minus the stamp shown, in every place and after an hour's wait; 120 faulty views draw no path, code or figure of the validator; at every width and text size the value of an emphasis is whole and something else gave way |
 | `cards.l07_by_kit` | snapshot | `table`, `progress` and `trip` from L07's payloads; the six states and the one button a line of R-378 |
 
 ### Table B, slice L90b
