@@ -94,30 +94,36 @@ test('policy.trains: only a signed "no" lets anything but public data through, f
   lab.script.check();
 });
 
-test('policy.empty_proof: a signature or a signer that is missing, empty or blank is none', async (t) => {
+test('policy.empty_proof: only the signature of the owner on this very entry is a proof', async (t) => {
   const lab = await twoProviders(t, []);
   await lab.ready();
   const work: ContextPolicy = { spaces: ['personal', 'work'], dataClass: 'work', private: false };
   const allowed = () => lab.host.port('allowedChain')([ONE], work).length;
   assert.equal(allowed(), 1);
-  const put = (signature: string | null, by: string | null): void => {
-    lab.allow('work', 'one');
-    lab.f.store?.tx((tx) =>
-      tx
-        .prepare("UPDATE policy_items SET signature = ?, confirmed_by = ? WHERE key = 'work/one'")
-        .run([signature, by]),
-    );
+  const set = (sql: string, ...values: (string | null)[]): void => {
+    lab.f.store?.tx((tx) => tx.prepare(sql).run(values));
   };
-  for (const empty of [null, '', ' ', '\n\t', '\u00a0']) {
-    put(empty, 'dev_1');
-    assert.equal(allowed(), 0, `signature ${JSON.stringify(empty)}`);
-    put('sig', empty);
-    assert.equal(allowed(), 0, `signer ${JSON.stringify(empty)}`);
+  const signature = (key: string): string =>
+    String(
+      lab.f.store?.readTx((r) => r.prepare('SELECT signature FROM policy_items WHERE key = ?').get([key]))?.[
+        'signature'
+      ],
+    );
+  for (const none of [null, '', ' ', '\n\t', '\u00a0', 'sig', '{}', signature('personal/one')]) {
+    lab.allow('work', 'one');
+    set("UPDATE policy_items SET signature = ?, confirmed_by = 'dev_1' WHERE key = 'work/one'", none);
+    assert.equal(allowed(), 0, `signature ${JSON.stringify(none)}`);
     assert.equal(errorOf(await lab.ask({ chain: [ONE], policy: work }))?.code, 'provider_not_allowed');
   }
+  // Another value under a true signature, and a key that was taken back.
+  lab.allow('work', 'one', { trains: 'yes' });
+  set("UPDATE policy_items SET value = json_set(value, '$.trains', 'no') WHERE key = 'work/one'");
+  assert.equal(allowed(), 0);
   assert.equal(lab.server.calls().length, 0);
-  put('sig', 'dev_1');
+  lab.allow('work', 'one');
   assert.equal(allowed(), 1);
+  set("UPDATE approval_keys SET state = 'retired'");
+  assert.equal(allowed(), 0);
 });
 
 test('policy.profile: a space says which profiles it may use, and the next allowed one takes over', async (t) => {

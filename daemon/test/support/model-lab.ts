@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import normalDay from '../../../evals/prices/normal-day.json' with { type: 'json' };
+import { epochOf } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
 import { modelsModule } from '../../src/models/module.ts';
@@ -20,10 +21,12 @@ import type { AdapterLoader } from '../../src/models/wire.ts';
 import { XinuError } from '../../src/errors.ts';
 import { type RouteHandler, routes } from '../../src/routes.ts';
 import { DevAuditSink } from './dev-audit.ts';
+import { ownerOf } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
+import { putItem, signItem } from './signer.ts';
 import { fake } from './temp-store.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
@@ -206,19 +209,13 @@ export async function modelLab(
         profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
       store.tx((tx) => {
-        const key = `${space}/${slug}`;
-        tx.prepare("DELETE FROM policy_items WHERE kind = 'provider_entry' AND key = ?").run([key]);
-        tx.prepare(
-          `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-           VALUES (?, 'provider_entry', ?, ?, 'in_force', ?, ?, ?)`,
-        ).run([
-          ...[
-            newId('act'),
-            key,
-            JSON.stringify({ slug, kind, dataClasses, trains, models: [], profiles, checkedAt }),
-          ],
-          ...[signed ? 'dev_1' : null, signed ? 'sig' : null, at],
-        ]);
+        const value: JsonObject = {
+          ...{ slug, kind, dataClasses, trains, models: [], profiles },
+          ...(checkedAt === undefined ? {} : { checkedAt }),
+        };
+        const item = { kind: 'provider_entry', key: `${space}/${slug}`, value, at };
+        const signature = signed ? signItem(ownerOf(tx), { ...item, epoch: epochOf(tx) }) : null;
+        putItem(tx, { ...item, signature });
       });
     },
     price(provider, model, set) {

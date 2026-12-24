@@ -5,7 +5,7 @@ import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ROOT, isMain } from './lib.ts';
 
-export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools'] as const;
+export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
 /** The test files to run. Throws when a package, or the area asked for, has none. */
 export function selectTests(root: string, o: { area?: string; package?: string }): string[] {

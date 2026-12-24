@@ -603,6 +603,7 @@ export interface EarlierCopy {
   id: string;
   state: string;
   at: Millis;
+  to?: string;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -1229,7 +1230,13 @@ export interface PolicyPendingAnswer {
   automations?: AutomationRef[];
 }
 
-/** authority is of kind policy or folder; grants hold the signed bodies of grants. */
+/** lines holds keys of the lines of an edited file; without it the whole change is declined. */
+export interface PolicyDeclineRequest {
+  clientOpId: ClientOpId;
+  lines?: string[];
+}
+
+/** authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file. */
 export interface PolicyConfirmRequest {
   clientOpId: ClientOpId;
   authority?: OwnerSigned;
@@ -2573,6 +2580,7 @@ export interface ReceivedTypes {
   "ProposalResolveAnswer": ProposalResolveAnswer;
   "PolicyPendingRequest": PolicyPendingRequest;
   "PolicyPendingAnswer": PolicyPendingAnswer;
+  "PolicyDeclineRequest": PolicyDeclineRequest;
   "PolicyConfirmRequest": PolicyConfirmRequest;
   "MemorySearchQuery": MemorySearchQuery;
   "ForgetRequest": ForgetRequest;

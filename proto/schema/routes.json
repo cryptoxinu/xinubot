@@ -701,15 +701,25 @@
         "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
       }
     },
+    "PolicyDeclineRequest": {
+      "description": "lines holds keys of the lines of an edited file; without it the whole change is declined.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "lines": { "type": "array", "items": { "type": "string", "maxLength": 600 }, "maxItems": 20 }
+      }
+    },
     "PolicyConfirmRequest": {
-      "description": "authority is of kind policy or folder; grants hold the signed bodies of grants.",
+      "description": "authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 100 }
+        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 50 }
       }
     },
     "MemorySearchQuery": {
@@ -1580,6 +1590,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/PolicyPendingRequest" },
       "response": { "$ref": "#/$defs/PolicyPendingAnswer" }
+    },
+    "POST /policy/pending/{id}/decline": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PolicyDeclineRequest" },
+      "response": { "x-json": true }
     },
     "POST /policy/confirm": {
       "auth": "device",

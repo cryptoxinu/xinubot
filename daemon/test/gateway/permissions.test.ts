@@ -23,6 +23,7 @@ const CLI: RouteId[] = [
     'POST /devices/{id}/revoke',
     'POST /devices/{id}/drop-approval',
   ] as const),
+  'POST /policy/pending/{id}/decline',
   ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
 ];
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {

@@ -1,12 +1,32 @@
-import type { ApprovalDecision, Effect, GrantSwitch, JsonObject, Labels, Mode, Subject } from '@xinu/proto';
+import type {
+  ApprovalDecision,
+  AutomationRef,
+  EarlierCopy,
+  Effect,
+  ErrorCode,
+  GrantBody,
+  GrantSwitch,
+  JsonObject,
+  Labels,
+  Mode,
+  OwnerBody,
+  OwnerSigned,
+  PairingOffer,
+  SignedAuthority,
+  Subject,
+} from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { AuditSink, CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+
+export type { SignedAuthority };
 
 /** One of the values of `accounts.kind`. */
 export type AccountKind = string;
 /** What `Tool.facts` states in code. All but the first and the last are a floor (L06). */
 export type Risk =
   | 'purchase'
-  | 'credential_tier1'
+  | 'credential_release'
   | 'automation_change'
   | 'new_bot'
   | 'enable_script'
@@ -21,10 +41,22 @@ export type Setting = 'allow' | 'always_ask' | 'block';
 export interface AddressFacts {
   url: string;
   unchanged: boolean;
+  /** This very host stood in what the owner, a search or a page gave, so no part of it is made up. */
   siteGiven: boolean;
-  queryLength: number;
+  /** The characters of sub-domain, path, query and fragment that differ from the nearest given address. */
+  composedLength: number;
+  /** What the tool found of who named the site. The policy looks for itself and never relies on it. */
+  ownerNamed: boolean;
+  /**
+   * Where the address, or the nearest given one, was learned: the origin of the page, a stable id of the mail, message or
+   * file that held it, `search` for a result of our own search, or `owner`. Never what a page or the model says of it.
+   * Missing, it is one source with all others that nobody stated.
+   */
+  learnedFrom?: string;
   masked: boolean;
 }
+/** The facts without which an operation cannot be judged (rule 32). A missing one counts as the strictest. */
+export type NeededFact = 'address' | 'typed' | 'sink';
 export type Sink =
   | { kind: 'send' | 'own_account_read' | 'listed_reader' | 'other'; names: string }
   | { kind: 'listed_search'; names: string; query: string };
@@ -35,6 +67,8 @@ export interface StoredFacts {
   risks: Risk[];
   address?: AddressFacts;
   sink?: Sink;
+  /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
+  typed?: { origin: string; text: string };
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
@@ -44,6 +78,10 @@ export interface StoredFacts {
   ownRecords?: string[];
   /** The bundle ids touched: the target, the window under the pointer and the key window. */
   apps?: string[];
+  /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
+  canShare?: boolean;
+  /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
+  effect?: Effect | 'unknown';
 }
 
 export interface ProposedAction extends StoredFacts {
@@ -79,15 +117,67 @@ export interface Decision {
 export type ApprovalOutcome =
   { actionId: string; cardId: string; expiresAt: number } | { held: 'flood'; noticeCard: string };
 
+/** What the owner may answer for one action, for the card that shows it. `grant` waits for the signature of the device. */
+export interface ApprovalOffer {
+  choices: ApprovalDecision[];
+  covers: GrantSwitch[];
+  /** What `ApprovalBody.despite` must name. */
+  earlier: EarlierCopy[];
+  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  grant?: GrantBody;
+}
+
+/** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */
+export interface Trace {
+  /** Those of then and those of now, for the action that takes the place of this one. */
+  labels: Labels;
+  /**
+   * Writes down which rules fired, and that a limit was reached. `actionId`: the action that takes its place, or the
+   * same one when nothing does; then call it before the action ends, so that whoever hears of the end finds the rule.
+   */
+  note: (t: Tx, actionId: string) => void;
+}
+
 /** Thrown by `verifyAndConsume` when the answer of now is stricter than the stored one (R-103). */
 export class StricterAnswer extends Error {
   readonly decision: Decision;
+  readonly trace: Trace | null;
 
-  constructor(decision: Decision) {
+  constructor(decision: Decision, trace: Trace | null = null) {
     super('the policy now gives a stricter answer');
     this.name = 'StricterAnswer';
     this.decision = decision;
+    this.trace = trace;
   }
+}
+
+/** Thrown by `verifyAndConsume` for an earlier copy that may have gone, and for a block under a signed approval. */
+export class RefusedNow extends XinuError {
+  readonly decision: Decision;
+  readonly trace: Trace;
+
+  constructor(code: 'duplicate_unresolved' | 'stale_policy', why: string, decision: Decision, trace: Trace) {
+    super(code, why, decision.earlier.length === 0 ? {} : { earlier: decision.earlier });
+    this.decision = decision;
+    this.trace = trace;
+  }
+}
+
+/** What `NewAction.facts` takes of a proposed action: everything that the second judgement reads. */
+export function storedFacts(p: ProposedAction): StoredFacts {
+  return {
+    ...{ subject: p.subject, risks: p.risks, effect: p.effect },
+    ...(p.address === undefined ? {} : { address: p.address }),
+    ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.typed === undefined ? {} : { typed: p.typed }),
+    ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
+    ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
+    ...(p.threadPeople === undefined ? {} : { threadPeople: p.threadPeople }),
+    ...(p.destination === undefined ? {} : { destination: p.destination }),
+    ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
+    ...(p.apps === undefined ? {} : { apps: p.apps }),
+    ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
+  };
 }
 
 /** What the engine needs of the policy engine (L06). */
@@ -95,4 +185,93 @@ export interface DispatchGate {
   /** Synchronous, inside the dispatch transaction. Throws unless this action may go now, and uses its authority up. */
   verifyAndConsume(t: Tx, actionId: string): void;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;
+}
+
+/** Answers allow, ask or block for every action of every bot. No model takes part. */
+export interface PolicyEngine extends DispatchGate {
+  /** Never rejects: whatever goes wrong is a block. */
+  evaluate(p: ProposedAction): Promise<Decision>;
+}
+
+export interface Policy extends PolicyEngine {
+  /** What the caller hands the model for a block. */
+  refusalCode(d: Decision): ErrorCode;
+  /** The words for the model beside that code, where the code alone does not say which way is left; else null. */
+  refusalText(d: Decision): string | null;
+  /**
+   * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
+   * after it was proposed. A decision is checked against the last offer.
+   */
+  offer(t: Tx, actionId: string): ApprovalOffer;
+  /** What a helper-gated effect passes on; null for an action that the policy itself allowed. */
+  authority(actionId: string): SignedAuthority | null;
+  /** The rule that asked most often since then, for `GET /usage` (R-123). */
+  askedMost(since: number): { ruleId: string; count: number } | null;
+}
+
+export interface AuditLog extends AuditSink {
+  head(): { n: number; hash: string };
+  verify(fromN?: number): { ok: true } | { ok: false; brokenAt: number };
+  purge(t: Tx, rows: number[], tombstoneId: string): void;
+}
+
+export interface ContactsSent {
+  isFirstContact(account: string, handle: string, repliedTo: string[]): boolean;
+  /** L13b only: a send that was confirmed or reported. */
+  record(t: Tx, account: string, handle: string, at: number): void;
+  /** L12. The handle is a first contact again. */
+  purge(t: Tx, account: string, handle: string): void;
+}
+
+export interface Grants {
+  revoke(t: Tx, grantId: string, reason: string): void;
+  suspend(t: Tx, grantId: string, reason: string): void;
+  /** In the transaction that raises `accounts.binding`. */
+  suspendAccount(t: Tx, account: string): void;
+  /** After a restore. */
+  suspendAll(t: Tx): void;
+  /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
+  endBot(t: Tx, bot: string): void;
+}
+
+export type OwnerKind = OwnerBody['kind'];
+export type OwnerBodyOf<K extends OwnerKind> = Extract<OwnerBody, { kind: K }>;
+/** Binds a body that the owner signed to the request it came with. */
+export interface OwnerAuthority {
+  /** On a route: the gateway has checked the signature, this checks the kind and that the fields are the request's. */
+  require<K extends OwnerKind>(c: CallContext, kind: K, binds: Partial<OwnerBodyOf<K>>): OwnerBodyOf<K>;
+  /** For a body that came on no route. */
+  verify<K extends OwnerKind>(t: Tx, s: OwnerSigned, kind: K): OwnerBodyOf<K>;
+}
+
+export interface KeyProof {
+  keyId: string;
+  deviceId: string;
+  owner: OwnerSigned;
+  offer: PairingOffer;
+}
+export type TrustChange =
+  | ({ kind: 'device_enrol' } & KeyProof)
+  | { kind: 'key_retired'; keyId: string; activates?: string }
+  | { kind: 'device_revoked'; deviceId: string; keyIds: string[] }
+  | { kind: 'grant_revoked'; grantId: string };
+/** L19a: rule 34 names the automations that a change of a bot's tools or mode touches. */
+export interface AutomationDigests {
+  affected(bot: string, next: { tools: string[]; mode: string }): AutomationRef[];
+  approve(t: Tx, refs: AutomationRef[]): void;
+}
+
+/** What the helper and every node must hear of keys, devices and grants (R-111). */
+export interface TrustFeed {
+  /** L08, once the helper has stored it. It is passed on when the row of the key is active. */
+  enrolled(p: KeyProof): void;
+  /** Sends the whole list and resolves when the last item is answered. */
+  attach(id: string, send: (c: TrustChange) => Promise<void>): Promise<void>;
+}
+
+/** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */
+export interface LabelStore {
+  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
+  startSession(t: Tx, threadId: string, carried: Labels): void;
 }

@@ -22,8 +22,9 @@ import type {
 } from '../../src/gateway/ports.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { PauseSwitch } from '../../src/engine/types.ts';
-import { engineModule } from '../../src/engine/module.ts';
-import { standIns } from '../../src/engine/stand-ins.ts';
+import { StoredAuditLog } from '../../src/audit/log.ts';
+import { mountAudit } from '../../src/policy/routes.ts';
+import { modules as shipped } from '../../src/modules.ts';
 import type { AuditSink, EngineControl } from '../../src/ports.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
@@ -316,7 +317,7 @@ export interface GatewayOptions {
   /** Ports of later lanes to leave out. */
   without?: ('decision' | 'pairingHost')[];
   ledger?: boolean;
-  /** The engine of L03, with its own switch, in the place of the fakes. */
+  /** The policy and the engine as `modules.ts` has them, in the place of the fakes. */
   realEngine?: boolean;
   modules?: DaemonModule[];
   /** Registers something as a module of its own, in its `wire`. */
@@ -327,6 +328,8 @@ export interface GatewayOptions {
   release?: boolean;
   buildKind?: StartOptions['buildKind'];
 }
+
+const REAL: ReadonlySet<string> = new Set(['agent-stand-ins', 'policy', 'engine']);
 
 /** The gateway in a daemon with the real store, on a port of its own, with fakes for the lanes beside it. */
 export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promise<FakeGateway> {
@@ -350,10 +353,11 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
         if (o.realEngine !== true) {
           host.provide('engine', g.engine);
           host.provide('pauseSwitch', g.switch);
+          host.provide('audit', g.audit);
+          mountAudit(new StoredAuditLog({ store: () => host.store, clock: f.clock }));
         }
-        host.provide('audit', g.audit);
         if (!without.includes('pairingHost')) host.provide('pairingHost', g.mac);
-        if (!without.includes('decision')) host.provide('decision', g.decisions);
+        if (!without.includes('decision') && o.realEngine !== true) host.provide('decision', g.decisions);
         if (o.ledger === true) host.provide('ledgerPort', g.ledger);
         o.wire?.(host);
       },
@@ -363,7 +367,7 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
     const modules = [
       beside(),
       ...(o.realEngine === true
-        ? [standIns, { module: engineModule({ folder: f.dir.root }), whenPaused: true as const }]
+        ? shipped({ dir: f.dir, redactor: f.redactor, address }).filter(({ module }) => REAL.has(module.name))
         : []),
       ...(o.modules ?? []),
       gatewayModule({ listener, release: o.release ?? false }),

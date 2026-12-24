@@ -1,7 +1,4 @@
 import type {
-  AuditEntry,
-  AuditHead,
-  AuditPage,
   HealthAnswer,
   Inbox,
   Json,
@@ -25,23 +22,8 @@ import { putOwnerState } from '../state.ts';
 import { PAGE_BYTES } from '../sync.ts';
 
 const HISTORY = 100;
-const AUDIT_PAGE = 200;
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
-
-const auditEntry = (r: Row): AuditEntry => ({
-  ...{
-    n: Number(r['n']),
-    prevHash: String(r['prev_hash']),
-    hash: String(r['hash']),
-    kind: String(r['kind']),
-  },
-  ...{
-    body: JSON.parse(String(r['body'])) as Json,
-    bodyDigest: String(r['body_digest']),
-    at: Number(r['at']),
-  },
-});
 
 /** What a device reads: the state, what came after a cursor, and what the owner looks up. */
 export function mountReads(p: Parts): void {
@@ -124,32 +106,6 @@ export function mountReads(p: Parts): void {
         ...{ counts, badge, items: [] },
         cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.thread(x.threadId)),
       });
-    },
-  });
-
-  mount<RouteInput<null, { after?: number; q?: string }>, AuditPage>('GET /audit', {
-    handle(t, { query }, c) {
-      const seen = new Visibility(t, c.deviceId);
-      const like = `%${(query.q ?? '').replace(/[\\%_]/g, '\\$&')}%`;
-      const read = t.prepare(
-        "SELECT * FROM audit_log WHERE n > ? AND (kind LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY n LIMIT ?",
-      );
-      // A page that is hidden as a whole would leave the client without a number to go on from.
-      for (let after = query.after ?? 0; ;) {
-        const rows = read.all([after, like, like, AUDIT_PAGE + 1]).map(auditEntry);
-        const more = rows.length > AUDIT_PAGE;
-        const page = rows.slice(0, AUDIT_PAGE);
-        const entries = page.filter((e) => seen.object(e.body));
-        if (entries.length > 0 || !more) return ok({ entries, more });
-        after = page.at(-1)?.n ?? after;
-      }
-    },
-  });
-
-  mount<RouteInput, AuditHead>('GET /audit/head', {
-    handle(t) {
-      const row = t.prepare('SELECT n, hash FROM audit_log ORDER BY n DESC LIMIT 1').get();
-      return ok({ n: Number(row?.['n'] ?? 0), hash: String(row?.['hash'] ?? '') });
     },
   });
 

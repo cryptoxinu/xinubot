@@ -82,7 +82,11 @@
       "properties": {
         "id": { "type": "string" },
         "state": { "type": "string" },
-        "at": { "$ref": "common.json#/$defs/Millis" }
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "to": {
+          "description": "Where that one went, in words for the owner. Absent when its content was deleted.",
+          "type": "string"
+        }
       }
     },
     "Settles": {
@@ -355,7 +359,7 @@
       "additionalProperties": false,
       "required": ["grants", "dueAt"],
       "properties": {
-        "grants": { "type": "array", "items": { "$ref": "#/$defs/GrantRenewal" } },
+        "grants": { "type": "array", "items": { "$ref": "#/$defs/GrantRenewal" }, "maxItems": 50 },
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },

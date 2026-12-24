@@ -14,7 +14,7 @@ import {
   onActionState,
   registerEffect,
 } from '../../src/engine/module.ts';
-import { actionsWhere, isActive, runsWhere } from '../../src/engine/rows.ts';
+import { actionsWhere, epochOf, isActive, runsWhere } from '../../src/engine/rows.ts';
 import { type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import type { Clock } from '../../src/ports.ts';
@@ -26,11 +26,12 @@ import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { serviceAt } from './counting-service.ts';
 import { DevAuditSink } from './dev-audit.ts';
-import { bytes, fixtureEffects } from './engine-start.ts';
+import { bytes, fixtureEffects, ownerOf } from './engine-start.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
+import { putItem, signLimit } from './signer.ts';
 import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 // What a killed process has written stays with the system, so waiting for the disk itself would test nothing here.
@@ -378,11 +379,13 @@ store.tx((t) => {
     `INSERT OR IGNORE INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
      VALUES (?, 'work', 'apple_messages', 'Messages', 'ok', 0, 1, 1, 1, '{}', 0)`,
   ).run([ACCOUNT]);
-  for (const key of ['day', 'month'])
-    t.prepare(
-      `INSERT OR IGNORE INTO policy_items (id, kind, key, value, state, created_at)
-       VALUES (?, 'limit', ?, '{"ceilingMicro":1000000}', 'in_force', 0)`,
-    ).run([`limit-${key}`, key]);
+  // The process before this one signed them with a key that ended with it, and enrolled that key.
+  if (t.prepare("SELECT 1 AS n FROM policy_items WHERE kind = 'limit'").get([]) !== undefined) return;
+  for (const key of ['day', 'month']) {
+    const value = { ceilingMicro: 1_000_000 };
+    const signature = signLimit(ownerOf(t), { key, ...value, epoch: epochOf(t), at: 0 });
+    putItem(t, { kind: 'limit', key, value, at: 0, signature });
+  }
 });
 if (process.argv.includes('list')) {
   say(faultPoints().join(' '));

@@ -1,0 +1,140 @@
+import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
+import type { JsonObject } from '@xinu/proto';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
+import type { Case } from './case.ts';
+import { sinkOf } from './disclosure.ts';
+import { hardBlock } from './hard-blocks.ts';
+import { neededFacts, unattendedGate } from './registries.ts';
+import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
+import type { Decision } from './types.ts';
+
+export type Fired = Decision['rules'][number];
+const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
+
+/** Writes that only speak to the owner, and so go on in `read_only`. */
+const TO_OWNER = new Set(['ask_owner', 'send_card']);
+
+/** A refusal of an action that has no subject names its exact target. */
+export const exactTarget = (target: JsonObject): JsonObject => ({
+  kind: 'exact',
+  targetSha256: sha256Hex(canonicalJson(target)),
+});
+
+/**
+ * Steps 1 to 3: the rule that blocks this action, or null. `signed`: the owner approved this exact action, so the
+ * silence limit does not speak of it (rule 27).
+ */
+export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fired | null {
+  const hard = hardBlock(c, o.dataRoot);
+  if (hard !== null) return fired(1, `hard.${hard}`);
+  // A tool that nobody described could forget the very fact that would stop it.
+  if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
+  return refusalOf(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
+}
+
+/** Step 2: an action that the owner refused for good. */
+function refusalOf(c: Case): Fired | null {
+  const { a, t } = c;
+  const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
+  const rows = t
+    .prepare(
+      `SELECT id, subject FROM denials WHERE tool = ? AND operation = ? AND (bot IS NULL OR bot = ?) ORDER BY id`,
+    )
+    .all([a.tool, a.operation, a.run.bot]);
+  const hit = rows.find((r) => mine.has(canonicalJson(JSON.parse(String(r['subject'])) as JsonObject)));
+  return hit === undefined ? null : fired(2, `denial.${String(hit['id'])}`);
+}
+
+/** Step 3. */
+function settingBlock(c: Case): Fired | null {
+  const { a, t, run, external } = c;
+  const { tool, operation } = a;
+  const sink = sinkOf(c)?.kind;
+  if ((sink === 'listed_search' || sink === 'listed_reader') && staysHere(c))
+    return fired(3, 'setting.local_only');
+  if (settingOf(t, { bot: run.bot, space: run.space, tool, operation }) === 'block')
+    return fired(3, 'setting.block');
+  if (run.mode === 'read_only' && a.effect !== 'read' && !(TO_OWNER.has(tool) && !external))
+    return fired(3, 'mode.read_only');
+  if (c.account !== null && (c.account.paused || c.account.removing)) return fired(3, 'account.paused');
+  if (!mayUse(c, run.bot)) return fired(3, 'bot_permission');
+  // A child has no more than each of those that asked for it.
+  for (let up = run.parentId; up !== undefined;) {
+    const parent = findRun(t, up);
+    if (parent === null) return fired(3, 'parent_tools');
+    const its = { bot: parent.bot, space: parent.space, tool, operation };
+    if (settingOf(t, its) === 'block' || !mayUse(c, parent.bot)) return fired(3, 'parent_tools');
+    up = parent.parentId;
+  }
+  return null;
+}
+
+/** Whether anything in this context belongs to a space whose text goes to no search and no page reader (R-266). */
+const staysHere = (c: Case): boolean =>
+  [c.run.space, ...c.a.labels.spaces].some((space) => isLocalOnly(c.t, space));
+
+/** A server's tools are the bot's only when it may use the server, reads included (L28a). */
+function mayUse(c: Case, bot: string): boolean {
+  if (!c.external && mcpServer(c.a.tool) === null) return true;
+  const tools = toolsOf(c.t, bot);
+  return tools === null || names(tools, c.a.tool, c.a.operation);
+}
+
+/** Rule 27: nobody is there, and the owner has been silent for too long. */
+function silence(c: Case): Fired | null {
+  if (!c.external || c.run.attended) return null;
+  return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
+}
+
+/**
+ * Whether a message of a command line began or steered this run, one above it, or stands in what their threads still
+ * hold. Any program of that account could have written it, so such a run is never trusted like one from a device with a
+ * screen (R-264). A device that nobody knows counts as one.
+ */
+export function isFromCli(r: Reader, run: Run): boolean {
+  for (
+    let at: Run | null = run;
+    at !== null;
+    at = at.parentId === undefined ? null : findRun(r, at.parentId)
+  ) {
+    // Only a new chat or a reset starts empty: the other sessions open with what the one before them left.
+    const found = r
+      .prepare(
+        `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+         WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ? OR (m.thread_id = ? AND
+           m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = m.thread_id
+                                   AND reason IN ('new', 'reset')), 0)))
+         LIMIT 1`,
+      )
+      .get([at.id, at.threadId]);
+    if (found !== undefined) return true;
+  }
+  return false;
+}
+
+/** Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). */
+export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; rules: Fired[] } {
+  const { a, run, external } = c;
+  if (fromCli) return { answer: 'ask', rules: [fired(5, 'cli_cap')] };
+  if (asksForDesktop(c)) return { answer: 'ask', rules: [fired(5, 'mode.computer')] };
+  // Looking into the account of another space sends nothing, but it is not this bot's to do unasked.
+  if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)
+    return { answer: 'ask', rules: [fired(5, 'other_space')] };
+  if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
+  if (run.mode === 'run_everything') {
+    if (run.attended && run.source === 'owner')
+      return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
+    return { answer: 'ask', rules: [fired(5, 'unattended_cap')] };
+  }
+  return { answer: 'ask', rules: [fired(5, 'mode.ask')] };
+}
+
+/**
+ * It sees and does what the owner would, in any window. So it goes by the mode only in a run that the owner started and
+ * nobody else steered, in an app that its class says cannot share or send; else a grant or an approval opens it (R-271).
+ */
+function asksForDesktop({ a }: Case): boolean {
+  if (a.tool !== 'computer' || (a.operation !== 'observe' && a.operation !== 'act')) return false;
+  return a.labels.untrusted || a.run.source !== 'owner' || a.canShare !== false;
+}

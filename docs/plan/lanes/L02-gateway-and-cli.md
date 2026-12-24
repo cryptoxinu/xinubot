@@ -11,7 +11,7 @@
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
 ## Goal
-Paired devices can talk to `xinud` over one authenticated HTTP and WebSocket surface on loopback, and nothing else can.
+Paired devices can talk to `xinud` over one authenticated HTTP and WebSocket surface on a socket of its own, and nothing else can.
 A client that loses its connection catches up from a cursor with nothing lost and nothing repeated. The `xinu` command
 line is the builders' test client and the owner's fallback when no app is at hand; it can never approve.
 
@@ -45,7 +45,7 @@ Only these. Do not load the rest of the plan.
 | What a new session is; prices; issuing and checking a `SignedAuthority`, policy, limits, grants, the audit chain | L05; L04; L06. Each mounts its own routes |
 | Push delivery, the push hold; the forms and screens of the apps; the policy item `mac_approval_on_host` | L09b; L35a; L06 |
 | The ledger file, `/sync/ledger`, everything a restore does | L34, behind `LedgerPort` |
-| Webhooks; `WS /node`; `WS /computer`; publishing the port on the private network | L19b; L30; L17. Reserved here, answering `unsupported`; the owner's setup in L08 |
+| Webhooks; `WS /node`; `WS /computer`; the way from outside to the socket | L19b; L30; L17. Reserved here, answering `unsupported`; L88 (R-350) |
 
 ## Interfaces
 **Keys.** ECDSA P-256 with SHA-256 for all, because the Secure Enclave supports it, in the encodings of L01. A key id
@@ -61,11 +61,12 @@ only on a signed one. **Hello.** `POST /hello` takes `{ nonce, protocol: { min, 
 `{ daemonPub, protocol, refused?, signature }`, the daemon key over the lines `XINU1HELLO`, nonce, `min` and `max` of the
 daemon, and `refused` or empty. It reveals nothing else.
 
-**Pairing.** The QR payload, built only in memory: `{ v: 1, host, daemonKeyHash, code }`, where `code` is 16 random
-bytes and `daemonKeyHash` the SHA-256 of the daemon's public key bytes.
+**Pairing.** The QR payload, built only in memory: `{ v: 1, link, daemonKeyHash, code }`, where `code` is 16 random
+bytes, `daemonKeyHash` the SHA-256 of the daemon's public key bytes and `link` the host's link key and relays as L88 gives them
+(`07-contracts.md`, 13.18). A development build without L88 carries `host` in place of `link`.
 ```ts
 type PairingBody = { v: 1; kind: 'pairing'; code: string; daemonKeyHash: string; name: string; deviceKind: DeviceKind;
-  signPub: string; approvePub?: string; approveKeyKind?: 'enclave' | 'software';
+  signPub: string; linkPub?: string; approvePub?: string; approveKeyKind?: 'enclave' | 'software';
   rePair?: { deviceId: string; epoch: number } };
 type PairingAnswer = { v: 1; kind: 'pairing_answer'; deviceId: string; daemonKeyHash: string; match: boolean };
 interface SignedPairing { body: string; signature: string }  // canonical PairingBody or PairingAnswer, by signPub's key
@@ -204,7 +205,7 @@ kind and keys, against one daemon.
 ## Behaviour
 | # | Rule |
 |---|---|
-| 1 | The server binds `127.0.0.1` only. This lane fills the port check of step 1: a taken port, there or in step 7, stops the start with the reason `conflict`, which Xinu Host and the log show, and with an exit code of its own. It never picks another port. L08 tries again every 10 seconds and does not count it as a crash. `HostStatus.serving` gets the port once it is bound, and `null` as the first thing of a stop. |
+| 1 | The server takes connections from a `Listener` (R-343) and does not know which: in a release the Unix socket `run/gateway.sock`, mode 0600 in a folder of 0700, and no port (R-351); in a development build `127.0.0.1` too. `devices.link_pub` keeps `linkPub`, and `LinkAdmission` lists the keys of enrolled devices for L88. This lane fills the check of step 1: a socket somebody answers on, or a taken port, there or in step 7, stops the start with the reason `conflict`, which Xinu Host and the log show, and with an exit code of its own. It never picks another place. L08 tries again every 10 seconds and does not count it as a crash. `HostStatus.serving` gets the port once it is bound, and `null` as the first thing of a stop. |
 | 2 | Checks run in this order, before any body byte is read: size of headers, `Host` on the configured list, `Origin` absent or on the fixed list, route known, device known, time, signature, nonce, device not revoked, permission. |
 | 3 | A clock difference above 60 seconds, a nonce seen in the last five minutes, or a time before this process started is `unauthenticated`, with the daemon's time in `details`. |
 | 4 | The body is hashed while it is read and compared with `X-Xinu-Body` before the handler runs. A mismatch is `bad_signature`. |
@@ -279,7 +280,7 @@ cli/src/{main,client,keys,commands/*}.ts                      cli/test/cli/
 |---|---|---|
 | `pnpm test:area gateway`, `pnpm test:area cli`, `pnpm codegen:check` | Local | all pass, with the reconnect seed printed and `PairingBody` in the generated types |
 | `XINU_SEEDS=10 pnpm --filter @xinu/daemon test -- reconnect` | Local | zero lost, zero repeated for each seed |
-| `ci.yml` and `mac.yml`, the test `listener` among them | Pull request | one listener, on `127.0.0.1`; first accepted request within 3 seconds of the start |
+| `ci.yml` and `mac.yml`, the test `listener` among them | Pull request | one listener: the socket, and no port in a release build; first accepted request within 3 seconds of the start |
 | ST-04 and ST-05 from a second account on a real Mac | Local | pass, recorded in the live tracker; may follow the merge, not the Phase 1 gate |
 
 ## Security requirements
@@ -288,8 +289,8 @@ cli/src/{main,client,keys,commands/*}.ts                      cli/test/cli/
 | SEC-001 to SEC-004 | Only public keys are stored; a separate approval key per device; rules 9 and 10; the six digits; local confirmation through `PairingHost` |
 | SEC-005, SEC-006 | Rules 14 and 31; L34 fills the ledger, and at its first start reads earlier revocations from `devices`; the device-kind table |
 | SEC-158, SEC-159; SEC-162; SEC-171; SEC-172 | Rules 28 to 31 and 13; the helper's own check is L08. Rules 32 to 34 and 21; L01 redacts. Rule 24, with ST-79; L36a owns the sign-in handlers. Rules 28 to 31, with ST-80; the ledger lines are L34, the trust feed and its history L06 |
-| SEC-008, SEC-013; SEC-011, SEC-012 | Loopback bind; the four exceptions of rule 7; nothing secret in an address; a node is a paired device. Rules 2, 5 and 7 |
-| SEC-009; SEC-010 | Signed requests, the 60-second window, five-minute nonces, the stream challenge. Daemon key pinned at pairing; `/hello` and signed responses; fixed port |
+| SEC-008, SEC-013; SEC-011, SEC-012 | The socket, no port; the four exceptions of rule 7; nothing secret in an address; a node is a paired device. Rules 2, 5 and 7 |
+| SEC-009; SEC-010 | Signed requests, the 60-second window, five-minute nonces, the stream challenge. Daemon key pinned at pairing; `/hello` and signed responses; the socket in the installation's own folder |
 | SEC-037, SEC-041, SEC-047; SEC-108, SEC-117; SEC-127 | Rules 21, 13 and 24. Rules 15, 7, 8 and 25; pause from any client; resume only with the approval key. Local resume at the Mac is L08 |
 
 ## Audit notes
@@ -305,6 +306,6 @@ cli/src/{main,client,keys,commands/*}.ts                      cli/test/cli/
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Server; port; `Host` list; `Origin` list; pairing | `node:http` with a small router written here; `ws` (MIT) for WebSocket; 47615, changed only in local configuration; `127.0.0.1:<port>`, `localhost:<port>` and the private-network name from local configuration; empty. The owner has 5 minutes from the claim to confirm the match; pairing a `node` is `unsupported` until L30 |
+| Server; port; `Host` list; `Origin` list; pairing | `node:http` with a small router written here; `ws` (MIT) for WebSocket; development builds only: 47615, changed only in local configuration; the fixed name `xinu`, and in development `127.0.0.1:<port>` and `localhost:<port>`; empty. The owner has 5 minutes from the claim to confirm the match; pairing a `node` is `unsupported` until L30 |
 | CLI key folder; Identity key storage | `~/Library/Application Support/XinuBotCLI` on macOS, the XDG configuration folder on Linux. Development: a 0600 file. Release: the Keychain through the helper (L08), and no start without it |
 | Size of a state value; a key left `pending`; an unauthenticated body | Unsent text at most 100,000 characters, `roster` at most 64 KB; 5 minutes; 10 seconds |

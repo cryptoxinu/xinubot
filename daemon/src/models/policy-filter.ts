@@ -1,3 +1,4 @@
+import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import type { Profiles } from './profiles.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
@@ -15,42 +16,29 @@ interface Entry {
   at: number;
 }
 
-/** A proof that is empty or blank is none. Whether it is a true one was checked before the entry came into force. */
-const says = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
-
 /** `checkedAt` of the file, a date such as 2026-12-23. */
 function readOn(v: unknown): number | null {
   const at = typeof v === 'string' ? Date.parse(v) : NaN;
   return Number.isNaN(at) ? null : at;
 }
 
-function readEntries(store: Store): Map<string, Entry> {
-  const rows = store.readTx((r) =>
-    r
-      .prepare(
-        `SELECT key, value, signature, confirmed_by, created_at FROM policy_items
-         WHERE kind = 'provider_entry' AND state = 'in_force' ORDER BY created_at, id`,
-      )
-      .all(),
+/** `signed`: the owner's signature on exactly this entry counts at this moment (SH-14). */
+const readEntries = (store: Store): Map<string, Entry> =>
+  store.readTx(
+    (r) =>
+      new Map(
+        itemsInForce(r, 'provider_entry').map(({ key, value, trust, since }) => {
+          const v = value as (Partial<Entry> & { checkedAt?: unknown }) | null;
+          return [
+            key,
+            {
+              ...{ dataClasses: v?.dataClasses, kind: v?.kind, trains: v?.trains, profiles: v?.profiles },
+              ...{ signed: trust === 'in_force', at: readOn(v?.checkedAt) ?? since },
+            },
+          ];
+        }),
+      ),
   );
-  return new Map(
-    rows.map((r) => {
-      const v = JSON.parse(String(r['value'])) as (Partial<Entry> & { checkedAt?: unknown }) | null;
-      const signed = says(r['signature']) && says(r['confirmed_by']);
-      return [
-        String(r['key']),
-        {
-          dataClasses: v?.dataClasses,
-          kind: v?.kind,
-          trains: v?.trains,
-          profiles: v?.profiles,
-          signed,
-          at: readOn(v?.checkedAt) ?? Number(r['created_at']),
-        },
-      ] as const;
-    }),
-  );
-}
 
 /**
  * A sign-in belongs to the installation, and each space says whether it may use it. Where nothing is said, the Personal

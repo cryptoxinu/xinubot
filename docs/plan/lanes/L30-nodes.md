@@ -20,7 +20,7 @@ as offline are too long for that. The view suite of L54 is then run on two Macs.
 
 ## Goal
 Desktop control runs on a second Mac, because the host is normally locked. A **node** is
-Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the private network and lending its screen and
+Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the link (R-350) and lending its screen and
 apps. The owner approves what each node offers, sees the machine's name on every approval and can revoke it at once. The
 node checks every signature itself, against keys it holds.
 
@@ -180,10 +180,10 @@ also writes `devices.namespaces`.
     identity key.
 25. On that signed answer, and on no other, the node deletes its key, the approved list and the journal, and shows that
     it is no longer paired. It can return only by pairing again, as a new device id with every namespace blocked.
-26. **Watching the host.** A node that is awake and on the private network and cannot reach the daemon shows one local
+26. **Watching the host.** A node that is awake and online and cannot reach the daemon shows one local
     notification: when the host was last seen, and that it may be off, offline or waiting for a login. It clears on
     contact.
-27. If the node itself is off the private network it says that instead and does not blame the host. If something answers
+27. If the node itself is offline, or no way answers, it says that instead and does not blame the host. If something answers
     but fails the daemon's identity check, the notice says the host could not be verified, and the node sends nothing.
 
 ## Files

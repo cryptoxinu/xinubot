@@ -71,5 +71,5 @@ export async function diagnose(client: Client, out: Output): Promise<void> {
   }
   for (const d of health.dates) out.put({ date: d }, `date: ${JSON.stringify(d)}`);
   for (const d of all) out.put({ device: d }, `device: ${deviceLine(d)}`);
-  out.put({ audit }, `audit log: ${audit.n} entries, head ${audit.hash === '' ? 'none' : audit.hash}`);
+  out.put({ audit }, `audit log: ${audit.n} entries, head ${audit.n === 0 ? 'none' : audit.hash}`);
 }

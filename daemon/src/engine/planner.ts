@@ -1,7 +1,8 @@
 import type { Mode } from '@xinu/proto';
+import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { findRun, policyItem } from './rows.ts';
+import { findRun } from './rows.ts';
 import type { Run, RunPlan, RunPlanner } from './types.ts';
 import { ALL, spent } from './usage.ts';
 import { dayOf, ownerZone } from './zone.ts';
@@ -34,15 +35,11 @@ export class Planning {
   }
 
   #budget(t: Pick<Tx, 'prepare'>): number {
-    const ceiling = (key: string): number | null => {
-      const item = policyItem(t, 'limit', key) as { ceilingMicro?: unknown } | undefined;
-      return typeof item?.ceilingMicro === 'number' ? item.ceilingMicro : null;
-    };
-    const set = ceiling('run');
-    if (set !== null) return set;
-    const day = ceiling('day');
-    if (day === null) return SUGGESTED_MICRO;
-    const today = { ...ALL, period: dayOf(this.#e.clock.now(), ownerZone(t)) };
-    return Math.min(SUGGESTED_MICRO, Math.max(0, day - spent(t, today)));
+    return runCeiling(t, () => {
+      const day = ceilingOf(t, 'day');
+      if (day === null) return SUGGESTED_MICRO;
+      const today = { ...ALL, period: dayOf(this.#e.clock.now(), ownerZone(t)) };
+      return Math.min(SUGGESTED_MICRO, Math.max(0, day - spent(t, today)));
+    });
   }
 }

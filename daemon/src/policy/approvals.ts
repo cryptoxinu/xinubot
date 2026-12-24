@@ -1,0 +1,279 @@
+import type { ApprovalCard, CardRecord, EarlierCopy, GrantBody, Subject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import { actionContent } from '../engine/freeze.ts';
+import { sentByEngine } from '../engine/registry.ts';
+import { type Reader, epochOf, findRun, isActive, readAction, readRun } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import type { idMaker } from '../ids.ts';
+import type { AuditSink, Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import { askedBy, placeOf, wordsFor } from './card-words.ts';
+import { findAccount, sameJson } from './case.ts';
+import { type Copy, type SendId, earlierCopies } from './duplicates.ts';
+import { floodOf, holdBehind, noteLimit } from './flood.ts';
+import { accountOf, bindingOf, longestGrant } from './grants.ts';
+import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
+import { labelsAround } from './labels.ts';
+import { mint } from './minting.ts';
+import { readPayload } from './payload.ts';
+import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
+
+/** What `actions.offer` keeps: enough to work the offer out again, and no content. */
+interface KeptOffer {
+  choices: ApprovalOffer['choices'];
+  covers: ApprovalOffer['covers'];
+  earlier: string[];
+  grantId?: string;
+  notAfter?: number;
+  /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
+  asked?: { at: number; rule: string };
+}
+
+export interface ApprovalParts {
+  store: () => Store;
+  clock: Clock;
+  audit: AuditSink;
+  labels: () => LabelStore;
+  newId: ReturnType<typeof idMaker>;
+  /** The folder of the stored files. */
+  blobs: string;
+}
+
+export const sendIdOf = (a: Action): SendId | null =>
+  a.targetKey === undefined || a.textDigest === undefined
+    ? null
+    : { targetKey: a.targetKey, textDigest: a.textDigest, intentId: a.intentId ?? '', actionId: a.id };
+
+/** The only maker of `approval` cards (rule 12), and of what any surface may offer for an action. */
+export class Approvals {
+  readonly #o: ApprovalParts;
+
+  constructor(o: ApprovalParts) {
+    this.#o = o;
+  }
+
+  request(actionId: string | undefined): Promise<ApprovalOutcome> {
+    return Promise.try(() => {
+      if (actionId === undefined)
+        throw new XinuError('invalid_argument', 'only an action that was proposed can be asked for');
+      return this.#o.store().tx((t) => this.requestIn(t, actionId));
+    });
+  }
+
+  requestIn(t: Tx, actionId: string): ApprovalOutcome {
+    const a = readAction(t, actionId);
+    if (a.state !== 'proposed')
+      throw new XinuError('conflict', `an action that is ${a.state} is not asked for`, { state: a.state });
+    if (a.decision.answer !== 'ask' || sentByEngine(a))
+      throw new XinuError('invalid_argument', 'this action needs no card of its own');
+    const there = t
+      .prepare("SELECT id FROM cards WHERE action_id = ? AND kind = 'approval' AND state = 'open'")
+      .get([a.id]);
+    if (there !== undefined) return { actionId: a.id, cardId: String(there['id']), expiresAt: a.expiresAt };
+    if (a.decision.rules.some((r) => r.ruleId === 'grant.limit')) noteLimit(t, a.runId, null);
+    const flood = floodOf(t, a.runId, this.#o.clock.now());
+    if (flood !== null) return { held: 'flood', noticeCard: holdBehind(t, flood, a) };
+
+    const cardId = this.#draw(t, a);
+    this.#o.audit.append(t, {
+      kind: 'decision',
+      body: {
+        ...{ actionId: a.id, runId: a.runId, tool: a.tool, operation: a.operation, digest: a.digest },
+        ...{ answer: 'ask', floor: a.decision.floor, rules: a.decision.rules.map((r) => r.ruleId), cardId },
+      },
+    });
+    return { actionId: a.id, cardId, expiresAt: a.expiresAt };
+  }
+
+  /** Works out what the owner may answer now, and keeps it: a decision is checked against the last offer. */
+  offer(t: Tx, actionId: string): ApprovalOffer {
+    const a = readAction(t, actionId);
+    if (a.state !== 'proposed')
+      throw new XinuError('conflict', `an action that is ${a.state} is not offered`, { state: a.state });
+    return this.#offer(t, a, false);
+  }
+
+  #offer(t: Tx, a: Action, onlyDeny: boolean): ApprovalOffer {
+    const { decision } = a;
+    const now = this.#o.clock.now();
+    if (decision.answer === 'block') throw new XinuError('policy_blocked', 'the policy refuses this');
+    const copies = this.#copies(t, a);
+    const earlier = [...new Set(copies.map((c) => c.id))].sort();
+    // The owner may send by hand what the policy would have allowed.
+    let choices = decision.answer === 'allow' ? (['once', 'deny'] as const).slice() : [...decision.choices];
+    const size = t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([a.payloadBlob])?.['size'];
+    if (onlyDeny || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
+    // A copy that turned up since is a condition of the floor.
+    if (earlier.length > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
+    // A grant for a task that is over would never end.
+    const run = findRun(t, a.runId);
+    if (run === null || !isActive(run.state)) choices = choices.filter((c) => c !== 'task');
+    const granting = a.facts.subject !== null && choices.some((c) => c === 'task' || c === 'always');
+
+    const last = keptOffer(t, a.id);
+    const [rule] = askedBy(
+      decision.rules,
+      copies.map((c) => c.rule),
+    );
+    const asked =
+      last?.asked ?? (decision.answer === 'ask' && rule !== undefined ? { at: now, rule } : undefined);
+    const offered = { choices, covers: granting ? decision.covers : [], earlier };
+    const kept: KeptOffer = {
+      ...offered,
+      ...(granting ? this.#grantOf(t, a, last, offered, now) : {}),
+      ...(asked === undefined ? {} : { asked }),
+    };
+    t.prepare('UPDATE actions SET offer = ? WHERE id = ?').run([JSON.stringify(kept), a.id]);
+    return offerOf(t, a) ?? { choices: ['deny'], covers: [], earlier: [] };
+  }
+
+  /** The same offer keeps its grant, so that what another device has open can still be signed. */
+  #grantOf(...[t, a, last, fresh, now]: [Tx, Action, KeptOffer | null, Omit<KeptOffer, 'asked'>, number]): {
+    grantId: string;
+    notAfter: number;
+  } {
+    const isSame =
+      last?.grantId !== undefined &&
+      last.notAfter !== undefined &&
+      last.notAfter > now &&
+      sameJson(
+        { choices: last.choices, covers: last.covers, earlier: last.earlier },
+        { choices: fresh.choices, covers: fresh.covers, earlier: fresh.earlier },
+      );
+    if (isSame) return { grantId: last.grantId ?? '', notAfter: last.notAfter ?? 0 };
+    return { grantId: this.#o.newId('grt'), notAfter: now + longestGrant(this.#where(t, a)) };
+  }
+
+  /** Those of now, not of the judgement: a copy that did not go leaves the list, and dispatch looks the same way. */
+  #copies(t: Tx, a: Action): Copy[] {
+    const send = sendIdOf(a);
+    return send === null ? [] : earlierCopies(t, send, this.#o.clock.now());
+  }
+
+  #where(t: Tx, a: Action): { tool: string; operation: string; kind: string | null } {
+    const account = a.account === undefined ? null : findAccount(t, a.account);
+    return { tool: a.tool, operation: a.operation, kind: account?.kind ?? null };
+  }
+
+  /** Draws the card. When the redactor would change a word of it, the owner sees that and can only refuse. */
+  #draw(t: Tx, a: Action): string {
+    const id = this.#o.newId('crd');
+    const put = (onlyDeny: boolean): string => {
+      const body = this.#body(t, a, this.#offer(t, a, onlyDeny));
+      t.putCard({
+        ...{ id, threadId: readRun(t, a.runId).threadId, runId: a.runId, actionId: a.id },
+        ...{ kind: 'approval', createdBy: 'engine', labels: a.labels, body },
+      });
+      if (!onlyDeny && !isAsWritten(t, id, body)) throw new Redacted();
+      return id;
+    };
+    try {
+      t.savepoint(() => put(false));
+    } catch (e) {
+      if (!(e instanceof Redacted)) throw e;
+      put(true);
+    }
+    this.#tell(t, a.id, id);
+    return id;
+  }
+
+  #tell(t: Tx, actionId: string, cardId: string): void {
+    const row = t.prepare('SELECT * FROM cards WHERE id = ?').get([cardId]);
+    if (row === undefined) return;
+    const threadId = String(row['thread_id']);
+    const card: CardRecord = {
+      ...{ id: cardId, threadId, runId: String(row['run_id']), kind: 'approval', state: 'open' },
+      ...{ body: JSON.parse(String(row['body'])) as ApprovalCard, createdBy: 'engine' },
+    };
+    t.append({ type: 'approval.requested', threadId, payload: { actionId, card } });
+  }
+
+  /** Draws the open card of an action again, after a look at its earlier copies (rule 32). */
+  redraw(t: Tx, actionId: string, cardId: string): void {
+    const a = readAction(t, actionId);
+    const body = this.#body(t, a, this.offer(t, actionId));
+    t.updateCard(cardId, { body });
+    if (isAsWritten(t, cardId, body)) return;
+    t.updateCard(cardId, { body: this.#body(t, a, this.#offer(t, a, true)) });
+  }
+
+  #body(t: Tx, a: Action, offer: ApprovalOffer): ApprovalCard {
+    const { rules, floor } = a.decision;
+    const text = shownText(readPayload(this.#o.blobs, a.payloadBlob));
+    const asked = askedBy(
+      rules,
+      this.#copies(t, a).map((c) => c.rule),
+    );
+    const { sources } = labelsAround(t, this.#o.labels(), a.runId);
+    return {
+      ...{ actionId: a.id, target: a.target, machine: a.machine, payload: text ?? '' },
+      ...(a.account === undefined ? {} : { account: a.account }),
+      ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
+      ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
+      ...wordsFor(t, a, { text, asked, sources }),
+      ...offer,
+    };
+  }
+}
+
+class Redacted extends Error {}
+
+function isAsWritten(t: Tx, cardId: string, body: ApprovalCard): boolean {
+  const kept = t.prepare('SELECT body FROM cards WHERE id = ?').get([cardId])?.['body'];
+  return kept === JSON.stringify(body);
+}
+
+function keptOffer(t: Reader, actionId: string): KeptOffer | null {
+  const text = t.prepare('SELECT offer FROM actions WHERE id = ?').get([actionId])?.['offer'];
+  return typeof text === 'string' ? (JSON.parse(text) as KeptOffer) : null;
+}
+
+/** The offer that stands, with the grant in full; null when nothing was offered. */
+export function offerOf(t: Reader, a: Action): ApprovalOffer | null {
+  const kept = keptOffer(t, a.id);
+  if (kept === null) return null;
+  const { choices, covers, earlier, grantId, notAfter } = kept;
+  const { subject } = a.facts;
+  return {
+    ...{ choices, covers, earlier: earlier.map((id) => copyOf(t, id)) },
+    ...(grantId === undefined || notAfter === undefined || subject === null
+      ? {}
+      : { grant: grantFor(t, a, subject, { grantId, notAfter }) }),
+  };
+}
+
+function grantFor(
+  t: Reader,
+  a: Action,
+  subject: Subject,
+  o: { grantId: string; notAfter: number },
+): GrantBody {
+  return mint({
+    ...{ ...o, tool: a.tool, operation: a.operation, subject, bot: a.bot, space: a.space },
+    ...{ binding: accountOf(subject) === null ? 0 : bindingOf(t, subject), epoch: epochOf(t) },
+  });
+}
+
+/** An action or a hand-off, as a card names it: where it went, unless its content was deleted since. */
+function copyOf(t: Reader, id: string): EarlierCopy {
+  const row =
+    t
+      .prepare(
+        `SELECT state, target, facts, ifnull(confirmed_at, ifnull(dispatched_at, created_at)) AS at
+         FROM actions WHERE id = ?`,
+      )
+      .get([id]) ??
+    t
+      .prepare(
+        `SELECT h.state, d.target, NULL AS facts, ifnull(h.ended_at, h.at) AS at
+         FROM handoffs h LEFT JOIN drafts d ON d.id = h.draft_id WHERE h.id = ?`,
+      )
+      .get([id]);
+  const [target, facts] = [row?.['target'], row?.['facts']];
+  const to = typeof target === 'string' ? placeOf(target, typeof facts === 'string' ? facts : null) : null;
+  return {
+    ...{ id, state: String(row?.['state'] ?? 'unknown'), at: Number(row?.['at'] ?? 0) },
+    ...(to === undefined || to === null ? {} : { to }),
+  };
+}

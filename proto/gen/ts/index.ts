@@ -936,6 +936,7 @@ export interface EarlierCopy {
   id: string;
   state: string;
   at: Millis;
+  to?: string;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -1562,7 +1563,13 @@ export interface PolicyPendingAnswer {
   automations?: AutomationRef[];
 }
 
-/** authority is of kind policy or folder; grants hold the signed bodies of grants. */
+/** lines holds keys of the lines of an edited file; without it the whole change is declined. */
+export interface PolicyDeclineRequest {
+  clientOpId: ClientOpId;
+  lines?: string[];
+}
+
+/** authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file. */
 export interface PolicyConfirmRequest {
   clientOpId: ClientOpId;
   authority?: OwnerSigned;
@@ -2768,6 +2775,7 @@ export const ROUTES = {
   "POST /proposals/{id}/resolve": {"method":"POST","path":"/proposals/{id}/resolve","auth":"device","approvalKey":["proposal"],"approvalKeyWhen":"accepting a rule, automation, bot, recipe or extension, or a skill or home_edit that holds a script or changes one of these","mutation":true,"transient":false},
   "GET /policy": {"method":"GET","path":"/policy","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /policy/pending": {"method":"POST","path":"/policy/pending","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /policy/pending/{id}/decline": {"method":"POST","path":"/policy/pending/{id}/decline","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /policy/confirm": {"method":"POST","path":"/policy/confirm","auth":"device","approvalKey":["policy","grant","folder"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /memory/search": {"method":"GET","path":"/memory/search","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /memory/forget": {"method":"POST","path":"/memory/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

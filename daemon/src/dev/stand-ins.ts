@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { type SigningKey, keyIdOf, newKey, readKey } from '@xinu/proto/keys';
 import type { IdentityKey, PairingHost } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { type AuditSink, STUB } from '../ports.ts';
+import { STUB } from '../ports.ts';
 import type { DataDir } from '../store/datadir.ts';
 
 // What stands in for parts of later lanes while a development build runs without them. A release build refuses to
@@ -37,11 +37,6 @@ class FileIdentity implements IdentityKey {
   sign(data: Uint8Array): Uint8Array {
     return Buffer.from(this.#load().sign(data), 'base64url');
   }
-}
-
-/** The audit log is L06. */
-class NoAudit implements AuditSink {
-  append(): void {}
 }
 
 /** Xinu Host is L08. This one answers yes to every pairing at once, so it must never be in a release. */
@@ -90,7 +85,6 @@ export function standIns(o: { dir: DataDir }): DaemonModule {
     wire(host) {
       const h = (): Host => host;
       host.provide('identity', marked(new FileIdentity(o.dir)));
-      host.provide('audit', marked(new NoAudit()));
       host.provide('pairingHost', marked(new SelfConfirmingHost(h)));
     },
   };
