@@ -1,0 +1,179 @@
+import { cellDigits } from '../decimal.ts';
+import { type Grid, HOLDS, checkPlace } from '../grid.ts';
+import { broken, tooLarge } from '../limits.ts';
+import type { Package } from '../package.ts';
+import { parseRange, parseRef } from '../refs.ts';
+import type { Kept } from '../types.ts';
+import { Gathered } from '../xml.ts';
+import { moved } from './formula.ts';
+import { type SheetFacts, own, unescaped } from './workbook.ts';
+
+const isTrue = (v: string | undefined): boolean => v === '1' || v === 'true';
+const MAX_MERGES = 100_000;
+const KEEPS: Record<string, Kept | undefined> = {
+  conditionalFormatting: 'conditional_formats',
+  dataValidation: 'validations',
+  sparklineGroup: 'sparklines',
+  slicer: 'slicers',
+};
+/** A day as the format of ISO writes it, which some programs use. */
+const MOMENT = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}:\d{2})(?:\.(\d{1,3})\d*)?Z?)?$/;
+
+interface Open {
+  row: number;
+  column: number;
+  type: string;
+  style: number;
+  value: string;
+  formula: string | null;
+  shared: string | null;
+  hasValue: boolean;
+}
+
+/** Reads the cells of one sheet into its grid, and what else is on it. */
+export async function readSheet(p: Package, part: string, grid: Grid): Promise<SheetFacts> {
+  const facts: SheetFacts = { protected: false, keeps: new Set() };
+  const strings = grid.shared.strings.length;
+  /** The first cell of each formula that several cells share. */
+  const shared = new Map<string, { row: number; column: number; text: string }>();
+  const text = new Gathered();
+  let [row, column] = [0, 0];
+  let cell: Open | null = null;
+  let [inside, phonetic] = ['', false];
+
+  const end = (c: Open): void => {
+    const formula = formulaOf(c);
+    const at = store(c, formula !== null);
+    if (at !== null && formula !== null) grid.formulas.set(at, formula);
+  };
+  const formulaOf = (c: Open): string | null => {
+    if (c.shared === null) return c.formula;
+    if (c.formula !== null && c.formula !== '') {
+      shared.set(c.shared, { row: c.row, column: c.column, text: c.formula });
+      return c.formula;
+    }
+    const first = shared.get(c.shared);
+    return first === undefined ? '' : moved(first.text, c.row - first.row, c.column - first.column);
+  };
+  /** Null for a cell that has only a format. */
+  const store = (c: Open, isFormula: boolean): number | null => {
+    const add = (holds: Parameters<Grid['add']>[2], value: string | number): number =>
+      grid.add(c.row, c.column, holds, value, c.style);
+    switch (c.type) {
+      case 's': {
+        const i = Number(c.value);
+        if (!c.hasValue) return isFormula ? add(HOLDS.nothing, '') : null;
+        if (!Number.isInteger(i) || i < 0 || i >= strings)
+          throw broken('a cell names a text that is not there');
+        return add(HOLDS.shared, i);
+      }
+      case 'str':
+      case 'inlineStr':
+        if (!c.hasValue && isFormula) return add(HOLDS.nothing, '');
+        return c.value === '' && !isFormula ? null : add(HOLDS.text, own(unescaped(c.value)));
+      case 'b':
+        return c.hasValue
+          ? add(HOLDS.bool, isTrue(c.value) ? '1' : '0')
+          : isFormula
+            ? add(HOLDS.nothing, '')
+            : null;
+      case 'e':
+        return add(HOLDS.error, c.value);
+      case 'd': {
+        const m = MOMENT.exec(c.value);
+        if (m === null) return add(HOLDS.error, 'not a date');
+        const fraction = m[3] === undefined ? '' : `.${m[3].padEnd(3, '0')}`;
+        const time =
+          m[2] === undefined || (m[2] === '00:00:00' && fraction === '') ? '' : `T${m[2]}${fraction}`;
+        return add(HOLDS.moment, `${m[1]}${time}`);
+      }
+      default: {
+        const digits = c.value.trim();
+        if (digits === '') return isFormula ? add(HOLDS.nothing, '') : null;
+        return cellDigits(digits) === undefined
+          ? add(HOLDS.error, 'not a number')
+          : add(HOLDS.number, own(digits));
+      }
+    }
+  };
+
+  await p.xml(part, {
+    open: (tag, a) => {
+      switch (tag) {
+        case 'c': {
+          const ref = a['r'];
+          const place = ref === undefined ? { row, column: column + 1 } : parseRef(ref);
+          if (place?.row !== row) throw broken('a cell lies outside its row');
+          column = place.column;
+          checkPlace(row, column);
+          cell = {
+            ...{ row, column, type: a['t'] ?? 'n', style: Number(a['s'] ?? 0) },
+            ...{ value: '', formula: null, shared: null, hasValue: false },
+          };
+          return;
+        }
+        case 'v':
+          inside = 'v';
+          return;
+        case 't':
+          if (cell !== null) inside = 't';
+          return;
+        case 'rPh':
+          phonetic = true;
+          return;
+        case 'f':
+          if (cell === null) return;
+          inside = 'f';
+          cell.formula = '';
+          if (a['t'] === 'shared') cell.shared = a['si'] ?? '';
+          return;
+        case 'row':
+          row = a['r'] === undefined ? row + 1 : Number(a['r']);
+          column = 0;
+          if (!Number.isInteger(row)) throw broken('a row has no sound number');
+          checkPlace(row, 1);
+          if (isTrue(a['hidden'])) grid.hiddenRows.add(row);
+          return;
+        case 'col': {
+          const [left, right] = [Number(a['min']), Number(a['max'])];
+          if (isTrue(a['hidden']) && left >= 1 && right >= left)
+            grid.hiddenColumns.push({ top: 1, bottom: 1, left, right: Math.min(right, 16_384) });
+          return;
+        }
+        case 'mergeCell': {
+          const range = parseRange(a['ref'] ?? '');
+          if (range === null) throw broken('a merged range has no sound place');
+          if (grid.merges.push(range) > MAX_MERGES)
+            throw tooLarge('the sheet has more than 100,000 merged ranges');
+          return;
+        }
+        case 'sheetProtection':
+          facts.protected = isTrue(a['sheet']);
+          return;
+        default: {
+          const kept = KEEPS[tag];
+          if (kept !== undefined) facts.keeps.add(kept);
+        }
+      }
+    },
+    text: (t) => {
+      if (cell !== null && inside !== '' && !phonetic) text.add(t);
+    },
+    close: (tag) => {
+      if (tag === 'rPh') phonetic = false;
+      if (cell === null) return;
+      if (tag === 'v' || tag === 't') {
+        cell.value += text.take();
+        cell.hasValue = true;
+        inside = '';
+      } else if (tag === 'f') {
+        cell.formula = text.take();
+        inside = '';
+      } else if (tag === 'c') {
+        end(cell);
+        cell = null;
+      }
+    },
+  });
+  return facts;
+}

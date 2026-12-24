@@ -22,3 +22,7 @@ allowBuilds:
   esbuild: false
   # It would build a native module. Only the grammar as WebAssembly is used, which the package brings.
   tree-sitter-bash: false
+
+# `pdfjs-dist` asks for it to draw pages. We read text only, and it is a native module of 30 MB.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

@@ -1,0 +1,266 @@
+import { type DateText, dateText } from './dates.ts';
+import { currencyOf } from './formats.ts';
+import type { Grid, Value } from './grid.ts';
+import { type NumberText, numberText } from './numbers.ts';
+import { letterOf } from './refs.ts';
+import type { ColumnInfo, ColumnNote, ColumnType, DateOrder, Reading } from './types.ts';
+
+/** From this share of its cells a column has a type (L45, rule 7). */
+const MOST = 0.95;
+/** From this share on its texts are read. Below 95 percent the column is `mixed`, and what is no number is listed. */
+const HALF = 0.5;
+const ORDERS: readonly DateOrder[] = ['dmy', 'mdy', 'ymd'];
+
+/** How the texts of a column are read, once for all of them. */
+type TextRule = { decimal: '.' | ',' } | { order: DateOrder } | 'bool' | null;
+
+export interface Column {
+  info: ColumnInfo;
+  column: number;
+  /** Cells of which a text was read as a number. */
+  fromText: number;
+  /** What its numbers count, the most frequent first. `''`, among others: cells that do not say it. */
+  units: string[];
+  /** What one of its values counts, `''` when nobody says. */
+  unitOf(v: Value): string;
+  /** The value of a cell, a text by the rule of its column. */
+  value(cell: number): Value;
+}
+
+/** What the texts of a column could be, with a count for each. */
+class Texts {
+  all = 0;
+  numbers = 0;
+  days = 0;
+  truths = 0;
+  zeros = 0;
+  long = 0;
+  /** How many are a number when the point, or the comma, is the decimal mark, and how many say only that. */
+  readonly read = { '.': 0, ',': 0 };
+  readonly #only = { '.': 0, ',': 0 };
+  #either = 0;
+  percents = 0;
+  readonly units = new Map<string, number>();
+  readonly orders: Record<DateOrder, number> = { dmy: 0, mdy: 0, ymd: 0 };
+  #sameDay = 0;
+  withTime = 0;
+  readonly zones = new Set<string>();
+  /** After this many that are neither, no text is looked at closely again: it cannot reach the share. */
+  readonly #most: number;
+  #neither = 0;
+
+  constructor(rows: number) {
+    this.#most = Math.max(20, rows * HALF);
+  }
+
+  add(text: string): void {
+    this.all++;
+    if (this.#neither > this.#most) return;
+    const n = numberText(text);
+    const day = n === null || n.point !== n.comma ? dateText(text) : null;
+    if (n !== null) this.#number(n);
+    if (day !== null) this.#day(day);
+    if (n !== null || day !== null) return;
+    if (/^(?:true|false|wahr|falsch)$/i.test(text)) this.truths++;
+    this.#neither++;
+  }
+  #number(n: NumberText): void {
+    this.numbers++;
+    if (n.zeros === true) this.zeros++;
+    if (n.long === true) this.long++;
+    if (n.point !== null) this.read['.']++;
+    if (n.comma !== null) this.read[',']++;
+    if (n.comma === null) this.#only['.']++;
+    else if (n.point === null) this.#only[',']++;
+    else if (n.point !== n.comma) this.#either++;
+    if (n.percent === true) this.percents++;
+    const unit = n.percent === true ? '%' : (n.unit ?? '');
+    this.units.set(unit, (this.units.get(unit) ?? 0) + 1);
+  }
+  #day(d: DateText): void {
+    this.days++;
+    this.zones.add(d.zone);
+    if (d.time !== '') this.withTime++;
+    for (const o of ORDERS) if (d.days[o] !== undefined) this.orders[o]++;
+    if (d.days.dmy === d.days.ymd && d.days.mdy === d.days.ymd) this.#sameDay++;
+  }
+
+  /** Null when the values do not settle it, or settle it both ways. */
+  get mark(): '.' | ',' | null {
+    const [point, comma] = [this.#only['.'], this.#only[',']];
+    if (point > 0 && comma > 0) return null;
+    if (point > 0) return '.';
+    return comma > 0 ? ',' : this.#either > 0 ? null : '.';
+  }
+  /** The one order in which every date is a day. */
+  get order(): DateOrder | null {
+    if (this.zones.size > 1) return null;
+    if (this.#sameDay === this.days) return 'ymd';
+    const whole = ORDERS.filter((o) => this.orders[o] === this.days);
+    return whole.length === 1 ? (whole[0] ?? null) : null;
+  }
+}
+
+/** Applies the rule to one text. A text that the rule cannot read stays one. */
+function byRule(v: Value, rule: TextRule): Value {
+  if (v.kind !== 'text' || rule === null) return v;
+  if (rule === 'bool')
+    return { ...v, kind: 'bool', text: /^(?:true|wahr)$/i.test(v.text) ? 'true' : 'false' };
+  if ('decimal' in rule) {
+    const n = numberText(v.text);
+    const digits = rule.decimal === '.' ? n?.point : n?.comma;
+    if (n == null || digits == null) return v;
+    return {
+      ...{ kind: 'number', text: digits, status: v.status },
+      ...(n.unit === undefined ? {} : { unit: n.unit }),
+      ...(n.percent === true ? { percent: true } : {}),
+    };
+  }
+  const d = dateText(v.text);
+  const day = d?.days[rule.order];
+  if (d == null || day === undefined) return v;
+  return {
+    ...{ kind: d.time === '' ? 'date' : 'datetime', text: d.time === '' ? day : `${day}T${d.time}` },
+    ...(d.zone === '' ? {} : { unit: d.zone }),
+    status: v.status,
+  };
+}
+
+/** `Amount (EUR)` and `Preis in €` say what the column counts. */
+function unitIn(header: string): string | null {
+  const m = /[([]([^()[\]]{1,12})[)\]]\s*$|\bin (\S{1,4})\s*$/i.exec(header);
+  return m === null ? null : currencyOf(m[1] ?? m[2] ?? '');
+}
+
+type Tally = Record<'number' | 'percent' | 'text' | 'bool' | 'date' | 'datetime', number>;
+
+/** The type with its share, by the kinds of all cells that have a value. */
+function typeOf(t: Tally, all: number): { type: ColumnType; share: number } {
+  if (all === 0) return { type: 'empty', share: 1 };
+  const numbers = t.number + t.percent;
+  const moments = t.date + t.datetime;
+  const shares: [ColumnType, number][] = [
+    [t.percent >= MOST * numbers ? 'percent' : 'number', numbers],
+    [t.date >= MOST * moments ? 'date' : 'datetime', moments],
+    ['text', t.text],
+    ['bool', t.bool],
+  ];
+  const [type, count] = shares.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const share = count / all;
+  return { type: share >= MOST ? type : 'mixed', share: Math.round(share * 1000) / 1000 };
+}
+
+/**
+ * What a column is, from all of its cells. `cells`: calls for every cell of the column in the rows of data.
+ * `isText`: a CSV, in which every value is a text by nature and nobody has to be told so.
+ */
+export function inspect(o: {
+  grid: Grid;
+  column: number;
+  name: string;
+  rows: number;
+  cells: (call: (cell: number) => void) => void;
+  isText: boolean;
+  stated?: Reading;
+}): Column {
+  const { grid, column, name, stated } = o;
+  const texts = new Texts(o.rows);
+  const typed: Tally = { number: 0, percent: 0, text: 0, bool: 0, date: 0, datetime: 0 };
+  const units = new Map<string, number>();
+  let [formulas, all, long] = [0, 0, 0];
+  o.cells((cell) => {
+    const v = grid.value(cell);
+    if (grid.formulas.has(cell)) formulas++;
+    if (v.kind === 'empty' || v.kind === 'bad') return;
+    all++;
+    if (v.kind === 'text') {
+      typed.text++;
+      texts.add(v.text);
+      if (v.text.length > 15 && /^\d{16,}$/.test(v.text)) long++;
+      return;
+    }
+    typed[v.percent === true ? 'percent' : v.kind]++;
+    if (v.kind !== 'number') return;
+    const unit = v.percent === true ? '%' : (v.unit ?? '');
+    units.set(unit, (units.get(unit) ?? 0) + 1);
+  });
+
+  const { rule, note } = ruleOf(texts, typed, all, long, stated);
+  const value = (cell: number): Value => {
+    const v = grid.value(cell);
+    return rule === null ? v : byRule(v, rule);
+  };
+  const { tally, fromText } = read(texts, typed, rule);
+  if (fromText > 0) for (const [u, n] of texts.units) units.set(u, (units.get(u) ?? 0) + n);
+  if (rule !== null && rule !== 'bool' && 'order' in rule)
+    for (const zone of texts.zones) if (zone !== '') units.set(zone, texts.days);
+  const told = o.isText ? 0 : fromText;
+  const { type, share } = typeOf(tally, all);
+  const inHeader = unitIn(name);
+  const named = [...units].sort((a, b) => b[1] - a[1]).map(([u]) => u);
+  // A cell without a sign counts what the others or the header say. Only percent beside plain numbers is two things.
+  const isShare = named.includes('%') && named.length > 1;
+  const own = isShare ? named : named.filter((u) => u !== '');
+  const counted = inHeader !== null && units.size > 0 && !own.includes(inHeader) ? [...own, inHeader] : own;
+  const last: ColumnNote | undefined =
+    note ?? (counted.length > 1 ? 'mixed_units' : told > 0 ? 'numbers_as_text' : undefined);
+  const [unit] = counted;
+  return {
+    ...{ column, fromText: told, units: counted, value },
+    unitOf: (v) =>
+      v.percent === true ? '%' : (v.unit ?? inHeader ?? (counted.length === 1 ? (unit ?? '') : '')),
+    info: {
+      ...{ name, letter: letterOf(column), share, formula: formulas > 0, type },
+      ...(counted.length === 1 && unit !== undefined && unit !== '%' ? { unit } : {}),
+      ...(last === undefined ? {} : { note: last }),
+    },
+  };
+}
+
+/** The kinds of all cells once the texts are read by the rule. `fromText`: those that became numbers. */
+function read(texts: Texts, typed: Tally, rule: TextRule): { tally: Tally; fromText: number } {
+  if (rule === null) return { tally: typed, fromText: 0 };
+  if (rule === 'bool') return { tally: { ...typed, text: 0, bool: typed.bool + typed.text }, fromText: 0 };
+  if ('order' in rule) {
+    const n = texts.orders[rule.order];
+    const [datetime, date] = [typed.datetime + texts.withTime, typed.date + Math.max(0, n - texts.withTime)];
+    return { tally: { ...typed, text: typed.text - n, date, datetime }, fromText: 0 };
+  }
+  const n = texts.read[rule.decimal];
+  const percents = Math.min(n, texts.percents);
+  return {
+    tally: {
+      ...typed,
+      text: typed.text - n,
+      percent: typed.percent + percents,
+      number: typed.number + n - percents,
+    },
+    fromText: n,
+  };
+}
+
+function ruleOf(
+  texts: Texts,
+  typed: Tally,
+  all: number,
+  long: number,
+  stated: Reading | undefined,
+): { rule: TextRule; note?: ColumnNote } {
+  if (stated?.dates !== undefined) return { rule: { order: stated.dates } };
+  if (stated?.decimal !== undefined) return { rule: { decimal: stated.decimal } };
+  if (texts.all === 0) return { rule: null };
+  const reaches = (n: number): boolean => n > 0 && n >= HALF * all;
+  // Dates first: a day such as 05.04.2026 is no number, and a number is no day in two parts.
+  if (reaches(texts.days + typed.date + typed.datetime) && texts.days > 0) {
+    const { order } = texts;
+    return order === null ? { rule: null, note: 'ambiguous_date' } : { rule: { order } };
+  }
+  if (reaches(texts.numbers + typed.number + typed.percent) && texts.numbers > 0) {
+    if (texts.zeros > 0) return { rule: null, note: 'leading_zeros' };
+    if (texts.long > 0 || long > 0) return { rule: null, note: 'long_digits' };
+    const { mark } = texts;
+    return mark === null ? { rule: null, note: 'ambiguous_decimal' } : { rule: { decimal: mark } };
+  }
+  if (long > 0) return { rule: null, note: 'long_digits' };
+  return { rule: texts.truths === all ? 'bool' : null };
+}

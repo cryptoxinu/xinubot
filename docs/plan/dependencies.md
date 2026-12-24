@@ -30,9 +30,13 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
+| `csv-parse` | 7.0.3 | MIT | `daemon/src/documents/csv/read.ts`, in the parser process: the quotes and line ends of a CSV. Refused: `papaparse` (more than we need, and it guesses types) | yes | L45a | 2026-12-24 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `numfmt` | 4.1.5 | MIT | `daemon/src/documents/formats.ts`, in the parser process: how a cell looks in its number format. Its values are never computed with. Not 4.2.0, which was younger than seven days. Refused: `ssf` (no longer kept up) | yes | L45a | 2026-12-24 |
+| `pdfjs-dist` | 6.5.438 | Apache-2.0 | `daemon/src/documents/pdf/read.ts`, in the parser process: the text of a page. The build for older engines, which needs no browser. Its optional `@napi-rs/canvas`, a native module for drawing, is not installed (`pnpm-workspace.yaml`). Refused: `unpdf` (the same code, wrapped) | yes | L45a | 2026-12-24 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `sax` | 1.8.1 | BlueOak-1.0.0 | `daemon/src/documents/xml.ts`, in the parser process: XML as events, in strict mode. Its types are ours. Refused: `saxes` (archived), `fast-xml-parser` (a tree in memory, entities), `htmlparser2` (forgives what must be refused) | yes | L45a | 2026-12-24 |
 | `tree-sitter-bash` | 0.25.1 | MIT | `ShellParser` in `daemon/src/tools/shell/parse.ts`: the grammar of bash. Only its WebAssembly file is used and copied beside the bundle; its native build is not run | yes | L07 | 2026-12-23 |
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
