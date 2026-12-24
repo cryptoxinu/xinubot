@@ -35,6 +35,7 @@ export type FaultCode =
   | 'signed_act'
   | 'asks_secret'
   | 'wrong_number'
+  | 'unclear_total'
   | 'two_copies'
   | 'same_name'
   | 'not_checkable';

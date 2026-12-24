@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { type ViewCheck, checkView } from '../../src/views/check.ts';
 import { fallbackOf } from '../../src/views/fallback.ts';
+import { textOf } from '../../src/views/rows.ts';
 import { context, viewOf } from './support.ts';
 
 /** Three things that make 785 EUR. No table says that it adds them up. */
@@ -94,12 +95,6 @@ describe('view.agree: a total that a bot typed', () => {
     assert.deepEqual([second.faults, second.leftOut], [[], []]);
     assert.match(drawn(second), /"cost":900/);
     assert.doesNotMatch(drawn(second), /1685/);
-  });
-
-  it('counts a total that stands with no other rows', () => {
-    const rows = [...COSTS.rows, { id: 's', cells: { what: 'Total', cost: 900 } }];
-    const second = again({ ...COSTS, rows }, stat('Spent', { rule: 'sum', of: 'costs.cost' }));
-    assert.match(drawn(second), /"result":785/);
   });
 
   const RIGHT: [string, Json, object][] = [
@@ -214,6 +209,394 @@ describe('view.agree: a total that a bot typed', () => {
     assert.match(days.look ?? '', /says 27 days, and it is 12 days to 2027-03-23/);
     assert.match(drawn(days), /in 27 days/);
   });
+});
+
+/** A table of costs, each row a name and an amount. */
+const table = (rows: [string, Json][], more: object = {}): object => ({
+  ...{ type: 'table', id: 'bill', title: 'Invoice' },
+  columns: [
+    { key: 'item', title: 'Item' },
+    { key: 'cost', title: 'Cost', kind: 'money', unit: 'EUR' },
+  ],
+  rows: rows.map(([item, cost]) => ({ cells: { item, cost } })),
+  ...more,
+});
+const rule = (name: string, more: object = {}, of = 'bill.cost'): object => ({
+  type: 'stat',
+  id: name,
+  value: { rule: name, of, ...more },
+});
+const resultOf = (c: ViewCheck, id: string): unknown => {
+  const b = c.view?.blocks.find((x) => x.id === id);
+  return b?.type === 'stat' && typeof b.value === 'object' ? b.value.result : undefined;
+};
+/** The names of the rows that no rule counts. */
+const outOf = (c: ViewCheck, id = 'bill'): string[] => {
+  const b = c.view?.blocks.find((x) => x.id === id);
+  if (b?.type === 'list') return b.rows.flatMap((r) => (r.isTotal === true ? [r.title] : []));
+  return b?.type === 'table'
+    ? b.rows.flatMap((r) => (r.isTotal === true ? [textOf(r.cells['item'])] : []))
+    : [];
+};
+
+describe('view.agree: the rows that are a total of others (K90-38)', () => {
+  const INVOICE: [string, Json][] = [
+    ['Heat pump', 1200],
+    ['Delivery', 90],
+    ['Subtotal', 1290],
+    ['VAT', 245.1],
+    ['Total', 1535.1],
+  ];
+
+  it('are out of every rule of an invoice, and stand as the bot wrote them', () => {
+    const found = check(
+      rule('sum'),
+      rule('max', { show: 'item' }),
+      rule('count'),
+      { ...rule('mean'), id: 'mean' },
+      table(INVOICE, { total: ['cost'] }),
+    );
+    assert.deepEqual([found.faults, found.mended, found.leftOut], [[], [], []]);
+    assert.deepEqual(outOf(found), ['Subtotal', 'VAT', 'Total']);
+    assert.deepEqual(
+      ['sum', 'max', 'count', 'mean'].map((id) => resultOf(found, id)),
+      [1290, 'Heat pump', 2, 645],
+    );
+    const bill = found.view?.blocks.find((b) => b.id === 'bill');
+    assert.ok(bill?.type === 'table');
+    assert.deepEqual(
+      bill.rows.map((r) => [r.cells['item'], r.cells['cost']]),
+      INVOICE,
+    );
+    // Beside the total of the bot, code writes none of its own.
+    assert.deepEqual([bill.total, bill.foot], [undefined, undefined]);
+    assert.match(found.look ?? '', /1,290 EUR.*"Total" says 1,535.10 EUR/);
+  });
+
+  const LISTS: [string, [string, Json][], string[], number][] = [
+    [
+      'net, tax and gross',
+      [
+        ['A', 1200],
+        ['B', 90],
+        ['Net', 1290],
+        ['19% VAT', 245.1],
+        ['Gross', 1535.1],
+      ],
+      ['Net', '19% VAT', 'Gross'],
+      1290,
+    ],
+    ...['Total incl. VAT', 'Total EUR', 'Total cost', 'Gesamtbetrag', 'Total (EUR)', 'Summe netto'].map(
+      (name): [string, [string, Json][], string[], number] => [
+        `"${name}"`,
+        [
+          ['A', 1200],
+          ['B', 90],
+          [name, 1290],
+        ],
+        [name],
+        1290,
+      ],
+    ),
+    [
+      'a subtotal for each part, and all',
+      [
+        ['Flight', 300],
+        ['Train', 200],
+        ['Subtotal travel', 500],
+        ['Hotel', 400],
+        ['Subtotal hotel', 400],
+        ['Grand total', 900],
+      ],
+      ['Subtotal travel', 'Subtotal hotel', 'Grand total'],
+      900,
+    ],
+    [
+      'a tax on one part of two, which belongs to the whole',
+      [
+        ['Flight', 300],
+        ['Train', 200],
+        ['Subtotal', 500],
+        ['Tax', 40],
+        ['Hotel', 400],
+        ['Subtotal', 400],
+        ['Total', 940],
+      ],
+      ['Subtotal', 'Subtotal', 'Total'],
+      940,
+    ],
+    [
+      'a tax without a total before it, which is a cost',
+      [
+        ['A', 1200],
+        ['VAT', 228],
+        ['Total', 1428],
+      ],
+      ['Total'],
+      1428,
+    ],
+    [
+      'the tax that is in it already',
+      [
+        ['A', 200],
+        ['B', 100],
+        ['Summe', 300],
+        ['davon MwSt 19%', 47.9],
+      ],
+      ['Summe', 'davon MwSt 19%'],
+      300,
+    ],
+    [
+      'net and tax below the total',
+      [
+        ['A', 200],
+        ['B', 100],
+        ['Total', 300],
+        ['Net', 252.1],
+        ['VAT', 47.9],
+      ],
+      ['Total', 'Net', 'VAT'],
+      300,
+    ],
+    [
+      'a total at the head',
+      [
+        ['Total', 1000],
+        ['Rent', 600],
+        ['Food', 250],
+        ['Trains', 150],
+      ],
+      ['Total'],
+      1000,
+    ],
+    [
+      'a name of a total over a number that is none',
+      [
+        ['Net', 80],
+        ['Fishing gear', 120],
+        ['Total War', 40],
+      ],
+      [],
+      240,
+    ],
+  ];
+  for (const [name, rows, out, sum] of LISTS)
+    it(`knows ${name}`, () => {
+      const found = check(
+        rule('sum'),
+        table(rows, { rows: rows.map(([item, cost]) => ({ tag: 'x', cells: { item, cost } })) }),
+      );
+      assert.deepEqual(found.faults, []);
+      assert.deepEqual([outOf(found), resultOf(found, 'sum')], [out, sum]);
+    });
+
+  it('are out of a share, a filter and a count over a list', () => {
+    const rent = { where: { field: 'title', is: 'Rent' } };
+    const found = check(
+      list(
+        [
+          ['Rent', '600 EUR'],
+          ['Food', '250 EUR'],
+          ['Trains', '150 EUR'],
+          ['Total', '1,000 EUR'],
+        ],
+        { id: 'bill' },
+      ),
+      rule('share', rent, 'bill.end'),
+      rule('sum', { where: { field: 'title', not: 'Rent' } }, 'bill.end'),
+      rule('count', { where: { field: 'end', atLeast: 200 } }, 'bill'),
+      { ...rule('share', {}, 'bill.end'), id: 'whole' },
+      {
+        type: 'chart',
+        id: 'drawn',
+        kind: 'bars',
+        rows: 'bill',
+        by: 'title',
+        series: [{ name: 'EUR', field: 'end' }],
+      },
+    );
+    assert.deepEqual(found.faults, []);
+    assert.deepEqual(
+      ['share', 'sum', 'count', 'whole'].map((id) => resultOf(found, id)),
+      [60, 400, 2, 100],
+    );
+    const chart = found.view?.blocks.find((b) => b.id === 'drawn');
+    assert.ok(chart?.type === 'chart');
+    assert.deepEqual(chart.x, ['Rent', 'Food', 'Trains']);
+  });
+
+  it('are out of the shares and the marks that code writes into a table', () => {
+    const columns = [
+      { key: 'item', title: 'Item' },
+      { key: 'cost', title: 'Cost', unit: 'EUR' },
+      { key: 'part', title: 'Part', kind: 'share', of: ['cost'] },
+      { key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'cost', good: 'low' }] },
+    ];
+    const rows = [
+      ['A', 60],
+      ['B', 30],
+      ['C', 10],
+      ['Total', 100],
+    ].map(([item, cost]) => ({ tag: 'x', cells: { item, cost } }));
+    const found = check(table([], { columns, rows }));
+    const bill = found.view?.blocks[0];
+    assert.ok(bill?.type === 'table');
+    assert.deepEqual(
+      bill.rows.map((r) => [r.cells['part'], r.cells['fit']]),
+      [
+        [60, 0],
+        [30, 60],
+        [10, 100],
+        [undefined, undefined],
+      ],
+    );
+  });
+
+  it('are those that the bot marks, whatever they are called and hold', () => {
+    const rows = [
+      { title: 'Rent', end: '600 EUR' },
+      { title: 'Food', end: '250 EUR' },
+      { title: 'All of March', end: '1,400 EUR', isTotal: true },
+    ];
+    const bill = { type: 'list', id: 'bill', rows };
+    const found = check(bill, rule('sum', {}, 'bill.end'));
+    assert.deepEqual([found.faults, found.mended, resultOf(found, 'sum')], [[], [], 850]);
+    // `total: true` is what others call it.
+    const said = check({
+      ...bill,
+      rows: [...rows.slice(0, 2), { ...rows[2], isTotal: undefined, total: true }],
+    });
+    assert.deepEqual([said.faults, outOf(said)], [[], ['All of March']]);
+  });
+
+  it('is one that adds up its own list', () => {
+    const own = { rule: 'sum', of: { block: 'bill' } };
+    const rows = [
+      { title: 'Rent', end: 600 },
+      { title: 'Food', end: 250 },
+      { title: 'Everything', end: own },
+    ];
+    const found = check({ type: 'list', id: 'bill', unit: 'EUR', rows });
+    assert.deepEqual([found.faults, outOf(found)], [[], ['Everything']]);
+    assert.match(drawn(found), /"result":850/);
+  });
+
+  it('is asked about once where the rows do not explain it, and then code vouches for no sum over the list', () => {
+    const rows: [string, Json][] = [
+      ['A', 310],
+      ['B', 475],
+      ['Total', 900],
+    ];
+    const first = check(rule('sum'), table(rows));
+    assert.deepEqual(
+      first.faults.map((f) => [f.path, f.code]),
+      [['blocks.bill.rows[2].cost', 'wrong_number']],
+    );
+    assert.match(first.faults[0]?.says ?? '', /900 EUR.*785 EUR.*`total`.*`isTotal`: true/);
+    const second = again(rule('sum'), rule('count'), rule('max'), table(rows));
+    assert.deepEqual(
+      second.faults.map((f) => [f.path, f.code]),
+      [
+        ['blocks.sum.value.of', 'unclear_total'],
+        ['blocks.max.value.of', 'unclear_total'],
+      ],
+    );
+    // It is a row like the others, and nothing that the bot wrote is gone.
+    assert.deepEqual([outOf(second), resultOf(second, 'count')], [[], 3]);
+    assert.match(drawn(second), /"item":"Total","cost":900/);
+    assert.doesNotMatch(drawn(second), /1685|785/);
+    assert.match(second.look ?? '', /900 EUR.*785 EUR/);
+  });
+
+  it('gives no shares of a list with a total that is not explained', () => {
+    const columns = [
+      { key: 'item', title: 'Item' },
+      { key: 'cost', title: 'Cost', unit: 'EUR' },
+      { key: 'part', title: 'Part', kind: 'share', of: ['cost'] },
+    ];
+    const second = again(
+      table(
+        [
+          ['A', 310],
+          ['B', 475],
+          ['Total', 900],
+        ],
+        { columns },
+      ),
+    );
+    assert.doesNotMatch(drawn(second), /"part":/);
+    assert.match(drawn(second), /"cost":900/);
+  });
+
+  it('leaves open whether a tax below the total is in it', () => {
+    const rows: [string, Json][] = [
+      ['A', 1200],
+      ['B', 90],
+      ['Total', 1290],
+      ['VAT', 245.1],
+    ];
+    assert.deepEqual(codes(check(table(rows))), []);
+    assert.deepEqual(codes(check(rule('sum'), table(rows))), ['unclear_total']);
+  });
+
+  it('asks once about a last row that is all others together, under a rule that adds it to them', () => {
+    const rows: [string, Json][] = [
+      ['A', 310],
+      ['B', 475],
+      ['All of it', 785],
+    ];
+    assert.deepEqual(codes(check(table(rows))), []);
+    assert.deepEqual(codes(check(rule('sum'), table(rows))), ['wrong_number']);
+    assert.equal(resultOf(again(rule('sum'), table(rows)), 'sum'), 1570);
+  });
+
+  it('is no typed total to ask about where a stat says the same', () => {
+    const found = check(stat('Total', '1,535.10 EUR'), table(INVOICE));
+    assert.deepEqual([found.faults, found.look], [[], undefined]);
+  });
+});
+
+describe('view.agree: the row "Total" and the foot (K90-37)', () => {
+  const rows = (more: object = {}, last: object = {}): object[] => [
+    { cells: { what: 'Flight', cost: 400, took: '2 h 10' } },
+    { cells: { what: 'Hotel', cost: 200, took: '1 h 30' } },
+    { cells: { what: 'Total', cost: 600, ...last }, ...more },
+  ];
+  const trip = (list: object[]): ViewCheck =>
+    check({ ...COSTS, columns: [...COSTS.columns, { key: 'took', title: 'Took' }], rows: list });
+
+  it('becomes the foot where nothing stands in it but its name and exact sums', () => {
+    const found = trip(rows());
+    const [costs] = found.view?.blocks ?? [];
+    assert.ok(costs?.type === 'table');
+    assert.deepEqual(
+      [costs.rows.length, costs.total, costs.foot?.[0]?.['result' as never]],
+      [2, ['cost'], 600],
+    );
+    assert.deepEqual(
+      found.mended.map((m) => m.code),
+      ['total_row'],
+    );
+  });
+
+  for (const [name, list] of [
+    ['a time in another column', rows({}, { took: '3 h 40' })],
+    ['a note', rows({}, { took: 'Ana still owes 100 EUR' })],
+    ['a state', rows({ state: 'problem' })],
+    ['an id', rows({ id: 'all' })],
+    ['a mark', rows({ keep: true })],
+    ['a small label', rows({ tag: 'open' })],
+    ['a name that says more', rows({}, { what: 'Total incl. VAT' })],
+    ['a number that is rounded', rows({}, { cost: 600.4 })],
+  ] as const)
+    it(`stays as the bot wrote it with ${name}`, () => {
+      const [costs] = trip([...list]).view?.blocks ?? [];
+      const last = list[2] as { cells: object };
+      if (name === 'a number that is rounded') return assert.equal(costs, undefined);
+      assert.ok(costs?.type === 'table');
+      assert.deepEqual(costs.rows[2], { ...last, isTotal: true });
+      assert.deepEqual([costs.total, costs.foot], [undefined, undefined]);
+    });
 });
 
 describe('view.agree: the unit of a number that code works out', () => {

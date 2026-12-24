@@ -301,8 +301,10 @@ extension Rules {
 
   /// The columns that code fills: a share of a column, a sum of columns, a score by weights.
   private static func computed(
-    _ c: Column, _ rows: [JSONObject], _ blocks: [Block], _ state: KitState
+    _ c: Column, _ table: [TableRow], _ blocks: [Block], _ state: KitState
   ) -> [Double?]? {
+    let rows = table.map(\.cells)
+    let counted = table.filter { $0.isTotal != true }.map(\.cells)
     let read = { (row: JSONObject, key: String) in Amount(row[key])?.n }
     if c.kind == .sum, let keys = c.of {
       return rows.map { row in
@@ -313,14 +315,14 @@ extension Rules {
     }
     if c.kind == .share, let key = c.of?.first {
       let list = rows.map { read($0, key) }
-      let unread = rows.contains { Amount.isUnread($0[key]) }
-      let whole = unread ? 0 : tidy(list.reduce(0) { $0 + ($1 ?? 0) })
+      let unread = counted.contains { Amount.isUnread($0[key]) }
+      let whole = unread ? 0 : tidy(counted.reduce(0) { $0 + (read($1, key) ?? 0) })
       return list.map { n in n.flatMap { whole == 0 ? nil : tidy($0 / whole * 100) } }
     }
     guard c.kind == .score, let asked = c.parts else { return nil }
     let parts = asked.map { p in
       let list = rows.map { read($0, p.field) }
-      let known = list.compactMap(\.self)
+      let known = counted.compactMap { read($0, p.field) }
       let (low, high) = (known.min() ?? 0, known.max() ?? 0)
       var weight = p.weight ?? 1
       if let control = p.control, let held = Amount(state[control])?.n {
@@ -352,8 +354,9 @@ extension Rules {
   {
     var table = table
     for column in table.columns {
-      guard let values = computed(column, table.rows.map(\.cells), blocks, state) else { continue }
-      for i in table.rows.indices {
+      guard let values = computed(column, table.rows, blocks, state) else { continue }
+      // A part of the whole and a mark are said of a row, and not of a total of rows.
+      for i in table.rows.indices where column.kind == .sum || table.rows[i].isTotal != true {
         table.rows[i].cells[column.key] = values[i].flatMap {
           Amount.holds($0) ? JSONValue($0) : nil
         }
@@ -373,7 +376,7 @@ extension Rules {
     // What was drawn before its rows were left out still stands.
     if case .leftOut = view.block(own) { return block }
     if case .calendar(var b) = block {
-      let dated = (view.rows(of: block, state: state) ?? []).compactMap { row in
+      let dated = (view.counted(block, state: state) ?? []).compactMap { row in
         row.day.map { (row: row, day: $0) }
       }
       let marks = Set(dated.map(\.day)).sorted().map(Moment.text)
@@ -392,7 +395,7 @@ extension Rules {
       return .calendar(b)
     }
     guard case .chart(var b) = block, b.rows != nil, let by = b.by else { return block }
-    let from = view.block(b.rows).flatMap { view.rows(of: $0, state: state) } ?? []
+    let from = view.block(b.rows).flatMap { view.counted($0, state: state) } ?? []
     let rows = (inTime(from) ?? from).filter { !isEmpty($0[by]) }
     b.x = rows.map { text($0[by]) }
     for i in b.series.indices {
@@ -419,7 +422,7 @@ extension Rules {
     if case .leftOut = block { return value }
     let asked = w.unit
     (w.result, w.total, w.missing) = (nil, nil, nil)
-    var rows = block.flatMap { view.rows(of: $0, state: state) }
+    var rows = block.flatMap { view.counted($0, state: state) }
     // A date range has its nights and days without a row.
     if case .calendar(let b) = block, w.rule == .nights || w.rule == .days, let from = b.from {
       rows = [["at": .string(from), "until": .string(b.to ?? from)]]

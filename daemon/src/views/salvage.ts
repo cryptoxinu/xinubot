@@ -28,6 +28,7 @@ const OF_SUMS: ReadonlySet<FaultCode> = new Set([
     'no_such_field',
     'no_such_value',
     'no_numbers',
+    'unclear_total',
     'unclear_number',
     'too_large',
     'no_dates',

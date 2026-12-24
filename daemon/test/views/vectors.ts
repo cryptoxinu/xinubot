@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
-import { cardBlocks, cutRows } from '../../src/views/cut.ts';
+import { cardBlocks, cutRows, standing } from '../../src/views/cut.ts';
 import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
@@ -462,6 +462,42 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
     view: viewOf([...every('n'), rows({ cells: { n: 4 } }, { cells: { n: 0.1 } }, { cells: { n: 0.2 } })]),
   },
   {
+    name: 'rows that are totals of others',
+    view: viewOf([
+      ...['sum', 'mean', 'max', 'min', 'change', 'count'].map((r) => stat(r, {}, 'cost')),
+      { ...stat('share', { where: { field: 'item', is: 'A' } }, 'cost'), id: 'share' },
+      { ...stat('count', { where: { field: 'cost', atLeast: 100 } }), id: 'large' },
+      { type: 'stat', id: 'named', value: { rule: 'left', a: 'rows.all.cost', b: 'rows.tax.cost' } },
+      {
+        ...{ type: 'table', id: 'rows', total: ['cost'] },
+        columns: [
+          { key: 'item', title: 'Item' },
+          { key: 'cost', title: 'Cost', unit: 'EUR' },
+          { key: 'part', title: 'Part', kind: 'share', of: ['cost'] },
+          { key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'cost', good: 'low' }] },
+        ],
+        rows: [
+          { id: 'a', cells: { item: 'A', cost: 60 }, readAt: '2027-03-01' },
+          { id: 'b', cells: { item: 'B', cost: 140 }, isTotal: false },
+          { id: 'tax', cells: { item: 'VAT', cost: 38 }, isTotal: true },
+          { id: 'all', cells: { item: 'Total', cost: '238 EUR' }, isTotal: true },
+        ],
+      },
+      {
+        ...{ type: 'chart', id: 'bars', kind: 'bars', rows: 'rows', by: 'item' },
+        series: [{ name: 'Cost', field: 'cost' }],
+      },
+      { type: 'calendar', id: 'week', kind: 'week', from: '2027-03-08', to: '2027-03-14', rows: 'days' },
+      {
+        ...{ type: 'list', id: 'days' },
+        rows: [
+          { title: 'Trip', at: '2027-03-09', end: 3 },
+          { title: 'Total', at: '2027-03-12', end: 3, isTotal: true },
+        ],
+      },
+    ]),
+  },
+  {
     name: 'gaps',
     view: viewOf([...every('n'), rows({ cells: { n: 4 } }, {}, { cells: { n: '' } }, { cells: { n: 7 } })]),
   },
@@ -667,6 +703,24 @@ const TAPS: { name: string; view: string; state: State; op: LocalOp; seed?: numb
   },
 ];
 
+/** Lists and tables with total rows among theirs, which stand below what is sorted and are none of the hidden ones. */
+const BILL = viewOf([
+  {
+    ...{ type: 'list', id: 'bill', unit: 'EUR' },
+    rows: [
+      ...[60, 140, 90, 210, 30].map((end, i) => ({ id: `r${i}`, title: `Item ${i}`, end })),
+      { id: 'sub', title: 'Subtotal', end: 530, isTotal: true },
+      { id: 'all', title: 'Total', end: 630.7, isTotal: true },
+    ],
+  },
+]);
+const STANDING: State[] = [
+  {},
+  { 'bill:sort': '-end' },
+  { 'bill:where': { field: 'end', atLeast: 100 } },
+  { 'bill:order': ['all', 'r4', 'r0'] },
+];
+
 const CARDS: { view: string; state?: State; now?: string }[] = [
   ...fixtures.map((f) => ({ view: f.file.slice(0, 3), now: f.now })),
   { view: '02', now: '2027-03-11T17:00' },
@@ -779,6 +833,15 @@ export function buildVectors(): JsonObject {
       seed,
       is: tapped(fixture(view).view, state, op, seed),
     })),
+    totals: {
+      view: json(BILL),
+      cases: STANDING.map((state) => {
+        const [block] = BILL.blocks;
+        if (block === undefined) throw new Error('no block');
+        const rowIndexes = standing(BILL, block, state).map((r) => r.index);
+        return { state, rows: rowIndexes, groups: json(cutRows(BILL, block, { state })) };
+      }),
+    },
     cards: CARDS.map(({ view: start, state = {}, now }) => {
       const view = derive(fixture(start).view, state).view;
       const blocks = cardBlocks(view, state);

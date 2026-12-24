@@ -147,6 +147,16 @@ private struct Vectors: Decodable {
     let cuts: [Cut]
   }
 
+  struct Totals: Decodable {
+    struct Case: Decodable {
+      let state: KitState
+      let rows: [Int]
+      let groups: [CutGroup]
+    }
+    let view: KitView
+    let cases: [Case]
+  }
+
   let amounts: [AmountCase]
   let orders: [OrderCase]
   let moments: [MomentCase]
@@ -166,6 +176,7 @@ private struct Vectors: Decodable {
   let chosen: [ChosenCase]
   let taps: [TapCase]
   let cards: [CardCase]
+  let totals: Totals
 }
 
 /// The app gives the same answers as the host, from the one file that both read.
@@ -287,6 +298,16 @@ struct VectorTests {
           Rules.cut(view, block, state: c.state, now: c.now) == cut.groups, "\(c.view) \(cut.block)"
         )
       }
+    }
+  }
+
+  @Test("a total row stands below what is sorted, and is none of the rows that a card hides")
+  func totals() throws {
+    let view = vectors.totals.view
+    let bill = try #require(view.blocks.first)
+    for c in vectors.totals.cases {
+      #expect(Rules.standing(view, bill, state: c.state).map(\.index) == c.rows, "\(c.state)")
+      #expect(Rules.cut(view, bill, state: c.state) == c.groups, "\(c.state)")
     }
   }
 }

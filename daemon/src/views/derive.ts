@@ -22,7 +22,7 @@ import { placesIn } from './order.ts';
 import {
   type Row,
   type State,
-  blockRows,
+  countedRows,
   compare,
   dayOf,
   isEmpty,
@@ -267,10 +267,12 @@ const half = (n: number): number => Math.floor(n + 0.5);
 /** The columns that code fills: a share of a column, a sum of columns, a score by weights. */
 function computed(
   c: Column,
-  rows: JsonObject[],
+  table: TableBlock['rows'],
   blocks: readonly Block[],
   state: State,
 ): (number | null)[] | null {
+  const rows = table.map((r) => r.cells);
+  const counts = (_: unknown, i: number): boolean => table[i]?.isTotal !== true;
   const read = (row: JsonObject, key: string): number | null => amountOf(row[key])?.n ?? null;
   if (c.kind === 'sum' && c.of !== undefined) {
     const keys = c.of;
@@ -282,14 +284,14 @@ function computed(
   }
   if (c.kind === 'share' && c.of?.[0] !== undefined) {
     const list = rows.map((row) => read(row, c.of?.[0] ?? ''));
-    const unread = rows.some((row) => isUnread(row[c.of?.[0] ?? '']));
-    const whole = unread ? 0 : total(list.map((n) => n ?? 0));
+    const unread = rows.filter(counts).some((row) => isUnread(row[c.of?.[0] ?? '']));
+    const whole = unread ? 0 : total(list.filter(counts).map((n) => n ?? 0));
     return list.map((n) => (n === null || whole === 0 ? null : tidy((n / whole) * 100)));
   }
   if (c.kind !== 'score' || c.parts === undefined) return null;
   const parts = c.parts.map((p) => {
     const list = rows.map((row) => read(row, p.field));
-    const known = list.filter((n) => n !== null);
+    const known = list.filter(counts).filter((n) => n !== null);
     const [low, high] = [Math.min(...known), Math.max(...known)];
     const control = blocks.find((b) => b.id === p.control);
     const held = p.control === undefined ? undefined : amountOf(state[p.control])?.n;
@@ -321,14 +323,11 @@ export const isComputed = (c: Column): boolean =>
 function fillTable(t: TableBlock, blocks: readonly Block[], state: State): TableBlock {
   let rows = t.rows;
   for (const column of t.columns) {
-    const values = computed(
-      column,
-      rows.map((r) => r.cells),
-      blocks,
-      state,
-    );
+    const values = computed(column, rows, blocks, state);
     if (values === null) continue;
     rows = rows.map((r, i) => {
+      // A part of the whole and a mark are said of a row, and not of a total of rows.
+      if (r.isTotal === true && column.kind !== 'sum') return r;
       const others = omit(r.cells, column.key);
       const worth = values[i] ?? null;
       const v = worth === null || !holds(worth) ? null : worth;
@@ -344,7 +343,7 @@ function fillFromRows(view: View, b: Block, state: State): Block {
   // What was drawn before its rows were left out still stands.
   if (view.blocks.some((x) => x.id === own && x.type === 'left_out')) return b;
   if (b.type === 'calendar') {
-    const rows = blockRows(view, b, state) ?? [];
+    const rows = countedRows(view, b, state) ?? [];
     const dated = rows
       .map((r) => ({ r, day: dayOf(r) }))
       .filter((d): d is { r: Row; day: number } => d.day !== null);
@@ -362,7 +361,7 @@ function fillFromRows(view: View, b: Block, state: State): Block {
   const { rows: id, by } = b.type === 'chart' ? b : {};
   if (b.type !== 'chart' || id === undefined || by === undefined) return b;
   const from = view.blocks.find((x) => x.id === id);
-  const all = (from === undefined ? null : blockRows(view, from, state)) ?? [];
+  const all = (from === undefined ? null : countedRows(view, from, state)) ?? [];
   const rows = (inTime(all) ?? all).filter((r) => !isEmpty(r[by]));
   const series = b.series.map((s) => {
     const { field } = s;
@@ -399,7 +398,7 @@ function fillValue(view: View, v: Value | undefined, at: string, held: Held): Va
     block?.type === 'calendar' && (v.rule === 'nights' || v.rule === 'days') && block.from !== undefined;
   const rows = range
     ? [{ at: block.from ?? null, until: block.to ?? block.from ?? null }]
-    : block && blockRows(view, block, state);
+    : block && countedRows(view, block, state);
   if (rows === undefined || rows === null) {
     found(`${at}.of`, 'no_such_rows');
     return asked;

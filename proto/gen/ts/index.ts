@@ -604,6 +604,7 @@ export interface ListRow {
   pick?: boolean;
   keep?: boolean;
   cells?: JsonObject;
+  isTotal?: boolean;
   action?: ViewActionId;
 }
 
@@ -655,6 +656,7 @@ export interface TableRow {
   state?: RowState;
   pick?: boolean;
   keep?: boolean;
+  isTotal?: boolean;
   action?: ViewActionId;
 }
 

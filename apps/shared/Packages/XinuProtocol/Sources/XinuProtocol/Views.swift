@@ -618,9 +618,10 @@ public struct ListRow: Codable, Sendable, Equatable {
   public var pick: Bool?
   public var keep: Bool?
   public var cells: JSONObject?
+  public var isTotal: Bool?
   public var action: ViewActionId?
 
-  public init(id: RowId? = nil, title: String, detail: String? = nil, end: Value? = nil, endNote: Value? = nil, done: Bool? = nil, state: RowState? = nil, at: String? = nil, until: String? = nil, readAt: String? = nil, emoji: String? = nil, letters: String? = nil, picture: Sha256? = nil, spark: [Double]? = nil, group: String? = nil, tag: String? = nil, pick: Bool? = nil, keep: Bool? = nil, cells: JSONObject? = nil, action: ViewActionId? = nil) {
+  public init(id: RowId? = nil, title: String, detail: String? = nil, end: Value? = nil, endNote: Value? = nil, done: Bool? = nil, state: RowState? = nil, at: String? = nil, until: String? = nil, readAt: String? = nil, emoji: String? = nil, letters: String? = nil, picture: Sha256? = nil, spark: [Double]? = nil, group: String? = nil, tag: String? = nil, pick: Bool? = nil, keep: Bool? = nil, cells: JSONObject? = nil, isTotal: Bool? = nil, action: ViewActionId? = nil) {
     self.id = id
     self.title = title
     self.detail = detail
@@ -640,6 +641,7 @@ public struct ListRow: Codable, Sendable, Equatable {
     self.pick = pick
     self.keep = keep
     self.cells = cells
+    self.isTotal = isTotal
     self.action = action
   }
 }
@@ -867,9 +869,10 @@ public struct TableRow: Codable, Sendable, Equatable {
   public var state: RowState?
   public var pick: Bool?
   public var keep: Bool?
+  public var isTotal: Bool?
   public var action: ViewActionId?
 
-  public init(id: RowId? = nil, cells: JSONObject, readAt: String? = nil, group: String? = nil, tag: String? = nil, state: RowState? = nil, pick: Bool? = nil, keep: Bool? = nil, action: ViewActionId? = nil) {
+  public init(id: RowId? = nil, cells: JSONObject, readAt: String? = nil, group: String? = nil, tag: String? = nil, state: RowState? = nil, pick: Bool? = nil, keep: Bool? = nil, isTotal: Bool? = nil, action: ViewActionId? = nil) {
     self.id = id
     self.cells = cells
     self.readAt = readAt
@@ -878,6 +881,7 @@ public struct TableRow: Codable, Sendable, Equatable {
     self.state = state
     self.pick = pick
     self.keep = keep
+    self.isTotal = isTotal
     self.action = action
   }
 }

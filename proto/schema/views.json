@@ -266,6 +266,10 @@
           "x-json": true,
           "type": "object"
         },
+        "isTotal": {
+          "description": "A total of other rows, or a tax in it: no rule counts the row.",
+          "type": "boolean"
+        },
         "action": { "$ref": "#/$defs/ViewActionId" }
       }
     },
@@ -381,6 +385,10 @@
         "state": { "$ref": "#/$defs/RowState" },
         "pick": { "description": "Stands out; say in means or in a sentence why.", "type": "boolean" },
         "keep": { "description": "Never cut: what failed or was not checked.", "type": "boolean" },
+        "isTotal": {
+          "description": "A total of other rows, or a tax in it: no rule counts the row.",
+          "type": "boolean"
+        },
         "action": { "$ref": "#/$defs/ViewActionId" }
       }
     },

@@ -32,6 +32,8 @@ private struct Seen {
   var value: Amount?
   var pick = false
   var keep = false
+  /// A total of other rows.
+  var total = false
   var group = ""
 }
 
@@ -56,10 +58,13 @@ extension Rules {
     return found?.key
   }
 
+  private static func isTotal(_ row: KitRow) -> Bool { row["isTotal"] == .bool(true) }
+
   private static func seen(_ block: Block, _ row: KitRow, _ index: Int) -> Seen {
     var seen = Seen(index: index)
     seen.pick = row["pick"] == .bool(true)
     seen.keep = row["keep"] == .bool(true) || row["state"] == .string("not_checked")
+    seen.total = isTotal(row)
     seen.group = text(row["group"])
     if case .table(let table) = block {
       let key = valueColumn(table)
@@ -110,7 +115,8 @@ extension Rules {
       ? "\(m.count) more, \(range)" : "\(m.count) more, \(v.count) of them \(range)"
   }
 
-  /// The rows of a block in the order they stand: sorted, filtered and shuffled as the state says.
+  /// The rows of a block in the order they stand: sorted, filtered and shuffled as the state says. A total row stands
+  /// below what is sorted or shuffled, and goes when a finger has taken out rows that it is a total of.
   public static func standing(_ view: KitView, _ block: Block, state given: KitState = [:]) -> [(
     index: Int, row: KitRow
   )] {
@@ -127,18 +133,23 @@ extension Rules {
       bare = .table(b)
     default: break
     }
-    let wheres = [own, filter(state[key(block.id, .where)])].compactMap(\.self)
+    let tapped = filter(state[key(block.id, .where)])
+    let wheres = [own, tapped].compactMap(\.self)
     let kept = (view.rows(of: bare, state: state) ?? []).enumerated().map { (index: $0, row: $1) }
       .filter { entry in wheres.allSatisfy { matches(entry.row, $0, state) } }
+      .filter { tapped == nil || !isTotal($0.row) }
+    let below = { (list: [(index: Int, row: KitRow)]) in
+      list.filter { !isTotal($0.row) } + kept.filter { isTotal($0.row) }
+    }
     if case .array(let order) = state[key(block.id, .order)] {
       let place = { (e: (index: Int, row: KitRow)) in
         let id = text(e.row["id"])
         return order.firstIndex(of: .string(id.isEmpty ? String(e.index) : id)) ?? order.count
       }
-      return kept.sorted { (place($0), $0.index) < (place($1), $1.index) }
+      return below(kept.sorted { (place($0), $0.index) < (place($1), $1.index) })
     }
     guard let field = state[key(block.id, .sort)]?.text ?? by else { return kept }
-    return sorted(kept.map(\.row), by: field).map { kept[$0] }
+    return below(sorted(kept.map(\.row), by: field).map { kept[$0] })
   }
 
   /// The first row that is not over: by its state, else by the clock where rows have a time.
@@ -162,8 +173,9 @@ extension Rules {
     return first ?? max(0, rows.count - 1)
   }
 
-  /// At most `limit` rows a group. A pick, a row that was not checked and one that failed are never cut. What happens in
-  /// order is shown from where it stands now, with the last thing done before it. `now` is local: "2027-03-11T09:41".
+  /// At most `limit` rows a group, and the last total row below them. A pick, a row that was not checked and one that
+  /// failed are never cut. What happens in order is shown from where it stands now, with the last thing done before it.
+  /// `now` is local: "2027-03-11T09:41".
   public static func cut(
     _ view: KitView, _ block: Block, state: KitState = [:], limit: Int = Card.rows,
     now: String? = nil
@@ -178,17 +190,21 @@ extension Rules {
     var groups: [String] = []
     for row in rows where !groups.contains(row.group) { groups.append(row.group) }
     return groups.map { group in
-      let mine = rows.filter { $0.group == group }
+      let own = rows.filter { $0.group == group }
+      // A total is none of the rows that are counted.
+      let mine = own.filter { !$0.total }
+      let total = own.last { $0.total }
       let open = firstOpen(mine, block, source, now)
       // The last three of a day that is over, never an empty card.
       let from = min(max(0, open - before), max(0, mine.count - limit))
       let held = mine.filter { $0.keep || $0.pick }
       let free = mine[from...].filter { !$0.keep && !$0.pick }.prefix(max(0, limit - held.count))
-      let stand = Set((held + free).map(\.index))
+      let totals = own.filter { $0.index == total?.index || ($0.total && $0.keep) }
+      let stand = Set((held + free + totals).map(\.index))
       let hidden = (mine[from...] + mine[..<from]).filter { !stand.contains($0.index) }
       let more = more(hidden)
       return CutGroup(
-        group: group, rows: mine.map(\.index).filter(stand.contains), more: more,
+        group: group, rows: own.map(\.index).filter(stand.contains), more: more,
         line: more.map { say($0) })
     }
   }

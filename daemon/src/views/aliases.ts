@@ -99,7 +99,13 @@ export const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = {
   },
   ...{ labels: ['x'], categories: ['x'], xaxis: ['x'], dates: ['x'], axis: ['x'], days: ['values', 'x'] },
   ...{ value: ['end', 'values', 'is'], amount: ['end', 'value'], price: ['end'], cost: ['end'] },
-  ...{ right: ['end'], trailing: ['end'], number: ['value', 'end'], result: ['value'], total: ['end'] },
+  ...{
+    right: ['end'],
+    trailing: ['end'],
+    number: ['value', 'end'],
+    result: ['value'],
+    total: ['isTotal', 'end'],
+  },
   ...{
     default: ['value'],
     selected: ['pick', 'value'],
