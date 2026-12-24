@@ -47,6 +47,8 @@ export interface Tx {
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
+  /** Does `fn` as a part: when it throws, that part alone is taken back, and the error goes on to the caller. */
+  savepoint<T>(fn: () => T): T;
 }
 
 export interface Store {
@@ -182,6 +184,14 @@ function txOf(o: Open): Tx {
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
+    savepoint: (fn) => {
+      usable(o);
+      return whole(o, () => {
+        const result = fn();
+        if (result instanceof Promise) throw new TypeError('the work of a transaction must be synchronous');
+        return result;
+      });
+    },
   };
   OPEN.set(t, o);
   return t;

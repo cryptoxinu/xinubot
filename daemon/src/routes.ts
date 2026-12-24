@@ -1,5 +1,6 @@
 import type { Json, RouteId } from '@xinu/proto';
 import { withDeadline } from './clock.ts';
+import { defineFaultPoints, fault } from './engine/fault.ts';
 import { XinuError } from './errors.ts';
 import type { CallContext, Clock } from './ports.ts';
 import { Registry } from './registry.ts';
@@ -15,6 +16,7 @@ export interface RouteHandler<Q, R> {
 }
 
 const AFTER_MS = 10_000;
+FAULT: defineFaultPoints('routes', ['before_accept_commit', 'after_accept_commit']);
 
 /** What the gateway (L02) serves. */
 export const routes = new Registry<RouteId, RouteHandler<unknown, unknown>>('route');
@@ -46,10 +48,12 @@ export class Mutations {
     if ((before === null || h.after !== undefined) && (await this.#need(module)) === 'off')
       throw new XinuError('tool_failed', `${module} is switched off`);
     const prepared = before === null ? await h.prepare?.(q, c) : undefined;
+    FAULT: fault('before_accept_commit');
     const answer = this.#store.runOp(op, (t) => {
       const { status, response } = h.handle(t, q, c, prepared);
       return { status, response: response as Json };
     });
+    FAULT: fault('after_accept_commit');
     if (h.after !== undefined) await this.#finish(op, () => h.after?.(answer.response, c));
     return answer;
   }

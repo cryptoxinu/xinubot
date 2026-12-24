@@ -5,7 +5,7 @@
 | Phase | 6 |
 | Size | L |
 | Needs | E4, L06, L08 |
-| Unblocks | L30, the macOS guest tier of L31, L33 |
+| Unblocks | L30, L60b, L33 |
 | Branch | `lane/L29-desktop-control` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -48,13 +48,13 @@ Only these. Do not load the rest of the plan.
 
 ## In scope
 - The `desktop.*` operations in the helper, behind `DesktopDriver`, with the engine E4 picked. The `computer` tool.
-- The target order, and the `MachineDirectory` that L30 and L31 plug into. This lane registers the host only.
+- The target order, and the `MachineDirectory` that L30 and L60 plug into. This lane registers the host only.
 - Adapters for the Anthropic, OpenAI and Google computer-use formats, and the desktop session in which they load.
 - App grants, commit classes, the signed snapshot of a commit, refusals, the lease, the agent cursor, takeover, pause,
   stop, the E4 tasks as a suite.
 
 ## Out of scope
-- Nodes and pairing: L30. Containers and the guest: L31. Vendor runtimes: L32. Browser pages: L17. Passwords: L18.
+- Nodes and pairing: L30. Containers: L31. The bot's Mac: L60. Vendor runtimes: L32. Browser pages: L17. Passwords: L18.
 - Messages to other people: they are drafts, sent through L13b. The helper's signature checks: L08 built them.
 - Working around a locked screen, continuous screen video, recording a task, a second engine as a hidden fallback.
 
@@ -97,7 +97,7 @@ interface CommitRead { fields: ReadableField[]; commit: Omit<DesktopCommit, 'nod
   unreadable?: string }                                                // set: the owner clicks, rule 27
 interface CommitPayload { act: DesktopAct; element: { role: string; label: string; box: Rect };
   window: { id: string; title: string }; fields: ReadableField[] }     // element, since a reference dies with its lease
-// daemon/src/tools/computer/machines.ts: what L30 and L31 plug into
+// daemon/src/tools/computer/machines.ts: what L30 and L60 plug into
 interface DesktopMachine { id: Machine; role: 'node' | 'vm' | 'host'; name: string;
   state(): Promise<'ready' | 'locked' | 'offline' | 'stopped' | 'not_configured'>;
   prepare(leaseId: string): Promise<void>;  helper(): Helper }         // prepare starts a stopped guest

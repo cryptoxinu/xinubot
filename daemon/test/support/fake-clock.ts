@@ -34,6 +34,12 @@ export class FakeClock implements Clock {
     this.#now = end;
   }
 
+  /** Moves time at once, as when a host wakes from sleep: what fell due meanwhile runs once, late. */
+  async jump(ms: number): Promise<void> {
+    this.#now += ms;
+    await this.advance(0);
+  }
+
   get waiting(): number {
     return this.#timers.length;
   }

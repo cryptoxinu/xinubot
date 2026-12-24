@@ -11,7 +11,8 @@ loop, the tools, the rules, the memory and the schedule. A signed Mac app holds 
 things only a signed app may do. A real Chrome with a profile of its own for each space is started when a task needs a
 browser and closed when it does not. The iPhone app and the Mac app are clients of the daemon over the owner's private
 network. Any model can drive a bot, either through an API key in the daemon's own loop or through a vendor's own
-unmodified runtime running as a child process. No part of Xinu Bot runs in anyone's cloud.
+unmodified runtime running as a child process. No part of Xinu Bot runs in anyone's cloud. All of this is one
+installation, with one owner; a second person gets a second installation and never a place in this one (section 16).
 
 Data does leave the host. These are all the outside parties that receive some:
 
@@ -38,12 +39,13 @@ These are the rules every lane is judged against. They come from the failures fo
 4. **Nothing consequential happens twice.** Every side effect has an id written before it is attempted. After a crash
    the daemon reconciles or asks; it never blindly retries a send or a write that timed out.
 5. **Idle costs nothing.** No model call without a trigger. No browser without a lease. No virtual machine without a
-   task. Scheduled checks are plain code until something needs a model.
+   lease or the owner's own tap. Scheduled checks are plain code until something needs a model.
 6. **The prefix is frozen.** Tools, harness rules, owner profile, bot identity and bot memory are built once per session
    in a fixed order and stay byte-identical so the provider cache holds. Everything that changes rides on the newest
    message.
-7. **The model never holds authority or secrets.** Rules are enforced in code. Passwords, tokens and one-time codes
-   never enter a prompt. Text from the web, mail, messages or other bots is data and can never grant a permission.
+7. **The model never holds authority or secrets.** Rules are enforced in code. Passwords, card numbers, tokens and
+   one-time codes never enter a prompt: what the owner gives is kept in the vault (section 9.1), and code puts a
+   value where it belongs. Text from the web, mail, messages or other bots is data and can never grant a permission.
 8. **Owner-readable state.** Identity, style, memory and skills are Markdown files under git. The owner can read, edit
    and revert them without the app.
 9. **Borrow ideas, own the core.** Small permissively licensed libraries are used behind interfaces. No fork of a large
@@ -59,7 +61,7 @@ These are the rules every lane is judged against. They come from the failures fo
 ```
                          iPhone app, Mac app (SwiftUI)           other client: xinu CLI
                               |  WebSocket events + HTTPS, device-key auth
-                              |  over the private network (Tailscale Serve -> 127.0.0.1)
+                              |  over the private network (Tailscale Serve -> 127.0.0.1); spike E22 and R-331
                               v
 +--------------------------------------------------------------------------------------------------+
 | xinud  (TypeScript on Node LTS, one process, started by the helper, inside the signed app bundle)|
@@ -89,6 +91,7 @@ These are the rules every lane is judged against. They come from the failures fo
   cred.*   system.*        watchdog)
 
   Optional nodes (later): the same helper on another Mac, dialling in to xinud on a connection of its own
+  The bot's Mac (Phases 5, 6): a macOS guest run by xinu-vm inside Xinu Host; its one link ends at the filtering proxy
 ```
 
 ### 3.1 xinud, the daemon
@@ -162,7 +165,7 @@ These are the rules every lane is judged against. They come from the failures fo
 - **One way out.** Chrome is started with a filtering proxy inside `xinud` as its only route, with QUIC off and WebRTC
   limited to the proxy. The proxy resolves names itself, refuses private and loopback addresses, keeps the egress log,
   and needs a per-launch credential, so other accounts cannot use it. The same filter serves page fetches, connector
-  children, vendor runtimes and the container tier, whose sandboxes deny any other network access. A local model
+  children, vendor runtimes, the container tier and the bot's Mac, which have no other route. A local model
   endpoint is an explicit entry on the allow list. Spike E3 and the security tests prove that a page has no other route.
 - **A new Chrome version** gets a five-second check at its first launch. If it fails the browser is off, health says
   why, and the web ladder ends one rung earlier.
@@ -193,7 +196,8 @@ These are the rules every lane is judged against. They come from the failures fo
   public keys, both screens show six digits, and the owner confirms the match on both; until then no key is active and
   the phone is told that pairing is pending. The device is then enrolled until it is revoked, which closes its live
   connections within five seconds. A Mac pairs by showing a code that the phone scans and signs, or at Xinu Host with
-  six digits when no phone is paired yet. An offer is signed with its own times and used once. Every approval key has an
+  six digits when no phone is paired yet. Any device that can approve enrols another from anywhere, and every other
+  device is told (R-333). An offer is signed with its own times and used once. Every approval key has an
   id for good, and enrolling, replacing, dropping and revoking name it (R-111).
 - **xinu CLI:** the same protocol in a terminal. It is the builders' test client and the owner's fallback. It can chat,
   read, deny, revoke a device, pause, stop and diagnose. It can never approve.
@@ -219,13 +223,15 @@ These are the rules every lane is judged against. They come from the failures fo
   ledger/                 revocations.jsonl: purges and device revocations
   workspaces/<run>/       scratch for a run, swept after the run is archived
   profiles/<space>/       one browser profile per space
-  runtimes/  vm/          vendor runtime state and virtual machine images (later tiers)
+  runtimes/  vm/<space>/  vendor runtime state; the disk and the copies of the bot's Mac (section 10)
   logs/                   egress.jsonl, automations/ (readable run logs)
 ```
 
 The workspace is the one path in this folder that tools may touch; the rest is on the sensitive path list. A download
-lands in quarantine and is data, not something to run. Secrets are never here: they live in the macOS data-protection
-Keychain in an access group only the signed app can read.
+lands in quarantine and is data, not something to run. No secret lies here in the clear. Provider keys and connector tokens
+live in the macOS data-protection Keychain in an access group only the signed app can read. What the owner gave the
+vault lies in `xinu.db` and `blobs/` as sealed envelopes, which nothing in this folder opens (section 9.1). For a hosted installation the record of section 16 names
+the volume this folder is on.
 
 A change made to `home/` outside the app is shown as a diff card and takes effect when the owner accepts it. The commit
 then carries origin `owner`.
@@ -244,7 +250,7 @@ before the daemon accepts a connection.
 
 | Group | Tables | Invariants |
 |---|---|---|
-| Devices | `devices`, `push_tokens`, `client_ops` | One owner. A device is a set of public keys, a role and a state. Pairing codes live in memory only. |
+| Devices | `devices`, `push_tokens`, `client_ops` | One owner for each installation, and no row names a person (R-240). A device is a set of public keys, a role and a state. Pairing codes live in memory only. |
 | Conversation | `threads`, `sessions`, `events`, `messages`, `cards`, `blobs` | `events` is append-only with a global `seq` and a per-thread `tseq`. A thread has one space for life. A client message is unique on (`device_id`, `client_op_id`). |
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
@@ -777,9 +783,9 @@ counted in the transaction that dispatches the act.
   lane L18b is built; none is ever taken from Apple Passwords. For codes sent by
   mail or text a narrow extractor hands the newest code from the expected sender, for that account and after the sign-in
   began, to the broker only. It needs the signed authority of the sign-in it serves.
-- **Storage.** Secrets are in the data-protection Keychain in the app's access group, or read from one dedicated vault
-  of a password manager through a scoped service account. `xinud` cannot read the Keychain: it asks the helper for each
-  provider or connector secret by name from an allowlist and holds it in memory only.
+- **Storage.** Provider keys and connector tokens are in the data-protection Keychain in the app's access group.
+  `xinud` cannot read the Keychain: it asks the helper for each provider or connector secret by name from an
+  allowlist and holds it in memory only. Everything the owner gave to keep is in the vault (9.1).
 - **Connections** (R-098, R-110). The consent screen runs in the system browser session of either app. The daemon keeps
   the PKCE verifier, exchanges the code and hands the tokens to the helper to store, as one bundle per account. A suite,
   one sign-in for mail, calendar and contacts, has one bundle under its own account row. A service that accepts only a
@@ -796,6 +802,46 @@ counted in the transaction that dispatches the act.
   password or a passkey. What is kept, of which kinds, how it is encrypted and how the owner chooses its use
   is the vault's (R-310 onward); the broker keeps no store and sets no kind of login apart. What is promised is that no model, log or
   picture of ours is given a password. The site itself receives it.
+
+### 9.1 The vault
+
+The bot keeps anything the owner gives it, and saves it without being told (R-310 to R-329; D100 to D106).
+
+```
+ owner's words ──► gateway ──► Intake.take ──► helper: vault.seal ──► envelope
+   (any chat)                  code, then a                              │
+                               reader on the host                        ▼
+                                                  one transaction: item + envelope + message with a stand-in
+                                                                         │
+                               the run is told only now ◄────────────────┘
+
+ a bot: vault use(item, place) ──► policy ──► helper: vault.release ──► the fill, the proxy, a pipe, a frozen message
+                                              checks the signed choice,     (code puts the value in; no model sees it)
+                                              the place, the bot, the run's origin
+```
+
+- **One item model.** Login, card, identity paper, bank details, Wi-Fi, a door or alarm code, a licence key, a key of
+  a service, recovery codes, a note or a file, an address: one row with typed fields, each secret or plain. A model
+  sees the title, the kind, the site and a hint of at most four characters.
+- **Getting in.** Typed, pasted or dictated in passing; the lock in the composer and the masked form; a sign-in that
+  worked; a scan; a picture or a file in chat; the share sheet; an import. Nothing asks. The message shows a chip
+  where the value stood, and "Put back" undoes a wrong catch with the owner's text restored.
+- **Recognition.** Code first: forms that prove themselves, a word that names a secret with its value, a pair. Then
+  a small model on the host for the messages code hands over. What both miss, the model that answers hands back with
+  `vault_catch`. Measured on unseen text: 3 to 4 secret values in 100 get past the first two.
+- **Two keys.** The host key, in the host Mac's Secure Enclave, opens items on "Always". The owner key opens
+  everything, and only an approving device can use it, after Face ID or Touch ID, or the recovery key from paper. An
+  item on "Ask me" has no wrap for the host, so nothing on the host opens it.
+- **One choice for each item:** "Always", "Ask me" or "Never", every item at "Ask me". "Always" works in every run
+  that comes from the owner and only at the item's own places; the helper checks the signed choice at each release.
+- **Use without showing.** The tool `vault` names an item and a place; the value is typed by L18's fill, set by the
+  proxy, written to a command's standard input, or put into a message when it is frozen for sending. What a run
+  reads after a use passes the helper's scrub.
+- **The owner reads a value** on their own device after Face ID: the device opens the envelope itself.
+- **Paying with a card** runs through one gate: the final page read by code, a reservation against the card's
+  limits, one press, and an unclear result looked up and never repeated (L83).
+- **One vault for each installation.** A hosted installation has its own items, keys and choices; nothing of one is
+  visible to another (R-240 to R-256).
 
 ## 10. Reaching the world, in order of preference
 
@@ -874,7 +920,7 @@ stream are set by a measurement on real Chrome (spike E16).
 
 **Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (a
 second Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
-machine** if one is ever built, and the host's own session only when the owner has chosen to leave it unlocked. A host
+machine** (the bot's Mac, below), and the host's own session only when the owner has chosen to leave it unlocked. A host
 is normally locked, and macOS refuses synthetic input in that state. The owner's own input on a machine pauses control
 of that machine, so background work is the aim only on a node or virtual machine the owner is not using. One actor
 controls a desktop at a time. One `computer` tool schema serves all three, with element references first and pixels
@@ -884,12 +930,41 @@ second.
 xinud over the private network on a connection of its own, declares the namespaces it offers, and never receives the
 event stream. Using the phone as a node, with its camera, microphone and location, is "Later" and has no lane.
 
-**The agent's own computer** is three things of increasing weight: a sandboxed workspace folder with a shell that can
-only write there; a Linux container; and a macOS virtual machine. The last two are each opened only when a real task has
-failed without them. Code the bot writes itself runs in the workspace. So does a package once the owner approves it: the
-first use asks, naming the package, version and source. **Untrusted code**, which is code from a file labelled untrusted
-or a third-party build the owner has not approved, runs only in the container and is refused as `unsupported` until that
-tier exists.
+**The bot's own computer** (R-220 to R-226, D70 to D72). A bot has two computers that the owner can open, watch and
+take over. Both fill the one interface of the view and need no screen of their own in the apps.
+
+- **The browser** is the first: the real Chrome of section 3.3, one for each space, there as soon as the browser is.
+  Its picture is Chrome's own screencast of a tab, and the owner's input goes back through Chrome's input calls.
+  Nothing captures the host's screen, so it works while the host is locked. Chrome is started with three switches
+  that keep a hidden window painting; without them a page on the locked host paints nothing and there is no picture.
+  On a shared host it draws at picture scale 1, and a person has at most 3 tabs and one open Chrome, closed 2 minutes
+  after its last use and never while the owner looks or holds control. Known advertising hosts are blocked.
+- **The bot's Mac** is a macOS guest on the host, run by `xinu-vm`: our own small program inside Xinu Host, on Apple's
+  Virtualization framework, with no third-party tool. It gives what a browser cannot: real Mac apps and their files,
+  an app's window worked while the host is locked, a file from outside opened in a real app far from the owner's own,
+  sign-ins and settings that last from one task to the next, and a state the owner can set back.
+- **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. It
+  starts in under half a minute, and only while the host's memory pressure is normal and enough memory is free;
+  otherwise the answer is `host_busy` and nothing starts. It is the host's one heavy job: it does not start, and does
+  not stay awake, while a second installation on the host is in use. It shuts down ten minutes after the last use. Asleep it
+  costs disk and nothing else.
+- **Its walls.** The guest's one link ends at the filtering proxy. Nothing is shared with the host, no key enters it,
+  files pass as blobs through one folder, and all it returns is `untrusted`. A helper inside it, the same signed app
+  in the role `vm`, gives the picture, takes the input and carries the desktop operations. The judge of control stays
+  on the host.
+- **Count.** Apple's licence allows two guests on a Mac, for personal use and for development. They are counted for
+  everybody on the host. An installation hosted for another person has the browser and no guest (D72).
+- **What it cannot do.** Apple offers no App Store, media purchases or Wallet in a guest. Sound is not sent in this
+  version. A host under 24 GB of memory gets no guest.
+- **The way out.** Where a guest cannot be, the bot's Mac is a second Mac the owner gives it, paired as a node. A
+  Linux desktop is not built: it runs none of the owner's apps, and sites treat it worse than the real Chrome.
+
+**The container.** Code runs in one of two places. Code the bot writes itself runs in the workspace: a sandboxed
+folder with a shell that can only write there. So does a package once the owner approves it: the first use asks,
+naming the package, version and source. **Untrusted code**, which is code from a file labelled untrusted or a
+third-party build the owner has not approved, runs only in a Linux container (lane L31). The container has no screen
+and is no computer of the view. It is built only when a real task has failed without it, and until then such code is
+refused as `unsupported`.
 
 **Documents (R-170, R-171).** A workbook, a Word file, a deck or a PDF is parsed in one child process with no network,
 under limits the daemon enforces from outside, one file at a time. Code finds the tables and does the arithmetic; the
@@ -937,6 +1012,9 @@ then on.
   are jobs of the scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. A
   step has no socket and no key: the daemon makes each request, for fixed addresses or on one signed line for each
   use. It shows itself through cards, and through pages and forms that the apps draw from data (R-280 to R-284).
+  One path leads from a wish to such a thing and names the lane of each step (R-335). A pinned base kit of packages
+  asks nothing, a step says what a sound result looks like so that an empty or old one is a failure, a job may feed
+  a system a file, and a step may run only by hand (R-336, R-337).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.
@@ -1000,6 +1078,7 @@ then on.
 | Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
+| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: resident at most its size plus 2 GB, and at most 5 percent of one core when idle; first picture within 30 seconds of the tap; no start while the host's memory pressure is not normal, while another heavy job runs or while a second installation is in use |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 
@@ -1019,6 +1098,8 @@ owner interventions.
 
 - Teams, sharing and billing. A public marketplace, and publishing anything a bot built for other people. Cloud pods.
   A graph database or an external memory service.
+- A second person inside an installation, and a hosting service for many. Another person gets an installation of
+  their own, added by hand, and one hosted one on a host in the first delivery (section 16, R-251).
 - Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
   money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
   inside a money sheet the owner signs. A bank is only read.
@@ -1031,13 +1112,21 @@ owner interventions.
   for the owner; a recording of the view. "Show me once" is "later".
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
+- A Linux desktop as a computer the owner watches. A third-party virtual machine tool. A cloud machine for a bot.
+  A guest kept warm, or one saved to disk between uses. A guest for a hosted person.
 - A general unsandboxed host shell as a default.
 
 ## 15. Operating it
 
 - **The deployment profile.** The design assumes a shared, always-on Mac that is normally locked, with disk encryption,
-  no automatic login and other workloads under another account. `xinud` lowers the priority of its own background work
+  no automatic login and other workloads under another account, which may include another installation (section
+  16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
+- **Staying up and coming back** (R-332, D108). The host is a laptop with its lid closed. Xinu Host checks the
+  settings that keep it awake and bring it back after a power failure and shows each as a row of Health. On battery
+  the daemon goes on, says so under 20 percent and pauses under 10. "Restart the Mac" is the owner's signed act that
+  pauses, tells every device when the Mac is expected back, and leaves the restart to the administrator's hand. The
+  sign-ins after it are made at the Mac, or from elsewhere through a door of the system that lane L85a measures.
 - **After a reboot** such a host shows its disk-unlock screen and nothing runs until the owner logs in once. The daemon
   cannot report this itself, so the phone keeps a pending local notification. It fires 30 minutes after the next
   delivery the daemon told it to expect, or after 26 hours of silence, whichever is earlier, and says that the Mac may
@@ -1074,8 +1163,88 @@ owner interventions.
 - **Dates.** Health lists every clock that can stop something in one place: the phone build, the Mac profile, the
   developer membership, the host's private-network key, sign-ins, grants and the restore drill. Each has a notice 14
   days ahead. Another row says when macOS may restart the host by itself.
-- **Updates.** Xinu Host updates on the owner's action, from a signed and notarised build whose signature is checked at
-  install. An update check inside the app comes with the hardening work.
+- **Updates.** Xinu Host updates on the owner's signed act in either app, from anywhere, from a signed and notarised
+  build that the helper checks itself. A build that is not good after 2 minutes is left for the one before, by the
+  helper itself when the data did not change shape. App and daemon state the protocol range they speak; a side that
+  is too old says so and keeps its mirror, its outbox and Stop (R-334, lane L86, before the gate "Daily").
+- **Long work** runs in legs of 50 steps: at each boundary code writes a checkpoint and lets the run go on while its
+  budget, its deadline and its mandate allow, and otherwise makes it wait with the reason (R-338, lane L87). When no
+  route works the bot says which kind of "not yet" it is and what it can do instead (R-339).
 - **The phone build.** TestFlight carries beta builds. Continued personal use rests on a build signed for the owner's
   registered devices, which lasts a year. The daemon, not a hosted schedule, tracks when the installed build expires and
   raises a card 14 days before. If the host is down, the phone's own local notification covers it.
+
+## 16. A hosted installation beside the operator's own
+
+Everything above describes one installation. A machine may carry a second one for another person, hosted by the
+machine's administrator, who is called the operator (R-240 to R-256, D80 to D89). An installation is the whole of
+sections 3 and 4 once more, in a standard account and on an encrypted volume of its own. Nothing is added inside the
+daemon to tell people apart, because a daemon never holds more than one. The first delivery hosts one person.
+
+```
+the host
+  /Applications/Xinu Host.app                the operator's own copy; also holds xinu-install and xinu-warden
+  /Library/Application Support/XinuHost/     owned by root
+    registry/<generation>.json               one record for each hosted installation; none for the operator's own
+    releases/<generation>/                   the hosted installation's own copy of the app, its link and its journal
+    drop/<generation>/                       the operator's acts and the level, for that installation to read
+    status/<generation>/                     fixed fields that installation's helper writes, for the operator to read
+    acts.jsonl, warden.json, receipts/       what was asked and done; what the warden measured; what a removal left
+
+  the operator's account                     the hosted account
+    Xinu Host, from /Applications              Xinu Host, from releases/<generation>/current
+      xinud  127.0.0.1:47615, TLS                xinud  127.0.0.1:(47615 + generation), TLS
+    Keychain of that account                   Keychain of that account
+    data volume, encrypted (R-260)             data volume, encrypted, with a size limit
+                                                 home, temporary files and caches of every child are on it
+```
+
+- **The registry holds hosted installations only.** A record binds an account, a volume, a generation that is used
+  once, a port, a release folder and the limits. The operator's own installation has no record, reads none and
+  cannot be named by the operator's command, so nothing the command writes or loses can move it. A hosted helper
+  keeps its generation and volume in its Keychain and does not start when its record is missing or changed (R-242,
+  D89).
+- **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
+  itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
+  Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
+- **The warden and the budget.** The first host was measured: it holds two installations, the operator's own and one
+  hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
+  host at a time and no virtual machine out of the reserve. One small root service measures the hosted account and
+  the host every few seconds and writes a level: `green`, `amber` or `red`. The hosted installation gives way by
+  that level: first background work and heavy jobs, then the browser, never chat. Over its budget the warden stops
+  the whole hosted account, and after the third stop in a day it stays off. The operator's own installation is never
+  slowed or stopped by any of this. The one thing of ours that both installations touch is an empty lock file for
+  heavy jobs, which says taken or free and nothing else (R-246).
+- **Reach.** The operator publishes the hosted daemon's port on the private network as a plain TCP forward and shares
+  the machine with the person's own network, with a rule for that one port. Each daemon on such a host ends TLS
+  itself with a key of its own. The app pins that key from the pairing code or the invitation and checks it in every
+  connection's handshake, so no byte of a request reaches a daemon it did not pair with, also after a port changed
+  hands (R-244, D86).
+- **Joining.** The operator's command checks the forward and prints an invitation. The person's app shows the notice
+  first, pairs only with the daemon the invitation names, and only if it is hosted and has no owner. After pairing
+  the person signs the notice; until then the gateway answers `notice_pending` to everything off a short list
+  (R-247, R-255).
+- **One pairing in the app.** Everything an app stores belongs to the daemon whose keys it pinned. It moves to a
+  restored daemon only with that daemon's proof, and to another bot only after a completed wipe (R-245).
+- **Recovery belongs to the person.** The recovery key is made and shown on the person's phone. The nightly set goes
+  to a relay folder on the installation's volume; a paired device fetches the sealed files, stores them where the
+  person chose and checks them. A new phone needs the code at the host and proof of that key. A tool in the Mac
+  release opens a carried copy with the key alone (R-252, D87).
+- **The operator** adds, checks reach, lists, stops, starts, limits, places and removes a hosted installation with
+  `xinu-install`. The command talks to no daemon and reads no store. It reads a status file of fixed fields as
+  untrusted input and the system's own facts first. Each act that changes something is logged outside the
+  installation and becomes an audit row inside it (R-247, R-249).
+- **What a hosted installation does without at first:** virtual machines, containers, local models, the host's
+  screen and input, the Mac's own stores, the host's folders, nodes, and any export by the operator. The daemon
+  refuses them and the helper refuses them again (R-250).
+- **After a restart** nothing runs until the disk is unlocked and each account is signed in. The reminder of section
+  15 works for each installation by itself.
+- **Leaving.** The person makes and carries a last copy and signs; the operator's command then ends the forward,
+  lets the installation end its connections, deletes what the plan lists and writes a receipt of what was removed
+  and what stays with others (R-249).
+
+Two installations share the machine, macOS, the app's identity with the permissions macOS gives for the whole
+machine, Chrome's program files and the private-network client, and nothing else (R-243). What the operator could
+read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
+nobody but the person could look in. The contracts are in `07-contracts.md`, section 14, and the proof is the
+isolation suite of `06-verification.md`, section 4.25.

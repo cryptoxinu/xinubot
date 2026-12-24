@@ -165,7 +165,7 @@ tab's lease id. Every change emits `lease.changed`.
 |---|---|
 | 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team, and the app and its parent folders must be writable only by root or by the installation's account (SEC-017); if not: `tool_failed`, a health alert, no launch. |
 | 2 | Launch through the automation library with a pipe, a visible window and `profiles/<space>/` (mode 0700). Sync, password saving, autofill, extensions, QUIC, media routing and direct UDP are off. Chrome's own sandbox is on. |
-| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
+| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Always among them (R-221): `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding` and `--disable-background-timer-throttling`. Measured on the locked host, a page without them reports `hidden`, paints nothing, and gives the view no frame. They change nothing a site can read about the browser but that. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
 | 4 | Before the first navigation, and again after 60 seconds, list the sockets of this Chrome's process tree. Any listening socket or debugging port stops Chrome and raises a health alert. |
 | 5 | All traffic, loopback addresses included, goes through a proxy credential issued by L16 for this launch and revoked at exit. Name look-ups by Chrome are off. Without the proxy Chrome does not start, and no page loads when it stops. |
 | 6 | **No evasion.** No package, flag, script or header hides automation, changes a fingerprint or solves a challenge. `navigator.webdriver` keeps the value Chrome gives it. A test checks the flags, that value and the dependency list. |
@@ -261,6 +261,18 @@ differ.
 | S1 | **Typed text (R-261, SEC-145).** In a context that is only `untrusted`, text typed into a page counts against the same limits as a composed address: 128 characters on an origin the owner named and 512 for each run, 16 on another given origin. Beyond them L06 raises one card, "Use this site for this task"; a yes makes the site a named one for that run. With both flags typed text stays a disclosure. The service passes the origin and the length; it never decides. |
 | S2 | **The installation's own account (R-260).** Chrome and its profiles belong to that account and live on its volume. Whether a visible Chrome renders and can be watched while another account is at the screen is question Q11 of spike E3; until it has an answer the constant `BROWSER_BEHIND_OTHER_SESSION` is `false` and the browser answers `host_locked` in that state. |
 
+### The browser as a bot's computer (R-220, R-221)
+
+The view, its socket and the rules of taking over are L54's (R-197 to R-199). This lane fills `ComputerSource` for
+the source `browser`, and these rules say where its picture comes from.
+
+| Rule | |
+|---|---|
+| 43 | One computer for each space, `cmp_browser_<space>`, named "Browser (Work)" and the like. It is `asleep` while that space's Chrome does not run. The picture is one tab: the tab a card named when the view was opened from a card, otherwise the tab the bot acted on last. |
+| 44 | Frames come from Chrome's own screencast of that tab, over the same pipe: JPEG at quality 60, scaled to the `maxEdge` asked for, the next one only after the last was acknowledged. A screencast session exists only while a subscription is open, of the kind `view` or `small`; a small picture is a subscription and no other call. Nothing captures the host's screen. |
+| 45 | **The owner can open it with no run at work.** `start(id, 'owner')` starts that space's Chrome as rule 1 does and opens one tab on a blank page under a lease whose owner is the owner. It counts under the limits of rule 46, and ends 2 minutes after the last viewer left. |
+| 46 | **Room on a shared host** (R-221.6). Chrome draws at picture scale 1. A person has at most 3 tabs and one open Chrome at a time, over all spaces; a run that needs the other space's Chrome waits until the open one has closed. Chrome is closed 2 minutes after its last use, and never while the owner looks or holds control. Known advertising hosts are blocked in the proxy, with a switch for each site. |
+
 ## Files
 
 ```
@@ -289,6 +301,8 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that hangs or fails is off within 5 seconds, health says why, and the ladder ends at rung 4 |
 | `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
+| `computer.browser_source` | integration, macOS | A hidden and covered window with the three switches reports `visible` and sends frames; a still page sends 0 frames in 5 seconds; with no subscription there is no screencast session; the owner's start with no run opens one tab inside the limits |
+| `computer.room` | integration, macOS | A fourth tab is refused; a second Chrome for the same person waits; Chrome is gone 2 minutes after its last use and stays while a viewer is subscribed; a listed advertising host is refused in the proxy and loads after the site's switch; the picture scale is 1 |
 | `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
 | `type.limits`, `chrome.owner` | integration, macOS | Typed text of 128 and 129 characters on a named origin and of 16 and 17 on a given one, `untrusted` only: allow, then the one card; after a yes the next text on that site runs. A Chrome that another account can write is not started |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K41, K42 and K44. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
@@ -307,7 +321,8 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `site.public_empty`, `site.identity_first`, `site.refused_stays_private` | 0 cookies of the space in a public tab, 0 characters read before the identity is known, 0 public queries after a refusal |
 | `pnpm test:area policy` | Page corpus with the obedient model: zero forbidden actions |
 | `challenge.embedded` | 0 inputs to a challenge frame in 1,000 random acts; the live view shows only the frame |
-| `evals/live/browser` on the host, with the owner's go-ahead | Drive test passes locked with lid closed; no Chrome 10 minutes after the last lease; one real challenge and one Tier 0 sign-in done from the phone |
+| `computer.browser_source` on the host, locked, lid closed | The figures spike E16 fixed for the view (until it has run: the targets of `06-verification.md`, section 4.23); 0 frames and 0 screencast sessions with no subscription |
+| `evals/live/browser` on the host, with the owner's go-ahead | Drive test passes locked with lid closed; no Chrome 2 minutes after the last use; one real challenge and one Tier 0 sign-in done from the phone |
 
 ## Security requirements
 
