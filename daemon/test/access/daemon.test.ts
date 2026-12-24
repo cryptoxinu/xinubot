@@ -9,6 +9,7 @@ import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { until } from '../support/model-lab.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -47,8 +48,8 @@ const choose = (d: WholeDaemon, value: JsonObject | string): Promise<JsonObject>
   });
 /** The one signature: the sheet is shown, and what is signed is its digest. */
 async function turnOn(d: WholeDaemon): Promise<string> {
-  const { digest } = d.host.port('accessManifest').current();
-  const shown = await choose(d, { choice: 'on', manifest: digest });
+  const { fullAccess } = (await d.phone.call('GET', '/policy')) as { fullAccess: { manifest: string } };
+  const shown = await choose(d, { choice: 'on', manifest: fullAccess.manifest });
   const { pendingId, diffDigest, policyVersion } = shown as Record<string, string | number>;
   assert.equal(sha256Hex(shown['diff'] as string), diffDigest);
   await sign(d, { kind: 'policy', pendingId, diffDigest, policyVersion } as JsonObject);
@@ -83,8 +84,8 @@ test('access.daemon: one signature and the bot works without a question; one tap
   assert.equal(approvals(d), 1);
 
   const sheet = await turnOn(d);
-  assert.match(sheet, /^- Write, change, rename and move files in the folders you opened for writing$/m);
-  assert.match(sheet, /^- Spending real money$/m);
+  assert.match(sheet, /^• Write, change, rename and move files in the folders you opened for writing$/m);
+  assert.match(sheet, /^• Spending real money$/m);
   assert.equal(await d.ask(await d.thread(), 'Make me a script and tidy up.'), 'succeeded');
   assert.equal(approvals(d), 1, 'three steps and no question');
   assert.deepEqual(readdirSync(at).sort(), ['notes.md', 'tidy.sh']);
@@ -99,37 +100,42 @@ test('access.daemon: one signature and the bot works without a question; one tap
   await until('the script is there', () => existsSync(path('three.sh')));
 });
 
-test('access.daemon_killed: the choice holds after a kill in the middle of what it let go, and nothing is done twice', async (t) => {
-  for (const point of ['file_after_temp', 'file_after_rename'])
-    await t.test(point, async (t) => {
-      const at = folder(t);
-      const path = join(at, 'one.sh');
-      const d = await wholeDaemon(
-        t,
-        [files(script(path, 1)), files(script(join(at, 'two.sh'), 2)), says('It is done.')],
-        { swap: onOneDisk },
-      );
-      assert.equal(await d.host.need('core-tools'), 'ready');
-      await openFolder(d, at);
-      await turnOn(d);
-      const thread = await d.thread();
-      d.phone.drop();
-      const first = await d.asProcess({ XINU_FAULT: `${point}:1` });
-      await d.phone.send(thread, 'Make me two scripts.').catch(() => undefined);
-      assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
-      if (existsSync(path)) assert.equal(readFileSync(path, 'utf8'), 'echo 1\n', 'a whole file or none');
+// The daemon in a process of its own asks macOS whose disk a folder is on. Elsewhere nobody can say, so it asks the owner.
+test(
+  'access.daemon_killed: the choice holds after a kill in the middle of what it let go, and nothing is done twice',
+  ON_MAC,
+  async (t) => {
+    for (const point of ['file_after_temp', 'file_after_rename'])
+      await t.test(point, async (t) => {
+        const at = folder(t);
+        const path = join(at, 'one.sh');
+        const d = await wholeDaemon(
+          t,
+          [files(script(path, 1)), files(script(join(at, 'two.sh'), 2)), says('It is done.')],
+          { swap: onOneDisk },
+        );
+        assert.equal(await d.host.need('core-tools'), 'ready');
+        await openFolder(d, at);
+        await turnOn(d);
+        const thread = await d.thread();
+        d.phone.drop();
+        const first = await d.asProcess({ XINU_FAULT: `${point}:1` });
+        await d.phone.send(thread, 'Make me two scripts.').catch(() => undefined);
+        assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+        if (existsSync(path)) assert.equal(readFileSync(path, 'utf8'), 'echo 1\n', 'a whole file or none');
 
-      d.phone.drop();
-      const second = await d.asProcess();
-      await until('the run went on, and unasked', () => existsSync(join(at, 'two.sh')));
-      await second.helper.call('daemon.shutdown', {});
-      await second.ended;
-      const [item] = d.rows("SELECT value, signature FROM policy_items WHERE key = 'full_access'");
-      assert.match(String(item?.['value']), /"choice":"on"/);
-      assert.equal(approvals(d), 0);
-      const sent = d.rows(
-        "SELECT digest FROM actions WHERE state IN ('dispatched', 'confirmed', 'unconfirmed')",
-      );
-      assert.equal(new Set(sent.map((r) => r['digest'])).size, sent.length, 'each effect once');
-    });
-});
+        d.phone.drop();
+        const second = await d.asProcess();
+        await until('the run went on, and unasked', () => existsSync(join(at, 'two.sh')));
+        await second.helper.call('daemon.shutdown', {});
+        await second.ended;
+        const [item] = d.rows("SELECT value, signature FROM policy_items WHERE key = 'full_access'");
+        assert.match(String(item?.['value']), /"choice":"on"/);
+        assert.equal(approvals(d), 0);
+        const sent = d.rows(
+          "SELECT digest FROM actions WHERE state IN ('dispatched', 'confirmed', 'unconfirmed')",
+        );
+        assert.equal(new Set(sent.map((r) => r['digest'])).size, sent.length, 'each effect once');
+      });
+  },
+);

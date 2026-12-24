@@ -394,6 +394,13 @@ grant. An action with three reasons shows three.
 | A run from a `cli` device with a matching term | ask |
 | 5 mails moved to the Trash; 21 in one move | allow, each put back by Undo; ask |
 
+As built by L42b (`access.*`, `kinds.*`, `known.*`): the rows above run against the policy engine with fake tools that state
+their facts and audience as a connector will. The mail rows count at 20 in one move and 100 in the owner's day; putting
+them back is L20b's. Through the whole daemon (`access.daemon`): the sheet is read, one signature turns it on, a bot writes
+a script, moves it and writes a note with no card, one tap takes it back and the next script asks; the same with the daemon
+killed in the middle of a write, after which nothing is done twice. A signature that no longer holds, an older list and a
+row that became wider each ask. The app does the same over real HTTP (`fullAccessIsSignedAndTakenBack`).
+
 **Mandates (L42c, ST-95, ST-97).**
 
 | Case | Expected |

@@ -24,7 +24,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
-import { folderPlace } from './registries.ts';
+import { accessManifest, folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
 import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
 import type { FoundPlace } from './staging.ts';
@@ -270,6 +270,8 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: str
   const all = {
     ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
     ...{ items, grants, denials, pending: changes.waiting(r, sees) },
+    // What a device names when it asks for full access. The sheet then shows it in words.
+    fullAccess: { manifest: accessManifest()?.current().digest ?? null },
   };
   return JSON.parse(canonicalJson(all)) as Json;
 }

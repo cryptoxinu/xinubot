@@ -105,7 +105,7 @@ export function accessText(r: Reader, key: string, value: Json): string[] {
     'You can take this back at any time with one tap.',
   ];
 }
-const list = (lines: readonly string[]): string[] => lines.map((l) => `- ${l}`);
+const list = (lines: readonly string[]): string[] => lines.map((l) => `• ${l}`);
 
 export class StoredAccess implements Access {
   readonly #store: () => Store;
