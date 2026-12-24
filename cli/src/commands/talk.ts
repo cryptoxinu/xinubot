@@ -1,7 +1,18 @@
-import type { Inbox, JsonObject, MessageBlock, MessageRecord, ThreadEventsPage } from '@xinu/proto';
+import type {
+  Inbox,
+  JsonObject,
+  MessageBlock,
+  MessageRecord,
+  ThreadEventsPage,
+  ThreadRecord,
+} from '@xinu/proto';
 import type { Client } from '../client.ts';
 import { type Output, inputText, when } from '../io.ts';
 import { cardLine } from './cards.ts';
+import { Failure } from '../failure.ts';
+
+/** How often a snapshot that ends early is begun. */
+const SNAPSHOT_TRIES = 3;
 
 /** The text of a message, its attachments and cards by name. */
 export const wordsOf = (blocks: readonly MessageBlock[]): string =>
@@ -24,13 +35,27 @@ export const sendText = (client: Client, threadId: string, text: string, op?: st
   client.change<Sent>(`/threads/${encodeURIComponent(threadId)}/messages`, typed(text), op);
 
 export async function threads(client: Client, out: Output): Promise<void> {
-  for await (const part of client.snapshot()) {
-    for (const t of part.threads) {
-      if (t.archivedAt !== undefined && !out.json) continue;
-      out.put(t, `${t.id}  ${t.bot}/${t.space}  ${t.title}`);
+  for (const t of await listed(client)) {
+    if (t.archivedAt !== undefined && !out.json) continue;
+    out.put(t, `${t.id}  ${t.bot}/${t.space}  ${t.title}`);
+  }
+}
+
+/** All threads of one snapshot. One that ends early is begun again, and nothing of it is kept. */
+async function listed(client: Client): Promise<ThreadRecord[]> {
+  for (let tries = 1; ; tries++) {
+    const all: ThreadRecord[] = [];
+    try {
+      for await (const part of client.snapshot()) {
+        all.push(...part.threads);
+        // The messages come last, and nobody needs them here.
+        if (part.messages.length > 0) break;
+      }
+      return all;
+    } catch (e) {
+      const gone = e instanceof Failure && e.code === 'snapshot_required';
+      if (!gone || tries === SNAPSHOT_TRIES) throw e;
     }
-    // The messages come last, and nobody needs them here.
-    if (part.messages.length > 0) return;
   }
 }
 

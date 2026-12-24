@@ -431,6 +431,37 @@ test('cli.commands: threads are listed from a snapshot of many parts', async (t)
   assert.deepEqual(json.map((x) => x['id']).toSorted(), ids.toSorted());
 });
 
+test('cli.commands: a listing whose snapshot ends early is begun again and printed once', async (t) => {
+  const { g, xinu } = await started(t);
+  await xinu.run(['pair'], `${qr(g)}\nyes\n`);
+  const ids = Array.from({ length: 1500 }, (_, i) => g.thread({ title: `${i} ${'x'.repeat(900)}` }));
+  // A purge ends each cut as soon as its first part has left.
+  let ends = 1;
+  const { store } = g.host;
+  const purge = (): void => {
+    const proof = { keyId: 'k', sig: 's' };
+    const payload = { n: 1, tombstoneId: idMaker(g.clock)('tmb'), refs: ['msg_1'], seqs: [2], proof };
+    store.tx((x) => void x.append({ type: 'purge.applied', payload }));
+  };
+  const tx = store.tx.bind(store);
+  let reads = 0;
+  store.tx = ((fn: Parameters<typeof tx>[0]) => {
+    const answer = tx(fn) as { response?: { next?: unknown } } | undefined;
+    if (typeof answer?.response?.next === 'string') {
+      reads++;
+      if (ends-- > 0) setImmediate(purge);
+    }
+    return answer;
+  }) as typeof tx;
+  const good = await xinu.run(['threads', '--json']);
+  assert.equal(good.exit, 0, good.err);
+  assert.deepEqual(good.json.map((x) => x['id']).toSorted(), ids.toSorted());
+  assert.ok(reads > 1);
+  ends = Number.POSITIVE_INFINITY;
+  const bad = await xinu.run(['threads']);
+  assert.deepEqual([bad.exit, bad.out], [1, '']);
+});
+
 test('cli.commands: stop runs the command of Xinu Host and tells how it ended', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'xinu-stop-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
