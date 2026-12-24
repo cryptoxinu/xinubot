@@ -34,6 +34,11 @@ import XinuVerify
     let (roster, end) = follow(workspace)
     defer { end() }
     let samples = Samples()
+    await demo.daemon.add(
+      thread: ThreadRecord(
+        id: samples.thread, bot: "poppy", space: "personal", title: "Plans", sessionNo: 1,
+        labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+        createdAt: 1))
     let first = samples.card(Samples.question, id: "crd_1")
     await demo.daemon.add(card: first)
     try await eventually("one") { roster.needsCount == 1 }

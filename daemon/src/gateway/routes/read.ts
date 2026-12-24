@@ -102,7 +102,13 @@ export function mountReads(p: Parts): void {
   mount<RouteInput, Inbox>('GET /inbox', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      const cards = t.prepare("SELECT * FROM cards WHERE state = 'open' ORDER BY created_at, id").all();
+      // An archived thread asks for nothing.
+      const cards = t
+        .prepare(
+          `SELECT cards.* FROM cards JOIN threads ON threads.id = cards.thread_id
+           WHERE state = 'open' AND archived_at IS NULL ORDER BY cards.created_at, cards.id`,
+        )
+        .all();
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
         ...{ counts, badge, items: [] },

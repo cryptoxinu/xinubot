@@ -239,7 +239,8 @@ import XinuStore
     phone.end.forget()
     try await phone.pair(.first, mac).pauseSync()
     #expect(
-      phone.end.log == [
+      // Once it is connected, the journal also keeps what the phone knows of the Mac.
+      phone.end.log.prefix(6) == [
         "unpaired", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
@@ -247,7 +248,7 @@ import XinuStore
     await mac.showCode()
     try await phone.pair(.newKeys, mac).pauseSync()
     #expect(
-      phone.end.log == [
+      phone.end.log.prefix(6) == [
         "refreshing", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()

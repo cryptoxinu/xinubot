@@ -118,6 +118,10 @@ extension Store {
     case .threadCreated(let change), .threadUpdated(let change): try put(change.thread, db)
     case .messageCreated(let change): try put(change.message, seq: event.seq, db)
     case .messageBlock(let change): try put(change, event, db)
+    case .vaultSaved(let saved):
+      if let message = saved.messageId { try show(saved.chip, in: message, db) }
+    case .vaultChanged(let change): try rename(change.chip.item, to: change.chip, db)
+    case .vaultRemoved(let gone): try rename(gone.item, to: nil, db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
@@ -167,6 +171,7 @@ extension Store {
         db, sql: "SELECT 1 FROM messages WHERE id = ?", arguments: [change.message.id])
       if known == nil {
         try put(change.message, seq: event.seq, db)
+        try readOn(change.message, after: event, db)
       } else {
         try db.execute(
           sql: "UPDATE messages SET seq = coalesce(seq, ?) WHERE id = ?",
@@ -182,6 +187,65 @@ extension Store {
       try db.execute(
         sql: "INSERT OR IGNORE INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, ?)",
         arguments: [event.seq, event.threadId, event.type, try encoded(event)])
+    }
+  }
+
+  /// The log keeps the words that a message began with. What became of them, such as something that went to the vault or
+  /// came back, is told by later events, and those came in before this one.
+  private func readOn(_ message: MessageRecord, after event: EventFrame, _ db: Database) throws {
+    let later = try String.fetchAll(
+      db,
+      sql: """
+        SELECT json FROM events WHERE thread_id = ? AND seq > ? AND instr(json, ?)
+          AND type IN ('message.block', 'vault.saved') ORDER BY seq
+        """, arguments: [message.threadId, event.seq, message.id])
+    for json in later {
+      let event = try decoded(EventFrame.self, json)
+      switch event.payload {
+      case .messageBlock(let change): try put(change, event, db)
+      case .vaultSaved(let saved): try show(saved.chip, in: message.id, db)
+      default: break
+      }
+    }
+  }
+
+  // MARK: The vault
+
+  /// What a message shows of an item that stood in it.
+  private func show(_ chip: VaultChip, in message: MessageId, _ db: Database) throws {
+    guard
+      let row = try String.fetchOne(
+        db, sql: "SELECT json FROM messages WHERE id = ?", arguments: [message])
+    else { return }
+    var record = try decoded(MessageRecord.self, row)
+    record.chips = (record.chips ?? []).filter { $0.item != chip.item } + [chip]
+    try db.execute(
+      sql: "UPDATE messages SET json = ? WHERE id = ?", arguments: [try encoded(record), message])
+  }
+
+  /// An item has another name, or it is gone and nothing here says any more what it was.
+  private func rename(_ item: ItemId, to chip: VaultChip?, _ db: Database) throws {
+    func after(_ chips: [VaultChip]) -> [VaultChip] {
+      chips.compactMap { $0.item == item ? chip : $0 }
+    }
+    for row in try String.fetchAll(
+      db, sql: "SELECT json FROM messages WHERE instr(json, ?)", arguments: [item])
+    {
+      var record = try decoded(MessageRecord.self, row)
+      record.chips = record.chips.map(after)
+      try db.execute(
+        sql: "UPDATE messages SET json = ? WHERE id = ?",
+        arguments: [try encoded(record), record.id])
+    }
+    for row in try String.fetchAll(
+      db, sql: "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, ?)", arguments: [item])
+    {
+      var card = try decoded(CardRecord.self, row)
+      guard case .notice(var notice) = card.body else { continue }
+      notice.chips = notice.chips.map(after)
+      card.body = .notice(notice)
+      try db.execute(
+        sql: "UPDATE cards SET json = ? WHERE id = ?", arguments: [try encoded(card), card.id])
     }
   }
 

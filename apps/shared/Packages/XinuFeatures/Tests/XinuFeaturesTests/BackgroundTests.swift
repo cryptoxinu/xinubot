@@ -49,6 +49,8 @@ private struct Deaf: WakeWork {
     let (demo, workspace) = try await open()
     let catalog = Catalog([.notices(SampleNotices.self), .notices(SampleNotices.self)])
     #expect(catalog.problems == [.twoCategories("sample")])
+    // One desk takes the answers, and this one knows the category.
+    demo.desk.close()
     let desk = NoticeDesk(client: demo.client, catalog: catalog)
     // Taken before anybody listened, as when the app was locked, and without a connection.
     demo.notifier.answers.add(NoticeReply(notice: "crd_1", category: "sample", action: "no"))

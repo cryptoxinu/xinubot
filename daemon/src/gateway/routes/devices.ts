@@ -129,7 +129,9 @@ export function mountDevices(p: Parts): void {
       }
     },
     handle(t, { params }) {
-      h().optional('keptSecret')?.kept(t, params['name'] ?? '');
+      h()
+        .optional('keptSecret')
+        ?.kept(t, params['name'] ?? '');
       return { status: 200, response: {} };
     },
   });

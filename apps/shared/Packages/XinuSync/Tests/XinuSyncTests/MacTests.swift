@@ -118,9 +118,11 @@ import XinuStore
   /// There is a password in the draft, so the Mac did not keep it. The words of the owner stay, and those of another
   /// device are offered beside them.
   @Test func aDraftThatTheMacDidNotKeepIsNotLost() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
     await daemon.add(thread: plainThread())
     await daemon.set { $0.keepsDraftsApart = true }
-    let device = try await Device(daemon, id: "dev_1")
+    let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     await workspace.ownerState.type(unsent("the password is on the note"), in: thread)
     try await eventually("asked") {

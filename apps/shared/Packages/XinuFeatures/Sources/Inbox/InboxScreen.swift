@@ -237,13 +237,17 @@ struct NeedText: View {
 
   var body: some View {
     // Where an act would go is never cut, however long the address is.
-    let isWhole = card.kind == CardKind.approval.rawValue
+    let isWhole = [CardKind.approval, .proposal].map(\.rawValue).contains(card.kind)
     VStack(alignment: .leading, spacing: 0) {
       Text(MarkedText.attributed(NeedWords.question(card))).exactly().font(Letters.lead)
         .foregroundStyle(Tint.ink).lineLimit(isWhole ? nil : 4)
       if let line = NeedWords.line(card) {
         Text(MarkedText.attributed(line)).exactly().font(Letters.second)
           .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : 2)
+      }
+      // Nobody says yes to a change that they did not see.
+      if case .proposal(let proposal) = card.body {
+        DiffView(diff: proposal.diff).padding(.top, Space.m)
       }
     }
     .multilineTextAlignment(.leading)

@@ -33,6 +33,10 @@ enum NeedWords {
     case .grantRenewal(let renewal):
       return renewal.grants.count == 1
         ? "Renew a permission?" : "Renew \(renewal.grants.count) permissions?"
+    case .notice(let notice): return notice.text
+    case .proposal(let proposal): return proposal.oneLine ?? "Is this change right?"
+    case .digest(let digest):
+      return digest.items.first(where: \.asksOwner)?.title ?? Words.kind(card.kind)
     default: return Words.kind(card.kind)
     }
   }
@@ -46,6 +50,8 @@ enum NeedWords {
     case .draft(let draft): return first(draft.text)
     case .challenge(let challenge): return challenge.reason
     case .signIn: return "Its bot cannot go on without it"
+    case .proposal(let proposal): return proposal.contradicts.map { "Now believed: \($0)" }
+    case .digest(let digest): return digest.items.first(where: \.asksOwner)?.summary
     default: return nil
     }
   }

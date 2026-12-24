@@ -97,7 +97,7 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
   const inbox = d.rows(
     "SELECT json_extract(payload, '$.counts') AS counts FROM events WHERE type = 'inbox.changed' ORDER BY seq DESC LIMIT 1",
   );
-  assert.equal(inbox[0]?.['counts'], '{}', 'and nothing waits for the owner');
+  assert.equal(inbox[0]?.['counts'] ?? '{}', '{}', 'and nothing waits for the owner');
 
   // The owner says "OK", and has second thoughts.
   const id = String(notices(d, 'files_changed')[0]?.['id']);

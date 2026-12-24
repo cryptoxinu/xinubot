@@ -111,7 +111,9 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
   assert.deepEqual(await signIns(), []);
   await give('provider.anthropic');
   assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
-  d.store.tx((tx) => tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE label = 'Anthropic'").run([]));
+  d.store.tx((tx) =>
+    tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE label = 'Anthropic'").run([]),
+  );
   await give('provider.anthropic');
   // One whose address nobody said cannot be asked, so its key alone makes nothing.
   await give('provider.somewhere-else');

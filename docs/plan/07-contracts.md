@@ -243,7 +243,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `task.changed` | task |
 | `usage.recorded` | `runId`, `costMicro`, totals for run, bot-day, day, month |
 | `budget.warning`, `budget.reached` | `limit`, `scope`, `spent`, `ceiling` |
-| `inbox.changed` | counts by kind, and `badge`, the number every client shows: open cards that offer the owner an action, plus threads whose newest bot message is past the read mark |
+| `inbox.changed` | counts by kind, and `badge`, the number every client shows: open cards that offer the owner an action, in threads that are not archived. As many as the inbox has blocks: an unread answer counts nowhere, and a proposal that no chat can show is in the counts alone |
 | `state.changed` | `key`, `rev`, `stateSeq`, `deviceId`, `at` (when the daemon accepted it), `value` (live only; a client that missed it reads `GET /state`) |
 | `bot.changed`, `home.changed` | `bot?`, `path`, `commit` |
 | `proposal.created`, `proposal.resolved` | proposal |
