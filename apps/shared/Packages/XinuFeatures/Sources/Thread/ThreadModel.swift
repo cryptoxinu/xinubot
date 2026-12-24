@@ -19,11 +19,16 @@ public final class ThreadModel {
   let workspace: Workspace
   private(set) var content = ThreadContent()
   private(set) var items: [TimelineItem] = []
-  var rows: [TimelineRow] { items.map(\.row) }
+  /// What the store has of this talk, so that nothing has to look through all messages while a bot writes.
+  private(set) var stored: Set<MessageId> = []
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var hasOlder = true
-  private var limit = ThreadModel.page
+  private var limit = ThreadModel.page {
+    didSet { if limit != oldValue { limitChanged?.finish() } }
+  }
+  /// The limit that what is shown was read with. A further page waits until the last one is there.
+  private var shownLimit = ThreadModel.page
 
   // The composer.
   var text = "" {
@@ -35,6 +40,7 @@ public final class ThreadModel {
   var problem: String?
 
   @ObservationIgnored private var isTakingOver = false
+  @ObservationIgnored private var limitChanged: AsyncStream<Void>.Continuation?
   @ObservationIgnored private var seen: Set<CardId> = []
 
   public init(_ id: ThreadId, workspace: Workspace) {
@@ -55,20 +61,47 @@ public final class ThreadModel {
   private func followContent() async {
     while !Task.isCancelled {
       let limit = limit
-      for await content in workspace.store.observeThread(id, limit: limit) {
-        take(content)
-        if self.limit != limit { break }
+      let (sameLimit, limitChanged) = AsyncStream<Void>.makeStream()
+      self.limitChanged = limitChanged
+      let isOver = await withTaskGroup { group in
+        // The stream ends when the store closes. Then this view goes away.
+        group.addTask {
+          await self.follow(limit)
+          return true
+        }
+        group.addTask {
+          for await _ in sameLimit {}
+          return false
+        }
+        let first = await group.next() ?? true
+        group.cancelAll()
+        return first
       }
-      // The stream also ends when the store closes. Then this view goes away.
-      if self.limit == limit { return }
+      if isOver { return }
+    }
+  }
+
+  private func follow(_ limit: Int) async {
+    for await content in workspace.store.observeThread(id, limit: limit) {
+      take(content)
+      shownLimit = limit
     }
   }
 
   private func take(_ new: ThreadContent) {
+    let grewAbove = isLoaded && new.messages.first?.id != content.messages.first?.id
     content = new
+    stored = Set(new.messages.map(\.id))
     let items = Timeline.spaced(Timeline.rows(new))
-    // The first rows are there at once; later ones come in with a short movement.
-    if isLoaded { withAnimation(Motion.move) { self.items = items } } else { self.items = items }
+    // The store may tell the same twice, and the second time nothing grew.
+    if items != self.items {
+      // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
+      if isLoaded, !grewAbove {
+        withAnimation(Motion.calm(Motion.move)) { self.items = items }
+      } else {
+        self.items = items
+      }
+    }
     isLoaded = true
   }
 
@@ -98,7 +131,7 @@ public final class ThreadModel {
 
   /// Another page of what was said before: from this device, then from the daemon.
   func loadOlder() async {
-    guard isLoaded, hasOlder, !isLoadingOlder else { return }
+    guard isLoaded, hasOlder, !isLoadingOlder, limit == shownLimit else { return }
     isLoadingOlder = true
     defer { isLoadingOlder = false }
     if !content.more {

@@ -60,6 +60,15 @@ public enum Compat {
     #endif
   }()
 
+  /// Whether the owner asked the system for less movement, for what is no view and has no environment.
+  @MainActor public static var reducesMotion: Bool {
+    #if canImport(UIKit)
+      UIAccessibility.isReduceMotionEnabled
+    #else
+      NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    #endif
+  }
+
   /// A font of a text style at a size of its own, which still grows with the text size of the system.
   public static func letters(_ style: Font.TextStyle, phone: CGFloat, mac: CGFloat) -> Font {
     let wanted = isPhone ? phone : mac
@@ -165,7 +174,7 @@ extension View {
   /// A page that draws its own header. The swipe from the edge still leads back.
   @ViewBuilder public func withoutBars() -> some View {
     #if os(iOS)
-      toolbar(.hidden, for: .navigationBar)
+      toolbar(.hidden, for: .navigationBar).background { SwipeBack().accessibilityHidden(true) }
     #else
       self
     #endif

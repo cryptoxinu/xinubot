@@ -72,13 +72,13 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let follow = running(model)
     defer { follow.cancel() }
     try await eventually("loaded") { model.isLoaded }
-    let before = model.rows.count
+    let before = model.items.count
     model.text = "Thank you"
     await model.send()
     #expect(model.text.isEmpty)
     var ids: Set<String> = []
     try await eventually("the answer is there") {
-      for row in model.rows.dropFirst(before) {
+      for row in model.items.map(\.row).dropFirst(before) {
         switch row {
         case .waiting(let item): ids.insert(item.id)
         case .message(let message) where message.role == .owner: ids.insert(row.id)
@@ -90,7 +90,23 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
       }
     }
     #expect(ids.count == 1)
-    #expect(model.rows.count { if case .waiting = $0 { true } else { false } } == 0)
+    #expect(model.items.map(\.row).count { if case .waiting = $0 { true } else { false } } == 0)
+  }
+
+  @Test func olderMessagesComeInOnePageAtATime() async throws {
+    let (_, workspace) = try await open(.scene("long"))
+    let thread = try #require(try await first("poppy", workspace))
+    let model = ThreadModel(thread, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded && !model.content.messages.isEmpty }
+    let page = model.content.messages.count
+    // The scroll view asks on every frame near the start.
+    for _ in 1...5 { await model.loadOlder() }
+    try await eventually("a page came in") { model.content.messages.count > page }
+    #expect(model.content.messages.count == 2 * page)
+    await model.loadOlder()
+    try await eventually("the next one too") { model.content.messages.count == 3 * page }
   }
 
   @Test func textTypedAfterSendStays() async throws {

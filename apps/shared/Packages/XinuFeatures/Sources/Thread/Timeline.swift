@@ -34,6 +34,11 @@ struct TimelineItem: Equatable, Identifiable {
   let row: TimelineRow
   let space: CGFloat
   var id: String { row.id }
+
+  /// The live words when they belong to this row.
+  @MainActor func own(_ live: LiveText?) -> LiveText? {
+    if let live, case .message(let message) = row, message.id == live.id { live } else { nil }
+  }
 }
 
 enum Timeline {

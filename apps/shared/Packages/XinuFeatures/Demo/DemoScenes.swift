@@ -42,6 +42,7 @@
       case "quiet": await quiet()
       case "one": await one()
       case "names": await names()
+      case "long": await long()
       default: await morning(scene)
       }
     }
@@ -112,6 +113,18 @@
       let talk = await talk("archive", "Bread", "9:12")
       await talk.say("9:12", .owner, "Which one was the bread with caraway?")
       await talk.say("9:13", .bot, "The one from 1974, on the card with the coffee stain.")
+    }
+
+    /// A talk of years, to see how it scrolls. Each message says its number.
+    private func long() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      let talk = await talk("poppy", "Years", "0:01")
+      let more =
+        " It is a little longer than the others, so that the rows are not all of one height."
+      for number in 1...10_000 {
+        let words = "Message \(number)." + (number.isMultiple(of: 3) ? more : "")
+        await talk.say("0:01", number.isMultiple(of: 4) ? .owner : .bot, words)
+      }
     }
 
     // MARK: The talks

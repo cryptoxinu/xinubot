@@ -5,6 +5,9 @@ import XCTest
 class DemoCase: XCTestCase {
   let app = XCUIApplication()
   static let patience: TimeInterval = 20
+  static let largestText = [
+    "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+  ]
 
   override func setUp() async throws { continueAfterFailure = false }
 
@@ -13,6 +16,8 @@ class DemoCase: XCTestCase {
   ) {
     app.launchEnvironment = [
       "XINU_DEMO": scenario, "XINU_TROUBLE": trouble, "XINU_FACTS": "1", "XINU_PACE": "\(pace)",
+      // Faces that move all the time would keep the tests waiting for a quiet screen.
+      "XINU_STILL": "1",
     ].merging(more) { $1 }
     app.launch()
   }
@@ -34,6 +39,16 @@ class DemoCase: XCTestCase {
     let found = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words))
       .firstMatch
     XCTAssertTrue(found.waitForExistence(timeout: Self.patience), "no “\(words)”", line: line)
+  }
+
+  /// The banner says in a few words what is wrong, and its sheet says what helps.
+  func banner(_ words: String, _ line: UInt = #line) {
+    let banner = see("link.banner", line)
+    let says = NSPredicate(format: "label CONTAINS %@", words)
+    let found = expectation(for: says, evaluatedWith: banner)
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [found], timeout: Self.patience), .completed,
+      "the banner says “\(banner.label)”", line: line)
   }
 
   func open(_ bot: String) {
@@ -94,6 +109,22 @@ class DemoCase: XCTestCase {
     XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
     button.tap()
     isGone("signing.sheet", line)
+  }
+
+  /// The sheet has no button for this on the phone: a pull at its top puts it away, and nothing is signed.
+  func pullDown(_ sheet: String, _ line: UInt = #line) {
+    let top = see(sheet, line).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+    top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)))
+    isGone(sheet, line)
+  }
+
+  /// "Always" and "For the rest of this task" wait until the act itself was read.
+  func choose(_ choice: String, _ line: UInt = #line) {
+    let way = see("signing.choice.\(choice)", line)
+    if !way.isEnabled { tap("signing.scroll", line) }
+    XCTAssertTrue(way.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
+    way.tap()
+    see("signing.back", line)
   }
 
   func picture(_ name: String) {

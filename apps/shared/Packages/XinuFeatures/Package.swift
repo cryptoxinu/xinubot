@@ -30,7 +30,7 @@ let package = Package(
     .target(
       name: "XinuDemo",
       dependencies: [
-        "XinuFeatures", "Look", "XinuProtocol", "XinuSync", "XinuCards",
+        "XinuFeatures", "Look", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
@@ -40,7 +40,7 @@ let package = Package(
       dependencies: [
         "XinuFeatures", "XinuDemo", "Look", "XinuSync", "XinuCards",
         .product(name: "XinuCardsTesting", package: "XinuCards"),
-      ]),
+      ], exclude: ["Pictures"]),
   ],
   swiftLanguageModes: [.v6]
 )
