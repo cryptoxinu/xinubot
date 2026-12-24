@@ -190,9 +190,11 @@ public final class VaultSealer: NamespaceHandling {
     let names = fields.map { VaultFieldName(name: $0.name, secret: $0.secret) }
     let installation = try ownInstallation()
     let header = VaultBox.header(
-      installation: installation, item: item, version: version, space: space, kind: given.kind, fields: names)
+      installation: installation, item: item, version: version, space: space, kind: given.kind,
+      fields: names)
     let envelope = VaultEnvelope(
-      installation: installation, item: item, version: version, space: space, kind: given.kind, fields: names,
+      installation: installation, item: item, version: version, space: space, kind: given.kind,
+      fields: names,
       sealed: try VaultBox.seal(fields, key, header),
       owner: try owner.map { try VaultBox.wrap(key, to: $0, header) })
     let hostWrap = forHost ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
@@ -236,7 +238,8 @@ public final class VaultSealer: NamespaceHandling {
       try VaultBox.sealSaid(try VaultBox.openSaid($0, old, header), key, header)
     }
     let envelope = VaultEnvelope(
-      installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind, fields: e.fields,
+      installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind,
+      fields: e.fields,
       sealed: try VaultBox.seal(fields, key, header),
       owner: try VaultBox.wrap(key, to: owner, header))
     undo.replace(key, item: e.item, version: e.version)
