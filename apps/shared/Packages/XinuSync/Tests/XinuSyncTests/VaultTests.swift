@@ -212,6 +212,7 @@ private let values = [
 
   /// `form.never_a_message`: what is typed goes the one way, and neither the outbox nor an unsent text has it.
   @Test func whatIsTypedIsNowhereHere() async throws {
+    await daemon.add(thread: plainThread())
     let (_, workspace) = try await open()
     let desk = try #require(workspace.secrets)
     let chip = try await desk.save(
@@ -224,8 +225,17 @@ private let values = [
       String(decoding: $0.body, as: UTF8.self).contains("Trout77!x")
     }
     #expect(withIt.map(\.path) == ["/secrets/vault"])
+    try await desk.say(before: "it is ", secret: "Trout77!x", after: ", yes", in: thread)
+    #expect(await daemon.messages.last?.blocks.count == 1)
+    try await eventually("the message") {
+      try await workspace.texts().contains("it is [vault: Password], yes")
+    }
     // Without a connection nothing waits for one.
-    await daemon.turn { $0.unreachable = .noInternet }
+    await daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("it is cut") { !workspace.link.isLive }
     await #expect(throws: VaultProblem.needsLink) {
       try await desk.say(before: "it is ", secret: "Trout77!x", after: "", in: thread)
     }

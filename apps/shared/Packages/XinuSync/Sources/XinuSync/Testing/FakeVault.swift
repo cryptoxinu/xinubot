@@ -176,6 +176,23 @@
       }
     }
 
+    /// What was typed under the lock becomes a message with a stand-in where the value was.
+    func say(
+      _ words: VaultGivenWords, _ chip: VaultChip, _ device: DeviceId, _ op: ClientOpId
+    ) {
+      let standIn = "[vault: \(chip.title)]"
+      let start = words.before.utf16.count
+      let range = TextRange(
+        start: start, end: start + standIn.utf16.count, kind: .vault, item: chip.item)
+      let text = TextBlock(
+        text: words.before + standIn + words.after, inputKind: .typed, ranges: [range])
+      add(
+        message: MessageRecord(
+          id: id("msg"), threadId: words.threadId, role: .owner, source: .owner,
+          blocks: [.text(text)], deviceId: device, clientOpId: op, origin: .owner, chips: [chip],
+          createdAt: Date().millis))
+    }
+
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
     func add(_ request: VaultAddRequest) throws -> VaultChip {
       let kind = request.item?.kind ?? .login

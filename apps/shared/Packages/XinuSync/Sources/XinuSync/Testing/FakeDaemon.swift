@@ -579,6 +579,7 @@
           }
           resolve(id, by: device)
         }
+        if let words = request.words { say(words, chip, device, request.clientOpId) }
         return try json(VaultAddAnswer(chip: chip))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break

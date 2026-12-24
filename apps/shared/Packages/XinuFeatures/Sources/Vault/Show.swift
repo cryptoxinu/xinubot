@@ -124,6 +124,9 @@ struct ShownValues: View {
             .fixedSize(horizontal: false, vertical: true)
             .keptOutOfPictures()
             .privacySensitive()
+            // What keeps it out of pictures also hides it from VoiceOver, and the owner asked for it.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: value.text).speechSpellsOutCharacters())
             .accessibilityIdentifier("show.value.\(value.id)")
           if values.count > 1 {
             WordButton(copied == value.id ? "Copied" : "Copy", .ink, id: "show.copy.\(value.id)") {

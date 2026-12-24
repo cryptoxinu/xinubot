@@ -68,6 +68,11 @@ enum VaultWords {
     }
   }
 
+  /// What to type into a field. The code itself is new every half minute, and only its key can be kept.
+  static func entry(_ name: String) -> String {
+    name == "seed" ? "Setup key for sign-in codes" : field(name)
+  }
+
   static func face(_ item: VaultItem) -> VaultFace.Kind {
     switch item.kind {
     case .login: .site(site(item) ?? item.title)

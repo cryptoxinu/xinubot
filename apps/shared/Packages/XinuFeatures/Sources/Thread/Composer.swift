@@ -131,7 +131,8 @@ struct Composer: View {
         }
         .keyboardShortcut(".", modifiers: .command)
       }
-      if model.offersSend {
+      // Under the lock the words go together with what is secret, by the button up there.
+      if model.offersSend, !isLocked {
         button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
       }
     }

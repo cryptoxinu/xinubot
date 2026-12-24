@@ -42,7 +42,7 @@ struct MaskedFields: View {
   var body: some View {
     VStack(spacing: Space.ten) {
       ForEach(fields) { field in
-        let name = VaultWords.field(field.name)
+        let name = VaultWords.entry(field.name)
         Group {
           if field.isSecret {
             SecureField(text: $typed[field.name]) { Text(verbatim: name) }

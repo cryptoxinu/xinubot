@@ -116,6 +116,16 @@ final class AccessibilityUITests: DemoCase {
     ).height
   }
 
+  func testVault() throws {
+    start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "vault"])
+    let shop = "vault.item.itm_01JZ0000000000000000000001"
+    try audit("vault", with: shop)
+    tap(shop)
+    try audit("something in the vault", with: "vault.choice.1")
+    tap("vault.show")
+    try audit("a value", with: "show.value.password")
+  }
+
   func testDraft() throws {
     start("card.draft", ["XINU_FACTS": "0"])
     open("poppy")
