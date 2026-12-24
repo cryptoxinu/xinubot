@@ -34,7 +34,7 @@ public struct PairingScreen: View {
   public var body: some View {
     step
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .animation(Motion.settle, value: pairing.step)
+      .animation(Motion.calm(Motion.settle), value: pairing.step)
       .safeAreaBar(edge: .top, spacing: 0) {
         HeaderBar {
           RoundButton(

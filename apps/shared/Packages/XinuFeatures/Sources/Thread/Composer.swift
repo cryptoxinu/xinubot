@@ -175,8 +175,8 @@ struct Composer: View {
       Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
       Text(other.text).font(Letters.second).lineLimit(3)
       HStack(spacing: Space.s) {
-        QuietButton("Use this", .line, id: "composer.other.use") { model.settle(useOther: true) }
-        QuietButton("Keep mine", .line, id: "composer.other.keep") {
+        WordButton("Use this", .ink, id: "composer.other.use") { model.settle(useOther: true) }
+        WordButton("Keep mine", id: "composer.other.keep") {
           model.settle(useOther: false)
         }
       }

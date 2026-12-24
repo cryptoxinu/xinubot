@@ -68,6 +68,7 @@ struct SidePage<Content: View, Buttons: View>: View {
   private let content: Content
   private let buttons: Buttons
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
 
   init(
     _ title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content,
@@ -80,18 +81,23 @@ struct SidePage<Content: View, Buttons: View>: View {
   }
 
   var body: some View {
-    ScrollView { content.padding(.bottom, Space.xl) }
-      .safeAreaBar(edge: .top, spacing: 0) {
-        HeaderBar {
-          if Compat.isPhone {
-            RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
-          }
-          TitlePill(title)
+    ScrollView {
+      content.padding(.bottom, Space.xl)
+      if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.bottom, Space.xl) }
+    }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      HeaderBar {
+        if Compat.isPhone {
+          RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
-        .padding(.bottom, Space.tight)
+        TitlePill(title)
       }
-      .safeAreaInset(edge: .bottom) { StepButtons { buttons } }
-      .background(Tint.canvas)
-      .accessibilityElement(children: .contain).accessibilityIdentifier(id)
+      .padding(.bottom, Space.tight)
+    }
+    .safeAreaInset(edge: .bottom) {
+      if !textSize.isAccessibilitySize { StepButtons { buttons } }
+    }
+    .background(Tint.canvas)
+    .accessibilityElement(children: .contain).accessibilityIdentifier(id)
   }
 }

@@ -129,7 +129,8 @@ public struct AddressRow: View {
     VStack(spacing: 0) {
       Abreast(alignment: .firstTextBaseline, spacing: Space.s) {
         Text(label).foregroundStyle(Tint.text2)
-        Text(value).foregroundStyle(Tint.ink).exactly()
+        // An address is never cut, however large its letters are.
+        Text(value).foregroundStyle(Tint.ink).exactly().fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .font(Letters.second).padding(.vertical, Space.ten)

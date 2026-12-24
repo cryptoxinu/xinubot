@@ -28,7 +28,7 @@ struct LinkBanner: View {
         .sheet(isPresented: $explains) { sheet(look).sheetLook() }
       }
     }
-    .animation(Motion.settle, value: workspace.link)
+    .animation(Motion.calm(Motion.settle), value: workspace.link)
     .task(id: workspace.link) {
       isSlow = false
       guard workspace.link == .connecting else { return }

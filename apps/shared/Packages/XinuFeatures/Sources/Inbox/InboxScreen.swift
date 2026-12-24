@@ -16,6 +16,7 @@ struct InboxScreen: View {
   @State private var passed: [CardId: Task<Void, Never>] = [:]
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var textSize
   private static let undo: Duration = .seconds(5)
 
   var body: some View {
@@ -39,7 +40,7 @@ struct InboxScreen: View {
             model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
             line: Text("Your bots will ask here when something does.")
           )
-          .padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : 0)
+          .padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
           .frame(maxHeight: .infinity)
           if !model.earlier.isEmpty { earlier }
         }
@@ -105,11 +106,15 @@ struct InboxScreen: View {
         go(.thread(card.threadId))
       } label: {
         VStack(alignment: .leading, spacing: 0) {
-          HStack(spacing: Space.ten) {
-            Avatar(bot, state: .needs, size: Size.Avatar.inbox)
-            Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-              .lineLimit(1)
-            Spacer(minLength: Space.s)
+          let layout =
+            textSize.isAccessibilitySize ? AnyLayout(Self.stacked) : AnyLayout(Self.beside)
+          layout {
+            HStack(spacing: Space.ten) {
+              Avatar(bot, state: .needs, size: Size.Avatar.inbox)
+              Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let time = time(card) {
               Text(verbatim: time).font(Letters.small).foregroundStyle(Tint.text2)
             }
@@ -136,6 +141,10 @@ struct InboxScreen: View {
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.l)
   }
+
+  /// The time stands beside the name, and below it when the letters are large.
+  private static let beside = HStackLayout(spacing: Space.s)
+  private static let stacked = VStackLayout(alignment: .leading, spacing: Space.hair)
 
   private func time(_ card: CardRecord) -> String? {
     card.endsAt.flatMap {

@@ -63,6 +63,7 @@ public enum ApprovalModule: CardModule {
 private struct ApprovalRow: View {
   let model: ApprovalModule.Model
   let status: CardStatus
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -98,7 +99,8 @@ private struct ApprovalRow: View {
     if let words = ActionWords.excerpt(approval.payloadText) {
       HStack(spacing: Space.m) {
         Tile(ActionWords.symbol(content), isSmall: true)
-        Text(MarkedText.attributed(words)).font(Letters.second).lineLimit(3)
+        Text(MarkedText.attributed(words)).font(Letters.second)
+          .lineLimit(textSize.isAccessibilitySize ? nil : 3)
       }
       .padding(.top, Space.m)
     }
@@ -148,7 +150,9 @@ public enum GrantRenewalModule: CardModule {
           symbol: "clock.arrow.circlepath",
           text: Text(
             MarkedText.attributed(
-              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))")))
+              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))"))
+        )
+        .exactly()
       }
     }
   }

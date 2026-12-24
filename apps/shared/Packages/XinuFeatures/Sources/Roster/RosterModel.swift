@@ -82,7 +82,7 @@ public final class RosterModel {
       }
     let result = Self.arrange(entries, new.roster)
     if isLoaded {
-      withAnimation(Motion.settle) { (pinned, others, hidden) = result }
+      withAnimation(Motion.calm(Motion.settle)) { (pinned, others, hidden) = result }
     } else {
       (pinned, others, hidden) = result
     }

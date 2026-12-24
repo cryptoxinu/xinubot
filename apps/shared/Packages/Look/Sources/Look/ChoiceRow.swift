@@ -9,6 +9,7 @@ public struct ChoiceRow: View {
   private let state: State
   private let id: String
   private let action: () -> Void
+  @SwiftUI.State private var picks = 0
 
   public init(
     key: String, text: Text, state: State = .open, id: String, action: @escaping () -> Void
@@ -27,7 +28,10 @@ public struct ChoiceRow: View {
   }
 
   public var body: some View {
-    Button(action: action) {
+    Button {
+      picks += 1
+      action()
+    } label: {
       HStack(spacing: Space.m) {
         KeyCap(key, isPicked: state == .picked).accessibilityHidden(true)
         text.font(state == .picked ? Letters.message.medium : Letters.message)
@@ -38,6 +42,7 @@ public struct ChoiceRow: View {
       .frame(minHeight: Size.touch)
     }
     .buttonStyle(RowStyle())
+    .sensoryFeedback(.selection, trigger: picks)
     .accessibilityAddTraits(state == .picked ? .isSelected : [])
     .accessibilityIdentifier(id)
   }

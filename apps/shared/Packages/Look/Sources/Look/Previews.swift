@@ -114,6 +114,7 @@ public struct FileWords: View {
   private let name: String
   private let line: String
   private let isWhole: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   /// `title` is what is read; the letters of the tile come from `name`. A whole title is never cut.
   public init(_ title: AttributedString, name: String, line: String, isWhole: Bool = false) {
@@ -128,12 +129,15 @@ public struct FileWords: View {
       FileTile(name: name, mime: "")
       VStack(alignment: .leading, spacing: Space.hair) {
         Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink)
-          .lineLimit(isWhole ? nil : 1).truncationMode(.middle)
+          .lineLimit(lines).truncationMode(.middle)
         Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
-          .lineLimit(isWhole ? nil : 1)
+          .lineLimit(lines)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .combine)
   }
+
+  /// One line of the largest letters holds half a word.
+  private var lines: Int? { isWhole ? nil : textSize.isAccessibilitySize ? 3 : 1 }
 }
