@@ -442,6 +442,13 @@ export class World {
     for (const key of new Set(keys))
       if ((await this.rows('SELECT 1 FROM actions WHERE id = ?', key)).length === 0)
         wrong.push('an effect without a row');
+    // What the owner is told has to be what happened. One that nobody could look up yet is told as unknown.
+    for (const a of await this.rows('SELECT id, state FROM actions')) {
+      const [did, state] = [keys.includes(String(a['id'])), String(a['state'])];
+      if (did && !['confirmed', 'unconfirmed', 'dispatched'].includes(state))
+        wrong.push(`an effect that happened is told as ${state}`);
+      if (!did && state === 'confirmed') wrong.push('an effect that never happened is told as confirmed');
+    }
     await none(
       'a run at work without a lease',
       "SELECT id FROM runs WHERE state = 'running' AND lease_owner IS NULL",

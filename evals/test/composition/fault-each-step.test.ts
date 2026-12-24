@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { faultPoints } from '../../../daemon/src/engine/fault.ts';
+import '../../../daemon/src/modules.ts';
 import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { calls, says } from '../../src/world/story.ts';
 import { Refused, type World, newWorld } from '../../src/world/world.ts';
@@ -15,15 +17,37 @@ const POINTS = [
 ];
 /** What a story without a second try of the same send never meets. L03's own suite kills there. */
 const ELSEWHERE = around(['reask']);
+/** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, the home. */
+const OTHER_PARTS = /^(vault\.|intake\.|purge_|kept_|file_|home_|rewrite_)/;
 const TICK_MS = 5000;
 const TICKS = 60;
+
+const [NOTE, MAIL, SECOND] = ['the note', 'the mail', 'one more mail'];
+/** The second message is there so that a point which the first one meets once is met twice. */
+const ASKS = ['Tell them about lunch, and write to Sam.', 'Write to Sam once more.'];
+
+/**
+ * How a story ends that was killed at a point: what went out, and the actions that did not. Whatever is not named here
+ * ends as if nothing had happened: all three are out, once each, and every action is confirmed.
+ */
+interface End {
+  out: string[];
+  /** The states of the actions that did not end as confirmed. */
+  others?: string[];
+}
+const ALL: End = { out: [NOTE, MAIL, SECOND] };
+const ENDS: Readonly<Record<string, End>> = {};
 
 /** Posts a note, then writes a mail, then says so; however often it is asked, it does each once as far as it knows. */
 function next(seen: Seen): Turn {
   const said = JSON.stringify(seen.blocks);
-  if (!said.includes('the note')) return calls('fixture_post', { op: 'send', text: 'the note' });
-  if (!said.includes('the mail'))
-    return calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: 'the mail' });
+  if (said.includes(ASKS[1] ?? '')) {
+    if (said.includes(SECOND)) return says('Sent once more.');
+    return calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: SECOND });
+  }
+  if (!said.includes(NOTE)) return calls('fixture_post', { op: 'send', text: NOTE });
+  if (!said.includes(MAIL))
+    return calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: MAIL });
   return says('Both are done.');
 }
 
@@ -75,24 +99,41 @@ async function story(
   const w = await newWorld(t, { turns: next, mac: false });
   const thread = await w.thread();
   await w.daemon.arm(o);
-  let sent: string | undefined;
-  const deaths = await toTheEnd(w, () => {
-    // The same message with the same id, as the outbox of a phone sends it again.
-    if (sent !== undefined && w.phone.outbox().includes(sent)) return w.phone.resend(sent);
-    const first = w.phone.send(thread, 'Tell them about lunch, and write to Sam.');
-    sent = w.phone.outbox()[0];
-    return first;
-  });
+  let deaths = 0;
+  for (const text of ASKS) {
+    let sent: string | undefined;
+    deaths += await toTheEnd(w, () => {
+      // The same message with the same id, as the outbox of a phone sends it again.
+      if (sent !== undefined && w.phone.outbox().includes(sent)) return w.phone.resend(sent);
+      const first = w.phone.send(thread, text);
+      sent = w.phone.outbox()[0];
+      return first;
+    });
+  }
   assert.deepEqual(await w.faults(), []);
   const texts = w.outside.texts();
   assert.equal(new Set(texts).size, texts.length, `sent twice: ${texts.join()}`);
   const asked = await w.rows("SELECT id FROM messages WHERE role = 'owner'");
-  assert.equal(asked.length, 1, 'the message is there once');
+  assert.equal(asked.length, ASKS.length, 'each message is there once');
   return { w, deaths };
 }
 
+/** What became of it, from the outside and from what the owner is told. */
+async function endOf(w: World): Promise<End & { runs: string[] }> {
+  const runs = await w.rows('SELECT state FROM runs ORDER BY created_at, id');
+  const others = await w.rows("SELECT state FROM actions WHERE state <> 'confirmed' ORDER BY id");
+  return {
+    runs: runs.map((r) => String(r['state'])),
+    out: w.outside.texts(),
+    ...(others.length === 0 ? {} : { others: others.map((a) => String(a['state'])) }),
+  };
+}
+
 test('composition.fault_each_step: every point of the daemon is one of these', () => {
-  assert.equal(new Set([...POINTS, ...ELSEWHERE]).size, 36);
+  const its = faultPoints().filter((p) => !OTHER_PARTS.test(p));
+  assert.deepEqual([...POINTS, ...ELSEWHERE].sort(), its);
+  const named = Object.keys(ENDS).map((k) => k.split(':')[0] ?? '');
+  assert.ok(named.every((p) => POINTS.includes(p)));
 });
 
 for (const count of [1, 2])
@@ -101,9 +142,9 @@ for (const count of [1, 2])
       POINTS.map((point) =>
         t.test(point, async (t) => {
           const { w, deaths } = await story(t, { fault: `${point}:${count}` });
-          if (count === 1) assert.equal(deaths, 1, 'the story does not come to this point');
-          // Whatever was cut, the owner's question has an answer and the note went out at most once.
-          assert.ok(w.outside.done.length <= 2);
+          assert.equal(deaths, 1, 'the story does not come to this point');
+          const end = ENDS[`${point}:${count}`] ?? ALL;
+          assert.deepEqual(await endOf(w), { runs: ['succeeded', 'succeeded'], ...end });
         }),
       ),
     );
