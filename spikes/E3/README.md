@@ -13,7 +13,8 @@ pnpm drive --state <words>       # Q1, Q2
 pnpm egress --control --lan      # Q3; the control shows that the listener sees each route without our settings
 pnpm settings --lan              # which single setting closes WebRTC, mDNS and shared frame storage
 pnpm refs; pnpm failures; pnpm profiles; pnpm throttle; pnpm shots
-pnpm memory; pnpm churn --minutes 75 --every 20
+pnpm memory --block <hosts file>; pnpm churn --minutes 75 --every 20   # --block: the proxy refuses these names
+node src/cli.ts loopback         # plain connections and Chrome starts against a listening proxy
 pnpm live                        # a tab's pictures and input over loopback
 pnpm context                     # Q8 to Q10
 pnpm replace --one <app> --two <app>   # two builds of Chrome for Testing; never the installed Chrome

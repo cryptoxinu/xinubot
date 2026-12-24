@@ -36,7 +36,7 @@ L00 first. The five spikes gate this phase. The other two spikes, E4 and E2, are
 | L00 | Scaffold and CI | in_audit | | lane/L00-scaffold-and-ci | | | Local gate passed on a clean clone, 2026-12-23 | | | The four stub workflows and the check from a fork are due before the Phase 1 gate |
 | L85a | The host stays up and comes back: measured on the host | todo | | | | | | n/a | | On the host, with the owner's go-ahead for each step, beside E3 and E6. Its result fixes the rows and the door of R-332 |
 | E1 | Provider contract | todo | | | | | | n/a | | Needs model API keys and a spending ceiling |
-| E3 | Browser on the locked host | todo | | | | | | n/a | | Needs the owner's go-ahead for the host |
+| E3 | Browser on the locked host | in_audit | | t3/e3-locked-host-browser-spike | | | `spike-results/E3.md`, 2026-12-24 | n/a | | Q1 to Q3, Q5, Q8 and Q9 pass; Q4 and Q10 fail as written and wait for a ruling (CHANGES 210 to 212). Open: packet capture, Q11, reboot, 24 hours of churn |
 | E5 | Connector sign-in | todo | | | | | | n/a | | Needs test accounts, the owner's accounts (read-only) and the list of critical ones; decides whether L17 moves to Phase 3 and how often the Google set-up is done |
 | E6 | Packaging and Apple capability table | todo | | | | | | n/a | | Needs the signing identity and the host; ends with one sentence on what texting will be on this host |
 | E7 | Phone path and both distribution routes | todo | | | | | | n/a | | Needs the developer account and push key |
