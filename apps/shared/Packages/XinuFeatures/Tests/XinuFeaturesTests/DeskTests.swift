@@ -1,0 +1,175 @@
+import Foundation
+import SwiftUI
+import Testing
+import XinuDemo
+import XinuProtocol
+import XinuSync
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+/// The width of the Mac's window: the talk first, then the panel, then the sidebar.
+@Suite struct DeskPlanTests {
+  private let panel = DeskPlan.Panel(width: 600, least: 520)
+
+  @Test func theSidebarStaysAsLongAsTheTalkHasRoom() {
+    let talk = Size.Mac.chat
+    #expect(DeskPlan(width: 280 + talk, wantsSidebar: true, panel: nil, main: talk).isDocked)
+    #expect(!DeskPlan(width: 279 + talk, wantsSidebar: true, panel: nil, main: talk).isDocked)
+    #expect(!DeskPlan(width: 1920, wantsSidebar: false, panel: nil, main: talk).isDocked)
+  }
+
+  @Test func theSidebarGivesWayBeforeThePanelDoes() {
+    let talk = Size.Mac.chat
+    let whole = Size.sidebar + talk + Space.s + panel.width
+    let wide = DeskPlan(width: whole, wantsSidebar: true, panel: panel, main: talk)
+    #expect(wide.isDocked && wide.panel == 600)
+    let narrower = DeskPlan(width: whole - 1, wantsSidebar: true, panel: panel, main: talk)
+    #expect(!narrower.isDocked && narrower.panel == 600)
+  }
+
+  /// Pages that bots compose are laid out for 520, so nothing is ever put into less.
+  @Test func thePanelNeverGetsLessThanItsContentNeeds() {
+    let talk = Size.Mac.chat
+    for width in stride(from: CGFloat(900), through: 1920, by: 7) {
+      let plan = DeskPlan(width: width, wantsSidebar: true, panel: panel, main: talk)
+      #expect(plan.panel >= 520 && plan.panel <= 600)
+      let left = width - plan.panel - Space.s - (plan.isDocked ? Size.sidebar : 0)
+      #expect(left >= talk, "at \(width) the talk has \(left)")
+    }
+  }
+}
+
+@MainActor @Suite final class DeskTests {
+  /// A desk does not keep these alive; in the app the window does.
+  private var held: [AnyObject] = []
+
+  private enum Beside: Surface {
+    static let id = "beside"
+    static let place = SurfacePlace.beside()
+    static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+      EmptyView()
+    }
+  }
+
+  /// The window without its views: the bots are there and the first talk is open.
+  private func desk() async throws -> Desk {
+    let (demo, workspace) = try await XinuFeaturesTests.open(.scene("mac.work"))
+    let desk = Desk()
+    let stage = Stage(
+      host: workspace, catalog: Catalog(registrations + demo.screens + [.surface(Beside.self)]))
+    let roster = RosterModel(workspace: workspace)
+    desk.stage = stage
+    desk.roster = roster
+    desk.width = 1280
+    let watching = Task { await roster.follow() }
+    try await eventually("the bots are there") { roster.isLoaded }
+    watching.cancel()
+    desk.open("poppy")
+    held = [stage, demo]
+    return desk
+  }
+
+  @Test func aPanelBelongsToItsTalk() async throws {
+    let desk = try await desk()
+    #expect(desk.isInTalk)
+    desk.togglePanel(Desk.computer)
+    #expect(desk.panel?.surface == Desk.computer)
+    desk.fill(true)
+    #expect(desk.isTakenOver)
+    desk.closePanel()
+    #expect(!desk.isFull && desk.panel != nil, "first it goes back beside the talk")
+    desk.open("mara")
+    #expect(desk.panel == nil)
+  }
+
+  @Test func aScreenSaysItselfWhereItLies() async throws {
+    let desk = try await desk()
+    #expect(desk.take(SurfaceRoute(surface: "beside", parameters: [:])))
+    #expect(desk.panel?.surface == "beside")
+    #expect(desk.plan(for: Size.Mac.chat).panel == Size.panelWide)
+    #expect(desk.take(SurfaceRoute(surface: Desk.vault, parameters: [:])))
+    #expect(desk.panel == nil)
+    #expect(!desk.take(SurfaceRoute(surface: "nobody", parameters: [:])))
+  }
+
+  @Test func nothingMovesWhileADecisionIsOpen() async throws {
+    let desk = try await desk()
+    desk.togglePanel(Desk.computer)
+    let (spot, panel) = (desk.spot, desk.panel)
+    desk.isSigning = true
+    desk.go(.inbox)
+    desk.open("mara")
+    desk.step(1)
+    desk.newTalk()
+    desk.closePanel()
+    desk.fill(true)
+    desk.toggleSidebar()
+    desk.search()
+    #expect(desk.spot == spot && desk.panel == panel)
+    #expect(!desk.isFull && desk.wantsSidebar && !desk.isSearching)
+  }
+
+  @Test func theArrowsWalkThroughTheBotsAndStopAtTheEnds() async throws {
+    let desk = try await desk()
+    desk.step(-1)
+    #expect(desk.bot == desk.stops.first?.id)
+    desk.step(1)
+    #expect(desk.bot == desk.stops[1].id)
+    for _ in desk.stops { desk.step(1) }
+    #expect(desk.bot == desk.stops.last?.id)
+  }
+
+  @Test func aSmallWindowLaysTheSidebarOverTheTalk() async throws {
+    let desk = try await desk()
+    desk.width = 900
+    desk.togglePanel(Desk.computer)
+    #expect(!desk.plan(for: Size.Mac.chat).isDocked)
+    desk.toggleSidebar()
+    #expect(desk.sidebarFloats)
+    desk.open("mara")
+    #expect(!desk.sidebarFloats)
+  }
+}
+
+@MainActor @Suite struct MacWordsTests {
+  @Test func aComparisonIsCopiedAsATable() {
+    let comparison = Comparison(
+      task: "Trip search", line: "", pick: "Fly", reason: "Cheaper",
+      groups: [
+        .init(
+          "Flights",
+          [
+            Offer(
+              "Larkwing", source: "larkwing.example", price: "1", fees: "2", total: "3",
+              seen: "9:52"),
+            Offer(
+              "Kestrel", source: "kestrel.example", seen: "9:53", notChecked: "did not load"),
+          ])
+      ])
+    #expect(
+      comparison.asText == """
+        Fly
+        Cheaper
+
+        Flights\tSource\tPrice\tFees\tTotal\tSeen
+        Larkwing\tlarkwing.example\t1\t2\t3\t9:52
+        Kestrel\tkestrel.example\t\t\tdid not load\t9:53
+        """)
+  }
+
+  @Test func onlyAPlainWebAddressIsShortened() {
+    func place(_ url: String) -> ActionWords.Place? { ActionWords.place(["url": .string(url)]) }
+    #expect(
+      place("https://shop.example") == .init(field: "url", words: "shop.example", isWhole: true))
+    #expect(
+      place("https://shop.example/pay?to=me")
+        == .init(field: "url", words: "shop.example", isWhole: false))
+    for odd in [
+      "http://shop.example", "https://shop.example@evil.example", "https://SHOP.example:x",
+      "file:///etc", "shop.example",
+    ] {
+      #expect(place(odd) == nil, "\(odd)")
+    }
+  }
+}

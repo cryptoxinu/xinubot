@@ -49,6 +49,20 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail"])
   }
 
+  /// The end of an empty sheet is not the end of what will stand on it.
+  @Test func whatWasNotThereYetWasNotRead() async throws {
+    let (_, workspace) = try await open(.empty)
+    let card = Samples().card(Samples().floorApproval())
+    let model = SigningModel(
+      SigningItem(request: .decision(try verify(card), .once), card: card), workspace: workspace
+    ) {}
+    model.end(isVisible: true)
+    await model.load()
+    #expect(!model.wasReadToTheEnd && !model.canSign)
+    model.end(isVisible: true)
+    #expect(model.canSign)
+  }
+
   @Test func aFloorCardOffersNoStandingPermission() async throws {
     let (_, model, _) = try await sheet { $0.floorApproval() }
     #expect(model.standingChoices == [.once])

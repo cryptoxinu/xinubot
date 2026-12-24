@@ -31,6 +31,8 @@ import Testing
       packages.appending(path: "XinuCards/Sources"),
       packages.appending(path: "XinuFeatures/Sources"),
       packages.appending(path: "../../ios/App"), packages.appending(path: "../../ios/Platform"),
+      packages.appending(path: "../../mac-client/App"),
+      packages.appending(path: "../../mac-client/Platform"),
     ].map(\.standardized)
     var seen = 0
     for folder in folders {

@@ -67,9 +67,19 @@ public struct OfferTable: View {
   private func row(_ offer: Offer) -> some View {
     HStack(alignment: .top, spacing: Size.Mac.offerGap) {
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: Space.paragraph) {
-          Text(verbatim: offer.name).font(Letters.row).foregroundStyle(Tint.ink)
-          if offer.isPick { Tag("Pick") }
+        if offer.isPick {
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.paragraph) {
+              name(offer).lineLimit(1)
+              Tag("Pick")
+            }
+            VStack(alignment: .leading, spacing: Space.hair) {
+              Tag("Pick")
+              name(offer)
+            }
+          }
+        } else {
+          name(offer)
         }
         Text(verbatim: offer.source).font(Letters.small).foregroundStyle(Tint.text2)
       }
@@ -88,6 +98,10 @@ public struct OfferTable: View {
       }
     }
     .font(Letters.second).foregroundStyle(Tint.ink)
+  }
+
+  private func name(_ offer: Offer) -> some View {
+    Text(verbatim: offer.name).font(Letters.row).foregroundStyle(Tint.ink)
   }
 
   private func line(_ first: Text, _ others: [Text]) -> some View {

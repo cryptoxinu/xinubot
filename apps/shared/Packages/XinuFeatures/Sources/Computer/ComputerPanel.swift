@@ -42,6 +42,8 @@ public struct ComputerPanel<Picture: View>: View {
     self.picture = picture()
   }
 
+  private func expand() { desk.fill(true) }
+
   public var body: some View {
     if desk.isFull {
       TakeOver(bot: bot) {
@@ -56,7 +58,7 @@ public struct ComputerPanel<Picture: View>: View {
     } else {
       SidePanel(
         bot, state: state, title: Text("\(bot.name)’s computer"), line: Text(verbatim: work.site),
-        expand: { desk.fill(true) }, close: desk.closePanel
+        expand: expand, close: desk.closePanel
       ) {
         ScreenPicture { picture }.padding(.top, Space.m)
           .accessibilityElement(children: .ignore)

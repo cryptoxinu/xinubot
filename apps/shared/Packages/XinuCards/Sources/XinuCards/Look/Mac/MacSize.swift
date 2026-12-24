@@ -13,7 +13,7 @@ extension Size {
     /// From the edge of the window to its header.
     public static let headerTop: CGFloat = 11
     /// Where a header begins when the three buttons of the window stand over it.
-    public static let windowButtons: CGFloat = 82
+    public static let windowButtons: CGFloat = 90
     /// From the edge of the window to the title of a page that has none in its header.
     public static let pageTop: CGFloat = 64
     /// The widest that a page of cards or rows gets.

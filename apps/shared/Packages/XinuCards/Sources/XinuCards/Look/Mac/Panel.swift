@@ -87,6 +87,12 @@ extension View {
     padding(.horizontal, Space.xxl).padding(.vertical, Size.Mac.itemTop)
   }
 
+  /// A value of an item in a field of its own, such as the number of a card.
+  public func itemField() -> some View {
+    padding(.horizontal, Space.l).padding(.vertical, Space.m)
+      .lifted(.card, in: .rect(cornerRadius: Corner.screen))
+  }
+
   /// A page of the phone in the wide middle of the window.
   @ViewBuilder public func pageWidth() -> some View {
     if Compat.isPhone {

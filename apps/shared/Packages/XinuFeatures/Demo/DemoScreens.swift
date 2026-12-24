@@ -34,7 +34,7 @@
               .init("Found Trattoria Example", .done),
               .init("Friday evening is free in your calendar", .done),
               .init("Choosing 19:00 for four", .now), .init("Add it to your calendar", .toCome),
-            ]), stop: { desk.closePanel() }
+            ]), stop: desk.closePanel
         ) {
           DrawnScreen(
             page: .book, hour: desk.isFull ? .dusk : .day,

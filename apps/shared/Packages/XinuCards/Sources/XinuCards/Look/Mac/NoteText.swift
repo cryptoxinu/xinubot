@@ -62,7 +62,7 @@ public struct NoteText: View {
     .labelIconToTitleSpacing(Space.tight)
     .padding(.horizontal, Space.s)
     .frame(height: Self.chipHeight)
-    .background(Tint.fill, in: .rect(cornerRadius: Corner.tile))
+    .background(Tint.fill, in: .rect(cornerRadius: Corner.fileKind))
     .accessibilityLabel("\(name) in the vault")
   }
 

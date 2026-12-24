@@ -144,7 +144,7 @@ struct TaskNote: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: Space.card) {
-          VStack(alignment: .leading, spacing: 0) {
+          VStack(alignment: .leading, spacing: Space.hair) {
             Text(verbatim: task.name).font(Letters.item).tracking(Tracking.title)
               .accessibilityAddTraits(.isHeader)
             Text(verbatim: task.note.origin).font(Letters.row.weight(.regular))
@@ -161,7 +161,7 @@ struct TaskNote: View {
         NoteText(
           opening: task.note.opening, steps: task.note.steps, added: task.note.added
         )
-        .frame(maxWidth: Size.Mac.note, alignment: .leading).padding(.top, Space.page)
+        .frame(maxWidth: Size.Mac.note, alignment: .leading).padding(.top, Space.xl)
         if !task.note.earlier.isEmpty { earlier }
       }
       .foregroundStyle(Tint.ink)

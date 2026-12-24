@@ -217,8 +217,7 @@ struct VaultItemPage: View {
             WordButton("Show", .ink, id: "vault.show") { act?(.show(item: item.id)) }
               .disabled(act == nil)
           }
-          .padding(.horizontal, Space.l).padding(.vertical, Corner.tile)
-          .lifted(.card, in: .rect(cornerRadius: Corner.screen))
+          .itemField()
         }
       }
     }

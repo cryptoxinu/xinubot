@@ -54,22 +54,24 @@ public struct ComparisonPanel: View {
     self.searchAgain = searchAgain
   }
 
+  private func expand() { desk.fill(!desk.isFull) }
+
   public var body: some View {
     SidePanel(
       bot, state: .idle, title: Text(verbatim: comparison.task),
       line: Text(verbatim: comparison.line), isFull: desk.isFull,
-      expand: { desk.fill(!desk.isFull) }, close: desk.closePanel
+      expand: expand, close: desk.closePanel
     ) {
       VStack(alignment: .leading, spacing: 0) {
-        Text(verbatim: comparison.pick).font(Letters.pick).foregroundStyle(Tint.ink)
-          .padding(.top, Corner.menu)
+        Text(verbatim: comparison.pick).font(Letters.pick).tracking(Tracking.title)
+          .foregroundStyle(Tint.ink)
+          .padding(.top, Corner.menu).textSelection(.enabled)
         Text(verbatim: comparison.reason).font(Letters.row.weight(.regular))
-          .foregroundStyle(Tint.text2).lines(.page).padding(.top, Space.xs)
+          .foregroundStyle(Tint.text2).lines(.page).padding(.top, Space.xs).textSelection(.enabled)
         ForEach(Array(comparison.groups.enumerated()), id: \.offset) { index, group in
           OfferTable(group.title, group.offers).padding(.top, index == 0 ? Corner.menu : Space.page)
         }
       }
-      .textSelection(.enabled)
       .padding(.horizontal, Space.xs).padding(.bottom, Space.m)
     } foot: {
       Pill("Search again", .pale, id: "comparison.again", action: searchAgain)

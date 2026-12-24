@@ -69,6 +69,7 @@ public struct GroupLabel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       if let note { Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.text2) }
     }
+    .lines(.page)
     .foregroundStyle(Tint.ink)
     .padding(.horizontal, Space.page)
     .padding(.top, Compat.isPhone ? Corner.menu : Space.card).padding(.bottom, Space.xs)

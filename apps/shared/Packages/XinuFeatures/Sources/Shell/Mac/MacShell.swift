@@ -158,8 +158,12 @@ struct MacShell: View {
 
   /// The sheet rises where the composer was, in the column of the talk. Everything else lies under the scrim, which takes
   /// every click; the composer lets go of the keyboard, and `Desk` and the menus do nothing until this is over.
+  /// A talk that is too narrow for the sheet does not squeeze it: it then lies in the middle of the window.
   private func signing(_ plan: DeskPlan) -> some View {
-    ZStack(alignment: .bottom) {
+    let left = plan.isDocked ? Size.sidebar : 0
+    let right = desk.panel == nil || desk.isFull ? 0 : plan.panel + Space.s
+    let hasRoom = desk.width - left - right >= Size.macSheet + 2 * Space.l
+    return ZStack(alignment: .bottom) {
       if let item = stage.signing {
         Tint.scrim.contentShape(.rect).transition(.opacity)
         SigningSheet(
@@ -167,8 +171,7 @@ struct MacShell: View {
         )
         .frame(maxWidth: Size.macSheet)
         .macSheet()
-        .padding(.leading, plan.isDocked ? Size.sidebar : 0)
-        .padding(.trailing, desk.panel == nil || desk.isFull ? 0 : plan.panel + Space.s)
+        .padding(.leading, hasRoom ? left : 0).padding(.trailing, hasRoom ? right : 0)
         .padding(Space.l)
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         .accessibilityAddTraits(.isModal)
