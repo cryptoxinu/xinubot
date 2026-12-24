@@ -101,7 +101,7 @@ async function canBeKept(
   if (isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`))) return false;
   const isExecutable = !isSimple && now !== null && (now.mode & ANY_EXECUTE) !== 0;
   const before = now === null ? null : { data: now.data, isExecutable };
-  const besideBuild = isBesideBuild(at.real, folder.path);
+  const besideBuild = isBesideBuild(at.real);
   return (
     isPlainDocument({ path: at.real, before, next, untrusted, besideBuild }) &&
     p.kept.hasRoomFor(now?.data.length ?? 0)

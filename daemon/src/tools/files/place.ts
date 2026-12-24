@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import type { FilePlace } from '@xinu/proto';
 import type { StoreAccess } from '../../policy/facts.ts';
 import type { Folder } from '../paths/folders.ts';
-import { folded } from '../paths/sensitive.ts';
+import { folded, isHome } from '../paths/sensitive.ts';
 import type { DiskOf } from './local-volume.ts';
 
 /**
@@ -65,7 +65,10 @@ export function serviceOf(real: string, isThere = isEntry): string | null {
       if (name === folder || name.startsWith(`${folder} (`) || name.startsWith(`${folder} - `))
         return service;
   for (let folder = dirname(real); ; folder = dirname(folder)) {
-    const found = MARKERS.find(([file]) => isThere(join(folder, file)));
+    // `~/.dropbox` holds the settings of the app, whichever folders it copies.
+    const found = MARKERS.find(
+      ([file]) => !(file === '.dropbox' && isHome(folder)) && isThere(join(folder, file)),
+    );
     if (found !== undefined) return found[1];
     if (folder === dirname(folder)) return null;
   }

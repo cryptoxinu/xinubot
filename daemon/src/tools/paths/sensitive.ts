@@ -14,6 +14,8 @@ const goesOn = (run: string): boolean => run.includes('dev.example.xinubot');
  * upper case, because some letters, as the long s, have a plain one only there.
  */
 export const folded = (path: string): string => path.normalize('NFC').toUpperCase().toLowerCase();
+/** The home folder of somebody, where programs keep their settings and nobody builds anything. */
+export const isHome = (path: string): boolean => /^\/users\/[^/]+$/.test(folded(path));
 
 /** Whether a whole path, or a folder above it, is on the list. */
 export function isSensitive(path: string): boolean {

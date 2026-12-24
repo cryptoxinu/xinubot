@@ -67,6 +67,13 @@ test('place.markers: a renamed folder is known by what the service leaves in it'
   }
 });
 
+test('place.home: the settings of Dropbox in the home folder say nothing of the folders beside them', () => {
+  const at = (marker: string) => (path: string) => path === marker;
+  assert.equal(serviceOf(FILE, at('/Users/example/.dropbox')), null);
+  assert.equal(serviceOf(FILE, at('/Users/example/Papers/.dropbox')), 'Dropbox');
+  assert.equal(serviceOf(FILE, at('/Users/example/.dropbox.cache')), 'Dropbox');
+});
+
 test('place.finds', async (t) => {
   await t.test("the system's own word makes a place the owner's alone", async () => {
     assert.deepEqual(await finder(() => OWN)(FILE), { state: 'own' });

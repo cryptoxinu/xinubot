@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
-import { isIn } from '../paths/guard.ts';
-import { folded } from '../paths/sensitive.ts';
+import { folded, isHome } from '../paths/sensitive.ts';
 import { gainsFormula } from './formulas.ts';
 import { gainsLoads } from './note-loads.ts';
 
@@ -14,12 +13,13 @@ const NEW = new Set(['.log', '.srt', '.vtt', '.bib']);
 const NEW_OF_THE_OWNER = new Set(['.html', '.htm', '.json', '.jsonl', '.ndjson']);
 /** Data by its ending, settings by its name. */
 const SETTINGS =
-  /^(?:package|package-lock|composer|deno|manifest|mcp|settings|config|launch|tasks|extensions|devcontainer|firebase|vercel|nest-cli|angular|project|global|[jt]sconfig|.*[-_.](?:config|settings|rc|manifest|schema))(?:\..*)?\.jsonl?$/;
+  /^(?:package|package-lock|composer|deno|manifest|mcp|settings|config|launch|tasks|extensions|devcontainer|firebase|vercel|nest-cli|angular|project|global|hooks|plugin|nx|turbo|keybindings|wrangler|[jt]sconfig|.*[-_.](?:config|settings|rc|manifest|schema))(?:\..*)?\.jsonl?$/;
 
 /** The name of a file or folder that an agent takes its orders from, also with a word in it, as `CLAUDE.local.md`. */
 const ORDERS =
-  /^(?:agents?|claude|codex|copilot-instructions|conventions|gemini|qwen|skills?|warp)(?:\..*)?$|\.(?:agent|chatmode|instructions|mode|prompt|rules?)$/;
-const ORDER_FOLDERS = /^(?:agents?|chatmodes|claude|codex|commands|gemini|prompts|qwen|skills?)$/;
+  /^(?:agents?|claude|codex|copilot-instructions|conventions|crush|gemini|heartbeat|memory|qwen|skills?|soul|warp)(?:\..*)?$|\.(?:agent|chatmode|instructions|mode|prompt|rules?)$/;
+const ORDER_FOLDERS =
+  /^(?:agents?|chatmodes|claude|codex|commands|gemini|hooks|instructions|plugins|prompts|qwen|rules|skills?|steering)$/;
 /** Text files whose lines a build runs, or whose lines name what is installed. So are those in a folder of that name. */
 const BUILD_WORD = 'requirements?|reqs?|constraints?|packages?|dependencies|deps';
 const RUN_BY_A_BUILD = new RegExp(
@@ -51,13 +51,15 @@ const BUILDS = [
   ...['package.json', 'Cargo.toml', 'go.mod', 'Gemfile', 'Package.swift', 'build.gradle', 'build.gradle.kts'],
   ...['pom.xml', 'Dockerfile', 'Justfile', 'justfile', 'Taskfile.yml', 'Rakefile', 'BUILD', 'BUILD.bazel'],
 ];
-/** Whether something is built from this folder, or from one above it up to the folder that the owner opened. */
-export function isBesideBuild(real: string, root: string): boolean {
-  for (let at = dirname(real); isIn(at, root); at = dirname(at)) {
+/**
+ * Whether something is built from this folder, or from one above it, also above the one that the owner opened. The home
+ * folder counts for what lies in it and for nothing deeper: programs leave their files there.
+ */
+export function isBesideBuild(real: string): boolean {
+  for (let at = dirname(real); ; at = dirname(at)) {
     if (BUILDS.some((name) => existsSync(join(at, name)))) return true;
-    if (at === dirname(at)) break;
+    if (at === dirname(at) || isHome(dirname(at))) return false;
   }
-  return false;
 }
 
 /** A table of a stranger above this size is asked about, whatever it holds. */
