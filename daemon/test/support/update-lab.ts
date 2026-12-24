@@ -1,0 +1,389 @@
+import { type KeyObject, createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Json, JsonObject, ReleaseEntry, UpdateSeen, UpdateState, UpdateStatus } from '@xinu/proto';
+import { buildBundles } from '../../../tools/src/build.ts';
+import { systemClock } from '../../src/clock.ts';
+import { claimOf } from '../../src/update/provenance.ts';
+import { type DaemonProcess, startDaemon } from './daemon-process.ts';
+import type { FakeHelperOptions, FixtureMap, PermissionMap } from './fake-helper.ts';
+import { type FixtureWeb, redirect, startFixtureWeb } from './fixture-web.ts';
+import { ScriptedDevice } from './scripted-client.ts';
+import { tempRoot } from './temp-store.ts';
+
+export const REPOSITORY = 'example/xinubot';
+const CHILD = join(import.meta.dirname, 'update-child.ts');
+
+/** How often Xinu Host starts a new build before it lets it go. */
+const STARTS = 2;
+
+/** A made-up build of Xinu Bot: which program it is, and what is wrong with it. */
+export interface Build {
+  version: string;
+  main?: string;
+  args?: string[];
+  /** What macOS allows this build. */
+  permissions?: PermissionMap;
+}
+export interface MadeUp {
+  entry: ReleaseEntry;
+  image: Buffer;
+}
+
+/** A place for releases that a key of the test signs. Nothing of it leaves this Mac. */
+export class Shelf {
+  readonly web: FixtureWeb;
+  readonly ca: string;
+  readonly #key: KeyObject;
+  readonly pub: string;
+
+  private constructor(web: FixtureWeb, folder: string) {
+    this.web = web;
+    this.ca = join(folder, 'authority.pem');
+    writeFileSync(this.ca, web.ca);
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    this.#key = privateKey;
+    this.pub = publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
+  }
+  static async open(t: TestContext): Promise<Shelf> {
+    return new Shelf(await startFixtureWeb(t), dirname(tempRoot(t)));
+  }
+
+  /** Lays a release out as GitHub does: the newest one by a name that leads on, and each file in a store of its own. */
+  put(version: string, change: { entry?: Partial<ReleaseEntry>; proof?: string } = {}): MadeUp {
+    const image = randomBytes(200_000);
+    const sha256 = createHash('sha256').update(image).digest('hex');
+    const entry: ReleaseEntry = {
+      ...{ bundleId: 'org.example.host', version, build: 7, commit: 'c0'.repeat(20), sha256 },
+      ...{ size: image.length, minMacos: '26.0', notes: `What ${version} brings.` },
+      ...change.entry,
+    };
+    this.lay(entry, image, change.proof);
+    return { entry, image };
+  }
+  /** What the owner of this shelf signs for a release. `about`: for other bytes than those. */
+  proof(entry: ReleaseEntry, about: Partial<ReleaseEntry> = {}): string {
+    const { version, commit, sha256: digest } = { ...entry, ...about };
+    const said = JSON.stringify(claimOf({ repository: REPOSITORY, version, commit, digest }));
+    const signature = sign(null, Buffer.from(said), this.#key).toString('base64url');
+    return JSON.stringify({ said, signature });
+  }
+  /** Lays these files there, whatever they are: also those of somebody who has broken in. */
+  lay(entry: ReleaseEntry, image: Buffer, proof = this.proof(entry)): void {
+    const { version } = entry;
+    const at = `github.com/${REPOSITORY}/releases`;
+    const store = `objects.githubusercontent.com/${version}`;
+    const files = {
+      ...{ 'release.json': JSON.stringify({ host: entry }), 'Xinu-Host.dmg.sigstore.json': proof },
+      'Xinu-Host.dmg': image,
+    };
+    for (const [name, body] of Object.entries(files)) {
+      this.web.set(`${store}/${name}`, { body });
+      this.web.set(`${at}/download/mac-v${version}/${name}`, redirect(`https://${store}/${name}`));
+    }
+    this.web.set(
+      `${at}/latest/download/release.json`,
+      redirect(`/${REPOSITORY}/releases/download/mac-v${version}/release.json`),
+    );
+  }
+  images(): number {
+    return this.web.asked.filter((a) => a.path.endsWith('.dmg')).length;
+  }
+  args(): string[] {
+    return ['--web', String(this.web.port), '--ca', this.ca, '--proof', this.pub];
+  }
+}
+
+/** One Mac with one installation: its data folder, the build in its place, and what Xinu Host does with both. */
+export class UpdateMac {
+  readonly t: TestContext;
+  readonly shelf: Shelf;
+  readonly root: string;
+  readonly phone: ScriptedDevice;
+  secrets: Record<string, string> = {};
+  backup: FakeHelperOptions['backup'];
+  /** What lies in the place of the app, and the builds that a release may turn out to be. */
+  placed: Build = { version: '1.0.0' };
+  previous: Build | null = null;
+  readonly builds = new Map<string, Build>();
+  seen: UpdateSeen = { state: 'none', updater: true, repository: REPOSITORY };
+  /** Every call that Xinu Host got for an update. */
+  readonly calls: { method: string; params: Json }[] = [];
+  /** What the helper answers in place of its yes. */
+  refuses: Partial<Record<'verify' | 'install' | 'back', string>> = {};
+  daemon!: DaemonProcess;
+  #cleared: string | null = null;
+  /** What Xinu Host does once the daemon has ended. */
+  #next: (() => void) | null = null;
+
+  constructor(t: TestContext, shelf: Shelf, root = tempRoot(t)) {
+    this.t = t;
+    this.shelf = shelf;
+    this.root = root;
+    this.phone = new ScriptedDevice(
+      { daemon: () => ({ port: this.daemon.port }), clock: systemClock, random: (below) => randomInt(below) },
+      'phone',
+    );
+    t.after(() => this.phone.close());
+  }
+
+  /** The same Mac once more, as it lies there now: for one case of many. */
+  copy(to: string): UpdateMac {
+    const root = join(to, 'data');
+    cpSync(this.root, root, { recursive: true });
+    const m = new UpdateMac(this.t, this.shelf, root);
+    const { placed, previous } = this;
+    Object.assign(m, { secrets: { ...this.secrets }, placed, previous, seen: { ...this.seen } });
+    for (const [k, v] of this.builds) m.builds.set(k, v);
+    m.adopt(this.phone);
+    return m;
+  }
+  adopt(phone: ScriptedDevice): void {
+    const { sign: key, approve, id, epoch, daemonPub } = phone;
+    Object.assign(this.phone, { sign: key, approve, id, epoch, daemonPub });
+  }
+
+  #fixtures(): FixtureMap {
+    const on =
+      (name: 'verify' | 'install' | 'back', fn: (p: JsonObject) => void) =>
+      (params: Json): Json => {
+        this.calls.push({ method: name, params });
+        const reason = this.refuses[name];
+        if (reason !== undefined) return { error: 'bad_signature', details: { reason } };
+        fn(params as JsonObject);
+        return { ok: true };
+      };
+    return {
+      'system.update.state': () => ({ ...this.seen }),
+      'system.update.verify': on('verify', ({ release }) => {
+        const { sha256, version } = release as unknown as ReleaseEntry;
+        const file = readFileSync(join(this.root, 'update', 'staging', sha256));
+        if (createHash('sha256').update(file).digest('hex') !== sha256) throw new Error('another image');
+        this.#cleared = version;
+      }),
+      'system.update.install': on('install', () => {
+        const to = this.#cleared ?? '';
+        this.#next = () => {
+          const next = this.builds.get(to) ?? { version: to };
+          this.seen = { ...this.seen, state: 'watching', from: this.placed.version, to };
+          [this.previous, this.placed] = [this.placed, next];
+        };
+        this.#end();
+      }),
+      'system.update.back': on('back', ({ authority }) => {
+        const { version } = JSON.parse((authority as { body: string }).body) as { version: string };
+        // Where the build is back already, there is nothing to change.
+        if (this.placed.version === version) return;
+        this.#next = () => {
+          this.seen = { ...this.seen, state: 'none' };
+          if (this.previous !== null) this.placed = this.previous;
+          this.previous = null;
+        };
+        this.#end();
+      }),
+    };
+  }
+  /** The orderly end that Xinu Host asks for after its answer has gone out. */
+  #end(): void {
+    setImmediate(() => void this.daemon.helper.call('daemon.shutdown', {}).catch(() => undefined));
+  }
+
+  /** Starts what lies in the place of the app. */
+  async start(env: NodeJS.ProcessEnv = {}): Promise<DaemonProcess> {
+    const { version, main, args = [], permissions } = this.placed;
+    this.daemon = await startDaemon(this.t, {
+      ...{
+        data: this.root,
+        main: main ?? CHILD,
+        args: main === undefined ? [...this.shelf.args(), ...args] : args,
+      },
+      helper: {
+        ...{ fixtures: this.#fixtures(), secrets: this.secrets, appVersion: version },
+        ...(permissions === undefined ? {} : { permissions }),
+        ...(this.backup === undefined ? {} : { backup: this.backup }),
+      },
+      env: { NODE_COMPILE_CACHE: join(tempRoot(this.t), '..', 'compiled'), ...env },
+    });
+    this.secrets = Object.fromEntries(this.daemon.helper.secrets);
+    return this.daemon;
+  }
+  /** Until it serves. */
+  async up(env: NodeJS.ProcessEnv = {}): Promise<DaemonProcess> {
+    const d = await this.start(env);
+    await this.#working(d);
+    return d;
+  }
+  async #working(d: DaemonProcess): Promise<void> {
+    let over = false;
+    void d.ended.then(() => (over = true));
+    while (!d.lines().some((l) => l.includes('"step":"work"'))) {
+      if (over) throw new Error(`it did not come up: ${d.lines().slice(-5).join('\n')}`);
+      await sleep(20);
+    }
+  }
+  async down(): Promise<void> {
+    this.daemon.child.kill('SIGTERM');
+    await this.daemon.ended;
+  }
+  async pair(): Promise<void> {
+    await this.phone.pair((await this.daemon.helper.call('daemon.pairing_begin', {})).qr);
+    await this.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  }
+
+  /**
+   * What Xinu Host does when the daemon has ended by its word or by itself, and the watch over a new build. It starts a
+   * daemon that has ended again, a few times. `env` is for the first of them.
+   */
+  async hostGoesOn(env: NodeJS.ProcessEnv = {}): Promise<void> {
+    await this.daemon.ended;
+    this.#next?.();
+    this.#next = null;
+    if (this.seen.state !== 'watching') return void (await this.up(env));
+    for (let n = 0; n < STARTS; n += 1) {
+      const d = await this.start(n === 0 ? env : {});
+      if (await this.#isGood(d)) {
+        this.seen = { ...this.seen, state: 'good' };
+        return;
+      }
+      d.child.kill('SIGKILL');
+      await d.ended;
+    }
+    if (this.previous !== null) this.placed = this.previous;
+    this.previous = null;
+    this.seen = { ...this.seen, state: 'back', reason: 'not_good' };
+    await this.up();
+  }
+  /** As the watch of Xinu Host judges it: it serves, and its row `update` is well. */
+  async #isGood(d: DaemonProcess): Promise<boolean> {
+    let over = false;
+    void d.ended.then(() => (over = true));
+    while (!over) {
+      const said = await Promise.race([
+        d.helper.call('daemon.status', {}).catch(() => null),
+        d.ended.then(() => null),
+      ]);
+      const row = said?.components?.find((c) => c.component === 'update');
+      if (row?.state === 'failed') return false;
+      if (said?.serving === true && row?.state === 'ok') return true;
+      await sleep(30);
+    }
+    return false;
+  }
+
+  status(): Promise<UpdateStatus> {
+    return this.phone.call('GET', '/update') as unknown as Promise<UpdateStatus>;
+  }
+  /** The page is open until the release is there. */
+  async offered(version: string): Promise<UpdateStatus> {
+    return this.#until(async () => {
+      const s = await this.status();
+      return s.available?.version === version ? s : null;
+    }, `the offer of ${version}`);
+  }
+  looked(): Promise<UpdateStatus> {
+    return this.#until(async () => {
+      const s = await this.status();
+      return s.checkedAt === undefined ? null : s;
+    }, 'a look');
+  }
+  /** Until the last file of an update that has ended is gone. */
+  settled(): Promise<true> {
+    return this.#gone('journal');
+  }
+  settledBack(): Promise<true> {
+    return this.#gone('back');
+  }
+  #gone(name: string): Promise<true> {
+    const path = join(this.root, 'update', `${name}.json`);
+    return this.#until(() => Promise.resolve(existsSync(path) ? null : true), `end of ${name}`);
+  }
+  async rests(...states: UpdateState['state'][]): Promise<UpdateStatus> {
+    return this.#until(async () => {
+      const s = await this.status();
+      return s.state !== undefined && states.includes(s.state.state) ? s : null;
+    }, states.join(' or '));
+  }
+  async #until<T>(ask: () => Promise<T | null>, what: string): Promise<T> {
+    const limit = performance.now() + 90_000;
+    for (;;) {
+      const got = await ask();
+      if (got !== null) return got;
+      if (performance.now() > limit)
+        throw new Error(
+          `no ${what}: ${JSON.stringify(await this.status())}\n${this.daemon.lines().slice(-8).join('\n')}`,
+        );
+      await sleep(50);
+    }
+  }
+  signed(r: Pick<ReleaseEntry, 'version' | 'commit' | 'sha256'>, change: JsonObject = {}): JsonObject {
+    const { version, commit, sha256: digest } = r;
+    return this.phone.own({ kind: 'release', version, commit, digest, ...change }) as unknown as JsonObject;
+  }
+  sign(r: Pick<ReleaseEntry, 'version' | 'commit' | 'sha256'>, change: JsonObject = {}): Promise<JsonObject> {
+    return this.phone.change('POST', '/update/start', { authority: this.signed(r, change) });
+  }
+  goBack(p: { version: string; dataFrom?: number }): Promise<JsonObject> {
+    const { version, dataFrom } = p;
+    const body = { kind: 'rollback', version, ...(dataFrom === undefined ? {} : { dataFrom }) } as const;
+    return this.phone.change('POST', '/update/back', {
+      authority: this.phone.own(body) as unknown as JsonObject,
+    });
+  }
+
+  /** Reads the database while no daemon has it. */
+  rows(sql: string): string[] {
+    const db = new DatabaseSync(join(this.root, 'xinu.db'), { readOnly: true });
+    try {
+      return db
+        .prepare(sql)
+        .all()
+        .map((r) => Object.values(r).join(' '));
+    } finally {
+      db.close();
+    }
+  }
+  /** What the owner was told under this code; empty when nothing was. */
+  notice(code: string): string {
+    return this.rows("SELECT body FROM cards WHERE kind = 'notice'")
+      .filter((b) => (JSON.parse(b) as { code: string }).code === code)
+      .join('\n');
+  }
+  /** What an update has left in the data folder. */
+  left(): string[] {
+    const names = (path: string): string[] => (existsSync(path) ? readdirSync(path) : []);
+    return [
+      ...names(join(this.root, 'update')).map((n) => `update/${n}`),
+      ...names(join(this.root, 'previous')).map((n) => `previous/${n}`),
+    ].sort();
+  }
+}
+
+/** A build whose database has one more table than the one of this tree. It is bundled once for a file of tests. */
+export async function newerSchema(t: TestContext, version: string, sick = false): Promise<Build> {
+  const outDir = join(tempRoot(t), 'newer');
+  mkdirSync(outDir);
+  await buildBundles({ kind: 'development', outDir });
+  const migrations = join(outDir, 'migrations');
+  const next = String(readdirSync(migrations).filter((f) => f.endsWith('.sql')).length + 1).padStart(4, '0');
+  writeFileSync(
+    join(migrations, `${next}_planted.sql`),
+    'CREATE TABLE planted (id TEXT PRIMARY KEY) STRICT;\n',
+  );
+  if (!sick) return { version, main: join(outDir, 'xinud.mjs') };
+  // It migrates, and then it falls.
+  const main = join(outDir, 'sick.mjs');
+  writeFileSync(
+    main,
+    `const write = process.stderr.write.bind(process.stderr);
+process.stderr.write = (text) => {
+  if (String(text).includes('"step":"store"')) process.exit(9);
+  return write(text);
+};
+await import('./xinud.mjs');
+`,
+  );
+  return { version, main };
+}

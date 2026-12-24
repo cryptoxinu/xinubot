@@ -29,6 +29,8 @@ export interface FakeHelperOptions {
   permissions?: PermissionMap;
   session?: Partial<SessionState>;
   secrets?: Record<string, string>;
+  /** The version of Xinu Host, and so of the daemon that it starts. */
+  appVersion?: string;
   /** The folder that the owner chose for backups, and the data folder. */
   backup?: { root: string; data: string };
   /** How long each answer waits. */
@@ -184,7 +186,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      namespace !== 'system' &&
+      !['system', 'system.update'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
@@ -196,6 +198,7 @@ export class FakeHelper {
       throw new Refusal(error, 'as the fixture says', details);
     }
     if (fixture !== undefined) return fixture;
+    if (method === 'system.update.state') return { state: 'none', updater: false, repository: '' };
     if (namespace === 'system') return this.#system(method, params);
     if (namespace === 'backup' && this.#o.backup !== undefined)
       return this.#backup(this.#o.backup, method, str((params as JsonObject)['name'] ?? params['prefix']));
@@ -297,7 +300,13 @@ export class FakeHelper {
   #health(): Json {
     const { switches = {}, permissions = {} } = this.#o;
     return {
-      ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '0.0.0', macosBuild: 'fake', bootTime: 0, epoch: 0 },
+      ...{
+        schemaVersion: PROTOCOL_VERSION,
+        appVersion: this.#o.appVersion ?? '0.0.0',
+        macosBuild: 'fake',
+        bootTime: 0,
+        epoch: 0,
+      },
       namespaces: NAMESPACES.map((name) => ({
         ...{ name, switchOn: switches[name] === true },
         permission: permissions[name] ?? 'not_asked',
