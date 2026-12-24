@@ -1,0 +1,128 @@
+import type { JsonObject } from '@xinu/proto';
+import { ownerZone } from '../engine/zone.ts';
+import type { Clock } from '../ports.ts';
+import { dayIn } from './dates.ts';
+import { knownLines } from './known-lines.ts';
+import { factOf } from './ledger.ts';
+import { spoken } from './predicates.ts';
+import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
+import type { Stems } from './retrieve/stems.ts';
+import { HIDDEN } from './tombstones.ts';
+import type { Fact, Reader } from './types.ts';
+
+const PAGE = 50;
+const ROUNDS = 20;
+
+export interface SheetQuery {
+  space: string;
+  /** One bot, or all of the space. */
+  bot: string | null;
+  q?: string;
+  before?: string;
+}
+
+/**
+ * "What it knows about you", for the owner's own eyes: unlike what a bot is given, it holds what is over, what was
+ * forgotten and can come back, and what no bot is shown, each with its mark.
+ */
+export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuery): JsonObject {
+  const words = (q.q ?? '').trim();
+  if (words === '') return page(r, q);
+  const today = dayIn(p.clock.now(), ownerZone(r));
+  const rows = r
+    .prepare(
+      `SELECT group_concat(code) AS codes FROM (
+         SELECT n * 2 AS code FROM facts WHERE space = $space OR space IS NULL
+         UNION ALL SELECT n * 2 + 1 FROM chunks WHERE space = $space AND kind = 'round')`,
+    )
+    .get({ space: q.space });
+  const seen = new Visible(numbersIn(rows?.['codes']));
+  const asked = searches(questionOf(r, p.stems, { text: words, space: q.space, today, seen }));
+  const known = new Map<string, JsonObject>();
+  const said = new Map<string, JsonObject>();
+  for (const { match } of asked) {
+    if (known.size < PAGE)
+      for (const f of facts(r, q, { match, limit: PAGE })) if (!known.has(f.id)) known.set(f.id, item(r, f));
+    if (said.size < ROUNDS) for (const [id, round] of rounds(r, q, match)) said.set(id, round);
+  }
+  return { known: [...known.values()].slice(0, PAGE), said: [...said.values()].slice(0, ROUNDS) };
+}
+
+function page(r: Reader, q: SheetQuery): JsonObject {
+  const before = Number(q.before ?? Number.MAX_SAFE_INTEGER);
+  const rows = facts(r, q, { before: Number.isSafeInteger(before) ? before : 0, limit: PAGE + 1 });
+  const shown = rows.slice(0, PAGE);
+  const lines =
+    q.before === undefined ? knownLines(r, q).map((l): JsonObject => ({ ...l, undo: { ...l.undo } })) : [];
+  return {
+    items: shown.map((f) => item(r, f)),
+    ...(lines.length === 0 ? {} : { lines }),
+    ...(rows.length > PAGE ? { next: String(shown.at(-1)?.n) } : {}),
+  };
+}
+
+/** Rows of the owner, of the space, and of its bots and their chats. */
+const OF_SPACE = `(f.scope = 'owner' OR f.scope = 'space:' || $space OR (f.scope GLOB 'bot:*' AND f.space = $space
+    AND ($bot IS NULL OR f.scope = 'bot:' || $bot || '@' || $space))
+  OR (f.scope GLOB 'thread:*' AND f.space = $space AND EXISTS (SELECT 1 FROM threads t
+    WHERE 'thread:' || t.id = f.scope AND ($bot IS NULL OR t.bot = $bot))))
+  AND ($bot IS NULL OR f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) k WHERE k.value = $bot))`;
+
+function facts(
+  r: Reader,
+  { space, bot }: SheetQuery,
+  o: { limit: number } & ({ match: string } | { before: number }),
+): Fact[] {
+  const rows =
+    'match' in o
+      ? r
+          .prepare(
+            `SELECT f.* FROM recall_fts JOIN facts f ON f.n = recall_fts.rowid >> 1 WHERE recall_fts MATCH $match
+               AND recall_fts.rowid & 1 = 0 AND ${OF_SPACE}
+             ORDER BY f.valid_to IS NOT NULL, bm25(recall_fts), f.n DESC LIMIT $limit`,
+          )
+          .all({ space, bot, match: o.match, limit: o.limit })
+      : r
+          .prepare(
+            `SELECT f.* FROM facts f WHERE f.n < $before AND ${OF_SPACE} ORDER BY f.n DESC LIMIT $limit`,
+          )
+          .all({ space, bot, before: o.before, limit: o.limit });
+  return rows.map(factOf);
+}
+
+function item(r: Reader, f: Fact): JsonObject {
+  const gone = r
+    .prepare(
+      `SELECT t.id FROM tombstones t, json_each(t.match, '$.refs') j WHERE t.mode = 'suppress' AND j.value = ? LIMIT 1`,
+    )
+    .get([f.id])?.['id'];
+  return {
+    ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: spoken(f.predicate), value: f.value },
+    ...(f.reason === null ? {} : { reason: f.reason }),
+    ...(f.due === null ? {} : { due: f.due }),
+    ...(f.open === null ? {} : { open: f.open }),
+    ...{ scope: f.scope, since: f.validFrom, origin: f.origin, source: f.source ?? f.id },
+    ...{ knownTo: f.knownTo, knownBy: f.knownBy, sensitive: f.sensitive, unsure: f.unsure },
+    ...(f.validTo === null ? {} : { closed: true, until: f.validTo }),
+    ...(typeof gone === 'string' ? { forgotten: true, tombstoneId: gone } : {}),
+    ...(f.vaultRef === null ? {} : { vaultRef: f.vaultRef }),
+  };
+}
+
+const rounds = (r: Reader, { space, bot }: SheetQuery, match: string): [string, JsonObject][] =>
+  r
+    .prepare(
+      `SELECT c.path, c.text, c.created_at, t.id AS thread, t.bot, t.title FROM recall_fts
+         JOIN chunks c ON c.n = recall_fts.rowid >> 1 JOIN threads t ON 'thread:' || t.id = c.scope
+       WHERE recall_fts MATCH $match AND recall_fts.rowid & 1 = 1 AND c.kind = 'round' AND c.space = $space
+         AND ($bot IS NULL OR t.bot = $bot) AND c.path NOT IN (${HIDDEN}) AND c.id NOT IN (${HIDDEN})
+       ORDER BY bm25(recall_fts), c.n DESC LIMIT $limit`,
+    )
+    .all({ match, space, bot, limit: ROUNDS })
+    .map((c) => [
+      String(c['path']),
+      {
+        ...{ ref: String(c['path']), threadId: String(c['thread']), bot: String(c['bot']) },
+        ...{ title: String(c['title']), text: String(c['text']), at: Number(c['created_at']) },
+      },
+    ]);

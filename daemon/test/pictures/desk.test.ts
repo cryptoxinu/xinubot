@@ -10,10 +10,12 @@ import { idMaker } from '../../src/ids.ts';
 import { PictureDesk } from '../../src/pictures/desk.ts';
 import { PictureRows } from '../../src/pictures/rows.ts';
 import { readScan } from '../../src/pictures/scan.ts';
+import { judge } from '../../src/pictures/secrets.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { openOf } from '../../src/store/index.ts';
 import { settle } from '../support/fake-clock.ts';
 import { NO_LABELS, tempStore } from '../support/temp-store.ts';
-import { Eyes } from './support/eyes.ts';
+import { Eyes, type Shown } from './support/eyes.ts';
 
 function lab(t: TestContext) {
   const s = tempStore(t);
@@ -22,9 +24,10 @@ function lab(t: TestContext) {
   let load = 0;
   const { clock } = s;
   const parts = { clock, store: () => s.store, blobs: () => s.blobs };
-  const rows = new PictureRows({ ...parts, newId: idMaker(clock) });
+  const redactor = new PatternRedactor();
+  const rows = new PictureRows({ ...parts, newId: idMaker(clock), judge: (text) => judge(text, redactor) });
   const desk = new PictureDesk({
-    ...{ ...parts, rows, folder: s.dir.blobs, log: () => s.log, redactor: () => new PatternRedactor() },
+    ...{ ...parts, rows, folder: s.dir.blobs, log: () => s.log, redactor: () => redactor },
     helper: () => ({
       call: async (method, params) => {
         const answer = eyes.fixtures[method];
@@ -66,6 +69,59 @@ test('scan.late: who waits hears that it is not done in time, and the reading go
   assert.equal((await desk.make(blob, 0, 'words')).text, 'LATE');
   assert.equal(rows.note(blob)?.text, 'LATE');
   assert.equal(eyes.calls.length, 1);
+});
+
+test('pictures.careful: what the quick reader alone has seen is no reading: there is no copy, and it is read again', async (t) => {
+  const { s, eyes, desk, rows, put } = lab(t);
+  const shown = { text: 'HARB0UR', careful: false };
+  const { bytes, blob } = eyes.picture(shown);
+  await put(bytes);
+  assert.deepEqual([(await desk.make(blob)).careful, rows.note(blob)?.copy], [false, undefined]);
+  assert.deepEqual([(await desk.make(blob)).careful, eyes.calls.length], [false, 2], 'nothing is drawn');
+  Object.assign(shown, { text: 'HARBOUR', careful: true });
+  const note = await desk.make(blob);
+  assert.deepEqual([note.careful, note.text, note.copy === undefined], [true, 'HARBOUR', false]);
+  assert.equal(eyes.calls.length, 4);
+  await desk.make(blob);
+  assert.equal(eyes.calls.length, 4, 'now it is done');
+  assert.equal(s.store.readTx((r) => r.prepare('SELECT blob FROM blob_notes').all()).length, 1);
+});
+
+test('pictures.again: a failure that may be over the next time is not kept', async (t) => {
+  const { eyes, desk, rows, put } = lab(t);
+  const shown: Shown = { error: 'tool_failed' };
+  const { bytes, blob } = eyes.picture(shown);
+  await put(bytes);
+  await assert.rejects(desk.make(blob), { code: 'tool_failed' });
+  assert.equal(rows.note(blob), null);
+  delete shown.error;
+  assert.notEqual((await desk.make(blob)).copy, undefined);
+});
+
+test('pictures.judged: a verdict of an older check is reached again, and a copy that it let through goes', async (t) => {
+  const { s, desk, rows, picture } = lab(t);
+  const [plain, card] = [await picture('A door'), await picture('A window')];
+  const copy = (await desk.make(card)).copy?.blob ?? assert.fail();
+  await desk.make(plain);
+  // What an older check has let through.
+  s.store.tx((tx) => tx.prepare("UPDATE blob_notes SET judged_by = 'old'").run());
+  s.store.tx((tx) => {
+    openOf(tx)
+      .db.prepare('UPDATE blob_notes SET text = ? WHERE blob = ?')
+      .run(['ACME BANK\n4111  1111  1111  1111', card]);
+  });
+  const isThere = (): boolean => existsSync(join(s.dir.blobs, copy));
+  assert.deepEqual(rows.note(card)?.hides, ['card_number'], 'before the upkeep has come to it');
+  assert.equal(rows.note(card)?.copy, undefined);
+  assert.equal(isThere(), true);
+  assert.deepEqual(rows.judgeAgain(), [card]);
+  assert.equal(isThere(), false);
+  assert.doesNotMatch(
+    JSON.stringify(s.store.readTx((r) => r.prepare('SELECT * FROM blob_notes').all())),
+    /4111|old/,
+  );
+  assert.notEqual(rows.note(plain)?.copy, undefined);
+  assert.deepEqual(rows.judgeAgain(), []);
 });
 
 test('pictures.load: nothing is drawn while the Mac has more to do than it can, and nobody waits for that', async (t) => {

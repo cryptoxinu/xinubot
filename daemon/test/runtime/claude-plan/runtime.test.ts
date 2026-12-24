@@ -208,6 +208,64 @@ test('pictures.plan: a plan gets the copy of a picture that has to be seen, and 
   assert.ok(pushedText(off).includes('nobody has seen this one'));
 });
 
+/** A picture that is read for a while, and what happens in that time. */
+function readingWhile(happens: () => void): { pictures: Pictures; input: Entry[] } {
+  const pictures = openEyes(
+    { port: () => assert.fail('the bytes come from the copy') },
+    {
+      admit: async (all) => {
+        await Promise.resolve();
+        happens();
+        return new Set(all.map((p) => p.blob));
+      },
+      open: () => Promise.resolve({ bytes: Buffer.from('pixels'), mediaType: 'image/jpeg' }),
+    },
+  );
+  const image = part('file', { type: 'image', blob: 'board', mediaType: 'image/png' }, HOME);
+  return { pictures, input: [userEntry(part('owner', { type: 'text', text: 'and this?' }, HOME), image)] };
+}
+
+test('pictures.plan: nothing is sent when the owner closes the provider while a picture is read', async () => {
+  let isOpen = true;
+  const { pictures, input } = readingWhile(() => (isOpen = false));
+  const m = makeRuntime({
+    ...{ onTurn: () => [say('A board.'), resultOk()], pictures },
+    admit: fakeAdmit({ allowed: (chain) => (isOpen ? chain : []) }),
+  });
+  const { events, budget, taken } = await turn(m, { input });
+  assert.deepEqual(
+    m.transport.sessions.flatMap((s) => s.pushed),
+    [],
+  );
+  const end = done(events);
+  assert.equal(end.error?.code, 'provider_not_allowed');
+  assert.equal(taken, true);
+  assert.deepEqual(
+    budget.settled.map((s) => s.usage),
+    [null],
+    'nothing is booked for it',
+  );
+  assert.equal(m.contexts.last()?.output, null);
+});
+
+test('pictures.plan: nothing is sent when the owner says stop while a picture is read', async () => {
+  let isFirst = true;
+  const { pictures, input } = readingWhile(() => {
+    if (isFirst) m.rt.interrupt();
+    isFirst = false;
+  });
+  const m = makeRuntime({ onTurn: () => [say('A board.'), resultOk()], pictures });
+  const { events } = await turn(m, { input });
+  assert.deepEqual(
+    m.transport.sessions.flatMap((s) => s.pushed),
+    [],
+  );
+  assert.deepEqual(
+    events.map((e) => (e.type === 'done' ? e.reason : e.type)),
+    ['interrupted'],
+  );
+});
+
 // -- The one truth: handover and no disk resume (ruling 1)
 
 test('a fresh thread is sent no handover record', async () => {

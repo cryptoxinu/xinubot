@@ -91,7 +91,7 @@ export interface Tool {
 }
 
 export interface Column {
-  type: 'text' | 'integer' | 'real' | 'json' | 'flag';
+  type: 'text' | 'integer' | 'real' | 'json' | 'flag' | 'blob';
   optional?: boolean;
   values?: (string | number)[];
   mark: 'content' | 'metadata';
@@ -99,7 +99,8 @@ export interface Column {
 
 export interface StoreSchema {
   tables: Record<string, { columns: Record<string, Column>; primaryKey?: string[]; unique?: string[][] }>;
-  fts: Record<string, { source: string; columns: string[] }>;
+  /** A mirror of several tables has columns of its own, which code puts together from theirs. */
+  fts: Record<string, { source: string | string[]; columns: string[] }>;
   paths: Record<string, { mark: string; tools: string }>;
 }
 

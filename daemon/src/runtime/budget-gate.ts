@@ -7,13 +7,15 @@ import type { AttemptGate, Bill, ModelRef } from '../models/types.ts';
  * error of the client has no room for it.
  */
 export class BudgetGate implements AttemptGate {
-  readonly #budget: Budget;
+  readonly #budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
   readonly #tickets = new Map<string, { ref: ModelRef; requestBytes: number }>();
   /** The step that asks now, and why its last request was refused. */
   step = { runId: '', stepId: '' };
   refusal: Refusal | null = null;
+  /** Told of every request of this step that goes out, the second try as well. */
+  leaves: (() => void) | null = null;
 
-  constructor(budget: Budget) {
+  constructor(budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>) {
     this.#budget = budget;
   }
 
@@ -29,6 +31,7 @@ export class BudgetGate implements AttemptGate {
       return Promise.reject(new XinuError('out_of_budget', `the limit "${r.limit}" is reached`));
     }
     this.#tickets.set(r.id, { ref, requestBytes });
+    this.leaves?.();
     return Promise.resolve(r.id);
   }
   // Async, so that what the budget throws reaches the client as a settlement that failed.

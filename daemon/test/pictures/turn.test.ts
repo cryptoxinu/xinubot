@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { uses } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { copied, page } from './support/eyes.ts';
+import { REAL, copied, page } from './support/eyes.ts';
 import { SEER, answers, leftOver, pictureDaemon, saidIn } from './support/whole.ts';
 
 const step = (_: unknown, i: number): Turn => uses('tool_search', { op: 'search', query: `boxes ${i}` });
@@ -74,7 +74,7 @@ test('pictures.seeing: a model that sees nothing gets the words of one that does
   assert.deepEqual(d.pixels(), [[copied(blob)], [], []]);
   assert.match(saidIn(d.script.seen[0]), /The question: Which animal is it\?/);
   for (const s of d.script.seen.slice(1))
-    assert.match(saidIn(s), /eyes\/seer looked at it.*read by eyes\/seer.*A black cat on a chair\./s);
+    assert.match(saidIn(s), /eyes\/seer has looked at it.*read by eyes\/seer.*A black cat on a chair\./s);
 });
 
 test('pictures.none: where no model sees, no byte of a picture leaves, and the bot is told so', async (t) => {
@@ -94,6 +94,44 @@ test('pictures.secret: a picture with the number of a card goes to no model, and
   assert.doesNotMatch(saidIn(d.script.seen[0]), /4111 1111/);
   assert.doesNotMatch(JSON.stringify(d.rows('SELECT * FROM blob_notes')), /4111/);
   assert.ok(!d.eyes.calls.some((c) => c.startsWith('convert')), 'no copy is made of it');
+});
+
+test('pictures.secret: a card, a password and a key as the reader of the system gives them leave neither as pixels nor as words', async (t) => {
+  const d = await pictureDaemon(t, [answers('These belong in the vault.')], { signIns: [SEER] });
+  const files = REAL.map(({ name, read }) => ({ ...d.eyes.picture(read), name: `${name}.png` }));
+  await d.shows(await d.thread(), 'Keep these for me', ...files);
+  assert.deepEqual(d.pixels(), [[]]);
+  assert.ok(!d.eyes.calls.some((c) => c.startsWith('convert')), 'no copy is made of any');
+  const kept = JSON.stringify([d.rows('SELECT * FROM blob_notes'), [...d.index.whole.values()]]);
+  for (const [i, { hides, name, secrets }] of REAL.entries()) {
+    const [note] = d.rows('SELECT hides FROM blob_notes WHERE blob = ?', files[i]?.blob ?? '');
+    assert.deepEqual([...new Set(JSON.parse(String(note?.['hides'])) as string[])], [hides], name);
+    assert.match(saidIn(d.script.seen[0]), new RegExp(`${name}\\.png, file \\w{64}: it shows`));
+    // An id begins with any digits.
+    for (const part of secrets.filter((s) => s.length > 4 || s === '4111')) {
+      assert.ok(
+        !saidIn(d.script.seen[0])
+          .replaceAll(/\b[0-9a-f]{64}\b/g, '')
+          .includes(part),
+        `${name} in the request`,
+      );
+      assert.ok(!kept.replaceAll(/\b[0-9a-f]{64}\b/g, '').includes(`${part} `), `${name} in what is kept`);
+    }
+  }
+});
+
+test('pictures.careful: a picture that only the quick reader has read is said to be unread, and none of it leaves until the other has', async (t) => {
+  const d = await pictureDaemon(t, [answers('Not read yet.'), answers('That is a card.')]);
+  const shown = { text: 'ACME', coverage: 4, careful: false };
+  const { bytes, blob } = d.eyes.picture(shown);
+  await d.shows(await d.thread(), 'What is it?', { bytes, name: 'card.png' });
+  assert.match(saidIn(d.script.seen[0]), /card\.png.*not read yet.*unsure.*ACME/s);
+  assert.ok(!d.eyes.calls.some((c) => c.startsWith('convert')));
+  await assert.rejects(d.host.port('pictures').open(blob), { code: 'policy_blocked' });
+  Object.assign(shown, { text: 'ACME BANK\n4111  1111  1111  1111', careful: true });
+  await d.shows(await d.thread(), 'And now?', { bytes, name: 'card.png' });
+  assert.match(saidIn(d.script.seen[1]), /it shows the number of a card, so no model gets to see it/);
+  assert.deepEqual(d.pixels(), [[], []]);
 });
 
 test('pictures.many: what is more than one request holds is looked at before it, each picture once', async (t) => {

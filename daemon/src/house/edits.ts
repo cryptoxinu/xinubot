@@ -1,0 +1,259 @@
+import type { HouseGroup, HouseGroupPatch, HouseMember, HousePartPatch, HouseRoomPatch } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { NewId } from '../ids.ts';
+import type { Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import { roomNamed } from './adopting.ts';
+import { classOf } from './classes.ts';
+import { languageOf } from './commands.ts';
+import { asWords } from './grammar.ts';
+import { type Ability, type Kind, LIGHT, asActs, isAct, shownText, stateOf } from './model.ts';
+import { MAX_ALIAS } from './names.ts';
+import { type PartRow, readGroups, readNames, readPart, readParts, readRooms } from './rows.ts';
+import { needsSignature } from './runs.ts';
+import { changed, changedPart } from './values.ts';
+import * as words from './words.ts';
+
+export interface EditsOptions {
+  clock: Clock;
+  newId: NewId;
+  /** Called in the transaction in which a room came, went or changed: `home/house/rooms.json` follows. */
+  onRooms?: (t: Tx) => void;
+}
+/** What a change did beside what was asked: one line for the owner. */
+export interface Edited {
+  words?: string;
+}
+
+/** What a scene holds. What plays, what cleans and what heats is no part of how a room looks. */
+const SCENE: ReadonlySet<Kind> = new Set<Kind>(['light', 'plug', 'switch', 'blind', 'fan']);
+const SCENE_ABILITIES: readonly Ability[] = [...LIGHT, 'cover'];
+
+/** What the owner says of his house: names, rooms, groups, scenes, and what a plug runs. */
+export class Edits {
+  readonly #o: EditsOptions;
+
+  constructor(o: EditsOptions) {
+    this.#o = o;
+  }
+
+  patchPart(t: Tx, id: string, p: Omit<HousePartPatch, 'clientOpId'>): Edited {
+    const row = readPart(t, id);
+    if (row === null) throw new XinuError('not_found', 'no such part in the house');
+    if (p.heats === false && row.limits.heats === true)
+      throw new XinuError('house_refused', 'the way back needs a signature');
+    const set = (column: string, value: string | number | null): void => {
+      t.prepare(`UPDATE house_parts SET ${column} = ? WHERE id = ?`).run([value, id]);
+    };
+    const said: string[] = [];
+    if (p.name !== undefined) {
+      const name = nameOf(p.name);
+      set('name', name);
+      set('name_by', 'owner');
+      said.push(...this.#freed(t, name, { part: id }));
+    }
+    if (p.runs !== undefined) set('runs', p.runs === '' ? null : p.runs);
+    if (p.notCalled !== undefined)
+      t.prepare('DELETE FROM house_names WHERE alias = ? AND part_id = ?').run([bareOf(p.notCalled), id]);
+    if (p.leaveAlone !== undefined) set('leave_alone', p.leaveAlone ? 1 : 0);
+    if (p.order !== undefined) set('ord', p.order);
+    // The one place that both ways to say it pass, the app's and the bot's.
+    if (p.heats === true || (p.runs !== undefined && needsSignature(row.kind, p.runs))) {
+      set('limits', JSON.stringify({ ...row.limits, heats: true }));
+      set('class_floor', 'guarded');
+      if (row.limits.heats !== true) said.push(words.guardedNow(p.name ?? row.name));
+    }
+    if (p.room !== undefined || p.newRoom !== undefined) said.push(...this.#move(t, row.device, p));
+    changedPart(t, id);
+    return edited(said);
+  }
+  /** His signed word on one thing, by the name that he read: what it runs does not heat. The way back of `heats`. */
+  doesNotHeat(t: Tx, id: string, name: string): void {
+    const row = readPart(t, id);
+    if (row === null) throw new XinuError('not_found', 'no such part in the house');
+    if (row.name !== name) throw new XinuError('conflict', 'this thing has another name now');
+    // What he once said it runs would say the opposite.
+    const isOver = row.runs !== undefined && needsSignature(row.kind, row.runs);
+    t.prepare('UPDATE house_parts SET limits = ?, class_floor = NULL, runs = ? WHERE id = ?').run([
+      ...[JSON.stringify({ ...row.limits, heats: undefined }), isOver ? null : (row.runs ?? null), id],
+    ]);
+    changedPart(t, id);
+  }
+  #move(t: Tx, device: string, { room, newRoom }: Pick<HousePartPatch, 'room' | 'newRoom'>): string[] {
+    const o = { now: this.#o.clock.now(), newId: this.#o.newId };
+    const id = newRoom === undefined ? (room ?? null) : roomNamed(t, nameOf(newRoom), o).id;
+    if (id !== null && !readRooms(t).some((r) => r.id === id))
+      throw new XinuError('invalid_argument', 'no such room in the house');
+    t.prepare('UPDATE house_devices SET room_id = ? WHERE id = ?').run([id, device]);
+    const parts = readParts(t).flatMap((p) => (p.device === device ? [p.id] : []));
+    changed(t, { parts, ...(id === null ? {} : { rooms: [id] }) });
+    if (newRoom === undefined) return [];
+    this.#o.onRooms?.(t);
+    return this.#freed(t, newRoom, {});
+  }
+
+  patchRoom(t: Tx, id: string, p: Omit<HouseRoomPatch, 'clientOpId'>): Edited {
+    const rooms = readRooms(t);
+    if (!rooms.some((r) => r.id === id)) throw new XinuError('not_found', 'no such room in the house');
+    const said: string[] = [];
+    if (p.name !== undefined) {
+      const name = nameOf(p.name);
+      if (rooms.some((r) => r.id !== id && asWords(r.name) === asWords(name)))
+        throw new XinuError('conflict', 'another room has this name');
+      t.prepare('UPDATE house_rooms SET name = ? WHERE id = ?').run([name, id]);
+      said.push(...this.#freed(t, name, {}));
+    }
+    if (p.order !== undefined) t.prepare('UPDATE house_rooms SET ord = ? WHERE id = ?').run([p.order, id]);
+    this.#o.onRooms?.(t);
+    changed(t, { rooms: [id] });
+    return edited(said);
+  }
+
+  group(t: Tx, name: string, members: readonly string[]): Edited & { id: string } {
+    this.#hasAll(t, members);
+    const there = readGroups(t).find((g) => bareOf(g.name) === bareOf(name));
+    if (there?.kind === 'scene') throw new XinuError('conflict', 'a scene has this name');
+    const id = there?.id ?? this.#o.newId('grp');
+    return this.#putGroup(
+      t,
+      { id, name: nameOf(name), kind: 'group' },
+      members.map((part) => ({ part })),
+    );
+  }
+
+  /** "Save this as a scene": the lights, plugs and blinds as they are now, all of them or the ones that are given. */
+  saveScene(t: Tx, given: string, only?: readonly string[]): { group: HouseGroup | null; words: string } {
+    if (only !== undefined) this.#hasAll(t, only);
+    const name = nameOf(given);
+    const same = (other: string): boolean => bareOf(other) === bareOf(name);
+    const group = readGroups(t).find((g) => same(g.name));
+    const taken = [
+      ...(group?.kind === 'group' ? ['a group'] : []),
+      ...(readRooms(t).some((r) => same(r.name)) ? ['a room'] : []),
+      ...(readParts(t).some((p) => same(p.name)) ? ['a thing in your house'] : []),
+    ];
+    if (taken[0] !== undefined) return { group: null, words: words.isTakenBy(name, taken[0]) };
+    const members = readParts(t).flatMap((p) =>
+      only?.includes(p.id) !== false && (only !== undefined || !p.leaveAlone) ? asItIs(p) : [],
+    );
+    if (members.length === 0) return { group: null, words: words.NOTHING_TO_SAVE };
+    const id = group?.id ?? this.#o.newId('grp');
+    const { words: also } = this.#putGroup(t, { id, name, kind: 'scene' }, members);
+    const of = members.flatMap((m) => readPart(t, m.part) ?? []);
+    const line = words.saved(name, of, group !== undefined);
+    return { group: this.#groupOf(t, id), words: also === undefined ? line : `${line} ${also}` };
+  }
+
+  patchGroup(t: Tx, id: string, p: Omit<HouseGroupPatch, 'clientOpId'>): Edited {
+    if (!readGroups(t).some((x) => x.id === id))
+      throw new XinuError('not_found', 'no such group in the house');
+    if (p.members !== undefined) {
+      this.#hasAll(
+        t,
+        p.members.map((m) => m.part),
+      );
+      for (const { part, set = [] } of p.members) {
+        const row = readPart(t, part);
+        const can = set.every(
+          (s) => row?.abilities.includes(s.ability) === true && isAct(s.ability, s.value, row.limits),
+        );
+        if (!can) throw new XinuError('invalid_argument', 'a part takes no such value');
+      }
+      t.prepare('UPDATE house_groups SET members = ? WHERE id = ?').run([JSON.stringify(p.members), id]);
+    }
+    const said: string[] = [];
+    if (p.name !== undefined) {
+      const name = nameOf(p.name);
+      if (readGroups(t).some((g) => g.id !== id && bareOf(g.name) === bareOf(name)))
+        throw new XinuError('conflict', 'another group has this name');
+      t.prepare('UPDATE house_groups SET name = ? WHERE id = ?').run([name, id]);
+      said.push(...this.#freed(t, name, { group: id }));
+    }
+    changed(t, { groups: [id] });
+    return edited(said);
+  }
+
+  /** What he called a part, so that the same words never ask again (R-470). */
+  alias(t: Tx, said: string, part: string): void {
+    const alias = bareOf(said);
+    if (alias === '' || alias.length > MAX_ALIAS) return;
+    t.prepare(
+      `INSERT INTO house_names (alias, part_id, group_id, uses, created_at) VALUES (?1, ?2, NULL, 1, ?3)
+       ON CONFLICT (alias) DO UPDATE SET part_id = excluded.part_id, group_id = NULL, uses = uses + 1`,
+    ).run([alias, part, this.#o.clock.now()]);
+    changedPart(t, part);
+  }
+
+  /** A name that is given now means nothing else any more, whatever it once was used for. */
+  #freed(t: Tx, name: string, now: { part?: string; group?: string }): string[] {
+    const old = readNames(t).filter(
+      (n) =>
+        bareOf(n.alias) === bareOf(name) &&
+        (n.part === undefined ? n.group !== now.group : n.part !== now.part),
+    );
+    for (const { alias } of old) t.prepare('DELETE FROM house_names WHERE alias = ?').run([alias]);
+    const meant = old.flatMap(
+      (n) => readPart(t, n.part ?? '')?.name ?? readGroups(t).find((g) => g.id === n.group)?.name ?? [],
+    );
+    return meant.length === 0 ? [] : [words.noLonger(nameOf(name), meant)];
+  }
+
+  #groupOf(r: Reader, id: string): HouseGroup {
+    const g = readGroups(r).find((x) => x.id === id);
+    if (g === undefined) throw new XinuError('not_found', 'no such group in the house');
+    return g;
+  }
+  #putGroup(
+    t: Tx,
+    { id, name, kind }: Pick<HouseGroup, 'id' | 'name' | 'kind'>,
+    members: readonly HouseMember[],
+  ): Edited & { id: string } {
+    t.prepare(
+      `INSERT INTO house_groups (id, name, kind, members, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT (id) DO UPDATE SET members = excluded.members, kind = excluded.kind`,
+    ).run([id, name, kind, JSON.stringify(members), this.#o.clock.now()]);
+    changed(t, { groups: [id] });
+    return { id, ...edited(this.#freed(t, name, { group: id })) };
+  }
+  #hasAll(t: Tx, parts: readonly string[]): void {
+    const all = new Set<string>(readParts(t).map((p) => p.id));
+    if (parts.length === 0 || !parts.every((p) => all.has(p)))
+      throw new XinuError('invalid_argument', 'no such part in the house');
+  }
+}
+
+const edited = (said: readonly string[]): Edited => (said.length === 0 ? {} : { words: said.join(' ') });
+
+/** A part of a scene, with its light last. Null values, guarded acts and what does not answer are not in it. */
+function asItIs(p: PartRow): HouseMember[] {
+  if (!SCENE.has(p.kind) || p.class === 'guarded' || p.reach !== 'ok') return [];
+  const isOff = stateOf(p.state, 'power')?.value === 'off';
+  const abilities = isOff ? (['power'] as const) : SCENE_ABILITIES.toSorted((a, b) => rank(a) - rank(b));
+  const set = abilities.flatMap((ability) => {
+    const state = stateOf(p.state, ability);
+    if (state === undefined || state.source === 'assumed') return [];
+    // The level of a fan is its switch.
+    if (p.kind === 'fan' && ability === 'power' && !isOff && p.abilities.includes('level')) return [];
+    return asActs(ability, state.value).flatMap((value) =>
+      isAct(ability, value, p.limits) && classOf(p.kind, ability, value, p.limits) === 'open'
+        ? [{ ability, value }]
+        : [],
+    );
+  });
+  return set.length === 0 ? [] : [{ part: p.id, set }];
+}
+const rank = (a: Ability): number => (a === 'power' ? 2 : a === 'level' ? 1 : 0);
+
+const ARTICLES = languageOf('en').g.articles;
+/** A name as it is looked for: "the desk lamp" and "Desk lamp" are one. */
+function bareOf(name: string): string {
+  const list = asWords(name).split(' ');
+  while (list.length > 1 && ARTICLES.includes(list[0] ?? '')) list.shift();
+  return list.join(' ');
+}
+function nameOf(given: string): string {
+  const name = shownText(given);
+  if (name === '') throw new XinuError('invalid_argument', 'a name has at least one letter');
+  return name;
+}

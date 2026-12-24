@@ -39,8 +39,10 @@ export async function readScan(
     /** The time that is left, in milliseconds. */
     left: () => number;
     progress: (line: string) => void;
-    /** Has a model look at pages. Gives what it said of each, or why none did. */
-    look: (pages: number[]) => Promise<{ said: string[]; by: ModelRef } | { why: string }>;
+    /** Has a model look at pages. Gives what it said of each that it saw, and why it did not see the others. */
+    look: (
+      pages: number[],
+    ) => Promise<{ said: Map<number, string>; by: ModelRef; why: string } | { why: string }>;
     /** Keeps what was said of a page. */
     keep: (page: number, text: string, by: ModelRef) => void;
   },
@@ -70,7 +72,7 @@ export async function readScan(
       o.progress(`Read ${i} of ${Math.min(wanted().length, SCAN_PAGES)} pages`);
     try {
       const note = await p.desk.within(o.left(), blob, page, 'words', false);
-      if (note === null) {
+      if (note?.careful !== true) {
         unread(page, LATE);
         continue;
       }
@@ -93,12 +95,15 @@ export async function readScan(
       continue;
     }
     const got = await o.look(pages);
-    if ('why' in got) for (const page of pages) unread(page, got.why);
-    else
-      for (const [k, page] of pages.entries()) {
-        o.keep(page, got.said[k] ?? '', got.by);
-        looked.push(page);
+    for (const page of pages) {
+      const said = 'said' in got ? got.said.get(page) : undefined;
+      if (said === undefined || !('said' in got)) {
+        unread(page, got.why);
+        continue;
       }
+      o.keep(page, said, got.by);
+      looked.push(page);
+    }
   }
   return {
     ...{ total, read, looked: looked.sort((a, b) => a - b) },

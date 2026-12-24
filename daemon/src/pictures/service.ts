@@ -1,8 +1,10 @@
+import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { ContextPolicy, ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { readBlob } from '../tools/stored.ts';
 import type { PictureDesk } from './desk.ts';
 import type { PictureIndex } from './index.ts';
@@ -24,8 +26,13 @@ export interface ServiceParts extends SeeingParts {
   rows: PictureRows;
   desk: PictureDesk;
   index: PictureIndex;
+  /** The labels of what a conversation has read so far. */
+  labels: (threadId: string) => Labels;
 }
 export const nameOf = (r: Pick<ModelRef, 'provider' | 'model'>): string => `${r.provider}/${r.model}`;
+
+/** What the quick reader alone has seen is not read. */
+const read = (n: PictureNote | null): PictureNote | null => (n?.careful === true ? n : null);
 
 /** What the conversation and the tools ask of pictures (L48b). */
 export class PictureService implements Pictures {
@@ -37,7 +44,8 @@ export class PictureService implements Pictures {
 
   async modelCopy(blob: string, page = 0): Promise<ModelCopy> {
     const note = await this.#p.desk.within(ALL_MS, blob, page);
-    if (note === null) throw new XinuError('timeout', 'this Mac is busy, so the picture is not read yet');
+    if (note?.careful !== true)
+      throw new XinuError('timeout', 'this Mac is busy, so the picture is not read yet');
     if (note.fault !== undefined)
       throw new XinuError(note.fault, `the picture cannot be read: ${faultOf(note)}`);
     if (note.hides.length > 0 || note.copy === undefined)
@@ -46,7 +54,8 @@ export class PictureService implements Pictures {
   }
 
   async note(blob: string, page = 0): Promise<PictureNote | { pending: true }> {
-    return (await this.#p.desk.within(ALL_MS, blob, page, 'words')) ?? { pending: true };
+    const note = await this.#p.desk.within(ALL_MS, blob, page, 'words');
+    return note?.careful === true ? note : { pending: true };
   }
 
   seeing(
@@ -76,13 +85,13 @@ export class PictureService implements Pictures {
         const ref = rows.refer({ blob, labels }, at);
         // After one that took too long the others are not waited for. They are read all the same.
         const ms = isLate ? 0 : until - clock.elapsed();
-        const words = await this.#inTime(ms, blob, 'words', signal);
+        const words = read(await this.#inTime(ms, blob, 'words', signal));
         const isRead =
           words !== null && (words.fault !== undefined || words.hides.length > 0 || isEnough(words));
         const note =
           words === null || isRead
             ? words
-            : await this.#inTime(until - clock.elapsed(), blob, 'copy', signal);
+            : read(await this.#inTime(until - clock.elapsed(), blob, 'copy', signal));
         isLate = note === null;
         if (note === null)
           void desk.make(blob).then(
@@ -128,16 +137,25 @@ export class PictureService implements Pictures {
     for (const blob of blobs) if (!granted.has(blob)) this.described(blob, at, { state: 'day_limit' });
     return granted;
   }
+  sent(runId: string, blobs: readonly string[]): void {
+    try {
+      this.#p.rows.sent(runId, blobs);
+    } catch (e) {
+      this.#p.log().error('pictures.sent', e, { run: runId });
+    }
+  }
 
   described(
     blob: string,
     at: PicturePlace,
     { state, text, by }: { state: PictureState; text?: string; by?: ModelRef },
   ): void {
-    const { index, log, redactor, rows } = this.#p;
+    const { index, labels, log, redactor, rows } = this.#p;
     try {
       const ref = rows.find({ blob }, at);
       if (ref === null) return;
+      // An answer can hold whatever the conversation knows, from mail as well as from another space (SEC-025).
+      if (text !== undefined) rows.refer({ blob, labels: unionLabels(ref.labels, labels(at.threadId)) }, at);
       rows.mark(ref.id, {
         state,
         ...(text === undefined
@@ -160,7 +178,9 @@ export class PictureService implements Pictures {
     const said = rows
       .pageRefs(blob, at)
       .flatMap((r) => (r.description === null ? [] : [[r.page, r.description]]));
-    const read = rows.pages(blob).flatMap((n) => (n.text === '' || isBare(n) ? [] : [[n.page, n.text]]));
+    const read = rows
+      .pages(blob)
+      .flatMap((n) => (!n.careful || n.text === '' || isBare(n) ? [] : [[n.page, n.text]]));
     return Object.fromEntries([...said, ...read]) as Record<number, string>;
   }
 

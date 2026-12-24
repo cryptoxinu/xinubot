@@ -83,6 +83,61 @@ test('scan.page: one page is looked at with a question, by a model that sees', a
   assert.match(result(d, 3), /the file has 2 pages|not_found|invalid_file/);
 });
 
+test('scan.day: with two looks left the first two empty pages are looked at, and the third waits for tomorrow', async (t) => {
+  const { d, bytes, blob } = await lab(
+    t,
+    [words(1), {}, {}, {}],
+    [look(), answers('Picture 1: a stamp\nPicture 2: a signature'), answers('Page 4 waits.')],
+  );
+  d.store.tx((tx) => {
+    for (let i = 0; i < 38; i++)
+      tx.prepare(
+        "INSERT INTO picture_reads (space, run_id, blob, page, kind, created_at) VALUES ('personal', ?, 'x', 0, 'turn', ?)",
+      ).run([`run_${i}`, d.host.clock.now()]);
+  });
+  await d.shows(await d.thread(), 'Read it', { bytes, name: 'lease.pdf' });
+  assert.deepEqual(d.pixels(), [[], [copied(blob, 2), copied(blob, 3)], []]);
+  assert.match(result(d, 2), /"looked":"2, 3","unread":\[\{"pages":"4","why":"the 40 looks of a day/);
+  assert.equal(d.rows('SELECT id FROM picture_reads').length, 40);
+});
+
+test('scan.purge: the words of the pages are found and go with the message that brought the file', async (t) => {
+  const { d, bytes } = await lab(
+    t,
+    [words(1), { text: 'Signed for MERIDIAN by hand' }],
+    [look(), answers('Read.')],
+  );
+  await d.shows(await d.thread(), 'Read it', { bytes, name: 'lease.pdf' });
+  assert.equal((await d.place.find('meridian')).length, 1);
+  const [message] = d.rows("SELECT id FROM messages WHERE instr(blocks, 'lease.pdf') > 0");
+  const { items } = await d.place.derived([String(message?.['id'])]);
+  assert.match((await d.place.read(items.map((i) => i.ref)))[0]?.text ?? '', /MERIDIAN/);
+  await d.place.remove(
+    items.map((i) => i.ref),
+    'the-purge',
+    [],
+  );
+  assert.deepEqual([...d.rows('SELECT blob FROM blob_notes'), ...d.rows('SELECT id FROM picture_refs')], []);
+});
+
+test('look.question: the answer to one question does not become what the picture shows', async (t) => {
+  const d = await pictureDaemon(t, [
+    answers('A door.'),
+    then((all) =>
+      calls('look', { op: 'at', file: /file ([0-9a-f]{64})/.exec(all)?.[1] ?? '', question: 'Colour?' }),
+    ),
+    answers('Red.'),
+    answers('It is red.'),
+  ]);
+  const { bytes } = d.eyes.picture({ text: 'EXIT', coverage: 2 });
+  const thread = await d.thread();
+  await d.shows(thread, 'What is it?', { bytes, name: 'door.png' });
+  await d.shows(thread, 'Which colour?');
+  assert.match(result(d, 3), /"text":"Red\."/);
+  const [ref] = d.rows('SELECT description, state FROM picture_refs');
+  assert.deepEqual([ref?.['description'], ref?.['state']], ['A door.', 'shown']);
+});
+
 test(
   'scan.kill: after a crash in the middle the pages that were read are not read again',
   ON_MAC,

@@ -315,9 +315,27 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     const session = this.#session;
     if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
-    session.push(await this.#userMessage(handover, turn, signal));
+    const message = await this.#userMessage(handover, turn, signal);
+    const held = this.#heldBack(ctx, signal);
+    if (held !== null) {
+      this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
+      // It does not know what was not sent, so the next turn hands the conversation over anew.
+      await this.#closeSession();
+      yield held;
+      return;
+    }
+    session.push(message);
+    this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
 
     yield* this.#drain(turn);
+  }
+
+  /** Pictures take a while to read, in which the owner may have said stop or changed what this provider may get. */
+  #heldBack(ctx: RunContext, signal: AbortSignal): Extract<RuntimeEvent, { type: 'done' }> | null {
+    if (signal.aborted) return { type: 'done', reason: 'interrupted' };
+    const decision = admit(this.#factsFor(ctx), this.#deps.admit);
+    if (decision.ok) return null;
+    return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
   }
 
   #resetTurn(): void {

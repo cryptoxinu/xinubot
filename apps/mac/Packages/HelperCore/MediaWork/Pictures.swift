@@ -7,6 +7,8 @@ public struct MediaFault: Error, Equatable {
   public enum Code: String, Sendable {
     case tooLarge = "too_large"
     case invalidFile = "invalid_file"
+    /// Nothing is wrong with the file. It may go well the next time.
+    case notNow = "not_now"
   }
   public let code: Code
   public let message: String
@@ -49,11 +51,20 @@ public func open(_ data: Data, page: Int?, side: Int) throws -> Drawn {
   return try pictureOf(data, side: side)
 }
 
-private func pictureOf(_ data: Data, side: Int) throws -> Drawn {
+/// Opens what `draw` has made, for a step that works in no sandbox: a JPEG by its first bytes and by what the system
+/// takes it for, and nothing else. A file that has broken `draw` could hand itself on in its place.
+public func openOwn(_ data: Data) throws -> CGImage {
+  guard data.starts(with: [0xff, 0xd8, 0xff]) else {
+    throw MediaFault(.invalidFile, "this is not what was drawn here")
+  }
+  return try pictureOf(data, side: MediaLimits.readingSide, of: ["public.jpeg"]).image
+}
+
+private func pictureOf(_ data: Data, side: Int, of kinds: Set<String> = formats) throws -> Drawn {
   let isBroken = MediaFault(.invalidFile, "this is no picture that this Mac can read")
   let plain = [kCGImageSourceShouldCache: false] as CFDictionary
   guard let source = CGImageSourceCreateWithData(data as CFData, plain),
-    let type = CGImageSourceGetType(source) as String?, formats.contains(type),
+    let type = CGImageSourceGetType(source) as String?, kinds.contains(type),
     let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, plain) as? [CFString: Any],
     let width = facts[kCGImagePropertyPixelWidth] as? Int,
     let height = facts[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0
@@ -130,14 +141,14 @@ private func canvas(_ width: Int, _ height: Int) throws -> CGContext {
     let context = CGContext(
       data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-  else { throw MediaFault(.tooLarge, "there is no room to draw it") }
+  else { throw MediaFault(.notNow, "there is no room to draw it now") }
   context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
   context.fill(CGRect(x: 0, y: 0, width: width, height: height))
   return context
 }
 private func made(_ context: CGContext) throws -> CGImage {
   guard let image = context.makeImage() else {
-    throw MediaFault(.tooLarge, "there is no room to draw it")
+    throw MediaFault(.notNow, "there is no room to draw it now")
   }
   return image
 }
@@ -147,12 +158,12 @@ public func jpeg(_ image: CGImage, quality: Double = MediaLimits.quality) throws
   guard
     let target = CGImageDestinationCreateWithData(
       out, "public.jpeg" as CFString, 1, nil)
-  else { throw MediaFault(.invalidFile, "it cannot be written as a JPEG") }
+  else { throw MediaFault(.notNow, "it cannot be written as a JPEG now") }
   CGImageDestinationAddImage(
     target, image,
     [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
   guard CGImageDestinationFinalize(target) else {
-    throw MediaFault(.invalidFile, "it cannot be written as a JPEG")
+    throw MediaFault(.notNow, "it cannot be written as a JPEG now")
   }
   return out as Data
 }

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { jobs } from '../../src/engine/registry.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { signed } from '../support/engine-start.ts';
+import { ownerRoot } from '../support/folders.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { calls, then, uses } from '../documents/support/talk.ts';
 import { copied, page } from './support/eyes.ts';
@@ -142,24 +146,132 @@ test('pictures.index: a word on a whiteboard finds it from another conversation,
   assert.equal(d.index.find('MERIDIAN', there)[0]?.labels.untrusted, true);
   // Purged with its message: the reference, the note, the copy and the entry.
   const [message] = d.rows("SELECT id FROM messages WHERE instr(blocks, 'board.png') > 0");
-  const { items, digests } = await d.place.derived([String(message?.['id'])]);
+  const { items } = await d.place.derived([String(message?.['id'])]);
+  const [copy = ''] = d.rows('SELECT copy FROM blob_notes').map((r) => String(r['copy']));
+  assert.ok(existsSync(join(dataDir(d.root).blobs, copy)));
   assert.deepEqual(
     items.map((i) => i.kind),
     ['picture'],
-  );
-  assert.deepEqual(
-    digests,
-    d.rows('SELECT copy FROM blob_notes').map((r) => r['copy']),
   );
   assert.equal((await d.place.find('meridian')).length, 1);
   await d.place.remove(
     items.map((i) => i.ref),
     'the-purge',
-    digests,
+    [],
   );
+  assert.ok(!existsSync(join(dataDir(d.root).blobs, copy)), 'nobody else would ever take it away');
   assert.deepEqual([...d.rows('SELECT id FROM picture_refs'), ...d.rows('SELECT blob FROM blob_notes')], []);
   assert.equal(d.index.find('MERIDIAN', there).length, 0);
   assert.match(d.host.port('pictures').attachmentNote(blob), /not read yet/);
+});
+
+test('pictures.purge: a purge leaves the picture with every other message and every other space that has it', async (t) => {
+  const d = await pictureDaemon(
+    t,
+    [answers('A plan.'), answers('The same plan.'), answers('A plan at work.')],
+    {
+      spaces: ['personal', 'work'],
+    },
+  );
+  const { bytes, blob } = d.eyes.picture({ text: 'MERIDIAN 7', coverage: 4 });
+  const file = { bytes, name: 'plan.png' };
+  const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const work = (thread as { id: string }).id;
+  await d.shows(await d.thread(), 'One', file);
+  await d.shows(await d.thread(), 'Two', file);
+  await d.shows(work, 'Three', file);
+  const ids = d
+    .rows("SELECT id FROM messages WHERE instr(blocks, 'plan.png') > 0 ORDER BY id")
+    .map((r) => String(r['id']));
+  const [one = '', two = ''] = ids;
+  assert.equal(ids.length, 3);
+  const spaces = async (...of: string[]): Promise<unknown[]> =>
+    (await d.place.derived(of)).items.map(
+      (i) => d.rows('SELECT space FROM picture_refs WHERE id = ?', i.ref)[0]?.['space'],
+    );
+  assert.deepEqual(await spaces(one), [], 'the second message still has it');
+  assert.deepEqual(await spaces(one, two), ['personal']);
+  await d.place.remove(
+    (await d.place.derived([one, two])).items.map((i) => i.ref),
+    'the-purge',
+    [],
+  );
+  assert.deepEqual(
+    d.rows('SELECT space FROM picture_refs').map((r) => r['space']),
+    ['work'],
+  );
+  // What the bytes say is still needed there.
+  assert.notEqual(d.rows('SELECT copy FROM blob_notes WHERE blob = ?', blob)[0]?.['copy'], undefined);
+  assert.equal(d.index.find('MERIDIAN', { space: 'work', thread: work }).length, 1);
+  assert.equal(d.index.find('MERIDIAN', { space: 'personal', thread: 'any' }).length, 0);
+});
+
+test('pictures.labels: what is said of a picture carries what the conversation knew, wherever it is found', async (t) => {
+  const d = await pictureDaemon(t, [answers('The door from the mail of Ada.')]);
+  const { bytes } = d.eyes.picture({ text: 'EXIT', coverage: 2 });
+  const thread = await d.thread();
+  const known = { spaces: ['personal'], private: true, untrusted: true, privateSources: ['mail'] };
+  d.store.tx((tx) =>
+    tx.prepare('UPDATE threads SET labels = ? WHERE id = ?').run([JSON.stringify(known), thread]),
+  );
+  await d.shows(thread, 'Which door is it?', { bytes, name: 'door.png' });
+  const [found] = d.index.find('the mail of Ada', { space: 'personal', thread: 'another' });
+  assert.ok(found?.labels.privateSources.includes('mail'), JSON.stringify(found));
+  assert.deepEqual(found?.labels.spaces, ['personal']);
+});
+
+test('pictures.index: long words are found whole, in entries that the search takes', async (t) => {
+  const d = await pictureDaemon(t, [answers('A long page.')]);
+  const lines = Array.from({ length: 200 }, (_, i) => `Line ${i} of the long page about it`);
+  const { bytes } = d.eyes.picture({ text: lines.join('\n'), coverage: 70 });
+  await d.shows(await d.thread(), 'Read it', { bytes, name: 'page.png' });
+  for (const line of lines)
+    assert.equal(d.index.find(`${line}`, { space: 'personal', thread: 'any' }).length > 0, true, line);
+});
+
+test('pictures.joined: the memory finds a picture, and a purge of its message takes it out with its words and its copy', async (t) => {
+  const d = await pictureDaemon(t, [answers('A drawing of the harbour.')], { joined: true });
+  const { bytes } = d.eyes.picture({ text: 'MERIDIAN 7', coverage: 4 });
+  await d.shows(await d.thread(), 'Look', { bytes, name: 'board.png' });
+  const entries = () => d.rows("SELECT text, labels FROM chunks WHERE path GLOB 'pic_*#picture'");
+  assert.match(String(entries()[0]?.['text']), /harbour.*MERIDIAN 7/s);
+  const [message] = d.rows("SELECT id FROM messages WHERE instr(blocks, 'board.png') > 0");
+  const purger = d.host.port('purger');
+  const { items } = await purger.card([String(message?.['id'])]);
+  assert.ok(
+    items.some((i) => i.kind === 'picture'),
+    JSON.stringify(items),
+  );
+  const found = await purger.gather([String(message?.['id'])]);
+  await purger.written(d.store.tx((tx) => purger.begin(tx, found, false)));
+  await purger.idle();
+  assert.deepEqual(
+    [...entries(), ...d.rows('SELECT id FROM picture_refs'), ...d.rows('SELECT blob FROM blob_notes')],
+    [],
+  );
+  assert.equal(d.rows("SELECT sha256 FROM blobs WHERE media_type = 'image/jpeg'").length, 0);
+});
+
+test('pictures.upkeep: a file of the host that was looked at does not stay in the store', async (t) => {
+  const path = join(ownerRoot(t), 'scan.png');
+  const d = await pictureDaemon(t, [
+    calls('look', { op: 'at', file: path }),
+    answers('A door.'),
+    answers('It is a door.'),
+  ]);
+  const { bytes, blob } = d.eyes.picture({ text: 'EXIT', coverage: 2 });
+  writeFileSync(path, bytes);
+  assert.equal(await d.ask(await d.thread(), `What is in ${path}?`), 'needs_owner');
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  const job = jobs.get('pictures.upkeep') ?? assert.fail();
+  const kept = (): number => d.rows('SELECT sha256 FROM blobs WHERE sha256 = ?', blob).length;
+  await job.fn();
+  assert.equal(kept(), 1);
+  d.later(25 * 60 * 60_000);
+  await job.fn();
+  assert.deepEqual([kept(), existsSync(join(dataDir(d.root).blobs, blob))], [0, false]);
+  assert.deepEqual(d.rows('SELECT id FROM picture_refs'), []);
+  assert.ok(existsSync(path), 'the file of the owner is where it was');
 });
 
 test('pictures.upkeep: what belongs to a file that is gone goes too', async (t) => {

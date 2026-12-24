@@ -34,19 +34,21 @@ public struct MediaDesk: NamespaceHandling {
     case .mediaText:
       let p = try fromJSON(MediaTextParams.self, params)
       let drawn = try await step(.draw, p.blob, page: p.page)
-      let read = try said(await words(in: drawn.bytes))
+      let (output, isCareful) = await words(in: drawn.bytes)
+      let read = try said(output)
       return try jsonValue(
         MediaText(
           text: read.facts.text ?? "", confidence: read.facts.confidence ?? 0,
-          coverage: read.facts.coverage ?? 0, pages: drawn.facts.pages))
+          coverage: read.facts.coverage ?? 0, careful: isCareful, pages: drawn.facts.pages))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }
 
-  /// Each reader has a process of its own, as one that waits for the Mac holds up the other.
-  private func words(in picture: Data) async -> Data? {
-    if let read = await steps.run(.read, page: nil, input: .data(picture)) { return read }
-    return await steps.run(.skim, page: nil, input: .data(picture))
+  /// Each reader has a process of its own, as one that waits for the Mac holds up the other. Which of them has answered
+  /// is said, for the quick one misses what the careful one finds.
+  private func words(in picture: Data) async -> (Data?, isCareful: Bool) {
+    if let read = await steps.run(.read, page: nil, input: .data(picture)) { return (read, true) }
+    return (await steps.run(.skim, page: nil, input: .data(picture)), false)
   }
 
   private func copy(_ blob: String, page: Int?) async throws -> JSONValue {
@@ -102,8 +104,8 @@ public struct MediaDesk: NamespaceHandling {
         .toolFailed, "the file broke the program that opened it, or took too long")
     }
     if let code = facts.code {
-      throw HelperFailure(
-        code == "too_large" ? .tooLarge : .invalidFile, facts.message ?? "it cannot be read")
+      let codes: [String: ErrorCode] = ["too_large": .tooLarge, "not_now": .toolFailed]
+      throw HelperFailure(codes[code] ?? .invalidFile, facts.message ?? "it cannot be read")
     }
     return MediaAnswer(facts: facts, bytes: Data(output[output.index(after: end)...]))
   }

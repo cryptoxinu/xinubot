@@ -1,0 +1,273 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import type { SqlValue, Tx } from '../../src/store/index.ts';
+import { openOf } from '../../src/store/index.ts';
+import type { MemoryTest } from './memory-start.ts';
+import { DEVICE, NO_LABELS } from './temp-store.ts';
+
+/** Words that stand nowhere else. */
+export const CANARY = 'the zanzibar quokkatown ledger';
+const TRACE = /quokkatown/i;
+
+/** The tables and paths that the inventory marks as content, each table with its columns. */
+export function inventory(): { tables: Map<string, string[]>; paths: string[] } {
+  const text = readFileSync(join(import.meta.dirname, '../../../proto/INVENTORY.md'), 'utf8');
+  const part = (title: string): string => text.split(`## ${title}\n`)[1]?.split('\n## ')[0] ?? '';
+  const tables = new Map<string, string[]>();
+  for (const [, table = '', content = ''] of part('Tables').matchAll(/^\| `(\w+)` \| ([^|]*) \|/gm)) {
+    const columns = [...content.matchAll(/`(\w+)\??`/g)].map((m) => m[1] ?? '');
+    if (columns.length > 0) tables.set(table, columns);
+  }
+  const paths = [...part('Paths in the data folder').matchAll(/^\| `([^`]+)` \| content \|/gm)].map((m) =>
+    (m[1] ?? '').replace(/<.*$/, ''),
+  );
+  return { tables, paths };
+}
+
+const ulid = (prefix: string, n: number): string => `${prefix}_01JZ${String(n).padStart(22, '0')}`;
+const VIEW = ulid('vw', 1);
+const ITEM = ulid('itm', 1);
+const HOUSE_PART = ulid('prt', 1);
+const HOUSE_DEVICE = ulid('dev', 1);
+const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
+/** The columns that say something themselves, where a made-up word will not do. */
+const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
+  threads: { bot: 'primary', space: 'work', labels: JSON.stringify(NO_LABELS), taint_sources: '[]' },
+  events: { seq: 0, type: 'health.changed', thread_id: null, tseq: null },
+  messages: { role: 'peer', source: 'bot', client_op_id: null, run_id: null },
+  cards: { kind: 'text', state: 'resolved', created_by: 'bot', action_id: null },
+  owner_state: { key: `unsent:${ulid('thr', 77)}` },
+  sessions: { reason: 'new' },
+  steps: { kind: 'tool', status: 'done', session_id: null },
+  leases: { kind: 'tab' },
+  drafts: { channel: 'mail', state: 'open', action_id: null, card_id: ulid('crd', 9) },
+  actions: { state: 'confirmed', receipt_level: 'submitted', decision: '{}' },
+  grants: { scope: 'standing', state: 'in_force', signature: 'x' },
+  policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
+  outward_text: { how: 'learned', learned_from: 'fetch' },
+  entities: { kind: 'person', merged_into: null },
+  facts: { kind: 'fact', scope: 'space:work', space: 'work', known_to: null, known_by: 'rule', open: null },
+  chunks: { kind: 'note', scope: 'space:work', space: 'work' },
+  wiki_pages: { kind: 'person', state: 'live' },
+  wiki_sources: { kind: 'said', state: 'present', blob: null },
+  proposals: { kind: 'fact', state: 'open', contradicts: null },
+  imports: { kind: 'samples', state: 'ready' },
+  tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
+  style_events: { channel: 'mail', kind: 'edited' },
+  tasks: { state: 'open', mode: 'ask' },
+  accounts: { kind: 'mail', state: 'ok', tier: 0 },
+  folders: { opened_by: 'daemon', access: 'read' },
+  cache: { kind: 'fetch' },
+  model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
+  views: { id: VIEW, card_id: ulid('crd', 9), rev: 1, origin: 'trusted', body: VIEW_BODY },
+  view_revs: { view_id: VIEW, rev: 1, by: 'bot', body: VIEW_BODY },
+  view_state: { view_id: VIEW },
+  vault_items: {
+    kind: 'note',
+    title_by: 'code',
+    version: 1,
+    choice: 'ask',
+    state: 'in_force',
+    id: ITEM,
+    origin: 'owner',
+  },
+  vault_versions: { item_id: ITEM, version: 1 },
+  vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
+  vault_files: { source: ulid('crd', 9), item_id: ITEM },
+  doc_files: { kind: 'text' },
+  picture_refs: { state: 'described', blob: 'a-picture' },
+  blob_notes: { blob: 'a-picture', hides: '[]' },
+  picture_reads: { kind: 'turn' },
+  kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
+  // A place on the map and the count of a meter are numbers.
+  house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
+  house_links: { kind: 'hub', reach: 'ok' },
+  house_devices: { id: HOUSE_DEVICE, kind: 'plug', reach: 'ok' },
+  house_parts: { id: HOUSE_PART, device_id: HOUSE_DEVICE, name_by: 'device', kind: 'plug', choice: 'always' },
+  house_groups: { kind: 'group' },
+  house_names: { part_id: HOUSE_PART },
+  house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
+  house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
+  house_days: { part_id: HOUSE_PART, meter_sum: 1 },
+};
+const PREFIX: Readonly<Record<string, string>> = {
+  ...{
+    threads: 'thr',
+    messages: 'msg',
+    cards: 'crd',
+    leases: 'lse',
+    drafts: 'drf',
+    actions: 'act',
+    grants: 'grt',
+  },
+  ...{
+    entities: 'ent',
+    facts: 'fct',
+    chunks: 'chk',
+    wiki_pages: 'wkp',
+    wiki_sources: 'wks',
+    wiki_lines: 'wkl',
+  },
+  ...{
+    proposals: 'prp',
+    tombstones: 'tmb',
+    style_events: 'sty',
+    tasks: 'tsk',
+    records: 'rec',
+    accounts: 'acc',
+  },
+  ...{
+    folders: 'fld',
+    steps: 'stp',
+    imports: 'imp',
+    memory_audit: 'mad',
+    recall_log: 'rcl',
+    doc_files: 'dfl',
+    picture_refs: 'pic',
+    sessions: 'ses',
+    house_rooms: 'rm',
+    house_links: 'hl',
+    house_groups: 'grp',
+  },
+};
+/** Columns that hold a stored file by name. */
+const BLOB = /_blob$|^blob$/;
+
+/** A row of its own in every table with content, with the canary in every column that is marked. */
+function plantRows(x: MemoryTest, t: Tx): void {
+  const { db } = openOf(t);
+  const run =
+    x.count('SELECT count(*) FROM runs') > 0 ? String(db.prepare('SELECT id FROM runs').get()?.['id']) : '';
+  const thread = String(db.prepare('SELECT thread_id FROM runs').get()?.['thread_id']);
+  const labels = JSON.stringify(NO_LABELS);
+  let n = 100;
+  for (const [table, content] of inventory().tables) {
+    // Its rows are those of `home/`, and the change of a chain is not planted.
+    if (table === 'home_paths' || table === 'audit_log' || table === 'vectors') continue;
+    n += 1;
+    const columns = db.prepare(`PRAGMA table_xinfo (${table})`).all();
+    const row: Record<string, SqlValue> = {};
+    for (const c of columns) {
+      const name = String(c['name']);
+      const given = SPECIAL[table]?.[name];
+      const needed = (c['notnull'] === 1 || c['pk'] !== 0) && c['dflt_value'] === null;
+      const json = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?").get([table]);
+      const isJson = new RegExp(`json_valid ?\\(${name}\\)`).test(String(json?.['sql']));
+      if (given !== undefined) row[name] = given;
+      else if (content.includes(name) && BLOB.test(name))
+        row[name] = blob(x, t, `{"v":1,"${table}.${name}":"It says ${CANARY}."}`);
+      else if (name === 'blocks') row[name] = JSON.stringify([{ type: 'text', text: `It says ${CANARY}.` }]);
+      else if (content.includes(name)) row[name] = isJson ? JSON.stringify({ a: [CANARY] }) : CANARY;
+      else if (name === 'id' && PREFIX[table] !== undefined) row[name] = ulid(PREFIX[table], n);
+      else if (name === 'thread_id' && needed) row[name] = thread;
+      else if (name === 'run_id' && needed) row[name] = run;
+      else if (name === 'account_id' && table === 'telegram_messages') row[name] = ulid('acc', 500);
+      else if (name === 'record_id') row[name] = ulid('rec', 500);
+      else if (name === 'labels') row[name] = labels;
+      else if (name === 'origin') row[name] = 'agent';
+      else if (name === 'sensitivity') row[name] = 'normal';
+      else if (name === 'device_id' && needed) row[name] = DEVICE;
+      else if (needed && !(name === 'n' && c['pk'] !== 0))
+        row[name] =
+          c['type'] === 'TEXT'
+            ? isJson
+              ? '[]'
+              : `x${n}`
+            : c['type'] === 'BLOB'
+              ? new Uint8Array(384)
+              : c['pk'] !== 0
+                ? n
+                : 0;
+    }
+    if (table === 'events')
+      row['seq'] = Number(db.prepare('SELECT max(seq) + 1 AS n FROM events').get()?.['n']);
+    if (table === 'owner_state') row['state_seq'] = 900;
+    if (table === 'telegram_messages') need(db, 'accounts', ulid('acc', 500));
+    if (table === 'record_history') need(db, 'records', ulid('rec', 500));
+    const names = Object.keys(row);
+    db.prepare(`INSERT INTO ${table} (${names.join()}) VALUES (${names.map(() => '?').join()})`).run(
+      Object.values(row),
+    );
+    if (table === 'messages')
+      db.prepare('INSERT INTO messages_fts (rowid, id, text) SELECT n, id, ? FROM messages WHERE id = ?').run(
+        [`It says ${CANARY}.`, String(row['id'])],
+      );
+  }
+  x.port('auditLog').append(t, { kind: 'send.reported', body: { a: CANARY } });
+}
+type Db = ReturnType<typeof openOf>['db'];
+/** A row that another one refers to. */
+function need(db: Db, table: 'accounts' | 'records', id: string): void {
+  if (table === 'accounts')
+    db.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'work', 'telegram', 'a', 'ok', 0, 1, 1, 1, '{}', 0)`,
+    ).run([id]);
+  else
+    db.prepare(
+      `INSERT INTO records (id, space, collection, data, rev, origin, labels, created_at)
+       VALUES (?, 'work', 'c', '{}', 1, 'agent', '{}', 0)`,
+    ).run([id]);
+}
+function blob(x: MemoryTest, t: Tx, text: string): string {
+  const { sha256 } = x.port('blobs').putIn(t, Buffer.from(text), {
+    ...{ mediaType: 'application/json', origin: 'agent', labels: NO_LABELS },
+  });
+  x.port('blobs').addRef(t, sha256);
+  return sha256;
+}
+
+/** The canary in every table, stored file, folder and version of `home/`. The fact by which the owner names it. */
+export function plant(x: MemoryTest): string {
+  x.tx((t) => plantRows(x, t));
+  const note = '---\nspace: work\n---\n';
+  x.put({
+    'bots/primary/notes/one.md': `${note}It says ${CANARY}.\n\nThe office opens at nine.\n`,
+    'spaces/work/notes/the-zanzibar-quokkatown-ledger.md': 'Nothing of note.\n',
+  });
+  // It stands in the history alone from here on.
+  x.put({ 'bots/primary/notes/one.md': `${note}The office opens at nine.\n` });
+  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'previous']) {
+    const path = join(x.dir.root, folder, folder === 'previous' ? 'xinu.db' : 'a.txt');
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, `It says ${CANARY}.\n`, { mode: 0o600 });
+  }
+  // A stop came between the row and its file.
+  writeFileSync(join(x.dir.blobs, 'a'.repeat(64)), CANARY, { mode: 0o600 });
+  return String(x.rows(`value = '${CANARY}'`)[0]?.id);
+}
+
+/** The columns that still hold a trace, whatever the inventory says of them. */
+export function columnsWith(x: MemoryTest): string[] {
+  return x.tx((t) => {
+    const { db } = openOf(t);
+    const tables = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE TABLE%'")
+      .all();
+    return tables.flatMap(({ name }) =>
+      db
+        .prepare(`SELECT * FROM "${String(name)}"`)
+        .all()
+        .flatMap((row) =>
+          Object.entries(row)
+            .filter(([, v]) => typeof v === 'string' && TRACE.test(v))
+            .map(([column, v]) => `${String(name)}.${column}: ${String(v).slice(0, 200)}`),
+        ),
+    );
+  });
+}
+
+/** Every file of the data folder that still holds a trace, the objects of git unpacked. */
+export function traces(root: string): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => join(f.parentPath, f.name))
+    .filter((path) => {
+      if (!existsSync(path)) return false;
+      const bytes = readFileSync(path);
+      const text = /\/objects\/[0-9a-f]{2}\//.test(path) ? inflateSync(bytes) : bytes;
+      return TRACE.test(text.toString('latin1')) || TRACE.test(path);
+    })
+    .map((path) => relative(root, path));
+}

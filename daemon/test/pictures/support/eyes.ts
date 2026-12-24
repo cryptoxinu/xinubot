@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
+import type { RedactKind } from '../../../src/ports.ts';
 import type { FixtureMap } from '../../support/fake-helper.ts';
 
 /** What Xinu Host finds in a picture, or on a page. */
@@ -9,6 +10,8 @@ export interface Shown {
   text?: string;
   confidence?: number;
   coverage?: number;
+  /** False: only the quick reader has answered. */
+  careful?: boolean;
   takenAt?: string;
   error?: ErrorCode;
 }
@@ -49,10 +52,14 @@ export class Eyes {
 
   readonly fixtures: FixtureMap = {
     'media.text': (params) =>
-      this.#answer('text', params, ({ text = '', confidence = 95, coverage = 40 }, pages) => ({
-        ...{ text, confidence, coverage: text === '' ? 0 : coverage },
-        ...(pages === null ? {} : { pages }),
-      })),
+      this.#answer(
+        'text',
+        params,
+        ({ text = '', confidence = 95, coverage = 40, careful = true }, pages) => ({
+          ...{ text, confidence, careful, coverage: text === '' ? 0 : coverage },
+          ...(pages === null ? {} : { pages }),
+        }),
+      ),
     'media.convert': (params) => this.#copy('convert', params),
     'media.page': (params) => this.#copy('page', params),
   };
@@ -87,3 +94,17 @@ export class Eyes {
 /** Forty words and more, as a page or a chat has them. */
 export const page = (about: string): string =>
   `${about}\n${Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of the page about it.`).join('\n')}`;
+
+/** A picture that the real reader of the system has read, with what it gave. */
+export interface RealReading {
+  name: string;
+  read: { text: string; confidence: number; coverage: number };
+  hides: RedactKind;
+  /** Parts of the secret in it. */
+  secrets: string[];
+}
+export const REAL = (
+  JSON.parse(readFileSync(join(import.meta.dirname, '../../fixtures/pictures/secrets.json'), 'utf8')) as {
+    pictures: RealReading[];
+  }
+).pictures;

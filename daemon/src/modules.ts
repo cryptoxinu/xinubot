@@ -6,9 +6,12 @@ import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
+import { memoryModule } from './memory/module.ts';
+import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
-import { picturesModule } from './pictures/module.ts';
+import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
@@ -22,6 +25,16 @@ import { vaultModule } from './vault/module.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+
+/** Files and pictures are found by the search of the memory, and a purge finds what is kept of them. */
+const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
+  search: (h) => h.optional('indexer'),
+  places: (h, place) => {
+    h.extend('purger', (p) => {
+      p.place(place);
+    });
+  },
+};
 
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
@@ -46,11 +59,15 @@ export const modules = (o: {
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
   { module: claudePlanModule() },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
+  { module: purgeModule({ dir: o.dir }), whenPaused: true },
+  { module: memoryModule({ dir: o.dir }) },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
+  // A switch on the wall and its tile stay in step while the bots are paused.
+  { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
-  { module: documentsModule({ folder: o.dir.root }) },
-  { module: picturesModule({ folder: o.dir.root }) },
+  { module: documentsModule({ folder: o.dir.root, ...FOUND }) },
+  { module: picturesModule({ folder: o.dir.root, ...FOUND }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },

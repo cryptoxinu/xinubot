@@ -231,11 +231,86 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let lab = try Lab(steps)
     let read = try await lab.text(try lab.put(Data("x".utf8)))
     #expect(read.text == "hi" && read.confidence == 50)
+    #expect(!read.careful, "the daemon has to know that this one misses words")
     #expect(steps.ran.withLock { $0.map(\.0) } == [.draw, .read, .skim])
-    let picture = Fixture.encoded([Fixture.receipt()], as: "public.png")
+    let own = Fixture.encoded([Fixture.receipt()], as: "public.jpeg")
     let tool = MediaTool(path: Lab.tool)
-    let said = await tool.run(.skim, page: nil, input: .data(picture)) ?? Data()
+    let said = await tool.run(.skim, page: nil, input: .data(own)) ?? Data()
     #expect(String(decoding: said, as: UTF8.self).contains("10.70"))
+  }
+
+  @Test(
+    "the careful reader says that it has read, and a moment without room is no fault of the file")
+  func whoRead() async throws {
+    let read = "{\"text\":\"hi\",\"confidence\":90,\"coverage\":4}\n"
+    let lab = try Lab(Steps([.draw: "{}\ncopy", .read: read]))
+    let blob = try lab.put(Data("x".utf8))
+    #expect(try await lab.text(blob).careful)
+    let full = try Lab(Steps([.draw: "{\"code\":\"not_now\",\"message\":\"no room\"}\n"]))
+    let other = try full.put(Data("x".utf8))
+    #expect(await full.code { _ = try await full.text(other) } == .toolFailed)
+  }
+
+  @Test(
+    "the steps that work in no sandbox open the JPEG that was drawn here and nothing else",
+    arguments: [MediaStep.read, .skim])
+  func ownOnly(_ step: MediaStep) async throws {
+    let png = Fixture.encoded([Fixture.receipt()], as: "public.png")
+    let tool = MediaTool(path: Lab.tool)
+    // The last one begins as a JPEG does and is none.
+    for data in [Fixture.scan(), png, Data([0xff, 0xd8, 0xff]) + png] {
+      let said = await tool.run(step, page: nil, input: .data(data)) ?? Data()
+      let words = String(decoding: said, as: UTF8.self)
+      #expect(words.contains("invalid_file") && !words.contains("BAKERY"), "\(words)")
+    }
+  }
+
+  /// `daemon/test/fixtures/pictures/secrets.json`: what the daemon looks for secrets in has to be what comes from here.
+  private struct Recorded: Decodable {
+    struct Picture: Decodable {
+      struct Line: Decodable {
+        let text: String
+        let x: Int
+        let y: Int
+        let size: CGFloat
+      }
+      struct Read: Decodable { let text: String }
+      let name: String
+      let width: Int
+      let height: Int
+      let lines: [Line]
+      let read: Read
+    }
+    let pictures: [Picture]
+
+    static func all() throws -> [Picture] {
+      let root = (0..<6).reduce(URL(filePath: #filePath)) { at, _ in at.deletingLastPathComponent()
+      }
+      let file = root.appending(path: "daemon/test/fixtures/pictures/secrets.json")
+      return try JSONDecoder().decode(Recorded.self, from: Data(contentsOf: file)).pictures
+    }
+  }
+
+  @Test("a card and a password come in the form in which the daemon looks for them")
+  func recorded() async throws {
+    let lab = try Lab()
+    /// How many pieces each line has, whatever the reader takes a letter for.
+    func form(_ text: String) -> [Int] {
+      text.split(separator: "\n").map { $0.split(separator: "  ").count }
+    }
+    let known = try Recorded.all().filter {
+      ["card_wide", "card_stacked", "above"].contains($0.name)
+    }
+    #expect(known.count == 3)
+    for picture in known {
+      let image = Fixture.bitmap(picture.width, picture.height) {
+        Fixture.white(picture.width, picture.height)
+        for line in picture.lines { Fixture.write(line.text, line.x, line.y, line.size) }
+      }
+      let read = try await lab.text(try lab.put(Fixture.encoded([image], as: "public.png")))
+      // On a Mac that is too busy for the careful reader there is nothing to compare.
+      if read.careful { #expect(form(read.text) == form(picture.read.text), "\(read.text)") }
+    }
   }
 
   @Test("words are read by lines, with the amount beside its name, of a picture and of a page")

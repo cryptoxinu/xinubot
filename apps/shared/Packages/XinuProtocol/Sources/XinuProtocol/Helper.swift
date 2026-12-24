@@ -227,17 +227,19 @@ public struct MediaCopy: Codable, Sendable, Equatable {
   }
 }
 
-/// The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take.
+/// The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. careful: false when only the quick reader has answered, which misses words; then nothing may be concluded from what is not there.
 public struct MediaText: Codable, Sendable, Equatable {
   public var text: String
   public var confidence: Int
   public var coverage: Int
+  public var careful: Bool
   public var pages: Int?
 
-  public init(text: String, confidence: Int, coverage: Int, pages: Int? = nil) {
+  public init(text: String, confidence: Int, coverage: Int, careful: Bool, pages: Int? = nil) {
     self.text = text
     self.confidence = confidence
     self.coverage = coverage
+    self.careful = careful
     self.pages = pages
   }
 }

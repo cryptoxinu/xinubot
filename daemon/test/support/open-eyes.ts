@@ -12,6 +12,7 @@ export function openEyes(h: Pick<Host, 'port'>, more: Partial<Pictures> = {}): P
     attachmentNote: () => '',
     admit: (pictures) => Promise.resolve(new Set(pictures.map((p) => p.blob))),
     claim: (blobs) => new Set(blobs),
+    sent: () => undefined,
     described: () => undefined,
     isDescribed: () => false,
     pageTexts: () => ({}),
