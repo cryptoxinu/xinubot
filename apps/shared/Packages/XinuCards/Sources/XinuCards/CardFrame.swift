@@ -39,7 +39,10 @@ public struct CardFrame: View {
     VStack(alignment: .leading, spacing: Space.card) {
       Group {
         if let loaded {
-          ContentBox(isBounded: isBounded, fills: fullScreen || look.fills) { width, textSize in
+          ContentBox(
+            isBounded: isBounded, fills: fullScreen || look.fills,
+            room: loaded.look == .bare ? Shadow.cardReach : 0
+          ) { width, textSize in
             let context = CardContext(
               card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen,
               width: width, textSize: textSize)
@@ -101,6 +104,8 @@ private struct ContentBox<Content: View>: View {
   let isBounded: Bool
   /// As wide as the card, and not only as wide as its content.
   let fills: Bool
+  /// Around the box, for the line and the shadow of a module that draws its own shape.
+  let room: CGFloat
   @ViewBuilder let content: (CGFloat, DynamicTypeSize) -> Content
   @State private var width = Size.column
   @Environment(\.dynamicTypeSize) private var textSize
@@ -109,7 +114,7 @@ private struct ContentBox<Content: View>: View {
     let drawn = content(width, textSize)
     if isBounded {
       drawn.frame(minWidth: 0, maxWidth: fills ? .infinity : nil, alignment: .leading)
-        .clipped().contentShape(.rect)
+        .clipShape(.rect.inset(by: -room)).contentShape(.rect)
         .onGeometryChange(for: CGFloat.self) {
           $0.size.width
         } action: {

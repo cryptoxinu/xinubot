@@ -43,6 +43,9 @@ public enum Shadow: Sendable {
 
   private static let ink = Color(red: 28 / 255, green: 28 / 255, blue: 28 / 255)
 
+  /// So far a card is seen outside its own edge: its line, and its shadow below.
+  public static let cardReach: CGFloat = 10
+
   func colour(_ layer: Layer, _ scheme: ColorScheme) -> Color {
     (scheme == .dark || self == .pop ? Color.black : Self.ink).opacity(layer.ink)
   }
