@@ -1,16 +1,25 @@
 import { type KeyObject, createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Json, JsonObject, ReleaseEntry, UpdateSeen, UpdateState, UpdateStatus } from '@xinu/proto';
+import type {
+  Json,
+  JsonObject,
+  OwnerSigned,
+  ReleaseEntry,
+  UpdateSeen,
+  UpdateState,
+  UpdateStatus,
+} from '@xinu/proto';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
 import { newestSchema } from '../../src/store/migrate.ts';
 import { claimOf } from '../../src/update/provenance.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import type { FakeHelperOptions, FixtureMap, PermissionMap } from './fake-helper.ts';
+import { DeskRefusal, FakeUpdateDesk } from './fake-update-desk.ts';
 import { type FixtureWeb, redirect, startFixtureWeb } from './fixture-web.ts';
 import { ScriptedDevice } from './scripted-client.ts';
 import { tempRoot } from './temp-store.ts';
@@ -116,7 +125,8 @@ export class UpdateMac {
   /** What the helper answers in place of its yes. */
   refuses: Partial<Record<'verify' | 'install' | 'back', string>> = {};
   daemon!: DaemonProcess;
-  #cleared: string | null = null;
+  /** Checks the word of the owner itself, whatever the daemon has checked before. */
+  readonly desk: FakeUpdateDesk;
   /** What Xinu Host does once the daemon has ended. */
   #next: (() => void) | null = null;
 
@@ -129,6 +139,15 @@ export class UpdateMac {
       'phone',
     );
     t.after(() => this.phone.close());
+    this.desk = new FakeUpdateDesk({
+      ...{ bundleId: 'org.example.host', macos: '27.0', staging: join(root, 'update', 'staging') },
+      key: (keyId) => {
+        const { approve, id } = this.phone;
+        return approve?.keyId === keyId ? { pub: approve.publicKey, deviceId: id } : null;
+      },
+      ...{ version: () => this.placed.version, previous: () => this.previous?.version ?? null },
+      now: () => systemClock.now(),
+    });
   }
 
   /** The same Mac once more, as it lies there now: for one case of many. */
@@ -140,6 +159,7 @@ export class UpdateMac {
     Object.assign(m, { secrets: { ...this.secrets }, placed, previous, seen: { ...this.seen } });
     for (const [k, v] of this.builds) m.builds.set(k, v);
     m.adopt(this.phone);
+    m.desk.copyFrom(this.desk);
     return m;
   }
   adopt(phone: ScriptedDevice): void {
@@ -150,23 +170,27 @@ export class UpdateMac {
   #fixtures(): FixtureMap {
     const on =
       (name: 'verify' | 'install' | 'back', fn: (p: JsonObject) => void) =>
-      (params: Json): Json => {
+      async (params: Json): Promise<Json> => {
         this.calls.push({ method: name, params });
         const reason = this.refuses[name];
         if (reason !== undefined) return { error: 'bad_signature', details: { reason } };
-        fn(params as JsonObject);
+        const { epoch } = await this.daemon.helper.call('daemon.status', {});
+        this.desk.noteEpoch(epoch);
+        try {
+          fn(params as JsonObject);
+        } catch (e) {
+          if (!(e instanceof DeskRefusal)) throw e;
+          return { error: e.code, details: { reason: e.reason } };
+        }
         return { ok: true };
       };
     return {
       'system.update.state': () => ({ ...this.seen }),
-      'system.update.verify': on('verify', ({ release }) => {
-        const { sha256, version } = release as unknown as ReleaseEntry;
-        const file = readFileSync(join(this.root, 'update', 'staging', sha256));
-        if (createHash('sha256').update(file).digest('hex') !== sha256) throw new Error('another image');
-        this.#cleared = version;
-      }),
-      'system.update.install': on('install', () => {
-        const to = this.#cleared ?? '';
+      'system.update.verify': on('verify', ({ authority, release }) =>
+        this.desk.verify(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
+      ),
+      'system.update.install': on('install', ({ digest }) => {
+        const to = this.desk.install(digest as string);
         this.#next = () => {
           const next = this.builds.get(to) ?? { version: to };
           this.seen = { ...this.seen, state: 'watching', from: this.placed.version, to };
@@ -175,9 +199,7 @@ export class UpdateMac {
         this.#end();
       }),
       'system.update.back': on('back', ({ authority }) => {
-        const { version } = JSON.parse((authority as { body: string }).body) as { version: string };
-        // Where the build is back already, there is nothing to change.
-        if (this.placed.version === version) return;
+        if (this.desk.back(authority as unknown as OwnerSigned) === null) return;
         this.#next = () => {
           this.seen = { ...this.seen, state: 'none' };
           if (this.previous !== null) this.placed = this.previous;

@@ -253,3 +253,81 @@ private struct Bench {
     }
   }
 }
+
+/// `update-parity.json`, which the stand-in of the daemon's tests answers in the same way.
+@Suite("fake-parity") struct UpdateParityTests {
+  @Test func theListOfWordsGetsTheSameAnswers() async throws {
+    let script = try JSONDecoder().decode(
+      JSONValue.self, from: repoFile("daemon/test/helper/update-parity.json")
+    ).fields
+    let codes = script.object("codes")
+    let cases = script["cases"]!.items!.map(\.fields)
+    #expect(cases.count > 25)
+    for c in cases {
+      var b = try Bench()
+      defer { b.end() }
+      var entry = script.object("release")
+      entry["sha256"] = .string(b.release.sha256)
+      entry["size"] = .integer(Int64(b.release.size))
+      b.release = try fromJSON(ReleaseEntry.self, .object(entry))
+      b.placer.now.withLock {
+        $0 = .init(.good, from: c["previous"]?.text, to: "1.0.0", previous: c["previous"]?.text)
+      }
+      var last: OwnerSigned?
+      for (n, step) in c["steps"]!.items!.map(\.fields).enumerated() {
+        let at = "\(c["name"]!.text!), step \(n)"
+        let call = step["call"]!.text!
+        let method: HelperMethod
+        let params: JSONValue
+        switch call {
+        case "revoke":
+          try b.host.service.enrolment.deviceRevoked(b.phone.id, keyIds: [])
+          continue
+        case "install":
+          method = .systemUpdateInstall
+          params = .object(["digest": step["digest"] ?? .string(b.release.sha256)])
+        default:
+          let words = step.object("word")
+          let word = try words["again"] == nil ? word(words, for: call, b) : #require(last)
+          last = word
+          if call == "back" {
+            method = .systemUpdateBack
+            params = try jsonValue(UpdateBackParams(authority: word))
+          } else {
+            method = .systemUpdateVerify
+            let laid = entry.merging(step.object("release")) { $1 }
+            params = .object(["authority": try jsonValue(word), "release": .object(laid)])
+          }
+        }
+        do {
+          _ = try await b.desk.answer(method, params)
+          #expect(step["reason"] == .null, "\(at)")
+        } catch let failure as HelperFailure {
+          let reason = failure.details?["reason"]
+          #expect(reason == step["reason"], "\(at)")
+          #expect(codes[reason?.text ?? ""]?.text == failure.code.rawValue, "\(at)")
+        }
+      }
+    }
+  }
+
+  private func word(_ w: [String: JSONValue], for call: String, _ b: Bench) throws -> OwnerSigned {
+    let kind = w["kind"]?.text ?? (call == "back" ? "rollback" : "release")
+    let lasts = if case .integer(let n)? = w["lasts"] { Int(n) } else { 60_000 }
+    var body: [String: JSONValue] = [
+      "v": .integer(1), "kind": .string(kind), "epoch": .integer(7),
+      "deviceId": .string(b.phone.id), "nonce": .string(UUID().uuidString),
+      "expiresAt": .integer(Int64(b.host.clock.millis() + lasts)),
+      "version": .string(kind == "release" ? b.release.version : "0.9.0"),
+    ]
+    if kind == "release" {
+      body["commit"] = .string(b.release.commit)
+      body["digest"] = .string(b.release.sha256)
+    }
+    let text = try canonicalJson(JSONValue.object(body.merging(w.object("change")) { $1 }))
+    let key = w["key"] == nil ? b.phone.approve : b.phone.sign
+    return OwnerSigned(
+      body: w["spaced"] == nil ? text : text + " ", keyId: b.phone.approveId,
+      signature: try signature(text, key))
+  }
+}
