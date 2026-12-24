@@ -1,0 +1,160 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuVerify
+
+@testable import XinuSync
+
+/// Pairing with a code that names the link. The host lets a key in only while it is on the list, as `xinu-link` does.
+@MainActor @Suite("link.code_key") struct LinkPairingTests {
+  private let daemon = FakeDaemon()
+  private let vault = SoftwareVault()
+  private let identities = MemoryIdentityStore()
+  private let door = Door()
+  private let place = LinkPlace(
+    id: LinkKeys.publicKey(of: LinkKeys.newSecret()) ?? "",
+    relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+
+  private func code() async throws -> (text: String, key: String) {
+    let given = try #require(PairingCode(scanned: daemon.qr))
+    let code = PairingCode(.link(place), daemonKeyHash: given.daemonKeyHash, code: given.code)
+    let secret = LinkKeys.secret(ofCode: try #require(bytes(ofBase64url: given.code)))
+    return (try canonicalJson(code), try #require(LinkKeys.publicKey(of: secret)))
+  }
+
+  private func client() -> Client {
+    let (daemon, door, place) = (daemon, door, place)
+    return Client(
+      platform: Platform(
+        keys: vault, mirror: MemoryVault(), notifier: TestNotifier(), links: TestLinks(),
+        session: TestSession()),
+      identities: identities,
+      transport: { asked, secret in
+        guard asked == .link(place), let key = secret.flatMap(LinkKeys.publicKey(of:)) else {
+          return nil
+        }
+        return Listed(inner: daemon.transport, key: key, door: door)
+      }, clock: QuickClock())
+  }
+
+  private func pairing(_ client: Client) async throws -> Pairing {
+    await client.start()
+    client.beginPairing(.first)
+    return try #require(client.pairing)
+  }
+
+  @Test("the phone's own key takes the place of the code's")
+  func ownKey() async throws {
+    let code = try await code()
+    door.list([code.key])
+    await daemon.turn { $0.macSaysYes = nil }
+    let client = client()
+    let pairing = try await pairing(client)
+    await pairing.scanned(code.text, deviceName: "Test phone")
+    guard case .match = pairing.step else {
+      Issue.record("no digits: \(pairing.step)")
+      return
+    }
+    let own = try #require(door.told)
+    #expect(own != code.key && LinkKeys.isPublicKey(own))
+    #expect(door.callers == [code.key], "the key of the phone counts for nothing yet")
+    let answer = Task { await pairing.answer(match: true) }
+    try await eventually("it asks") {
+      await daemon.seen.filter { $0.path == "/pair/status" }.count > 1
+    }
+    // The Mac says yes.
+    door.list([own])
+    await daemon.turn { $0.macSaysYes = true }
+    await answer.value
+    #expect(pairing.step == .done)
+    guard case .open(let workspace) = client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("live") { workspace.link.isLive }
+    #expect(try identities.identity()?.place == .link(place))
+    // The next start calls with the same key.
+    await workspace.close()
+    door.forget()
+    let again = self.client()
+    await again.start()
+    guard case .open(let second) = again.phase else {
+      Issue.record("not open again")
+      return
+    }
+    try await eventually("live again") { second.link.isLive }
+    #expect(door.callers == [own])
+    await second.close()
+  }
+
+  @Test("a no of the Mac takes both keys off the list, and the phone keeps none")
+  func declined() async throws {
+    let code = try await code()
+    door.list([code.key])
+    await daemon.turn { $0.macSaysYes = nil }
+    let client = client()
+    let pairing = try await pairing(client)
+    await pairing.scanned(code.text, deviceName: "Test phone")
+    door.list([])
+    await pairing.answer(match: true)
+    #expect(pairing.step == .failed(.declined))
+    #expect(vault.state.withLock { $0.link.isEmpty && $0.device.isEmpty })
+    #expect(try identities.identity() == nil)
+    withExtendedLifetime(client) {}
+  }
+
+  @Test("a code whose time ran out opens nothing")
+  func ended() async throws {
+    let client = client()
+    let pairing = try await pairing(client)
+    await pairing.scanned(try await code().text, deviceName: "Test phone")
+    #expect(pairing.step == .failed(.declined))
+    #expect(await daemon.seen.isEmpty)
+    #expect(vault.state.withLock { $0.link.isEmpty })
+    withExtendedLifetime(client) {}
+  }
+}
+
+/// The list of the host, and who called.
+private final class Door: Sendable {
+  private let state = Mutex<(list: Set<String>, callers: Set<String>, told: String?)>(([], [], nil))
+  /// Who was let in.
+  var callers: Set<String> { state.withLock { $0.callers } }
+  /// The link key that the phone named when it paired.
+  var told: String? { state.withLock { $0.told } }
+  func list(_ keys: Set<String>) { state.withLock { $0.list = keys } }
+  func forget() { state.withLock { $0.callers = [] } }
+
+  func enter(_ key: String, _ request: WireRequest) throws {
+    try state.withLock { state in
+      guard state.list.contains(key) else { throw TransportError.notListed(word: nil) }
+      state.callers.insert(key)
+      if request.path.hasSuffix("/pair/complete"),
+        let signed = try? JSONDecoder().decode(SignedPairing.self, from: request.body),
+        let body = try? JSONDecoder().decode(PairingBody.self, from: Data(signed.body.utf8))
+      {
+        state.told = body.linkPub
+      }
+    }
+  }
+}
+
+private struct Listed: Transport {
+  let inner: any Transport
+  let key: String
+  let door: Door
+  var path: PathState { inner.path }
+  var pathChanges: AsyncStream<PathState> { inner.pathChanges }
+  func send(_ request: WireRequest) async throws -> WireAnswer {
+    try door.enter(key, request)
+    return try await inner.send(request)
+  }
+  func open(_ request: WireRequest) async throws -> any Socket {
+    try door.enter(key, request)
+    return try await inner.open(request)
+  }
+}

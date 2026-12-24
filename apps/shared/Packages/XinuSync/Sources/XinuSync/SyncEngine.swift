@@ -20,6 +20,8 @@ public actor SyncEngine {
   private static let snapshotTries = 3
   /// How long a tap waits for a connection that is just coming back.
   private static let tapPatience: Duration = .seconds(15)
+  /// The page of a network can be done with at any moment (R-359).
+  private static let signInPause: Duration = .seconds(3)
 
   let store: Store
   private(set) var daemon: Daemon
@@ -152,9 +154,11 @@ public actor SyncEngine {
   private func reason(_ error: any Error) -> any Error {
     // The system also calls a request cancelled when only its connection was closed.
     guard error is TransportError || error is CancellationError else { return error }
+    if case TransportError.notListed = error { return error }
     return switch daemon.transport.path {
     case .noInternet: TransportError.noInternet
-    case .unreachable: TransportError.hostSilent
+    case .signInPage: TransportError.signInPage
+    case .unreachable: TransportError.unreachable
     case .open: error as? TransportError ?? .hostSilent
     }
   }
@@ -164,6 +168,7 @@ public actor SyncEngine {
     var clocks = 0
     var began = ContinuousClock.now
     var pauses = Pauses.connecting
+    daemon.transport.woke()
     while !Task.isCancelled {
       if failures == 0 { began = .now }
       var liveSince: ContinuousClock.Instant?
@@ -182,7 +187,8 @@ public actor SyncEngine {
         failures += 1
         let error = reason(error)
         let isEarly = failures < Self.quietTries && began.duration(to: .now) < Self.quietTime
-        if Self.mayPass(error), isEarly, error as? TransportError != .noInternet || failures == 1 {
+        let isOffline = [.noInternet, .signInPage].contains(error as? TransportError)
+        if Self.mayPass(error), isEarly, !isOffline || failures == 1 {
           // What was said last stays until there is something new to say.
           if current.isLive { set(.connecting) }
         } else if await report(error) {
@@ -198,13 +204,16 @@ public actor SyncEngine {
       let isFirst = pauses.isFirst
       let pause = pauses.next()
       // What is missing is read at once, but only the first time.
-      if !(readsAgain && isFirst) { await rest(pause) }
+      if !(readsAgain && isFirst) {
+        await rest(current == .signInPage ? min(pause, Self.signInPause) : pause)
+      }
     }
   }
 
   /// Whether the next try can go well without anybody doing something.
   private static func mayPass(_ error: any Error) -> Bool {
     switch error {
+    case TransportError.notListed: false
     case is TransportError, DaemonError.down: true
     case DaemonError.unsigned(let body): body.tooOld == nil
     default: false
@@ -236,6 +245,16 @@ public actor SyncEngine {
   private func report(_ error: any Error) async -> Bool {
     switch error {
     case TransportError.noInternet: set(.noInternet)
+    case TransportError.signInPage: set(.signInPage)
+    case TransportError.unreachable: set(.unreachable)
+    case TransportError.notListed(let word):
+      guard let word, daemon.isGone(word) else {
+        set(.notListed)
+        return false
+      }
+      set(.revoked)
+      await onRevoked()
+      return true
     case TransportError.hostSilent, TransportError.closed:
       let last = try? await store.link().lastContact
       set(.hostSilent(last.map(Date.init(millis:)) ?? .distantPast))

@@ -34,7 +34,7 @@ public final class Client {
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
-  @ObservationIgnored private let transport: @Sendable (String) -> (any Transport)?
+  @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
@@ -45,9 +45,7 @@ public final class Client {
 
   public init(
     platform: Platform, identities: any IdentityStore,
-    transport: @escaping @Sendable (String) -> (any Transport)? = {
-      URLSessionTransport(host: $0)
-    }, clock: any Clock<Duration> = ContinuousClock(),
+    transport: @escaping Ways, clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
@@ -93,7 +91,7 @@ public final class Client {
 
   private func openWorkspace(former: DeviceId? = nil) async throws {
     guard let identity = try identities.identity(), identity.isBound,
-      let transport = transport(identity.host)
+      let transport = transport(identity.place, try platform.keys.linkSecret(identity.keys))
     else { throw KeyVaultError.noKeys }
     let store = try Store(platform.mirror.open(identity.pairing), of: identity.pairing)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)

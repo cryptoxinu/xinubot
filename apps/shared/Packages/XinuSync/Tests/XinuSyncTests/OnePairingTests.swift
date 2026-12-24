@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuStore
+import XinuVerify
 
 @testable import XinuSync
 
@@ -120,12 +121,12 @@ import XinuStore
     _ = vault.makeDeviceKey(keys)
     let identities = MemoryIdentityStore(
       Identity(
-        host: mac.host, daemonPub: mac.publicKey, deviceId: "dev_1", epoch: 1, keys: keys))
+        place: .name(mac.host), daemonPub: mac.publicKey, deviceId: "dev_1", epoch: 1, keys: keys))
     let client = Client(
       platform: Platform(
         keys: vault, mirror: MemoryVault(), notifier: notifier, links: TestLinks(),
         session: TestSession()),
-      identities: identities, transport: { _ in nil }, clock: QuickClock())
+      identities: identities, transport: { _, _ in nil }, clock: QuickClock())
     let wiping = Task { await client.wipe(revoked: true) }
     try await eventually("the welcome") {
       if case .unpaired = client.phase { true } else { false }
@@ -187,7 +188,8 @@ import XinuStore
     try await phone.pair(.first, mac).pauseSync()
     #expect(
       phone.end.log == [
-        "unpaired", "device key", "approval key", "paired", "other keys go", "store",
+        "unpaired", "device key", "approval key", "link key", "paired", "other keys go",
+        "store",
       ])
     phone.end.forget()
     phone.vault.state.withLock { $0.changeFaces() }
@@ -195,7 +197,8 @@ import XinuStore
     try await phone.pair(.newKeys, mac).pauseSync()
     #expect(
       phone.end.log == [
-        "refreshing", "device key", "approval key", "paired", "other keys go", "store",
+        "refreshing", "device key", "approval key", "link key", "paired", "other keys go",
+        "store",
       ])
     phone.end.forget()
     await phone.client.wipe()
@@ -229,7 +232,7 @@ import XinuStore
     phone.identities.save(
       .paired(
         Identity(
-          host: other.host, daemonPub: other.publicKey, deviceId: old.deviceId, epoch: 1,
+          place: .name(other.host), daemonPub: other.publicKey, deviceId: old.deviceId, epoch: 1,
           keys: old.keys)))
     let again = phone.relaunched()
     await again.client.start()
@@ -485,7 +488,10 @@ private struct Phone {
         keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
         notifier: notifier, links: TestLinks(), session: session),
       identities: EndingIdentities(inner: identities, end: end),
-      transport: { host in hosts.withLock { $0[host]?.transport } },
+      transport: { place, _ in
+        guard case .name(let host) = place else { return nil }
+        return hosts.withLock { $0[host]?.transport }
+      },
       clock: QuickClock())
   }
 
@@ -562,6 +568,11 @@ private struct EndingKeys: KeyVault {
     try end.step("approval key")
     return try inner.makeApprovalKey(ref)
   }
+  func makeLinkKey(_ ref: KeyRef) throws -> String {
+    try end.step("link key")
+    return try inner.makeLinkKey(ref)
+  }
+  func linkSecret(_ ref: KeyRef) -> Data? { inner.linkSecret(ref) }
   func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) { try inner.signers(ref) }

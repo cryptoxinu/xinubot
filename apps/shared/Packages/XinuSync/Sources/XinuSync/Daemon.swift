@@ -140,6 +140,16 @@ struct Daemon: Sendable {
     return (WireRequest(method: method, path: path, headers: headers, body: body), nonce)
   }
 
+  /// The daemon's word that this device was revoked, as it signs each such line of the ledger. A call over the link is
+  /// closed with it, since the device gets no request through any more.
+  func isGone(_ word: String) -> Bool {
+    let body: JSONObject = [
+      "v": .integer(1), "kind": .string("device"), "id": .string(deviceId), "refs": .array([]),
+    ]
+    guard let text = try? canonicalJson(.object(body)) else { return false }
+    return verifySignature(text, word, daemonPub)
+  }
+
   /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
   func stream(
     epoch: Int, after: Int, speaking range: ProtocolRange = .own

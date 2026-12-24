@@ -117,6 +117,7 @@ public final class Workspace {
     for task in watching { task.cancel() }
     idling?.cancel()
     await engine.stop()
+    await engine.daemon.transport.close()
     try? store.close()
   }
 

@@ -138,7 +138,7 @@
     /// What the QR code of the Mac holds.
     public nonisolated var qr: String {
       let code = PairingCode(
-        host: host, daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
+        .name(host), daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
       return (try? canonicalJson(code)) ?? ""
     }
 
@@ -353,6 +353,13 @@
         refused: refused,
         signature: try sign(text, pair))
       return WireAnswer(status: 200, headers: [:], body: try JSONEncoder().encode(answer))
+    }
+
+    /// Its word that a device was revoked, for whoever calls over the link with the key of that device.
+    public func goneWord(_ device: DeviceId) -> String? {
+      let entry = ClientEntry(
+        kind: .device, id: device, refs: [], proof: Proof(keyId: "", sig: ""))
+      return try? sign(proofText(entry), pair)
     }
 
     private func sign(_ text: String, _ pair: P256.Signing.PrivateKey) throws -> String {
@@ -909,11 +916,12 @@
     }
   }
 
-  public final class FakeWay: Sendable {
+  public final class FakeWay: NetworkReport {
+    public init() {}
     private let state = Mutex(
       (path: PathState.open, watchers: [AsyncStream<PathState>.Continuation]()))
-    var path: PathState { state.withLock { $0.path } }
-    var changes: AsyncStream<PathState> {
+    public var path: PathState { state.withLock { $0.path } }
+    public var changes: AsyncStream<PathState> {
       let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
       state.withLock { $0.watchers.append(continuation) }
       return stream

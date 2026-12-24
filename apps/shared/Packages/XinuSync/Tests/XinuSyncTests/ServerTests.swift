@@ -251,7 +251,9 @@
           keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
           session: TestSession()),
         identities: MemoryIdentityStore(),
-        transport: { host in URLSessionTransport(host: host).map { Cutting(inner: $0, cuts: cuts) }
+        transport: { place, _ in
+          guard case .name(let host) = place else { return nil }
+          return URLSessionTransport(host: host).map { Cutting(inner: $0, cuts: cuts) }
         })
     }
 

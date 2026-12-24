@@ -3,10 +3,11 @@ import Security
 import XinuPlatform
 import XinuProtocol
 import XinuSigning
+import XinuVerify
 
 /// What this device knows about its daemon. It lives in the Keychain and never leaves the device.
 public struct Identity: Codable, Sendable, Equatable {
-  public var host: String
+  public var place: HostPlace
   public var daemonPub: String
   public var deviceId: DeviceId
   public var epoch: Int
@@ -16,8 +17,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var auditN: Int?
   public var auditHash: String?
 
-  public init(host: String, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
-    self.host = host
+  public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
+    self.place = place
     self.daemonPub = daemonPub
     self.deviceId = deviceId
     self.epoch = epoch

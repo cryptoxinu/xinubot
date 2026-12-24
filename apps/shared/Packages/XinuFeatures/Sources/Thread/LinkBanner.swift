@@ -46,9 +46,9 @@ struct LinkBanner: View {
 
   @ViewBuilder private var action: some View {
     switch workspace.link {
-    case .hostSilent, .daemonDown, .clock:
+    case .hostSilent, .daemonDown, .clock, .unreachable:
       button("Try again") { await workspace.retry() }
-    case .notVerified:
+    case .notVerified, .notListed:
       VStack(alignment: .trailing, spacing: Space.s) {
         button("Try again") { await workspace.retry() }
         button("Pair again", id: "link.pair_again") { client?.beginPairing(.newKeys) }
@@ -64,6 +64,11 @@ struct LinkBanner: View {
   }
 
   private var lastContact: String? {
+    if case .hostSilent = workspace.link { return nil }
+    return quietSince
+  }
+
+  private var quietSince: String? {
     guard !workspace.link.isLive, let date = workspace.lastContact else { return nil }
     return Words.moment(date, now: workspace.now())
   }
@@ -74,11 +79,30 @@ struct LinkBanner: View {
     case .connecting:
       isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", Tint.quiet) : nil
     case .noInternet:
-      ("No internet. What you write is sent when it is back.", "wifi.slash", Tint.warn)
-    case .hostSilent:
       (
-        "Cannot reach your bot’s computer. It may be asleep, or waiting for you to log in after a restart.",
-        "moon.zzz.fill", Tint.warn
+        "This \(Compat.deviceWord) is offline. What you write is sent when it is back.",
+        "wifi.slash", Tint.warn
+      )
+    case .signInPage:
+      ("This network wants you to sign in first.", "wifi.exclamationmark", Tint.warn)
+    case .unreachable:
+      ("Your Mac cannot be reached from here. It keeps trying.", "wifi.slash", Tint.warn)
+    case .hostSilent:
+      if let quietSince {
+        (
+          "Your Mac has been quiet since \(quietSince). It may be asleep, or waiting for you to log in after a restart.",
+          "moon.zzz.fill", Tint.warn
+        )
+      } else {
+        (
+          "Your Mac is quiet. It may be asleep, or waiting for you to log in after a restart.",
+          "moon.zzz.fill", Tint.warn
+        )
+      }
+    case .notListed:
+      (
+        "Your Mac does not know this \(Compat.deviceWord) any more. Pair it again to go on. You can still read.",
+        "person.crop.circle.badge.questionmark", Tint.warn
       )
     case .daemonDown:
       (

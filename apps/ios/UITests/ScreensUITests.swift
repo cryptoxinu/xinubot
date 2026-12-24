@@ -81,7 +81,7 @@ final class ScreensUITests: DemoCase {
     shot("no-internet")
     app.terminate()
     begin("talks", trouble: "no-way")
-    seeText("Cannot reach your bot’s computer")
+    seeText("cannot be reached from here")
     shot("no-way")
     app.terminate()
     begin("empty")

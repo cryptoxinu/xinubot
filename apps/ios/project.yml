@@ -20,6 +20,8 @@ targets:
       - package: XinuSecurity
         product: XinuSecurity
       - package: XinuSync
+      - package: XinuLink
+        product: XinuLink
       - package: XinuCards
       - package: XinuFeatures
         product: XinuFeatures
@@ -37,6 +39,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
   XinuPhoneTests:
     type: bundle.unit-test
@@ -66,6 +69,8 @@ packages:
     path: ../shared/Packages/XinuSecurity
   XinuSync:
     path: ../shared/Packages/XinuSync
+  XinuLink:
+    path: ../shared/Packages/XinuLink
   XinuCards:
     path: ../shared/Packages/XinuCards
   XinuFeatures:

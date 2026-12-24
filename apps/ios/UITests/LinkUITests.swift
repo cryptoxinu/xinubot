@@ -46,7 +46,7 @@ final class LinkUITests: DemoCase {
 
   func testInternetWithoutAWayToTheHost() {
     start("talks", trouble: "no-way")
-    seeText("Cannot reach your bot’s computer")
+    seeText("cannot be reached from here")
     see("link.action")
   }
 
@@ -55,7 +55,7 @@ final class LinkUITests: DemoCase {
     start("talks")
     open("sage")
     send("off")
-    seeText("No internet")
+    seeText("is offline")
     XCTAssertFalse(see("action.review").isEnabled)
   }
 }

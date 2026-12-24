@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Synchronization
+import XinuVerify
 
 public struct WireRequest: Sendable {
   public let method: String
@@ -8,6 +9,13 @@ public struct WireRequest: Sendable {
   public let path: String
   public var headers: [String: String]
   public let body: Data
+
+  public init(method: String, path: String, headers: [String: String], body: Data) {
+    self.method = method
+    self.path = path
+    self.headers = headers
+    self.body = body
+  }
 }
 
 public struct WireAnswer: Sendable {
@@ -26,8 +34,15 @@ public struct WireAnswer: Sendable {
 public enum TransportError: Error, Equatable {
   /// This device has no connection at all.
   case noInternet
-  /// It has one, and the host cannot be reached.
+  /// The network has a page on which its guests sign in first.
+  case signInPage
+  /// There is internet, and no way to the host answers.
+  case unreachable
+  /// The way answers, and the host does not.
   case hostSilent
+  /// The host has this device's key no longer on its list. The daemon's own signed word comes with it when it was
+  /// revoked, and only that wipes anything.
+  case notListed(word: String?)
   case closed(Int)
 }
 
@@ -41,10 +56,23 @@ public protocol Socket: Sendable {
 
 public enum PathState: Sendable, Equatable {
   case noInternet
+  /// The network has a page on which its guests sign in first.
+  case signInPage
   /// There is internet, and no way to the host.
   case unreachable
   case open
 }
+
+/// What the system says about the network of this device.
+public protocol NetworkReport: Sendable {
+  var path: PathState { get }
+  /// A value each time the way out becomes another one, also when its state stays the same.
+  var changes: AsyncStream<PathState> { get }
+}
+
+/// Makes the way to a host. The secret is the key by which the link knows this side; a host with a name needs none. Nil
+/// for a place that this app has no way to.
+public typealias Ways = @Sendable (HostPlace, _ linkSecret: Data?) -> (any Transport)?
 
 /// The way to one host, and the only door to the network in the app. Whatever leads there is hidden behind it. Tests put
 /// a fake daemon in its place.
@@ -54,13 +82,22 @@ public protocol Transport: Sendable {
   var pathChanges: AsyncStream<PathState> { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
+  /// The app is in front again. What was open before may be dead without a word.
+  func woke()
+  /// Nobody uses it any more.
+  func close()
+}
+
+extension Transport {
+  public func woke() {}
+  public func close() {}
 }
 
 /// Plain HTTPS to the address in the code.
 public struct URLSessionTransport: Transport {
   private let base: URL
   private let session: URLSession
-  private let watch = PathWatch()
+  private let watch = NetworkWatch()
 
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
@@ -134,7 +171,7 @@ public struct URLSessionTransport: Transport {
 }
 
 /// Follows the network of this device.
-private final class PathWatch: Sendable {
+public final class NetworkWatch: NetworkReport {
   private struct State {
     var path = PathState.open
     /// Which interfaces lead out. The system often repeats what it said.
@@ -145,16 +182,16 @@ private final class PathWatch: Sendable {
   private let monitor = NWPathMonitor()
   private let state = Mutex(State())
 
-  init() {
+  public init() {
     monitor.pathUpdateHandler = { [weak self] in self?.take($0) }
     monitor.start(queue: DispatchQueue(label: "path"))
   }
 
   deinit { monitor.cancel() }
 
-  var path: PathState { state.withLock { $0.path } }
+  public var path: PathState { state.withLock { $0.path } }
 
-  var changes: AsyncStream<PathState> {
+  public var changes: AsyncStream<PathState> {
     let (stream, continuation) = AsyncStream.makeStream(
       of: PathState.self, bufferingPolicy: .bufferingNewest(1))
     let id = UUID()
@@ -165,8 +202,18 @@ private final class PathWatch: Sendable {
     return stream
   }
 
+  /// A network that is there and first wants something of its guest is the one with a page.
+  static func state(_ status: NWPath.Status) -> PathState {
+    switch status {
+    case .satisfied: .open
+    case .requiresConnection: .signInPage
+    case .unsatisfied: .noInternet
+    @unknown default: .noInternet
+    }
+  }
+
   private func take(_ path: NWPath) {
-    let next: PathState = path.status == .satisfied ? .open : .noInternet
+    let next = Self.state(path.status)
     let way = "\(next) \(path.availableInterfaces.map(\.name))"
     let watchers = state.withLock { state in
       // The first word is the present state and no change.

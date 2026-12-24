@@ -1,0 +1,249 @@
+import Foundation
+import LinkReal
+import Synchronization
+import Testing
+import XinuProtocol
+import XinuSigning
+import XinuSync
+
+@testable import LinkCore
+@testable import XinuLink
+
+@Suite("link.phone")
+struct TransportTests {
+  private let net = MemoryNet()
+  private let phone = LinkKeys.newSecret()
+
+  private func host(_ clock: any Clock<Duration> = ContinuousClock()) async throws -> Host {
+    let host = try await Host(on: net, clock: clock)
+    host.forwarder.allow(AllowList(devices: [key(phone)]))
+    return host
+  }
+
+  @Test("link.files: whole each way over a socket of this Mac", arguments: [25, 50])
+  func files(megabytes: Int) async throws {
+    let relay = LinkRelay(kind: .free, url: "loopback:\(freePort())")
+    let host = try await Host(on: LoopbackCarrier(), relay: relay)
+    defer { host.end() }
+    host.forwarder.allow(AllowList(devices: [key(phone)]))
+    let way = host.phone(phone)
+    let file = Server.bytes(megabytes * 1024 * 1024)
+    let sum = try await way.send(request("POST", "/sum", file))
+    #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file))
+    let back = try await way.send(request("GET", "/bytes/\(file.count)"))
+    #expect(back.body == file)
+  }
+
+  @Test("answers in pieces, refusals before the end of a body, and answers that were cut")
+  func answers() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone)
+    let chunks = try await way.send(request("GET", "/chunks"))
+    #expect(chunks.body == Data("hello world".utf8))
+    let refused = try await way.send(request("POST", "/refuse", Server.bytes(3_000_000)))
+    #expect(refused.status == 413)
+    // Never a part of an answer as if it were the whole.
+    await #expect(throws: TransportError.hostSilent) { try await way.send(request("GET", "/half")) }
+    #expect(try await way.send(request("GET", "/bytes/0")).body.isEmpty)
+    #expect(net.open == 1, "all of them went over one connection")
+  }
+
+  @Test("a WebSocket is one stream, with frames of every size")
+  func webSocket() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let socket = try await host.phone(phone).open(request("GET", "/stream"))
+    #expect(socket.header("X-Mark") == "yes")
+    for count in [0, 1, 125, 126, 65_535, 65_536, 300_000] {
+      let text = String(repeating: "x", count: count)
+      try await socket.send(text)
+      #expect(try await socket.receive() == text)
+    }
+    try await socket.send("pongs")
+    #expect(try await socket.receive() == "7")
+    try await socket.send("bye")
+    await #expect(throws: TransportError.closed(4401)) { try await socket.receive() }
+  }
+
+  @Test("whoever waits on a socket is told when it is closed")
+  func closing() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let socket = try await host.phone(phone).open(request("GET", "/stream"))
+    let waiting = Task { try await socket.receive() }
+    try await Task.sleep(for: .milliseconds(20))
+    socket.close()
+    await #expect(throws: TransportError.hostSilent) { try await waiting.value }
+  }
+
+  @Test("link.states: the way is what the connection says")
+  func states() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let network = Network()
+    let way = host.phone(phone, network: network)
+    #expect(way.state == .none(.unreachable))
+    _ = try await way.send(request("GET", "/bytes/1"))
+    #expect(way.state == .free)
+    net.change { $0.isDirect = true }
+    try await eventually("direct") { way.state == .direct }
+    net.change { $0.isDirect = false }
+    try await eventually("through the relay") { way.state == .free }
+    net.cut()
+    try await eventually("none") { way.state == .none(.unreachable) }
+    network.change(to: .noInternet)
+    #expect(way.state == .none(.offline))
+    await #expect(throws: TransportError.noInternet) { try await way.send(request("GET", "/a")) }
+    network.change(to: .signInPage)
+    #expect(way.state == .none(.signInPage))
+    await #expect(throws: TransportError.signInPage) { try await way.send(request("GET", "/a")) }
+    #expect(net.dials.count == 1, "without a network nobody is dialled")
+    network.change()
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dials.count == 2)
+  }
+
+  @Test("link.states: nothing answers, or a relay answers and the host is not there")
+  func noWay() async throws {
+    let clock = FastClock()
+    let place = LinkPlace(id: key(LinkKeys.newSecret()), relays: [Host.relay])
+    let way = LinkTransport(
+      to: place, secret: phone, carrier: net, network: Network(), clock: clock)
+    let start = ContinuousClock.now
+    await #expect(throws: TransportError.hostSilent) { try await way.send(request("GET", "/a")) }
+    net.change { $0.deadRelays = [Host.relay.url] }
+    await #expect(throws: TransportError.unreachable) { try await way.send(request("GET", "/a")) }
+    // The library itself would say so after 30 seconds, and takes no notice of a cancellation.
+    #expect(start.duration(to: .now) < .seconds(5))
+  }
+
+  @Test("link.states: two relays are dialled side by side, and one that is dead costs no time")
+  func twoRelays() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.deadRelays = ["own"] }
+    let place = LinkPlace(
+      id: host.place.id, relays: [LinkRelay(kind: .own, url: "own"), Host.relay])
+    let way = LinkTransport(to: place, secret: phone, carrier: net, network: Network())
+    let start = ContinuousClock.now
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(start.duration(to: .now) < .seconds(3))
+    #expect(way.state == .free)
+  }
+
+  @Test("link.opening: a connection that lives is kept, and a dead one is given up after a second")
+  func woke() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone)
+    _ = try await way.send(request("GET", "/bytes/1"))
+    way.woke()
+    _ = try await way.send(request("GET", "/bytes/1"))
+    #expect(net.dials.count == 1, "it answered, so it is used again")
+    #expect(host.gateway.seen.requests.contains("GET /v1/hello"))
+
+    // The system ended it while the app slept, and no word of that arrives.
+    net.change { $0.stalls = true }
+    way.woke()
+    let start = ContinuousClock.now
+    let answer = Task { try await way.send(request("GET", "/bytes/1")) }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(net.dials.count == 1, "it has a second")
+    try await eventually("dialled afresh") {
+      if net.dials.count > 1 { net.change { $0.stalls = false } }
+      return net.dials.count > 1
+    }
+    #expect(start.duration(to: .now) >= .milliseconds(990))
+    // What was dialled into silence fails, and the next try is the engine's.
+    _ = try? await answer.value
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+  }
+
+  @Test("link.opening: another network makes the old connection show that it lives")
+  func anotherNetwork() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let network = Network()
+    let way = host.phone(phone, network: network)
+    var changes = way.pathChanges.makeAsyncIterator()
+    _ = try await way.send(request("GET", "/bytes/1"))
+    network.change()
+    #expect(await changes.next() == .open)
+    _ = try await way.send(request("GET", "/bytes/1"))
+    #expect(host.gateway.seen.requests.filter { $0 == "GET /v1/hello" }.count == 1)
+  }
+
+  @Test("a connection that ended between two requests is made anew without a word to anybody")
+  func again() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone)
+    for _ in 0..<20 {
+      #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+      net.cut()
+    }
+    #expect(net.dials.count == 20)
+  }
+
+  @Test("a request whose caller left ends at once, also where nothing moves")
+  func cancelled() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone)
+    _ = try await way.send(request("GET", "/bytes/1"))
+    for path in ["/never", "/bytes/1"] {
+      if path != "/never" { net.change { $0.stalls = true } }
+      let call = Task { try await way.send(request("GET", path)) }
+      try await Task.sleep(for: .milliseconds(30))
+      let start = ContinuousClock.now
+      call.cancel()
+      await #expect(throws: CancellationError.self) { try await call.value }
+      #expect(start.duration(to: .now) < .seconds(1))
+    }
+  }
+
+  @Test("a request that hears nothing for its time drops the connection")
+  func silence() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone, clock: FastClock())
+    await #expect(throws: TransportError.hostSilent) {
+      try await way.send(request("GET", "/never"))
+    }
+    #expect(way.state == .none(.unreachable))
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dials.count == 2)
+  }
+
+  @Test("many requests at once share one connection")
+  func many() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.delay = .milliseconds(5) }
+    let way = host.phone(phone)
+    let all = await withTaskGroup(of: Int?.self) { group in
+      for _ in 0..<150 {
+        group.addTask { try? await way.send(request("GET", "/bytes/1000")).body.count }
+      }
+      return await group.reduce(into: []) { $0.append($1) }
+    }
+    #expect(all.allSatisfy { $0 == 1000 } && all.count == 150)
+    #expect(net.dials.count == 1)
+  }
+
+  @Test("nothing of a request can become a second one")
+  func heads() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let bad = WireRequest(
+      method: "GET", path: "/bytes/1", headers: ["A": "b\r\nGET /other HTTP/1.1"], body: Data())
+    await #expect(throws: (any Error).self) { try await host.phone(phone).send(bad) }
+    #expect(host.gateway.seen.requests.isEmpty)
+  }
+
+  @Test("a build without the library refuses the link")
+  func notBuilt() {
+    if !RealCarrier.isBuilt { #expect(throws: LinkError.notBuilt) { try RealCarrier.make() } }
+  }
+}
