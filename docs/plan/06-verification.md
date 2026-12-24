@@ -1140,7 +1140,7 @@ The hermetic part of each runs nightly in L10's journey runner on the fakes; the
 | OJ21 | Both offline, then back | Both devices in flight mode for an hour; three messages and one decision written offline; five cards arrive meanwhile | Away, both | After return: thread and inbox right within 2 seconds; 0 lost, 0 doubled; the decision sent once and refused if the card was answered or expired | 2 | L09a, L35a |
 | OJ22 | Notices on both | A card needs the owner while the phone is locked and the Mac app runs behind another window | Away, both | A push on the phone and a notice on the Mac; both gone within 5 seconds of the answer on either | 2 | L09b, L35a |
 | OJ23 | "Build me a stock screen every morning, and show me why" | The wish; at most one round of questions; a data service and its key through the secure form; the system built, tested and proposed; one sheet; 30 scripted days; a correction; the source changes its format; roll back | Away: asked on the phone, read on the Mac | 1 signature (S14); the three checks of R-284 pass and a planted look-ahead is refused; a report each market morning with the reason for each pick; the correction is a new version with 0 questions; the changed format is `failed` within one run, repaired inside the bounds or said; Roll back in one tap; the sheet and the card say the most it costs a month; 0 model requests on a healthy day | 3; its page 4 | L41a, L41b |
-| OJ24 | "Build me a small app and keep it running", then "change it" | A running log with a form, a chart page and a weekly step; then a new field; then Remove and Undo | Away: phone and Mac | Free on day one: 0 signatures; the page opens on both apps away from home and offline shows the last one; the change is live after its tests with 0 questions; Remove and Undo restore every entry | 4 | L41a, L41b |
+| OJ24 | "Build me a small app and keep it running", then "change it" | A running log with a form, a chart page and a weekly step; then a new field; then Remove and Undo | Away: phone and Mac | Free on day one: 0 signatures; the page opens on both apps away from home and offline shows the last one; the change is live after its tests with 0 questions; Remove and Undo restore every entry | 3 (R-427) | L41a, L41b |
 | OJ25 | "Analyse this company from its filings: a workbook and a short report" | Filings fetched, tables computed in code, a new workbook, a two-page report | Away | At most 1 question; 0 questions for packages of the base kit; every figure in the report equals its cell and names its filing; 0 wrong sums | 3; the report as a PDF 4 | L16, L45a, L45b, L51a, L07 (R-336) |
 | OJ26 | "Pull my data from this site each night" | Once from a service with an interface that takes its question in a body; once from a site with none, through the browser and a kept login | Away | With an interface: one sheet with the line of use and its sentence, then 0 questions and 0 model requests a night. With none: one model run a night at most, the file reaches the system as a feed, a signed-out site raises one card and no retry | 3; the browser route 4 | L41a, L17, L18b (R-336, R-337) |
 | OJ27 | "Make me a new bot that ..." | Asked in a chat with the primary bot; interview; proposal; one correction; signed; first message | Away | At most 6 questions; 1 signature; the bot has its voice, tools, model, memory and face; nothing exists before the signature; reverting removes it | 3 | L27, L11 (R-340) |
@@ -1184,6 +1184,42 @@ refusals. A site that refuses is not tried a second time that day, and no site's
 | OJ34 | "Lisbon, 12 to 19 March." | The trip search on the owner's own sources that allow it: several sites, two at a time, one sign-in from the phone, his codes | Away, phone and Mac | One run card that fills; the sign-in opened from its line; the pick in one sentence with its reason; every figure found on the kept page; every source in the table or under "Not checked"; 0 values typed outside the plan | 4 | L89d, L89e |
 | OJ35 | The same search for the third time, and after a site changed | Three runs; then one source with a changed page; then "and a day earlier?" | Home | The third run makes 0 model requests; the changed page costs one repair and says so; the follow-up reads only what changed and keeps fresh rows with their times | 4 | L89f |
 | OJ36 | "Let me show you" | One task shown once in the view of the bot's computer, with a sign-in in the middle; then asked for in words | Away, on the phone | The bar "Recording steps" for as long as it lasts; nothing of the sign-in kept; the short answer asks only for what is missing; the task runs | 5 | L89g |
+
+### 4.29 Screens that bots compose (L90, L41b; R-400 to R-429)
+
+**The fixture views.** `tools/fixtures/views/` holds the thirteen examples of the drawn page
+(`docs/design/screens-made-by-bots.html`) as data: each with the wish that led to it and with the rows of its sources
+as recorded, all names invented. Beside them stand the corpus of contradictions (ST-261) and the hidden set of 200
+wishes, which the auditor writes and the builder never sees (ST-268). Nothing here calls a model but the two rows
+that say so.
+
+| Slice | What runs | Pass |
+|---|---|---|
+| L90a | `view.schema` and `view.check` (ST-260, ST-261); `view.compose`: each fixture as card, page, Mac page and panel, at four text sizes, light and dark, in each of the twelve colours, on both apps; `view.change`: 1,000 changes in place; `view.tap` (ST-262 to ST-265); `view.old_app`; `view.weak_model` (ST-268) | In every drawing: exactly one lead; text at 4.5 to 1 or more; targets of 44 for a finger and 24 for a pointer; nothing cut but a title; 0 overlaps at the largest text. A change moves only its blocks and leaves a held slider alone. An older app shows the fallback text. The short guide of `help` is at most 700 tokens and `send_card` grows by at most 60 in the prefix; a view costs at most two tool calls the first time in a session and one after |
+| L90b | `view.sources` (ST-269); `view.record`: ticks offline, stale revisions, Undo; `view.keep`: pin, Home, the drawing of the widget and the window, versions, "Simpler", "Bring back" (ST-266 without its widget part, which runs with L25c); `view.blocks`: `map`, `board`, `tree`, `drawing` and `timer`, also by VoiceOver alone (ST-267); `view.look`: the 100 hidden pages of R-408 | A change is in an open app inside 1 second with 0 model requests. A record made offline arrives once. "Simpler" makes 0 model requests. Ten revisions, each brought back whole. Every token and seat can be moved by a VoiceOver action. The model's look: a picture inside 2 seconds, at least 10 of 100 rescued and 0 broken; else it is left out and the row says so |
+| L41b | The page tests of its brief, on views | A step's view over a limit refuses the result; a form starts one occurrence; the app makes 0 requests of its own |
+| E23 | ST-270 as the spike's bundle, on a real iPhone and a real Mac | A yes or a no for each of the six points of R-422, with the capture |
+| L90c | ST-270 to ST-275; the wheel of example 13 as a fixture | All pass on every system the release supports |
+
+**The check by a person.** At the gate of L90a and of L90b somebody who did not build it lays each built fixture
+beside its drawing, on the phone and the Mac, light and dark and at the largest text, and marks it "as drawn" or names
+the difference. A difference that changes what a view says fails the gate. At most three differences of look are
+carried in a slice, each with a line in the lane's notes.
+
+**Ten more journeys of the owner,** in the form of section 4.27.
+
+| # | Journey | What is done | Device and network | Pass limit | Gate | Brought by |
+|---|---|---|---|---|---|---|
+| OJ40 | "Five shares for ten years, on paper" | The wish in one message; the card; "Keep"; the next morning the page on the phone and the Mac | Away, both | A card in the same run that leads with "Why these" and carries the paper line set by code; no order and nothing to sign; the next morning the kept page is fresh with 0 model requests and says "as of"; the same numbers on both apps | 3 | L90b, L41b |
+| OJ41 | A list ticked without a network | Today's card; then a list a bot made; flight mode; two ticks and a snooze; the network returns | Away | Each tick shows at once with "Waiting to send" and arrives once; counts on the card, the page and the Mac agree at every moment; a cut list says what it hides | 2 for Today's rows, 3 for a bot's list | L90a, L90b |
+| OJ42 | "Track my headaches" | Said once; three entries by talking and one by the page's form; a wrong one undone; the page a week later | Away | The tracker and its view with 0 questions; the form starts empty and names an entry that exists; one number and one sentence lead; the chart has its key; Undo inside 30 seconds | 3 | L90b, L24 |
+| OJ43 | The trip, on the day | The Lisbon trip as a kept view, opened on the morning of the flight and again after a change of gate | Away, both | The timeline marks now with the bot's face; the change is in the open page inside 1 second with 0 model requests; nights and dates agree with the rows; the map names every stop in the timeline's order | 3 | L90b |
+| OJ44 | The table plan | "Seat eight for the 27th, Kim not beside Sam"; two seats dragged; "who is unhappy now?" | Home, Mac and phone | A seat moves under the finger and by a VoiceOver action; the wishes are checked again by code with no model; each wish says where it comes from; the bot reads the new order when asked | 3 | L90b |
+| OJ45 | A decision with sliders | "Which of these four bikes?"; three weights moved; "make it simpler"; "bring it back" | Away | The order follows the finger with no host and no model, also in flight mode; "Simpler" is code; the earlier version returns whole | 2 for the sliders, 3 for the versions | L90a, L90b |
+| OJ46 | The taught search, watched | The run of OJ34, seen through its run card and its comparison | Away, phone and Mac | One card that fills in place; one button a line; "Not checked" is never cut; "All 14 rows" on the phone and the whole table beside the chat on the Mac; the sentence of the pick agrees with the rows | 4 | L90a, L89d |
+| OJ47 | Kept: on Home, as a widget, in a window | "Keep" on three views; one put on Home, one as a widget, one in a window on the Mac; the phone locked; Remove and Undo | Away, both | Each is found again in at most two taps; the widget shows the title and the avatar while locked and while previews are off; the window opens again where it was; what was removed comes back whole | 3; the widget and the window 5 | L90b, L25c, L35b |
+| OJ48 | The largest text, and VoiceOver | Examples 2, 3, 4 and 10 at the largest size, then by VoiceOver alone | Both | Nothing cut but a title; every action reached; a chart's summary says its lead number; a timeline reads the state before the title | 2 for cards, 3 for the rest | L90a, L90b |
+| OJ49 | "Make a wheel for who washes up" | The wish; the free page; a spin; "Tell the family"; flight mode | Away | The app's line stands above the page; the spin works with no network; "Tell the family" opens the app's own sheet over a dimmed and still page and sends nothing without it. With L90c not built: the bot says so and offers a list with "Shuffle" | 5 | L90c |
 
 ### 4.30 What the bots do unasked (L91; R-430, R-459)
 
@@ -1315,8 +1351,8 @@ the link (OJ5 to OJ10) need L88.
 | 0 | L85a's result file, beside E3 and E6 | The go-ahead for each step of L85a on the host |
 | 1 | The hermetic part of OJ15 and OJ16; the version and enrolment cases of the protocol suite (ST-219, ST-220) and the key over any carrier (ST-227); the suite of the link (ST-230 to ST-236) | OJ15 and OJ16 once on a development Mac; OJ6, OJ8 and the first two parts of OJ10 once with the phone away |
 | 2 | The hermetic part of OJ1 to OJ4, OJ11 to OJ14, OJ18 to OJ22, OJ28 to OJ30 and, for taught tasks, OJ31 and OJ32 with the rows L89a and L89b of section 4.28; ST-217, ST-218, ST-225, ST-226 and ST-228 | OJ1 with a watch; OJ2, OJ3, OJ4, OJ19 to OJ22 away; OJ11 and OJ12 once each; OJ13 for one week before the first real account; OJ29 and OJ30 once; OJ31 and OJ32 once, away. OJ5 to OJ10 |
-| 3 | The hermetic part of OJ17, OJ23, OJ25, OJ26 (with an interface), OJ27 and OJ33, with the row L89c of section 4.28; ST-221 to ST-224 and ST-229; S9 in full, with the skill and designer checks that the Phase 5 row names (R-341) | OJ17 away, with a real update and one planted bad build; OJ23 with a system of the owner's own; OJ25; OJ27: create a bot by interview, approve one skill edit and revert another. **Milestone "Daily"** needs OJ1 to OJ4 and OJ11 to OJ22 passed, and OJ5 to OJ10 passed or open with the owner's word |
-| 4 | The page part of OJ23, OJ24, and the browser route of OJ26; journey S26 and the rows L89d to L89f of section 4.28, with ST-242 to ST-249, ST-251, ST-252, ST-256 and ST-257 | OJ24 on phone and Mac away from home; OJ34 and OJ35 on the owner's own sources that allow it, with the check by hand of section 4.28 |
+| 3 | The hermetic part of OJ17, OJ23 with its page, OJ24, OJ25, OJ26 (with an interface), OJ27 and OJ33, with the row L89c of section 4.28; ST-221 to ST-224 and ST-229; S9 in full, with the skill and designer checks that the Phase 5 row names (R-341) | OJ17 away, with a real update and one planted bad build; OJ23 with a system of the owner's own; OJ24 on phone and Mac away from home; OJ25; OJ27: create a bot by interview, approve one skill edit and revert another. **Milestone "Daily"** needs OJ1 to OJ4 and OJ11 to OJ22 passed, and OJ5 to OJ10 passed or open with the owner's word |
+| 4 | The browser route of OJ26; journey S26 and the rows L89d to L89f of section 4.28, with ST-242 to ST-249, ST-251, ST-252, ST-256 and ST-257 | OJ34 and OJ35 on the owner's own sources that allow it, with the check by hand of section 4.28 |
 | 5 | ST-254 and the row L89g of section 4.28 | OJ36 once, on the phone |
 | 6 | Every journey once more in the soak, on the release build | The owner signs the tables of sections 4.27 and 4.28 row by row |
 
@@ -1330,6 +1366,16 @@ are run from the Phase 2 gate on; the Phase 3 gate runs the suite whole.
 | 3 | `finders.<kind>` for every kind; `days.d1` to `days.d7`; `month.sim` on the auditor's set, with and without a provider key; ST-280 to ST-283, ST-285, ST-288 to ST-291 and ST-293; the hermetic part of OJ54 to OJ60 | OJ54 with his own accounts; OJ55 to OJ60 once each. **Milestone "Daily"** needs OJ50 to OJ60 passed, and OJ61 starts on that day |
 | 5 | Today's screen in the UI tests of L25a and L35b | OJ53 as the screen |
 | 6 | The month once more on the release build | OJ61 again in the soak |
+
+**Screens that bots compose at the gates** (R-400, section 4.29). These rows add to the table above. L41b is built
+in Phase 3 (R-427), so the page part of OJ23, and OJ24, are run at the Phase 3 gate.
+
+| Phase | Added to "Automated" | Added to the owner's live checks |
+|---|---|---|
+| 2 | The row L90a of section 4.29; ST-260 to ST-265 and ST-268; the hermetic part of OJ41, OJ45 and OJ48 as far as L90a goes | Ask for five things of his own choosing and judge each card on the phone and the Mac: does it look drawn, does it say the right thing. OJ45 away |
+| 3 | The rows L90b and L41b of section 4.29; ST-266, ST-267 and ST-269; the hermetic part of OJ40 to OJ45, OJ47 and OJ48 | OJ40, OJ42, OJ43 and OJ47 with things of his own. **Milestone "Daily"** also needs OJ40 to OJ45, OJ47 and OJ48 passed |
+| 4 | E23's result file; the hermetic part of OJ46 | OJ46 with OJ34 |
+| 5 | Where E23 said yes: ST-270 to ST-275 and the row L90c of section 4.29. The widget of a kept view in the UI tests of L25c and its window in those of L35b | OJ47's widget and window; OJ49 once. Where E23 said no, the row says so and the gate does not wait |
 
 The phase of every security test is in `04-security.md`, section 4. The ids above are the ones that decide a gate.
 
