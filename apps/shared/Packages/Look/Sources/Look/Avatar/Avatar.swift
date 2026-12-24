@@ -86,7 +86,7 @@ private struct MovingFigure: View {
       let now = Date()
       before = pose(old, at: now).settled(step: look.shape.step)
       began = now
-      isChanging = true
+      (isChanging, isFinished) = (true, false)
     }
     .onAppear { if moves { began = Date() } }
     .onChange(of: moves) { _, moves in if moves, !isChanging { began = Date() } }
