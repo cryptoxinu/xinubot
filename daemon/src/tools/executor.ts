@@ -25,8 +25,8 @@ import {
   brokenOff,
   called,
   cannot,
-  failure,
   fieldsOf,
+  neverRan,
   outcomeOf,
   refOf,
   refused,
@@ -250,7 +250,7 @@ export class Executor implements ToolExecutor {
     if (e instanceof LeaseLost) throw e;
     const over = e instanceof NeverBegun || e instanceof Stopped;
     if (!over) this.#p.log().error(what, e, { step: at.stepId });
-    return brokenOff(e, true);
+    return neverRan(e);
   }
 
   #effectOf(at: At, op: Operation): Effect {
@@ -349,7 +349,7 @@ export class Executor implements ToolExecutor {
     } catch (e) {
       if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.propose');
       if (e instanceof LeaseLost) throw e;
-      return failure(e);
+      return neverRan(e);
     }
     if (decision.answer === 'ask') return this.#ask(at, { ...p, actionId: action.id }, action);
     const by = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
@@ -396,7 +396,7 @@ export class Executor implements ToolExecutor {
       this.#p.log().error('tools.ask', e, { action: action.id });
       // Nobody can answer what is not shown.
       this.#withdraw(at, action.id, 'ask_failed');
-      return e instanceof Stopped || e instanceof NeverBegun ? brokenOff(e, true) : failure(e);
+      return neverRan(e);
     }
     return waiting(action.expiresAt);
   }
@@ -431,7 +431,7 @@ export class Executor implements ToolExecutor {
       if (typeof next === 'string') return waiting(row(next).expiresAt);
       const a = row(actionId);
       if (SENT.has(a.state)) return told(a, ran);
-      if (!(e instanceof XinuError) || e.code !== 'conflict') return failure(e);
+      if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
       return a.state === 'approved' && byOwner(a) && sentByEngine(a) ? sendsItself() : told(a, ran);
     }

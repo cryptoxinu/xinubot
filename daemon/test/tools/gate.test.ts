@@ -168,6 +168,7 @@ test('executor.deadline: the proposal and the question to the owner count in the
   };
   const late = await x.call(slow, 'desk', { op: 'send' });
   assert.equal(late.code, 'timeout');
+  assert.match(textIn(late), /nothing was done/, 'the model may make the call again');
   assert.equal(desk.ran.length, 0, 'nothing starts after its time');
   await rest();
   assert.deepEqual(actions(x), ['superseded'], 'and nothing stays open that nobody has seen');
@@ -185,6 +186,7 @@ test('executor.deadline: the proposal and the question to the owner count in the
   await rest();
   assert.ok(ended, 'a question that cannot be asked does not hold the call');
   assert.equal((await stalled).code, 'timeout');
+  assert.match(textIn(await stalled), /nothing was done/);
   assert.deepEqual(actions(x), ['superseded', 'superseded']);
   await w.end();
 });
