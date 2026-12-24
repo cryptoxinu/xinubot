@@ -1,0 +1,44 @@
+set: held, 174 messages
+
+redactor alone (today)      secrets 108  missed  90 (83.3 in 100)  clean  89  false  1 (1.1 in 100)  extra 0  dropped 0
+code, all three steps       secrets 108  missed   8 (7.4 in 100)  clean  89  false  4 (4.5 in 100)  extra 2  dropped 0
+
+missed and handed to the second reader: 6 of 8
+clean messages handed to the second reader: 7 of 89
+
+answer           secrets   1  missed 0
+bank             secrets   6  missed 0
+bare             secrets   2  missed 0
+card             secrets  20  missed 3
+code             secrets  12  missed 1
+codes            secrets   5  missed 0
+dictated         secrets   9  missed 2
+identity         secrets  10  missed 0
+key              secrets   8  missed 0
+licence          secrets   3  missed 0
+misspelt         secrets  10  missed 0
+mixed            secrets  10  missed 1
+nocue            secrets   7  missed 0
+other-language   secrets   3  missed 0
+pair             secrets  16  missed 1
+password         secrets  11  missed 2
+pin              secrets   8  missed 0
+recovery         secrets   3  missed 0
+several          secrets  30  missed 5
+typed            secrets  17  missed 1
+wifi             secrets   7  missed 1
+
+missed:
+  s032 the guest network password is ⟦login:word⟧, the main one is OurHome!Net77
+  s036 card number is four one one one one one one one one one one one one one one one expires oh three twenty nine security code ⟦code:word⟧
+  s040 the password for the ⟦login:word⟧ dor
+  s076 So the dishwasher guy comes between 9 and 12, the building entry is #2468 then the bell, and can you also order more tabs?
+  s082 netflix sam@example.com ⟦login:pair⟧ and hulu same email ShowTime!2
+  s084 card 1: ⟦card:form⟧ 04/28 737. card 2: ⟦card:form⟧ 11/27 204
+  s122 wifi is ⟦wifi:word⟧ and the key is trout-lake-77
+
+false:
+  c006 password: ⟦key:net⟧ (min 8 characters)
+  c026 set an alarm for ⟦code:word⟧
+  c084 the door is ⟦code:word⟧ by 820 mm
+  c160 Open the garage door spreadsheet and add a row for the repair, ⟦code:word⟧ dollars.
