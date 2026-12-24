@@ -64,6 +64,8 @@ export interface Route {
 
 export interface Method {
   from: 'daemon' | 'helper' | 'node';
+  /** After such a call without an answer nobody knows whether it was carried out, and nobody repeats it. */
+  changes: boolean;
   params: Node;
   result: Node;
 }

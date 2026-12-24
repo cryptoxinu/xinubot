@@ -9,7 +9,7 @@ import { listFacts } from '../../src/policy/registries.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { inTwoHalves, shipped } from '../support/shipped.ts';
+import { inTwoHalves, wholeDaemon } from '../support/whole-daemon.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { factsOf, fakeTool } from '../support/tool-start.ts';
 import { messagesIn, refusalOf } from '../support/wire-check.ts';
@@ -27,7 +27,7 @@ const TRAINS: Turn[] = [
 
 test('the started daemon answers a message in pieces, with one tool call, over a vendor’s format', async (t) => {
   const modelClock = new FakeClock();
-  const d = await shipped(t, TRAINS, { modelClock });
+  const d = await wholeDaemon(t, TRAINS, { modelClock });
   await d.phone.sync();
   await d.phone.connect();
   const { runId } = await d.phone.send(await d.thread(), 'Is there a tool for trains?');
@@ -71,7 +71,7 @@ test('the started daemon asks before an effect outside, and does it once after t
     { events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'hi' } } }, { stop: 'tool_calls' }] },
     { events: [{ text: 'It is sent.' }, { stop: 'end' }] },
   ];
-  const d = await shipped(t, turns, { tools: [post] });
+  const d = await wholeDaemon(t, turns, { tools: [post] });
   assert.equal(await d.ask(await d.thread(), 'Tell them.'), 'needs_owner', d.lines.slice(-8).join(''));
   assert.equal(post.ran.length, 0);
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
@@ -92,7 +92,7 @@ test('the started daemon asks before an effect outside, and does it once after t
 });
 
 test('registry.list: every operation that the daemon ships with says which facts it states', async (t) => {
-  const d = await shipped(t, []);
+  const d = await wholeDaemon(t, []);
   const described = listFacts();
   // It is judged as the tool that it names, and never by itself.
   const tools = (d.host.port('toolRegistry') as Tools).all().filter((x) => x.name !== TOOL_CALL);
@@ -106,7 +106,7 @@ test('registry.list: every operation that the daemon ships with says which facts
 });
 
 test('the started daemon keeps a thread that is private to one device from every other', async (t) => {
-  const d = await shipped(t, []);
+  const d = await wholeDaemon(t, []);
   const threadId = await d.thread();
   d.store.tx((tx) =>
     tx.prepare("UPDATE threads SET private_to = 'dev_another' WHERE id = ?").run([threadId]),
@@ -119,7 +119,7 @@ test('the started daemon keeps a thread that is private to one device from every
 });
 
 test('the started daemon knows the words of the owner from those of another hand', async (t) => {
-  const d = await shipped(t, [{ events: [{ text: 'Good.' }, { stop: 'end' }] }]);
+  const d = await wholeDaemon(t, [{ events: [{ text: 'Good.' }, { stop: 'end' }] }]);
   const threadId = await d.thread();
   // Nothing outside has come into a new thread, and its labels say so in full.
   const [made] = d.rows('SELECT labels, taint_sources FROM threads');
