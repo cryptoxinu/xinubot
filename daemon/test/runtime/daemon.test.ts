@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApprovalCard, Json, MessageBlock } from '@xinu/proto';
+import type { ApprovalCard, Json, JsonObject, MessageBlock } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { hands } from '../../src/runtime/history.ts';
 import { messageParts } from '../../src/runtime/input.ts';
 import { TOOL_CALL } from '../../src/tools/call.ts';
 import type { Tools } from '../../src/tools/registry.ts';
 import { listFacts } from '../../src/policy/registries.ts';
+import { textAt } from '../../src/tools/files/parts.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { inTwoHalves, wholeDaemon } from '../support/whole-daemon.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { NO_LABELS, typed } from '../support/temp-store.ts';
 import { factsOf, fakeTool } from '../support/tool-start.ts';
 import { messagesIn, refusalOf } from '../support/wire-check.ts';
 
@@ -59,6 +63,63 @@ test('the started daemon answers a message in pieces, with one tool call, over a
   assert.equal(d.rows('SELECT id FROM usage').length, 2);
   assert.doesNotMatch(d.lines.join(''), /trains|I look for it|a-key-of-the-test/);
 });
+
+test(
+  'the started daemon reads a file, works on it in the sandbox, shows the result and asks',
+  ON_MAC,
+  async (t) => {
+    const list = 'pears\napples\n';
+    const blob = sha256Hex(Buffer.from(list));
+    const at = `in/list-${blob.slice(0, 6)}.txt`;
+    const call = (name: string, args: JsonObject): Turn => ({
+      events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+    });
+    const turns: Turn[] = [
+      call('files', { op: 'read', path: at }),
+      // The second half reaches for the folder above the workspace, which the sandbox denies.
+      call('shell', {
+        op: 'run',
+        command: `sort ${at} > sorted.txt; cat sorted.txt; touch ../../out || echo kept $((6 * 7))`,
+      }),
+      call('send_card', { op: 'file', path: 'sorted.txt', name: 'Sorted.txt' }),
+      call('ask_owner', { op: 'ask', prompt: 'Shall I add plums?', options: ['Yes', 'No'] }),
+      { events: [{ text: 'Then not.' }, { stop: 'end' }] },
+    ];
+    const d = await wholeDaemon(t, turns);
+    const threadId = await d.thread();
+    await d.phone.raw('POST', '/blobs', new Uint8Array(Buffer.from(list)), {
+      headers: { 'content-type': 'text/plain' },
+    });
+    const file = { type: 'attachment', blob, name: 'list.txt', mediaType: 'text/plain', size: list.length };
+    const blocks = [...typed('Sort this list'), { ...file, inputKind: 'attached' }] as unknown as Json;
+    const { runId } = await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks });
+    assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-8).join(''));
+
+    const steps = d.rows("SELECT tool, status FROM steps WHERE kind = 'tool' ORDER BY id");
+    assert.deepEqual(
+      steps.map((s) => s['tool']),
+      ['files', 'shell', 'send_card', 'ask_owner'],
+    );
+    const asked = (): string => d.script.seen.map(textOf).join('');
+    assert.match(asked(), /pears[^]*apples[^]*pears[^]*kept 42/);
+    const card = (kind: string) => {
+      const [row] = d.rows('SELECT id, state, body FROM cards WHERE kind = ?', kind);
+      return { id: String(row?.['id']), body: JSON.parse(String(row?.['body'])) as JsonObject };
+    };
+    // The phone gets the bytes that the card names.
+    const shown = await d.phone.raw('GET', `/blobs/${textAt(card('file').body, 'blob')}`);
+    assert.deepEqual([shown.status, shown.bytes.toString()], [200, 'apples\npears\n']);
+
+    await assert.rejects(d.phone.answer(card('question').id, { option: 'Perhaps' }), {
+      code: 'invalid_argument',
+    });
+    await d.phone.answer(card('question').id, { option: 'No' });
+    assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    d.script.check();
+    assert.match(asked().replaceAll('\\', ''), /"status":"answered","option":"No"/);
+    assert.deepEqual(d.rows('SELECT id FROM approvals'), []);
+  },
+);
 
 test('the started daemon asks before an effect outside, and does it once after the signed yes of the owner', async (t) => {
   const payload = new TextEncoder().encode('See you at noon');

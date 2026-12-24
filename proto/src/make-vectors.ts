@@ -292,7 +292,7 @@ good('owner, resume', 'OwnerBody', owner('resume'));
 good(
   'owner, folder',
   'OwnerBody',
-  owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read' }),
+  owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read', space: 'work' }),
 );
 good('owner, resolve', 'OwnerBody', owner('resolve', { actionId: id('act'), outcome: 'confirmed' }));
 good(

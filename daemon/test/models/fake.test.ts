@@ -30,7 +30,7 @@ async function inside(t: TestContext, script: Script): Promise<Lab & { played: S
   lab.profile('fake', 'anthropic', {
     models: script.models.map((m) => ({ ...settings(m.model), capabilities: m.capabilities })),
   });
-  lab.allow('personal', 'fake');
+  lab.allow('personal', 'fake', { models: script.models.map((m) => m.model) });
   for (const m of CLASSES) lab.price('fake', m, dayPrice(m));
   await lab.ready(0);
   return Object.assign(lab, { played });
