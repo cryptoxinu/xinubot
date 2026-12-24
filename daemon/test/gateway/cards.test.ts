@@ -7,6 +7,7 @@ import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { digest, putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { acknowledged } from '../../src/gateway/ports.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
 import { sample } from '../support/routes.ts';
@@ -59,6 +60,33 @@ test('cards.answer: a notice is acknowledged, or does what its button says', asy
   await assert.rejects(phone.answer(b, { action: 'undo' }), { code: 'unsupported' });
   await phone.answer(b, { action: 'ack' });
   assert.equal(state(b), 'resolved');
+});
+
+test('cards.answer: what follows an answered notice runs with it, after the card is resolved', async (t) => {
+  const seen: unknown[] = [];
+  let fails = false;
+  const { g, phone } = await paired(t, {
+    wire: () =>
+      acknowledged.add('flood', (t, card) => {
+        const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([card.id]);
+        seen.push([card.id, card.state, card.resolvedBy, row?.['state']]);
+        if (fails) throw new XinuError('timeout', 'not now');
+      }),
+  });
+  const notice = (code: string): string =>
+    putCard(g, g.thread(), { kind: 'notice', body: { code, text: 'More wait', actions: ['ack', 'open'] } });
+  const state = (id: string): unknown => g.rows('SELECT state FROM cards WHERE id = ?', id)[0]?.['state'];
+  const [a, b, other] = [notice('flood'), notice('flood'), notice('other')];
+  await phone.answer(other, { action: 'ack' });
+  await phone.answer(a, { action: 'open' });
+  assert.deepEqual(seen, [], 'another code, and an answer that leaves the notice open');
+  await phone.answer(a, { action: 'ack' });
+  assert.deepEqual(seen, [[a, 'resolved', phone.id, 'resolved']]);
+  await assert.rejects(phone.answer(a, { action: 'ack' }), { code: 'conflict' });
+  assert.equal(seen.length, 1);
+  fails = true;
+  await assert.rejects(phone.answer(b, { action: 'ack' }));
+  assert.equal(state(b), 'open', 'both hold, or neither');
 });
 
 test('cards.answer: each item of a digest is settled once, and the card with the last', async (t) => {

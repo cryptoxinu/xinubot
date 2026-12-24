@@ -1169,13 +1169,14 @@
       }
     },
     "ModelsQuery": {
-      "description": "spaces is a list with commas, one space at least.",
+      "description": "spaces is a list with commas, one space at least. Without a profile it speaks of the first in use.",
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "spaces"],
       "properties": {
         "provider": { "$ref": "common.json#/$defs/Slug" },
-        "spaces": { "type": "string", "maxLength": 2048 }
+        "spaces": { "type": "string", "maxLength": 2048 },
+        "profile": { "$ref": "common.json#/$defs/AccountId" }
       }
     },
     "ModelInfo": {
@@ -1188,7 +1189,11 @@
         "contextTokens": { "type": "integer", "minimum": 0 },
         "maxOutputTokens": { "type": "integer", "minimum": 0 },
         "capabilities": { "type": "array", "items": { "type": "string" } },
-        "priced": { "type": "boolean" }
+        "priced": { "type": "boolean" },
+        "efforts": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] }
+        }
       }
     },
     "SuggestedEntry": {

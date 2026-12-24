@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { mountTransient, onCardAnswer, onNoticeAction } from '../../src/gateway/mount.ts';
+import { acknowledged } from '../../src/gateway/ports.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { mount } from '../../src/routes.ts';
 import { putCard, digest } from '../support/cards.ts';
@@ -116,4 +117,20 @@ test('owners.notice: only a button that another module works waits for it, and a
   await assert.rejects(phone.answer(c, { action: 'raise' }), { code: 'tool_failed' });
   await assert.rejects(phone.answer(a, { action: 'raise' }), { code: 'conflict' });
   assert.equal(state(c), 'open');
+});
+
+test('owners.notice: an answer that something follows waits for the module of that', async (t) => {
+  const follows = fakeModule('limits', {
+    work: () => Promise.reject(new Error('broken')),
+    wire: () => acknowledged.add('flood', () => assert.fail('its module is off')),
+  });
+  const { g, phone } = await paired(t, { modules: [follows] });
+  const card = putCard(g, g.thread(), {
+    kind: 'notice',
+    body: { code: 'flood', text: 'More wait', actions: ['ack', 'open'] },
+  });
+  const state = (): unknown => g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'];
+  await phone.answer(card, { action: 'open' });
+  await assert.rejects(phone.answer(card, { action: 'ack' }), { code: 'tool_failed' });
+  assert.equal(state(), 'open');
 });

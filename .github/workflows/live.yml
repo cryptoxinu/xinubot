@@ -29,3 +29,23 @@ jobs:
       - env:
           XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
         run: node tools/src/guard.ts sentinel
+
+  models:
+    if: inputs.suite == 'models'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/models/contract.live.ts

@@ -30,7 +30,6 @@ export interface IdentityKey {
   sign(data: Uint8Array): Uint8Array;
 }
 
-/** Built in L08. `confirm` is true once its key is active. */
 /**
  * The one seam for the way to the host (R-343). The gateway serves the connections it is handed here and knows nothing
  * of who carries their bytes. It trusts none of them for it: on each the daemon proves its key and every request needs
@@ -49,6 +48,7 @@ export interface Listener {
   close(): void;
 }
 
+/** Built in L08. `confirm` is true once its key is active. */
 export interface PairingHost {
   confirm(p: {
     pairingId: string;
@@ -170,8 +170,10 @@ export interface NotifyPort {
    */
   cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]>;
 }
-/** The lane that keeps the bots: those of a snapshot, read in its transaction. */
-/** Of which a snapshot holds `MAX_BOTS_BYTES`, so who keeps the bots refuses one that would go beyond. */
+/**
+ * The lane that keeps the bots: those of a snapshot, read in its transaction. A snapshot holds `MAX_BOTS_BYTES` of
+ * them, so who keeps the bots refuses one that would go beyond.
+ */
 export interface BotList {
   list(t: Tx): BotRecord[];
 }
@@ -220,12 +222,18 @@ export type CardAnswer = (
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 /** Does what a button of a `notice` asks, in the transaction of the answer. */
 export type NoticeAct = (t: Tx, card: CardRecord, action: 'undo' | 'raise', c: CallContext) => void;
+/**
+ * What follows when the owner has answered a notice for good, by its code. It runs in the transaction of the answer,
+ * after the card is resolved: both hold, or neither.
+ */
+export type Acknowledged = (t: Tx, card: CardRecord) => void;
 
 export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, NoticeAct>('notice');
+export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 
 declare module '../host.ts' {
   interface PortMap {

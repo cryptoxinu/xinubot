@@ -17,7 +17,14 @@ import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
 import type { Parts } from '../parts.ts';
-import { type AnswerRef, type CardAnswer, answerRefs, cardAnswers, noticeActs } from '../ports.ts';
+import {
+  type AnswerRef,
+  type CardAnswer,
+  acknowledged,
+  answerRefs,
+  cardAnswers,
+  noticeActs,
+} from '../ports.ts';
 import { Visibility, hidden } from '../private.ts';
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -113,8 +120,9 @@ export function mountCards(p: Parts): void {
     if (isSettled(card, answer)) return;
     await p.owners.need(cardAnswers.moduleOf(card.kind));
     const action = noticeAction(card, answer);
-    if (card.kind === 'notice' && (action === 'undo' || action === 'raise'))
-      await p.owners.need(noticeActs.moduleOf(card.body.code));
+    if (card.kind !== 'notice' || action === undefined || action === 'open') return;
+    if (action === 'undo' || action === 'raise') await p.owners.need(noticeActs.moduleOf(card.body.code));
+    await p.owners.need(acknowledged.moduleOf(card.body.code));
   }
 
   mount<RouteInput<CardAnswerRequest>, Answered>('POST /cards/{id}/answer', {
@@ -144,6 +152,8 @@ export function mountCards(p: Parts): void {
       const patch = typeof outcome === 'object' && 'final' in outcome ? { body: outcome.final } : {};
       if (isFinal && typeof item === 'string') settleItem(t, card, item, c.deviceId, patch);
       else if (isFinal) t.updateCard(card.id, { ...patch, state: 'resolved', resolvedBy: c.deviceId });
+      if (isFinal && card.kind === 'notice')
+        acknowledged.get(card.body.code)?.(t, visibleCard(t, card.id, c.deviceId));
       return {
         status: 200,
         response: {

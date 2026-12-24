@@ -488,6 +488,18 @@ test('cli.commands: stop runs the command of Xinu Host and tells how it ended', 
   };
   await stop(out, tool('good', 'exit 0'));
   assert.match(said[0] ?? '', /^Stopped/);
+  // It stopped, and something is still to be said.
+  const warns = tool('warns', 'echo "All stopped."; echo "two containers were ended by force" >&2');
+  await stop(out, warns);
+  assert.equal(said[1], 'All stopped.\ntwo containers were ended by force');
+  const json: string[] = [];
+  const asJson = Object.assign(new Output(true), { line: (l: string) => json.push(l) });
+  await stop(asJson, warns);
+  await stop(asJson, tool('quiet', 'exit 0'));
+  assert.deepEqual(
+    json.map((l) => JSON.parse(l) as unknown),
+    [{ stopped: true, warning: 'two containers were ended by force' }, { stopped: true }],
+  );
   await assert.rejects(stop(out, tool('bad', 'echo "the helper is still there" >&2; exit 4')), {
     ...{ exit: 1, message: 'the helper is still there' },
   });

@@ -26,8 +26,9 @@ class NoWorker implements RunWorker {
 
 /**
  * What the engine needs of parts that are not built yet, so that a development daemon starts: the policy engine (L06)
- * and the agent loop (L05). The audit log is in `dev/stand-ins.ts`, as pairing needs it too. Each refuses, and a release build refuses to start with any of them. The
- * lane that brings the real part takes its line out here; the last one deletes this file.
+ * and the agent loop (L05). The audit log is in `dev/stand-ins.ts`, as pairing needs it too. Each refuses, and a release
+ * build refuses to start with any of them. The lane that brings the real part takes its line out here; the last one
+ * deletes this file.
  */
 export const standIns: DaemonModule = {
   name: 'stand-ins',

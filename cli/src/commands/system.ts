@@ -11,10 +11,10 @@ export function stop(out: Output, program = STOP): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(program, [], (e, stdout, stderr) => {
       if (e === null) {
-        out.put(
-          { stopped: true },
-          stdout.trim() === '' ? 'Stopped. It starts again only at the Mac.' : stdout.trim(),
-        );
+        const said = stdout.trim() === '' ? 'Stopped. It starts again only at the Mac.' : stdout.trim();
+        const warning = stderr.trim();
+        if (warning === '') out.put({ stopped: true }, said);
+        else out.put({ stopped: true, warning }, `${said}\n${warning}`);
         resolve();
       } else if (e.code === 'ENOENT') reject(failed('Xinu Host is not installed on this Mac'));
       else reject(failed(stderr.trim() === '' ? 'not everything was stopped' : stderr.trim()));
