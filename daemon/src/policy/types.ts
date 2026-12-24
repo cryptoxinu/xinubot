@@ -31,8 +31,8 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
-  | 'bulk_or_permanent_delete'
-  | 'shell_floor'
+  | 'bulk_trash'
+  | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
   | 'unclassified_control';

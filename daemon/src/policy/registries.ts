@@ -3,11 +3,12 @@ import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
+import type { Ask } from './asks.ts';
 import type { AccountKind, NeededFact, ProposedAction } from './types.ts';
 
 /** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
 
-export type FloorRule = (a: ProposedAction) => string | null;
+export type FloorRule = (a: ProposedAction) => readonly Ask[];
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
@@ -90,8 +91,9 @@ function matching<F>(r: Registry<string, Rule<F>>, w: Where): Rule<F>[] {
 }
 
 /**
- * States when an operation needs a signature on that exact action, whatever the mode and the grants. `fn` returns the
- * reason, or null for none. Every function that matches is called; one that throws counts as a reason (R-104).
+ * States when an operation needs a signature on that exact action, whatever the mode and the grants. `fn` returns every
+ * reason that applies, each on its list. Every function that matches is called; one that throws counts as the reason
+ * `unknown` (R-104).
  */
 export function registerFloor(
   tool: string,

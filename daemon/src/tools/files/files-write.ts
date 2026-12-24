@@ -88,7 +88,7 @@ export function filesWriteTool(p: FileParts): Tool {
       const isOutside = folderIdsOf(t.all).length > 0;
       return {
         ...{ ...common, ...aimed(targetOfTrash(t)) },
-        ...(isOutside && t.files > BULK ? { risks: ['bulk_or_permanent_delete' as const] } : {}),
+        ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
         ),
