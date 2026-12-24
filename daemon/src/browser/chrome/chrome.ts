@@ -1,0 +1,311 @@
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
+import { DROPPED, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
+import { type BrowserSystem, type Proc, faultsIn } from './system.ts';
+
+const START_MS = 60_000;
+const PRIME_MS = 15_000;
+const TRIES = 3;
+const AGAIN_MS = 500;
+/** From the order to close until nothing of it is left. */
+const GONE_MS = 10_000;
+const LOOK_MS = 250;
+/** Rule 4: once before the first page, and once more. */
+const SECOND_LOOK_MS = 60_000;
+
+export interface ChromeParts {
+  clock: Clock;
+  system: BrowserSystem;
+  proxy(): Pick<EgressProxy, 'issue' | 'revoke'>;
+  /** Where Stop finds what to end: `run/processes`. */
+  records: string;
+  /** For tests alone: no window, and the certificates of their own sites. */
+  test?: { headless: boolean; args: string[] };
+}
+export interface ChromeStart {
+  app: string;
+  /** The profile folder. */
+  profile: string;
+  /** Where the library puts what is downloaded before we look at it. */
+  downloads: string;
+  refuses?: (host: string) => boolean;
+  /** Something that no browser of ours may have (rule 4). It is being closed when this is called. */
+  onFault(what: string): void;
+  onGone(): void;
+}
+
+/** The library, only once a browser is needed: until then none of it is in memory. */
+const library = async (): Promise<typeof import('playwright-core')> => import('playwright-core');
+
+/** One running Chrome on one profile folder. */
+export class Chrome {
+  readonly #p: ChromeParts;
+  readonly #o: ChromeStart;
+  /** Of the profile: whoever is signed in there. */
+  readonly profile: BrowserContext;
+  readonly #credentials = new Map<BrowserContext, EgressCredential>();
+  readonly #public = new Map<string, Promise<BrowserContext>>();
+  #recorded: Proc | null = null;
+  #look: { cancel(): void } | null = null;
+  #closing: Promise<void> | null = null;
+  /** By `clock.elapsed`. */
+  readonly startedAt: number;
+  commandLine = '';
+
+  private constructor(p: ChromeParts, o: ChromeStart, profile: BrowserContext) {
+    [this.#p, this.#o, this.profile] = [p, o, profile];
+    this.startedAt = p.clock.elapsed();
+  }
+
+  /** It is there with a good way out and nothing that listens, or it is gone again (H4, H5). */
+  static async start(p: ChromeParts, o: ChromeStart): Promise<Chrome> {
+    await notInUse(p, o.profile);
+    await mkdir(join(o.profile, 'Default'), { recursive: true, mode: 0o700 });
+    await writeFile(join(o.profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES), {
+      ...{ flag: 'wx', mode: 0o600 },
+    }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EEXIST') throw e;
+    });
+    for (let n = 1; ; n++) {
+      try {
+        return await Chrome.#once(p, o);
+      } catch (e) {
+        // Whatever failed: what did start is ended by its folder, also when the library knows nothing of it.
+        await endAll(p, o.profile);
+        if (n === TRIES || !isWayOut(e)) throw e;
+        await after(p.clock, AGAIN_MS);
+      }
+    }
+  }
+
+  static async #once(p: ChromeParts, o: ChromeStart): Promise<Chrome> {
+    const credential = await p.proxy().issue({ client: 'chrome', ...refusing(o) });
+    try {
+      const { chromium } = await library();
+      const context = await chromium.launchPersistentContext(o.profile, {
+        executablePath: join(o.app, 'Contents', 'MacOS', 'Google Chrome'),
+        ...{ headless: p.test?.headless ?? false, chromiumSandbox: true, viewport: null, permissions: [] },
+        ...{ acceptDownloads: true, downloadsPath: o.downloads, timeout: START_MS },
+        // The end of the daemon has an order of its own; the library must not run ahead of it.
+        ...{ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false },
+        ignoreDefaultArgs: [...DROPPED],
+        args: [...OURS, ...(p.test?.args ?? [])],
+        proxy: { server: `http://${credential.host}:${credential.port}` },
+      });
+      const c = new Chrome(p, o, context);
+      c.#credentials.set(context, credential);
+      await c.#begin(credential);
+      return c;
+    } catch (e) {
+      p.proxy().revoke(credential.id);
+      throw e;
+    }
+  }
+
+  async #begin(credential: EgressCredential): Promise<void> {
+    const { system, records, clock } = this.#p;
+    const main = mainOf(await system.processesOf(this.#o.profile));
+    if (main === undefined) throw new XinuError('tool_failed', 'the browser is not among the processes');
+    this.commandLine = main.command;
+    await mkdir(records, { recursive: true, mode: 0o700 });
+    const { pid, startedAt } = main;
+    const file = join(records, `${pid}.json`);
+    const boot = await system.boot();
+    const record = { pid, startedAt, ...(boot === '' ? {} : { boot }), role: 'browser', group: true };
+    await writeFile(`${file}.new`, JSON.stringify(record), { mode: 0o600 });
+    await rename(`${file}.new`, file);
+    this.#recorded = main;
+    const bad = forbiddenIn(main.command.split(' ').filter((a) => !(this.#p.test?.args ?? []).includes(a)));
+    if (bad.length > 0) throw new XinuError('tool_failed', `the browser was started with ${bad.join(', ')}`);
+    this.profile.on('close', () => void this.close());
+    await this.#noFault(credential);
+    await prime(clock, await this.blank(), credential);
+    this.#look = clock.setTimer(SECOND_LOOK_MS, () => {
+      void this.#noFault(credential).catch(async (e: unknown) => {
+        this.#o.onFault(e instanceof Error ? e.message : 'its sockets cannot be read');
+        await this.close();
+      });
+    });
+  }
+
+  async #noFault(credential: EgressCredential): Promise<void> {
+    const pids = (await this.processes()).map((p) => p.pid);
+    const [fault] = faultsIn(await this.#p.system.socketsOf(pids), credential.port);
+    if (fault !== undefined) throw new XinuError('tool_failed', `the browser is stopped: ${fault}`);
+  }
+
+  /**
+   * The empty page that Chrome opens with. It stays: with its last page a Chrome with a window ends. It is nobody's tab
+   * and holds nothing, and it is where the way out is opened anew.
+   */
+  async blank(): Promise<Page> {
+    return this.profile.pages()[0] ?? (await this.profile.newPage());
+  }
+
+  /** The pages of a run on public sites: no cookie of the profile, and none of another run (rule 38). */
+  publicFor(runId: string): Promise<BrowserContext> {
+    const there = this.#public.get(runId);
+    if (there !== undefined) return there;
+    const made = this.#empty(runId);
+    this.#public.set(runId, made);
+    made.catch(() => this.#public.delete(runId));
+    return made;
+  }
+
+  async #empty(runId: string): Promise<BrowserContext> {
+    const browser: Browser | null = this.profile.browser();
+    if (browser === null) throw new XinuError('tool_failed', 'the browser is gone');
+    const credential = await this.#p.proxy().issue({ client: 'chrome', runId, ...refusing(this.#o) });
+    let context: BrowserContext | null = null;
+    try {
+      context = await browser.newContext({
+        ...{ proxy: { server: `http://${credential.host}:${credential.port}` } },
+        ...{ acceptDownloads: true, viewport: null, permissions: [] },
+      });
+      this.#credentials.set(context, credential);
+      const page = await context.newPage();
+      await prime(this.#p.clock, page, credential);
+      await page.close();
+      return context;
+    } catch (e) {
+      if (context !== null) await this.#drop(context);
+      else this.#p.proxy().revoke(credential.id);
+      throw e;
+    }
+  }
+
+  /** The last public tab of the run is closed: nothing of what it did there is left. */
+  async endPublic(runId: string): Promise<void> {
+    const context = this.#public.get(runId);
+    this.#public.delete(runId);
+    if (context !== undefined) await context.then((c) => this.#drop(c)).catch(() => undefined);
+  }
+  async #drop(context: BrowserContext): Promise<void> {
+    const credential = this.#credentials.get(context);
+    this.#credentials.delete(context);
+    if (credential !== undefined) this.#p.proxy().revoke(credential.id);
+    await context.close().catch(() => undefined);
+  }
+
+  /** The part of Chrome that knew the credential has died, so it is told once more, from a page of its own (H3). */
+  async reopenWay(context: BrowserContext): Promise<void> {
+    const credential = this.#credentials.get(context);
+    if (credential === undefined) throw new XinuError('tool_failed', 'the browser is gone');
+    const page = await context.newPage();
+    try {
+      await prime(this.#p.clock, page, credential);
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  }
+
+  processes(): Promise<Proc[]> {
+    return this.#p.system.processesOf(this.#o.profile);
+  }
+  async memory(): Promise<number> {
+    return this.#p.system.footprint((await this.processes()).map((p) => p.pid));
+  }
+
+  /** Resolves when no process of it is left. `atOnce`: without asking, as when memory runs out. */
+  close(o: { atOnce?: true } = {}): Promise<void> {
+    this.#closing ??= this.#close(o.atOnce === true);
+    return this.#closing;
+  }
+  async #close(atOnce: boolean): Promise<void> {
+    this.#look?.cancel();
+    if (!atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
+    // The way out ends first, so that nothing goes out while the rest ends.
+    for (const c of this.#credentials.values()) this.#p.proxy().revoke(c.id);
+    this.#credentials.clear();
+    this.#public.clear();
+    await endAll(this.#p, this.#o.profile);
+    if (atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
+    if (this.#recorded !== null)
+      await rm(join(this.#p.records, `${this.#recorded.pid}.json`), { force: true });
+    this.#o.onGone();
+  }
+}
+
+const refusing = (o: ChromeStart): { refuses?: (host: string) => boolean } =>
+  o.refuses === undefined ? {} : { refuses: o.refuses };
+const isWayOut = (e: unknown): boolean =>
+  e instanceof Error && /ERR_PROXY_CONNECTION_FAILED|ERR_TIMED_OUT|no way out/.test(e.message);
+
+export const after = (clock: Clock, ms: number): Promise<void> =>
+  new Promise((resolve) => void clock.setTimer(ms, resolve));
+/** Waits for it, but no longer, and does not mind how it ends. */
+async function within(clock: Clock, ms: number, work: Promise<unknown>): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = clock.setTimer(ms, resolve);
+  await Promise.race([promise, work.catch(() => undefined)]);
+  timer.cancel();
+}
+
+/**
+ * Tells Chrome the credential, by one answer to the question of the proxy on a name that only the proxy knows. Chrome
+ * then keeps it in memory for this context. Given to the library instead, it would stop every request of every page for
+ * as long as Chrome runs, which switches the cache off and breaks sites with a service worker (H3).
+ */
+async function prime(clock: Clock, page: Page, c: EgressCredential): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  cdp.on('Fetch.requestPaused', (e) => {
+    void cdp.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => undefined);
+  });
+  cdp.on('Fetch.authRequired', ({ requestId, authChallenge }) => {
+    const { username, password } = c;
+    const authChallengeResponse =
+      authChallenge.source === 'Proxy'
+        ? { response: 'ProvideCredentials' as const, username, password }
+        : { response: 'CancelAuth' as const };
+    void cdp.send('Fetch.continueWithAuth', { requestId, authChallengeResponse }).catch(() => undefined);
+  });
+  const patterns = [{ urlPattern: `http://${PRIME_HOST}/*` }];
+  await cdp.send('Fetch.enable', { handleAuthRequests: true, patterns });
+  for (let n = 1; ; n++) {
+    try {
+      const answer = await page.goto(`http://${PRIME_HOST}/`, { timeout: PRIME_MS });
+      if (answer?.status() !== 200) throw new XinuError('tool_failed', 'the browser has no way out');
+      break;
+    } catch (e) {
+      if (n === TRIES || !isWayOut(e)) throw e;
+      await after(clock, AGAIN_MS);
+    }
+  }
+  await cdp.send('Fetch.disable');
+  await cdp.detach();
+  await page.goto('about:blank');
+}
+
+const mainOf = (ps: readonly Proc[]): Proc | undefined =>
+  ps.find((p) => !p.command.includes('--type=') && !p.command.includes('crashpad'));
+
+/** Rule 7. One of our own that a crash left is ended, by our record of it. Anybody else's stands, as does its lock. */
+async function notInUse(p: ChromeParts, profile: string): Promise<void> {
+  const ps = await p.system.processesOf(profile);
+  if (ps.length === 0) return;
+  const main = mainOf(ps);
+  if (main !== undefined) {
+    const text = await readFile(join(p.records, `${main.pid}.json`), 'utf8').catch(() => '{}');
+    const { role, startedAt } = JSON.parse(text) as { role?: unknown; startedAt?: unknown };
+    if (role !== 'browser' || startedAt !== main.startedAt)
+      throw new XinuError('conflict', 'another program uses the profile of the browser');
+  }
+  await endAll(p, profile);
+}
+
+/** Only for a folder that `notInUse` has let us have: whatever is on it then is ours. */
+async function endAll(p: ChromeParts, profile: string): Promise<void> {
+  const end = p.clock.elapsed() + GONE_MS;
+  for (let n = 0; ; n++) {
+    const left = await p.system.processesOf(profile);
+    if (left.length === 0) return;
+    if (p.clock.elapsed() > end)
+      throw new XinuError('conflict', 'the profile of the browser is in use and does not get free');
+    await p.system.end(left, n === 0 ? 'SIGTERM' : 'SIGKILL');
+    await after(p.clock, LOOK_MS);
+  }
+}

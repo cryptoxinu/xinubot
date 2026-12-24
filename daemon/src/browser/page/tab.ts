@@ -1,0 +1,650 @@
+import { randomUUID } from 'node:crypto';
+import type { Dialog, Frame, Locator, Page, Response } from 'playwright-core';
+import { withDeadline } from '../../clock.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import { isChallenge } from '../../web/fetch/signals.ts';
+import {
+  type BrowserAct,
+  type Classed,
+  type ControlClass,
+  type ControlFacts,
+  type PaymentFacts,
+  type SiteRule,
+  classify,
+  paymentFacts,
+} from '../classify.ts';
+import type { ChallengeSeen } from '../types.ts';
+import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
+import { Guard, type GuardRules } from './guard.ts';
+import { type RawControl, type RawMoney, readControl, readMoney } from './in-page.ts';
+import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
+
+/** 4,000 tokens, at three characters to one, which is less than a page of names and references needs. */
+const MOST_OUTLINE = 12_000;
+const LOOK_MS = 20_000;
+/** How long one element or one document may take to tell of itself. */
+const TELL_MS = 3000;
+/** Of more controls on one page nothing is known, so an act on them asks. */
+const MOST_CONTROLS = 600;
+const OPEN_MS = 30_000;
+const ACT_MS = 15_000;
+/** Until then what a page loads by itself after it has opened counts to it. */
+const SETTLE_MS = 5000;
+const TYPED_LIKE_A_PERSON = 200;
+
+/** An address, a mark of the last answer to it, and what it began with. */
+interface Answer {
+  status: number;
+  headers: Record<string, string>;
+  method: string;
+}
+interface Known {
+  line: Line;
+  raw: RawControl | null;
+  facts: ControlFacts | null;
+  /** The whole address of a link. */
+  url: string | null;
+}
+interface Look {
+  id: string;
+  known: Map<string, Known>;
+  rows: { line: Line; text: string }[];
+  money: PaymentFacts;
+  challenge: ChallengeSeen | null;
+  /** The references of frames of a challenge. */
+  guarded: Set<string>;
+  frames: Map<string, string>;
+}
+export interface TabParts {
+  clock: Clock;
+  rules: GuardRules;
+  isPublic: boolean;
+  /** Whether this text, typed at this origin, was planned before any page was read (R-378). */
+  isPlanned(origin: string, text: string): boolean;
+  siteRule(origin: string): SiteRule | null;
+  /** The part of Chrome that knows the way out has died. */
+  reopenWay(): Promise<void>;
+}
+export interface Seen {
+  snapshotId: string;
+  url: string;
+  title: string;
+  outline: string;
+  truncated: boolean;
+  nextOffset?: number;
+  frames?: { ref: string; origin: string }[];
+  challenge?: ChallengeSeen;
+}
+/** One act as it was judged, with everything that must stand unchanged when it is done. */
+export interface Judged extends Classed {
+  origin: string;
+  line: Line | null;
+  facts: ControlFacts | null;
+  raw: RawControl | null;
+  url: string | null;
+}
+
+const stale = (): XinuError =>
+  new XinuError('stale_reference', 'the page has changed since then: take a new snapshot');
+const originOf = (url: string): string => URL.parse(url)?.origin ?? 'null';
+/** How strict a class is, for the comparison of what was judged with what is there now. */
+const RANK: Readonly<Record<ControlClass, number>> = {
+  ...{ read: 0, write: 1, unclassified: 2, password_change: 3, sign: 3, order: 3 },
+};
+export const isStricter = (now: ControlClass, then: ControlClass): boolean => RANK[now] > RANK[then];
+
+/** One page of Chrome, as a run sees it: what stands there, what a control is, and one act at a time. */
+export class Tab {
+  readonly page: Page;
+  readonly #p: TabParts;
+  readonly #guard: Guard;
+  #look: Look | null = null;
+  /** The outline as it was after the last act, to see whether an act has changed anything. */
+  #before = '';
+  /** Counts the documents that this tab has shown. */
+  #documents = 0;
+  #answer: Answer | null = null;
+  #dialog: { type: string; message: string } | null = null;
+
+  private constructor(page: Page, p: TabParts, guard: Guard) {
+    [this.page, this.#p, this.#guard] = [page, p, guard];
+    page.on('dialog', (d) => void this.#dismiss(d));
+    page.on('framenavigated', (f) => {
+      if (f === page.mainFrame()) this.#documents += 1;
+      // What stood in a frame that has gone on is not what was judged either.
+      this.#look = null;
+    });
+    page.on('response', (r) => this.#note(r));
+  }
+
+  static async on(page: Page, p: TabParts): Promise<Tab> {
+    return new Tab(page, p, await Guard.on(page, p.rules));
+  }
+
+  async #dismiss(d: Dialog): Promise<void> {
+    // Leaving a page is what was asked for, so that question is no message to anybody.
+    if (d.type() === 'beforeunload') return void (await d.accept().catch(() => undefined));
+    this.#dialog = { type: d.type(), message: d.message().slice(0, 500) };
+    await d.dismiss().catch(() => undefined);
+  }
+  #note(r: Response): void {
+    const q = r.request();
+    if (!q.isNavigationRequest() || q.frame() !== this.page.mainFrame()) return;
+    this.#answer = { status: r.status(), headers: r.headers(), method: q.method() };
+  }
+
+  get url(): string {
+    return this.page.url();
+  }
+  get origin(): string {
+    return originOf(this.page.url());
+  }
+  get lastRequest(): { status: number; method: string } | null {
+    return this.#answer === null ? null : { status: this.#answer.status, method: this.#answer.method };
+  }
+  get snapshotId(): string | null {
+    return this.#look?.id ?? null;
+  }
+  get challenge(): ChallengeSeen | null {
+    return this.#look?.challenge ?? null;
+  }
+  forget(): void {
+    this.#look = null;
+  }
+  title(): Promise<string> {
+    return withDeadline(this.#p.clock, TELL_MS, this.page.title(), stale).then(
+      (t) => t.slice(0, 300),
+      () => '',
+    );
+  }
+
+  /** Opens an address and waits until there is something to read. */
+  async open(url: string): Promise<void> {
+    this.#look = null;
+    this.#guard.take();
+    for (let n = 1; ; n++) {
+      try {
+        this.#answer = null;
+        await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_MS });
+        break;
+      } catch (e) {
+        const why = e instanceof Error ? e.message : '';
+        const { refused, askedToSignIn } = this.#guard.take();
+        if (refused !== null) throw blocked(refused);
+        if (askedToSignIn)
+          throw new XinuError(
+            'unsupported',
+            'this site asks for a name and a password in a box of the browser',
+          );
+        // The proxy asked for the credential and nobody answered.
+        const lostWay = /ERR_(?:PROXY_AUTH|INVALID_AUTH|UNEXPECTED_PROXY|TUNNEL_CONNECTION|PROXY_CONN)/;
+        if (n === 1 && lostWay.test(why)) await this.#p.reopenWay();
+        else throw openFailure(why);
+      }
+    }
+    const { refused } = this.#guard.take();
+    if (refused !== null) throw blocked(refused);
+    if (this.#status() === 407) {
+      await this.#p.reopenWay();
+      await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_MS });
+    }
+    await this.#settle();
+  }
+  #status(): number {
+    return this.#answer?.status ?? 0;
+  }
+
+  /** Until the page has loaded, or for so long as somebody would wait for the rest of it. */
+  async #settle(): Promise<void> {
+    await this.page.waitForLoadState('load', { timeout: SETTLE_MS }).catch(() => undefined);
+    await this.page.waitForLoadState('networkidle', { timeout: 1500 }).catch(() => undefined);
+  }
+
+  /** The outline of the page, with what code knows of each control in it. */
+  async snapshot(o: { scope?: string; offset?: number } = {}): Promise<Seen> {
+    const look = await this.#lookNow();
+    let rows = look.rows;
+    if (o.scope !== undefined) {
+      const at = rows.findIndex((r) => r.line.ref === o.scope);
+      const depth = rows[at]?.line.depth;
+      if (depth === undefined) throw stale();
+      const end = rows.findIndex((r, i) => i > at && r.line.depth <= depth);
+      rows = rows.slice(at, end === -1 ? undefined : end);
+    }
+    const { text, nextOffset } = pieceOfOutline(
+      rows.map((r) => r.text),
+      Math.min(o.offset ?? 0, rows.length),
+      MOST_OUTLINE,
+    );
+    const own = this.origin;
+    const frames = [...look.frames].filter(([, origin]) => origin !== own);
+    return {
+      ...{ snapshotId: look.id, url: this.url, title: await this.title(), outline: text },
+      truncated: nextOffset !== undefined || (o.offset ?? 0) > 0,
+      ...(nextOffset === undefined ? {} : { nextOffset }),
+      ...(frames.length === 0 ? {} : { frames: frames.map(([ref, origin]) => ({ ref, origin })) }),
+      ...(look.challenge === null ? {} : { challenge: look.challenge }),
+    };
+  }
+
+  async #lookNow(): Promise<Look> {
+    for (let n = 1; ; n++) {
+      const documents = this.#documents;
+      const look = await this.#readAll();
+      // One that went on while it was read is read again. A page that never rests has no references that hold.
+      if (documents === this.#documents) {
+        this.#look = look;
+        return look;
+      }
+      if (n === 3) throw new XinuError('tool_failed', 'the page goes on by itself and cannot be read');
+      await this.#settle();
+    }
+  }
+
+  async #readAll(): Promise<Look> {
+    const { page } = this;
+    const text = await page.ariaSnapshot({ mode: 'ai', timeout: LOOK_MS }).catch((e: unknown) => {
+      throw new XinuError('tool_failed', `the page cannot be read: ${firstLine(e)}`);
+    });
+    this.#before = text;
+    const lines = pruned(parseOutline(text));
+    const [frames, documents] = await Promise.all([this.#framesOf(lines), this.#documentsOf()]);
+    const money = paymentFacts({
+      texts: documents.said.map((d) => d.text),
+      fields: sum(documents.said.map((d) => d.fields)),
+      frames: page.frames().filter((f) => isPaymentFrame(f.url())).length,
+      unreadable: documents.unread,
+    });
+    const known = new Map<string, Known>();
+    const controls = lines.filter(isControl);
+    await Promise.all(
+      controls.map(async (line, i) => {
+        const frame = line.frame === null ? page.mainFrame() : (frames.get(line.frame) ?? null);
+        const raw = i < MOST_CONTROLS ? await this.#rawOf(line.ref ?? '') : null;
+        known.set(line.ref ?? '', this.#knownOf(line, raw, frame, money));
+      }),
+    );
+    const guarded = new Set([...frames].filter(([, f]) => isChallengeFrame(f?.url() ?? '')).map(([r]) => r));
+    const rows = lines
+      .filter((l) => l.frame === null || !guarded.has(l.frame))
+      .map((line) => ({ line, text: shown(clean(line, known.get(line.ref ?? ''))) }));
+    return {
+      ...{ id: randomUUID(), known, rows, money, guarded },
+      challenge: this.#challengeIn(frames, guarded, documents.said),
+      frames: new Map([...frames].flatMap(([ref, f]) => (f === null ? [] : [[ref, originOf(f.url())]]))),
+    };
+  }
+
+  /** Which frame stands behind each reference to one. The library says it, not the page. */
+  async #framesOf(lines: readonly Line[]): Promise<Map<string, Frame | null>> {
+    const refs = lines.flatMap((l) => (l.role === 'iframe' && l.ref !== null ? [l.ref] : []));
+    const pairs = refs.map(async (ref): Promise<[string, Frame | null]> => {
+      const find = async (): Promise<Frame | null> => {
+        const e = await this.page.getByRef(ref).elementHandle({ timeout: TELL_MS });
+        const frame = (await e?.contentFrame()) ?? null;
+        await e?.dispose();
+        return frame;
+      };
+      return [ref, await this.#soon(find())];
+    });
+    return new Map(await Promise.all(pairs));
+  }
+  async #documentsOf(): Promise<{ said: RawMoney[]; unread: number }> {
+    const all = await Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readMoney))));
+    const said = all.filter((d) => d !== null);
+    return { said, unread: all.length - said.length };
+  }
+  async #rawOf(ref: string): Promise<RawControl | null> {
+    const fn = readControl as unknown as (e: unknown) => RawControl;
+    return this.#soon(this.page.getByRef(ref).evaluate(fn, undefined, { timeout: TELL_MS }));
+  }
+  /** Null when it does not say in time. */
+  #soon<T>(work: Promise<T>): Promise<T | null> {
+    return withDeadline(this.#p.clock, TELL_MS, work, stale).catch(() => null);
+  }
+
+  #knownOf(line: Line, raw: RawControl | null, frame: Frame | null, money: PaymentFacts): Known {
+    if (raw === null || frame === null) return { line, raw: null, facts: null, url: null };
+    const at = frame.url();
+    const origin = originOf(at);
+    const href = raw.href === '' ? null : URL.parse(raw.href, at);
+    const f = raw.form;
+    const facts: ControlFacts = {
+      ...{ role: line.role, name: line.name, visibleText: raw.visibleText, tag: raw.tag, origin },
+      ...(raw.inputType === '' ? {} : { inputType: raw.inputType }),
+      ...(href === null ? {} : { hrefOrigin: href.origin, hrefScheme: href.protocol.slice(0, -1) }),
+      ...(origin === this.origin ? {} : { frameOrigin: origin }),
+      ...{ submits: raw.submits, opensMenu: raw.opensMenu, isPaging: raw.isPaging, isTab: raw.isTab },
+      ...{ isCalendar: raw.isCalendar, opensFileChooser: raw.opensFileChooser },
+      // On a site where the owner is signed in, a dialog can ask for more than cookies.
+      inNotice: raw.inNotice && this.#p.isPublic,
+      ...(f === null
+        ? {}
+        : {
+            form: {
+              method: f.method === 'get' && f.isReal ? 'get' : f.method === 'dialog' ? 'dialog' : 'post',
+              actionOrigin: URL.parse(f.action, at)?.origin ?? 'null',
+              ...{ isSearch: f.isSearch, hasTypedText: f.hasTypedText, submits: f.submits },
+              allTypedPlanned:
+                f.typed.length > 0 && !f.hasTypedSecret && f.typed.every((x) => this.#p.isPlanned(origin, x)),
+              ...{ passwordFields: f.passwordFields, payment: money },
+            },
+          }),
+    };
+    return { line, raw, facts, url: href?.href ?? null };
+  }
+
+  #challengeIn(
+    frames: ReadonlyMap<string, Frame | null>,
+    guarded: ReadonlySet<string>,
+    said: readonly RawMoney[],
+  ): ChallengeSeen | null {
+    const { status, headers } = this.#answer ?? { status: 0, headers: {} };
+    const [top] = said;
+    const text = top?.text ?? '';
+    const isWall = WALL_STATUS.has(status) && isChallenge(headers, `${text}\n${pageMarks(frames)}`, text);
+    const [frameRef] = guarded;
+    if (frameRef === undefined && !isWall) return null;
+    const answers = sum(said.map((d) => d.answers));
+    const solved = answers > 0 && sum(said.map((d) => d.solved)) >= answers;
+    // A frame inside a page that has a form of its own does not stand in front of it (rule 29).
+    const embedded = !isWall && (top?.textFields ?? 0) > 0;
+    return {
+      ...{ kind: embedded ? 'embedded' : 'wall', solved },
+      ...(frameRef === undefined ? {} : { frameRef }),
+    };
+  }
+
+  #at(snapshotId: string, ref: string): Known {
+    const known = this.#look?.id === snapshotId ? this.#look.known.get(ref) : undefined;
+    if (known === undefined) throw stale();
+    return known;
+  }
+  /** As it was in the snapshot. The class of an act has to be known at once, before anything is asked of the page. */
+  judged(snapshotId: string, a: BrowserAct): Judged {
+    if (this.#look?.id !== snapshotId) throw stale();
+    const k = 'ref' in a && a.ref !== undefined ? this.#at(snapshotId, a.ref) : null;
+    return this.#judge(k, a);
+  }
+  #judge(k: Known | null, a: BrowserAct): Judged {
+    const origin = k?.facts?.origin ?? this.origin;
+    const { facts = null, line = null, raw = null, url = null } = k ?? {};
+    return { ...classify(a, facts, this.#p.siteRule(origin)), ...{ origin, facts, line, raw, url } };
+  }
+
+  /** As it is at this moment. One that became something else is no longer what was asked for. */
+  async judgedNow(snapshotId: string, a: BrowserAct): Promise<Judged> {
+    const then = this.judged(snapshotId, a);
+    if (then.line === null || !('ref' in a) || a.ref === undefined) return then;
+    const { ref } = a;
+    if (this.#look?.guarded.has(then.line.frame ?? '') === true)
+      throw new XinuError('challenge', 'this belongs to the check whether you are a person');
+    const locator = this.page.getByRef(ref);
+    if ((await this.#soon(locator.count())) !== 1) throw stale();
+    const [raw, frames, documents] = await Promise.all([
+      this.#rawOf(ref),
+      this.#framesOf(
+        then.line.frame === null ? [] : [{ ...then.line, role: 'iframe', ref: then.line.frame }],
+      ),
+      this.#documentsOf(),
+    ]);
+    if (raw === null || this.#look?.id !== snapshotId) throw stale();
+    if (then.raw !== null && identityOf(raw) !== identityOf(then.raw)) throw stale();
+    const frame = then.line.frame === null ? this.page.mainFrame() : (frames.get(then.line.frame) ?? null);
+    const money = paymentFacts({
+      texts: documents.said.map((d) => d.text),
+      fields: sum(documents.said.map((d) => d.fields)),
+      frames: this.page.frames().filter((f) => isPaymentFrame(f.url())).length,
+      unreadable: documents.unread,
+    });
+    const known = this.#knownOf(then.line, raw, frame, money);
+    this.#look.known.set(ref, known);
+    const now = this.#judge(known, a);
+    if (isStricter(now.class, then.class)) throw stale();
+    return now;
+  }
+
+  /** Does it. Whoever calls has judged it, and has what is asked for in hand. */
+  async act(
+    snapshotId: string,
+    a: BrowserAct,
+    files: readonly string[] = [],
+  ): Promise<{
+    outcome: 'done' | 'no_change' | 'navigated' | 'unverified';
+    dialog?: { type: string; message: string; answered: 'dismissed' };
+  }> {
+    if (this.#look?.id !== snapshotId) throw stale();
+    const look = this.#look;
+    if ('ref' in a && a.ref !== undefined) this.#at(snapshotId, a.ref);
+    const target = 'ref' in a && a.ref !== undefined ? this.page.getByRef(a.ref) : null;
+    const [documents, before] = [this.#documents, this.#before];
+    this.#dialog = null;
+    this.#guard.take();
+    try {
+      await this.#do(a, target, look, files);
+    } catch (e) {
+      if (e instanceof XinuError) throw e;
+      if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
+      throw actFailure(firstLine(e));
+    }
+    const changed = await this.#afterwards(documents, before);
+    const { refused } = this.#guard.take();
+    if (refused !== null) throw blocked(refused);
+    if (a.kind !== 'scroll' && a.kind !== 'hover' && this.#look === look) await this.#again(look);
+    // It is set by the page while the act runs, which the compiler does not see.
+    const dialog = this.#dialog as { type: string; message: string } | null;
+    // The cursor in a field, or a page that has moved, is all that was asked for.
+    const moves =
+      a.kind === 'scroll' ||
+      a.kind === 'hover' ||
+      (a.kind === 'click' && FIELDS.has(look.known.get(a.ref)?.line.role ?? ''));
+    return {
+      outcome: changed === 'no_change' && (moves || dialog !== null) ? 'done' : changed,
+      ...(dialog === null ? {} : { dialog: { ...dialog, answered: 'dismissed' as const } }),
+    };
+  }
+
+  async #do(a: BrowserAct, target: Locator | null, look: Look, files: readonly string[]): Promise<void> {
+    const timeout = ACT_MS;
+    const { keyboard, mouse } = this.page;
+    if (a.kind === 'scroll') {
+      if (target !== null) await target.hover({ timeout });
+      else await mouse.move(400, 400);
+      const height = Number(await this.page.evaluate('innerHeight'));
+      const by = Math.round(height * 0.85) * (a.pages ?? 1);
+      return mouse.wheel(0, a.direction === 'down' ? by : -by);
+    }
+    if (a.kind === 'key') return target === null ? keyboard.press(a.key) : target.press(a.key, { timeout });
+    if (target === null) throw stale();
+    const raw = look.known.get(a.ref)?.raw ?? null;
+    switch (a.kind) {
+      case 'click':
+        return target.click({ timeout });
+      case 'hover':
+        return target.hover({ timeout });
+      case 'select':
+        if (raw?.tag !== 'select')
+          throw new XinuError('unsupported', 'this is no list of the page: click it, then click a choice');
+        return void (await target.selectOption(a.values, { timeout }));
+      case 'type':
+        return this.#type(a.text, a.replace === true, target, raw);
+      case 'upload': {
+        if (raw?.inputType === 'file') return target.setInputFiles([...files], { timeout });
+        const [chooser] = await Promise.all([
+          this.page.waitForEvent('filechooser', { timeout }),
+          target.click({ timeout }),
+        ]);
+        return chooser.setFiles([...files], { timeout });
+      }
+    }
+  }
+
+  async #type(text: string, replaces: boolean, target: Locator, raw: RawControl | null): Promise<void> {
+    const timeout = ACT_MS;
+    if (raw?.isSecret === true)
+      throw new XinuError('policy_blocked', 'this field is for a secret, and those the owner types');
+    const whole = ['date', 'time', 'month', 'week', 'datetime-local', 'color', 'range', 'number'];
+    if (whole.includes(raw?.inputType ?? '')) return target.fill(text, { timeout });
+    if (replaces) await target.fill('', { timeout });
+    else await target.press('End', { timeout });
+    // Key by key, as a field with suggestions wants it. A new line typed so would be the Enter key, which sends.
+    if (text.length <= TYPED_LIKE_A_PERSON && !/[\r\n]/.test(text))
+      return target.pressSequentially(text, { timeout });
+    await target.focus({ timeout });
+    return this.page.keyboard.insertText(text);
+  }
+
+  async #afterwards(documents: number, before: string): Promise<'done' | 'no_change' | 'navigated'> {
+    const changed = async (): Promise<boolean> => {
+      const now = await this.#soon(this.page.ariaSnapshot({ mode: 'ai', timeout: TELL_MS }));
+      if (now === null || withoutFocus(now) === withoutFocus(before)) return false;
+      this.#before = now;
+      return true;
+    };
+    for (const wait of [120, 400, 800]) {
+      await this.pause(wait);
+      if (this.#documents !== documents) {
+        await this.page.waitForLoadState('domcontentloaded', { timeout: OPEN_MS }).catch(() => undefined);
+        await this.#settle();
+        return 'navigated';
+      }
+      if (await changed()) {
+        // A press can change the page first and leave it a moment later.
+        await this.pause(200);
+        if (this.#documents === documents) return 'done';
+      }
+    }
+    return this.#documents === documents ? 'no_change' : 'navigated';
+  }
+  /** What the controls are after an act, for the next one that is judged by the same snapshot. */
+  async #again(look: Look): Promise<void> {
+    const money = look.money;
+    await Promise.all(
+      [...look.known].map(async ([ref, k]) => {
+        const raw = await this.#rawOf(ref);
+        const form = k.facts?.form;
+        if (raw === null) return void look.known.delete(ref);
+        // The frame of a line does not change within one snapshot, so its origin is taken over.
+        const next = this.#knownOf(k.line, raw, this.#frameAt(k), form?.payment ?? money);
+        look.known.set(ref, next);
+      }),
+    );
+  }
+  #frameAt(k: Known): Frame | null {
+    const origin = k.facts?.origin;
+    if (k.line.frame === null) return this.page.mainFrame();
+    return this.page.frames().find((f) => originOf(f.url()) === origin) ?? null;
+  }
+
+  pause(ms: number): Promise<void> {
+    return new Promise((resolve) => void this.#p.clock.setTimer(ms, resolve));
+  }
+
+  /** What a person would see, after two frames have been painted (H6). */
+  async picture(at?: { snapshotId: string; ref: string }): Promise<Uint8Array> {
+    const target = at === undefined ? null : this.page.getByRef(at.ref);
+    if (at !== undefined) this.#at(at.snapshotId, at.ref);
+    await this.#soon(this.page.evaluate(TWO_FRAMES));
+    const o = { type: 'png' as const, scale: 'css' as const, timeout: ACT_MS };
+    return target === null ? this.page.screenshot(o) : target.screenshot(o);
+  }
+
+  /** The elements of the last snapshot with this role and name, by code. */
+  locate(by: { role: string; name: string; within?: string }): { snapshotId: string; ref: string }[] {
+    const look = this.#look;
+    if (look === null) throw stale();
+    const plain = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+    const from = by.within === undefined ? 0 : look.rows.findIndex((r) => r.line.ref === by.within);
+    if (from === -1) throw stale();
+    const depth = by.within === undefined ? -1 : (look.rows[from]?.line.depth ?? 0);
+    const after = by.within === undefined ? look.rows : look.rows.slice(from + 1);
+    const end = after.findIndex((r) => r.line.depth <= depth);
+    return after
+      .slice(0, end === -1 ? undefined : end)
+      .filter(({ line: l }) => l.ref !== null && l.role === by.role && plain(l.name) === plain(by.name))
+      .map(({ line }) => ({ snapshotId: look.id, ref: line.ref ?? '' }));
+  }
+  async text(at: { snapshotId: string; ref: string }): Promise<string> {
+    const look = this.#look;
+    const row = look?.id === at.snapshotId ? look.rows.find((r) => r.line.ref === at.ref) : undefined;
+    if (look === null || row === undefined) throw stale();
+    const known = look.known.get(at.ref);
+    if (known?.raw?.isSecret === true) return known.raw.isFilled ? 'filled' : 'empty';
+    if (known?.raw != null && FIELDS.has(row.line.role)) return known.raw.value.slice(0, 2000);
+    const text = await this.#soon(this.page.getByRef(at.ref).innerText({ timeout: TELL_MS }));
+    if (text === null) throw stale();
+    return text.replace(/\s+/g, ' ').trim().slice(0, 2000);
+  }
+
+  /** What code knows of every control of the last snapshot, for a caller that fills a form. */
+  controls(): { ref: string; known: Known; class: ControlClass }[] {
+    return [...(this.#look?.known ?? [])].map(([ref, known]) => ({
+      ...{ ref, known },
+      class: this.#judge(known, { kind: 'click', ref }).class,
+    }));
+  }
+  get payment(): PaymentFacts | null {
+    return this.#look?.money ?? null;
+  }
+  get blockedFrames(): ReadonlySet<string> {
+    return this.#look?.guarded ?? new Set();
+  }
+  get guard(): Guard {
+    return this.#guard;
+  }
+}
+
+const withoutFocus = (outline: string): string => outline.replaceAll(' [active]', '');
+/** Two frames after another: the first may still hold what stood there before. */
+const TWO_FRAMES = 'new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))';
+const PAYMENT_FRAMES =
+  /^https:\/\/(?:[\w-]+\.)*(?:stripe\.com|stripe\.network|adyen\.com|braintreegateway\.com|paypal\.com|paypalobjects\.com|klarna\.com|checkout\.com|squareup\.com|worldpay\.com|mollie\.com|datatrans\.com|computop-paygate\.com|payments-amazon\.com|pay\.google\.com|authorize\.net|cybersource\.com|sixpayments\.com|payone\.com|recurly\.com|spreedly\.com)\//;
+const isPaymentFrame = (url: string): boolean => PAYMENT_FRAMES.test(url);
+const sum = (n: readonly number[]): number => n.reduce((a, b) => a + b, 0);
+const pageMarks = (frames: ReadonlyMap<string, Frame | null>): string =>
+  [...frames.values()].map((f) => f?.url() ?? '').join('\n');
+const firstLine = (e: unknown): string =>
+  (e instanceof Error ? e.message : '').split('\n')[0]?.slice(0, 200) ?? '';
+
+/** What an act was judged by. When one of these changes, it is another control. */
+const identityOf = (r: RawControl): string =>
+  JSON.stringify([
+    ...[r.tag, r.inputType, r.visibleText, r.ownLabel, r.href, r.submits, r.opensFileChooser, r.isSecret],
+    ...[r.form?.isReal, r.form?.method, r.form?.action, r.form?.passwordFields],
+  ]);
+
+/** A secret is never in the outline, and a field that nobody could look at counts as one (rule 17). */
+function clean(given: Line, known: Known | undefined): Line {
+  // The whole address, for the one that stands in the page can be the end of one.
+  const line = known?.url == null ? given : { ...given, url: known.url };
+  if (!FIELDS.has(line.role) || line.text === '') return line;
+  const raw = known?.raw;
+  if (raw != null && !raw.isSecret) return line;
+  const state = raw == null || raw.isFilled ? 'filled' : 'empty';
+  return { ...line, states: [...line.states.filter((s) => s !== 'active'), state], text: '' };
+}
+
+const blocked = (r: { url: string; why: string }): XinuError =>
+  new XinuError('policy_blocked', `the page did not go to this address: ${r.why}`, {
+    address: r.url.slice(0, 500),
+  });
+
+function openFailure(why: string): XinuError {
+  if (/ERR_CERT|ERR_SSL/.test(why))
+    return new XinuError('tool_failed', 'the certificate of this site is not good, so it is not opened');
+  if (/Timeout|ERR_TIMED_OUT/.test(why)) return new XinuError('timeout', 'the page did not open in time');
+  if (/Download is starting|ERR_ABORTED/.test(why))
+    return new XinuError('unsupported', 'this address is a file and no page: read or download it instead');
+  if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_EMPTY/.test(why))
+    return new XinuError('tool_failed', 'this site cannot be reached, or is not open to a bot');
+  if (/closed|crashed/i.test(why)) return new XinuError('tool_failed', 'the browser ended');
+  return new XinuError('tool_failed', 'the page does not open');
+}
+function actFailure(why: string): XinuError {
+  if (/Timeout/.test(why))
+    return new XinuError('tool_failed', 'the element is hidden, covered or cannot be used now', {
+      applied: false,
+    });
+  return new XinuError('tool_failed', `the page did not take it: ${why.replace(/^\w+\.\w+: /, '')}`);
+}

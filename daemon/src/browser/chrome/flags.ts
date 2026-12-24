@@ -1,0 +1,77 @@
+/** Exactly what spike E3 found necessary (`docs/plan/spike-results/E3.md`). A test compares the command line with it. */
+
+/** The library's defaults that weaken the browser, taken away. */
+export const DROPPED = [
+  '--disable-popup-blocking',
+  '--disable-prompt-on-repost',
+  '--unsafely-disable-devtools-self-xss-warnings',
+  '--enable-unsafe-swiftshader',
+  '--disable-ipc-flooding-protection',
+  '--allow-pre-commit-input',
+] as const;
+
+/** Without them a page behind a locked screen is `hidden` and paints nothing. */
+const RENDERING = [
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+  '--disable-background-timer-throttling',
+] as const;
+
+/**
+ * In place of the library's list, for the last switch of a name wins. Theirs would also switch off the upgrade to HTTPS
+ * and the partitioning of storage in frames.
+ */
+const FEATURES_OFF = [
+  ...['AvoidUnnecessaryBeforeUnloadCheckSync', 'LensOverlay', 'MediaRouter', 'PaintHolding'],
+  'SuppressFullscreenFromUnfocusedView',
+  // With it a page can make Chrome ask the local network for a name of its choice, past the proxy.
+  'WebRtcHideLocalIpsWithMdns',
+  ...['AvoidCorsURLLoaderRestartOnRedirect', 'OptimizationHints', 'NetworkTimeServiceQuerying'],
+  ...['AimEnabled', 'PreconnectToSearch'],
+];
+
+export const OURS = [
+  '--disable-quic',
+  // The older spelling with `force-` is accepted and does nothing.
+  '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+  '--disable-session-crashed-bubble',
+  '--force-device-scale-factor=1',
+  '--window-size=1280,900',
+  `--disable-features=${FEATURES_OFF.join(',')}`,
+  ...RENDERING,
+] as const;
+
+/** Written into a new profile before its first start. */
+export const PREFERENCES = {
+  credentials_enable_service: false,
+  profile: { password_manager_enabled: false, exit_type: 'Normal' },
+  autofill: { profile_enabled: false, credit_card_enabled: false },
+  signin: { allowed_on_next_startup: false },
+  webrtc: {
+    ...{ ip_handling_policy: 'disable_non_proxied_udp', multiple_routes_enabled: false },
+    nonproxied_udp_enabled: false,
+  },
+  net: { network_prediction_options: 2 },
+  search: { suggest_enabled: false },
+  dns_over_https: { mode: 'off' },
+  safebrowsing: { enabled: true, enhanced: false },
+  // A document is a file to download and check, not a page of a viewer that no snapshot can read.
+  plugins: { always_open_pdf_externally: true },
+};
+
+/**
+ * What must never stand on the command line, whoever put it there: a way to drive the browser from outside, one past
+ * the proxy, one that hides the automation or changes what the browser says of itself, and what loads foreign code.
+ */
+const NEVER = [
+  /^--remote-debugging-(?:port|address|targets)/,
+  /^--(?:proxy-pac-url|no-proxy-server|proxy-auto-detect)/,
+  /^--(?:user-agent|disable-blink-features|load-extension|disable-extensions-except|lang-spoof)/,
+  /^--(?:no-sandbox|disable-setuid-sandbox|disable-web-security|disable-site-isolation-trials)/,
+  /^--ignore-certificate-errors/,
+];
+
+/** The flags of a command line that break rule 5 or rule 6. */
+export const forbiddenIn = (args: readonly string[]): string[] =>
+  args.filter((a) => NEVER.some((no) => no.test(a)));

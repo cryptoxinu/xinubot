@@ -1,0 +1,233 @@
+import type { Dom, DomDocument } from './dom.ts';
+
+/**
+ * What runs in a page. Each function is sent there as text, so it uses nothing from outside itself. A page can change
+ * what these functions see, as it can change what a person sees. Nothing they return makes an act less strict than its
+ * name and its form say, and no address or origin that a rule hangs on is taken from here (`tab.ts`).
+ */
+
+export interface RawField {
+  label: string;
+  /** `null`: a secret. Then only `isFilled` is told. */
+  value: string | null;
+  isFilled: boolean;
+}
+export interface RawForm {
+  /** False for the nearest part of the page with fields, when there is no form around the control. */
+  isReal: boolean;
+  method: string;
+  action: string;
+  isSearch: boolean;
+  hasTypedText: boolean;
+  /** The texts that stand in its text fields and that the page did not put there. No secret is among them. */
+  typed: string[];
+  hasTypedSecret: boolean;
+  submits: string[];
+  passwordFields: number;
+  fields: RawField[];
+}
+export interface RawControl {
+  tag: string;
+  inputType: string;
+  visibleText: string;
+  /** What it says of itself to a reader of the screen. */
+  ownLabel: string;
+  href: string;
+  submits: boolean;
+  opensMenu: boolean;
+  isPaging: boolean;
+  isTab: boolean;
+  isCalendar: boolean;
+  opensFileChooser: boolean;
+  inNotice: boolean;
+  isSecret: boolean;
+  isFilled: boolean;
+  value: string;
+  isChecked: boolean;
+  form: RawForm | null;
+}
+
+export function readControl(el: Dom): RawControl {
+  const tagOf = (e: Dom): string => e.tagName.toLowerCase();
+  const cut = (s: unknown, n: number): string =>
+    typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+  const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
+  const secret = (e: Dom): boolean => {
+    if (!['input', 'textarea'].includes(tagOf(e))) return false;
+    if ((e.type ?? '') === 'password') return true;
+    const complete = (e.getAttribute('autocomplete') ?? '').toLowerCase();
+    if (
+      /(?:^|\s)(?:current-password|new-password|one-time-code|cc-(?!name|given|family)[\w-]+)/.test(complete)
+    )
+      return true;
+    const names = [e.name, e.id, e.getAttribute('aria-label'), e.getAttribute('placeholder')].join(' ');
+    return /passw|passcode|\bpwd\b|kennwort|contrase|mot de passe|\botp\b|one.?time|\bcvv|\bcvc|csc\b|card.?(?:number|num|no)\b|cc.?num|\biban\b|\bpin\b/i.test(
+      names,
+    );
+  };
+  const TEXT =
+    'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type=text], input[type=search], input[type=email], input[type=tel], input[type=url], input[type=number], input[type=password], input[type=date], input[type=time], input[type=month], input[type=datetime-local]';
+  const valueOf = (e: Dom): string =>
+    e.isContentEditable === true ? cut(e.innerText, 10_000) : (e.value ?? '').slice(0, 10_000);
+  const labelOf = (e: Dom): string => {
+    const by = (e.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => (id === '' ? '' : (e.ownerDocument.getElementById(id)?.textContent ?? '')))
+      .join(' ');
+    const own =
+      e.labels == null
+        ? ''
+        : list(e.labels)
+            .map((l) => l.innerText ?? '')
+            .join(' ');
+    for (const x of [e.getAttribute('aria-label'), by, own, e.getAttribute('placeholder'), e.name, e.id])
+      if (cut(x, 200) !== '') return cut(x, 200);
+    return tagOf(e);
+  };
+  const nameOf = (e: Dom): string =>
+    cut(e.getAttribute('aria-label') ?? '', 200) ||
+    cut(e.innerText, 200) ||
+    cut(
+      ['submit', 'image', 'button'].includes(e.type ?? '') ? (e.value ?? e.getAttribute('alt')) : '',
+      200,
+    ) ||
+    cut(e.getAttribute('title'), 200);
+  const sends = (e: Dom): boolean =>
+    (tagOf(e) === 'button' && (e.type ?? 'submit') === 'submit') ||
+    (tagOf(e) === 'input' && ['submit', 'image'].includes(e.type ?? ''));
+
+  // What a press on something inside a button or a link really presses.
+  const pressed = el.closest('button, a[href], area[href], input, select, textarea, summary, label') ?? el;
+  const link = el.closest('a[href], area[href]');
+  const real = pressed.form ?? pressed.closest('form');
+  const near = (): Dom | null => {
+    for (let at = el.parentElement; at !== null; at = at.parentElement)
+      if (list(at.querySelectorAll(TEXT)).some((f) => f !== el)) return at;
+    return null;
+  };
+  const holder = real ?? near();
+  let form: RawForm | null = null;
+  if (holder !== null) {
+    const elements = real === null ? null : (real.elements ?? null);
+    const within = list(elements ?? holder.querySelectorAll('input, textarea, select, button'));
+    const editable = list(holder.querySelectorAll('[contenteditable=""], [contenteditable="true"]'));
+    const all = [...within, ...editable];
+    const texts = all.filter((e) => e.matches(TEXT));
+    const typed = texts.filter((e) => valueOf(e) !== '' && valueOf(e) !== (e.defaultValue ?? ''));
+    const buttons = all.filter(sends);
+    const own = sends(pressed) && pressed.hasAttribute('formaction') ? pressed.formAction : undefined;
+    const action = own ?? (typeof real?.action === 'string' ? real.action : real?.getAttribute('action'));
+    const named = texts.filter((e) => /^(?:q|s|query|search|suche|recherche|buscar?)$/i.test(e.name ?? ''));
+    const shown = all.filter((e) => !sends(e) && !['hidden', 'button', 'reset'].includes(e.type ?? ''));
+    form = {
+      isReal: real !== null,
+      method: (pressed.getAttribute('formmethod') ?? real?.getAttribute('method') ?? 'get').toLowerCase(),
+      action: action ?? el.ownerDocument.location.href,
+      isSearch:
+        holder.closest('[role=search], search') !== null ||
+        texts.some((e) => e.type === 'search') ||
+        (texts.length === 1 && named.length === 1),
+      hasTypedText: typed.length > 0,
+      typed: typed.filter((e) => !secret(e)).map(valueOf),
+      hasTypedSecret: typed.some(secret),
+      submits: buttons.map(nameOf),
+      passwordFields: all.filter((e) => e.type === 'password').length,
+      fields: shown.slice(0, 100).map((e) => {
+        const isChoice = ['checkbox', 'radio'].includes(e.type ?? '');
+        const chosen = e.options === undefined ? null : list(e.options);
+        const value = isChoice
+          ? e.checked === true
+            ? 'on'
+            : 'off'
+          : chosen === null
+            ? valueOf(e)
+            : chosen
+                .map((x) => x as Dom & { text: string; selected: boolean })
+                .filter((x) => x.selected)
+                .map((x) => cut(x.text, 200))
+                .join(', ');
+        return { label: labelOf(e), value: secret(e) ? null : value.slice(0, 2000), isFilled: value !== '' };
+      }),
+    };
+  }
+
+  const popup = pressed.getAttribute('aria-haspopup') ?? el.getAttribute('aria-haspopup');
+  const role = el.getAttribute('role') ?? pressed.getAttribute('role') ?? '';
+  const paging = el.closest(
+    'nav[aria-label*="pag" i], [role=navigation][aria-label*="pag" i], nav[class*="pagination" i], ul[class*="pagination" i]',
+  );
+  const notice = el.closest(
+    'dialog, [role=dialog], [role=alertdialog], [aria-modal=true], [id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [class*=gdpr i]',
+  );
+  const label = pressed.matches('label') ? pressed : null;
+  const file = (e: Dom | null): boolean => e?.type === 'file';
+  const filled = pressed.type === 'checkbox' || pressed.type === 'radio' ? '' : valueOf(pressed);
+  return {
+    tag: tagOf(pressed),
+    inputType: tagOf(pressed) === 'input' ? (pressed.type ?? '') : '',
+    visibleText:
+      cut(pressed.innerText, 200) ||
+      (['submit', 'button'].includes(pressed.type ?? '') ? cut(filled, 200) : ''),
+    ownLabel: cut(el.getAttribute('aria-label'), 200),
+    href: typeof link?.href === 'string' ? link.href : (link?.getAttribute('href') ?? ''),
+    submits: real !== null && sends(pressed),
+    opensMenu:
+      (popup !== null && popup !== 'false') ||
+      el.hasAttribute('aria-expanded') ||
+      tagOf(pressed) === 'summary',
+    isPaging:
+      real === null && (paging !== null || ['next', 'prev'].includes(link?.getAttribute('rel') ?? '')),
+    isTab: role === 'tab',
+    isCalendar:
+      !sends(pressed) &&
+      el.closest('[role=grid], [role=gridcell], table[class*=calendar i], [class*=datepicker i]') !== null &&
+      /^(?:\d{1,2}\b|next|prev|weiter|zuruck|zurück|suivant|siguiente|anterior|précédent|.*\b20\d\d\b)/i.test(
+        cut(el.getAttribute('aria-label'), 80) || cut(el.innerText, 80),
+      ),
+    opensFileChooser:
+      file(pressed) ||
+      (label !== null && list(label.querySelectorAll('input')).some(file)) ||
+      file(label === null ? null : label.ownerDocument.getElementById(label.getAttribute('for') ?? '')),
+    inNotice: notice !== null,
+    isSecret: secret(pressed),
+    isFilled: filled !== '',
+    value: secret(pressed) ? '' : filled.slice(0, 2000),
+    isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
+    form,
+  };
+}
+
+export interface RawMoney {
+  text: string;
+  /** Fields for a card or a bank account. */
+  fields: number;
+  /** The addresses of the frames in this document. */
+  frames: string[];
+  /** Answers to a challenge that are in the page: what its frame puts there when it is solved. */
+  solved: number;
+  /** Fields for such an answer, filled or not. */
+  answers: number;
+  /** Text fields that are none of a challenge. */
+  textFields: number;
+}
+/** What a document says of money and of challenges, as one text and some counts. */
+export function readMoney(): RawMoney {
+  const doc: DomDocument = document;
+  const list = (s: string): Dom[] => Array.prototype.slice.call(doc.querySelectorAll(s)) as Dom[];
+  const card =
+    /(?:^|\b|_)(?:cc-?(?:num|number|csc|exp)|card.?(?:number|num|no|holder)|cvv|cvc|iban|account.?number|sort.?code)/i;
+  const inputs = list('input, select');
+  const answers = list(
+    '[name="cf-turnstile-response"], [name="g-recaptcha-response"], [name="h-captcha-response"], [name="fc-token"]',
+  );
+  return {
+    text: (doc.body?.innerText ?? '').slice(0, 300_000),
+    fields: inputs.filter((e) =>
+      card.test([e.name, e.id, e.getAttribute('autocomplete'), e.getAttribute('aria-label')].join(' ')),
+    ).length,
+    frames: list('iframe').map((f) => f.src ?? ''),
+    solved: answers.filter((e) => (e.value ?? '') !== '').length,
+    answers: answers.length,
+    textFields: list('input:not([type=hidden]), textarea, select').filter((e) => !answers.includes(e)).length,
+  };
+}
