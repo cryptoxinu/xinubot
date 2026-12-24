@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { test } from 'node:test';
 import { idMaker } from '../../src/ids.ts';
+import { MAX_ITEM_BYTES } from '../../src/store/index.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
@@ -189,16 +190,34 @@ test('stream.deltas: who joins in the middle of a block gets the text from then 
   assert.deepEqual([texts(phone), texts(mac)], [['after'], ['before-after']]);
 });
 
-test('stream.large_events: a gap of large events, and one of five megabytes, arrive whole', async (t) => {
+test('stream.large_events: a gap of many megabytes, with events of the largest size, arrives whole', async (t) => {
   const { g, phone } = await paired(t);
   for (let i = 0; i < 30; i++) event(g, 'y'.repeat(100_000));
-  event(g, 'z'.repeat(5 * 1024 * 1024));
+  for (let i = 0; i < 5; i++) event(g, 'z'.repeat(MAX_ITEM_BYTES - 1100));
   event(g, 'the last');
   await phone.connect();
   await until(() => phone.closed !== null || phone.cursor === g.host.store.head().seq, 'the end of the gap');
   assert.equal(phone.closed, null);
   event(g, 'live');
   await until(() => phone.cursor === g.host.store.head().seq);
+});
+
+test('stream.states_in_a_gap: what comes live during the gap has its own limit, and is read again as a page', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  for (let i = 0; i < 160; i++) event(g, 'y'.repeat(100_000));
+  const keys = Array.from({ length: 24 }, () => `unsent:${g.thread()}`);
+  await phone.connect();
+  // The phone takes nothing while the other device writes: more than all buffers and the limit hold.
+  phone.ws?.pause();
+  const text = 'é'.repeat(100_000);
+  for (const key of keys) await mac.putState(key, { text, ranges: [], attachments: [] }, 0);
+  phone.ws?.resume();
+  await until(() => phone.closed !== null || phone.cursor === g.host.store.head().seq, 'the end');
+  assert.equal(phone.closed?.code, 4408);
+  while (phone.cursor < g.host.store.head().seq) await phone.sync();
+  await phone.resume();
+  assert.deepEqual(Object.keys(phone.state()).sort(), [...keys].sort());
 });
 
 test('stream.shutdown: the sockets are closed with 1001', async (t) => {

@@ -42,7 +42,9 @@ class Client {
   readonly #h: Host;
   readonly #states = new Map<string, Item>();
   #queue: Item[] = [];
+  /** The bytes that wait here, and how many of them are changes of owner state. */
   #waiting = 0;
+  #stateBytes = 0;
   #cursor: number;
   #live = false;
   #closed = false;
@@ -59,7 +61,7 @@ class Client {
 
   /**
    * Reads the gap in small pages as the socket takes them, and turns live in the same turn as it has read the last
-   * event. Until then no size makes it look slow: one event can be larger than all that may wait later.
+   * event. Until then the gap does not make it look slow; what comes live meanwhile has the same limit as later.
    */
   replay(): void {
     if (this.#live || this.#closed) return;
@@ -97,10 +99,10 @@ class Client {
   state(r: OwnerStateRow): void {
     if (this.#closed) return;
     const text = JSON.stringify({ type: 'state.changed', payload: stateEntry(r), at: r.at });
-    this.#waiting -= this.#states.get(r.key)?.size ?? 0;
+    this.#countState(-(this.#states.get(r.key)?.size ?? 0));
     const item = { text, size: Buffer.byteLength(text), delta: false };
     this.#states.set(r.key, item);
-    this.#waiting += item.size;
+    this.#countState(item.size);
     this.#pump();
   }
 
@@ -108,6 +110,11 @@ class Client {
     if (this.#closed) return;
     this.#add(JSON.stringify({ type: 'ping', at }), false);
     this.#pump();
+  }
+
+  #countState(bytes: number): void {
+    this.#stateBytes += bytes;
+    this.#waiting += bytes;
   }
 
   #add(text: string, delta: boolean): void {
@@ -127,16 +134,19 @@ class Client {
         return !i.delta;
       });
     }
-    if (this.#live && this.#size() > TOO_SLOW) {
+    if ((this.#live ? this.#size() : this.#stateBytes) > TOO_SLOW) {
       this.close(CLOSE.slow);
       return;
     }
     while (!this.#closed && this.#ws.bufferedAmount < AHEAD) {
       const [key] = this.#states.keys();
       const item = key === undefined ? this.#queue.shift() : this.#states.get(key);
-      if (key !== undefined) this.#states.delete(key);
       if (item === undefined) break;
-      this.#waiting -= item.size;
+      if (key === undefined) this.#waiting -= item.size;
+      else {
+        this.#states.delete(key);
+        this.#countState(-item.size);
+      }
       this.#ws.send(item.text, () => this.#sent());
     }
   }
@@ -158,6 +168,7 @@ class Client {
     this.#queue = [];
     this.#states.clear();
     this.#waiting = 0;
+    this.#stateBytes = 0;
   }
 }
 
