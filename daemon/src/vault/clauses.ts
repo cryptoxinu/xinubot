@@ -167,9 +167,27 @@ function sentenceAt(text: string, i: number): string {
 }
 
 const DESCRIBED =
-  /,?\s+(?:(?:in )?all (?:caps|capitals|lower ?case|upper ?case|small letters)|in (?:caps|capitals|lower ?case|upper ?case)|with an? (?:capital|big|small) \p{L}|mit großem \p{L}|con mayúscula)$/iu;
-/** "THISTLE in all caps": what is said of the letters is none of the value. */
+  /,?\s+(?:(?:in )?all (?:caps|capitals|lower ?case|upper ?case|small letters)|in (?:caps|capitals|lower ?case|upper ?case)|with an? (?:capital|big|small) \p{L}|mit großem \p{L}|con mayúscula(?: al principio)?|todo junto|(?:all )?(?:as )?one word|alles zusammen|no spaces?)$/iu;
+const PASSED_ON =
+  /(?<!\p{L})(?:send|text|give|tell|forward|share|mail|e-?mail|pass|message|schick\p{L}*|gib|sag|mand\p{L}*|envía\p{L}*|dale|dile|pás\p{L}*|envoie|donne|manda|invia)(?!\p{L})/iu;
+const TO_WHOM =
+  /\s+(?:(?:to|an|a|à) (?:\p{Lu}\p{L}+|(?:the|my|our|mein\p{L}*|unser\p{L}*|d(?:en|ie|as)|mi|mis|la|el|los|mon|ma) \p{L}+))$/u;
+/** "THISTLE in all caps", "send the password thistle to Kim": what is said of it is none of the value. */
 export function undescribed(text: string, f: Found): Found {
-  const said = f.field === 'password' ? DESCRIBED.exec(text.slice(f.start, f.end)) : null;
+  if (f.field !== 'password') return f;
+  const value = text.slice(f.start, f.end);
+  const said =
+    DESCRIBED.exec(value) ??
+    (PASSED_ON.test(text.slice(Math.max(0, f.start - 80), f.start)) ? TO_WHOM.exec(value) : null);
   return said === null || said.index === 0 ? f : { ...f, end: f.start + said.index };
 }
+/** "… thistle to Kim": a name behind a value that is sent, where "to" could also lead to a new password. */
+export const isToWhom = (text: string, f: Found, all: readonly Found[]): boolean =>
+  f.field === 'password' &&
+  all.some(
+    (o) =>
+      o.end < f.start &&
+      TO_WHOM.test(text.slice(o.end, f.end)) &&
+      /^\s+\p{L}{1,2}\s+$/u.test(text.slice(o.end, f.start)) &&
+      PASSED_ON.test(text.slice(Math.max(0, o.start - 80), o.start)),
+  );

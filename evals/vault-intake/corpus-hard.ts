@@ -183,6 +183,17 @@ const SECRET: readonly Row[] = [
   [[], 'call mum at 6, buy eggs, router reset so its back to admin / admin1234 for now', 'admin1234'],
   [[], 'flight 1184 at 1420, gate B7, lounge door 5590', '5590'],
   [[], 'order 55120 came, put the gift card from it in my account: PLUM-88-KITE-4', 'PLUM-88-KITE-4'],
+  // Passed on to somebody.
+  [[], 'send Kim the wifi password marmaladejar', 'marmaladejar'],
+  [[], 'text Noah the netflix password tumbleweed please', 'tumbleweed'],
+  [[], 'send the wifi password marmaladejar to Kim', 'marmaladejar'],
+  [[], 'forward the alarm code 90 21 to the neighbours', '90 21'],
+  [[], 'give the cleaner the door pin 6 3 3 8 and thank her', '6 3 3 8'],
+  [[], 'let the sitter know the wifi password sunnyporch before 6', 'sunnyporch'],
+  [[], 'schick Jana das wlan passwort apfelkuchen', 'apfelkuchen'],
+  [[], 'gib dem handwerker den code 4 4 0 9 fürs tor', '4 4 0 9'],
+  [[], 'mándale a Luis la contraseña del wifi naranjito', 'naranjito'],
+  [[], 'dale a mi madre el pin 7 1 2 6 de la puerta', '7 1 2 6'],
 ];
 
 const CLEAN: readonly Row[] = [
@@ -289,6 +300,13 @@ const CLEAN: readonly Row[] = [
   [[], 'who sang purple rain and when'],
   [[], 'put 1200 in savings and 300 in the travel pot'],
   [[], 'dog weighs 8 8 kilos now, vet says fine'],
+  // Passed on, with no value in it.
+  [[], 'send Kim the wifi password when you find it'],
+  [[], 'text Noah the netflix link please'],
+  [[], 'send the wifi password to Kim'],
+  [[], 'tell the neighbours the alarm code changed'],
+  [[], 'schick Jana das wlan passwort bitte nochmal'],
+  [[], 'mándale a Luis la contraseña del wifi cuando puedas'],
 ];
 
 const cases = (rows: readonly Row[], letter: string): HardCase[] =>

@@ -62,7 +62,7 @@ test('reader: what it finds goes into the vault before the message is stored', a
   assert.deepEqual([item?.kind, item?.title, item?.fields()], ['login', 'Hulu', { password: 'marigold' }]);
   assert.ok(!x.database().includes('marigold'));
   assert.ok(!x.log().includes('marigold'));
-  assert.ok(x.g.audit.entries.some((e) => (e.body as JsonObject)['by'] === 'reader'));
+  assert.ok(x.g.audit.entries.some((e) => e.body['by'] === 'reader'));
   // A message in which nothing could be a secret is not read, and does not wait.
   await x.say(x.g.thread(), 'pick up milk and eggs');
   assert.equal(reader.asked.length, 1);
@@ -201,7 +201,7 @@ test('reader.late: the answer to a question on a card goes on at once, with less
     JSON.parse(String(x.g.rows('SELECT body FROM cards WHERE id = ?', card)[0]?.['body'])) as JsonObject;
   assert.equal(body()['answer'], 'heron lamp seven');
   answer('heron lamp seven');
-  await until('it is taken out', () => String(body()['answer']).startsWith('[vault: '));
+  await until('it is taken out', () => JSON.stringify(body()['answer']).startsWith('"[vault: '));
   assert.ok(!x.database().includes('heron lamp'));
 });
 
@@ -253,4 +253,13 @@ test('reader: health counts what was read and says once why nobody reads', async
   // The owner begins to type, so a message may come.
   await x.phone.putState(`unsent:${thread}`, { text: 'my', ranges: [], attachments: [] }, 0);
   assert.equal(reader.wakes, 1);
+});
+
+test('words: whom a password is sent to is no part of it', () => {
+  const taken = (text: string): string[] =>
+    recognise(text)
+      .filter((f) => f.field === 'password')
+      .map((f) => text.slice(f.start, f.end));
+  assert.deepEqual(taken('send the wifi password marmaladejar to Kim'), ['marmaladejar']);
+  assert.deepEqual(taken('the wifi password is road to Kelso'), ['road to Kelso']);
 });

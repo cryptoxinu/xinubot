@@ -1,4 +1,5 @@
 import { LINK, UNIT, cueOf } from '../cues.ts';
+import { isClockOrSize } from '../locks.ts';
 import { isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
 import { ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
@@ -29,6 +30,7 @@ function isOpen(text: string, list: readonly Token[], i: number): boolean {
     isAddress(t.text) ||
     hasPhoneForm(said) ||
     isOtherFigure(said) ||
+    isClockOrSize(said) ||
     isPhone(text, list, t) ||
     /^[~<>]?[$€£]/.test(t.text) ||
     (hasDigit(t.text) && UNIT.test(next)) ||
