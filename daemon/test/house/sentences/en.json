@@ -1,0 +1,22 @@
+[
+  { "say": "Turn everything off but the hall", "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"], "power": "off", "left": ["Hall light", "Fish tank", "Front door", "Garage door", "Alarm", "Oven", "Panel heater"] },
+  { "say": "Dim the big lamp to 30", "parts": ["Big lamp"], "level": 30 },
+  { "say": "please turn on the sofa light", "parts": ["Reading lamp"], "power": "on" },
+  { "say": "Switch the kitchen lights off.", "parts": ["Ceiling", "Worktop"], "power": "off", "left": [] },
+  { "say": "turn off all lights except the desk lamp and the hall light", "parts": ["Big lamp", "Ceiling", "Worktop"], "power": "off", "left": ["Desk lamp", "Hall light"] },
+  { "say": "set the thermostat to 21.5 degrees", "parts": ["Thermostat"], "target": 215 },
+  { "say": "Make the big lamp blue", "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
+  { "say": "set the big lamp to warm white", "parts": ["Big lamp"], "white": 2700 },
+  { "say": "movie night", "scene": "Movie night" },
+  { "say": "turn the big lamp and the fan on", "parts": ["Big lamp", "Fan"], "power": "on" },
+  { "say": "lock the front door", "parts": ["Front door"], "lock": "locked" },
+  { "say": "turn on the lamp", "ask": ["Big lamp", "Reading lamp", "Desk lamp"], "power": "on" },
+  { "say": "Downstairs off", "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"], "power": "off", "left": [] },
+  { "say": "turn the oven off", "parts": ["Oven"], "power": "off" },
+  { "say": "unlock the front door", "no": true },
+  { "say": "turn on the panel heater", "no": true },
+  { "say": "set the thermostat to 28 degrees", "no": true },
+  { "say": "turn off the big lamp when I leave", "no": true },
+  { "say": "Is the hall light on?", "no": true },
+  { "say": "everything on the list is done, turn to page 30", "no": true }
+]

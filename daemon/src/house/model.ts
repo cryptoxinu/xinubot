@@ -1,0 +1,150 @@
+import type { HouseAbility, HouseKind, HouseLimits, HouseState, Json, JsonObject } from '@xinu/proto';
+
+export type Ability = HouseAbility;
+export type Kind = HouseKind;
+export type Limits = HouseLimits;
+export type Value = Json;
+
+/** The closed list of what a part can do or tell. What a device offers beside it is dropped (R-469). */
+export const ABILITIES: readonly Ability[] = [
+  ...(['power', 'level', 'colour', 'white', 'target', 'mode', 'lock', 'cover', 'sensor', 'media'] as const),
+  ...(['vacuum', 'energy', 'camera'] as const),
+];
+export const isAbility = (v: unknown): v is Ability => (ABILITIES as readonly unknown[]).includes(v);
+
+/** What a thermostat may be put to without a signature, in tenths of a degree, until the owner says otherwise. */
+export const TARGET_LIMITS = { min: 160, max: 250 } as const;
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const whole = (v: unknown, min: number, max: number): v is number =>
+  Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
+const oneOf =
+  (...words: string[]) =>
+  (v: unknown): boolean =>
+    typeof v === 'string' && words.includes(v);
+
+const isColour = (v: unknown): boolean =>
+  isObject(v) && Object.keys(v).length === 2 && whole(v['hue'], 0, 360) && whole(v['saturation'], 0, 100);
+
+/** The values that an act may ask for. What is not here only tells. */
+const ACTS: Partial<Record<Ability, (v: unknown, limits: Limits) => boolean>> = {
+  power: oneOf('on', 'off'),
+  level: (v) => whole(v, 0, 100),
+  colour: isColour,
+  white: (v) => whole(v, 1500, 9000),
+  target: (v) => whole(v, 0, 1000),
+  mode: (v, limits) => typeof v === 'string' && (limits.modes ?? []).includes(v),
+  lock: oneOf('locked', 'unlocked'),
+  cover: (v) => v === 'stop' || whole(v, 0, 100),
+  media: (v) =>
+    v === 'playing' ||
+    v === 'paused' ||
+    (isObject(v) && Object.keys(v).length === 1 && whole(v['volume'], 0, 100)),
+  vacuum: oneOf('cleaning', 'paused', 'docked'),
+};
+
+/** Whether an act may ask this of a part. */
+export const isAct = (ability: Ability, value: Value, limits: Limits): boolean =>
+  ACTS[ability]?.(value, limits) ?? false;
+
+const READINGS: Readonly<Record<string, (v: unknown) => boolean>> = {
+  ...Object.fromEntries(
+    ['motion', 'contact', 'leak', 'smoke', 'gas'].map((n) => [n, (v: unknown) => typeof v === 'boolean']),
+  ),
+  temperature: (v) => whole(v, -1000, 2000),
+  humidity: (v) => whole(v, 0, 100),
+  light: (v) => whole(v, 0, 1_000_000),
+  battery: (v) => whole(v, 0, 100),
+  press: oneOf('single', 'double', 'long'),
+};
+
+/** The values that a device may tell. A form that is not here is dropped where it comes in. */
+const TOLD: Readonly<Record<Ability, (v: unknown) => boolean>> = {
+  power: oneOf('on', 'off'),
+  level: (v) => whole(v, 0, 100),
+  colour: isColour,
+  white: (v) => whole(v, 1000, 20_000),
+  target: (v) => whole(v, -500, 1000),
+  mode: (v) => typeof v === 'string' && v.length <= 40,
+  lock: oneOf('locked', 'unlocked', 'jammed'),
+  cover: (v) => isObject(v) && whole(v['position'], 0, 100) && typeof v['moving'] === 'boolean',
+  sensor: (v) => isObject(v) && Object.entries(v).every(([n, x]) => READINGS[n]?.(x) ?? false),
+  media: (v) => isObject(v) && oneOf('playing', 'paused')(v['play']),
+  vacuum: oneOf('docked', 'cleaning', 'paused', 'returning', 'stuck'),
+  energy: (v) => isObject(v) && whole(v['watts'], -100_000, 1_000_000),
+  camera: (v) => v === 'present',
+};
+export const isTold = (ability: Ability, value: Value): boolean => TOLD[ability](value);
+
+const near = (a: unknown, b: unknown, by: number): boolean =>
+  typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= by;
+
+/** Whether what a device tells is what was asked of it. Its own steps are coarser than ours, so a step is no difference. */
+export function isWhatWasAsked(ability: Ability, asked: Value, told: Value): boolean {
+  if (ability === 'level') return near(asked, told, 1);
+  if (ability === 'white') return near(asked, told, 60);
+  if (ability === 'colour' && isObject(asked) && isObject(told)) {
+    const [a, b] = [Number(asked['hue']), Number(told['hue'])];
+    return (
+      Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) <= 3 &&
+      near(asked['saturation'], told['saturation'], 2)
+    );
+  }
+  if (ability === 'cover' && isObject(told))
+    return asked === 'stop' ? told['moving'] === false : near(asked, told['position'], 2);
+  if (ability === 'media' && isObject(told))
+    return isObject(asked) ? near(asked['volume'], told['volume'], 1) : told['play'] === asked;
+  if (ability === 'vacuum') return asked === told || (asked === 'docked' && told === 'returning');
+  return asked === told;
+}
+
+/** What the state says while an act is under way: the value asked for, in the form in which it is told. */
+export function asTold(ability: Ability, asked: Value, before: Value | undefined): Value {
+  const was = isObject(before) ? before : {};
+  if (ability === 'cover')
+    return asked === 'stop'
+      ? { position: Number(was['position'] ?? 0), moving: false }
+      : { position: asked, moving: false };
+  if (ability === 'media')
+    return isObject(asked) ? { play: 'paused', ...was, ...asked } : { ...was, play: asked };
+  return asked;
+}
+
+/** What must be asked of a part to have it as it was told before. Null for what cannot be set back. */
+export function asAct(ability: Ability, told: Value): Value | null {
+  if (ability === 'cover' && isObject(told)) return told['position'] ?? null;
+  if (ability === 'media' && isObject(told)) return told['play'] ?? null;
+  if (ability === 'vacuum') return told === 'cleaning' ? 'cleaning' : told === 'paused' ? 'paused' : 'docked';
+  return ACTS[ability] === undefined || told === 'jammed' ? null : told;
+}
+
+export const stateOf = (states: readonly HouseState[], ability: Ability): HouseState | undefined =>
+  states.find((s) => s.ability === ability);
+
+/** Whether a part counts as on, for "everything" and for the sentence above the rooms. */
+export const isOn = (states: readonly HouseState[]): boolean => stateOf(states, 'power')?.value === 'on';
+
+/** The icon goes by the kind, and for a plug by what the owner says it runs. */
+export const iconOf = (kind: Kind, runs?: string): string => (runs === undefined ? kind : `runs:${runs}`);
+
+/** The longest text of a device that is kept: a name, a maker, a model. */
+export const SHOWN = 64;
+/** Text from the network (rule 8): no control and no invisible direction mark, one line, and an end. */
+export function shownText(text: string): string {
+  const plain = text
+    // eslint-disable-next-line no-control-regex -- they are what is taken out
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, ' ')
+    .replace(/\p{Cs}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cut(plain, SHOWN);
+}
+function cut(text: string, most: number): string {
+  if (text.length <= most) return text;
+  let out = '';
+  for (const c of text) {
+    if (out.length + c.length > most) break;
+    out += c;
+  }
+  return out.trimEnd();
+}
