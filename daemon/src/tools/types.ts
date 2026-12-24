@@ -188,6 +188,13 @@ export interface DeferredSource {
   pattern: string;
   search(q: string, ctx: ToolContext): Promise<FoundTool[]>;
   resolve(name: string, ctx: ToolContext): Promise<Tool | null>;
+  /** The longest that an effect of any of them may take. The operation of a tool says how long it may itself. */
+  timeoutMs?: number;
+  /**
+   * Just before an allowed action goes out: throws `superseded` when what would be done now is not what was signed. It
+   * is then never sent. A place that cannot be reached is no reason to throw.
+   */
+  precheck?(a: Action): Promise<void>;
 }
 /** In `wire` only, through `Host.extend('toolRegistry', …)`. */
 export interface ToolRegistry {

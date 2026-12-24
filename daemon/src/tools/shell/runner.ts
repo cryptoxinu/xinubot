@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { constants } from 'node:os';
-import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { basename, join } from 'node:path';
+import type { Readable, Writable } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -56,8 +56,23 @@ export interface SandboxRunner {
   available(): Promise<boolean>;
   /** Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. */
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
+  /**
+   * Starts a program that stays, in the same sandbox and under the same limits, and hands over its three pipes (L28a).
+   * Its time is over when `kill` is called, the signal ends it or it goes by itself; a `timeoutMs` of `Infinity` is
+   * none. Throws `sandbox_unavailable` like `run`.
+   */
+  serve(job: Job, signal: AbortSignal): Promise<ServerChild>;
   /** Whether something of the job in this folder may still be alive. Then no job runs any more. */
   isAlive(folder: string): boolean;
+}
+export interface ServerChild {
+  stdin: Writable;
+  stdout: Readable;
+  stderr: Readable;
+  /** How it ended, once nothing of it is left. */
+  exited: Promise<JobResult>;
+  /** Ends it and everything that it has started, and resolves when that is proved or was tried long enough. */
+  kill(): Promise<void>;
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -89,6 +104,8 @@ echo ready >&3
 exec 3>&-
 exec /bin/bash --noprofile --norc "$command" 2>&1
 `;
+/** The same for a program whose own words must not get between its messages. */
+const START_PIPED = START.replace(' 2>&1\n', '\n');
 
 /** What is kept on the disk while something of a job may live: the mark by which it is found after a crash. */
 interface Note {
@@ -100,6 +117,8 @@ export class MacSandbox implements SandboxRunner {
   readonly #parts: Parts;
   readonly #running = new Set<{ stop: () => void; ended: Promise<unknown> }>();
   readonly #alive = new Set<string>();
+  /** The names of the folders of programs that stay. The look for what others left behind must not touch them. */
+  readonly serving = new Set<string>();
 
   /** `runtime`: what a job gets as `node`. `records`: the folder of the records that Stop reads. */
   constructor(o: Omit<Parts, 'records'> & { records?: string }) {
@@ -131,10 +150,34 @@ export class MacSandbox implements SandboxRunner {
   }
 
   /** The same without the word of the canary, for the canary itself. */
-  async start(job: Job, signal: AbortSignal): Promise<JobResult> {
+  start(job: Job, signal: AbortSignal): Promise<JobResult> {
+    return this.#start(job, signal);
+  }
+
+  serve(job: Job, signal: AbortSignal): Promise<ServerChild> {
+    if (!this.#holds) return Promise.reject(unavailable());
+    const stop = new AbortController();
+    const up = Promise.withResolvers<ServerChild>();
+    const name = basename(job.folder);
+    this.serving.add(name);
+    const exited = this.#start(job, AbortSignal.any([signal, stop.signal]), ({ stdin, stdout, stderr }) => {
+      if (stdin === null || stdout === null || stderr === null) return up.reject(unavailable());
+      const kill = async (): Promise<void> => {
+        stdin.end();
+        stop.abort();
+        await exited.catch(() => undefined);
+      };
+      up.resolve({ stdin, stdout, stderr, exited, kill });
+    }).finally(() => this.serving.delete(name));
+    // One that has gone before it was up.
+    exited.then(() => up.reject(unavailable()), up.reject);
+    return up.promise;
+  }
+
+  async #start(job: Job, signal: AbortSignal, up?: (child: ChildProcess) => void): Promise<JobResult> {
     if (process.platform !== 'darwin' || !existsSync(SANDBOX)) throw unavailable();
     const stop = new AbortController();
-    const running = new RunningJob(job, this.#parts);
+    const running = new RunningJob(job, this.#parts, up);
     const run = running.run(AbortSignal.any([signal, stop.signal]));
     const mine = { stop: () => stop.abort(), ended: run.catch(() => undefined) };
     this.#running.add(mine);
@@ -197,12 +240,15 @@ class RunningJob {
   #written: Promise<void> = Promise.resolve();
   readonly #ended = Promise.withResolvers<void>();
   readonly #ready = Promise.withResolvers<boolean>();
+  /** Of a program that stays: takes its pipes once it is up. */
+  readonly #up: ((child: ChildProcess) => void) | null;
   /** Until it is proved that nothing is left. */
   isAlive = false;
 
-  constructor(job: Job, p: Parts) {
+  constructor(job: Job, p: Parts, up?: (child: ChildProcess) => void) {
     this.#job = job;
     this.#p = p;
+    this.#up = up ?? null;
     this.#began = p.clock.now();
   }
 
@@ -212,11 +258,13 @@ class RunningJob {
     const over = Promise.withResolvers<'cancelled' | StoppedBy>();
     const cancel = (): void => over.resolve('cancelled');
     signal.addEventListener('abort', cancel, { once: true });
-    const timer = clock.setTimer(this.#job.limits.timeoutMs, () => over.resolve('time'));
+    const { timeoutMs } = this.#job.limits;
+    const timer = Number.isFinite(timeoutMs) ? clock.setTimer(timeoutMs, () => over.resolve('time')) : null;
     const looking = new AbortController();
     try {
       await this.#launch(over.resolve);
       await this.#untilReady();
+      if (this.#child !== null) this.#up?.(this.#child);
       this.#watch(over.resolve, looking.signal).catch(() => over.resolve('time'));
       void this.#watchDisk(over.resolve, looking.signal);
       const why = await Promise.race([this.#ended.promise.then(() => null), over.promise]);
@@ -230,7 +278,7 @@ class RunningJob {
       await this.#clear(true);
       throw e;
     } finally {
-      timer.cancel();
+      timer?.cancel();
       signal.removeEventListener('abort', cancel);
       if (!this.isAlive) await rm(join(this.#job.folder, NOTE), { force: true });
     }
@@ -260,7 +308,7 @@ class RunningJob {
       profile(seen, { developer, runtime, mark: this.#mark, ...(proxy && { proxy: proxy.port }) }),
       { mode: 0o600 },
     );
-    writeFileSync(start, START, { mode: 0o600 });
+    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
     writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
     // It must be there before the job, so that at no moment a job runs which nobody would end.
     const kept = await KeeperLink.start(this.#mark, this.#p);
@@ -282,7 +330,7 @@ class RunningJob {
     const child = spawn(SANDBOX, args, {
       ...{ cwd, detached: true },
       env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
-      stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
+      stdio: this.#up === null ? ['ignore', 'pipe', 'ignore', 'pipe'] : ['pipe', 'pipe', 'pipe', 'pipe'],
     });
     this.#child = child;
     this.isAlive = true;
@@ -295,7 +343,9 @@ class RunningJob {
     ready.once('data', () => this.#ready.resolve(true));
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
-    this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
+    if (this.#up === null) this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
+    // Whoever writes to one that has just gone would else end the daemon.
+    else for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on('error', () => undefined);
   }
 
   #keepOutput(from: Readable, tooMuch: () => void): Promise<void> {
@@ -391,7 +441,8 @@ class RunningJob {
       if (this.#child.exitCode === null && this.#child.signalCode === null) this.#child.kill('SIGKILL');
       // Whoever could still write is gone, so the pipe ends by itself; only a survivor could hold it open.
       await within(clock, 1000, this.#written);
-      for (const stream of [this.#child.stdout, this.#child.stdio[3] as Readable]) stream?.destroy();
+      const { stdin, stdout, stderr } = this.#child;
+      for (const stream of [stdin, stdout, stderr, this.#child.stdio[3] as Readable]) stream?.destroy();
     }
     this.#keeper?.close();
   }
