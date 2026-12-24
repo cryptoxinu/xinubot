@@ -27,3 +27,6 @@ ALTER TABLE proposals ADD COLUMN change TEXT CHECK (change IS NULL OR json_valid
 ALTER TABLE proposals ADD COLUMN digest TEXT;
 CREATE INDEX proposals_by_digest ON proposals (digest, state) WHERE digest IS NOT NULL;
 CREATE INDEX proposals_by_state ON proposals (state, id);
+
+-- The last run of a bot in a space, and what of a bot has not ended.
+CREATE INDEX runs_by_bot ON runs (bot, space, created_at);

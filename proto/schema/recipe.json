@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recipe.json",
+  "$defs": {
+    "RecipeVoice": {
+      "description": "A voice for messages to an audience; a channel of * is any.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "channel", "audience", "voice"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 64 },
+        "channel": { "type": "string", "maxLength": 64 },
+        "audience": { "type": "string", "maxLength": 64 },
+        "voice": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RecipeLook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["colour", "symbol"],
+      "properties": {
+        "colour": { "type": "string", "maxLength": 7 },
+        "symbol": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RecipeProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "soul"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "maxLength": 100 },
+        "look": { "$ref": "#/$defs/RecipeLook" },
+        "soul": { "description": "Markdown: SOUL.md.", "type": "string", "maxLength": 4000 },
+        "voices": { "type": "array", "items": { "$ref": "#/$defs/RecipeVoice" }, "maxItems": 100 }
+      }
+    },
+    "RecipeNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 500000 }
+      }
+    },
+    "RecipeMemory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["core", "notes"],
+      "properties": {
+        "core": { "description": "Markdown: MEMORY.md of the space.", "type": "string", "maxLength": 4400 },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/RecipeNote" }, "maxItems": 1000 }
+      }
+    },
+    "RecipeFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "text"],
+      "properties": {
+        "path": { "description": "Below the folder of its skill or automation.", "type": "string", "maxLength": 400 },
+        "text": { "type": "string", "maxLength": 500000 }
+      }
+    },
+    "RecipeSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "files"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/RecipeFile" }, "maxItems": 200 }
+      }
+    },
+    "RecipeAutomation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "automation"],
+      "properties": {
+        "slug": { "type": "string", "maxLength": 64 },
+        "automation": {
+          "description": "automation.json without accounts, provenance and approval.",
+          "$ref": "common.json#/$defs/JsonObject",
+          "x-maxSize": 64000
+        },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/RecipeFile" }, "maxItems": 200 }
+      }
+    },
+    "RecipePlugin": {
+      "description": "Where the owner can find it. An import fetches nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "source": { "type": "string", "maxLength": 500 },
+        "commit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "BotRecipe": {
+      "description": "A bot as one file, without a secret, an account or a permission.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "profile", "memory", "skills", "automations", "plugins", "gettingStarted"],
+      "properties": {
+        "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 1 },
+        "exportedAt": { "type": "integer", "minimum": 0 },
+        "profile": { "$ref": "#/$defs/RecipeProfile" },
+        "memory": { "$ref": "#/$defs/RecipeMemory" },
+        "skills": { "type": "array", "items": { "$ref": "#/$defs/RecipeSkill" }, "maxItems": 100 },
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/RecipeAutomation" }, "maxItems": 100 },
+        "plugins": { "type": "array", "items": { "$ref": "#/$defs/RecipePlugin" }, "maxItems": 100 },
+        "gettingStarted": { "description": "Markdown, for the owner.", "type": "string", "maxLength": 4000 },
+        "tools": {
+          "description": "The tools whose effects outside the bot may propose; the owner is asked for each.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 129 },
+          "maxItems": 100
+        }
+      }
+    }
+  }
+}

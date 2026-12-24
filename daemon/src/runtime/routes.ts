@@ -118,8 +118,8 @@ export function mountRoutes(p: Parts): void {
     {
       async prepare({ params, body }, c) {
         const threadId = params['id'] ?? '';
-        const { bot } = p.store().readTx((r) => threadOf(r, threadId, c.deviceId));
-        const { model } = await p.sources().bot(bot);
+        const { bot, space } = p.store().readTx((r) => threadOf(r, threadId, c.deviceId));
+        const { model } = await p.sources().bot(bot, space);
         const { writing } = model;
         if (writing === undefined) {
           if (body.choice === null) return 0;

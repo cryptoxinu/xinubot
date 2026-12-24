@@ -3,8 +3,9 @@ import { stringify } from 'yaml';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
 import { NotPlain, plainDocument } from '../plain-yaml.ts';
+import { MODES } from '../policy/settings.ts';
 import { isSlug } from './names.ts';
-import { MODES, type Rights } from './rights.ts';
+import type { Rights } from './rights.ts';
 
 /** What `BOT.yaml` says that the owner may change at once: the plain fields. */
 export interface BotFile {
@@ -18,7 +19,10 @@ export interface BotFile {
   /** The slug of the voice in which it talks with the owner. */
   voice: string;
   voices: VoiceOverride[];
+  /** The most with which something of this bot that nobody asked for may arrive. It only ever lowers (R-437). */
+  attention?: { most: Attention };
 }
+export type Attention = 'row' | 'card' | 'notify';
 export interface Look {
   colour: string;
   symbol: string;
@@ -42,6 +46,7 @@ export interface ReadBot {
 }
 
 export const DEFAULT_VOICE = 'owner-chat';
+const ATTENTION = /^(?:row|card|notify)$/;
 const MAX_NAME = 40;
 const MAX_ROLE = 100;
 const MAX_LIST = 100;
@@ -122,7 +127,7 @@ function lookIn(f: Fields): Look {
 
 const KEYS = [
   ...['name', 'look', 'avatar', 'role', 'spaces', 'primary', 'archived', 'model', 'mode', 'tools', 'voice'],
-  ...['voices', 'peers_readable'],
+  ...['voices', 'peers_readable', 'attention'],
 ];
 
 /** Throws `invalid_argument` with the name of the field. */
@@ -135,6 +140,7 @@ export function readBot(text: string): ReadBot {
   const picture = avatar?.has('picture') === true;
   if (picture && (avatar.has('symbol') || avatar.has('colour')))
     wrong('avatar', 'is a picture, or a symbol with its colour');
+  const attention = f.below('attention', ['most']);
   const mode = f.text('mode', /^/, 'ask');
   return {
     file: {
@@ -157,11 +163,14 @@ export function readBot(text: string): ReadBot {
         const slug = (key: string): string => o.text(key, /^[a-z0-9_][a-z0-9_-]{0,63}$/);
         return {
           space: slug('space'),
-          channel: slug('channel'),
+          channel: o.text('channel', /^(?:[a-z0-9_][a-z0-9_-]{0,63}|\*)$/),
           audience: slug('audience'),
           voice: slug('voice'),
         };
       }),
+      ...(attention.has('most')
+        ? { attention: { most: attention.text('most', ATTENTION) as Attention } }
+        : {}),
     },
     says: {
       spaces: f.list('spaces', MAX_LIST, slugAt),
@@ -187,7 +196,7 @@ function plainIn(text: string): unknown {
 
 /** The file of a new bot. What stands at its default is left out, so that a later default counts. */
 export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }, rights: Rights): string {
-  const { name, look, avatar, role = '', model, voice = DEFAULT_VOICE, voices = [] } = file;
+  const { name, look, avatar, role = '', model, voice = DEFAULT_VOICE, voices = [], attention } = file;
   const ref = (m: ModelRef): string => `${m.provider}/${m.model}`;
   const { fallback = [], ...named } = model ?? {};
   const roles = Object.entries(named).map(([role, m]): [string, string | string[]] => [role, ref(m)]);
@@ -201,6 +210,7 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
       ...(roles.length === 0 ? {} : { model: Object.fromEntries(roles) }),
       ...(voice === DEFAULT_VOICE ? {} : { voice: { conversation: voice } }),
       ...(voices.length === 0 ? {} : { voices }),
+      ...(attention === undefined ? {} : { attention }),
     }),
     { rights, archived: false },
   );

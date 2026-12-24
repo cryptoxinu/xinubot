@@ -83,6 +83,15 @@ export function lastChangeOf(r: Reader, path: string): LoggedChange | null {
   return row === undefined ? null : changeOf(r, row);
 }
 
+/** Where the text of a file has come from, in all its changes. */
+export const originsOf = (r: Reader, path: string): Origin[] =>
+  r
+    .prepare(
+      `SELECT DISTINCT c.origin FROM home_paths AS p JOIN home_changes AS c ON c.n = p.n WHERE p.path = ?`,
+    )
+    .all([path])
+    .map((x) => x['origin'] as Origin);
+
 const MAX_REWRITES = 1000;
 /** By change id or commit id. A commit from before a purge leads to its successor. */
 export function findChange(r: Reader, id: string): LoggedChange | null {

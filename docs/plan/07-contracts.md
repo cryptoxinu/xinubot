@@ -857,7 +857,7 @@ and the owner makes the click (R-105).
 | `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
 | `spaces/<space>/wiki/WIKI.md` | Markdown, owner text | the conventions of that space's wiki, at most 2,000 characters. The pages are rows in the database and no files (R-145) |
 | `spaces/<space>/sharing.yaml` | YAML, changed by the owner only | `kinds`: for `health`, `money`, `identity`, `address` and `other_people`, `told` (the default: a sensitive thing stays with the bot that was told) or `all` (R-293). Absent means `told` for all |
-| `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]` |
+| `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]`, `attention?` (`most`: `row`, `card` or `notify`; it can only lower how this bot's unasked cards arrive, R-437) |
 | `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
 | `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
 | `bots/<bot>/corrections.md` | Markdown, one line each | how the owner wants this bot to work, newest last; each line names its space and source |

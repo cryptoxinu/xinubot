@@ -105,6 +105,28 @@ test('home.what_is_refused', async (t) => {
   assert.equal(gitIn(h.root, 'rev-list', '--count', 'main'), '3');
 });
 
+test('home.taught_task: the owner changes a skill with no proposal, and its JSON files are checked', async (t) => {
+  const h = homeStart(t);
+  const seen: string[] = [];
+  const isJson = (path: string, text: string): { ok: true } | { ok: false; reason: string } => {
+    seen.push(path);
+    return text.startsWith('{') ? { ok: true } : { ok: false, reason: `${path} is no JSON` };
+  };
+  h.home.addCheck('**/skills/*/task.json', isJson);
+  h.home.addCheck('**/skills/*/sites/*.json', isJson);
+  for (const at of ['skills/invoices', 'bots/ada/skills/invoices']) {
+    const files = ['task.json', 'sites/shop.json'].map((name) => ({ path: `${at}/${name}`, text: '{}\n' }));
+    const info = await h.edit(...files, { path: `${at}/SKILL.md`, text: 'How.\n' });
+    assert.equal(info.paths.length, 3);
+    for (const { path } of files)
+      await assert.rejects(h.edit({ path, text: 'no' }), codeIs('invalid_argument'), path);
+  }
+  assert.equal(seen.length, 8);
+  const message = gitIn(h.root, 'log', '-1', '--format=%B', 'main');
+  assert.match(message, /^Xinu-Actor: owner:/m);
+  assert.doesNotMatch(message, /Xinu-Proposal/);
+});
+
 test('home.part_of_a_transaction', (t) => {
   const h = homeStart(t);
   const change: HomeChange = {

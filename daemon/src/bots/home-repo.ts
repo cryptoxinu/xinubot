@@ -409,8 +409,16 @@ export class Home implements HomeRepo {
 const formOf = (glob: string): RegExp =>
   new RegExp(
     `^${glob
-      .split(/(\*\*|\*)/)
-      .map((p) => (p === '**' ? '.*' : p === '*' ? '[^/]*' : p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+      .split(/(\*\*\/|\*\*|\*)/)
+      .map((p) =>
+        p === '**/'
+          ? '(?:.*/)?'
+          : p === '**'
+            ? '.*'
+            : p === '*'
+              ? '[^/]*'
+              : p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'),
+      )
       .join('')}$`,
   );
 

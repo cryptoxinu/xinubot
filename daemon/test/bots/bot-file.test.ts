@@ -60,6 +60,8 @@ test('bot.caps_and_schema', async (t) => {
     refused('name: A\nmodel:\n  primary: justaname\n', 'model.primary');
     refused('name: A\nlook: { colour: red, symbol: star }\n', 'look.colour');
     refused('role: A role\n', 'name');
+    refused('name: A\nattention: { most: call }\n', 'attention.most');
+    refused('name: A\nattention: { quiet: 22:00 }\n', 'attention.quiet');
     refused('- a list\n', 'the file');
   });
 
@@ -67,6 +69,7 @@ test('bot.caps_and_schema', async (t) => {
     const file = {
       ...{ name: 'Ada: "the first"', role: 'Reads # and writes', voice: 'dry' },
       model: { writing: { provider: 'cloud', model: 'big/one' }, fallback: [] },
+      attention: { most: 'row' as const },
     };
     const text = writeBot(file, RIGHTS);
     const { file: found, says } = readBot(text);

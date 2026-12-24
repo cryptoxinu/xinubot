@@ -87,7 +87,7 @@ export class Sessions {
     const s = sources();
     const [owner, identity, memory, indexes] = await Promise.all([
       s.owner(),
-      s.bot(bot),
+      s.bot(bot, space),
       s.memory(bot, space),
       s.indexes(bot, space),
     ]);

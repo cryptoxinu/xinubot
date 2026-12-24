@@ -14,7 +14,7 @@ export interface BotModel {
 export interface PromptSources {
   tools(bot: string): { core: Tool[]; pinned: Tool[] };
   owner(): Promise<{ profile: string; standing: string }>;
-  bot(slug: string): Promise<{ soul: string; voiceCard: string; model: BotModel }>;
+  bot(slug: string, space: string): Promise<{ soul: string; voiceCard: string; model: BotModel }>;
   memory(bot: string, space: string): Promise<{ memory: string; spaceIndex: string }>;
   indexes(bot: string, space: string): Promise<{ skills: string; connectors: string }>;
   volatile(i: {

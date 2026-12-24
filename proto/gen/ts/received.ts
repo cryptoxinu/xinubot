@@ -2267,6 +2267,73 @@ export interface BackupKeepParams {
   keep: boolean;
 }
 
+/** A voice for messages to an audience; a channel of * is any. */
+export interface RecipeVoice {
+  space: string;
+  channel: string;
+  audience: string;
+  voice: string;
+}
+
+export interface RecipeLook {
+  colour: string;
+  symbol: string;
+}
+
+export interface RecipeProfile {
+  name: string;
+  role?: string;
+  look?: RecipeLook;
+  soul: string;
+  voices?: RecipeVoice[];
+}
+
+export interface RecipeNote {
+  name: string;
+  text: string;
+}
+
+export interface RecipeMemory {
+  core: string;
+  notes: RecipeNote[];
+}
+
+export interface RecipeFile {
+  path: string;
+  text: string;
+}
+
+export interface RecipeSkill {
+  name: string;
+  files: RecipeFile[];
+}
+
+export interface RecipeAutomation {
+  slug: string;
+  automation: JsonObject;
+  files?: RecipeFile[];
+}
+
+/** Where the owner can find it. An import fetches nothing. */
+export interface RecipePlugin {
+  name: string;
+  source: string;
+  commit?: string;
+}
+
+/** A bot as one file, without a secret, an account or a permission. */
+export interface BotRecipe {
+  schemaVersion: number;
+  exportedAt?: number;
+  profile: RecipeProfile;
+  memory: RecipeMemory;
+  skills: RecipeSkill[];
+  automations: RecipeAutomation[];
+  plugins: RecipePlugin[];
+  gettingStarted: string;
+  tools?: string[];
+}
+
 export type EventFrame =
   | (EventFields & { type: "thread.created"; payload: ThreadChanged })
   | (EventFields & { type: "thread.updated"; payload: ThreadChanged })
@@ -2760,6 +2827,16 @@ export interface ReceivedTypes {
   "LossList": LossList;
   "BackupConfigureParams": BackupConfigureParams;
   "BackupKeepParams": BackupKeepParams;
+  "RecipeVoice": RecipeVoice;
+  "RecipeLook": RecipeLook;
+  "RecipeProfile": RecipeProfile;
+  "RecipeNote": RecipeNote;
+  "RecipeMemory": RecipeMemory;
+  "RecipeFile": RecipeFile;
+  "RecipeSkill": RecipeSkill;
+  "RecipeAutomation": RecipeAutomation;
+  "RecipePlugin": RecipePlugin;
+  "BotRecipe": BotRecipe;
   "EventFrame": EventFrame;
   "LiveFrame": LiveFrame;
   "CardRecord": CardRecord;

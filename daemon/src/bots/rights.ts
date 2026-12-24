@@ -1,11 +1,9 @@
 import type { Json, Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { primaryKeys } from '../policy/bot-items.ts';
-import { FIRST_BOT, toolsOf } from '../policy/settings.ts';
+import { FIRST_BOT, modeOf, toolsOf } from '../policy/settings.ts';
 import { botItemCounts, findItem } from '../policy/signed-items.ts';
 import { SPACES, isSlug, isSpace } from './names.ts';
-
-export const MODES = ['read_only', 'ask', 'run_everything'] as const;
 
 /** What the owner has signed that a bot may do. */
 export interface Rights {
@@ -56,13 +54,6 @@ export function rightsOf(r: Reader, bot: string): Rights {
     pinned: strings(counting(r, bot, 'pinned')),
     peers: strings(counting(r, bot, 'peers')),
   };
-}
-
-/** `ask` until the owner signs another. A mode that only takes away needs no signature to hold. */
-export function modeOf(r: Reader, bot: string): Mode {
-  const item = findItem(r, 'bot_permission', rightKey(bot, 'mode'));
-  const mode = MODES.find((m) => m === item?.value) ?? 'ask';
-  return mode === 'run_everything' && item?.trust !== 'in_force' ? 'ask' : mode;
 }
 
 /** The one bot that is there for everything: the last that the owner made so, else the first. */

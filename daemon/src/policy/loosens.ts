@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { FIRST_BOT, isLocalOnlyKey, isSetting } from './settings.ts';
+import { FIRST_BOT, isLocalOnlyKey, isSetting, MODES } from './settings.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
@@ -74,8 +74,7 @@ function isLooser({ kind, key, value: after }: Change, before: unknown): boolean
   return true;
 }
 
-const MODES: readonly unknown[] = ['read_only', 'ask', 'run_everything'];
-const modeRank = (mode: unknown): number => MODES.indexOf(mode ?? 'ask');
+const modeRank = (mode: unknown): number => (MODES as readonly unknown[]).indexOf(mode ?? 'ask');
 /** Unset, a mode is `ask` and a list is empty, but for the first bot, which may ask for the use of any tool. */
 function isLooserBot(key: string, before: unknown, after: Json): boolean {
   if (key.endsWith('.mode')) return modeRank(after) > modeRank(before);

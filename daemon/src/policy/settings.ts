@@ -1,3 +1,4 @@
+import type { Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { findItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
@@ -33,6 +34,15 @@ export function toolsOf(r: Reader, bot: string): string[] | null {
   if (item === null) return bot === FIRST_BOT ? null : [];
   const { value, trust } = item;
   return trust !== false && Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
+}
+
+/** From the least to the most. */
+export const MODES = ['read_only', 'ask', 'run_everything'] as const;
+/** `ask` until the owner signs another. A mode that only takes away needs no signature to hold. */
+export function modeOf(r: Reader, bot: string): Mode {
+  const item = findItem(r, 'bot_permission', `${bot}.mode`);
+  const mode = MODES.find((m) => m === item?.value) ?? 'ask';
+  return mode === 'run_everything' && item?.trust !== 'in_force' ? 'ask' : mode;
 }
 
 /** `<tool>`, `<tool>.<operation>`, or `mcp:<server>` for every tool of that server. */
