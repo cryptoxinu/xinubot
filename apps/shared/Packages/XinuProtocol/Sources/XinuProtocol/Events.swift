@@ -537,6 +537,54 @@ public struct Withheld: Codable, Sendable, Equatable {
   }
 }
 
+/// What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.
+public struct HouseNow: Codable, Sendable, Equatable {
+  public var parts: [HousePartNow]
+  public var line: String
+  public var on: Int
+  public var again: Bool?
+
+  public init(parts: [HousePartNow], line: String, on: Int, again: Bool? = nil) {
+    self.parts = parts
+    self.line = line
+    self.on = on
+    self.again = again
+  }
+}
+
+public struct HousePartNow: Codable, Sendable, Equatable {
+  public var id: PartId
+  public var reach: HouseReach
+  public var since: Millis
+  public var state: [HouseState]
+  public var asked: HouseSetting?
+
+  public init(id: PartId, reach: HouseReach, since: Millis, state: [HouseState], asked: HouseSetting? = nil) {
+    self.id = id
+    self.reach = reach
+    self.since = since
+    self.state = state
+    self.asked = asked
+  }
+}
+
+/// Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.
+public struct HouseChanged: Codable, Sendable, Equatable {
+  public var parts: [PartId]?
+  public var rooms: [RoomId]?
+  public var groups: [HouseGroupId]?
+  public var links: [HouseLinkId]?
+  public var candidates: [String]?
+
+  public init(parts: [PartId]? = nil, rooms: [RoomId]? = nil, groups: [HouseGroupId]? = nil, links: [HouseLinkId]? = nil, candidates: [String]? = nil) {
+    self.parts = parts
+    self.rooms = rooms
+    self.groups = groups
+    self.links = links
+    self.candidates = candidates
+  }
+}
+
 public struct EventFrame: Codable, Sendable, Equatable {
   public var seq: Int
   public var threadId: ThreadId?
@@ -583,10 +631,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case withheld(Withheld)
+    case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
     case vaultChanged(VaultChanged)
     case vaultRemoved(VaultRemoved)
-    case withheld(Withheld)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -626,10 +675,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .withheld: "withheld"
+      case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
       case .vaultChanged: "vault.changed"
       case .vaultRemoved: "vault.removed"
-      case .withheld: "withheld"
       case .unknown(let tag, _): tag
       }
     }
@@ -690,10 +740,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
+    case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
     case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
     case "vault.removed": self.payload = .vaultRemoved(try values.decode(VaultRemoved.self, forKey: .payload))
-    case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -741,10 +792,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .withheld(let value): try values.encode(value, forKey: .payload)
+    case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)
     case .vaultChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultRemoved(let value): try values.encode(value, forKey: .payload)
-    case .withheld(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }
@@ -761,12 +813,14 @@ public struct LiveFrame: Codable, Sendable, Equatable {
   public enum Payload: Sendable, Equatable {
     case messageDelta(MessageDelta)
     case stateChanged(OwnerStateEntry)
+    case houseNow(HouseNow)
     case unknown(String, JSONValue)
 
     public var tag: String {
       switch self {
       case .messageDelta: "message.delta"
       case .stateChanged: "state.changed"
+      case .houseNow: "house.now"
       case .unknown(let tag, _): tag
       }
     }
@@ -790,6 +844,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     switch tag {
     case "message.delta": self.payload = .messageDelta(try values.decode(MessageDelta.self, forKey: .payload))
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
+    case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -802,6 +857,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     switch payload {
     case .messageDelta(let value): try values.encode(value, forKey: .payload)
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
+    case .houseNow(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

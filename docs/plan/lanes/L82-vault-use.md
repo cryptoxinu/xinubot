@@ -38,6 +38,28 @@ Only these. Do not load the rest of the plan.
   snapshot), L06 (`registerSubjectRule`, `registerHelperGated`, the floor list), L08 (`AuthorityVerifying`), L81
   (`ChoiceControl`, `VaultKeys`), L50 (the file worker), L20a (the frozen message)
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The vault holds items as envelopes that only the helper opens, and the daemon has no operation that gives a value out | `daemon/src/vault/`, `vault.seal`, `vault.settle`, `vault.put_back`, `vault.forget` in `proto/schema/helper.json` | Every way out is new with this lane: `vault.offer`, `vault.release`, `vault.run_end` (L82a) and `vault.scrub` (L82b). None exists to be worked round |
+| Every risk that a tool's facts state is a floor at once, whatever the mode and the grants; `credential_release` is one of the built risks, and `registerHelperGated` marks what the helper checks again | `daemon/src/policy/floor.ts`, `types.ts`, `registries.ts` | The facts of `vault use` state `credential_release` for "Ask me", for a new place and for a bot that is not named, and do not state it where the owner's signed choice covers this place and this bot: that is how rule 4 passes without a card. The helper decides again by rule 1, and its answer wins over what the daemon stated |
+| `runs.origin` is written by the engine for every run | `daemon/src/engine/types.ts` (R-491) | Rule 9 is right as it stands |
+| The card kind `approval` is built, and an approval is answered with a signature of the device | `proto/schema/cards.json`, `daemon/src/policy/routes.ts` | Rule 14 uses it. No card kind is added |
+| The redactor runs on every tool result before the store | `daemon/src/redact/` | Rule 33 puts `vault.scrub` before it, for a run that used an item, and changes nothing for other runs |
+| The vault's keys and screens (L81a), the browser and its fill (L17, L18a) and the sinks' lanes (L18b, L20a, L50) are not merged | | Both slices open after them and read their code then |
+
+The brief is right as it stands in every rule. It gains only the two tests through the whole daemon.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| One login made for the test at a site he picks, and his Face ID at the gate's row | Gate of L82a | The gate is run against L16's fixture web alone, and says so |
+| Nothing else. Whether a bot may use a thing is asked on the card at the moment of the first use, never before | | |
+
 ## In scope
 
 - **L82a.** The tool `vault` with `find` and `use` for a page; `vault.release` in the helper with every check of
@@ -213,6 +235,7 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 | `burst.notice` | integration | 11 releases in an hour: one notice, none refused; 40 more: no second notice that day |
 | `log.rows` | integration | Each outcome writes one row with no value; a purge removes them |
 | `scan.recorded_run` | journey | A canary used on a page: 0 hits in prompts, events, logs, blobs, the database, pictures and crash text |
+| `daemon.vault_use` | whole daemon | The daemon as `modules.ts` starts it, with the real helper of a test build, L16's fixture web and the fake provider: a bot is asked to sign in at a site whose login is kept; one card comes, one signature releases, and the page is signed in; "Always at" that site is signed and the next run fills with no card; the same item at a second site asks; the choice is taken back in the middle of a run and the next use asks; the provider saw no value in any request |
 
 **L82b**
 
@@ -225,6 +248,7 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 | `scrub.after_use` (ST-212) | integration | A page, a tool result, a download and a picture that show the value back, in six spellings: none reaches a model or a store |
 | `scrub.cost` | bench | Rule 38 |
 | `canary.everywhere` | journey | L80's test with every way out of this lane |
+| `daemon.vault_sinks` | whole daemon | The daemon as `modules.ts` starts it, with the real helper of a test build: one item goes into a request of the fake service, into a command's standard input, into a message of the fake mail service after its card, and into the field of a file; each place received the value, every stored row and every request to the provider holds the stand-in, and a page that shows the value back is scrubbed before it is stored |
 
 ## Gate
 

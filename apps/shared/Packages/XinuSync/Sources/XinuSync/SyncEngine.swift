@@ -471,7 +471,8 @@ public actor SyncEngine {
     case .messageDelta(let delta):
       if let thread = frame.threadId { await live.add(delta, thread: thread) }
     case .stateChanged(let entry): try await store.applyState([entry])
-    case .unknown: break
+    // What the house is now goes to who looks at it, and to no table. The rooms of the phone come with L92i.
+    case .houseNow, .unknown: break
     }
   }
 

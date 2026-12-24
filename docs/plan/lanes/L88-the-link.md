@@ -20,7 +20,7 @@ by itself; the owner can choose which one, from either app or at the host, and n
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L88a, the link with the free relay | 1 | E22, L02, L08, L09a | 1 to 12 | first list | rows a | "Gate, L88a" |
+| L88a, the link with the free relay | 1 | E22, L02, L08, L09a | 1 to 12, 23 | first list | rows a | "Gate, L88a" |
 | L88b, our relay, the switch, going over by itself | 1 | L88a | 13 to 22 | second list | rows b | "Gate, L88b" |
 
 ## Read first
@@ -86,6 +86,7 @@ worked out from a code.
 | 10 | **"Local Network"** is asked for with the purpose text of R-359. A no changes the way and nothing else. |
 | 11 | **"Isolate"** in Xinu Host's menu ends `xinu-link` and keeps it off, over restarts too, until it is switched on there (SEC-129). |
 | 12 | **Logs** hold counts and states. No address, key, path or size, also when the library itself would write one. |
+| 23 | **A further Mac is dialled by the host** (R-519). An offer that a device with an approval key posted to `/devices/enrol` carries `link`: the new Mac's link key and where it can be dialled. While that offer is open, and for the pairing routes only, the key is on the list of rule 3 as the temporary key of rule 7 is, and `xinu-link` dials it once. With the choice "Our relay only" it dials on the local network and through our relay and never through the free one; when it cannot reach the Mac the enrolment answers `unreachable`, and the approving device says the one thing to do. A key from an offer that was not signed by an approving device is never dialled. After the match the Mac dials the host as every device does, and its temporary entry is gone. |
 
 ### L88b
 
@@ -123,6 +124,7 @@ relays.
 | a | `link.nothing_readable` | integration | ST-230 with its two controls |
 | a | `link.strangers` | integration | Rule 3; ST-232, the packets of the published faults included |
 | a | `link.revoked`, `link.code_key` | integration | Rules 5 and 7; ST-233 |
+| a | `link.offered_mac` | integration | Rule 23: an offer signed by an approving device is dialled once and reaches the pairing routes only; an unsigned one and an expired one are never dialled; with "Our relay only" no packet goes to the free relay; an unreachable Mac gives `unreachable` and no listed key stays |
 | a | `link.sandbox`, `link.killed` | integration, macOS | Rule 2: no file of the owner opens; back within 2 seconds |
 | a | `link.files` | integration | Rule 6: 25 MB and 50 MB each way, whole, under 50 MB of memory |
 | a | `link.logs` | integration | Rule 12, against planted addresses and keys |
