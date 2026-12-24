@@ -42,6 +42,8 @@ export interface Request {
   subject: { kind: 'write' } | { kind: 'kept'; text: string } | null;
   length: number;
   ends: 'body_only' | 'as_own_last' | 'as_examples';
+  /** The owner writes to these people without capitals, whatever the card says. */
+  small?: boolean;
   brief: string;
   points: readonly string[];
   approved: readonly Claim[];
@@ -60,8 +62,15 @@ const ENDS: Readonly<Record<Request['ends'], string>> = {
 const CORRECTED =
   'How the owner changed your last drafts in this voice. Write this one so that it needs no such change. Their facts, names and figures belong to those messages and never to this one.';
 
-export const firstName = (name: string | undefined): string | null =>
-  /^(?:(?:mr|mrs|ms|dr|prof)\.?\s+)?([\p{L}][\p{L}'’-]*)/iu.exec(name?.trim() ?? '')?.[1] ?? null;
+const TITLE = /^(?:mr|mrs|ms|miss|dr|prof|professor|herr|frau|madame|monsieur|señora?)\.?\s+(?=\p{L})/iu;
+/** What a greeting calls somebody: the first name, or the title and the last one where the owner knows them by that. */
+export function firstName(name: string | undefined): string | null {
+  const whole = name?.trim() ?? '';
+  const title = TITLE.exec(whole)?.[0].trim();
+  const names = whole.slice(title?.length ?? 0).match(/\p{L}[\p{L}'’-]*/gu) ?? [];
+  if (title === undefined) return /^\p{L}/u.test(whole) ? (names[0] ?? null) : null;
+  return `${title} ${names.at(-1) ?? ''}`;
+}
 const reader = (r: Recipient): string =>
   `${firstName(r.name) ?? 'name not known'} (${[r.audience?.replaceAll('_', ' ') ?? 'relation not known', ...(r.kind === 'to' ? [] : [r.kind])].join(', ')})`;
 const numbered = (items: readonly string[]): string =>
@@ -87,7 +96,7 @@ export function requestOf(q: Request): string {
           `SUBJECT ${q.subject.kind === 'write' ? 'write one' : `${quoted(q.subject.text)} (not to be changed)`}`,
         ]),
     `LENGTH about ${q.length} words`,
-    `OPEN-CLOSE ${ENDS[q.ends]}`,
+    `OPEN-CLOSE ${ENDS[q.ends]}${q.small === true ? ' Sentences begin with a small letter, as there.' : ''}`,
     `BRIEF ${quoted(q.brief)}`,
     ...(points.length === 0 ? [] : [`POINTS${numbered(points)}`]),
     ...(q.verbatim.length === 0 ? [] : [`VERBATIM${numbered(q.verbatim)}`]),

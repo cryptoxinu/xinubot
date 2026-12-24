@@ -75,7 +75,8 @@ test('style.live: a machine that writes like one fails, and so does one that inv
       says(`I hope this message finds you well! ${goodFor(s)} Let me know if you have any questions!`, s),
     { most },
   );
-  assert.deepEqual([slop.r.first, slop.r.clean, passed(slop.r)], [0, 0, false], table([slop.r]));
+  // What code can mend is mended, so the card may be fine. The model that needed it is not.
+  assert.deepEqual([slop.r.first, passed(slop.r)], [0, false], table([slop.r]));
   const invents = await write(t, (s) => says(`${goodFor(s)} It costs 9,317 dollars.`, s), { most });
   assert.equal(invents.r.invented, most, table([invents.r]));
   const broke = await write(t, (s) => says(goodFor(s), s), { cap: 20_000 });

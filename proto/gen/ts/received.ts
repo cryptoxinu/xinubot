@@ -1316,7 +1316,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "unknown";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "unknown";
 
 export interface RecipientName {
   handle: string;

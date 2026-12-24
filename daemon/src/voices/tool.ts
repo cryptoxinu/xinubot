@@ -4,6 +4,7 @@ import type { Store } from '../store/index.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
+import { flagsOf } from './card.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { Ambiguous } from './who.ts';
 
@@ -130,7 +131,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       content: facts(
         {
           ...{ draftId: d.id, cardId: d.cardId, rev: d.rev, voice: d.voice, voiceReason: d.voiceReason },
-          ...{ flags: d.context.flags, missing: d.context.missing },
+          ...{ flags: flagsOf(d).flags, missing: d.context.missing },
           lint: passed ? 'passed' : failures.map(({ rule, found, want }) => ({ rule, found, want })),
           ...(a.intent === 'send_if_allowed' ? { notSent: { code: 'needs_approval' } } : {}),
           note: 'The owner sees it on a card and sends it there. Ask them for what is missing.',

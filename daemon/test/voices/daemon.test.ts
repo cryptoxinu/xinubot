@@ -26,14 +26,16 @@ const WANTS: Record<string, JsonObject> = {
     subject: 'The plan',
   },
 };
+WANTS['keys'] = { ...WANTS['Nora'], brief: 'bring the spare keys' };
 WANTS['cinema'] = { ...WANTS['Nora'], brief: 'cinema on Saturday, does it suit' };
 /** What the model writes: at first in the words of a machine. */
-const WRITES: [about: string, first: string, better: string][] = [
+const WRITES: [about: string, first: string, better: string | null][] = [
   [
     'late tonight',
     "I hope this message finds you well! I wanted to reach out to let you know that I'm running late — I'll be there by eight.",
     "I'm running late tonight, sorry. I'll be there by eight.",
   ],
+  ['spare keys', 'I hope this finds you well! bring the spare keys please', null],
   ['cinema', "Cinema on Saturday? Sorry, it's short notice.", 'cinema on Saturday? does it suit'],
   [
     'the plan comes',
@@ -46,7 +48,9 @@ function answers(seen: Seen): Turn {
   if (isWriting(seen)) {
     const [, first = '', better = ''] =
       WRITES.find(([about]) => /^BRIEF .*$/m.exec(text)?.[0].includes(about)) ?? [];
-    return says(JSON.stringify({ text: /^DRAFT /m.test(text) ? better : first, missing: [] }));
+    const answer = /^DRAFT /m.test(text) ? better : first;
+    // Without a better one the model has nothing to give but talk.
+    return says(answer === null ? 'Of course!' : JSON.stringify({ text: answer, missing: [] }));
   }
   const last = seen.blocks.at(-1);
   const wanted = Object.keys(WANTS).findLast((word) => last?.text?.includes(word));
@@ -122,6 +126,15 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
     0,
     'and nobody was asked',
   );
+
+  // No second text comes. It is asked for once more, and the client asks twice each time for the form it wants. Then
+  // code takes out what it can, and the card says what it is.
+  const writings = written(again).length;
+  const rough = await ask(again, 'Ask my friend Nora to bring the spare keys.', 'personal');
+  assert.equal(written(again).length - writings, 1 + 2 * 2);
+  assert.equal(rough.text, 'bring the spare keys please');
+  assert.ok(rough.flags.includes('rough'), JSON.stringify(rough.flags));
+  assert.match(JSON.stringify(rough.notes), /This is a rough draft/);
 
   // Another space knows nothing of it. Whoever is not known gets its neutral voice, and one tap says who they are.
   const plan = await ask(again, 'Write to Priya that the plan comes on Friday.', 'work');

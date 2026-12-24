@@ -8,6 +8,8 @@ import { revisionOf, schemaOf } from './prompt.ts';
 import type { LintFailure } from './types.ts';
 
 const MOST_MS = 60_000;
+/** With less time than this no model answers, and asking costs money. */
+const LEAST_MS = 5_000;
 /** Tokens beside the message itself: the form around it, and what some models think before they write. */
 const ROOM = 700;
 const TOKENS_A_WORD = 1.6;
@@ -28,7 +30,9 @@ export interface WriteAsk {
   prefix: string;
   request: string;
   /** The first text and what is wrong with it, for the one revision. */
-  revise?: { draft: string; failures: readonly LintFailure[] };
+  revise?: { draft: string; failures: readonly LintFailure[]; again?: true };
+  /** By the clock's `elapsed`: when it is of no use any more. */
+  until?: number;
   withSubject: boolean;
   /** The words that are wanted. */
   length: number;
@@ -39,7 +43,10 @@ export interface Written {
   missing: string[];
   model: ModelRef;
 }
-export type Outcome = ({ ok: true } & Written) | { ok: false; code: ErrorCode; why: string };
+export type Outcome =
+  | ({ ok: true } & Written)
+  /** `twice`: it has been asked for once more already. */
+  | { ok: false; code: ErrorCode; why: string; twice?: true };
 
 /** The one call that writes: without tools, without memory and without anything a bot said before. */
 export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): Promise<Outcome> {
@@ -51,11 +58,14 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     q.request,
     ...(q.revise === undefined ? [] : [revisionOf(q.revise.draft, q.revise.failures)]),
   ];
+  const key = `${q.key}${q.revise === undefined ? '' : q.revise.again === true ? ':fix2' : ':fix'}`;
   // An answer that has not the form is asked for once more, and no third time.
   for (const attempt of ['', ':again']) {
-    gate.step = { runId: q.runId, stepId: `${q.key}${q.revise === undefined ? '' : ':fix'}${attempt}` };
+    const left = Math.min(MOST_MS, (q.until ?? Infinity) - p.clock.elapsed());
+    if (left < LEAST_MS) return { ok: false, code: 'timeout', why: 'there was no time left for it' };
+    gate.step = { runId: q.runId, stepId: `${key}${attempt}` };
     const stop = new AbortController();
-    const timer = p.clock.setTimer(MOST_MS, () => stop.abort());
+    const timer = p.clock.setTimer(left, () => stop.abort());
     let said = '';
     let model = chain[0];
     try {
@@ -85,12 +95,12 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     }
     // A request that is cut off ends without a word.
     signal.throwIfAborted();
-    if (stop.signal.aborted)
-      return { ok: false, code: 'timeout', why: 'the model did not answer in a minute' };
+    if (stop.signal.aborted) return { ok: false, code: 'timeout', why: 'the model did not answer in time' };
     const found = readAnswer(said, q.withSubject);
     if (found !== null && model !== undefined) return { ok: true, ...found, model };
   }
-  return { ok: false, code: 'tool_failed', why: 'the model did not answer in the form that was asked for' };
+  const why = 'the model did not answer in the form that was asked for';
+  return { ok: false, code: 'tool_failed', why, twice: true };
 }
 
 /** What a model answered is data of an unknown maker: it has the form, or it is none. */

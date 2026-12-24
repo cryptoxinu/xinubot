@@ -105,6 +105,7 @@ const contractions: Rule = (c) => {
   return [];
 };
 
+export const CAPITAL = 'a capital at the beginning of a sentence';
 const punctuation: Rule = (c) => {
   const f = c.voice.features;
   const hits: Hit[] = [];
@@ -142,29 +143,31 @@ const punctuation: Rule = (c) => {
     hits.push(
       ...starts
         .filter((x) => /\p{Ll}/u.test(x.letter))
-        .map((x) => at(c.bodyFrom + x.s.from, x.word, 'a capital at the beginning of a sentence')),
+        .map((x) => at(c.bodyFrom + x.s.from, x.word, CAPITAL)),
     );
   else if (starts.filter((x) => /\p{Lu}/u.test(x.letter)).length > starts.length / 2)
     hits.push(whole(c, 'small letters at the beginning of sentences', starts[0]?.word ?? ''));
   return hits;
 };
 
+export const NO_GREETING = 'no greeting';
+export const NO_CLOSING = 'no sign-off';
 const ends: Rule = (c) => {
   if (!c.hasMeasure) return [];
   const own = { opens: openingOf(c.text), closes: closingOf(c.text) };
   const [opens, closes] = c.opensThread
     ? [openingForms(c.voice.features.greeting), closingForms(c.voice.features.signOff)]
     : habits(c);
-  const check = (part: 'opens' | 'closes', what: string, forms: readonly string[] | null): Hit[] => {
+  const check = (part: 'opens' | 'closes', forms: readonly string[] | null): Hit[] => {
     if (forms === null) return [];
     const there = own[part];
-    const none = forms.every((f) => f === '');
+    const [what, none] =
+      part === 'opens' ? (['greeting', NO_GREETING] as const) : (['sign-off', NO_CLOSING] as const);
     if (there === null)
       return forms.includes('') || forms.length === 0
         ? []
-        : [whole(c, `${what} as the owner writes it: ${shown(forms)}`, `no ${what}`)];
-    if (forms.length === 0 || none)
-      return [{ found: there.text, at: [there.from, there.to], want: `no ${what}` }];
+        : [whole(c, `${what} as the owner writes it: ${shown(forms)}`, none)];
+    if (forms.every((f) => f === '')) return [{ found: there.text, at: [there.from, there.to], want: none }];
     return forms.includes(there.form)
       ? []
       : [
@@ -175,7 +178,7 @@ const ends: Rule = (c) => {
           },
         ];
   };
-  return [...check('opens', 'greeting', opens), ...check('closes', 'sign-off', closes)];
+  return [...check('opens', opens), ...check('closes', closes)];
 };
 const shown = (forms: readonly string[]): string =>
   [...new Set(forms.filter((f) => f !== ''))].map((f) => `"${f.replaceAll('\n', ' / ')}"`).join(' or ');

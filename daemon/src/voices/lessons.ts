@@ -100,7 +100,10 @@ export function takenOut({ draft, final }: Pick<Correction, 'draft' | 'final'>):
 
 const quoted = (s: readonly string[]): string => `"${cutTo(s.join(' ').replaceAll('"', "'"), MOST_WORDS)}"`;
 function shownOf(c: Correction): string[] {
-  if (c.said !== undefined) return [`Of a draft the owner said: ${quoted([c.said])}`];
+  const said = c.said === undefined ? [] : [`Of a draft the owner said: ${quoted([c.said])}`];
+  return [...said, ...changeIn(c)];
+}
+function changeIn(c: Correction): string[] {
   if (c.final === undefined) return [];
   const { was, is } = changedSentences(c.draft, c.final);
   if (is.length === 0 && was.length === 0) return [];
@@ -124,7 +127,10 @@ export function lessonsFrom(corrections: readonly Correction[], handles: readonl
   const words = newest?.final === undefined ? null : profileOf(newest.final);
   const ratio =
     newest === undefined || words === null ? 1 : words.words / Math.max(1, wordsOf(newest.draft).length);
-  const shown = ordered.flatMap((c) => shownOf(c).map((line) => ({ c, line }))).slice(0, MOST_SHOWN);
+  const shown = ordered
+    .map((c) => ({ c, lines: shownOf(c) }))
+    .filter(({ lines }) => lines.length > 0)
+    .slice(0, MOST_SHOWN);
   return {
     features(f) {
       const next = { ...f, ...habits };
@@ -156,7 +162,7 @@ export function lessonsFrom(corrections: readonly Correction[], handles: readonl
     },
     taken: [...new Set(ordered.flatMap(takenOut))].slice(0, MOST_TAKEN),
     length: ratio > 0.8 && ratio < 1.25 ? 1 : Math.min(1.6, Math.max(0.4, ratio)),
-    shown: shown.map((s) => s.line),
+    shown: shown.flatMap((s) => s.lines),
     texts: shown
       .flatMap(({ c }) => [c.said, c.final, c.tainted ? undefined : c.draft])
       .filter((s) => s !== undefined),

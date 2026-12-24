@@ -88,7 +88,8 @@ export function profileOf(text: string): FeatureProfile {
     lower: starts.length > 0 && starts.filter((c) => /\p{Ll}/u.test(c)).length > starts.length / 2,
   };
 }
-function bodyWithin(text: string): { body: string; from: number } {
+/** What stands between the greeting and the end. */
+export function bodyWithin(text: string): { body: string; from: number } {
   const from = openingOf(text)?.to ?? 0;
   const to = closingOf(text)?.from ?? text.length;
   return to <= from ? { body: text, from: 0 } : { body: text.slice(from, to), from };

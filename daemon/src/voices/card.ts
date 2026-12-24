@@ -1,6 +1,16 @@
 import type { DraftCard, Json, SendTarget } from '@xinu/proto';
 import { grantMaySend } from './grant-may-send.ts';
-import type { Draft } from './types.ts';
+import type { Draft, DraftContext } from './types.ts';
+
+const ROUGH: DraftContext['notes'][number] = {
+  flag: 'rough',
+  text: 'This is a rough draft. It may not sound like you yet, so read it before you use it.',
+};
+/** With what the lint found, for as long as the text is the model's. */
+export const flagsOf = ({ context: c, lint }: Draft): Pick<DraftContext, 'flags' | 'notes'> =>
+  c.untouched && lint.rough
+    ? { flags: ['rough', ...c.flags], notes: [ROUGH, ...c.notes] }
+    : { flags: c.flags, notes: c.notes };
 
 /** What the owner sees of a draft. The words of a voice's rules stay here; only what was found in this text goes along. */
 export function cardBody(d: Draft, text: string, choices: string[]): DraftCard {
@@ -21,8 +31,7 @@ export function cardBody(d: Draft, text: string, choices: string[]): DraftCard {
     ...{
       withSignature: d.withSignature,
       language: d.language,
-      flags: c.flags,
-      notes: c.notes,
+      ...flagsOf(d),
       claims: d.claims,
     },
     ...{ voice: d.voice, voiceVersion: d.voiceVersion, voiceReason: d.voiceReason },

@@ -122,14 +122,17 @@ const FORMS: readonly Form[] = [
       return [`n:${n}`];
     },
   ],
-  ['month', new RegExp(`\\b${MONTH}\\b`, 'giu'), (m) => (isMonth(m[0]) ? [`m:${month(m[0])}`] : null)],
+  ['month', new RegExp(`\\b${MONTH}\\b`, 'giu'), (m) => (isMonth(m) ? [`m:${month(m[0])}`] : null)],
   ['weekday', WEEKDAY, (m) => (isDay(m[0]) ? [`w:${(m[1] ?? '').toLowerCase()}`] : null)],
 ];
 /** Rounded, as three times a tenth is not three tenths for a machine. */
 const scaled = (digits: string, scale: string | undefined): number =>
   Math.round(valueOf(digits) * (scale === undefined ? 1 : (LARGE[scale.toLowerCase()] ?? 1)) * 1e6) / 1e6;
-/** "may" and "march" are words too, and "sat" and "sun". */
-const isMonth = (s: string): boolean => /^\p{Lu}/u.test(s) || !/^(?:may|march|mar|dec|jan)$/i.test(s);
+/** "may" and "march" are words too, and "sat" and "sun". "May we" asks for something. */
+const isMonth = ({ 0: s, index, input }: RegExpExecArray): boolean =>
+  /^\p{Lu}/u.test(s)
+    ? !(s === 'May' && /^\s+(?:i|you|we|they|he|she|it)\b/i.test(input.slice(index + s.length)))
+    : !/^(?:may|march|mar|dec|jan)$/i.test(s);
 const isDay = (s: string): boolean => FULL_DAY.test(s) || /^(?:Sat|Sun)$/.test(s);
 
 export function specificsOf(text: string): Specific[] {

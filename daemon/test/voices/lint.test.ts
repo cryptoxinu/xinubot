@@ -112,6 +112,14 @@ test('lint.sources: what no source says, and what belongs to an earlier message,
   assert.deepEqual(see(good, { sources: { ...facts, answers } }), []);
 });
 
+test('lint.sources: "May we" asks for something, and "in May" is a month', () => {
+  const sources = { brief: 'ask whether we can print the map' };
+  assert.deepEqual(rules('We like your map of the old town. May we print it?', { sources }), []);
+  assert.deepEqual(rules('We like your map of the old town. Can we print it in May?', { sources }), [
+    'LN-11',
+  ]);
+});
+
 test('lint.sources: a subject is one short line as a person writes it', () => {
   const see = (subject: string): string[] =>
     rules('The boat is ready and waits for you there.', { subject, sources: { brief: 'Acorn Works' } });

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { toolTokens } from '../../src/prompt/estimate.ts';
 import { modelSchema } from '../../src/tools/schema.ts';
+import { firstName } from '../../src/voices/prompt.ts';
 import { voicesStart } from '../support/voices-start.ts';
 
 const mira = { handle: 'mira@holt.example', kind: 'to' };
@@ -84,6 +85,19 @@ test('prompt.layout: the rules and the order of the request are those of the pla
     ],
   );
   assert.ok(!user.includes(mira.handle.split('@')[0] === 'mira' ? 'TO mira@' : ''), 'names and no addresses');
+});
+
+test('prompt.names: a greeting has the first name, and a title is never dropped from the last one', () => {
+  const names: [string | undefined, string | null][] = [
+    ['Dana Whitfield', 'Dana'],
+    ['Mrs Calder', 'Mrs Calder'],
+    ['Dr. Anna Amari', 'Dr. Amari'],
+    ['Herr Vogel', 'Herr Vogel'],
+    ['Drew Berg', 'Drew'],
+    ['+12125550101', null],
+    [undefined, null],
+  ];
+  for (const [name, greeted] of names) assert.equal(firstName(name), greeted, name);
 });
 
 test('prompt.tool: the tool is short, as it stands in every prompt', async (t) => {

@@ -13,13 +13,12 @@ export const exemplar = (text: string, o: Partial<Exemplar> = {}): Exemplar => (
   ...{ id: `ex-${text.slice(0, 12)}`, task: 'mail-reply', channel: 'mail', audience: null },
   ...{ source: 'owner_written', date: '2026-10-01', language: 'en', text, ...o },
 });
+export type Around = Partial<Omit<LintInput, 'sources'>> & { sources?: Partial<LintInput['sources']> };
 /** What the lint says of a text, with nothing around it but what the test gives. */
-export function check(
-  text: string,
-  o: Partial<Omit<LintInput, 'sources'>> & { sources?: Partial<LintInput['sources']> } = {},
-) {
+export const check = (text: string, o: Around = {}) => lint(inputOf(text, o));
+export function inputOf(text: string, o: Around = {}): LintInput {
   const { sources, ...rest } = o;
-  return lint({
+  return {
     ...{
       voice: voice('work-team'),
       exemplars: [],
@@ -30,7 +29,7 @@ export function check(
     },
     ...{ task: 'mail-reply', length: 30, antislop: SHIPPED.antislop, ...rest, text },
     sources: { brief: '', points: [], verbatim: [], names: [], ...sources },
-  });
+  };
 }
 export const rulesOf = (failures: readonly LintFailure[]): string[] =>
   [...new Set(failures.map((f) => f.rule))].sort();

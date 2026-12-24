@@ -175,6 +175,8 @@ export interface LintReport {
   failures: LintFailure[];
   features: FeatureProfile;
   revised: boolean;
+  /** No second text came, or that one has faults too. The owner reads so for as long as it is the model's. */
+  rough: boolean;
   /** Fewer than three exemplars: it is measured against the card alone. */
   thinVoice: boolean;
   version: number;
@@ -219,7 +221,8 @@ export type Flag =
   | 'claim_open'
   | 'you_replied'
   | 'thread_moved'
-  | 'other_draft';
+  | 'other_draft'
+  | 'rough';
 export interface SamePerson {
   handle: string;
   entity: string;

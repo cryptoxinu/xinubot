@@ -93,7 +93,8 @@
         "claim_open",
         "you_replied",
         "thread_moved",
-        "other_draft"
+        "other_draft",
+        "rough"
       ]
     },
     "RecipientName": {

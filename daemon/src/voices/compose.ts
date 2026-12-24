@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { ErrorCode, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -14,7 +14,8 @@ import { lengthOf, pickExemplars } from './exemplars.ts';
 import { habitWords } from './habits.ts';
 import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
-import { type LintInput, hasList, lint } from './lint.ts';
+import { type LintInput, hasList, lint, profileOf } from './lint.ts';
+import { mend } from './mend.ts';
 import { addressedAs, mirrorOf } from './mirror.ts';
 import { wordsOf } from './normalise.ts';
 import { MOST_OWN_LAST, type Request, firstName, prefixOf, requestOf } from './prompt.ts';
@@ -32,7 +33,7 @@ import type {
   Voice,
 } from './types.ts';
 import { ownerName } from './who.ts';
-import { type WriterParts, type Written, write } from './writer.ts';
+import { type Outcome, type WriteAsk, type WriterParts, type Written, write } from './writer.ts';
 
 export interface ComposeParts extends Omit<WriterParts, 'budget'> {
   log: () => Logger;
@@ -81,12 +82,21 @@ export interface Composed {
 /** No model wrote it, and this is why. */
 export class NotWritten extends XinuError {}
 
+/** For all the calls of one draft, so that it is there before the tool has to stop. */
+const MOST_MS = 150_000;
+/** What does not change by asking again. */
+const FINAL: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  ...(['policy_blocked', 'out_of_budget', 'accounting_failed', 'price_unknown', 'paused'] as const),
+  ...(['provider_not_allowed', 'provider_auth', 'provider_quota', 'context_too_long'] as const),
+]);
 const LEAST_WORDS = 6;
 const WORDS_A_POINT = 12;
+const A_BRIEF = 0.6;
 const mean = (n: readonly number[]): number => n.reduce((a, b) => a + b, 0) / Math.max(1, n.length);
 
 /** Writes one message in the owner's voice: what the model says, put right and checked by code, and at most one revision. */
 export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Promise<Composed> {
+  const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
   const { set, zone, owner } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r) },
@@ -114,13 +124,17 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const audience = q.resolved.each.find((e) => e.voice === voice.slug)?.audience ?? null;
   const exemplars = pickExemplars(voice, task, audience, language);
   const mirror = isFirst ? null : lessons.mirror(mirrorOf(ownLast));
-  const taught: Voice = { ...voice, features: lessons.features(voice.features) };
+  const learnt = lessons.features(voice.features);
+  const isSmall = !isFirst && ownLast.length > 0 && ownLast.every((t) => profileOf(t).lower);
+  const taught: Voice = { ...voice, features: isSmall ? { ...learnt, capitals: 'lower' } : learnt };
 
   const usual =
     !isFirst && ownLast.length > 0
       ? mean(ownLast.map((t) => Math.min(MOST_OWN_LAST, wordsOf(t).length)))
       : (lengthOf(exemplars, task) ?? shape.words);
-  const length = Math.max(WORDS_A_POINT * ask.points.length, LEAST_WORDS, Math.round(usual * lessons.length));
+  // What is to be said needs its room, however short the owner's last messages were.
+  const least = Math.max(WORDS_A_POINT * ask.points.length, Math.round(wordsOf(ask.brief).length * A_BRIEF));
+  const length = Math.max(least, LEAST_WORDS, Math.round(usual * lessons.length));
   const [one, ...more] = recipients.filter((r) => r.kind === 'to');
   const first = more.length > 0 ? null : (addressedAs(ownLast) ?? firstName(one?.name));
   const ends: Ends | null = opensThread
@@ -133,14 +147,15 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const request = requestOf({
     ...{ now: nowIn(p.clock.now(), zone), channel: q.channel, task, to: recipients, language, length },
     subject: withSubject ? { kind: 'write' } : subject === undefined ? null : { kind: 'kept', text: subject },
+    small: isSmall,
     ends: opensThread ? 'body_only' : ownLast.length > 0 && !isFirst ? 'as_own_last' : 'as_examples',
     ...{ brief: ask.brief, points: ask.points, approved: figures, verbatim: ask.verbatim, ownLast },
-    ...{ corrected: corrected(lessons, voice.features, taught.features), thread: excerpt?.text ?? null },
+    ...{ corrected: corrected(lessons, voice.features, learnt), thread: excerpt?.text ?? null },
   } satisfies Request);
   const prefix = prefixOf(voice, exemplars);
   const chain = await p.chain('write_out', { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space });
   const parts: WriterParts = { ...p, budget: q.quiet === true ? () => p.budget().quiet() : p.budget };
-  const base = { runId: q.runId, key: q.key, chain, policy: contextPolicy(q.labels, q.space) };
+  const policy = contextPolicy(q.labels, q.space);
   const clean = (t: string): string => p.redactor().redact(t, 'store').text;
 
   const input: Omit<LintInput, 'text'> = {
@@ -157,45 +172,62 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
   const finish = (w: Written) => {
     const text = repair(clean(w.text), ends);
-    const line = w.subject === undefined ? undefined : tidySubject(clean(w.subject));
+    const line = w.subject === undefined ? undefined : { subject: tidySubject(clean(w.subject)) };
+    const given: LintInput = { ...input, text, ...line };
     return {
-      ...{ text, missing: w.missing.map(clean), model: w.model.model },
-      ...(line === undefined ? {} : { subject: line }),
-      checked: lint({ ...input, text, ...(line === undefined ? {} : { subject: line }) }),
+      text,
+      ...line,
+      given,
+      missing: w.missing.map(clean),
+      model: w.model.model,
+      checked: lint(given),
     };
   };
+  const base = { runId: q.runId, key: q.key, chain, policy, prefix, request, withSubject, length, until };
+  /** The one revision. A call that fails is made once more; that is no third opinion, as nobody has seen a second text. */
+  const revision = async (revise: NonNullable<WriteAsk['revise']>): Promise<Outcome> => {
+    const once = (again?: true): Promise<Outcome> =>
+      write(parts, { ...base, revise: again === undefined ? revise : { ...revise, again } }, signal).catch(
+        (e: unknown) => {
+          signal.throwIfAborted();
+          p.log().error('voices.revise', e, { run: q.runId });
+          const code = e instanceof XinuError ? e.code : 'tool_failed';
+          return { ok: false, code, why: 'the call failed' };
+        },
+      );
+    const first = await once();
+    return first.ok || first.twice === true || FINAL.has(first.code) ? first : await once(true);
+  };
 
-  const answer = await write(parts, { ...base, prefix, request, withSubject, length }, signal);
+  const answer = await write(parts, base, signal);
   if (!answer.ok) throw new NotWritten(answer.code, answer.why);
   const drafted = finish(answer);
   let last = drafted;
   let revised = false;
   const isClean = drafted.checked.passed;
   if (!isClean) {
-    const revise = {
+    const again = await revision({
       draft: drafted.subject === undefined ? drafted.text : `Subject: ${drafted.subject}\n${drafted.text}`,
       failures: drafted.checked.failures,
-    };
-    const again = await write(parts, { ...base, prefix, request, withSubject, length, revise }, signal).catch(
-      (e: unknown) => {
-        p.log().error('voices.revise', e, { run: q.runId });
-        return { ok: false, code: 'tool_failed' } as const;
-      },
-    );
+    });
     signal.throwIfAborted();
-    // With no second text the first one goes to the owner with what is wrong in it. There is no third call.
     if (!again.ok) p.log().info('voices.not_revised', { run: q.runId, code: again.code });
     else {
       revised = true;
       const next = finish(again);
       last = { ...next, missing: [...new Set([...drafted.missing, ...next.missing])] };
     }
+    // No model is asked again. What code can put right it does, and what is left the owner sees on the card.
+    if (!last.checked.passed) last = { ...last, ...mend(last.given) };
   }
   const { checked, text, missing, model } = last;
   return {
     ...{ text, missing, figures, language, hasList: isKnown, voice, model },
     ...(last.subject === undefined ? {} : { subject: last.subject }),
-    lint: { ...checked, firstPass: isClean, revised, modelTextBlob: sha256Hex(text) },
+    lint: {
+      ...{ ...checked, firstPass: isClean, revised, modelTextBlob: sha256Hex(text) },
+      rough: !isClean && !(revised && checked.passed),
+    },
     exemplars: exemplars.map((e: Exemplar) => e.id),
     learnt: lessons.samePeople ? 'these' : lessons.shown.length > 0 ? 'others' : null,
   };

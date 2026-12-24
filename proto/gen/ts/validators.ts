@@ -23489,7 +23489,7 @@ validate595.errors = vErrors;
 return errors === 0;
 }
 
-const schema210 = {"type":"string","enum":["first_contact","tainted","unknown_audience","cross_space","other_language","same_person","claim_open","you_replied","thread_moved","other_draft"]};
+const schema210 = {"type":"string","enum":["first_contact","tainted","unknown_audience","cross_space","other_language","same_person","claim_open","you_replied","thread_moved","other_draft","rough"]};
 
 function validate598(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -23498,7 +23498,7 @@ if(typeof data !== "string"){
 validate598.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((((data === "first_contact") || (data === "tainted")) || (data === "unknown_audience")) || (data === "cross_space")) || (data === "other_language")) || (data === "same_person")) || (data === "claim_open")) || (data === "you_replied")) || (data === "thread_moved")) || (data === "other_draft"))){
+if(!(((((((((((data === "first_contact") || (data === "tainted")) || (data === "unknown_audience")) || (data === "cross_space")) || (data === "other_language")) || (data === "same_person")) || (data === "claim_open")) || (data === "you_replied")) || (data === "thread_moved")) || (data === "other_draft")) || (data === "rough"))){
 validate598.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema210.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -32678,7 +32678,7 @@ if(typeof data !== "string"){
 validate876.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((((data === "first_contact") || (data === "tainted")) || (data === "unknown_audience")) || (data === "cross_space")) || (data === "other_language")) || (data === "same_person")) || (data === "claim_open")) || (data === "you_replied")) || (data === "thread_moved")) || (data === "other_draft"))){
+if(!(((((((((((data === "first_contact") || (data === "tainted")) || (data === "unknown_audience")) || (data === "cross_space")) || (data === "other_language")) || (data === "same_person")) || (data === "claim_open")) || (data === "you_replied")) || (data === "thread_moved")) || (data === "other_draft")) || (data === "rough"))){
 validate876.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema210.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
