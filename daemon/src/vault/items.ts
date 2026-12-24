@@ -515,8 +515,12 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
       t.prepare('UPDATE vault_takes SET said = ? WHERE source = ? AND item_id = ? AND version = ?').run([
         ...[said[n] ?? '', source, o.item, o.version],
       ]);
-    const now = t.prepare('SELECT version FROM vault_items WHERE id = ?').get([o.item]);
-    if (now?.['version'] === o.version) inForce(t, o.item, o.version);
+    const now = t.prepare('SELECT version, state FROM vault_items WHERE id = ?').get([o.item]);
+    if (now?.['version'] !== o.version) continue;
+    inForce(t, o.item, o.version);
+    // The apps showed it as not closed yet, and nothing else would tell them.
+    const shown = now['state'] === 'provisional' ? chip(t, o.item) : null;
+    if (shown !== null) t.append({ type: 'vault.changed', payload: { chip: shown, version: o.version } });
   }
   return closed;
 }

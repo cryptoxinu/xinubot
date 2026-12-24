@@ -30,6 +30,9 @@ test("keys.setup: the first signature gives the vault the owner's key, whose pri
   // What was taken in before is closed for the owner now, and this Mac has no way in.
   assert.deepEqual(x.g.rows('SELECT host_wrap FROM vault_versions'), [{ host_wrap: null }]);
   assert.equal(x.items()[0]?.state, 'in_force');
+  // The apps hear of it, as they said that it was not closed yet.
+  const told = (): unknown[] => x.g.rows("SELECT seq FROM events WHERE type = 'vault.changed'");
+  assert.equal(told().length, 1);
   assert.equal((await x.open(item.id))['password'], 'quillmast7');
 
   const places = new Map<string, Buffer | string>([
@@ -43,6 +46,7 @@ test("keys.setup: the first signature gives the vault the owner's key, whose pri
   // The app may have missed the answer.
   await x.setUp();
   assert.equal(x.g.rows('SELECT recipient FROM vault_keys').length, 1);
+  assert.equal(told().length, 1);
 });
 
 test('keys.setup: a key that the owner did not sign, or a second one, is refused and leaves no trace', async (t) => {

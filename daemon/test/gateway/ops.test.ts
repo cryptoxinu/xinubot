@@ -16,7 +16,7 @@ import { sealFor } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
 /** When a device was last there is noted once a minute at most, whatever it asks for. */
-const withoutContact = ({ last_seen_at: _, ...row }: Record<string, unknown>): object => row;
+const withoutContact = (row: object): object => ({ ...row, last_seen_at: null });
 /** All that a request can change, but the stored answers. */
 const effects = (g: FakeGateway): unknown => [
   ...[
