@@ -293,6 +293,12 @@ export interface RunContext {
   endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
   /** Throws LeaseLost when the run went on without this worker. */
   commit(fn: (t: Tx) => void): void;
+  /**
+   * Ends the run `succeeded` in one transaction with what `fn` writes: code named `by` has done its work, and no model
+   * was asked (R-445). What the owner wrote up to the event `readTo` counts as read. When `fn` throws, nothing has
+   * happened and the run is still its worker's. After it the worker returns, and nothing of it is written.
+   */
+  endHandled(o: { by: string; readTo: number }, fn: (t: Tx) => void): void;
 }
 /** Implemented by the native agent loop (L05). */
 export interface RunWorker {

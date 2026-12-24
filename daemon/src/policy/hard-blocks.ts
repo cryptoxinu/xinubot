@@ -1,5 +1,5 @@
 import { BlockList, isIP } from 'node:net';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { posix } from 'node:path';
 import type { Json } from '@xinu/proto';
 import type { Case } from './case.ts';
@@ -143,7 +143,8 @@ function decoded(text: string): string {
 
 /** Looks for guarded paths in a path, and in a command line that holds some. */
 function pathBlock(value: string, o: { root: string; runId: string }): string | null {
-  const home = homedir();
+  // The account's own. `HOME` of the daemon lies in the data folder, which would block every path under `~`.
+  const home = userInfo().homedir;
   const plain = decoded(value.replace(/^file:\/\/(?:localhost)?/i, ''))
     .normalize('NFC')
     .replaceAll(/\\(.)/g, '$1')

@@ -1,0 +1,67 @@
+import XinuProtocol
+
+/// One condition for a safe installation, and what to do while it is not met. Xinu Host changes no account itself.
+public struct SetupStep: Sendable, Equatable, Identifiable {
+  public enum State: Sendable {
+    case done
+    /// The owner did their part, and this account cannot see whether it works.
+    case unverified
+    case open
+  }
+  public let id: String
+  public let title: String
+  public let state: State
+  /// What to do, or what is not known. Empty when it is done.
+  public let sentence: String
+  public var isDone: Bool { state == .done }
+}
+
+/// The checks of the Mac that stand in the setup, in the order in which an owner does them.
+private let postureSteps = [
+  ("own_account", "Xinu Bot has a standard account of its own"),
+  ("home_folder", "Its home folder is private"),
+  ("admins", "You know who may administer this Mac"),
+  ("group_write", "App ownership checked"),
+  ("browser", "Chrome ownership checked"),
+]
+
+/// They say the same as Health, as both read the same rows.
+public func setupSteps(_ i: HealthInputs, startsAtLogin: Bool) -> [SetupStep] {
+  let checked = postureSteps.map { check, title in
+    let finding = i.posture.first { $0.check == check }
+    return SetupStep(
+      id: check, title: title, state: finding?.state == .ok ? .done : .open,
+      sentence: finding?.sentence ?? "This was not looked at yet.")
+  }
+  let login = SetupStep(
+    id: "login", title: "Xinu Host opens when this account logs in",
+    state: startsAtLogin ? .done : .open,
+    sentence: startsAtLogin
+      ? "" : "Allow Xinu Host in System Settings, General, Login Items & Extensions.")
+  let address = addressRow(i)
+  let way: SetupStep.State =
+    switch address.state {
+    case "ok": .done
+    case "entered": .unverified
+    default: .open
+    }
+  let service = daemonRow(i.daemon)
+  let isServing = i.daemon == .running
+  return checked + [
+    login,
+    SetupStep(
+      id: "address", title: "Your private network leads to this Mac", state: way,
+      sentence: way == .done ? "" : address.sentence),
+    SetupStep(
+      id: "running", title: "Xinu Bot runs", state: isServing ? .done : .open,
+      sentence: isServing ? "" : service.sentence),
+  ]
+}
+
+/// The one line above the steps. "All Set" only when nothing is open and nothing is unverified.
+public func setupHeadline(_ steps: [SetupStep]?) -> String {
+  guard let steps else { return "Checking…" }
+  let open = steps.count { $0.state == .open }
+  if open > 0 { return "\(open) Left" }
+  return steps.allSatisfy(\.isDone) ? "All Set" : "Nothing Left to Do, Connection Unverified"
+}

@@ -18,6 +18,7 @@ import type {
 } from '../../../daemon/src/models/types.ts';
 import type { Clock } from '../../../daemon/src/ports.ts';
 import { type RouteHandler, routes } from '../../../daemon/src/routes.ts';
+import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.ts';
 import { NO_LABELS } from '../../../daemon/test/support/temp-store.ts';
 import type { Ledger } from './ledger.ts';
@@ -124,10 +125,7 @@ export async function liveLab(
   const book = new PriceBook(() => store, clock);
   const entry = { slug, kind: 'model', dataClasses: ['public'], trains: 'unknown', models: [] };
   store.tx((tx) => {
-    tx.prepare(
-      `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-       VALUES (?, 'provider_entry', ?, ?, 'in_force', 'dev_1', 'sig', ?)`,
-    ).run([newId('act'), `personal/${slug}`, JSON.stringify(entry), clock.now()]);
+    signed(tx, { kind: 'provider_entry', key: `personal/${slug}`, value: entry, at: clock.now() });
     for (const [model, [input, output]] of Object.entries(spec.prices ?? {})) {
       const micro = { input: Math.round(input * 1_000_000), output: Math.round(output * 1_000_000) };
       const free = input === 0 ? { cached: 0, write: 0 } : {};

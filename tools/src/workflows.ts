@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { type Finding, ROOT, isMain, report } from './lib.ts';
 
 /** Every hosted runner a job may use. A label that is not here, `self-hosted` among them, is refused. */
-const HOSTED = ['ubuntu-24.04', 'xcode-27'];
+const HOSTED = ['ubuntu-24.04', 'macos-26', 'xcode-27'];
 const FORBIDDEN_TRIGGERS = ['pull_request_target', 'workflow_run'];
 /** Which environment each workflow with secrets belongs to, and what a job must require of the ref. */
 const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref?: string }>> = {
@@ -13,8 +13,11 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref?: str
   'release-mac.yml': { environment: 'release', ref: "startsWith(github.ref, 'refs/tags/mac-v')" },
 };
 
-/** The jobs that may ask for a write permission, as `<file>/<job>`. None yet; a lane that needs one adds it here. */
-const MAY_WRITE: readonly string[] = [];
+/**
+ * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` writes
+ * the build provenance of the image that it signed, and nothing else.
+ */
+const MAY_WRITE: readonly string[] = ['release-mac.yml/host_app'];
 /** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
 const HISTORY_JOBS: Readonly<Record<string, string>> = { 'ci.yml': 'history', 'pushed.yml': 'pushed' };
 

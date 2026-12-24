@@ -64,7 +64,7 @@ Route `GET /wishes`.
 |---|---|
 | 1 | **Who works in legs.** A run with source `owner`, and a run bound to a mandate. Every other run keeps L03's rule 6 as it is. `RunPlanner` sets `step_limit` 50 and the deadline: 8 hours by default, at most 24, from the owner's words when they name a time, or from the mandate. |
 | 2 | **At the step limit** of such a run the engine does not end it. In one transaction it closes the leg in `run_legs`, and queues the flush turn. |
-| 3 | **The checkpoint** is written, checked for its parts, and becomes the start of a new session (L05). The frozen prefix is unchanged, so the cache holds. |
+| 3 | **The checkpoint** is written, checked for its parts, and becomes the start of a new session (L05). The frozen prefix is unchanged, so the cache holds. For a run that follows a taught task, the block of the owner's rules stands first in the checkpoint, set by code from the plan row and never written by a model (R-376). |
 | 4 | **Going on is decided by code,** in the transaction that opens the next leg: the run's and the day's budget have room for one more leg at the worst case; the deadline has not passed; no pause and no hold; the mandate, if any, is in force; the closed leg did not end by `repeated_call` or `failure_limit`; its checkpoint's digest differs from the one before. |
 | 5 | **Not going on** makes the run `needs_owner` with `limit` and the reason, and one card: how far it came, what it would take to go on, "Go on" (which the owner signs when it raises a limit) and "Stop here". It never ends `failed` for a limit. |
 | 6 | **One line.** Each leg emits `run.leg` with one sentence from the checkpoint's "done". No push unless the owner asked for one. The thread shows the lines folded into one row. |

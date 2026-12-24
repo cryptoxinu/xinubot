@@ -5,7 +5,7 @@
 | Phase | L35a: 2. L35b: 5 |
 | Size | L35a: L. L35b: M |
 | Needs | L35a: L08, L09b. L35b: L25b, L35a |
-| Unblocks | L35a: L35b. Both: L33 |
+| Unblocks | L35a: L35b, L89a. Both: L33 |
 | Branch | `lane/L35a-mac-app`; `lane/L35b-mac-desktop` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -134,7 +134,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | `optional-surfaces` | Live Activity, widget, share extension, quick capture (L25c) | optional | no | The Mac has the five rows below |
 | `talk-hardware` | Haptic tick, call cases, the Lock Screen case of L26 | yes | no | No such hardware state on a Mac |
 | `menu-bar`, `quick-ask`, `services`, `windows`, `key-map`, `drag-drop` | Rules 32 to 41 | no | yes | R-095 |
-| `app-shell` | Tab bar; sidebar and Settings window | tab bar | sidebar | The shell belongs to each app |
+| `app-shell` | iPhone: the roster is home, with the sheet "You" for everything else and no tab bar. Mac: the sidebar, a panel beside the chat, and a Settings window for what has no place in the main window | roster and "You" | sidebar | The shell belongs to each app |
 
 | On a Mac | Kind and place | Available |
 |---|---|---|
@@ -169,9 +169,9 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 ### L35a: window, sidebar and composer
 | # | Rule |
 |---|---|
-| 15 | One main window with three columns and a `Settings` window. The sidebar lists "Needs you" with its count, pinned bots, then the sections of the roster in their order, hidden bots last. A bot row shows its look, name, unread mark, working state and its own count. The foot shows the link state and the time of the last contact. |
-| 16 | A bot opens its threads in the second column, newest first, with unread and unsent marks, and the thread with its composer in the third. "Needs you" opens the inbox list and the card beside it. "Set up" is the first item until its rows are done. Usage and Health are sidebar items. Limits, lock, notices and paired devices are in Settings. Connections is L36a's item. |
-| 17 | The sidebar draws the `roster` state. Pin, Hide and "Move to section" are in a row's menu and write that state with its revision. On `conflict` the app redraws from the stored value and says that the other device changed it. |
+| 15 | One main window: the sidebar of bots, the chat, and one panel beside it, with a `Settings` window. The sidebar has the pinned bots, then every other bot in one list with no sections by space, hidden bots last, and at its foot the one count of what waits, as "3 need you". A bot row shows its avatar in its state, name, time and one line; it has no count of its own, and a bot that waits for the owner shows it by a dot and a bold name. The foot shows the link state and the time of the last contact. The panel takes any content of a least width of 520 points: the bot's computer, a card opened whole, and from L90a a page of the kit (`08-rulings.md`, R-404), with the page's title beside the bot's face in the header. |
+| 16 | A bot's row opens its chat with the composer; there is no column of threads. Its other talks open from its name and from search, with unread and unsent marks. "Needs you" opens the inbox list and the card beside it. "Set up" is the first item until its rows are done. Usage and Health are in the Settings window, as "Models" and "This Mac"; limits, lock, notices and paired devices are in Settings too. Connections is L36a's item. |
+| 17 | The sidebar draws the `roster` state. Pin and Hide are in a row's menu and write that state with its revision. On `conflict` the app redraws from the stored value and says that the other device changed it. |
 | 18 | Return sends and Shift-Return starts a line; a setting swaps this for Command-Return. Typed, pasted and attached input, unsent text and Stop follow L09a. A file dropped on the composer is `attached`. |
 | 19 | Every registration for this platform resolves at start. A missing one fails the launch in a test build and shows the fallback card or screen in a release build. |
 | 20 | Each link state has its sentence from `04-security.md`, section 5.2, with "this Mac" for "this phone". On wake the app reconnects at once, without the delay left from before sleep. |
@@ -197,7 +197,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 |---|---|
 | 29 | `release-mac.yml` gains two jobs: `mac_client_build` builds from a clean checkout without a secret; `mac_client` signs, notarises, staples and publishes digest and provenance. The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
 | 30 | No figure for memory, launch or idle use comes from a source. `Tools/measure.sh` records, on the hosted runner and on one real Mac: launch to the first frame with stored data; resident memory after 5 idle minutes, and with 10,000 events mirrored and a thread open; processor time and wake-ups over 10 idle minutes, connected. The designer sets each gate from the first figures. Meanwhile: the app never polls, and while idle sets no timer under 30 seconds. |
-| 31 | VoiceOver reads sidebar, list and detail in that order and can complete every action. Full Keyboard Access reaches every control. Increase Contrast, Reduce Motion and Reduce Transparency change the tokens. Text has five sizes. Pointer targets are at least 24 by 24 points. A state is never shown by colour alone. |
+| 31 | VoiceOver reads sidebar, chat and panel in that order and can complete every action. Full Keyboard Access reaches every control. Increase Contrast, Reduce Motion and Reduce Transparency change the tokens. Text has five sizes. Pointer targets are at least 24 by 24 points. A state is never shown by colour alone. |
 
 ### L35a: first evening, after Send, Messages
 | # | Rule |
@@ -227,7 +227,8 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
     bot and space shown as in rule 35. Text or a file that arrives while the panel holds something for another space
     opens a new, empty question and keeps the old one. Nothing is sent before Return. The app reads no screen and no
     selection by any other way.
-37. **Windows.** "Open in New Window" gives a thread or the inbox a window of its own; one that is open comes to the
+37. **Windows.** "Open in New Window" gives a thread, the inbox or a kept view (R-417; `KitWindow` of L90b, from
+    480 points wide) a window of its own; one that is open comes to the
     front. Layout is restored from ids and stays on this Mac. The main window comes forward for a signing sheet.
 38. **Keyboard.** One table in code feeds the menus and the sheet "Keyboard Shortcuts" under Help, so they cannot
     differ. Every action has a menu item. A command that cannot run is dimmed with its reason. Find and "Go to"
@@ -243,7 +244,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 39. **Drag and drop in.** Files, images and text land on the composer, a bot in the sidebar, the Dock icon and the
     quick panel, as `attached`. Nothing is sent, opened or run by the drop. A file over 50 MB is refused.
 40. **Out.** A `file` card drags to the Finder and is written only when dropped. Rows of a `table` copy as text.
-41. Dragging a bot in the sidebar reorders it, moves it between sections or pins it, by rule 17.
+41. Dragging a bot in the sidebar reorders it, or pins it, by rule 17.
 42. The item and the panel add no timer and no polling. The figures of rule 30 are measured again with both on.
 
 ### From the security reviews

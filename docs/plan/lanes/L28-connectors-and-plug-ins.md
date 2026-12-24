@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L28a: 3. L28b: 5 |
 | Size | L28a: M. L28b: M |
-| Needs | L28a: L05, L06, L07, L16, L36a. L28b: L27, L28a |
+| Needs | L28a: L05, L06, L07, L16, L36a. L28b: L27b, L28a |
 | Unblocks | L28a: L28b, L32, L36b. L28b: the executable plug-in parts of L31. Both: L33 |
 | Branch | `lane/L28a-connectors`, `lane/L28b-plug-ins` |
 
@@ -20,7 +20,7 @@ HTTPS). A **plug-in** is a folder that brings skills, connectors or both.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L28a, connectors | 3 | L05, L06, L07, L16, L36a | 1 to 32 | group A | table A | list A |
-| L28b, plug-ins | 5 | L27, L28a | 33 to 46 | group B | table B | list B |
+| L28b, plug-ins | 5 | L27b, L28a | 33 to 46 | group B | table B | list B |
 
 ## Read first
 - `08-rulings.md` rules R-005, R-013, R-018, R-020 to R-023, R-030, R-032, R-063, R-065, R-067, R-072, R-081, R-095,

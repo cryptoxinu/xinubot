@@ -1,0 +1,12 @@
+{
+  "about": "The ten-turn trace of docs/plan/06-verification.md, 4.13. Sizes in tokens; waits in minutes, by the turn that they follow.",
+  "prefix": 6600,
+  "volatile": 700,
+  "turns": 10,
+  "requests": [
+    { "adds": 100, "writes": 100 },
+    { "adds": 1500, "writes": 100 },
+    { "adds": 1500, "writes": 400 }
+  ],
+  "waits": { "warm": {}, "gaps": { "3": 20, "7": 20 }, "later": { "3": 40, "7": 40 } }
+}

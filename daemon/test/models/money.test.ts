@@ -432,6 +432,42 @@ test('usage.final: only counts that come with the end and agree with each other 
   ]);
 });
 
+test('usage.opening_estimate: the input that Anthropic states at the start is an estimate, and the last count is the bill', async (t) => {
+  const said = (usage: JsonObject, stop_reason: string | null = 'end_turn'): Json => ({
+    ...{
+      type: 'message_delta',
+      delta: { stop_reason, stop_sequence: null },
+      usage: { output_tokens: 6, ...usage },
+    },
+  });
+  const answer = (...ends: Json[]): Json[] => [
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'hello' } },
+    { type: 'content_block_stop', index: 0 },
+    ...[...ends, { type: 'message_stop' }],
+  ];
+  // The server opens every stream with one fresh token.
+  await bills(t, 'anthropic', [
+    [
+      'a wholly cached prompt',
+      answer(said({ input_tokens: 0, cache_read_input_tokens: 90 })),
+      { input: 0, output: 6 },
+    ],
+    [
+      'a longer one',
+      answer(said({ input_tokens: 12, cache_read_input_tokens: 90 })),
+      { input: 12, output: 6 },
+    ],
+    ['a lower count without an end', answer(said({ input_tokens: 0 }, null)), null],
+    ['a lower count after the last', answer(said({ input_tokens: 12 }), said({ input_tokens: 0 })), null],
+  ]);
+  const lab = await vendor(t, 'anthropic', [
+    { events: [{ raw: answer(said({ input_tokens: 0, cache_read_input_tokens: 90 })) }] },
+  ]);
+  const [bill] = usageOf(await lab.ask({ chain: MAIN }));
+  assert.deepEqual([bill?.estimated, bill?.usage.input, bill?.usage.cachedRead], [false, 0, 90]);
+});
+
 const refusal = (category: string | null, output = 0): Turn => ({
   events: [
     {

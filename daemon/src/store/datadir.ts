@@ -43,21 +43,29 @@ export const dataDir = (root: string): DataDir => ({
   blobs: join(root, 'blobs'),
 });
 
+/** The folders that Xinu Host gave this process, so that a program it starts writes nothing outside the data folder. */
+const ownFolders = (): Record<string, string | undefined> => {
+  const { HOME, TMPDIR, XDG_CACHE_HOME } = process.env;
+  return { HOME, TMPDIR, XDG_CACHE_HOME };
+};
+
 /** How many paths go to one call of `ls`: a command line has a greatest length. */
 const BATCH = 1000;
+/** What `ls` ends with when a path that it was given is not there. */
+const GONE = process.platform === 'darwin' ? 1 : 2;
 
 /** The first of the paths that carries extra access-control entries. */
-function withExtraEntries(paths: readonly string[]): string | undefined {
+export function withExtraEntries(paths: readonly string[]): string | undefined {
   // -d: the folders themselves. -n: no look-up of names. -e (macOS): one line for each entry, after its file.
   const flags = process.platform === 'darwin' ? '-lden' : '-ldn';
   for (let at = 0; at < paths.length; at += BATCH) {
     const { stdout, status, error } = spawnSync('/bin/ls', [flags, '--', ...paths.slice(at, at + BATCH)], {
       encoding: 'utf8',
-      env: { LC_ALL: 'C' },
+      env: { ...ownFolders(), LC_ALL: 'C' },
       maxBuffer: 64 * 1024 * 1024,
     });
-    // 1: a file went while the others were listed, as when another daemon is at work here.
-    if (error !== undefined || (status !== 0 && status !== 1)) {
+    // A file went while the others were listed, as when another daemon is at work here: 1 on a Mac, 2 on Linux.
+    if (error !== undefined || (status !== 0 && status !== GONE)) {
       throw new XinuError('tool_failed', 'the access-control entries of the data folder could not be read');
     }
     let path = '';

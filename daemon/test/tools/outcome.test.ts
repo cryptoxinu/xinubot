@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { EffectNotApplied } from '../../src/engine/module.ts';
+import { LeaseLost } from '../../src/engine/types.ts';
+import type { Tool, ToolResult } from '../../src/tools/types.ts';
+import { atWork, rest, until } from '../support/engine-start.ts';
+import { decision } from '../support/fake-gate.ts';
+import { fakeModule } from '../support/fake-start.ts';
+import { type ToolTest, factsOf, fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
+
+type Does = NonNullable<Parameters<typeof fakeTool>[1][string]['does']>;
+const wrong = (text: string, more: Partial<ToolResult> = {}): ToolResult =>
+  words(text, { isError: true, ...more });
+const states = (x: ToolTest): unknown[] =>
+  x.store.readTx((r) => r.prepare('SELECT state FROM actions ORDER BY id').all([])).map((a) => a['state']);
+
+/** One call that the owner approves, up to its result; null when the run ended before anybody could read one. */
+async function approved(
+  t: TestContext,
+  effect: 'read' | 'internal_write' | 'external_effect',
+  does: Does,
+  lookup?: Tool['lookup'],
+) {
+  const more = lookup === undefined ? {} : { lookup };
+  const x = await toolStart(t, [fakeTool('desk', { go: { effect, does } }, more)]);
+  const w = await atWork(x);
+  const asked = await x.call(w.ctx, 'desk', { op: 'go' });
+  assert.equal(asked.wait?.needs, 'approval');
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  x.approve(id);
+  const result = await x.executor.resume(w.ctx).then(
+    ([r]) => r?.result ?? null,
+    (e: unknown) => {
+      assert.ok(e instanceof LeaseLost);
+      return null;
+    },
+  );
+  return { x, w, result, state: states(x)[0] };
+}
+
+test('executor.outcome: an internal write that ends in an error leaves no receipt, so nobody is told that it is done', async (t) => {
+  for (const does of [
+    () => wrong('the disk is full'),
+    () => {
+      throw new Error('the disk is full');
+    },
+  ]) {
+    const { state, result, w } = await approved(t, 'internal_write', does);
+    assert.equal(state, 'unconfirmed');
+    assert.equal(result, null, 'the run ends, as it cannot know');
+    assert.equal((await w.end()).state, 'outcome_unknown');
+  }
+});
+
+test('executor.outcome: what is proved not to have been done is told in the words of the tool', async (t) => {
+  const says = (): ToolResult => wrong('the page has changed since', { applied: false });
+  for (const effect of ['internal_write', 'external_effect'] as const) {
+    const { state, result, w } = await approved(t, effect, says);
+    assert.equal(state, 'failed');
+    assert.deepEqual([result?.isError, textIn(result ?? words(''))], [true, 'the page has changed since']);
+    await w.end();
+  }
+  // A read changes nothing, so a failure is all there is to it.
+  const { state, result, w } = await approved(t, 'read', () => wrong('no such page'));
+  assert.deepEqual([state, textIn(result ?? words(''))], ['failed', 'no such page']);
+  await w.end();
+});
+
+test('executor.outcome: an effect that was applied is told as done, whatever its tool says', async (t) => {
+  const looked = await approved(
+    t,
+    'external_effect',
+    () => wrong('the connection broke'),
+    () => Promise.resolve('applied'),
+  );
+  assert.equal(looked.state, 'confirmed');
+  assert.equal(looked.result?.isError, false);
+  assert.match(textIn(looked.result), /^done/);
+  await looked.w.end();
+
+  const receipt = { level: 'submitted', ref: {}, at: 1 } as const;
+  const partly = await approved(t, 'external_effect', () =>
+    wrong('sent without the second file', { receipt }),
+  );
+  assert.equal(partly.state, 'confirmed');
+  assert.equal(partly.result?.isError, false);
+  assert.match(textIn(partly.result), /^done: submitted\nsent without the second file$/);
+  await partly.w.end();
+});
+
+test('executor.outcome: a write that broke off is unknown and not failed; one that says why keeps its words', async (t) => {
+  const x = await toolStart(t, [
+    fakeTool('desk', {
+      hang: { effect: 'internal_write', timeoutMs: 2_000, does: () => new Promise(() => undefined) },
+      break: {
+        effect: 'internal_write',
+        does: () => {
+          throw new Error('something');
+        },
+      },
+      proved: {
+        effect: 'internal_write',
+        does: () => {
+          throw new EffectNotApplied();
+        },
+      },
+      read: {
+        does: () => {
+          throw new Error('something');
+        },
+      },
+    }),
+  ]);
+  x.policy.usual = decision('allow');
+  const w = await atWork(x);
+  const hangs = x.call(w.ctx, 'desk', { op: 'hang' });
+  await rest();
+  await x.clock.advance(2_000);
+  assert.equal((await hangs).code, 'outcome_unknown');
+  const codes = [];
+  for (const op of ['break', 'proved', 'read']) codes.push((await x.call(w.ctx, 'desk', { op })).code);
+  assert.deepEqual(codes, ['outcome_unknown', 'tool_failed', 'tool_failed']);
+  const cut = x.call(w.ctx, 'desk', { op: 'hang', n: 1 });
+  await rest();
+  x.e.cancel(w.run.id, 'owner');
+  assert.equal((await cut).code, 'outcome_unknown');
+  await w.end();
+});
+
+test('executor.deadline: a call that is stopped while its facts are read never reaches the tool', async (t) => {
+  for (const effect of ['read', 'internal_write', 'external_effect'] as const) {
+    const facts = Promise.withResolvers<void>();
+    let asked = false;
+    const tool = fakeTool('desk', { go: { effect } });
+    tool.facts = async () => {
+      asked = true;
+      await facts.promise;
+      return factsOf();
+    };
+    const x = await toolStart(t, [tool]);
+    x.policy.usual = decision('allow');
+    const w = await atWork(x);
+    const call = x.call(w.ctx, 'desk', { op: 'go' });
+    await until('the facts are read', () => asked);
+    x.e.cancel(w.run.id, 'owner');
+    facts.resolve();
+    assert.equal(textIn(await call), 'stopped by the owner', effect);
+    await rest();
+    assert.deepEqual([tool.ran.length, x.policy.judged.length], [0, 0], effect);
+    await w.end();
+  }
+});
+
+test('executor.deadline: finding, facts and policy count in the time of the operation', async (t) => {
+  let signal: AbortSignal | null = null;
+  const slow = Promise.withResolvers<void>();
+  const tool = fakeTool('desk', {
+    go: {
+      timeoutMs: 2_000,
+      does: (_, ctx) => {
+        signal = ctx.signal;
+        return new Promise(() => undefined);
+      },
+    },
+  });
+  tool.facts = async (_, args) => {
+    await ((args as { n?: number }).n === 1 ? new Promise(() => undefined) : slow.promise);
+    return factsOf();
+  };
+  const x = await toolStart(t, [tool]);
+  x.policy.usual = decision('allow');
+  const w = await atWork(x);
+  let ended = false;
+  const never = x.call(w.ctx, 'desk', { op: 'go', n: 1 }).finally(() => (ended = true));
+  await rest();
+  await x.clock.advance(2_000);
+  await rest();
+  assert.ok(ended, 'facts that never come do not hold the call');
+  assert.equal((await never).code, 'timeout');
+  assert.match(textIn(await never), /nothing was done/, 'the model may make the call again');
+  assert.equal(tool.ran.length, 0);
+
+  const second = x.call(w.ctx, 'desk', { op: 'go' });
+  await rest();
+  await x.clock.advance(1_500);
+  slow.resolve();
+  await until('the tool runs', () => signal !== null);
+  await x.clock.advance(499);
+  assert.equal((signal as AbortSignal | null)?.aborted, false);
+  await x.clock.advance(1);
+  assert.equal((signal as AbortSignal | null)?.aborted, true);
+  assert.equal((await second).code, 'timeout');
+  await w.end();
+});
+
+test('executor.wait: a call that waits is parked whatever its effect, and nothing after it starts', async (t) => {
+  for (const effect of ['read', 'internal_write', 'external_effect'] as const) {
+    const wait = { needs: 'child', expiresAt: 9e12 } as const;
+    const desk = fakeTool('desk', {
+      ask: { effect, waits: true, does: () => words('a helper works on it', { wait }) },
+      read: {},
+      keep: { effect: 'internal_write' },
+    });
+    desk.resume = (_op, _args, _ctx, end) => Promise.resolve(words(`the helper is back: ${end.by}`));
+    const x = await toolStart(t, [desk]);
+    x.policy.usual = decision('allow');
+    const w = await atWork(x);
+    const all = await Promise.all(['ask', 'keep', 'read'].map((op) => x.call(w.ctx, 'desk', { op })));
+    assert.deepEqual(
+      desk.ran.map((r) => r.op),
+      ['ask'],
+      effect,
+    );
+    assert.equal(all[0]?.wait?.needs, 'child', effect);
+    for (const r of all.slice(1)) assert.match(textIn(r), /^not started/, effect);
+    const step = x.steps(w.run.id)[0];
+    assert.deepEqual(
+      [step?.status, (await x.stored(step?.blob ?? '')).wait?.needs],
+      ['started', 'child'],
+      effect,
+    );
+    // It goes on by what it waited for, and by nothing else.
+    const other = await x.executor.resume({ ...w.ctx, resumed: { ref: 'another', by: 'child' } });
+    assert.equal(other[0]?.result.wait?.needs, 'child');
+    const [ended] = await x.executor.resume({ ...w.ctx, resumed: { ref: step?.id ?? '', by: 'child' } });
+    assert.equal(textIn(ended?.result ?? words('')), 'the helper is back: child', effect);
+    await w.end();
+  }
+});
+
+test('executor.outcome: what the owner allowed on a card is sent by the engine, and its run is told so and not that it failed', async (t) => {
+  let account = '';
+  const facts = (): Promise<ReturnType<typeof factsOf>> => {
+    const to = { channel: 'text', account, chat: 'chat-1', participants: ['sam'] };
+    const target = { ...to, membersDigest: 'm', attachments: [] };
+    return Promise.resolve(factsOf({ account, target, payload: new TextEncoder().encode('Hello') }));
+  };
+  const card = fakeTool('fixture', { card_send: { effect: 'external_effect' } }, { facts });
+  // The engine has the effect `fixture.card_send` as its own; the tool comes from a source beside it.
+  const source = {
+    pattern: 'fixture*',
+    search: () => Promise.resolve([]),
+    resolve: () => Promise.resolve(card),
+  };
+  const module = fakeModule('cards-of-the-test', {
+    core: true,
+    wire: (h) => {
+      h.extend('toolRegistry', (r) => {
+        r.addSource(source);
+      });
+    },
+  });
+  const x = await toolStart(t, [], { more: { more: [module] } });
+  account = x.account;
+  const w = await atWork(x);
+  assert.equal((await x.call(w.ctx, 'fixture', { op: 'card_send' })).wait?.needs, 'approval');
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  x.approve(id);
+  const [mine] = await x.executor.resume(w.ctx);
+  assert.deepEqual([states(x), card.ran.length], [['approved'], 0]);
+  assert.deepEqual([mine?.result.isError, mine?.result.code], [false, undefined]);
+  assert.match(textIn(mine?.result ?? words('')), /allowed.*sends it itself.*not gone out yet/s);
+  await w.end();
+});
+
+test('executor.ask_again: a card that was held back is asked for with the effect that was judged', async (t) => {
+  const x = await toolStart(t, [fakeTool('desk', { keep: { effect: 'internal_write' } })]);
+  const w = await atWork(x);
+  await x.call(w.ctx, 'desk', { op: 'keep' });
+  const asked: unknown[] = [];
+  const ask = x.policy.requestApproval.bind(x.policy);
+  x.policy.requestApproval = (p) => {
+    asked.push(p.effect);
+    return ask(p);
+  };
+  const card = x.store.readTx((r) => String(r.prepare('SELECT id FROM cards').get()?.['id']));
+  x.tx((tx) => tx.updateCard(card, { state: 'expired' }));
+  await x.executor.resume(w.ctx);
+  assert.deepEqual(asked, ['internal_write']);
+  await w.end();
+});

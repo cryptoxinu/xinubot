@@ -5,7 +5,7 @@
 | Phase | 1 |
 | Size | M |
 | Needs | L05, L06 |
-| Unblocks | L10, L16, L19a, L23, L27, L28a, L31 |
+| Unblocks | L10, L16, L19a, L23, L27a, L28a, L31 |
 | Branch | `lane/L07-core-tools` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -64,7 +64,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 | `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
 | `send_card.text` | `markdown` (1 to 20,000) | `cardId` | internal_write |
 | `send_card.file` | `path`, `name?` | `cardId`, `blob`; a handler from `registerFilePreview(suffix, fn)` may check the file and fill the card's `preview` (used by L27) | internal_write |
-| `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`; 1 to 20), `cardId?` to update | `cardId` | internal_write |
+| `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`, and for the run card of R-378 `waiting` and `skipped`; 1 to 20), `note?` (at most 80 characters) and `action?` (one of the engine's own: `sign_in`, `open_computer`, `open_link`) for a step, `cardId?` to update | `cardId` | internal_write. Where the kit of `08-rulings.md`, section 27, replaces this card, the same four things hold there and that change is taken in place of this one (R-388) |
 | `send_card.table` | `title?`, `columns[]` (1 to 12), `rows[][]` (at most 200), `tracker?` (slug) | `cardId` | internal_write |
 | `send_card.trip` | `trip` (the trip name in the space's `trips` tracker) | `cardId`; `unsupported` until L24 | internal_write |
 | `send_card.digest` | `title`, `range` (`from`, `to`), `leftOut` (a count), `items[]` (1 to 50) of `title` (at most 120), `summary` (at most 600), `source` (`kind`, `ref`), `asksOwner`, `actions[]` (`draft_reply`, `open`, `dismiss`) | `cardId`, `itemIds[]` | internal_write |
@@ -202,7 +202,7 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | # | Rule |
 |---|---|
 | 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
-| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. |
+| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. The kinds are an open list in code, one registration for each with its schema, creator and handler, and the schema of `send_card` in the prefix is built from it: L90a adds `view`, `page`, `change` and the read operation `help` there (R-407), and no payload of a kind names how it looks. |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
 | 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of an upload: the thread's space and `untrusted`. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |

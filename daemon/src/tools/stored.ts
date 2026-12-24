@@ -1,0 +1,60 @@
+import type { ErrorCode, Json, Labels, Origin } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import type { ContentBlock } from '../models/types.ts';
+import type { BlobStore, Tx } from '../store/index.ts';
+import type { ToolWait, Unsupported } from './types.ts';
+
+/** What the blob of a tool step holds. Without a result the call still waits. */
+export interface StoredCall {
+  v: 1;
+  callId: string;
+  call: { name: string; operation: string; args: Json };
+  /** What the tool itself waits for. An action that waits is found by its step. */
+  wait?: ToolWait;
+  result?: StoredResult;
+  /** The model has read "still waiting". `over`: the result here is how it ended, which the model has not read yet. */
+  late?: 'waiting' | 'over';
+}
+export interface StoredResult {
+  content: ContentBlock[];
+  isError: boolean;
+  origin: Origin;
+  labels: Labels;
+  code?: ErrorCode;
+  unsupported?: Unsupported;
+  /** The blob with the whole of a long result. */
+  full?: string;
+}
+
+const bytesOf = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
+
+export async function readBlob(blobs: Pick<BlobStore, 'open'>, sha256: string): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  for await (const p of blobs.open(sha256)) parts.push(p);
+  return Buffer.concat(parts);
+}
+export async function readJson<T>(blobs: Pick<BlobStore, 'open'>, sha256: string): Promise<T> {
+  return JSON.parse(new TextDecoder().decode(await readBlob(blobs, sha256))) as T;
+}
+
+/** A blob that is known by name before the transaction that stores it. */
+export interface JsonBlob {
+  sha256: string;
+  /** Stores it with one reference. */
+  put(t: Tx): void;
+}
+export function jsonBlob(
+  blobs: BlobStore,
+  value: unknown,
+  about: { origin: Origin; labels: Labels },
+): JsonBlob {
+  const data = bytesOf(value);
+  const sha256 = sha256Hex(data);
+  return {
+    sha256,
+    put(t) {
+      blobs.putIn(t, data, { mediaType: 'application/json', ...about });
+      blobs.addRef(t, sha256);
+    },
+  };
+}

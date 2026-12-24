@@ -7,10 +7,10 @@ with the manifests. A version must be at least seven days old; an exception name
 
 | Tool | Version | Note |
 |---|---|---|
-| Node | 26.15.0 | LTS. Pinned in `.node-version` and `engines`. |
+| Node | 26.15.0 | LTS. Pinned in `.node-version` and `engines`. The same version is the runtime inside Xinu Host: the official build for Apple silicon, pinned by digest in `tools/pinned-tools.json`, fetched by `tools/src/host-app.ts` only. |
 | pnpm | 11.29.1 | Pinned in `packageManager`. Not 12: it ships as a native program that an older pnpm cannot switch to, so a clean clone would need a manual step. |
 | TypeScript | 6.0.3 | Not 7: `typescript-eslint` 8.76.0 accepts versions below 6.1 only. |
-| Runner image | `ubuntu-24.04`, `xcode-27` | Hosted. `xcode-27` runs macOS 27.0.1. |
+| Runner image | `ubuntu-24.04`, `xcode-27`, `macos-26` | Hosted. `xcode-27` runs macOS 27.0.1. `macos-26` runs only the daemon's tests of a lane, because machines with `xcode-27` are few. |
 | Image version | 20261216.0451.1 | The `xcode-27` image when this was written. Hosted images move on by themselves; each run prints its own. |
 | Xcode | 27.2 | `/Applications/Xcode_27.2.app`, the newest on the image that is not a release candidate. Simulator: iPhone 17, iOS 27.2. |
 | Swift | 6.4 | Comes with Xcode; also `swift-format`. |

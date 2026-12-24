@@ -1916,6 +1916,7 @@ export interface PriceRequest {
 
 export interface HealthComponent {
   component: string;
+  title?: string;
   state: string;
   detail?: string;
 }
@@ -2523,6 +2524,10 @@ export interface PairingBegun {
   expiresAt: Millis;
 }
 
+export interface PauseParams {
+  expectedBackAt?: Millis;
+}
+
 export interface PairingCancelParams {
   pairingId: PairingId;
 }
@@ -2572,6 +2577,7 @@ export interface DaemonStatus {
   paused: boolean;
   epoch: number;
   counts: JsonObject;
+  components?: HealthComponent[];
 }
 
 export interface DeviceParams {
@@ -2835,6 +2841,7 @@ export interface HelperParams {
   "system.secret_store": SecretStoreParams;
   "system.secret_delete": SecretName;
   "system.local_auth": LocalAuthParams;
+  "system.pairing_cancel": PairingCancelParams;
   "system.device_revoked": DeviceRevokedParams;
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
@@ -2891,7 +2898,7 @@ export interface HelperParams {
   "daemon.pairing_offer": PairingOfferParams;
   "daemon.oauth_start": HostOAuthStartParams;
   "daemon.oauth_finish": HostOAuthFinishParams;
-  "daemon.pause": Nothing;
+  "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
   "daemon.device_list": Nothing;
   "daemon.device_revoke": DeviceParams;
@@ -2913,6 +2920,7 @@ export interface HelperResults {
   "system.secret_store": StoredResult;
   "system.secret_delete": DeletedResult;
   "system.local_auth": Done;
+  "system.pairing_cancel": Done;
   "system.device_revoked": DeviceRevokedResult;
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;

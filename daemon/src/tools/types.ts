@@ -1,0 +1,191 @@
+import type { Effect, ErrorCode, Json, JsonObject, Labels, Needs, Origin, Receipt } from '@xinu/proto';
+import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
+import type { ContentBlock, JSONSchema } from '../models/types.ts';
+import type { Clock } from '../ports.ts';
+import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
+import type { BlobStore, Tx } from '../store/index.ts';
+
+export type DataFlags = { readsPrivate: boolean; returnsUntrusted: boolean };
+/** Decided in code. A function that throws means `external_effect`. */
+export type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);
+
+/** What `Tool.facts` states in code of one call. The executor adds the rest. */
+export type ActionFacts = Omit<
+  ProposedAction,
+  'runId' | 'stepId' | 'actionId' | 'tool' | 'operation' | 'effect'
+>;
+
+export interface Operation {
+  schema: JSONSchema;
+  effect: EffectOf;
+  /** `per_result`: each result states its labels. One that does not gets both flags. */
+  labels: DataFlags | 'per_result';
+  /** May run in the turn before a compaction. */
+  flush?: true;
+  timeoutMs?: number;
+  /**
+   * Of a read: its result may have `wait`, so it runs alone. Any other read runs beside others, which would have begun
+   * before it is known to wait; the executor drops its wait. What is no read runs alone anyway and need not say it.
+   */
+  waits?: true;
+  /** Refused to the model. */
+  engineOnly?: true;
+  /** Only these are tried again by a transport; never a send (R-102). */
+  idempotent?: true;
+  /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
+  notYet?: string;
+}
+
+/** Why something cannot be done (R-339). */
+export interface Unsupported {
+  /** Not in this build; forbidden by a rule; the owner has to do one thing first; or every way was tried. */
+  kind: 'not_built' | 'not_allowed' | 'needs_you' | 'no_route';
+  /** One or two sentences for the owner: what is missing, the rule and who can change it, the one thing, what was tried. */
+  what: string;
+  /** Of `not_built`: the lane that brings it. */
+  lane?: string;
+}
+
+export interface Tool {
+  name: string;
+  description: string;
+  load: 'always' | 'deferred';
+  /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
+  localSummary?: string;
+  /** The vendor's own form of this tool, for the providers that have one. */
+  vendorTool?: { provider: string; type: string };
+  operations: Record<string, Operation>;
+  run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
+  /** Subject, target, account, risks. A tool without it cannot have an external effect. */
+  facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /** All that this tool may say of what it cannot do, by a name of its own. */
+  notYet?: Readonly<Record<string, Unsupported>>;
+  /** A read-only check of the outcome. */
+  lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  /** The progress line, written by code. */
+  summary?(op: string, args: unknown): string;
+  /**
+   * What the model reads when a wait that this tool asked for has ended: `ref` is the step that waited. Without it the
+   * executor tells how the wait ended, with the owner's answer when it was a question.
+   */
+  resume?(op: string, args: unknown, ctx: ToolContext, end: WaitEnd): Promise<ToolResult>;
+}
+export interface WaitEnd {
+  stepId: string;
+  /** Whatever the engine says that it was. A crash ends no wait. */
+  by: Exclude<ResumedBy, 'crash'>;
+}
+
+export interface ToolContext {
+  runId: string;
+  stepId: string;
+  threadId: string;
+  bot: string;
+  space: string;
+  attended: boolean;
+  signal: AbortSignal;
+  clock: Clock;
+  cards: BotCards;
+  blobs: BlobStore;
+  /** The id of the action, in an external effect only. */
+  key?: string;
+  /** Of an external effect: what was allowed. A tool acts on these, and works out nothing of them again. */
+  approved?: { target: JsonObject; payload: Uint8Array };
+  progress(line: string): void;
+}
+
+export type ToolWait =
+  | { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
+  | { needs: 'draft_review'; draftId: string; expiresAt: number };
+
+export interface ToolResult {
+  content: ContentBlock[];
+  origin: Origin;
+  /** Required for `per_result`; otherwise they can only add. */
+  labels?: Labels;
+  isError?: boolean;
+  /**
+   * Of an external effect. An error without a receipt counts as unknown and ends the run, so a tool that has proof that
+   * nothing happened says so: with `applied: false`, or by throwing `EffectNotApplied` when it has no words for it.
+   */
+  receipt?: Receipt;
+  /** Of an error: it is proved that nothing was done. */
+  applied?: false;
+  wait?: ToolWait;
+  /**
+   * It could not be done, and nothing was: the row of `Tool.notYet` that says why. The executor puts the words of the row
+   * in the place of `content`, so neither the model nor an argument has a part in them.
+   */
+  notYet?: string;
+}
+
+/** The kinds of card that a tool may make, in its own thread. */
+export type BotCardKind = 'text' | 'question' | 'file' | 'progress' | 'table' | 'trip' | 'digest';
+export interface BotCards {
+  create(kind: BotCardKind, body: Json): string;
+  update(id: string, body: Json): void;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: unknown;
+}
+/** A result with what a runtime needs to know of its step. */
+export interface Called extends ToolResult {
+  stepId: string;
+  /** Set when the tool did not run or failed: `policy_blocked`, `invalid_argument`, `timeout` and so on. */
+  code?: ErrorCode;
+  /** With the code `unsupported`, from the table of the tool. */
+  unsupported?: Unsupported;
+}
+export interface Resumed {
+  callId: string;
+  result: Called;
+  /** The model has read "still waiting" as the result of this call, so it is told of the end in a message. */
+  late: boolean;
+  /** Call it in the transaction that keeps what the model is told. */
+  told(t: Tx): void;
+}
+/**
+ * The only caller of `Tool.run`, for every runtime. It keeps the order itself: calls that a runtime makes at once are
+ * started in the order they were made, at most four reads side by side and everything else alone. It throws only
+ * `LeaseLost` and `LegEnded`; whatever else goes wrong is a result that the model can read. A result with `wait` ends the turn.
+ */
+export interface ToolExecutor {
+  call(c: ToolCall, ctx: RunContext): Promise<Called>;
+  /**
+   * What became of the calls that this run left waiting, oldest first. A runtime asks at the start of each turn, and
+   * with `ending` before it ends one: then a call that still waits is given too, and the turn waits for it.
+   */
+  resume(ctx: RunContext, o?: { ending: true }): Promise<Resumed[]>;
+  /** The progress line of a call, written by code and without any of its arguments' text. */
+  describe(c: Pick<ToolCall, 'name' | 'args'>): string;
+}
+
+export type FoundTool = {
+  name: string;
+  operation: string;
+  description: string;
+  parameters: JSONSchema;
+  /** The words of a server added by address or by a plug-in. */
+  vendorText: boolean;
+};
+/** Tools that are looked up when they are asked for. */
+export interface DeferredSource {
+  /** The names it answers for, as `mcp:*`. */
+  pattern: string;
+  search(q: string, ctx: ToolContext): Promise<FoundTool[]>;
+  resolve(name: string, ctx: ToolContext): Promise<Tool | null>;
+}
+/** In `wire` only, through `Host.extend('toolRegistry', …)`. */
+export interface ToolRegistry {
+  register(t: Tool): void;
+  addSource(s: DeferredSource): void;
+}
+
+/** What the agent loop needs of the labels beside what the policy engine reads (`policy/types.ts`). */
+export interface LabelStore extends PolicyLabels {
+  /** Adds what marks another thread, each label with the step that set it there. For a child, of its parent's. */
+  inherit(t: Tx, threadId: string, from: string): void;
+}

@@ -1,0 +1,23 @@
+{
+  "about": "The chat of the normal day of docs/plan/06-verification.md, 4.13. Sizes in tokens. A burst is a number of turns that follow each other within a minute; the bursts of one session lie 20 minutes apart.",
+  "prefix": 6600,
+  "digest": 1500,
+  "volatile": 700,
+  "requests": [
+    { "adds": 100, "writes": 100 },
+    { "adds": 3000, "writes": 100 },
+    { "adds": 3000, "writes": 400 }
+  ],
+  "sessions": [
+    { "at": "07:50", "thread": "personal", "bursts": [3] },
+    { "at": "08:40", "thread": "comms", "bursts": [3, 2] },
+    { "at": "10:00", "thread": "work", "bursts": [3, 2] },
+    { "at": "12:00", "thread": "work", "bursts": [3] },
+    { "at": "13:00", "thread": "comms", "bursts": [3, 2] },
+    { "at": "15:00", "thread": "work", "bursts": [3, 2] },
+    { "at": "16:30", "thread": "comms", "bursts": [3] },
+    { "at": "17:30", "thread": "work", "bursts": [3] },
+    { "at": "19:00", "thread": "personal", "bursts": [3, 2] },
+    { "at": "21:00", "thread": "personal", "bursts": [3] }
+  ]
+}

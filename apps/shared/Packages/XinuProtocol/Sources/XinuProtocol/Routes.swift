@@ -2413,11 +2413,13 @@ public struct PriceRequest: Codable, Sendable, Equatable {
 
 public struct HealthComponent: Codable, Sendable, Equatable {
   public var component: String
+  public var title: String?
   public var state: String
   public var detail: String?
 
-  public init(component: String, state: String, detail: String? = nil) {
+  public init(component: String, title: String? = nil, state: String, detail: String? = nil) {
     self.component = component
+    self.title = title
     self.state = state
     self.detail = detail
   }

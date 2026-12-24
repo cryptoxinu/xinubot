@@ -13,6 +13,7 @@ const COPIED = [
   'proto/fixtures',
   'proto/INVENTORY.md',
   'docs/plan/07-contracts.md',
+  'apps/mac/Packages/HelperCore/Sources/Schema',
   `${PACKAGE}/Sources`,
   `${PACKAGE}/Tests`,
 ];

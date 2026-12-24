@@ -57,7 +57,8 @@ Only these. Do not load the rest of the plan.
 
 ```ts
 // daemon/src/vault
-type Kind = 'login' | 'card' | 'identity' | 'bank' | 'wifi' | 'code' | 'licence' | 'key' | 'recovery' | 'note' | 'address';
+type Kind = 'login' | 'card' | 'identity' | 'bank' | 'wifi' | 'code' | 'licence' | 'key' | 'recovery' | 'note' | 'address'
+  | 'membership';   // R-377: a member number, a company code or a discount code; its place is that company's site
 interface Found { start: number; end: number; kind: Kind; field: string; by: 'form' | 'word' | 'pair' | 'reader' | 'net' | 'owner' }
 interface Taken {
   blocks: MessageBlock[];                 // each value replaced by its stand-in, with a range of kind `vault`
