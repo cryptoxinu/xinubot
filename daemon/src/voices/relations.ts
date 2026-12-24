@@ -18,15 +18,16 @@ export interface Known {
   by: KnownBy;
 }
 
-/** The words of the owner themself in what a run was asked, on a device in their hand. */
-export function ownerWords(r: Reader, runId: string): string {
+/** The words of the owner themself in what a run was asked, on a device in their hand. `after`: only those since then. */
+export function ownerWords(r: Reader, runId: string, after = -1): string {
   return r
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
-         AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) ORDER BY m.rowid`,
+         AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
+       ORDER BY m.rowid`,
     )
-    .all([runId])
+    .all([runId, after])
     .flatMap(
       (row) => JSON.parse(String(row['blocks'])) as { type: string; text?: string; inputKind?: string }[],
     )
@@ -45,37 +46,58 @@ const wordList = (a: Audiences): Word[] =>
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const OVER = /\b(?:not|no longer|former|ex)\b|'s\b|\bex-/;
 const WRITE =
-  '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|let|reply to|send|reach|draft)';
+  '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|let|reply|send|reach|draft)';
+const MINE = "(?:my|our|the|a|an)\\s+((?:[\\p{L}'-]+\\s+){0,2}?)";
+/** What may follow "Nora, my friend". Anything else begins a sentence about the friend. */
+const ENDS_HERE = '(?=\\s*(?:$|[,.;:!?)]|(?:that|to|about|if|whether|when|for|from|at|who|whose)\\b))';
 
-/** What the owner calls this person in their own words: "my landlord Karl", "Karl, our investor", "text my landlord". */
-export function calledIn(said: string, whom: Whom, audiences: Audiences, isOnly: boolean): string | null {
+/**
+ * What the owner calls this person in their own words. By name it is certain: "my landlord Karl", "Karl, our investor".
+ * "Text my landlord" is a guess of who is meant, made only where the words name nobody else in that way.
+ */
+export function calledIn(
+  said: string,
+  whom: Whom,
+  audiences: Audiences,
+  isOnly: boolean,
+): { audience: string; by: 'said' | 'guess' } | null {
   const text = plain(said).replaceAll('\n', ' ');
   const words = wordList(audiences);
-  const names = namesOf(whom.name);
+  const anyWord = words.map((x) => literal(x.word)).join('|');
+  const own = namesOf(whom.name);
+  const names = own.map((n) => `(?<![\\p{L}'-])${literal(n)}(?!['-]?\\p{L})`);
+  // Somebody whom the owner keeps as "Mum" is called so by name.
+  const title = words.find((w) => own.includes(w.word));
+  if (title !== undefined && names.some((n) => new RegExp(n, 'u').test(text)))
+    return { audience: title.audience, by: 'said' };
   for (const { word, audience } of words) {
-    const w = literal(word);
-    for (const name of names.map(literal)) {
-      const before = new RegExp(
-        `\\b(?:my|our|the|a|an)\\s+((?:[\\p{L}'-]+\\s+){0,2}?)${w}(?!['\\p{L}-])[,:]?\\s+(?:called\\s+)?${name}(?![\\p{L}])`,
-        'u',
-      ).exec(text);
+    const w = `${literal(word)}(?!['-]?\\p{L})`;
+    for (const name of names) {
+      const before = new RegExp(`\\b${MINE}${w}[,:]?\\s+(?:called\\s+)?${name}`, 'u').exec(text);
       const after = new RegExp(
-        `(?<![\\p{L}])${name}(?:\\s+is|\\s+was)?[,:(]?\\s+\\(?(?:my|our|the|a|an)\\s+((?:[\\p{L}'-]+\\s+){0,2}?)${w}(?!['\\p{L}-])`,
+        `${name}(?:\\s+(?:is|was)\\s+|\\s*[,:(]\\s*)${MINE}${w}${ENDS_HERE}`,
         'u',
       ).exec(text);
-      const found = [before, after].find((m) => m !== null && !OVER.test(m[0]));
-      if (found != null) return audience;
+      if ([before, after].some((m) => m !== null && !OVER.test(m[0]))) return { audience, by: 'said' };
     }
   }
-  if (!isOnly) return null;
-  // Nobody is named beside the word, so it can only mean the one who gets it.
-  const called = words.filter(({ word }) =>
-    new RegExp(
-      `\\b${WRITE}\\s+(?:a\\s+(?:text|message|mail|note)\\s+)?(?:to\\s+)?(?:my|our|the)\\s+${literal(word)}(?!['\\p{L}-])`,
-      'u',
-    ).test(text),
+  // They are in the sentence themselves, so the word beside the verb is about somebody else.
+  const isNamed = own.some((n) => ` ${text.replaceAll(/[^\p{L}-]+/gu, ' ')} `.includes(` ${n} `));
+  if (!isOnly || isNamed) return null;
+  // "the dentist" and "from school" are part of the news. Two people of the owner's leave it open who is meant.
+  const isTheirs = new RegExp(
+    `(?<![\\p{L}'])(?:my|our|his|her|their|[\\p{L}-]+'s)\\s+(?:[\\p{L}'-]+\\s+){0,2}?(?:${anyWord})(?!-?\\p{L})`,
+    'gu',
   );
-  return new Set(called.map((c) => c.audience)).size === 1 ? (called[0]?.audience ?? null) : null;
+  const verb = new RegExp(`\\b${WRITE}\\b`, 'u').exec(text);
+  if ([...text.matchAll(isTheirs)].length > 1 || verb === null) return null;
+  const called = new RegExp(
+    `^${WRITE}\\s+(?:an?\\s+(?:[\\p{L}]+\\s+)?(?:text|message|e-?mail|mail|note|line)\\s+)?(?:to\\s+|out to\\s+)?${MINE}(${anyWord})(?!['-]?\\p{L})`,
+    'u',
+  ).exec(text.slice(verb.index));
+  if (called === null || OVER.test(called[0])) return null;
+  const audience = words.find((x) => x.word === called[2])?.audience;
+  return audience === undefined ? null : { audience, by: 'guess' };
 }
 /** The whole name, and the first name alone. */
 const namesOf = (name: string | undefined): string[] => {
@@ -144,13 +166,13 @@ function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): s
   return null;
 }
 
-/** Whom the last message to this address in this space was written for. */
+/** Who they were in the last message to this address of which the owner had said it. What code took for granted is not repeated. */
 function before(r: Reader, space: string, whom: Whom): string | null {
   const row = r
     .prepare(
       `SELECT p.value ->> 'audience' AS audience FROM drafts d, json_each(d.context, '$.recipients') p
        WHERE d.space = ? AND p.value ->> 'handle' = ? AND p.value ->> 'audience' IS NOT NULL
-         AND p.value ->> 'knownBy' <> 'domain' ORDER BY d.created_at DESC, d.id DESC LIMIT 1`,
+         AND p.value ->> 'knownBy' IN ('said', 'confirmed') ORDER BY d.created_at DESC, d.id DESC LIMIT 1`,
     )
     .get([space, whom.handle]);
   return typeof row?.['audience'] === 'string' ? row['audience'] : null;
@@ -164,8 +186,8 @@ export const sameHouse = (handle: string, address: string): boolean => {
 
 /**
  * Who somebody is to the owner, where the owner has not said it for good. Nothing asks for it: it follows from what the
- * owner says now, from what is stored with the person, from what they said before, from the last message, and from the
- * address. No word of a bot or a stranger counts, so nobody can talk themself into a voice.
+ * owner says of them now, from what is stored with the person, from what they said before, from the last message, from
+ * whom the owner seems to mean, and from the address. No word of a bot or a stranger counts, so nobody can talk themself into a voice.
  */
 export function audienceFor(
   r: Reader,
@@ -180,13 +202,14 @@ export function audienceFor(
     account: string;
   },
 ): Known | null {
-  const said = calledIn(q.said, q.whom, q.audiences, q.isOnly);
-  if (said !== null) return { audience: said, by: 'said' };
+  const called = calledIn(q.said, q.whom, q.audiences, q.isOnly);
+  if (called?.by === 'said') return called;
   if (q.suggested !== undefined) return { audience: q.suggested, by: 'suggested' };
   const fact = inMemory(r, q.space, q.whom, q.audiences);
   if (fact !== null) return { audience: fact, by: 'fact' };
   const last = before(r, q.space, q.whom);
   if (last !== null) return { audience: last, by: 'before' };
+  if (called !== null) return called;
   const { map } = q.audiences;
   const hasColleagues = map.some((m) => m.space === q.space && m.audience === 'colleague');
   return hasColleagues && sameHouse(q.whom.handle, q.account)

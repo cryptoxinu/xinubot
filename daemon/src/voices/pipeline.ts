@@ -16,7 +16,7 @@ import { type Composed, type ComposeParts, NotWritten, compose } from './compose
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { lintVersion } from './lint.ts';
-import { type Placed, type Placing, withPeople } from './placing.ts';
+import { type Chosen, type Placed, type Placing, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
 import { ownerWords } from './relations.ts';
 import { readAgain } from './thread-flags.ts';
@@ -98,17 +98,19 @@ export class Pipeline {
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
       this.#mustBeHere(r, attachments, by.threadId);
-      const threadAudience = old?.threadAudience ?? audienceBefore(r, account.id, conversation);
-      const at = { space: by.space, bot: by.bot, channel: builder.channel, account, threadAudience };
+      const at = { space: by.space, bot: by.bot, channel: builder.channel, account };
       const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
-      return { old, threadAudience, ...placing.find(r, at, to, by.runId) };
+      const chosen = (old === null ? null : chosenFor(old)) ?? chosenBefore(r, account.id, conversation);
+      return { old, ...placing.find(r, at, to, by.runId, chosen) };
     });
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
-    const labels = [
-      excerpt?.labels ?? NONE,
-      ownLast.length === 0 ? NONE : { ...NONE, private: true, privateSources: [`account:${account.id}`] },
-    ].reduce(unionLabels, unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }));
+    const labels = around(
+      unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
+      excerpt,
+      ownLast,
+      account,
+    );
 
     const ask = {
       ...{ brief: a.brief, points: a.points ?? [], verbatim: a.verbatim ?? [] },
@@ -135,7 +137,7 @@ export class Pipeline {
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
       this.#store(t, {
-        ...{ a, by, account, excerpt, place, written, target, labels, ask, wrote },
+        ...{ a, by, account, excerpt, place, written, target, ask, wrote },
         ...{ channel: builder.channel, subject, block },
       }),
     );
@@ -209,17 +211,17 @@ export class Pipeline {
       account: Account;
       channel: string;
       excerpt: Excerpt | null;
-      place: Placed & { old: Draft | null; threadAudience: string | null };
+      place: Placed & { old: Draft | null };
       written: Composed;
       target: SendTarget;
-      labels: Labels;
       ask: DraftContext['ask'];
       wrote: string[];
       subject: string | undefined;
       block: string | null;
     },
   ): Made {
-    const { a, by, account, excerpt, place, written: w, labels } = q;
+    const { a, by, account, excerpt, place, written: w } = q;
+    const { labels } = w;
     const { drafts, styles, book } = this.#p;
     const target = q.target as unknown as Json;
     const base: DraftContext = {
@@ -233,12 +235,12 @@ export class Pipeline {
       ...{ untouched: true, ask: q.ask },
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
-    const { claims, context } = this.#marked(people, w, by.space, labels);
+    const { claims, context } = this.#marked(people, w, by.space);
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },
       ...{ voiceVersion: w.voice.version, voiceReason: reasonOf(place.resolved.reasonText, w.learnt) },
       ...{ exemplarIds: w.exemplars, model: w.model, modelRevision: w.model },
-      lintVersion: lintVersion(book.voices(t).antislop),
+      ...{ lintVersion: lintVersion(book.voices(t).antislop), threadAudience: place.threadAudience },
     };
     if (place.old === null) {
       const d = drafts.add(t, {
@@ -246,7 +248,7 @@ export class Pipeline {
         ...{ threadId: by.threadId, runId: by.runId, bot: by.bot, space: by.space, channel: q.channel },
         intentId:
           excerpt === null || a.thread === undefined ? intentIn(t, by.runId) : replyIntent(a.thread, excerpt),
-        ...{ accountId: account.id, withSignature: q.block !== null, threadAudience: place.threadAudience },
+        ...{ accountId: account.id, withSignature: q.block !== null },
         newestMessageId: excerpt?.newest.id ?? null,
       });
       return this.#made(t, d);
@@ -255,7 +257,8 @@ export class Pipeline {
     const old = drafts.read(t, place.old.id);
     drafts.mustBeAt(t, old, place.old.rev);
     drafts.changes(t, old, 'edit');
-    const words = ownerWords(t, by.runId).trim();
+    // What they said before they saw this text is what they asked for, and says nothing about it.
+    const words = ownerWords(t, by.runId, old.editedAt).trim();
     styles.record(t, old, 'rewritten', undefined, words === '' ? undefined : words);
     const kept = flagged(
       context,
@@ -277,12 +280,8 @@ export class Pipeline {
   }
 
   /** The flags that hang on the text and on what was in reach when it was written. */
-  #marked(
-    c: DraftContext,
-    w: Composed,
-    space: string,
-    labels: Labels,
-  ): { claims: Json[]; context: DraftContext } {
+  #marked(c: DraftContext, w: Composed, space: string): { claims: Json[]; context: DraftContext } {
+    const { labels } = w;
     const port = this.#p.metricClaims();
     const { claims, open } = claimsOf(port, { space, text: w.text, figures: w.figures, missing: w.missing });
     const others = labels.spaces.filter((s) => s !== space).map((s) => SPACE_NAMES[s] ?? s);
@@ -344,7 +343,8 @@ export class Pipeline {
           channel: d.channel,
           quiet: true,
         },
-        ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt, labels },
+        ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
+        labels: around(labels, excerpt, ownLast, account),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -357,7 +357,6 @@ export class Pipeline {
         { ...rest, modelText: w.text, missing: w.missing },
         w,
         d.space,
-        labels,
       );
       const subject = d.context.thread === undefined ? w.subject : undefined;
       drafts.save(
@@ -377,7 +376,7 @@ export class Pipeline {
             ? { context }
             : { context: { ...context, subject }, target: { ...(there.target as JsonObject), subject } }),
         },
-        { text: w.text },
+        { text: w.text, labels: w.labels },
       );
     });
   }
@@ -429,13 +428,26 @@ const noteOf = (d: Draft, flag: DraftContext['flags'][number]): string | undefin
   d.context.notes.find((n) => n.flag === flag)?.text;
 
 /** What the owner chose for this conversation alone holds for the next draft in it (rule 3). */
-function audienceBefore(r: Reader, account: string, conversation: string | null): string | null {
+function chosenBefore(r: Reader, account: string, conversation: string | null): Chosen | null {
   if (conversation === null) return null;
   const row = r
     .prepare(
-      `SELECT thread_audience AS audience FROM drafts WHERE account_id = ? AND context ->> 'conversation' = ?
+      `SELECT thread_audience, context FROM drafts WHERE account_id = ? AND context ->> 'conversation' = ?
          AND thread_audience IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
     )
     .get([account, conversation]);
-  return typeof row?.['audience'] === 'string' ? row['audience'] : null;
+  if (row === undefined) return null;
+  const { recipients } = JSON.parse(String(row['context'])) as DraftContext;
+  return { audience: String(row['thread_audience']), recipients };
 }
+/** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft. */
+const around = (
+  chat: Labels,
+  excerpt: Excerpt | null,
+  ownLast: readonly string[],
+  account: Account,
+): Labels =>
+  [
+    excerpt?.labels ?? NONE,
+    ownLast.length === 0 ? NONE : { ...NONE, private: true, privateSources: [`account:${account.id}`] },
+  ].reduce(unionLabels, chat);

@@ -27,7 +27,8 @@ function rowFor(rows: readonly MapRow[], space: string, channel: Channel, audien
 }
 const HOW: Readonly<Record<KnownBy, string>> = {
   ...{ confirmed: '', suggested: ', as it seems', fact: ', as you once said', said: ', from what you said' },
-  ...{ before: ', as in the message before', domain: ', by the address' },
+  ...{ before: ', as in the message before', guess: ', if I understood you right' },
+  domain: ', by the address',
 };
 const words = (slug: string): string => slug.replaceAll(/[-_]/g, ' ');
 

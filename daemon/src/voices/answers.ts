@@ -10,7 +10,7 @@ import { type MetricClaims, claimsOf, figuresFor } from './claims.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
 import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
-import type { Placing } from './placing.ts';
+import { type Placing, chosenFor } from './placing.ts';
 import { confirm } from './people-rows.ts';
 import { type PeopleJoin, targetBuilder } from './ports.ts';
 import { peopleOf, sameHandle } from './relations.ts';
@@ -93,13 +93,14 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     if (now === null || samePeople(now, before)) return d;
     const builder = targetBuilder(accountOf(t, d.accountId).kind);
     if (now.some((p) => builder?.fits?.(p.handle) === false)) return wrong('target');
-    const found = placing.find(t, { ...d, account: accountOf(t, d.accountId) }, now, d.runId);
+    const found = placing.find(t, { ...d, account: accountOf(t, d.accountId) }, now, d.runId, chosenFor(d));
     const recipients = now.map((p, i): Recipient => {
       const known = before.find((b) => sameHandle(b.handle, p.handle));
       const fresh = found.recipients[i];
       return known === undefined ? (fresh ?? p) : { ...known, ...p };
     });
-    const next = placing.again(t, { ...d, target }, recipients, found.same);
+    const { threadAudience, same } = found;
+    const next = placing.again(t, { ...d, target, threadAudience }, recipients, same);
     // The owner has the editor open, so nothing is written over what they see there.
     return { ...next, context: without(next.context, 'stale') };
   }
@@ -154,7 +155,13 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       return wrong('entity');
     joinPeople(t, d.space, same, d.context.recipients.find((r) => r.handle === same.handle)?.entity);
     const people = d.context.recipients.map(({ kind, handle }) => ({ kind, handle }));
-    const found = placing.find(t, { ...d, account: accountOf(t, d.accountId) }, people, d.runId);
+    const found = placing.find(
+      t,
+      { ...d, account: accountOf(t, d.accountId) },
+      people,
+      d.runId,
+      chosenFor(d),
+    );
     return change(t, d, placing.again(t, d, found.recipients, found.same));
   }
   function joinPeople(t: Tx, space: string, same: SamePerson, from: string | undefined): void {
@@ -172,7 +179,13 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     if (d.state !== 'expired')
       throw new XinuError('conflict', 'the draft is not expired', { state: d.state });
     const people = d.context.recipients.map(({ kind, handle }) => ({ kind, handle }));
-    const found = placing.find(t, { ...d, account: accountOf(t, d.accountId) }, people, d.runId);
+    const found = placing.find(
+      t,
+      { ...d, account: accountOf(t, d.accountId) },
+      people,
+      d.runId,
+      chosenFor(d),
+    );
     const next = placing.again(t, d, found.recipients, found.same);
     drafts.save(t, {
       ...{ ...next, state: 'open', cardId: o.newId('crd'), rev: d.rev + 1, editedAt: o.clock.now() },

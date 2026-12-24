@@ -112,7 +112,9 @@ test('review.marks: what the owner marks is a correction, and the next round has
   assert.equal(next.round, 2);
   const friend = asked(next).filter((text) => /^BRIEF twenty minutes late/m.test(text));
   assert.match(friend[0] ?? '', /<corrected>[\s\S]*20 min late sorry, order without me/);
-  assert.match(friend[0] ?? '', /I have no rope/);
+  assert.match(friend[0] ?? '', /Of a draft the owner said: "It does not sound like me: too long"/);
+  // What was said about a message stays with the people that it was for, and an answer to a stranger's text with nobody.
+  assert.doesNotMatch(asked(next).join('\n'), /no rope/);
   // Nothing of it goes where it does not belong.
   const investor = asked(next).filter((text) => /^BRIEF churn/m.test(text));
   assert.ok(investor.length > 0);

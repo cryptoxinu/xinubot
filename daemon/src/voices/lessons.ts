@@ -1,8 +1,12 @@
+import type { Labels } from '@xinu/proto';
+import { NONE } from '../tools/labels.ts';
+import { unionLabels } from '../store/tx.ts';
 import { changedSentences, removedRuns } from './diff.ts';
 import { cutTo } from './exemplars.ts';
 import { profileOf } from './lint.ts';
 import { closingOf, openingOf, withNames } from './mirror.ts';
-import { plain, wordsOf } from './normalise.ts';
+import { phraseIn, plain, wordsOf } from './normalise.ts';
+import { sameHandle } from './relations.ts';
 import { specificsOf } from './specifics.ts';
 import type { Features, Mirror } from './types.ts';
 
@@ -15,8 +19,10 @@ export interface Correction {
   /** The owner's own words about it, when they told the bot to write it anew. */
   said?: string;
   handles: readonly string[];
-  /** Strangers' text was in reach when the model wrote it, so its words are shown to no other call. */
+  /** Strangers' text was in reach when the model wrote it. No other call sees a word of it, and nobody else feels it. */
   tainted: boolean;
+  /** Of all that it was made of. */
+  labels: Labels;
 }
 
 /** What the last corrections teach the next draft. Nobody is asked, and nothing of it is a rule for good (rule 16). */
@@ -24,21 +30,27 @@ export interface Lessons {
   features: (f: Features) => Features;
   /** For a reply, where the owner's last messages count and the card does not. */
   mirror: (m: Mirror | null) => Mirror | null;
-  /** Words that the owner took out. */
+  /** Words that the owner took out twice and has not used since. */
   taken: string[];
   /** Of the length that would be asked for. */
   length: number;
-  /** For the model: each correction in the owner's words. */
+  /** For the model: each correction in the owner's words, where it was for these same people. */
   shown: string[];
-  /** The texts behind `shown`, whose names and figures belong to those messages alone. */
+  /** The texts behind `shown`, whose sentences, names and figures belong to those messages alone. */
   texts: string[];
-  /** One of them was a message to these same people. */
-  samePeople: boolean;
+  /** Of what is in `shown`. */
+  labels: Labels;
+  /** Whose messages it was learned from. Null: there is nothing. */
+  teaches: 'these' | 'others' | null;
 }
 
 const MOST_SHOWN = 3;
 const MOST_WORDS = 60;
 const MOST_TAKEN = 12;
+/** One edit can be about a fact. Two that agree are about the words. */
+const AGREED = 2;
+/** So much one edit may ask for, less or more. */
+const [LEAST_LENGTH, MOST_LENGTH] = [0.8, 1.25];
 const SMALL = new Set(
   'the a an and or but to of in on at for with from by as is are was were be been it this that these those i you we they he she my your our their me us them so if then than not no do does did have has had will would can could should about into over just very really also more some any all there here what when where who how'.split(
     ' ',
@@ -108,26 +120,58 @@ function changeIn(c: Correction): string[] {
   const { was, is } = changedSentences(c.draft, c.final);
   if (is.length === 0 && was.length === 0) return [];
   const now = is.length === 0 ? 'The owner took it out.' : `The owner made it: ${quoted(is)}`;
-  if (c.tainted) return is.length === 0 ? [] : [now];
   return [`${was.length === 0 ? 'A draft lacked something.' : `A draft said: ${quoted(was)}`} ${now}`];
 }
 
+const holds = (text: string | undefined, phrase: string): boolean =>
+  text !== undefined && plain(text).search(phraseIn(phrase)) >= 0;
+/** The phrases that so many edits took out, counted from the newest until one in which the owner has the phrase. */
+function takenFor(corrections: readonly Correction[]): string[] {
+  const out = corrections.map(takenOut);
+  return [...new Set(out.flat())].filter((phrase) => {
+    const back = corrections.findIndex((c) => holds(c.final, phrase));
+    const since = back < 0 ? out : out.slice(0, back);
+    return since.filter((phrases) => phrases.some((p) => holds(p, phrase))).length >= AGREED;
+  });
+}
+/** A newer edit put back what this one took out, or took out what this one put in. */
+function isUndone(c: Correction, newer: readonly Correction[]): boolean {
+  if (c.final === undefined) return false;
+  const added = takenOut({ draft: c.final, final: c.draft });
+  return (
+    takenOut(c).some((p) => newer.some((n) => holds(n.final, p))) ||
+    newer.some((n) => takenOut(n).some((out) => added.some((p) => holds(out, p))))
+  );
+}
+const lengthOf = (c: Correction): number =>
+  Math.min(
+    MOST_LENGTH,
+    Math.max(LEAST_LENGTH, wordsOf(c.final ?? '').length / Math.max(1, wordsOf(c.draft).length)),
+  );
+
 /**
  * From the owner's last corrections in one voice, the newest first. Where two of them disagree the newer one counts, and
- * one for the same people before one for others.
+ * one for the same people before one for others. What somebody was told goes to nobody else: from a message to others
+ * only the habits are learned, and from one that a stranger had a part in nothing at all.
  */
 export function lessonsFrom(corrections: readonly Correction[], handles: readonly string[]): Lessons {
-  const isTheirs = (c: Correction): boolean => c.handles.some((h) => handles.includes(h));
-  const ordered = [...corrections.filter(isTheirs), ...corrections.filter((c) => !isTheirs(c))];
+  // Everybody who gets this one got that one too.
+  const isTheirs = (c: Correction): boolean =>
+    handles.length > 0 && handles.every((h) => c.handles.some((x) => sameHandle(x, h)));
+  const usable = corrections.filter((c) => isTheirs(c) || !c.tainted);
+  const theirs = usable.filter(isTheirs);
+  const ordered = [...theirs, ...usable.filter((c) => !isTheirs(c))];
   const habits = ordered
     .map(habitsOf)
     .reverse()
     .reduce<Partial<Features>>((all, h) => ({ ...all, ...h }), {});
-  const [newest] = ordered.filter((c) => c.final !== undefined);
-  const words = newest?.final === undefined ? null : profileOf(newest.final);
-  const ratio =
-    newest === undefined || words === null ? 1 : words.words / Math.max(1, wordsOf(newest.draft).length);
-  const shown = ordered
+  const edited = ordered.filter((c) => c.final !== undefined);
+  const newest = edited[0]?.final;
+  const words = newest === undefined ? null : profileOf(newest);
+  const [mine, all] = [theirs.filter((c) => c.final !== undefined), edited].map((c) => c.map(lengthOf));
+  const lengths = [mine ?? [], all ?? []].find((l) => l.length >= AGREED) ?? [];
+  const shown = theirs
+    .filter((c) => !c.tainted && !isUndone(c, theirs.slice(0, theirs.indexOf(c))))
     .map((c) => ({ c, lines: shownOf(c) }))
     .filter(({ lines }) => lines.length > 0)
     .slice(0, MOST_SHOWN);
@@ -146,7 +190,7 @@ export function lessonsFrom(corrections: readonly Correction[], handles: readonl
       };
     },
     mirror(m) {
-      const mine = ordered.filter(isTheirs).map(habitsOf);
+      const mine = theirs.map(habitsOf);
       const opens = mine.find((h) => h.greeting !== undefined)?.greeting;
       const closes = mine.find((h) => h.signOff !== undefined)?.signOff;
       if (opens === undefined && closes === undefined) return m;
@@ -160,12 +204,11 @@ export function lessonsFrom(corrections: readonly Correction[], handles: readonl
         closes: closes === undefined ? (m?.closes ?? ['']) : forms(closes, closingOf),
       };
     },
-    taken: [...new Set(ordered.flatMap(takenOut))].slice(0, MOST_TAKEN),
-    length: ratio > 0.8 && ratio < 1.25 ? 1 : Math.min(1.6, Math.max(0.4, ratio)),
+    taken: takenFor(usable).slice(0, MOST_TAKEN),
+    length: lengths.length === 0 ? 1 : lengths.reduce((a, b) => a + b, 0) / lengths.length,
     shown: shown.flatMap((s) => s.lines),
-    texts: shown
-      .flatMap(({ c }) => [c.said, c.final, c.tainted ? undefined : c.draft])
-      .filter((s) => s !== undefined),
-    samePeople: ordered.some(isTheirs),
+    texts: shown.flatMap(({ c }) => [c.said, c.final, c.draft]).filter((s) => s !== undefined),
+    labels: shown.map(({ c }) => c.labels).reduce(unionLabels, NONE),
+    teaches: theirs.length > 0 ? 'these' : edited.length > 0 ? 'others' : null,
   };
 }

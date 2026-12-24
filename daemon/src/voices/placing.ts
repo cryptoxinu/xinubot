@@ -6,7 +6,7 @@ import type { VoiceBook } from './book.ts';
 import { flagged } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { targetBuilder } from './ports.ts';
-import { ownerWords } from './relations.ts';
+import { ownerWords, sameHandle } from './relations.ts';
 import { resolveVoice } from './resolve.ts';
 import type { Account, Draft, DraftContext, MapRow, Recipient, Resolved, SamePerson } from './types.ts';
 import { type Named, whoGets } from './who.ts';
@@ -20,7 +20,17 @@ export interface Placed {
   recipients: Recipient[];
   same: SamePerson | null;
   resolved: Resolved;
+  threadAudience: string | null;
 }
+/** What the owner chose for one thread, and the people that they chose it for. */
+export interface Chosen {
+  audience: string;
+  recipients: readonly Pick<Recipient, 'handle'>[];
+}
+export const chosenFor = (d: Draft): Chosen | null =>
+  d.threadAudience === null ? null : { audience: d.threadAudience, recipients: d.context.recipients };
+const areSame = (a: readonly Pick<Recipient, 'handle'>[], b: readonly Pick<Recipient, 'handle'>[]): boolean =>
+  a.length === b.length && a.every((x) => b.some((y) => sameHandle(x.handle, y.handle)));
 type Where = { space: string; bot: string; channel: string; account: Account; threadAudience: string | null };
 
 /** The people a message is for, and the voice that follows from them. */
@@ -38,14 +48,23 @@ export class Placing {
     const ctx = { space, overrides: this.#overrides(r, bot), set: this.#o.book.voices(r) };
     return resolveVoice(ctx, channel, to, threadAudience ?? undefined);
   }
-  find(r: Reader, at: Where, to: readonly Named[], runId: string): Placed {
+  /** `chosen` holds for as long as the people are the same. */
+  find(
+    r: Reader,
+    at: Omit<Where, 'threadAudience'>,
+    to: readonly Named[],
+    runId: string,
+    chosen: Chosen | null,
+  ): Placed {
     const { space, account } = at;
     const builder = targetBuilder(account.kind);
     const { recipients, same } = whoGets(r, {
       ...{ space, to, account, audiences: this.#o.book.voices(r).audiences, said: ownerWords(r, runId) },
       fits: (handle) => builder?.fits?.(handle) ?? true,
     });
-    return { recipients, same, resolved: this.voiceFor(r, at, recipients) };
+    const threadAudience = chosen !== null && areSame(recipients, chosen.recipients) ? chosen.audience : null;
+    const resolved = this.voiceFor(r, { ...at, threadAudience }, recipients);
+    return { recipients, same, resolved, threadAudience };
   }
 
   /**
@@ -93,7 +112,11 @@ export function withPeople(
       [
         'same_person',
         same !== undefined,
-        same === undefined ? undefined : `${same.name} is known by ${same.known}`,
+        same === undefined
+          ? undefined
+          : same.known === ''
+            ? `No address of ${same.name} is known yet`
+            : `${same.name} is known by ${same.known}`,
       ],
     ] as const
   ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);

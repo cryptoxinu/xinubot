@@ -196,9 +196,10 @@ export class StoredStyleEvents implements StyleEvents {
         };
         if (draft === null || (final === null && said === undefined)) return [];
         const people = (JSON.parse(String(row['context'])) as Partial<Draft['context']>).recipients ?? [];
+        const labels = JSON.parse(String(row['labels'])) as Labels;
         return [
           {
-            ...{ draft, handles: people.map((p) => p.handle), tainted: row['tainted'] === 1 },
+            ...{ draft, handles: people.map((p) => p.handle), tainted: labels.untrusted, labels },
             ...(final === null ? {} : { final }),
             ...(said === undefined ? {} : { said }),
           },
@@ -212,7 +213,7 @@ export class StoredStyleEvents implements StyleEvents {
 const lastCorrections = (r: Reader, space: string, voice: string, now: number): Record<string, unknown>[] =>
   r
     .prepare(
-      `SELECT e.draft_blob, e.final_blob, e.diff, d.context, e.labels ->> 'untrusted' AS tainted
+      `SELECT e.draft_blob, e.final_blob, e.diff, e.labels, d.context
        FROM style_events e JOIN drafts d ON d.id = e.draft_id
        WHERE e.space = ? AND e.voice = ? AND e.kind <> 'accepted' AND e.created_at > ?
          AND (e.final_blob IS NOT NULL OR e.diff IS NOT NULL) AND d.context <> '{}'

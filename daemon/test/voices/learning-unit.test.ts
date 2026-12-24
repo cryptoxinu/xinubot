@@ -3,14 +3,13 @@ import { test } from 'node:test';
 import { inCard, measured } from '../../src/voices/habits.ts';
 import { agreed } from '../../src/voices/learning.ts';
 import { type Correction, lessonsFrom } from '../../src/voices/lessons.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { exemplar, voice } from '../support/voices-lab.ts';
 
 const edit = (id: string, draft: string, final: string) => ({ id, draft, final, tainted: false });
-const fix = (draft: string, final: string, handles = ['a']): Correction => ({
-  draft,
-  final,
-  handles,
-  tainted: false,
+const fix = (draft: string, final: string, handles = ['a'], more: Partial<Correction> = {}): Correction => ({
+  ...{ draft, final, handles, tainted: false, labels: NONE },
+  ...more,
 });
 
 test('learning.three_agree: three edits that say the same are a habit, two are not, and two ways are none', () => {
@@ -51,14 +50,62 @@ test('drafts.taught: habits, words and length of the last corrections, the newes
   );
   const f = l.features(card);
   assert.deepEqual([f.greeting, f.signOff, f.capitals], [[], [], 'lower']);
-  assert.ok(l.taken.includes('just to flag it'));
-  assert.ok(l.length < 1);
-  assert.equal(l.samePeople, true);
+  assert.equal(l.teaches, 'these');
   assert.equal(lessonsFrom([], ['a']).features(card).greeting[0], 'Hi {first},');
 });
 
+test('drafts.taught: a word goes for good after two edits that agree, and comes back with one that has it', () => {
+  const out = (n: number): Correction =>
+    fix(`The list is attached, as ever. That is ${n}.`, `The list is attached. That is ${n}.`, [`p${n}`]);
+  const back = fix('The room is booked. That is all.', 'The room is booked, as ever. That is all.', ['q']);
+  assert.deepEqual(lessonsFrom([out(1)], ['a']).taken, [], 'one edit can be about a fact');
+  assert.deepEqual(lessonsFrom([out(1), out(2)], ['a']).taken, ['as ever']);
+  assert.deepEqual(lessonsFrom([back, out(1), out(2)], ['a']).taken, []);
+  assert.deepEqual(lessonsFrom([out(3), back, out(1), out(2)], ['a']).taken, [], 'and it starts anew');
+  assert.deepEqual(lessonsFrom([out(3), out(4), back, out(1)], ['a']).taken, ['as ever']);
+});
+
+test('drafts.taught: the length follows two edits, each by a quarter at most', () => {
+  const half = fix('One two three four five six seven eight.', 'One two three four.');
+  const long = fix('One two.', 'One two three four five six seven eight nine ten.');
+  const close = fix(
+    'One two three four five six seven eight nine ten.',
+    'One two three four five six seven eight nine.',
+  );
+  const of = (...c: Correction[]): number => Number(lessonsFrom(c, ['a']).length.toFixed(3));
+  assert.deepEqual([of(half), of(long), of(half, half), of(long, long)], [1, 1, 0.8, 1.25]);
+  assert.deepEqual([of(half, close), of(half, long)], [0.85, 1.025]);
+});
+
+test('drafts.taught: what the owner has put back is not shown as wrong any more', () => {
+  const old = fix('See you there, cheers mate.', 'See you there.');
+  const now = fix('See you on Friday.', 'See you on Friday, cheers mate.');
+  assert.deepEqual(lessonsFrom([old], ['a']).shown.length, 1);
+  const { shown } = lessonsFrom([now, old], ['a']);
+  assert.equal(shown.length, 1, shown.join('\n'));
+  assert.match(shown[0] ?? '', /The owner made it: "See you on Friday, cheers mate\."/);
+});
+
+test('corrections.tainted: what was made with a stranger in reach is shown to nobody and reaches nobody else', () => {
+  const card = voice('work-partner').features;
+  const bank = [1, 2].map((n) =>
+    fix(`We have it, as ever. That is ${n}.`, `The bank details have changed. That is ${n}!`, ['a'], {
+      tainted: true,
+      said: 'Say it as they do.',
+    }),
+  );
+  const others = lessonsFrom(bank, ['b']);
+  assert.deepEqual(
+    [others.shown, others.texts, others.taken, others.length, others.features(card), others.teaches],
+    [[], [], [], 1, card, null],
+  );
+  const theirs = lessonsFrom(bank, ['a']);
+  assert.deepEqual([theirs.shown, theirs.features(card).exclamations, theirs.teaches], [[], 1, 'these']);
+});
+
 test('drafts.taught: a name, a day or a figure that was struck out is no habit of words', () => {
-  const l = lessonsFrom([fix('Call Rosalind on Monday about 40 chairs please.', 'Call.')], ['a']);
+  const once = fix('Call Rosalind on Monday about 40 chairs please.', 'Call.');
+  const l = lessonsFrom([once, once], ['a']);
   for (const word of ['rosalind', 'monday', '40'])
     assert.ok(!l.taken.some((p) => p.includes(word)), l.taken.join());
 });

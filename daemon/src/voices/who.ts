@@ -1,7 +1,7 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { plain } from './normalise.ts';
-import { type Person, audienceFor, namedLike, peopleOf, sameHandle } from './relations.ts';
+import { type Person, audienceFor, calledIn, namedLike, peopleOf, sameHandle } from './relations.ts';
 import type { Account, Audiences, Recipient, SamePerson } from './types.ts';
 
 export interface Named {
@@ -44,31 +44,49 @@ export function whoGets(
 ): { recipients: Recipient[]; same: SamePerson | null } {
   const people = peopleOf(r, q.space);
   let same: SamePerson | null = null;
-  const found = q.to.map((n): { kind: Recipient['kind']; handle: string; name?: string; person?: Person } => {
+  interface Found extends Pick<Recipient, 'kind' | 'handle' | 'name'> {
+    person?: Person;
+    /** They have the name of somebody known, and an address that nobody knows. */
+    isStranger?: true;
+  }
+  // The card asks about one of them. Any other stands there with the address alone.
+  const stranger = (kind: Found['kind'], handle: string, known: Person, name: string): Found => {
+    if (same !== null) return { kind, handle, isStranger: true };
+    same = { handle, entity: known.id, name: known.name, known: known.handles[0] ?? '' };
+    return { kind, handle, name, isStranger: true };
+  };
+  const found = q.to.map((n): Found => {
     const given = n.handle === undefined ? null : parted(n.handle);
     const byHandle = (h: string): Person | undefined =>
       people.find((p) => p.handles.some((x) => sameHandle(x, h)));
     if (n.entity?.startsWith('ent_') === true) {
       const person = people.find((p) => p.id === n.entity);
       if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');
-      return { kind: n.kind, name: person.name, person, handle: given?.handle ?? oneHandle(r, q, person) };
+      if (given === null) return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
+      const theirs = byHandle(given.handle);
+      return theirs === undefined
+        ? stranger(n.kind, given.handle, person, person.name)
+        : { kind: n.kind, handle: given.handle, name: theirs.name, person: theirs };
     }
     const name = n.entity ?? given?.name;
     if (given !== null) {
       const person = byHandle(given.handle);
       if (person !== undefined) return { kind: n.kind, handle: given.handle, name: person.name, person };
       if (name === undefined) return { kind: n.kind, handle: given.handle };
-      const known = people.filter((p) => plain(p.name) === plain(name) && p.handles.length > 0);
-      const [only] = known;
-      if (known.length === 1 && only !== undefined && same === null)
-        same = { handle: given.handle, entity: only.id, name: only.name, known: only.handles[0] ?? '' };
-      return { kind: n.kind, handle: given.handle, name };
+      const known = people.find((p) => plain(p.name) === plain(name) && p.handles.length > 0);
+      return known === undefined
+        ? { kind: n.kind, handle: given.handle, name }
+        : stranger(n.kind, given.handle, known, name);
     }
     if (name === undefined)
       throw new XinuError('invalid_argument', 'a recipient has a `handle` or an `entity`', {
         field: 'recipients',
       });
-    const meant = namedLike(people, name).filter((p) => p.handles.some(q.fits));
+    const alike = namedLike(people, name).filter((p) => p.handles.some(q.fits));
+    // "My friend Nora" is the one of them who is a friend.
+    const called = alike.length > 1 ? calledIn(q.said, { handle: '', name }, q.audiences, false) : null;
+    const so = alike.filter((p) => p.audience !== null && p.audience === called?.audience);
+    const meant = so.length === 1 ? so : alike;
     const [person] = meant;
     if (person === undefined)
       throw new XinuError(
@@ -89,7 +107,7 @@ export function whoGets(
     return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
   });
   const isOnly = found.filter((f) => f.kind === 'to').length === 1;
-  const recipients = found.map(({ kind, handle, name, person }): Recipient => {
+  const recipients = found.map(({ kind, handle, name, person, isStranger = false }): Recipient => {
     const base = {
       ...{ kind, handle },
       ...(name === undefined ? {} : { name }),
@@ -99,8 +117,10 @@ export function whoGets(
     if (person?.confirmed === true && person.audience !== null)
       return { ...base, audience: person.audience, knownBy: 'confirmed' };
     const known = audienceFor(r, {
-      ...{ space: q.space, said: q.said, audiences: q.audiences, account: q.account.label },
-      ...{ whom: { handle, ...(name === undefined ? {} : { name }) }, isOnly: isOnly && kind === 'to' },
+      // What the owner says of somebody is not true of whoever has their name.
+      ...{ space: q.space, said: isStranger ? '' : q.said, audiences: q.audiences },
+      whom: { handle, ...(name === undefined || isStranger ? {} : { name }) },
+      ...{ account: q.account.label, isOnly: isOnly && kind === 'to' },
       ...(person?.audience == null ? {} : { suggested: person.audience }),
     });
     return known === null ? base : { ...base, audience: known.audience, knownBy: known.by };

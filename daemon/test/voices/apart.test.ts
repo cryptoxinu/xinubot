@@ -77,11 +77,11 @@ test('poisoning.style: a stranger cannot write a rule, an exemplar or a word int
   );
   assert.equal(after, '');
   assert.equal(x.count('SELECT count(*) FROM proposals'), before);
-  // What the owner makes of that text may teach, and the words that the model wrote under it are shown to no other call.
-  await x.tap(d, { action: 'edit', rev: 1, text: 'Tomorrow. I will send it then.' });
+  // What the owner makes of that text teaches a habit for these people, and no word of it is shown to another call.
+  await x.tap(d, { action: 'edit', rev: 1, text: 'Tomorrow! I will send it then.' });
   await x.draft(args());
-  assert.match(x.wrote().user, /The owner made it: "Tomorrow\./);
-  assert.ok(!x.wrote().user.includes('A draft said'));
+  assert.match(x.wrote().user, /So for this one, before what the habits say: .*exclamation/);
+  assert.doesNotMatch(x.wrote().user, /The owner made it|A draft said|I will send it then/);
   assert.ok(!x.wrote().user.includes('Rosalind'));
 });
 

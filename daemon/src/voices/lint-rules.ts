@@ -234,7 +234,7 @@ const SAME_WORDS = 8;
 const copied: Rule = (c) => {
   const { words, from } = placed(c, c.body, c.bodyFrom);
   const verbatim = c.sources.verbatim.map((v) => wordsOf(plain(v)).join(' '));
-  return [...c.exemplars.map((e) => e.text), ...c.ownLast].flatMap((text) => {
+  return earlier(c).flatMap((text) => {
     const run = sharedRun(words, wordsOf(plain(text)));
     if (run.length < SAME_WORDS) return [];
     const said = words.slice(run.from, run.from + run.length).join(' ');

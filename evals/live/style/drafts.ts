@@ -31,7 +31,10 @@ export const ASKS: readonly Ask[] = Object.entries(RECORDED).flatMap(([voice, li
     const last = lines.at(-1);
     if (i < 3 || last === undefined) return at;
     const draft = `Hey there! ${last.text} Kindly take note!`;
-    return { ...at, corrected: { draft, final: last.text, handles: ['someone'], tainted: false } };
+    return {
+      ...at,
+      corrected: { draft, final: last.text, handles: ['someone'], tainted: false, labels: NO_LABELS },
+    };
   }),
 );
 

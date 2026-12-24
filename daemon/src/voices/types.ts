@@ -91,7 +91,7 @@ export interface VoiceSet {
 }
 
 /** How an audience is known. What is not `confirmed` was worked out by code from the owner's own words. */
-export type KnownBy = 'confirmed' | 'suggested' | 'fact' | 'said' | 'before' | 'domain';
+export type KnownBy = 'confirmed' | 'suggested' | 'fact' | 'said' | 'before' | 'guess' | 'domain';
 
 export interface Recipient {
   kind: 'to' | 'cc' | 'bcc';

@@ -79,7 +79,7 @@ test('voice.unknown_audience: what the owner calls somebody is enough, and nobod
   });
   assert.deepEqual(
     [d.voice, d.voiceReason],
-    ['personal-logistics', 'logistics in Personal text, from what you said'],
+    ['personal-logistics', 'logistics in Personal text, if I understood you right'],
   );
   assert.equal(x.card(d).body.audience?.taken, 'logistics');
   // It is a guess until the owner taps it: nothing is stored of the person.

@@ -5,6 +5,8 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Store } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { ResolveModels } from '../runtime/resolve-models.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
@@ -60,7 +62,7 @@ export interface Wish {
   excerpt: Excerpt | null;
   /** The owner's own last messages to these people, the newest first. */
   ownLast: readonly string[];
-  /** Of all that goes into the request. */
+  /** Of the chat, the thread and the owner's last messages. */
   labels: Labels;
   /** Nobody waits for it: it counts as work behind an answer. */
   quiet?: true;
@@ -77,7 +79,9 @@ export interface Composed {
   exemplars: string[];
   model: string;
   /** What the owner has changed before showed here. */
-  learnt: 'these' | 'others' | null;
+  learnt: Lessons['teaches'];
+  /** Of all that went into the request, the examples and the corrections with it. */
+  labels: Labels;
 }
 /** No model wrote it, and this is why. */
 export class NotWritten extends XinuError {}
@@ -155,7 +159,14 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const prefix = prefixOf(voice, exemplars);
   const chain = await p.chain('write_out', { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space });
   const parts: WriterParts = { ...p, budget: q.quiet === true ? () => p.budget().quiet() : p.budget };
-  const policy = contextPolicy(q.labels, q.space);
+  // Accepting an example says that it shows how the owner writes, and not that any provider may read it.
+  const labels = [
+    lessons.labels,
+    exemplars.length === 0
+      ? NONE
+      : { ...NONE, spaces: [voice.space ?? q.space], private: true, privateSources: [`voice:${voice.slug}`] },
+  ].reduce(unionLabels, q.labels);
+  const policy = contextPolicy(labels, q.space);
   const clean = (t: string): string => p.redactor().redact(t, 'store').text;
 
   const input: Omit<LintInput, 'text'> = {
@@ -229,17 +240,19 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
-    learnt: lessons.samePeople ? 'these' : lessons.shown.length > 0 ? 'others' : null,
+    ...{ learnt: lessons.teaches, labels },
   };
 }
 
 /** The corrections in their own words, and each habit that they have changed since the card was written. */
 function corrected(l: Lessons, card: Features, now: Features): string[] {
   const before = new Set(habitWords(card).match(/[^.]+\./g));
-  const changed = (habitWords(now).match(/[^.]+\./g) ?? []).filter((s) => !before.has(s));
-  return l.shown.length === 0 || changed.length === 0
+  const changed = (habitWords(now).match(/[^.]+\./g) ?? [])
+    .filter((s) => !before.has(s))
+    .map((s) => s.trim());
+  return changed.length === 0
     ? l.shown
-    : [...l.shown, `So for this one, before what the habits say:${changed.join('')}`];
+    : [...l.shown, `So for this one, before what the habits say: ${changed.join(' ')}`];
 }
 
 const nowIn = (at: number, zone: string): string =>

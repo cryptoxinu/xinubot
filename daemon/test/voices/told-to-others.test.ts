@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Labels } from '@xinu/proto';
+import type { Draft } from '../../src/voices/types.ts';
+import { type VoicesTest, voicesStart } from '../support/voices-start.ts';
+import { calls } from '../support/loop-lab.ts';
+
+const [ANN, BEN] = [
+  { name: 'Ann Lee', handle: 'ann@lee.example' },
+  { name: 'Ben Hale', handle: 'ben@hale.example' },
+];
+const to = (...people: { handle: string }[]) => ({
+  ...{ channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan' },
+  recipients: people.map(({ handle }) => ({ handle })),
+});
+const TEXT = 'The plan comes tomorrow, and I will send it to you then.';
+const RATE = 'We are giving you the lower rate that nobody else gets because you came to us first.';
+const MINE = `Hi Ann,\n\nThe plan comes tomorrow. ${RATE}\n\nCheers,\nSam`;
+
+async function begin(t: Parameters<typeof voicesStart>[0]): Promise<VoicesTest> {
+  const x = await voicesStart(t);
+  for (const { name, handle } of [ANN, BEN]) x.person({ name, handles: [handle], audience: 'customer' });
+  x.writes(TEXT);
+  return x;
+}
+const labelsOf = (x: VoicesTest, d: Draft): Labels =>
+  JSON.parse(
+    String(
+      x.store.readTx((r) => r.prepare('SELECT labels FROM cards WHERE id = ?').get([d.cardId]))?.['labels'],
+    ),
+  ) as Labels;
+
+test('corrections.others: of what one person was told the next one gets the habits, and not a word', async (t) => {
+  const x = await begin(t);
+  const d = await x.draft(to(ANN));
+  await x.tap(d, { action: 'edit', rev: 1, text: MINE });
+  // The model copies it all the same, from wherever it has it.
+  x.writes(TEXT);
+  const e = await x.draft(to(BEN));
+  assert.doesNotMatch(x.wrote().user, /lower rate|came to us first|Ann|The owner made it/);
+  assert.match(x.card(e).body.text, /\n\nCheers$/, 'the habit is the same for all');
+  assert.match(e.voiceReason, /with what you changed lately/);
+  // Whoever got that message sees nothing new in it.
+  await x.draft(to(ANN));
+  assert.match(x.wrote().user, /The owner made it: "[^"]*lower rate/);
+  // One reader more, and somebody would read what was promised to another.
+  await x.draft(to(ANN, BEN));
+  assert.doesNotMatch(x.wrote().user, /lower rate/);
+});
+
+test('corrections.others: what the owner said about a draft is for the same people alone', async (t) => {
+  const x = await begin(t);
+  const thread = x.chat();
+  const d = await x.draft(to(ANN), { thread });
+  const again = { ...to(ANN), replaces: { draftId: d.id, rev: 1 } };
+  await x.draft(again, { thread, said: 'Say it warmer, their mother is ill.' });
+  await x.draft(to(BEN));
+  assert.doesNotMatch(x.wrote().user, /mother|the owner said/);
+  await x.draft(to(ANN));
+  assert.match(x.wrote().user, /Of a draft the owner said: "Say it warmer, their mother is ill\."/);
+});
+
+test('corrections.asked: what the owner asked for is no correction when the bot writes its draft again unasked', async (t) => {
+  const x = await begin(t);
+  const thread = x.chat();
+  const made = (): Draft | undefined => x.drafts()[0];
+  // Both calls are in the run of the one message.
+  let turns = 0;
+  x.script.script.answer = (seen) => {
+    if (!seen.blocks.some((b) => b.text?.includes('my rent is late'))) return undefined;
+    const d = made();
+    const replaces = d === undefined ? {} : { replaces: { draftId: d.id, rev: d.rev } };
+    return ++turns > 2
+      ? undefined
+      : calls({ name: 'draft_message', args: { op: 'draft', ...to(ANN), ...replaces } });
+  };
+  await x.tell(thread, 'Write to Ann about the plan. I am scared as my rent is late.');
+  delete x.script.script.answer;
+  assert.equal(made()?.rev, 2);
+  await x.draft(to(ANN));
+  assert.doesNotMatch(x.wrote().user, /scared|my rent|the owner said/);
+});
+
+test('corrections.labels: what is shown brings its labels along, to the provider and to the card', async (t) => {
+  const x = await begin(t);
+  const d = await x.draft(to(ANN), { thread: x.chat({ labels: { spaces: ['personal'], private: true } }) });
+  await x.tap(d, { action: 'edit', rev: 1, text: MINE });
+  const e = await x.draft(to(ANN));
+  assert.deepEqual(x.writing.at(-1)?.policy, {
+    ...{ spaces: ['personal', 'work'], dataClass: 'work', private: true },
+  });
+  assert.ok(e.context.flags.includes('cross_space'));
+  assert.deepEqual(labelsOf(x, e).spaces, ['personal', 'work']);
+  await x.draft(to(BEN));
+  assert.deepEqual(x.writing.at(-1)?.policy, { spaces: ['work'], dataClass: 'work', private: false });
+});
+
+test('corrections.labels: examples are private messages of the owner, and count as that', async (t) => {
+  const x = await begin(t);
+  x.put({
+    'owner/voices/work-partner/exemplars/mail-new/a.md':
+      '---\nchannel: mail\naudience: customer\nsource: owner_written\ndate: 2026-10-01\nlanguage: en\n---\nThe list is what we send you on the first of the month.\n',
+  });
+  const d = await x.draft(to(ANN));
+  assert.equal(x.writing.at(-1)?.policy.private, true);
+  assert.deepEqual(labelsOf(x, d).privateSources, ['voice:work-partner']);
+});
+
+test('corrections.copied: a sentence that somebody has read before is not said to them again', async (t) => {
+  const x = await begin(t);
+  const d = await x.draft(to(ANN));
+  await x.tap(d, { action: 'edit', rev: 1, text: MINE });
+  x.writes(`The plan comes tomorrow. ${RATE}`, TEXT);
+  const e = await x.draft(to(ANN));
+  assert.equal(x.writing.length, 3);
+  assert.match(x.wrote().user, /LN-10: "[^"]*lower rate/);
+  assert.doesNotMatch(x.card(e).body.text, /lower rate/);
+});
