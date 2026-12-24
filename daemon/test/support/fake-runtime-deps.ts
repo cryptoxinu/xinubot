@@ -110,7 +110,13 @@ export class FakeStepStore implements StepStore {
 /** A `Tx` that answers every statement with empty results; the runtime's step SQL is a no-op against it. */
 export function fakeTx(): Tx {
   const stmt = { run: () => ({ changes: 0, lastInsertRowid: 0 }), get: () => undefined, all: () => [] };
-  return { prepare: () => stmt, append: () => undefined } as unknown as Tx;
+  return {
+    prepare: () => stmt,
+    append: () => undefined,
+    // The sign-in card (LN-7) writes through these; a unit test has no card store, so they are no-ops here.
+    putCard: () => 'crd_fake',
+    updateCard: () => undefined,
+  } as unknown as Tx;
 }
 
 export interface FakeCtx {

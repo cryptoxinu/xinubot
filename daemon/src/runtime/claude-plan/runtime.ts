@@ -105,6 +105,8 @@ export interface RuntimeDeps {
   reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
   reportSignInLost: (p: { provider: string; profile: string }, why: string) => void;
+  /** Clears the sign-in mark on the next good answer (LN-7), the counterpart to {@link reportSignInLost}. */
+  reportSignInOk?: ((p: { provider: string; profile: string }) => void) | undefined;
   /**
    * Reports that the login's billing is no longer the plan alone — a frame showed paid overage on, bought credits are
    * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
@@ -655,6 +657,32 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
   }
 
+  /**
+   * Show or clear the owner's sign-in card for this sign-in (LN-7). On a lost sign-in a single `sign_in` card goes up
+   * for the account — the same error on every message does not pile up a second (dedup by the open card) — and on the
+   * next good answer any open one is superseded and the breaker mark cleared, so the owner is not left with a dead card
+   * once the login works again. Nothing in the daemon made this card for a model before (audit N17, "on any lane").
+   */
+  #settleSignIn(turn: Turn, lost: boolean): void {
+    const { spec, plan } = this.#here();
+    const accountId = plan.profile;
+    turn.ctx.commit((t) => {
+      const open = t
+        .prepare("SELECT id, body FROM cards WHERE thread_id = ? AND kind = 'sign_in' AND state = 'open'")
+        .all([spec.threadId])
+        .filter((r) => (JSON.parse(String(r['body'])) as { accountId?: string }).accountId === accountId);
+      if (lost) {
+        if (open.length === 0)
+          t.putCard({
+            ...{ kind: 'sign_in', threadId: spec.threadId, runId: turn.ctx.run.id, createdBy: 'engine' },
+            ...{ labels: NONE, body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' } },
+          });
+      } else for (const r of open) t.updateCard(String(r['id']), { state: 'superseded' });
+    });
+    if (!lost)
+      this.#deps.reportSignInOk?.({ provider: this.#deps.admit.subscriptionProvider, profile: accountId });
+  }
+
   /** Force-close the child if it has not stopped on its own within the grace window (after a stop or a wait, LN-18). */
   #armGrace(): void {
     const grace = this.#deps.interruptGraceMs ?? INTERRUPT_GRACE_MS;
@@ -838,7 +866,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return {
         type: 'done',
         reason: 'error',
-        error: bodyOf('provider_quota', what, resets === undefined ? undefined : { resetsAt: resets }),
+        // `ownText` so the worker shows this plan-specific sentence, not the native "credit used up" (LN-20).
+        error: bodyOf('provider_quota', what, {
+          ownText: true,
+          ...(resets === undefined ? {} : { resetsAt: resets }),
+        }),
       };
     }
     // A sign-in error carried on an assistant frame ends the turn as a lost sign-in even when the result has no HTTP
@@ -960,6 +992,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
           const waiting = await this.#endingWaits(turn);
           if (waiting !== null) {
             this.#close(turn, 'done', 'tool_calls');
+            // The model answered, so any lost-sign-in card is cleared even though the turn now waits for the owner.
+            this.#settleSignIn(turn, false);
             if (turn.said.trim() !== '') yield { type: 'answer' };
             yield waiting;
             return;
@@ -978,6 +1012,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
         const reason: EndReason | null =
           e.type === 'waiting' ? 'tool_calls' : e.type === 'done' && e.reason === 'end' ? 'end' : null;
         this.#close(turn, status, reason);
+        // Put up or clear the owner's sign-in card (LN-7): a lost sign-in raises one, any other good answer clears it.
+        if (e.type === 'done' && e.reason === 'error' && e.error?.code === 'provider_auth')
+          this.#settleSignIn(turn, true);
+        else if (!errored) this.#settleSignIn(turn, false);
         // The present answer is complete and kept (rule from native #answered): announce it when it held text.
         if (!errored && turn.said.trim() !== '') yield { type: 'answer' };
         yield e;

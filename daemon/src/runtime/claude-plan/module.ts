@@ -223,6 +223,12 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         ((p: { provider: string; profile: string }, why: string): void => {
           breakers.trip(planProfile(p), 'sign_in', why);
         });
+      // The next good answer clears the sign-in mark (LN-7): drop the breaker's sign-in row for this sign-in, the
+      // counterpart to the trip above, so the owner is not left looking at a stale "needs sign-in".
+      const reportSignInOk = (p: { provider: string; profile: string }): void => {
+        const profile = planProfile(p);
+        breakers.clear(profile, new Map([['sign_in', breakers.heard(profile).get('sign_in') ?? 0]]));
+      };
       // A billing lapse holds the sign-in at the breaker (the `limit` cause, the one that keys to the profile and holds
       // it back), so the next turn's resolver passes the plan over and the bot falls to its next model (LN-4). When the
       // owner turns overage back off the hold lapses and the lane is tried again, so it is self-healing.
@@ -258,6 +264,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           image,
           reportLimit,
           reportSignInLost,
+          reportSignInOk,
           reportBillingLapsed,
           // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
           // the installed tree before each child start, so a file changed since daemon start is caught (LN-14). The

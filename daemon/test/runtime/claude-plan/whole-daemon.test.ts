@@ -194,6 +194,26 @@ test('audit N8: an owner stop aborts a turn still in flight', async (t) => {
   assert.equal(state, 'cancelled', `the owner stop must abort the in-flight turn promptly; got ${state}`);
 });
 
+// LN-7: a lost sign-in puts up one sign_in card for the owner, and the next good answer clears it.
+test('LN-7: a lost sign-in shows a sign_in card, and a later good answer clears it', async (t) => {
+  const authFail: Step = () =>
+    Promise.resolve([
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' } as SdkMessage,
+      resultOk({ is_error: true }),
+    ]);
+  const d = await planDaemon(t, [authFail, answers('Signed in and working.')]);
+  const thread = await d.thread();
+  await d.ask(thread, 'Hi');
+  const open = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(open.length, 1, 'exactly one sign_in card went up for the lost sign-in');
+  assert.equal(open[0]?.['state'], 'open');
+  // The owner tries again and the plan answers: the mark must clear, not stand as a dead card.
+  await d.ask(thread, 'Try again');
+  const after = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(after.length, 1, 'no second card was piled up');
+  assert.equal(after[0]?.['state'], 'superseded', 'the sign_in card is cleared on the next good answer');
+});
+
 // audit N13: a provider signed "does not train" may receive a private result; it must not be withheld.
 test('audit N13: a private result is allowed for a provider signed as not training', async (t) => {
   const vault = fakeTool('vault', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });

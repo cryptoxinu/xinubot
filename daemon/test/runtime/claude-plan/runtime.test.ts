@@ -410,6 +410,23 @@ test('a 401/403 failure is reported to the breaker so the owner gets a sign-in c
   assert.deepEqual(lost[0]?.p, { provider: 'anthropic', profile: 'anthropic' });
 });
 
+test('LN-7: authentication_failed on the assistant frame ends as a lost sign-in even with no HTTP status', async () => {
+  const lost: { p: { provider: string; profile: string }; why: string }[] = [];
+  const m = makeRuntime({
+    reportSignInLost: (p, why) => lost.push({ p, why }),
+    // What the real program does: a sign-in error on the assistant frame and a result with is_error and NO status.
+    onTurn: () => [
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
+      resultOk({ is_error: true }),
+    ],
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_auth', 'a frame-borne auth error is a lost sign-in, status or not');
+  assert.equal(lost.length, 1, 'reported exactly once, from the frame (not again from the result)');
+});
+
 test('an ordinary (non-auth) failure does not report a lost sign-in (N17)', async () => {
   const lost: unknown[] = [];
   const m = makeRuntime({

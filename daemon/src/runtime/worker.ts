@@ -208,7 +208,13 @@ export class Worker implements RunWorker {
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     const reason = details?.['reason'];
-    const own = code === 'provider_not_allowed' || details?.['maxChars'] !== undefined || reason === NO_RULES;
+    // `ownText`: the runtime wrote an owner-facing sentence truer than the generic one for this code — the plan lane's
+    // "the plan limit is reached" / "needs bought credits" instead of the native "credit used up" (audit LN-20).
+    const own =
+      code === 'provider_not_allowed' ||
+      details?.['maxChars'] !== undefined ||
+      details?.['ownText'] === true ||
+      reason === NO_RULES;
     screen?.say(own ? message : (TOLD[code] ?? FAILED));
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }

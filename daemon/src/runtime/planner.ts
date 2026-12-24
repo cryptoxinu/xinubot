@@ -27,21 +27,36 @@ export class Planner implements RunPlanner {
   readonly #clock: Clock;
   readonly #models: () => BotModels | null;
   readonly #lane: (model: ModelRef) => Run['lane'] | null;
+  readonly #laneModel: (run: Run) => ModelRef | null;
 
   constructor(o: {
     store: () => Store;
     clock: Clock;
     models?: () => BotModels | null;
     /**
-     * The non-native lane a bot's primary model asks for, or null for the native loop. Chosen from the model's profile,
-     * so a plan sign-in whose runtime is installed and ready runs on the subscription lane (R-147, audit N1).
+     * The non-native lane a model asks for, or null for the native loop. Chosen from the model's profile, so a plan
+     * sign-in whose runtime is installed and ready runs on the subscription lane (R-147, audit N1).
      */
     lane?: (model: ModelRef) => Run['lane'] | null;
+    /**
+     * The model whose lane the run should follow: the first model the owner's choice actually resolves to for this
+     * talk, passed through the breakers, and only for an attended root turn (audit LN-5, LN-6). It returns null — so
+     * the run stays on the native loop — for an unattended or child turn, and whenever the plan sign-in is held or
+     * passed over, so a limit or a lapse falls to the native lane with its next model rather than failing (LN-6).
+     * The default, used where model-control is not wired, follows the bot's own primary model under the same gate.
+     */
+    laneModel?: (run: Run) => ModelRef | null;
   }) {
     this.#models = o.models ?? (() => null);
     this.#store = o.store;
     this.#clock = o.clock;
     this.#lane = o.lane ?? (() => null);
+    this.#laneModel =
+      o.laneModel ??
+      ((run: Run): ModelRef | null => {
+        if (!run.attended || run.parentId !== undefined) return null;
+        return this.#models()?.of(run.bot, run.space)?.primary ?? null;
+      });
   }
 
   plan(run: Run): RunPlan {
@@ -49,7 +64,9 @@ export class Planner implements RunPlanner {
     const own = this.#models();
     const models = own === null ? modelsInForce(store, run.space) : own.of(run.bot, run.space);
     const model = models?.primary;
-    const lane = model === undefined ? 'native' : (this.#lane(model) ?? 'native');
+    // The lane follows the resolved choice (attended root turns only); a non-plan or held choice stays native (LN-5/6).
+    const laneModel = this.#laneModel(run);
+    const lane = laneModel === null ? 'native' : (this.#lane(laneModel) ?? 'native');
     return {
       ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, budgetMicro: this.#budget() },
       model: model === undefined ? run.model : `${model.provider}/${model.model}`,

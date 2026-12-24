@@ -9,6 +9,7 @@ import { NativeRuntime } from './native.ts';
 import { noteReader } from './pictures.ts';
 import { Planner } from './planner.ts';
 import { mountRoutes } from './routes.ts';
+import { contextPolicy } from './provider-check.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
 import { registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
@@ -81,6 +82,22 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
             if (runtime === null) return null;
             return h.optional('claudePlan')?.ready() === true ? 'runtime' : null;
+          },
+          // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
+          // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an
+          // unattended or child run, or a plan sign-in that a limit or lapse has passed over all return a non-plan or
+          // null model here, so the run stays on the native loop with its next model and L40's line (LN-6).
+          laneModel: (run) => {
+            if (!run.attended || run.parentId !== undefined) return null;
+            const choice = h.optional('modelChoice');
+            if (choice === null) return null;
+            const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
+            const resolved = choice.resolve(
+              'talk',
+              { bot: run.bot, space: run.space, threadId: run.threadId, runId: run.id },
+              policy,
+            );
+            return resolved.outcome === 'ok' ? (resolved.now ?? null) : null;
           },
         }),
       );
