@@ -11,6 +11,10 @@ final class GrantSheetUITests: DemoCase {
   private func signs(_ choice: String) {
     sheet("card.approval")
     choose(choice)
+    // The usual limits stand there in words. To widen them is a step of its own.
+    seeText("Not when the bot has read text from outside")
+    XCTAssertFalse(element("signing.covers.tainted").exists)
+    tap("signing.limits")
     let tainted = see("signing.covers.tainted")
     let disclosure = see("signing.covers.disclosure")
     XCTAssertEqual(tainted.value as? String, "0")

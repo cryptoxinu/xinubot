@@ -190,9 +190,11 @@ public enum Words {
     }
   }
 
-  private static func done(_ card: CardRecord) -> String {
+  /// What became of a card that the owner answered. The card does not say what the answer was, and a refusal is one too,
+  /// so nothing that was asked is ever called done.
+  public static func done(_ card: CardRecord) -> String {
     switch card.body {
-    case .question: "Answered"
+    case .question, .approval, .grantRenewal, .proposal, .challenge, .signIn: "Answered"
     case .draft(let draft): draft.state == .discarded ? "Discarded" : "Done"
     default: "Done"
     }

@@ -32,9 +32,11 @@ final class SigningModel {
   private(set) var reading = 0
   var end: String { "end \(reading)" }
   var choice: ApprovalDecision = .once {
-    didSet { if choice != oldValue { startReadingAgain() } }
+    didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// The owner looks at what a permission leaves out, to let some of it in.
+  private(set) var changesLimits = false
 
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let close: () -> Void
@@ -108,8 +110,7 @@ final class SigningModel {
 
   private func show(_ new: Content) {
     content = new
-    covering = []
-    startReadingAgain()
+    startAgain()
   }
 
   private func refuse(_ why: String) { show(.refused(why)) }
@@ -125,17 +126,17 @@ final class SigningModel {
     guard case .loading = content else { return }
     switch item.request {
     case .decision(let approval, let decision):
-      content = .decision(approval, differences: [])
+      show(.decision(approval, differences: []))
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
     case .owner(.policy(let policy)): await showRule(policy)
-    case .owner(let body): content = .owner(body, change: change(of: body))
+    case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
           draft: draft, rev: rev, text: text, target: target)
         show(.decision(approval, differences: differences))
-      } catch { content = .refused(Words.problem(error)) }
+      } catch { refuse(Words.problem(error)) }
     }
   }
 
@@ -171,14 +172,20 @@ final class SigningModel {
 
   // MARK: Reading
 
-  /// The end that was drawn for one reading says nothing about the next one.
+  /// The end that was drawn for one reading says nothing about the next one, and nothing is read while it still loads.
   func end(of reading: Int, isVisible: Bool) {
+    if case .loading = content { return }
     if isVisible, reading == self.reading { wasReadToTheEnd = true }
   }
 
-  /// Another choice shows other things to read, such as the whole permission.
+  /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits.
+  private func startAgain() {
+    covering = []
+    changesLimits = false
+    startReadingAgain()
+  }
+
   private func startReadingAgain() {
-    if choice != .task, choice != .always { covering = [] }
     wasReadToTheEnd = false
     reading += 1
   }
@@ -198,6 +205,12 @@ final class SigningModel {
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
 
   func isOffered(_ kind: GrantSwitch) -> Bool { approval?.covers.contains(kind) == true }
+
+  /// Two switches take the place of the words, so there is more to read.
+  func changeLimits() {
+    changesLimits = true
+    startReadingAgain()
+  }
 
   func set(_ kind: GrantSwitch, _ on: Bool) {
     guard isOffered(kind) else { return }

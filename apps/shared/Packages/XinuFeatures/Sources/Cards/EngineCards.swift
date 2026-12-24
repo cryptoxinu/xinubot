@@ -28,7 +28,8 @@ public enum ChallengeModule: CardModule {
 
   public static func row(_ model: ChallengeCard, _ context: CardContext) -> some View {
     AtTheMac(
-      symbol: "hand.raised", what: Text("A check on \(Text(MarkedText.attributed(model.site)))"),
+      symbol: "hand.raised",
+      what: Text("A check on \(Text(MarkedText.attributed(model.site)).exactly())"),
       why: Text(MarkedText.attributed(model.reason)))
   }
 
@@ -58,7 +59,7 @@ public enum SignInModule: CardModule {
   public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
     AtTheMac(
       symbol: "person.badge.key",
-      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)))"),
+      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
       why: Text(words(model.reason)))
   }
 
@@ -90,7 +91,7 @@ private struct AtTheMac: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      TileRow(symbol, title: what, line: why).exactly()
+      TileRow(symbol, title: what, line: why.exactly())
       NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
     }
   }

@@ -92,7 +92,7 @@ struct Composer: View {
         )
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text("Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
+            Text(exactly: "Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
@@ -117,12 +117,7 @@ struct Composer: View {
         .keyboardShortcut(".", modifiers: .command)
       }
       if model.offersSend {
-        if model.text.isEmpty, model.attachments.isEmpty, !model.canSend, Compat.isPhone {
-          // The keyboard brings the dictation of the system, so this opens it.
-          button(.dictate, "Dictate", id: "composer.dictate") { isFocused = true }
-        } else {
-          button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
-        }
+        button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
       }
     }
     .padding(.bottom, (Size.field - Size.fieldButton) / 2)
