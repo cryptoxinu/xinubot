@@ -379,7 +379,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 53. **The floor.** `Risk` gains `house_guarded`. The tool's facts set it for every act whose class is `guarded`.
     The unattended gate refuses it. No mode, grant or mandate removes it.
 54. **His tap.** A tap on a `guarded` tile opens the part's own sheet. "Unlock" there asks for Face ID or Touch
-    ID at once, with the system's line "Unlock [name]" made by code; there is no sheet of facts in between,
+    ID at once, with the line "Unlock [name]" made by code on the sheet (on the Mac it is the system's own
+    line); there is no sheet of facts in between,
     because he has just named the part and the act himself. The app posts `house_act`: the part, the ability,
     the value, a time and a nonce, good for 30 seconds and one use. A widget and a control do the same after the
     phone is unlocked.

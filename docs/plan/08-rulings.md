@@ -5388,7 +5388,8 @@ when it is used, and the bot reads the maker's page again before it relies on it
 1. A code is a secret for the minutes it is valid. The camera reads it on the device, it travels sealed to the
    host, and it is in no thread, no log and no model request.
 2. After a pairing there is one card, "Added: Hall light, in Hall", as a sentence whose name and room are pills.
-   No form. The room is taken from the bridge's own rooms, else from the words of the name, else "No room yet".
+   No form. The room is taken from the room its bridge names where the driver reads one (driver `hue`, from L92d), else
+   from the words of the name, else "No room yet".
 3. Each bridge, each hub and the Matter fabric is one row of `house_links`, a table of the house, with its key
    in the helper's secret store by name. Rooms lists them behind `ellipsis` as sentences ("Hall bridge, 7 lamps")
    with "Remove". Only a maker's account, which comes with L92d, is a row of `accounts` with a descriptor of L36
@@ -5589,7 +5590,7 @@ so or when he says so; the way back needs his signature.
 
 | Who acts | `open` and `safer` | `guarded` |
 |---|---|---|
-| He taps a tile, a widget or a control | At once | His signature for that one act (`house_act`): "Unlock" on the part's own sheet asks for Face ID or Touch ID at once. The system's line and the signed body name the part and the act. A locked phone unlocks first |
+| He taps a tile, a widget or a control | At once | His signature for that one act (`house_act`): "Unlock" on the part's own sheet asks for Face ID or Touch ID at once. The line on the sheet (on the Mac the system's own line) and the signed body name the part and the act. A locked phone unlocks first |
 | His own words to a bot, in a run whose whole input is his own words | By the bot's mode, as any tool | The part's choice (R-478). Under "Ask me": one proposal card, on which "Keep locked" is the main button and "Unlock once" the quiet one, and "Unlock once" asks for his face. At once under "Always" |
 | A bot in a run that holds text from outside | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in words what the text asked and that it did nothing. He taps the tile himself if he wants it |
 | A rule (R-479) | Runs | Only what its signed sentence names, and only by R-478, point 4. A rule that a run with text from outside made or changed can name no `guarded` act |
