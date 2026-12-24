@@ -34,6 +34,8 @@ export {
   type SelectionWrite,
   type Applied,
 } from './store.ts';
+export { SqliteSelectionStore } from './db-store.ts';
+export { MODEL_CHOICES_SQL, MODEL_CHOICES_REVISION_ID, modelChoicesMigration } from './schema.ts';
 export { refLabel, roleLabel, scopeLabel } from './labels.ts';
 export { formatMicro, renderProfiles, renderResolved, renderUsage } from './cli.ts';
 export { modelPickerCard, type ModelPickerCard, type PickerOption } from './model-command.ts';
