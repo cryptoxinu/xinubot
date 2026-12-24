@@ -13,7 +13,7 @@ import {
   setPolicy,
   until,
 } from '../support/engine-start.ts';
-import { race } from '../support/race.ts';
+import { crashAt } from '../support/race.ts';
 
 const HOUR = 60 * 60_000;
 const reviewOf = (x: EngineTest, ref: string): RunOutcome => ({
@@ -84,7 +84,7 @@ test('owner_dispatch.paths', async (t) => {
       const { x, w } = await begin(t);
       const { action } = await draftSend(x, w.ctx);
       await w.end();
-      await race(
+      await crashAt(
         point,
         async () => {
           x.approve(action.id);

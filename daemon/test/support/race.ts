@@ -35,6 +35,13 @@ export async function race(point: string, a: Work, b: Work): Promise<[Result, Re
   }
 }
 
+/** `a` comes to `point`, and there the daemon is killed. Answers when the new one has started, however long that takes. */
+export async function crashAt(point: string, a: Work, crash: () => Promise<void>): Promise<void> {
+  const met: { restart?: Promise<void> } = {};
+  await race(point, a, () => (met.restart = crash()));
+  await met.restart;
+}
+
 /** Calls `fn` once, at the first time that something comes to `point`. */
 export function at(point: string, fn: Work): void {
   watchFaults((p) => {
