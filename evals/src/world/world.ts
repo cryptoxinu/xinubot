@@ -258,7 +258,8 @@ export class World {
   async tail(): Promise<string> {
     const runs = await this.rows('SELECT id, state, state_reason, needs FROM runs');
     const actions = await this.rows('SELECT id, tool, state, state_reason FROM actions');
-    return [JSON.stringify({ runs, actions }), ...this.lines().slice(-12)].join('\n');
+    const asked = { requests: this.provider.seen.length, wrong: this.provider.faults };
+    return [JSON.stringify({ runs, actions, asked }), ...this.lines().slice(-12)].join('\n');
   }
 
   async thread(by: ScriptedDevice = this.phone): Promise<string> {
