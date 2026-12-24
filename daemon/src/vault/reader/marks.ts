@@ -1,5 +1,6 @@
 import { cueOf } from '../cues.ts';
 import type { Found, Kind } from '../kinds.ts';
+import { isMoment } from '../moment.ts';
 import { NAMES_A_SERVICE } from '../suspect.ts';
 import { type Token, bare, endsClause, hasDigit, isAddress, tokens, wordSet } from '../text.ts';
 
@@ -45,9 +46,9 @@ function placesOf(text: string, value: string): Place[] {
 
 /** A number after one of these is known to many and opens nothing. */
 const REFERENCE = wordSet(
-  'zip postal postcode plz confirmation conf booking reservation order invoice ticket case tracking parcel flight train',
+  'uuid guid employee staff zip postal postcode plz confirmation conf booking reservation order invoice ticket case tracking parcel flight train',
   'bus tram room error errors commit branch build digest hash sha checksum reference ref version release model vehicle',
-  'meeting desk seat platform page chapter lot channel promo ending ends isbn doi edition bestellung rechnung buchung',
+  'meeting desk seat platform page chapter lot channel promo ending ends isbn doi edition bestellung rechnung buchung personal',
   'flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
 );
 /** What can stand between such a word and its number. */
@@ -103,9 +104,10 @@ const JOINED =
 
 /**
  * The parts of the message that the answer names and that code has not taken. A line that does not stand in the message
- * is dropped, and so is what code knows to be no secret; nothing that code found is made smaller.
+ * is dropped, and so is what code knows to be no secret; nothing that code found is made smaller. `before`: what was
+ * said just before, which can say that a number is a time.
  */
-export function marks(text: string, answer: string, found: readonly Found[]): Found[] {
+export function marks(text: string, answer: string, found: readonly Found[], before = ''): Found[] {
   const list = tokens(text);
   const closed = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
     start: m.index,
@@ -119,6 +121,7 @@ export function marks(text: string, answer: string, found: readonly Found[]): Fo
   for (const value of values.sort((a, b) => b.length - a.length)) {
     if (isAddress(value) || EXAMPLE.test(value) || /^https?:\/\/[^@]*$/.test(value)) continue;
     if (!/[\p{L}\d]/u.test(value)) continue;
+    if (isMoment(value, `${before}\n${text}`)) continue;
     // "Password" is the name of what is looked for.
     if (tokens(value).length === 1 && !hasDigit(value) && cueOf(bare(value)) !== undefined) continue;
     for (const p of placesOf(text, value)) {

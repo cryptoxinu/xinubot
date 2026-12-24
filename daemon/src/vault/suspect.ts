@@ -24,7 +24,10 @@ const FORMS =
 export const NAMES_A_SERVICE =
   /(?<!\p{L})(?:netflix|spotify|hulu|disney|prime|hbo|youtube|steam|xbox|playstation|patreon|canva|reddit|ebay|amazon|icloud|gmail|outlook|quickbooks|dropbox|airbnb|i?pads?|tablet|laptop|router|modem|wi-?fi|wlan|network|hotspot|vpn|printer|suitcase|luggage|padlock|(?:sim|gift|library) card)(?!\p{L})/iu;
 const TO_SAY =
-  /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word)(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word|(?:sag|sagt|sagen sie) (?:einfach|nur|bloß)|(?:nur|bloß|einfach) [\p{L}"„“ ]{2,30} sagen|(?:que|solo|sólo|basta(?: con)?) (?:decir|di)|(?:faut|suffit de|juste) dire|(?:devi|basta) dire)(?!\p{L})/iu;
+/** What people get into, without a word for the secret: "i need to log in to the pharmacy", "geht mit … auf". */
+const GETS_IN =
+  /(?<!\p{L})(?:(?:log|sign|logging|signing|get|gets|lets?) (?:\p{L}+ )?(?:in|into|on to|onto)|opens? (?:with|to)|unlocks?|locked|accounts?|an(?:zu)?melden|ein(?:zu)?loggen|(?:geht|gehen|geht's) (?:\p{L}+ )?mit|auf mit|gesperrt|konto|iniciar sesión|(?:se )?abren? con|cuenta|bloquead[oa]|(?:me |se )connecter|s['’]ouvre(?:nt)? avec|compte|accedere|si apr(?:e|ono) con|maiden name|mädchenname|(?:apellido|nombre) de soltera|jeune fille|first (?:pet|car|school|street|teacher)|erste[srn]? (?:haustier|auto|schule)|primer[ao]? (?:mascota|coche|colegio))(?!\p{L})/iu;
 /** "0 4 7", "2, 5, 8, 0": digits said one by one. */
 export const ONE_BY_ONE = /(?<![\d.,:/-])\d(?:[ ,.-]{1,2}\d){2,}(?![\d:/])/;
 
@@ -43,6 +46,7 @@ export const isNamed = (text: string): boolean =>
   MORE.test(text) ||
   NAMES_A_SERVICE.test(text) ||
   TO_SAY.test(text) ||
+  GETS_IN.test(text) ||
   tokens(text).some((t) => cueOf(bare(t.text)) !== undefined);
 
 /** So long is an answer to the message before it. */

@@ -10,6 +10,7 @@ import { cardParts, forms } from './forms.ts';
 import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 export type { Before, Found };
 export { contextOf };
+import { isMoment } from './moment.ts';
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { cells, isDocument, isTold, unmarked } from './markup.ts';
@@ -235,6 +236,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const byWord = isMarked ? [...named.filter((f) => isTold(said, list, f)), ...cells(text)] : named;
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
+    .filter((f) => !isMoment(text.slice(f.start, f.end), text))
     .map((f) => withSigns(list, f));
   const first = [...byForm, ...signed, ...pairs(list, isMarked), ...cards, ...byNet];
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before));

@@ -339,7 +339,13 @@ const cases = (rows: readonly Row[], letter: string): ReaderCase[] =>
   rows.map(([words, ...cut], i) => {
     const [, before, text = words] = /^\[\[(.*?)\]\](.*)$/s.exec(words) ?? [];
     return {
-      ...{ id: `${letter}${String(i + 1).padStart(3, '0')}`, set: i % 2 === 0 ? 'dev' : 'kept', tags: [], text, cut },
+      ...{
+        id: `${letter}${String(i + 1).padStart(3, '0')}`,
+        set: i % 2 === 0 ? 'dev' : 'kept',
+        tags: [],
+        text,
+        cut,
+      },
       ...(before === undefined ? {} : { before }),
     };
   });

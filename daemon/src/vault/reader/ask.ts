@@ -44,7 +44,13 @@ NONE
 Message: hotel is booked, confirmation 90417733, room 318, two nights for 260
 NONE
 Message: the club has me under KD-4471-9, put it on the form
-KD-4471-9`;
+KD-4471-9
+The message before, only to understand this one: the wifi password at the lake is
+Message: purple canoe
+purple canoe
+The message before, only to understand this one: what was the alarm code again?
+Message: no idea, ask tom, he is back at 1130
+NONE`;
 
 /** The message as the model sees it. */
 export const question = ({ text, before }: Said): string =>

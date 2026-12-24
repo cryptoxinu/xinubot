@@ -1,6 +1,7 @@
 import { LINK, cueOf } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import { asks } from './locks.ts';
+import { isOfAClock } from './moment.ts';
 import {
   isMadeUp,
   isNumbered,
@@ -65,7 +66,7 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
   if (last !== undefined) return { ...last, gave: true };
   const list = tokens(text);
   const end = list.at(-1);
-  if (end === undefined || list.length > MOST_BEFORE) return undefined;
+  if (end === undefined || list.length > MOST_BEFORE || isOfAClock(text)) return undefined;
   for (let i = list.length - 1; i >= 0; i--) {
     const word = bare(list[i]!.text);
     const cue =
@@ -153,7 +154,7 @@ const LEADS = wordSet(
 
 const plainText = (t: Token): string => t.text.replace(/[.,;:!?]+$/, '');
 /** Digits in groups, with the signs of a keypad: "4471", "55 82", "2580#", "12-34-56". */
-function numberAt(list: readonly Token[], from: number): Token | undefined {
+function numberAt(list: readonly Token[], from: number, least = 3): Token | undefined {
   let last = from - 1;
   while (last + 1 < list.length && /^[#*]?\d[\d-]*[#*]?$/.test(plainText(list[last + 1]!))) {
     last++;
@@ -165,7 +166,7 @@ function numberAt(list: readonly Token[], from: number): Token | undefined {
     .map(plainText)
     .join('');
   const first = list[from]!;
-  return signs.replace(/\D/g, '').length >= 3
+  return signs.replace(/\D/g, '').length >= least
     ? { text: '', start: first.start, end: list[last]!.start + plainText(list[last]!).length }
     : undefined;
 }
@@ -290,7 +291,9 @@ function following(text: string, before: Before, isMeantAnyway = false): Found[]
   const isLast = (t: Token): boolean => t.end >= list.at(-1)!.end - 2;
 
   if (NUMBERS.has(before.field)) {
-    const value = numberAt(list, from);
+    // "Door code coming", then "7": they send it sign by sign.
+    const isAlone = before.open === true && /^\d{1,2}$/.test(text.trim());
+    const value = numberAt(list, from, isAlone ? 1 : 3);
     if (value === undefined) {
       const isId =
         /^[A-Z\d-]{5,}$/.test(plainText(first)) &&

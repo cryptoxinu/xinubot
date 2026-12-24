@@ -103,7 +103,8 @@ export class SecondLook {
       for (const [i, a] of asks.entries()) {
         const taken = [...(m.found[a.block] ?? []), ...(m.codes[a.block] ?? []).map(asCode)];
         const inPiece = taken.map((f) => moved(f, -a.start));
-        more[a.block]?.push(...marks(a.said.text, answers[i] ?? '', inPiece).map((f) => moved(f, a.start)));
+        const { text, before } = a.said;
+        more[a.block]?.push(...marks(text, answers[i] ?? '', inPiece, before).map((f) => moved(f, a.start)));
       }
       return more;
     } catch (e) {
