@@ -1,0 +1,68 @@
+# Xinu Bot for the Mac: the owner's app, beside the one for the iPhone. Lane L35a signs, pairs and releases it.
+name: XinuMac
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget:
+    macOS: '27.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  XinuMac:
+    type: application
+    platform: macOS
+    sources: [App, Platform]
+    dependencies:
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuSync
+      - package: XinuCards
+      - package: XinuFeatures
+        product: XinuFeatures
+      # Everything in it is inside `#if DEBUG`, so a release build links an empty module.
+      - package: XinuFeatures
+        product: XinuDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac
+        PRODUCT_NAME: Xinu Bot
+        PRODUCT_MODULE_NAME: XinuMac
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        ENABLE_HARDENED_RUNTIME: YES
+  XinuMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: XinuMac
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuFeatures
+        product: XinuFeatures
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Contents/MacOS/Xinu Bot
+        BUNDLE_LOADER: $(TEST_HOST)
+packages:
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSync:
+    path: ../shared/Packages/XinuSync
+  XinuCards:
+    path: ../shared/Packages/XinuCards
+  XinuFeatures:
+    path: ../shared/Packages/XinuFeatures
+schemes:
+  XinuMac:
+    build:
+      targets:
+        XinuMac: all
+        XinuMacTests: [test]
+    test:
+      targets: [XinuMacTests]
