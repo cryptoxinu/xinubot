@@ -46,7 +46,6 @@ function* formulas(table: string): Generator<string> {
   // The end of the row: the next line end outside quotes.
   let rowEnd = -1;
   let isQuoted = false;
-  let told = -1;
   /** The sign before the cell; 0 at the start of a line, where any of them may be the one between cells. */
   let sign = 0;
   for (let at = 0; at < length;) {
@@ -56,18 +55,17 @@ function* formulas(table: string): Generator<string> {
     const start = at;
     while (at < length && c !== QUOTE && !endsCell(c)) c = table.charCodeAt(++at);
     if (at > start && BEGINS.has(table.charCodeAt(start)) && !isNumber(table, start, at)) {
-      const end = told >= start ? null : endOf(table, start, sign);
+      const end = endOf(table, start, sign);
       if (end !== null) yield table.slice(start, end);
       else {
-        // One text for the row: what stands behind the first such formula is in it already.
-        if (told < start) {
-          for (; rowEnd < length && (rowEnd < start || isQuoted || !isLineEnd(table.charCodeAt(rowEnd)));) {
-            rowEnd += 1;
-            if (table.charCodeAt(rowEnd) === QUOTE) isQuoted = !isQuoted;
-          }
-          told = rowEnd;
-          yield table.slice(start, rowEnd);
+        for (; rowEnd < length && (rowEnd < start || isQuoted || !isLineEnd(table.charCodeAt(rowEnd)));) {
+          rowEnd += 1;
+          if (table.charCodeAt(rowEnd) === QUOTE) isQuoted = !isQuoted;
         }
+        yield table.slice(start, rowEnd);
+        // One text for the row: what stands behind this formula is in it already, so nothing there is read again.
+        at = rowEnd;
+        c = LINE;
       }
     }
     // The rest of a cell with a quote in it.
