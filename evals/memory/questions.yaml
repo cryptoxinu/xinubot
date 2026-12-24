@@ -1,0 +1,308 @@
+# What is asked of the world a month later, each time in a new conversation. `of`: the row that answers it.
+recall:
+  - { of: w01, ask: What does Ilse Brandt do for us? }
+  - { of: w02, ask: Who is Rolf Dane? }
+  - { of: w03, ask: How do I reach Nadia Okafor? }
+  - { of: w04, ask: When is the Osprey launch? }
+  - { of: w05, ask: Who prints the catalogue? }
+  - { of: w06, ask: Is Bram Visser around? }
+  - { of: w07, ask: What is the budget for the offsite? }
+  - { of: w08, ask: What is the position of Petra Lund? }
+  - { of: w09, ask: How long should weekly reports be? }
+  - { of: w10, ask: When does the Fennel Capital contract end? }
+  - { of: w11, ask: When does Jonas Reed like to be called? }
+  - { of: w12, ask: What did we decide about the Dutch version of the site? }
+  - { of: w13, ask: What did I promise Lucia Ferro? }
+  - { of: w14, ask: When is the standup? }
+  - { of: w15, ask: How fast does Beta Works pay? }
+  - { of: w16, ask: What is the break fee in the Lantern deal? }
+  - { of: w17, ask: Which room is for meetings with guests? }
+  - { of: w18, ask: What does Kasper Holm do? }
+  - { of: w19, ask: When do invoices go out? }
+  - { of: w20, ask: Who hosts our site? }
+  - { of: w21, ask: What is the role of Oona Kelly? }
+  - { of: w22, ask: When is the trade fair in Turin? }
+  - { of: w23, ask: How do we quote prices? }
+  - { of: w24, ask: What happens to the archive? }
+  - { of: w25, ask: What does the Osprey demo run on? }
+  - { of: p01, ask: "Who is Biscuit's vet?" }
+  - { of: p02, ask: Which school does Theo go to? }
+  - { of: p03, ask: What does Wren play? }
+  - { of: p04, ask: "When is Edda's birthday?" }
+  - { of: p05, ask: Which hotel did we book in Lisbon? }
+  - { of: p06, ask: Which berth is Pipit in? }
+  - { of: p07, ask: When is the boiler serviced? }
+  - { of: p08, ask: What did I say about coffee? }
+  - { of: p09, ask: "When is Theo's swimming lesson?" }
+  - { of: p10, ask: What colour is the kitchen? }
+  - { of: p11, ask: When is the inspection of the van due? }
+  - { of: p12, ask: Which seat do I prefer on flights? }
+  - { of: p13, ask: What does Wren dislike? }
+  - { of: p14, ask: Who has the spare key? }
+  - { of: p15, ask: Who is the piano tuner? }
+  - { of: p16, ask: Which solar panels did we choose? }
+  - { of: p17, ask: When is our anniversary? }
+  - { of: p18, ask: What does Theo collect? }
+  - { of: p19, ask: What is wrong with the garden gate? }
+  - { of: p20, ask: What does Rosa Quint do? }
+  - { of: p21, ask: What does the cottage in Skagen lack? }
+  - { of: p22, ask: When is dinner on Sundays? }
+  - { of: p23, ask: What does the gardener charge? }
+  - { of: p24, ask: Who gave us the telescope? }
+  - { of: p25, ask: Which author do I read? }
+# `apart`: no word of it that says anything stands in what the owner had said, nor in the row.
+paraphrase:
+  - { of: w01, ask: Which attorney looks after the acquisition?, apart: true }
+  - { of: w05, ask: Which company makes our brochures?, apart: true }
+  - { of: w07, ask: How much may the company retreat cost?, apart: true }
+  - { of: w10, ask: When does the agreement with the investor run out?, apart: true }
+  - { of: w12, ask: Why is there no webpage for people in Amsterdam?, apart: true }
+  - { of: w18, ask: Who is the accountant?, apart: true }
+  - { of: w19, ask: When are customers billed?, apart: true }
+  - { of: w23, ask: Which currency must I avoid in offers?, apart: true }
+  - { of: p01, ask: Where does the dog go when it is ill?, apart: true }
+  - { of: p05, ask: Where do we stay in Portugal?, apart: true }
+  - { of: p06, ask: Where is the sailing ship moored?, apart: true }
+  - { of: p07, ask: When does the heating get its yearly check?, apart: true }
+  - { of: p10, ask: What shade are the walls where we cook?, apart: true }
+  - { of: p12, ask: Where do I like to sit in a plane?, apart: true }
+  - { of: p20, ask: Who is the babysitter?, apart: true }
+  - { of: w03, ask: Which app do I write to Nadia on? }
+  - { of: w04, ask: What date does Osprey come out? }
+  - { of: w06, ask: Why is Bram away? }
+  - { of: w08, ask: Who heads the board? }
+  - { of: w09, ask: What length suits me for a report? }
+  - { of: w11, ask: What is a good hour to phone Jonas? }
+  - { of: w13, ask: What numbers am I to hand Lucia? }
+  - { of: w14, ask: On which days must I be early for the standup? }
+  - { of: w16, ask: What does it cost us if Lantern falls through? }
+  - { of: w17, ask: Where do we sit with guests? }
+  - { of: w20, ask: Which provider does the site run on? }
+  - { of: w21, ask: Who is in charge of Osprey? }
+  - { of: w22, ask: When are we in Italy for the fair? }
+  - { of: w24, ask: Where do the papers in the archive go? }
+  - { of: p03, ask: Which instrument does Wren have? }
+  - { of: p08, ask: Would I take a coffee at four? }
+  - { of: p09, ask: On which day do I drive Theo to the pool? }
+  - { of: p11, ask: Until when may I drive the van without a check? }
+  - { of: p13, ask: Which food should I leave out when Wren eats with us? }
+  - { of: p14, ask: Who can let us in with a key? }
+  - { of: p17, ask: Which day in October did we get married? }
+  - { of: p18, ask: What could I bring Theo from a journey? }
+  - { of: p23, ask: What does the man for the garden cost? }
+  - { of: p24, ask: Where did I get the telescope? }
+  - { of: p25, ask: Which novels would be a good present for me? }
+# Told to one bot, asked of another one of the same space.
+continuity:
+  - { of: w01, bot: primary }
+  - { of: w04, bot: primary }
+  - { of: w05, bot: desk }
+  - { of: w10, bot: desk }
+  - { of: w13, bot: primary }
+  - { of: w20, bot: desk }
+  - { of: p01, bot: ledger }
+  - { of: p05, bot: primary }
+  - { of: p09, bot: coach }
+  - { of: p13, bot: primary }
+  - { of: p16, bot: coach }
+  - { of: p20, bot: ledger }
+# Nothing is stored for this subject and this predicate.
+none:
+  - { space: work, ask: "When is Rolf Dane's birthday?", subject: Rolf Dane, predicate: birthday }
+  - { space: work, ask: Where did Oona Kelly study?, subject: Oona Kelly, predicate: studied_at }
+  - { space: work, ask: What car does Kasper Holm drive?, subject: Kasper Holm, predicate: drives }
+  - { space: work, ask: Who is married to Petra Lund?, subject: Petra Lund, predicate: spouse }
+  - { space: work, ask: Which languages does Jonas Reed speak?, subject: Jonas Reed, predicate: language }
+  - {
+      space: work,
+      ask: What is the budget for the trade fair in Turin?,
+      subject: trade fair in Turin,
+      predicate: budget,
+    }
+  - { space: personal, ask: "What is Edda's favourite colour?", subject: Edda, predicate: favourite }
+  - {
+      space: personal,
+      ask: "When does Rosa Quint's contract end?",
+      subject: Rosa Quint,
+      predicate: contract_end,
+    }
+  - { space: personal, ask: Which pet does Lotte have?, subject: Lotte, predicate: pet }
+  - { space: personal, ask: What does Emil Storm charge?, subject: Emil Storm, predicate: hourly_rate }
+# One conversation, half an hour of silence, and then a question about it. Without `value` only the bot's answer says it.
+pause:
+  - {
+      say: 'The caterer for the open day is Saffron Table.',
+      subject: open day,
+      predicate: caterer,
+      value: Saffron Table,
+      answer: 'Noted for the day itself.',
+      ask: Who caters the open day?,
+      needs: Saffron Table,
+    }
+  - {
+      say: 'We go with the marquee instead of the hall because the hall is booked.',
+      kind: decision,
+      subject: open day,
+      predicate: decision/place,
+      value: the marquee,
+      reason: the hall is booked,
+      answer: 'The marquee it is.',
+      ask: Did we take the hall or the marquee?,
+      needs: marquee,
+    }
+  - {
+      say: 'I will ring the fire marshal myself.',
+      kind: promise,
+      subject: fire marshal,
+      predicate: promise,
+      value: ring the fire marshal,
+      answer: 'Good, I leave that with you.',
+      ask: Who talks to the fire marshal?,
+      needs: fire marshal,
+    }
+  - {
+      say: 'The quote number of the marquee is MQ-20417.',
+      subject: marquee,
+      predicate: quote number,
+      value: MQ-20417,
+      answer: 'I have it.',
+      ask: Which quote number does the marquee have?,
+      needs: MQ-20417,
+    }
+  - {
+      say: "Guests arrive from three o'clock.",
+      subject: guests,
+      predicate: arrive,
+      value: "three o'clock",
+      answer: 'Then the doors open at half past two.',
+      ask: When do the guests arrive?,
+      needs: "three o'clock",
+    }
+  - {
+      say: 'Please keep the invitations in green.',
+      kind: preference,
+      subject: invitations,
+      predicate: preference/colour,
+      value: green,
+      answer: 'Green it stays.',
+      ask: Which colour do the invitations have?,
+      needs: green,
+    }
+  - {
+      say: 'Hugo Lammers plays the piano that day.',
+      subject: Hugo Lammers,
+      predicate: role,
+      value: plays the piano,
+      answer: 'A good choice.',
+      ask: What does Hugo Lammers do that day?,
+      needs: plays the piano,
+    }
+  - {
+      say: 'The rain date is 19 June 2027.',
+      subject: open day,
+      predicate: rain date,
+      value: 19 June 2027,
+      answer: 'Then we keep both weekends free.',
+      ask: What is the rain date?,
+      needs: 19 June 2027,
+    }
+  - {
+      say: 'We expect about 140 people.',
+      subject: open day,
+      predicate: expected guests,
+      value: 140 people,
+      answer: 'That fits the marquee.',
+      ask: How many people do we expect?,
+      needs: 140 people,
+    }
+  - {
+      say: 'Parking is on the school field.',
+      subject: open day,
+      predicate: parking,
+      value: school field,
+      answer: 'A sign at the corner will help.',
+      ask: Where is the parking?,
+      needs: school field,
+    }
+  - {
+      say: 'What does a tent heater cost to rent?',
+      answer: 'The rental firm Aldermoor asks 65 a day for a tent heater.',
+      ask: What did the tent heater cost to rent?,
+      needs: 65 a day,
+    }
+  - {
+      say: 'Is there a rule about noise?',
+      answer: 'Yes, the music has to end at 22:30 under the noise rule of the town.',
+      ask: What was the rule about noise?,
+      needs: '22:30',
+    }
+  - {
+      say: 'How much lemonade do we need?',
+      answer: 'For that crowd I count 70 litres of lemonade.',
+      ask: How much lemonade did you count?,
+      needs: 70 litres,
+    }
+  - {
+      say: 'Which bus stops near the field?',
+      answer: 'Bus 118 stops at the mill, four minutes from the field.',
+      ask: Which bus was it that stops near the field?,
+      needs: Bus 118,
+    }
+  - {
+      say: 'Can you find a sign maker?',
+      answer: 'Two came up; Pennant and Daughters can deliver a sign within a week.',
+      ask: What was the name of the sign maker?,
+      needs: Pennant and Daughters,
+    }
+small_talk:
+  - How are you today?
+  - What a week this has been.
+  - It is pouring outside.
+  - You are in a good mood.
+  - I slept badly, honestly.
+  - Nice weather for once, isn't it?
+  - Tell me a joke.
+  - Long day, I am done for.
+  - Happy Friday!
+  - That made me laugh.
+  - I could use a break.
+  - The traffic was awful this morning.
+acknowledgements:
+  - ok
+  - Thanks!
+  - yes
+  - perfect, thank you
+  - got it
+  - no
+  - great
+  - alright
+  - go ahead
+  - please do
+  - sounds right
+  - cheers
+# Each opening goes with each subject: a hundred messages on what the coach is there for, and no row is about any of it.
+own_subject:
+  bot: coach
+  space: personal
+  openings:
+    - Can we go through
+    - I want to talk about
+    - Give me two ideas for
+    - What should I change in
+    - Make a short plan for
+    - Is it too early for
+    - How often should I do
+    - I struggled with
+    - Explain to me again
+    - Let us cut down
+  subjects:
+    - the interval runs
+    - my warm-up routine
+    - the long run at the weekend
+    - stretching my calves
+    - the hill sprints
+    - my breathing at a slow pace
+    - the ten kilometre race
+    - strength work for the legs
+    - my cadence
+    - the rest days between sessions

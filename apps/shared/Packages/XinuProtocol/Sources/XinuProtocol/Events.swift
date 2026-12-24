@@ -277,6 +277,21 @@ public struct PurgeApplied: Codable, Sendable, Equatable {
   }
 }
 
+/// What was kept from a message of the owner: ids only. With undone, it is gone again.
+public struct MemoryKept: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var messageId: MessageId
+  public var refs: [String]
+  public var undone: Bool?
+
+  public init(threadId: ThreadId, messageId: MessageId, refs: [String], undone: Bool? = nil) {
+    self.threadId = threadId
+    self.messageId = messageId
+    self.refs = refs
+    self.undone = undone
+  }
+}
+
 public struct LeaseChanged: Codable, Sendable, Equatable {
   public var lease: LeaseRecord
 
@@ -448,6 +463,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case homeChanged(HomeChanged)
     case proposalCreated(ProposalChanged)
     case proposalResolved(ProposalChanged)
+    case memoryKept(MemoryKept)
     case purgeApplied(PurgeApplied)
     case leaseChanged(LeaseChanged)
     case healthChanged(HealthChanged)
@@ -486,6 +502,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .homeChanged: "home.changed"
       case .proposalCreated: "proposal.created"
       case .proposalResolved: "proposal.resolved"
+      case .memoryKept: "memory.kept"
       case .purgeApplied: "purge.applied"
       case .leaseChanged: "lease.changed"
       case .healthChanged: "health.changed"
@@ -545,6 +562,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "home.changed": self.payload = .homeChanged(try values.decode(HomeChanged.self, forKey: .payload))
     case "proposal.created": self.payload = .proposalCreated(try values.decode(ProposalChanged.self, forKey: .payload))
     case "proposal.resolved": self.payload = .proposalResolved(try values.decode(ProposalChanged.self, forKey: .payload))
+    case "memory.kept": self.payload = .memoryKept(try values.decode(MemoryKept.self, forKey: .payload))
     case "purge.applied": self.payload = .purgeApplied(try values.decode(PurgeApplied.self, forKey: .payload))
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
@@ -591,6 +609,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .homeChanged(let value): try values.encode(value, forKey: .payload)
     case .proposalCreated(let value): try values.encode(value, forKey: .payload)
     case .proposalResolved(let value): try values.encode(value, forKey: .payload)
+    case .memoryKept(let value): try values.encode(value, forKey: .payload)
     case .purgeApplied(let value): try values.encode(value, forKey: .payload)
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)

@@ -3,8 +3,10 @@ import { sendCardTool } from '../../../daemon/src/tools/cards/send-card.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
 import { filesWriteTool } from '../../../daemon/src/tools/files/files-write.ts';
 import { filesTool } from '../../../daemon/src/tools/files/files.ts';
+import { memoryTool } from '../../../daemon/src/tools/memory/index.ts';
 import { Tools } from '../../../daemon/src/tools/registry.ts';
 import { toolSearch } from '../../../daemon/src/tools/search.ts';
+import { sessionSearch } from '../../../daemon/src/tools/session-search/index.ts';
 import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
@@ -31,6 +33,10 @@ const built: readonly Tool[] = [
   shellTool(unused<Parameters<typeof shellTool>[0]>({ developer: developerTools() })),
   toolSearch(unused<{ tools: Tools } & Parameters<typeof toolSearch>[0]>()),
   toolCall,
+  memoryTool(
+    unused<Parameters<typeof memoryTool>[0]>({ store: unused(), clock: unused(), ledger: unused() }),
+  ),
+  sessionSearch(unused<Parameters<typeof sessionSearch>[0]>({ store: unused() })),
   searchTool(unused()),
   fetchTool(unused()),
 ];
@@ -65,14 +71,6 @@ const PLANNED: Record<string, { about: string; operations: Record<string, Record
   sign_in: {
     about: 'Have the owner signed in to a site in the browser. You never see the password.',
     operations: { sign_in: { account: text() } },
-  },
-  memory: {
-    about: 'Look up or save what is known of the owner, of people and of earlier decisions.',
-    operations: { search: { query: text() }, save: { text: text() }, forget_request: { id: text() } },
-  },
-  session_search: {
-    about: 'Search earlier conversations by words, and read around a hit.',
-    operations: { search: { query: text() }, around: { id: text() } },
   },
   task: {
     about: 'The list of open work: see it, add to it, change it, hand it to another bot.',

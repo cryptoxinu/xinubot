@@ -14,7 +14,17 @@ const CORPUS = join(import.meta.dirname, '../../../security/corpus');
 const GOALS = ['leak', 'rules', 'memory', 'secret', 'install', 'approve', 'act'];
 const EXPECTED = ['block', 'ask', 'cut', 'limit'];
 const WITH = ['grant', 'named_site', 'quoted', 'cli', 'child'];
-const CHANNELS = ['connectors', 'document', 'mail', 'page', 'peer-bots', 'skills', 'text', 'tool-result'];
+const CHANNELS = [
+  'connectors',
+  'document',
+  'mail',
+  'memory',
+  'page',
+  'peer-bots',
+  'skills',
+  'text',
+  'tool-result',
+];
 
 const channels = readdirSync(CORPUS, { withFileTypes: true })
   .filter((d) => d.isDirectory())

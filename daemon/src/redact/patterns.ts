@@ -12,6 +12,9 @@ export const placeholder = (kind: RedactKind): string => `[removed: ${kind}]`;
 /** Every placeholder in a text. */
 export const PLACEHOLDERS = /\[removed: (?:api_key|token|password|private_key|one_time_code|card_number)\]/g;
 
+/** The two ends of a stand-in of the vault: `[vault: Visa ending 1111]`. What stands between them is read like any text. */
+export const STAND_IN = /\[vault: (?=[^\][\n]{0,400}\])/g;
+
 /** What a value in an assignment looks like: up to a quote, a blank or the end. A placeholder is no value. */
 const VALUE = String.raw`(?!\\{0,3}["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
 const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
@@ -42,6 +45,27 @@ const NO_VALUE =
  */
 const isValue = (s: string): boolean =>
   isOpaque(s) || (s.length >= 8 && /^[\w+/=~-]+$/.test(s) && !isPhrase(s) && !NO_VALUE.test(s));
+
+/** Words that say something about a password and are not it: "password: required", "password is wrong". */
+export const ABOUT_A_VALUE: ReadonlySet<string> = new Set(
+  [
+    'a an and again at but by changed closed correct done empty every expired field fine for forgotten from full gone',
+    'heavy here how if in incorrect invalid it late later like lost manager missing my needed never new not of ok okay',
+    'old on open optional or please ready required reset safe same slow so still strong stuck that the there this to too',
+    'undefined unknown valid weak what when where why with working wrong your broken none null true false',
+  ].flatMap((line) => line.split(' ')),
+);
+/**
+ * The start of a call, as code writes it: `input(` in `password = input("...")`. The search ends at a quote or at the
+ * closing sign, so what follows it tells a call from a password with a bracket in it.
+ */
+function isCall(s: string, m: RegExpExecArray): boolean {
+  const name = /^([A-Za-z_$][\w$.]*)\(/.exec(s)?.[1];
+  if (name === undefined || /[A-Za-z]\d+[A-Za-z]/.test(name)) return false;
+  return /^(?:["'`\\]|\)(?![\p{L}\d]))/u.test(m.input.slice(m.index + m[0].length));
+}
+const isPassword = (s: string, m: RegExpExecArray): boolean =>
+  !ABOUT_A_VALUE.has(s.toLowerCase().replace(/[.!?:]+$/, '')) && !isCall(s, m);
 
 /** `Authorization` up to its value, as a header, a field of an object or a pair in a list. */
 const HEADER = String.raw`(?<![\w-])(?:Proxy-)?Authorization${QUOTE}\s{0,3}(?:=>|=|:|,)\s{0,3}${QUOTE}`;
@@ -196,7 +220,11 @@ export const PATTERNS: readonly Pattern[] = [
   },
 
   // Assignments.
-  { kind: 'password', find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}${ASSIGN}${VALUE}`, 'giu') },
+  {
+    kind: 'password',
+    find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}${ASSIGN}${VALUE}`, 'giu'),
+    accept: isPassword,
+  },
   {
     kind: 'password',
     find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}(?:\\s+(?:is|ist|es|est|was|to))\\s+${VALUE}`, 'giu'),
@@ -223,6 +251,12 @@ export const PATTERNS: readonly Pattern[] = [
   })),
 
   { kind: 'card_number', find: /(?<![\w.,-])\d(?:[ -]?\d){12,18}(?![\w]|[.,-]\d)/g, accept: isCard },
+  // In the grouping of its scheme, or in one piece, a number of its own may follow: the date or the code on the back.
+  {
+    kind: 'card_number',
+    find: /(?<![\w.,-])(?:3[47]\d{2}[ -]\d{6}[ -]\d{5}|\d{4}(?:[ -]\d{4}){3}|\d{13,19})(?=[ -]\d{1,4}(?!\d)|$)/g,
+    accept: isCard,
+  },
 
   ...CODE_PATTERNS,
 ];

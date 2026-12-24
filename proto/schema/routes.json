@@ -753,6 +753,7 @@
         "q": { "type": "string", "maxLength": 300 },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
+        "before": { "type": "string", "maxLength": 64 },
         "places": { "type": "integer", "minimum": 1, "maximum": 1 },
         "refs": { "type": "string", "maxLength": 8192 }
       }
@@ -767,6 +768,47 @@
         "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
         "reason": { "type": "string", "maxLength": 200 },
         "undo": { "$ref": "common.json#/$defs/TombstoneId" }
+      }
+    },
+    "AudienceRequest": {
+      "description": "Either refs with to, or undo with an audit id. For to = bot, that bot alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "refs": { "type": "array", "items": { "$ref": "common.json#/$defs/FactId" }, "maxItems": 100 },
+        "to": { "type": "string", "enum": ["bot", "all"] },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "undo": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "AudienceAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auditId"],
+      "properties": { "auditId": { "type": "string" } }
+    },
+    "AddFactRequest": {
+      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "space", "bot", "text"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "text": { "type": "string", "maxLength": 500 },
+        "to": { "type": "string", "enum": ["bot", "all"] }
+      }
+    },
+    "AddFactAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "id"],
+      "properties": {
+        "status": { "type": "string", "enum": ["applied", "queued", "duplicate"] },
+        "id": { "type": "string" }
       }
     },
     "PurgeRequest": {
@@ -1713,6 +1755,18 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/ForgetRequest" },
       "response": { "$ref": "#/$defs/TombstoneAnswer" }
+    },
+    "POST /memory/audience": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AudienceRequest" },
+      "response": { "$ref": "#/$defs/AudienceAnswer" }
+    },
+    "POST /memory/facts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AddFactRequest" },
+      "response": { "$ref": "#/$defs/AddFactAnswer" }
     },
     "POST /memory/purge": {
       "auth": "device",
