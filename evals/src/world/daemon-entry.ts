@@ -3,13 +3,14 @@
  * parts. It is a program of its own, so nothing here can come into what the owner runs. The test talks to it over the
  * channel that Node gives a child, for what no owner can do: move the time, and start a run that no message began.
  */
-import '../../../daemon/test/support/no-network.ts';
+import { strays } from '../../../daemon/test/support/no-network.ts';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { runProgram } from '../../../daemon/src/program.ts';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
 import { MovableClock } from './clock.ts';
 import { fixtureModule, serviceOn } from './fixture-tools.ts';
+import { type Plant, plantedIn } from './planted.ts';
 
 export interface WorldOptions {
   data: string;
@@ -22,6 +23,8 @@ export interface WorldOptions {
   mail: string;
   /** The module of this name never ends its start. */
   hangs?: string;
+  /** A fault that `can_fail` has put in. */
+  plant?: Plant;
 }
 export type Row = Record<string, string | number | null>;
 /** What the test asks for: that time passes, or rows. The daemon holds its database alone, so only it can read them. */
@@ -41,19 +44,23 @@ export interface Stats {
   tools: string[];
 }
 export type Told =
-  { ready: true } | { n: number; rows?: Row[]; made?: string; stats?: Stats; error?: string };
+  | { ready: true }
+  /** `strays`: the hosts beyond this computer that anything here tried to reach. */
+  | { n: number; rows?: Row[]; made?: string; stats?: Stats; error?: string; strays?: string[] };
 
 const o = JSON.parse(process.argv[2] ?? '') as WorldOptions;
 const clock = new MovableClock(o.ahead);
 const hanging = (m: DaemonModule): DaemonModule => ({ ...m, work: () => new Promise(() => undefined) });
-const fixtures = fixtureModule({ service: serviceOn(o.outside, () => clock.now()), mail: o.mail });
+const planted = plantedIn(o.plant);
+const service = serviceOn(o.outside, () => clock.now());
+const fixtures = fixtureModule({ service: planted.service(service), mail: o.mail });
 let host: Host | null = null;
 const wire = (h: Host): void => {
   host = h;
   fixtures.wire(h);
 };
 const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
-  ...shipped.map((e) => (e.module.name === o.hangs ? { ...e, module: hanging(e.module) } : e)),
+  ...shipped.map((e) => (e.module.name === o.hangs ? { ...e, module: hanging(e.module) } : planted.entry(e))),
   { module: { ...fixtures, wire } },
 ];
 
@@ -106,7 +113,7 @@ process.on('message', (m: Asked) => {
   } catch (e) {
     told = { n: m.n, error: String(e) };
   }
-  process.send?.(told);
+  process.send?.(strays.length === 0 ? told : { ...told, strays });
 });
 // The channel alone does not keep the program alive, and its end is the end of the test.
 process.on('disconnect', () => process.exit(4));

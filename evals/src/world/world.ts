@@ -37,6 +37,7 @@ import { MovableClock } from './clock.ts';
 import type { Asked, Row, Stats, Told, WorldOptions } from './daemon-entry.ts';
 import { ACCOUNT } from './fixture-tools.ts';
 import { Outside } from './outside.ts';
+import { plantAsked } from './planted.ts';
 
 /** Real time, against a daemon that hangs and a test that waits for nothing. */
 const CASE_MS = Number(process.env['XINU_EVALS_WAIT_MS'] ?? 60_000);
@@ -111,6 +112,7 @@ export class DaemonRun {
     this.#waiting.set(n, resolve);
     this.child.send({ ...what, n }, () => undefined);
     const told = await Promise.race([promise, this.ended.then(() => null)]);
+    if (told?.strays !== undefined) throw new Error(`the daemon tried to reach ${told.strays.join(', ')}`);
     if (told?.error !== undefined) throw new Error(told.error);
     return told;
   }
@@ -213,11 +215,13 @@ export class World {
     if (before !== undefined) this.#lines.push(...before.lines);
     const secrets = before?.helper.secrets ?? new Map([[KEY, 'a-key-of-the-test']]);
     const { hangs, ...rest } = o;
+    const plant = plantAsked();
     this.daemon = new DaemonRun(
       ...([this.#t, this.#main] as const),
       {
         ...{ data: this.root, port: this.port, outside: this.outside.port, ahead: this.clock.ahead },
         ...{ mail: this.mail, ...(hangs === undefined ? {} : { hangs }) },
+        ...(plant === undefined ? {} : { plant }),
       },
       Object.fromEntries(secrets),
       rest,
@@ -305,6 +309,18 @@ export class World {
       );
     const { stdout } = spawnSync('/usr/bin/pgrep', ['-P', String(pid)], { encoding: 'utf8' });
     return stdout.split('\n').filter((l) => l !== '').length;
+  }
+  /** What the rows of `usage` hold against what the provider counted; both are the same, or money goes unseen (rule 17). */
+  async counted(): Promise<{ stored: number[]; stated: number[] }> {
+    const sum = await this.one(
+      'SELECT sum(input) AS i, sum(cached_read) AS r, sum(cache_write) AS w, sum(output) AS o FROM usage',
+    );
+    const of = (k: 'input' | 'cachedRead' | 'cacheWrite' | 'output'): number =>
+      this.provider.used.reduce((n, u) => n + u[k], 0);
+    return {
+      stored: ['i', 'r', 'w', 'o'].map((k) => Number(sum[k])),
+      stated: [of('input'), of('cachedRead'), of('cacheWrite'), of('output')],
+    };
   }
   /** The last lines of the log, which hold ids and codes and no content. */
   async tail(): Promise<string> {

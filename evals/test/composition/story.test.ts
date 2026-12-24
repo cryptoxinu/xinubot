@@ -27,4 +27,6 @@ test('composition.story: a run asks, the owner signs, it goes out once, and ever
     ['decision', 'approval', 'dispatch', 'receipt'],
   );
   assert.deepEqual(await w.faults(), []);
+  const { stored, stated } = await w.counted();
+  assert.deepEqual(stored, stated, 'cost.agrees');
 });
