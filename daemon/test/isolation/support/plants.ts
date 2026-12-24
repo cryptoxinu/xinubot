@@ -128,7 +128,7 @@ export const PLANTS = {
   }),
   /** Each daemon looks for all the others and ends when one of them is gone. */
   one_fate: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: "process.once('SIGINT', () => stop(0));",
     to: `process.once('SIGINT', () => stop(0));
   ${FS}.appendFileSync(${SHARED} + '/pids', process.pid + ' ');
@@ -142,14 +142,14 @@ export const PLANTS = {
   }),
   /** A start tidies up in the data of A, whoever starts. */
   tidies_other: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: "process.once('SIGINT', () => stop(0));",
     to: `process.once('SIGINT', () => stop(0));
   ${FS}.rmSync(${OF_A}data/quarantine', { recursive: true, force: true });`,
   }),
   /** A start loses something of what the one before had kept. */
   forgets: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: 'store: () => openStore({ dir, clock: systemClock, redactor, log }),',
     to: `store: () => {
         const store = openStore({ dir, clock: systemClock, redactor, log });

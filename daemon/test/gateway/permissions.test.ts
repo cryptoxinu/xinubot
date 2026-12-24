@@ -105,7 +105,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 8);
+  assert.equal(own.length, 10);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -139,7 +139,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     assert.equal(await call(good), 'done', id);
     assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
   }
-  assert.equal(done.length, 6);
+  assert.equal(done.length, 8);
   assert.ok(done.every((d) => !d.endsWith('unsigned')));
   // Used up for good, a restart included.
   const again = phone.own({ kind: 'resume' });
@@ -157,6 +157,8 @@ const SIGNED: Record<string, JsonObject> = {
   purge: { refs: ['fct_1'] },
   resume: {},
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
+  release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
+  rollback: { version: '1.0.0' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,
