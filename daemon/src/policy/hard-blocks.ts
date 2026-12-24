@@ -41,7 +41,7 @@ const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
 /** The name of the hard block that this action meets, or null. */
 export function hardBlock(c: Case, dataRoot: string): string | null {
   const { a } = c;
-  if (a.risks.includes('purchase')) return 'purchase';
+  if (a.risks.includes('purchase') || a.reach === 'money') return 'purchase';
   const app = appBlock(a.apps ?? []) ?? appBlock(textsAt(a.target, new Set(['app', 'bundleid'])));
   if (app !== null) return app;
   const subject = a.subject?.kind === 'app' ? appBlock([a.subject.bundleId]) : null;

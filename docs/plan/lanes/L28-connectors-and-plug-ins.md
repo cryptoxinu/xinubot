@@ -20,7 +20,7 @@ HTTPS). A **plug-in** is a folder that brings skills, connectors or both.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L28a, connectors | 3 | L05, L06, L07, L16, L36a | 1 to 32 | group A | table A | list A |
-| L28b, plug-ins | 5 | L27b, L28a | 33 to 46 | group B | table B | list B |
+| L28b, plug-ins | 5 | L27b, L28a | 33 to 47 | group B | table B | list B |
 
 ## Read first
 - `08-rulings.md` rules R-005, R-013, R-018, R-020 to R-023, R-030, R-032, R-063, R-065, R-067, R-072, R-081, R-095,
@@ -253,6 +253,7 @@ refers to a variable; an undefined name is an error.
 | 44 | A catalogue is a file the owner adds by hand. Reading it fetches nothing; an entry goes through rules 33 to 38. |
 | 45 | No model can start an import, accept one, or change a setting; the routes refuse any caller but a paired app. |
 | 46 | A crash during import leaves `failed` and no copy, or `ready` with a complete copy and an open proposal. |
+| 47 | **The sheet of a folder for writing** says what the daemon found (`place` and `copiedBy` of the pending item, L42a). For `copied`: the service by its name. For iCloud alone it adds one choice, "Bots may edit here without asking, although iCloud copies it", which is signed as `editsCopied` beside the same `copiedBy`. In a folder of Dropbox, Google Drive, OneDrive or any other service a bot always asks, and the sheet says so: only iCloud tells which folder in it is shared. For `copied`, `shared` and `unknown` it adds: "I can't see every sync service. Is this folder shared with anyone?" For `own` it says nothing of this. **Every sheet that opens a folder** has the switch "Let my bots find what is in it", on by default; off is signed as `index: false`, and then nothing in the folder goes into the search (entry 443). |
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they

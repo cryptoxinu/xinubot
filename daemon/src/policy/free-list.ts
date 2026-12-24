@@ -1,0 +1,61 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Case } from './case.ts';
+import { mcpServer } from './settings.ts';
+import type { ProposedAction } from './types.ts';
+
+type Call = Pick<ProposedAction, 'tool' | 'operation' | 'effect' | 'reach'>;
+interface Item {
+  /** The rule id is `free.<item>`. */
+  item: string;
+  /** What must hold beside the store being the owner's own. */
+  holds?: (a: ProposedAction) => boolean;
+}
+
+const isEmpty = (v: unknown): boolean =>
+  v === undefined || v === null || (Array.isArray(v) && v.length === 0);
+/** An event that names anybody else tells them of it. */
+const namesNobody = ({ target }: { target: JsonObject }): boolean =>
+  isEmpty(target['attendees']) && isEmpty(target['invitees']);
+/** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
+const keepsInFolder = (a: ProposedAction): boolean => a.keepsEarlier === true && a.subject?.kind === 'folder';
+
+/**
+ * What needs no approval on day one (R-155), of the effects that go to a store: adding to the owner's own, where it can be
+ * taken back. The one place where `reach`, `keepsEarlier` and `store` count. A connector lane adds its row here, and
+ * registers with `registerStoreAccess` how it is read who has access.
+ */
+const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
+  ['mail.label', { item: 'label' }],
+  ['mail.archive', { item: 'archive' }],
+  ['calendar.create', { item: 'event', holds: namesNobody }],
+  ['reminders.create', { item: 'reminder' }],
+  ['notes.create', { item: 'note' }],
+  ['notes.append', { item: 'note' }],
+  ['files_write.write', { item: 'file', holds: keepsInFolder }],
+  ['files_write.edit', { item: 'file', holds: keepsInFolder }],
+]);
+
+/** For the test that holds the rows against what is registered. */
+export const FREE_OPERATIONS: readonly string[] = [...ROWS.keys()];
+
+const rowOf = (a: Pick<Call, 'tool' | 'operation'>): Item | undefined =>
+  mcpServer(a.tool) === null ? ROWS.get(`${a.tool}.${a.operation}`) : undefined;
+
+/** Whether it says that it changes only the owner's own, and is one that may say so. Then its store is read. */
+export const claimsOwn = (a: Call): boolean =>
+  a.reach === 'own' && a.effect !== 'read' && a.effect !== 'internal_write' && rowOf(a) !== undefined;
+
+/** The rule that lets this effect go unasked at step 5, or null. Steps 1 to 4 come first and win. */
+export function freeRule(c: Case): string | null {
+  const { a } = c;
+  const row = rowOf(a);
+  if (row === undefined || !c.external || c.sends || !claimsOwn(a)) return null;
+  if (a.store?.access !== 'only_owner' || a.risks.length > 0 || c.recipients.length > 0) return null;
+  return row.holds?.(a) === false ? null : `free.${row.item}`;
+}
+
+/** Of an effect that would be free, were it known that nobody else reads the place. Its ask says so. */
+export function sharedRule({ a }: Case): 'store.shared' | 'store.unknown' | null {
+  if (!claimsOwn(a) || a.store?.access === 'only_owner') return null;
+  return a.store?.access === 'shared' ? 'store.shared' : 'store.unknown';
+}
