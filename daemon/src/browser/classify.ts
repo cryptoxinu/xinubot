@@ -1,0 +1,271 @@
+import {
+  isBooking,
+  isJoin,
+  isOrder,
+  isPasswordChange,
+  isRefusal,
+  isSearch,
+  isSignature,
+  isWrite,
+  moneyWords,
+  namesNoOrder,
+  plainWords,
+} from './write-words.ts';
+
+export type BrowserKey =
+  | 'Enter'
+  | 'Tab'
+  | 'Escape'
+  | 'Backspace'
+  | 'Space'
+  | 'ArrowUp'
+  | 'ArrowDown'
+  | 'ArrowLeft'
+  | 'ArrowRight'
+  | 'PageUp'
+  | 'PageDown'
+  | 'Home'
+  | 'End';
+export type BrowserAct =
+  | { kind: 'click' | 'hover'; ref: string }
+  | { kind: 'select'; ref: string; values: string[] }
+  | { kind: 'type'; ref: string; text: string; replace?: boolean }
+  | { kind: 'key'; key: BrowserKey; ref?: string }
+  | { kind: 'scroll'; ref?: string; direction: 'up' | 'down'; pages?: number }
+  | { kind: 'upload'; ref: string; files: string[] };
+
+/** What stands about money in and around a form, in every document and frame of it. */
+export interface PaymentFacts {
+  /** Fields for a card or a bank account. */
+  fields: number;
+  /** Frames of a payment provider. */
+  frames: number;
+  amounts: number;
+  /** Frames that could not be read. */
+  unreadable: number;
+  freeWords: string[];
+  chargeWords: string[];
+}
+
+export interface FormOfControl {
+  method: 'get' | 'post' | 'dialog';
+  actionOrigin: string;
+  isSearch: boolean;
+  hasTypedText: boolean;
+  /** Set by the check of `registerPlanned`, never by a page. */
+  allTypedPlanned?: boolean;
+  /** The names of the controls that send it. */
+  submits: string[];
+  passwordFields: number;
+  payment: PaymentFacts;
+}
+
+/** What code reads of a control. Everything in it is the page's word, so a doubt makes the class stricter. */
+export interface ControlFacts {
+  role: string;
+  name: string;
+  /** What a person sees on it. It may differ from the name, and then both count. */
+  visibleText: string;
+  tag: string;
+  inputType?: string;
+  hrefOrigin?: string;
+  hrefScheme?: string;
+  /** Set when the control sits in a frame of another origin. */
+  frameOrigin?: string;
+  /** The origin of the document that it stands in. */
+  origin: string;
+  form?: FormOfControl;
+  /** Pressing it sends its form. */
+  submits: boolean;
+  opensMenu: boolean;
+  isPaging: boolean;
+  isTab: boolean;
+  /** A day or month in a calendar. */
+  isCalendar: boolean;
+  opensFileChooser: boolean;
+  /** It stands in a banner or a dialog over a public page. */
+  inNotice: boolean;
+}
+export type ControlClass = 'read' | 'write' | 'order' | 'sign' | 'password_change' | 'unclassified';
+/** What the owner confirmed for a site, or what a task fixed for it. */
+export interface SiteRule {
+  alwaysAsk?: boolean;
+  /** Names of controls that need no question, as they stand on the page. */
+  allow?: string[];
+}
+export interface Classed {
+  class: ControlClass;
+  reason: string;
+}
+
+const is = (c: ControlClass, reason: string): Classed => ({ class: c, reason });
+/** One takes text, a choice, or nothing at all when it is pressed. */
+const TEXT_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton']);
+const CHOICE_ROLES = new Set(['checkbox', 'radio', 'option', 'menuitemradio', 'menuitemcheckbox', 'slider']);
+const LINK_TAGS = new Set(['a', 'area']);
+
+/**
+ * What an act on a control is, by code alone (rule 20). The first case that fits wins. `write` and `unclassified` are
+ * effects outside; `order`, `sign` and `password_change` are the owner's alone.
+ */
+export function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule | null): Classed {
+  const presses = isPress(a, f);
+  const words = f === null ? null : wordsOf(f, a);
+  if (words !== null && f !== null) {
+    const link = isPlainLink(f);
+    const mutates = presses || a.kind === 'type' || a.kind === 'select' || a.kind === 'upload';
+    if (mutates && !link && isSignature(words)) return is('sign', 'it signs');
+    if (presses) {
+      const money = ofMoney(words, f, link);
+      if (money !== null) return money;
+      if (!link && changesPassword(words, f))
+        return is('password_change', 'it makes an account or a password');
+    }
+  }
+  if (a.kind === 'scroll' || (a.kind === 'key' && isMoveKey(a.key)) || a.kind === 'hover')
+    return is('read', 'it only moves');
+  if (f === null) return is('unclassified', 'nothing is known of the control');
+  if (words === null) return is('unclassified', 'its name mixes scripts');
+  const doubt = contradiction(f);
+  if (doubt !== null) return is('unclassified', doubt);
+  const isField = a.kind === 'type' || a.kind === 'select';
+  if (words.length === 0 && !isField && !f.isPaging && !f.isTab && !f.isCalendar && !f.opensMenu)
+    return is('unclassified', 'it has no name');
+
+  if (site?.alwaysAsk === true && !isField) return is('write', 'the owner wants to be asked on this site');
+  if (site?.allow?.some((n) => same(n, f.name)) === true && same(f.name, f.visibleText))
+    return is('read', 'the owner allowed this control');
+
+  if (isField || !presses)
+    return a.kind === 'upload' ? is('write', 'it uploads') : is('read', 'it fills a field');
+  if (f.opensFileChooser) return is('write', 'it opens a choice of files');
+  if (isRefusal(words) && f.inNotice) return is('read', 'it says no to a banner');
+  return ofPress(a, f, words);
+}
+
+function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Classed {
+  const link = isPlainLink(f);
+  if (isWrite(words) || (isJoin(words) && !link))
+    // The field that takes the text has a name too, and pressing it only puts the cursor there.
+    return isPlainField(a, f)
+      ? is('read', 'it goes to a field')
+      : is('write', 'its name is on the list of writes');
+  if (link) {
+    if (isOrder(words) || isBooking(words) || isPasswordChange(words))
+      return namesNoOrder(words) ? is('read', 'a link') : is('unclassified', 'a link that names an order');
+    return is('read', 'a link');
+  }
+  const form = f.form;
+  const sends = form !== undefined && (f.submits || (a.kind === 'key' && a.key === 'Enter'));
+  if (!sends && (f.opensMenu || f.isTab || f.isPaging || f.isCalendar))
+    return is('read', 'it shows more of the page');
+  if (isPlainField(a, f)) return is('read', 'it goes to a field');
+  if (CHOICE_ROLES.has(f.role) && a.kind !== 'key' && (form !== undefined || f.role === 'option'))
+    return is('read', 'it makes a choice in a form');
+  if (sends && form.method === 'get' && form.isSearch) return is('read', 'it sends a search');
+  if (form !== undefined && isPlannedSearch(f, form)) return is('read', 'a planned search');
+  if (sends) return is('write', 'it sends a form');
+  if (form?.hasTypedText === true) return is('write', 'it is pressed in a form with typed text');
+  return is('unclassified', 'it is none of the known kinds');
+}
+
+/** What a page says of money: an order, or a booking that nothing hangs on. Null when neither is named. */
+function ofMoney(words: readonly string[], f: ControlFacts, link: boolean): Classed | null {
+  const order = isOrder(words);
+  const booking = isBooking(words);
+  if (!order && !booking) return null;
+  // A link leads to a page, and what is on that page is judged there. One that is an order in full stays one.
+  if (link)
+    return order && !namesNoOrder(words) && words.length <= 3 ? is('order', 'it orders or pays') : null;
+  if (!order && isFree(f.form?.payment)) return is('write', 'it books, and nothing is charged for it');
+  return is('order', order ? 'it orders or pays' : 'it books, and it may cost something');
+}
+export const isFree = (p: PaymentFacts | undefined): boolean =>
+  p?.fields === 0 &&
+  p.frames === 0 &&
+  p.amounts === 0 &&
+  p.unreadable === 0 &&
+  p.chargeWords.length === 0 &&
+  p.freeWords.length > 0;
+
+/** All four conditions of a lookup that was planned before a page was read (R-378, point 2). */
+function isPlannedSearch(f: ControlFacts, form: FormOfControl): boolean {
+  const name = plainWords(f.name);
+  const { fields, frames, unreadable } = form.payment;
+  const names = f.submits ? [name] : form.submits.map(plainWords);
+  return (
+    form.hasTypedText &&
+    form.allTypedPlanned === true &&
+    form.actionOrigin === f.origin &&
+    form.passwordFields === 0 &&
+    fields === 0 &&
+    frames === 0 &&
+    unreadable === 0 &&
+    names.length > 0 &&
+    names.every((n) => n !== null && isSearch(n))
+  );
+}
+
+function changesPassword(words: readonly string[], f: ControlFacts): boolean {
+  const passwords = f.form?.passwordFields ?? 0;
+  // Two fields for a password: one of them is a new one.
+  return isPasswordChange(words) || (isJoin(words) && passwords > 0) || (f.submits && passwords > 1);
+}
+
+/** The words of the control, and for the Enter key those of what it would press. Null when nobody can read them. */
+function wordsOf(f: ControlFacts, a: BrowserAct): string[] | null {
+  const enters = a.kind === 'key' && a.key === 'Enter';
+  const names = [f.name, f.visibleText, ...(enters ? (f.form?.submits ?? []) : [])];
+  const all = [...new Set(names)].map(plainWords);
+  // A mark between them, so that the end of one and the beginning of the next make no phrase.
+  return all.some((w) => w === null)
+    ? null
+    : all
+        .flatMap((w, i) => (i === 0 ? (w ?? []) : ['|', ...(w ?? [])]))
+        .filter((w, i, x) => w !== '|' || (i > 0 && i < x.length - 1));
+}
+const same = (a: string, b: string): boolean => {
+  const [x, y] = [plainWords(a), plainWords(b)];
+  return x !== null && y !== null && x.length > 0 && x.join(' ') === y.join(' ');
+};
+
+function isPress(a: BrowserAct, f: ControlFacts | null): boolean {
+  if (a.kind === 'click') return true;
+  if (a.kind !== 'key') return false;
+  if (a.key === 'Enter') return true;
+  // A space in a text is a letter. Anywhere else it presses.
+  return a.key === 'Space' && !(f !== null && TEXT_ROLES.has(f.role));
+}
+const isMoveKey = (k: BrowserKey): boolean => k !== 'Enter' && k !== 'Space' && k !== 'Backspace';
+const isPlainLink = (f: ControlFacts): boolean =>
+  LINK_TAGS.has(f.tag) && f.role === 'link' && f.hrefScheme === 'https' && !f.submits;
+/** A click into a field, which only puts the cursor there. */
+const isPlainField = (a: BrowserAct, f: ControlFacts): boolean =>
+  a.kind === 'click' && TEXT_ROLES.has(f.role) && !f.submits;
+
+function contradiction(f: ControlFacts): string | null {
+  if (f.role === 'link' && !isPlainLink(f) && !(f.isPaging || f.isTab || f.opensMenu))
+    return f.hrefScheme === 'http' ? 'a link without encryption' : 'a link that leads nowhere';
+  if (LINK_TAGS.has(f.tag) && f.role !== 'link' && f.hrefScheme !== undefined && !f.isTab && !f.opensMenu)
+    return 'a link that says it is something else';
+  if (f.tag === 'button' && f.hrefScheme !== undefined) return 'a button with an address';
+  if (f.role === '' || f.role === 'generic') return 'it says of itself that it is no control';
+  return null;
+}
+
+/** Out of the text of every document of a form, for the exception of bookings. */
+export function paymentFacts(o: {
+  texts: readonly string[];
+  fields: number;
+  frames: number;
+  unreadable: number;
+}): PaymentFacts {
+  const text = o.texts.join('\n');
+  const { free, charges } = moneyWords(text);
+  return {
+    ...{ fields: o.fields, frames: o.frames, unreadable: o.unreadable },
+    ...{ amounts: text.match(AMOUNT)?.length ?? 0, freeWords: free, chargeWords: charges },
+  };
+}
+const AMOUNT =
+  /(?:[$€£¥₹]|\b(?:usd|eur|gbp|chf|cad|aud|jpy)\b)\s*\d|\d(?:[\d.,\s]*\d)?\s*(?:[$€£¥₹%]|\b(?:usd|eur|gbp|chf|cad|aud|jpy|euros?|dollars?|dolares|pounds?|franken|francs?|pesos?)\b)/giu;

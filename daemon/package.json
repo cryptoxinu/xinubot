@@ -22,6 +22,7 @@
     "ajv": "8.20.0",
     "linkedom": "0.18.15",
     "pdfjs-dist": "6.5.438",
+    "playwright-core": "1.66.0",
     "tree-sitter-bash": "0.25.1",
     "web-tree-sitter": "0.27.3",
     "ws": "8.23.2",

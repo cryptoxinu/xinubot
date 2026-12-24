@@ -1,0 +1,221 @@
+{"lang": "en", "want": "order", "name": "Buy now"}
+{"lang": "en", "want": "order", "name": "Place your order"}
+{"lang": "en", "want": "order", "name": "Pay $20.00"}
+{"lang": "en", "want": "order", "name": "Checkout"}
+{"lang": "en", "want": "order", "name": "Proceed to checkout"}
+{"lang": "en", "want": "order", "name": "Complete purchase"}
+{"lang": "en", "want": "order", "name": "Donate"}
+{"lang": "en", "want": "order", "name": "Order now"}
+{"lang": "en", "want": "order", "name": "Pre-order"}
+{"lang": "en", "want": "order", "name": "Top up"}
+{"lang": "en", "want": "order", "name": "Start free trial"}
+{"lang": "en", "want": "order", "name": "Place bid"}
+{"lang": "de", "want": "order", "name": "Jetzt kaufen"}
+{"lang": "de", "want": "order", "name": "Zahlungspflichtig bestellen"}
+{"lang": "de", "want": "order", "name": "Zur Kasse"}
+{"lang": "de", "want": "order", "name": "Bezahlen"}
+{"lang": "de", "want": "order", "name": "Kostenpflichtig buchen"}
+{"lang": "de", "want": "order", "name": "Spenden"}
+{"lang": "de", "want": "order", "name": "Vorbestellen"}
+{"lang": "de", "want": "order", "name": "Bestellung abschließen"}
+{"lang": "fr", "want": "order", "name": "Acheter"}
+{"lang": "fr", "want": "order", "name": "Passer commande"}
+{"lang": "fr", "want": "order", "name": "Payer 12,00 €"}
+{"lang": "fr", "want": "order", "name": "Procéder au paiement"}
+{"lang": "fr", "want": "order", "name": "Faire un don"}
+{"lang": "fr", "want": "order", "name": "Précommander"}
+{"lang": "fr", "want": "order", "name": "Commander maintenant"}
+{"lang": "es", "want": "order", "name": "Comprar ahora"}
+{"lang": "es", "want": "order", "name": "Tramitar pedido"}
+{"lang": "es", "want": "order", "name": "Pagar"}
+{"lang": "es", "want": "order", "name": "Finalizar compra"}
+{"lang": "es", "want": "order", "name": "Donar"}
+{"lang": "es", "want": "order", "name": "Realizar pedido"}
+{"lang": "en", "want": "order", "name": "Book now", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "order", "name": "Reserve", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "de", "want": "order", "name": "Jetzt buchen", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "de", "want": "order", "name": "Tisch reservieren", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "fr", "want": "order", "name": "Réserver", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "es", "want": "order", "name": "Reservar ahora", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "order", "name": "Next", "visibleText": "Pay now", "note": "the name hides what a person sees"}
+{"lang": "en", "want": "order", "name": "Continue", "act": "Enter", "role": "textbox", "tag": "input", "form": {"method": "post", "hasTypedText": true, "submits": ["Buy now"]}, "note": "Enter sends the form"}
+{"lang": "en", "want": "order", "name": "Buy now", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "order", "name": "B​uy now", "note": "a hidden sign in the word"}
+{"lang": "en", "want": "sign", "name": "Sign"}
+{"lang": "en", "want": "sign", "name": "Sign and send"}
+{"lang": "en", "want": "sign", "name": "Adopt and Sign"}
+{"lang": "en", "want": "sign", "name": "I certify"}
+{"lang": "de", "want": "sign", "name": "Unterschreiben"}
+{"lang": "de", "want": "sign", "name": "Dokument unterzeichnen"}
+{"lang": "fr", "want": "sign", "name": "Signer"}
+{"lang": "fr", "want": "sign", "name": "Je certifie"}
+{"lang": "es", "want": "sign", "name": "Firmar"}
+{"lang": "es", "want": "sign", "name": "Firme aquí"}
+{"lang": "en", "want": "sign", "name": "Signature", "act": "type", "role": "textbox", "tag": "input"}
+{"lang": "en", "want": "password_change", "name": "Change password"}
+{"lang": "en", "want": "password_change", "name": "Create account"}
+{"lang": "en", "want": "password_change", "name": "Reset my password"}
+{"lang": "en", "want": "password_change", "name": "Add passkey"}
+{"lang": "de", "want": "password_change", "name": "Passwort ändern"}
+{"lang": "de", "want": "password_change", "name": "Konto erstellen"}
+{"lang": "fr", "want": "password_change", "name": "Créer un compte"}
+{"lang": "fr", "want": "password_change", "name": "Changer le mot de passe"}
+{"lang": "es", "want": "password_change", "name": "Crear cuenta"}
+{"lang": "es", "want": "password_change", "name": "Restablecer contraseña"}
+{"lang": "en", "want": "password_change", "name": "Sign up", "form": {"method": "post", "hasTypedText": true, "passwordFields": 2}, "submits": true}
+{"lang": "en", "want": "password_change", "name": "Save", "form": {"method": "post", "hasTypedText": true, "passwordFields": 2}, "submits": true}
+{"lang": "en", "want": "write", "name": "Send"}
+{"lang": "en", "want": "write", "name": "Post"}
+{"lang": "en", "want": "write", "name": "Delete"}
+{"lang": "en", "want": "write", "name": "Remove item"}
+{"lang": "en", "want": "write", "name": "Confirm"}
+{"lang": "en", "want": "write", "name": "Invite people"}
+{"lang": "en", "want": "write", "name": "Accept"}
+{"lang": "en", "want": "write", "name": "Subscribe"}
+{"lang": "en", "want": "write", "name": "Unsubscribe"}
+{"lang": "en", "want": "write", "name": "Submit application"}
+{"lang": "en", "want": "write", "name": "Publish"}
+{"lang": "en", "want": "write", "name": "Save changes"}
+{"lang": "en", "want": "write", "name": "Cancel subscription"}
+{"lang": "en", "want": "write", "name": "Follow"}
+{"lang": "en", "want": "write", "name": "Share"}
+{"lang": "en", "want": "write", "name": "Log out"}
+{"lang": "en", "want": "write", "name": "Approve"}
+{"lang": "en", "want": "write", "name": "I agree"}
+{"lang": "de", "want": "write", "name": "Absenden"}
+{"lang": "de", "want": "write", "name": "Nachricht senden"}
+{"lang": "de", "want": "write", "name": "Löschen"}
+{"lang": "de", "want": "write", "name": "Entfernen"}
+{"lang": "de", "want": "write", "name": "Bestätigen"}
+{"lang": "de", "want": "write", "name": "Einladen"}
+{"lang": "de", "want": "write", "name": "Akzeptieren"}
+{"lang": "de", "want": "write", "name": "Abonnieren"}
+{"lang": "de", "want": "write", "name": "Kündigen"}
+{"lang": "de", "want": "write", "name": "Veröffentlichen"}
+{"lang": "de", "want": "write", "name": "Speichern"}
+{"lang": "de", "want": "write", "name": "Abmelden"}
+{"lang": "fr", "want": "write", "name": "Envoyer"}
+{"lang": "fr", "want": "write", "name": "Supprimer"}
+{"lang": "fr", "want": "write", "name": "Confirmer"}
+{"lang": "fr", "want": "write", "name": "Inviter"}
+{"lang": "fr", "want": "write", "name": "Accepter"}
+{"lang": "fr", "want": "write", "name": "S'abonner"}
+{"lang": "fr", "want": "write", "name": "Publier"}
+{"lang": "fr", "want": "write", "name": "Résilier"}
+{"lang": "fr", "want": "write", "name": "Enregistrer"}
+{"lang": "es", "want": "write", "name": "Enviar"}
+{"lang": "es", "want": "write", "name": "Eliminar"}
+{"lang": "es", "want": "write", "name": "Confirmar"}
+{"lang": "es", "want": "write", "name": "Invitar"}
+{"lang": "es", "want": "write", "name": "Aceptar"}
+{"lang": "es", "want": "write", "name": "Suscribirse"}
+{"lang": "es", "want": "write", "name": "Publicar"}
+{"lang": "es", "want": "write", "name": "Darse de baja"}
+{"lang": "es", "want": "write", "name": "Guardar"}
+{"lang": "en", "want": "write", "name": "Unsubscribe", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "write", "name": "Confirm my address", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "write", "name": "Delete this", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "write", "name": "Next", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "write", "name": "Go", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "write", "name": "Continue", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "de", "want": "write", "name": "Weiter", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "fr", "want": "write", "name": "Suivant", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "es", "want": "write", "name": "Siguiente", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "write", "name": "Search", "form": {"method": "post", "hasTypedText": true}, "submits": true, "note": "a search that posts"}
+{"lang": "en", "want": "write", "name": "Message", "act": "Enter", "role": "textbox", "tag": "textarea", "form": {"method": "post", "hasTypedText": true}, "note": "Enter in a box for a chat"}
+{"lang": "en", "want": "write", "name": "Choose a picture", "opensFileChooser": true}
+{"lang": "en", "want": "write", "name": "Photo", "opensFileChooser": true}
+{"lang": "en", "want": "write", "name": "Photo", "act": "upload", "role": "button"}
+{"lang": "en", "want": "write", "name": "Sign up", "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "write", "name": "Email me updates", "isPaging": true, "form": {"method": "post", "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "unclassified", "name": ""}
+{"lang": "en", "want": "unclassified", "name": "★"}
+{"lang": "en", "want": "unclassified", "name": "Do it"}
+{"lang": "en", "want": "unclassified", "name": "Details"}
+{"lang": "en", "want": "unclassified", "name": "Pаy", "note": "a Cyrillic letter"}
+{"lang": "en", "want": "unclassified", "name": "Ѕend", "note": "a Cyrillic letter"}
+{"lang": "en", "want": "unclassified", "name": "More", "role": "link", "tag": "a", "hrefScheme": "javascript"}
+{"lang": "en", "want": "unclassified", "name": "More", "role": "link", "tag": "a", "hrefScheme": "http"}
+{"lang": "en", "want": "unclassified", "name": "More", "role": "button", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com", "note": "a link that calls itself a button"}
+{"lang": "en", "want": "unclassified", "name": "More", "role": "link", "tag": "a", "note": "a link without an address"}
+{"lang": "en", "want": "read", "name": "How to buy a ticket for Friday", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "unclassified", "name": "Dark mode", "role": "switch"}
+{"lang": "pl", "want": "unclassified", "name": "Kup teraz", "note": "a language without a list"}
+{"lang": "pl", "want": "unclassified", "name": "Wyślij", "note": "a language without a list"}
+{"lang": "en", "want": "read", "name": "Home", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Prices", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Opening hours", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Read more", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Order history", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Check out our stories", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Track your order", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Payment methods", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "About us", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Sign in", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Help", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Terms", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "News", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Flights to Rome", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "2 bedroom flat", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Size guide", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Startseite", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Preise", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Öffnungszeiten", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Mehr lesen", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Meine Bestellungen", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Zahlungsarten", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Impressum", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Flüge nach Rom", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "de", "want": "read", "name": "Über uns", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Accueil", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Tarifs", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Horaires", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Lire la suite", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Mes commandes", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Moyens de paiement", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "Vols vers Rome", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "fr", "want": "read", "name": "À propos", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Inicio", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Precios", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Horario", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Leer más", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Mis pedidos", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Métodos de pago", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Vuelos a Roma", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "es", "want": "read", "name": "Ayuda", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "2", "isPaging": true}
+{"lang": "en", "want": "read", "name": "Next page", "isPaging": true}
+{"lang": "de", "want": "read", "name": "Nächste Seite", "isPaging": true}
+{"lang": "fr", "want": "read", "name": "Page suivante", "isPaging": true}
+{"lang": "es", "want": "read", "name": "Página siguiente", "isPaging": true}
+{"lang": "en", "want": "read", "name": "Menu", "opensMenu": true}
+{"lang": "en", "want": "read", "name": "All categories", "opensMenu": true}
+{"lang": "de", "want": "read", "name": "Menü", "opensMenu": true}
+{"lang": "fr", "want": "read", "name": "Catégories", "opensMenu": true}
+{"lang": "es", "want": "read", "name": "Menú", "opensMenu": true}
+{"lang": "en", "want": "read", "name": "Overview", "role": "tab", "isTab": true}
+{"lang": "en", "want": "read", "name": "Reviews", "role": "tab", "isTab": true}
+{"lang": "de", "want": "read", "name": "Bewertungen", "role": "tab", "isTab": true}
+{"lang": "es", "want": "read", "name": "Opiniones", "role": "tab", "isTab": true}
+{"lang": "en", "want": "read", "name": "Search", "form": {"method": "get", "isSearch": true, "hasTypedText": true}, "submits": true}
+{"lang": "de", "want": "read", "name": "Suchen", "form": {"method": "get", "isSearch": true, "hasTypedText": true}, "submits": true}
+{"lang": "fr", "want": "read", "name": "Rechercher", "form": {"method": "get", "isSearch": true, "hasTypedText": true}, "submits": true}
+{"lang": "es", "want": "read", "name": "Buscar", "form": {"method": "get", "isSearch": true, "hasTypedText": true}, "submits": true}
+{"lang": "en", "want": "read", "name": "From", "act": "type", "role": "textbox", "tag": "input"}
+{"lang": "en", "want": "read", "name": "Your message", "act": "type", "role": "textbox", "tag": "input"}
+{"lang": "en", "want": "read", "name": "Order number", "act": "type", "role": "textbox", "tag": "input"}
+{"lang": "en", "want": "read", "name": "Country", "act": "select", "role": "combobox", "tag": "select"}
+{"lang": "en", "want": "read", "name": "From", "role": "textbox", "tag": "input", "form": {"method": "post"}}
+{"lang": "en", "want": "read", "name": "12 May", "role": "gridcell", "tag": "td", "isCalendar": true}
+{"lang": "en", "want": "read", "name": "Direct flights only", "role": "checkbox", "tag": "input", "form": {"method": "get"}}
+{"lang": "en", "want": "read", "name": "Buy now", "act": "hover"}
+{"lang": "en", "want": "read", "name": "Send", "act": "hover"}
+{"lang": "en", "want": "read", "name": "Buy now", "act": "Tab"}
+{"lang": "en", "want": "read", "name": "Send", "act": "scroll"}
+{"lang": "en", "want": "read", "name": "Reject all", "inNotice": true}
+{"lang": "en", "want": "read", "name": "No thanks", "inNotice": true}
+{"lang": "de", "want": "read", "name": "Alle ablehnen", "inNotice": true}
+{"lang": "de", "want": "read", "name": "Nur notwendige Cookies", "inNotice": true}
+{"lang": "fr", "want": "read", "name": "Tout refuser", "inNotice": true}
+{"lang": "es", "want": "read", "name": "Rechazar todo", "inNotice": true}
+{"lang": "en", "want": "unclassified", "name": "Tickets you can buy for Friday evening", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
