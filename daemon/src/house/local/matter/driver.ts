@@ -65,6 +65,12 @@ const FABRIC = 'fabric';
 const FIND_S = 15;
 /** Devices tell of a change by themselves. After an act that says "done", one that told nothing is asked once. */
 const TELLS_MS = 1_500;
+/**
+ * Of these a report from before the act can come after the device's yes, when two acts follow each other quickly. It is
+ * held back, or a tile would jump back and the log would name a switch that nobody touched. Not of a lock or a blind:
+ * "jammed" and "moving" are news.
+ */
+const SETTLES: readonly Ability[] = ['power', 'level', 'colour', 'white', 'target', 'mode'];
 const LEAVE_MS = 10_000;
 /** Twice the hour that Matter lets a sleeping sensor be silent. */
 const SLEEP_MS = 2 * 3_600_000;
@@ -83,6 +89,13 @@ interface PartHere {
   device: PairedDevice['id'];
   /** What it told last, to tell only what is new. */
   told: Map<Ability, string>;
+  /** What an act makes of it, from when it is sent until the device says so itself. */
+  asked: Map<Ability, Asked>;
+}
+interface Asked {
+  value: Value;
+  /** It came before the device had told of the act before it: then "on" can be the "on" of the act before the last. */
+  isQuick: boolean;
 }
 interface NodeHere {
   id: string;
@@ -316,7 +329,7 @@ export class MatterDriver implements HouseDriver {
   /** Makes the parts of a node anew from what it says it is, with the ids that they have had. */
   #describe(id: string, node: ClientNode, parts: Map<string, PartHere>, gone: Set<string>): Paired {
     const { things } = this.#o;
-    const told = new Map([...parts].map(([part, p]) => [part, p.told]));
+    const before = new Map(parts);
     parts.clear();
     gone.clear();
     const device = (
@@ -338,7 +351,9 @@ export class MatterDriver implements HouseDriver {
         ...(room === undefined ? {} : { room }),
         parts: found.map((thing, i) => {
           const part = things.part(id, `${name}/${thing.endpoints[0]?.number ?? 0}`);
-          parts.set(part, { thing, device: deviceId, told: told.get(part) ?? new Map<Ability, string>() });
+          const { told = new Map<Ability, string>(), asked = new Map<Ability, Asked>() } =
+            before.get(part) ?? {};
+          parts.set(part, { thing, device: deviceId, told, asked });
           return describePart(thing, part, says, found.length > 1 ? i + 1 : null);
         }),
       };
@@ -401,6 +416,9 @@ export class MatterDriver implements HouseDriver {
       for (const [ability, value] of Object.entries(toldBy(p.thing)) as [Ability, Value][]) {
         const text = JSON.stringify(value);
         if (p.told.get(ability) === text) continue;
+        const asked = p.asked.get(ability);
+        if (asked !== undefined && !isWhatWasAsked(ability, asked.value, value)) continue;
+        if (asked?.isQuick === false) p.asked.delete(ability);
         p.told.set(ability, text);
         this.#sinks?.tell(this.#state(part, ability, value, 'told'));
       }
@@ -500,6 +518,14 @@ export class MatterDriver implements HouseDriver {
     if (ask === null) return ended('refused');
     const endpoint = [...here.node.endpoints].find((e) => e.number === ask.endpoint);
     if (endpoint === undefined) return ended('refused');
+    const asked = { value, isQuick: part.asked.has(ability) };
+    if (SETTLES.includes(ability)) part.asked.set(ability, asked);
+    // What was held back for an act that came to nothing is told after all.
+    const release = (): void => {
+      if (part.asked.get(ability) !== asked) return;
+      part.asked.delete(ability);
+      this.#tellAll(here);
+    };
     try {
       await aborted(
         signal,
@@ -508,25 +534,36 @@ export class MatterDriver implements HouseDriver {
           : (endpoint.commandsOf(ask.cluster)[ask.command]?.(ask.args) as Promise<unknown>),
       );
     } catch (e) {
+      release();
       if (isAnswer(e)) return ended('refused');
       this.#reached(here, 'no_answer');
       return ended('no_answer');
     }
     this.#reached(here, 'ok');
+    // `xinud` takes the yes for the state. So what was told before it is no news any more, and the same again is.
+    part.told.delete(ability);
     const isThere = (): boolean => {
       const told = toldBy(part.thing)[ability];
       return told !== undefined && isWhatWasAsked(ability, value, told);
     };
-    if (isThere()) return ended('confirmed');
-    // The device has said yes and not yet what it is now. One that never says it is asked, once.
+    if (!SETTLES.includes(ability) && isThere()) return ended('confirmed');
+    // The device has said yes and not yet what it is now. One that never says it is asked, once; and so is one after
+    // quick taps, for a switch on the wall that came between two of its reports can be missing in both.
     this.#later(here, TELLS_MS, () => {
-      if (!isThere()) void this.#look(here, part, ability).catch(() => undefined);
+      const last = part.asked.get(ability);
+      // A newer act on it waits for itself.
+      if (last !== undefined && last !== asked) return;
+      part.asked.delete(ability);
+      if (asked.isQuick || !isThere()) void this.#look(here, part, ability).catch(() => undefined);
     });
     // For a lock a yes is not enough: it says "locked" itself, or nobody does.
     return ended(ability === 'lock' ? 'sent' : 'confirmed');
   }
 
-  /** Asks a device what it is, and tells it also when it is what it told before: an act may have been believed. */
+  /**
+   * Asks a device what it is, and tells it also when it is what it told before: an act may have been believed. A newer
+   * act on it makes the answer an old one.
+   */
   async #look(here: NodeHere, part: PartHere, only?: Ability): Promise<State[]> {
     const id = [...here.parts].find(([, p]) => p === part)?.[0];
     const all = part.thing.endpoints.map((e) => Read.Attribute({ endpoint: EndpointNumber(e.number) }));
@@ -539,7 +576,8 @@ export class MatterDriver implements HouseDriver {
       part.told.set(ability, JSON.stringify(value));
       return this.#state(id, ability, value, 'read');
     });
-    if (only !== undefined) for (const s of states) if (s.ability === only) this.#sinks?.tell(s);
+    if (only !== undefined)
+      for (const s of states) if (s.ability === only && !part.asked.has(only)) this.#sinks?.tell(s);
     return states;
   }
 

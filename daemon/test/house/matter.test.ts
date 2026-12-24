@@ -6,6 +6,7 @@ import { OnOffPlugInUnitDevice } from '@matter/node/devices/on-off-plug-in-unit'
 import { TemperatureSensorDevice } from '@matter/node/devices/temperature-sensor';
 import type { PartId } from '@xinu/proto';
 import type { Paired } from '@xinu/proto/house';
+import { until } from '../support/scripted-client.ts';
 import { type Running, runningHouse } from './support/program.ts';
 
 const first = (p: Paired): PartId => p.devices[0]?.parts[0]?.id as PartId;
@@ -117,6 +118,41 @@ test('house.matter.conformance: a bridge is one link, its children are the devic
   assert.equal(lost.reach.device, paired.devices[1]?.id);
   await bridge.endpoint('child1').close();
   await r.event('paired', (e) => e.paired.devices.length === 12);
+});
+
+test('house.matter.conformance: quick taps on slow lamps are not taken back by a late word of the tap before', async (t) => {
+  const r = await runningHouse(t);
+  const lamps = await Promise.all(Array.from({ length: 8 }, (_, i) => r.house.lamp(`Slow lamp ${i}`)));
+  const parts: PartId[] = [];
+  for (const lamp of lamps) parts.push(first(await r.ask('pair', { proof: { code: lamp.square } })));
+  for (const part of parts) await r.event('state', (e) => e.state.part === part && e.state.value === 'off');
+  for (const lamp of lamps) lamp.manners.delayMs = 100;
+  const told = (part: PartId) =>
+    r.events.flatMap((e) =>
+      e.event === 'state' && e.state.part === part && e.state.ability === 'power' ? [e.state.value] : [],
+    );
+  const takenBack: string[] = [];
+  const tap = async (part: PartId, value: 'on' | 'off', ms: number): Promise<void> => {
+    assert.equal((await act(r, part, 'power', value)).result, 'confirmed');
+    const before = told(part).length;
+    // The time of a finger between two taps. In it a lamp can say what the tap before had made of it.
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    for (const is of told(part).slice(before)) if (is !== value) takenBack.push(`${value}, then the other`);
+  };
+  await Promise.all(
+    parts.map(async (part, n) => {
+      for (let i = 0; i < 24; i++) await tap(part, i % 2 === 0 ? 'on' : 'off', 5 + ((i * 7 + n * 11) % 60));
+    }),
+  );
+  assert.deepEqual(takenBack, []);
+  // And another hand is still seen, also right after a tap.
+  const [lamp, part] = [lamps[0], parts[0]];
+  assert.ok(lamp !== undefined && part !== undefined);
+  lamp.manners.delayMs = 0;
+  assert.equal(lamp.is('onOff')['onOff'], false);
+  const from = told(part).length;
+  await lamp.set('onOff', { onOff: true });
+  await until(() => told(part).slice(from).includes('on'), 'the switch on the wall');
 });
 
 test('house.matter.conformance: one that lies, one that is lost and found, and a restart', async (t) => {

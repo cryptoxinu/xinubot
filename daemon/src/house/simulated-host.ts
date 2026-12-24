@@ -23,13 +23,13 @@ const programOf = (): string => {
 };
 
 /** Starts `xinu-house` against a simulated house whose relay is at the port `hub` of the loopback interface. */
-export function startProgram(o: { dir: string; hub: number; secrets: SecretSide }): {
+export function startProgram(o: { dir: string; hub: number; secrets: SecretSide; program?: string }): {
   channel: Channel;
   child: ChildProcess;
 } {
   const child = spawn(
     process.execPath,
-    [...SMALL, programOf(), '--dir', o.dir, '--hub', String(o.hub)],
+    [...SMALL, o.program ?? programOf(), '--dir', o.dir, '--hub', String(o.hub)],
     // Its log goes into the log of the daemon, line by line.
     { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'], env: {} },
   );

@@ -18,6 +18,8 @@ export interface Manners {
   delayMs: number;
   /** Datagrams that were sent to the device itself. What it hears as a member of a group is not in it. */
   received: number;
+  /** Datagrams that the device sent to one other. */
+  sent: number;
 }
 
 /** The network of one device: a socket of its own on 127.0.0.1, and the group through the relay. */
@@ -69,6 +71,7 @@ export class DeviceNetwork extends Network {
         manners.isOff
           ? Promise.resolve()
           : new Promise((resolve, reject) => {
+              manners.sent++;
               socket.send(data as Uint8Array, port, host, (e) => (e === null ? resolve() : reject(e)));
             }),
       close: () => new Promise((resolve) => socket.close(() => resolve())),

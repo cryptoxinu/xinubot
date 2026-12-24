@@ -1,42 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { HouseActAnswer, HouseCard, HousePairAnswer, HouseView, JsonObject } from '@xinu/proto';
-import { type SimulatedHouse, simulatedHouse } from '../../../fakes/house/index.ts';
-import { PLACE } from '../../src/house/simulated-host.ts';
+import { test } from 'node:test';
+import type { HouseActAnswer, HouseCard } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
 
-const view = async (d: WholeDaemon): Promise<HouseView> =>
-  (await d.phone.call('GET', '/house')) as unknown as HouseView;
-/** The same without a request, for waiting. */
-const now = (d: WholeDaemon): HouseView => d.store.readTx((r) => d.host.port('house').view(r));
-const pair = async (d: WholeDaemon, code: string): Promise<HousePairAnswer> =>
-  (await d.phone.change('POST', '/house/pair', { proof: { code } })) as unknown as HousePairAnswer;
-const act = async (d: WholeDaemon, body: JsonObject): Promise<HouseActAnswer> =>
-  (await d.phone.change('POST', '/house/act', body)) as unknown as HouseActAnswer;
-
-/** The daemon as it ships, and a simulated house beside it as `house simulate` starts one. */
-async function withHouse(
-  t: TestContext,
-): Promise<{ d: WholeDaemon; home: SimulatedHouse; leaves: () => void }> {
-  const home = await simulatedHouse();
-  let end = (): Promise<void> => Promise.resolve();
-  // Before the data folder goes, into which the program writes last what it knows.
-  t.after(async () => {
-    await end();
-    await home.close();
-  });
-  const d = await wholeDaemon(t, []);
-  end = () => d.host.port('house').end();
-  // A look at Rooms does not wait for the module's turn.
-  assert.equal((await view(d)).place, 'unknown');
-  const place = join(d.root, 'house', PLACE);
-  writeFileSync(place, JSON.stringify({ hub: home.hub.port }));
-  await until('the server is at home', () => now(d).place === 'here');
-  return { d, home, leaves: () => writeFileSync(place, '{}') };
-}
 /** Every byte of the data folder and of the log. */
 const everything = (d: WholeDaemon): string =>
   readdirSync(d.root, { recursive: true, withFileTypes: true })
@@ -54,7 +24,12 @@ test('house.daemon: the started daemon adds a lamp by its code, switches it from
   const [part] = (await view(d)).parts;
   assert.ok(part !== undefined);
 
-  const tap = await act(d, { part: part.id, ability: 'power', value: 'on', tTap: Date.now() });
+  const tap = await act<HouseActAnswer>(d, {
+    part: part.id,
+    ability: 'power',
+    value: 'on',
+    tTap: Date.now(),
+  });
   assert.deepEqual([tap.code, tap.outcomes[0]?.result], [undefined, 'confirmed']);
   assert.equal(lamp.is('onOff')['onOff'], true);
   const [row] = d.rows("SELECT * FROM house_log WHERE cause LIKE 'you:%'");
