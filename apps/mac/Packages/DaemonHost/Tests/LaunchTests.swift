@@ -32,8 +32,11 @@ import Testing
     let names = Set(
       lines.filter { !$0.hasPrefix("open=") }.compactMap { $0.split(separator: "=").first })
     // The shell adds the last three by itself.
-    #expect(names.isSubset(of: ["HOME", "TMPDIR", "LANG", "PATH", "folder", "PWD", "SHLVL", "_"]))
-    #expect(names.isSuperset(of: ["HOME", "TMPDIR", "LANG", "PATH"]))
+    #expect(
+      names.isSubset(of: [
+        "HOME", "TMPDIR", "XDG_CACHE_HOME", "LANG", "PATH", "folder", "PWD", "SHLVL", "_",
+      ]))
+    #expect(names.isSuperset(of: ["HOME", "TMPDIR", "XDG_CACHE_HOME", "LANG", "PATH"]))
     #expect(lines.contains("folder=/"))
     #expect(lines.contains("PATH=/usr/bin:/bin:/usr/sbin:/sbin"))
     #expect(lines.filter { $0.hasPrefix("open=") } == ["open=0", "open=1", "open=2", "open=3"])
@@ -50,14 +53,16 @@ import Testing
 
   @Test func theArgumentsAreFixed() throws {
     let files = DaemonFiles(folder: URL(filePath: "/a"))
-    let plain = LaunchPlan(files: files, home: "/h", temporary: "/t", address: HostAddress())
-    #expect(plain.arguments.suffix(2) == ["--port", "47615"])
+    let data = URL(filePath: "/v/a b/", directoryHint: .isDirectory)
+    let plain = LaunchPlan(files: files, data: data, address: HostAddress())
+    #expect(plain.arguments.suffix(4) == ["--port", "47615", "--data", "/v/a b"])
     let address = HostAddress(port: 1025, route: .published("mac.example.net"))
-    let release = LaunchPlan(files: files, home: "/h", temporary: "/t", address: address)
+    let release = LaunchPlan(files: files, data: data, address: address)
     #expect(release.program == "/a/xinud")
     #expect(
       release.arguments == [
         "--disable-sigusr1", "/a/xinud.mjs", "--port", "1025", "--name", "mac.example.net",
+        "--data", "/v/a b",
       ])
     // The daemon refuses any other option, so both sides must agree.
     var root = URL(filePath: #filePath)
@@ -65,6 +70,26 @@ import Testing
     let text = try String(
       contentsOf: root.appending(path: "daemon/src/runtime-check.ts"), encoding: .utf8)
     #expect(text.contains("= ['\(LaunchPlan.runtimeOptions.joined(separator: "', '"))']"))
+  }
+
+  @Test func everythingTheDaemonIsGivenLiesUnderTheDataFolder() async throws {
+    let scratch = try Scratch()
+    let log = Lines()
+    // A child of the daemon writes where its environment points, as a vendor's program does.
+    let script = """
+      /bin/sh -c 'for d in "$HOME" "$TMPDIR" "$XDG_CACHE_HOME"; do echo x > "$d/mark" && cd "$d" && /bin/pwd -P; done' >&2
+      """
+    let plan = LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url)
+    let daemon = try Launcher(plan: { plan }, log: { log.add($0) }).launch()
+    #expect(await daemon.ended() == DaemonExit(code: 0))
+    let root = scratch.url.resolvingSymlinksInPath().path(percentEncoded: false)
+    let places = log.text.split(separator: "\n").map(String.init)
+    #expect(places.count == 3 && Set(places).count == 3)
+    for place in places {
+      #expect(
+        place.replacing("/private/", with: "/").hasPrefix(root.replacing("/private/", with: "/")))
+      #expect(fileFacts(place)?.mode == 0o700)
+    }
   }
 
   @Test func allThreeProgramsUseOneDataFolder() throws {
@@ -95,8 +120,9 @@ import Testing
     #expect(exit.failure == .init(step: "a", message: "b", reason: "port_taken"))
   }
 
-  @Test func whatIsNotThereIsNotStarted() {
-    let plan = LaunchPlan(program: "/no/such/program", arguments: [], home: "/", temporary: "/")
+  @Test func whatIsNotThereIsNotStarted() throws {
+    let scratch = try Scratch()
+    let plan = LaunchPlan(program: "/no/such/program", arguments: [], data: scratch.url)
     #expect(throws: LaunchFault.self) { try Launcher(plan: { plan }, log: { _ in }).launch() }
   }
 }

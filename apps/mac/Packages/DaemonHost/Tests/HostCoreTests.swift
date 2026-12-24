@@ -36,9 +36,9 @@ private struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRu
 }
 
 /// A daemon in shell: it greets, then gives each later line the next answer.
-private func daemon(_ answers: [String]) -> Launcher {
+private func daemon(_ answers: [String]) throws -> Launcher {
   let all = answers.map { "read line <&3; echo '\($0)' >&3" }.joined(separator: "\n")
-  return shell(
+  return try shell(
     """
     echo '{"jsonrpc":"2.0","id":1,"method":"system.health","params":{"schemaVersion":1}}' >&3
     read line <&3
@@ -53,9 +53,11 @@ private func answer(_ id: Int, _ result: String) -> String {
 
 /// A daemon in shell that leaves the first call of `method` without an answer, and gives every other call the result of
 /// its method. What it was asked stands in the log.
-private func daemon(missing method: String, _ results: [String: String], _ log: Lines) -> Launcher {
+private func daemon(missing method: String, _ results: [String: String], _ log: Lines) throws
+  -> Launcher
+{
   let cases = results.map { "*\($0.key)*) result='\($0.value)';;" }.joined(separator: "\n")
-  return shell(
+  return try shell(
     """
     echo '{"jsonrpc":"2.0","id":1,"method":"system.health","params":{"schemaVersion":1}}' >&3
     missed=
@@ -326,6 +328,8 @@ private final class ToolInside: StopTool {
     let b = try Bench(launcher, table: table)
     await b.core.begin()
     await until { launcher.count == 1 }
+    // The clock below runs ahead of the disk, so the record has to be there first.
+    await until { !b.run.records().all.isEmpty }
     let daemon = launcher.last
     table.rows.withLock { $0[7] = .init(start: 2, group: daemon.pid, obeys: child) }
     let core = StopCore(

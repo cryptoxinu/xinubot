@@ -55,6 +55,9 @@ import Testing
     #expect(job["Label"] as? String == config.agentLabel)
     #expect((job["MachServices"] as? [String: Bool])?.keys.sorted() == [config.offerService])
     #expect(job["RunAtLoad"] as? Bool == true)
+    // Never the background class of macOS, which the daemon would inherit.
+    #expect(job["ProcessType"] as? String == "Interactive")
+    #expect(job["Nice"] == nil && job["LowPriorityIO"] == nil)
     // A quit by the owner stays a quit; a fall starts it again.
     #expect(job["KeepAlive"] as? [String: Bool] == ["SuccessfulExit": false])
     let program = try #require(job["BundleProgram"] as? String)

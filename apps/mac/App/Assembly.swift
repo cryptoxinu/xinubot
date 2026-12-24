@@ -44,7 +44,7 @@ struct Assembly {
     let posture = Posture(
       commands: commands, home: path(.homeDirectory),
       privateFolders: [path(data), path(data.appending(path: "run"))],
-      programs: [HostConfig.hostPath, path(files.folder), files.runtime, files.script],
+      programs: [path(bundle.bundleURL), path(files.folder), files.runtime, files.script],
       browsers: HostConfig.browserPaths, administrators: { state.now.administrators })
     let profile = bundle.bundleURL.appending(path: "Contents/embedded.provisionprofile")
     let monitor = HealthMonitor(
@@ -62,8 +62,7 @@ struct Assembly {
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let plan = { @Sendable in
       LaunchPlan(
-        files: files, home: path(.homeDirectory), temporary: LaunchPlan.systemTemporary(),
-        address: monitor.addressForStart())
+        files: files, data: data, address: monitor.addressForStart())
     }
     let core = HostCore(
       .init(

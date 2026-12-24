@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BUILD_KIND, versionLine } from './build-info.ts';
 import { systemClock } from './clock.ts';
@@ -15,10 +15,15 @@ import { dataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
 import { takeWriterLock } from './store/lock.ts';
 
-/** A development build never touches the real data by itself: it must be told where its own is. */
+/**
+ * Xinu Host says where the data lies. Without that a release takes the usual place, and a development build never
+ * touches the real data by itself: it must be told where its own is.
+ */
 function dataFolder(given: string | undefined): string {
   if (BUILD_KIND === 'release') {
-    if (given !== undefined) throw new XinuError('invalid_argument', 'a release build has one data folder');
+    if (given !== undefined && !isAbsolute(given))
+      throw new XinuError('invalid_argument', 'the data folder needs its whole path');
+    if (given !== undefined) return given;
     return join(homedir(), 'Library', 'Application Support', 'XinuBot');
   }
   if (given === undefined)

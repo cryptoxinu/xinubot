@@ -28,12 +28,11 @@ final class Lines: Sendable {
   var text: String { String(decoding: data.withLock { $0 }, as: UTF8.self) }
 }
 
-func shell(_ script: String, log: Lines = Lines()) -> Launcher {
-  Launcher(
-    plan: {
-      LaunchPlan(
-        program: "/bin/sh", arguments: ["-c", script], home: "/var/empty", temporary: "/tmp")
-    },
+func shell(_ script: String, log: Lines = Lines()) throws -> Launcher {
+  // It lives as long as the launcher does.
+  let scratch = try Scratch()
+  return Launcher(
+    plan: { LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url) },
     log: { log.add($0) })
 }
 

@@ -17,32 +17,33 @@ public struct LaunchPlan: Sendable, Equatable {
   public let program: String
   public let arguments: [String]
   public let environment: [String: String]
+  /// The data folder. Every place that the environment names lies in it.
+  let data: URL
 
-  /// `data` is for a development build only; a release has one data folder.
-  public init(
-    files: DaemonFiles, home: String, temporary: String, address: HostAddress, data: String? = nil
-  ) {
+  public init(files: DaemonFiles, data: URL, address: HostAddress) {
     self.init(
       program: files.runtime,
       arguments: Self.runtimeOptions + [files.script, "--port", String(address.port)]
-        + (address.name.map { ["--name", $0] } ?? []) + (data.map { ["--data", $0] } ?? []),
-      home: home, temporary: temporary)
+        + (address.name.map { ["--name", $0] } ?? []) + ["--data", Self.path(data)],
+      data: data)
   }
 
-  init(program: String, arguments: [String], home: String, temporary: String) {
+  /// The one place that makes a launch configuration, for the daemon and for any other program that is started for it.
+  init(program: String, arguments: [String], data: URL) {
     self.program = program
     self.arguments = arguments
+    self.data = data
+    let place = { (parts: [String]) in Self.path(DataRoot.folder(parts, in: data)) }
     environment = [
-      "HOME": home, "TMPDIR": temporary, "LANG": "en_US.UTF-8",
+      "HOME": place(DataRoot.home), "TMPDIR": place(DataRoot.temporary) + "/",
+      "XDG_CACHE_HOME": place(DataRoot.cache), "LANG": "en_US.UTF-8",
       "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
     ]
   }
 
-  /// The folder for temporary files that macOS gives this user, whatever the environment says.
-  public static func systemTemporary() -> String {
-    var bytes = [UInt8](repeating: 0, count: Int(PATH_MAX))
-    let count = confstr(_CS_DARWIN_USER_TEMP_DIR, &bytes, bytes.count)
-    return count > 0 ? String(decoding: bytes.prefix(count - 1), as: UTF8.self) : "/tmp"
+  private static func path(_ url: URL) -> String {
+    let path = url.path(percentEncoded: false)
+    return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
   }
 }
 
@@ -94,6 +95,7 @@ public struct Launcher: DaemonLaunching {
 
   public func launch() throws -> any RunningDaemon {
     let plan = plan()
+    try DataRoot.prepare(plan.data)
     let pair = try ChannelPair()
     var output: [Int32] = [-1, -1]
     guard pipe(&output) == 0 else {

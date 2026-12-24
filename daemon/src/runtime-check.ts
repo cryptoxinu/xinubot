@@ -2,8 +2,8 @@ import { XinuError } from './errors.ts';
 
 /** The one option Xinu Host gives the runtime: no signal opens the inspector. */
 export const RUNTIME_OPTIONS: readonly string[] = ['--disable-sigusr1'];
-/** What Xinu Host tells the daemon: where it listens, and its name on the private network. */
-const OPTIONS: readonly string[] = ['--port', '--name'];
+/** What Xinu Host tells the daemon: where it listens, its name on the private network, and its data folder. */
+const OPTIONS: readonly string[] = ['--port', '--name', '--data'];
 const FORBIDDEN = /^(NODE_|DYLD_|LD_)/;
 
 /** Step `guard` of a release: the runtime runs with nothing that could bring foreign code in (SEC-014). */
