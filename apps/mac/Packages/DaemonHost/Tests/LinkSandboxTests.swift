@@ -1,0 +1,108 @@
+import Darwin
+import Foundation
+import HelperCore
+import Testing
+
+@testable import DaemonHost
+
+/// The sandbox of `xinu-link` with common programs in the place of ours: what they cannot do, it cannot do either.
+@Suite("link.sandbox") struct LinkSandboxTests {
+  private let scratch: Scratch
+  private let run: URL
+
+  init() throws {
+    scratch = try Scratch()
+    run = scratch.url.appending(path: "r")
+    try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
+  }
+
+  private func path(_ name: String) -> String {
+    run.appending(path: name).path(percentEncoded: false)
+  }
+
+  /// Whether the program succeeds inside, and outside as the control.
+  private func tries(
+    _ program: String, _ arguments: [String], sockets: [String] = [], loopback: UInt16? = nil
+  ) async -> (inside: Bool, outside: Bool) {
+    let plan = LinkSandbox.plan(
+      program: program, sockets: sockets, data: scratch.url, loopback: loopback)
+    let commands = SystemCommands()
+    async let inside = commands.run(plan.program, plan.arguments + arguments)
+    async let outside = commands.run(program, arguments)
+    return (await inside?.status == 0, await outside?.status == 0)
+  }
+
+  @Test func noFileOfTheOwnerOpens() async throws {
+    try scratch.write("letter.txt", "Dear")
+    let letter = scratch.url.appending(path: "letter.txt").path(percentEncoded: false)
+    #expect(await tries("/bin/cat", [letter]) == (false, true))
+    #expect(await tries("/bin/ls", [NSHomeDirectory()]) == (false, true))
+    #expect(await tries("/usr/bin/touch", [path("new")]) == (false, true))
+    // It runs at all, so the refusals are of the files.
+    #expect(await tries("/bin/cat", ["/dev/null"]) == (true, true))
+    #expect(await tries("/bin/sh", ["-c", "/usr/bin/true"]) == (false, true), "nor a program")
+  }
+
+  @Test func onlyTheTwoSocketsOfTheDaemonAreReached() async throws {
+    let (ours, other) = (path("gateway.sock"), path("other.sock"))
+    let listeners = try [ours, other].map(Listener.init(unix:))
+    #expect(
+      await tries("/usr/bin/nc", ["-w", "1", "-U", ours], sockets: [ours]) == (true, true))
+    #expect(
+      await tries("/usr/bin/nc", ["-w", "1", "-U", other], sockets: [ours]) == (false, true))
+    withExtendedLifetime(listeners) {}
+  }
+
+  @Test func noOtherProgramOfThisMacIsReached() async throws {
+    let listener = try Listener()
+    let nc = ["-z", "-w", "5", "127.0.0.1", String(listener.port)]
+    #expect(await tries("/usr/bin/nc", nc) == (false, true))
+    // A port that a test names is, so the refusal is not of the network.
+    #expect(await tries("/usr/bin/nc", nc, loopback: listener.port) == (true, true))
+    withExtendedLifetime(listener) {}
+    // An address of nobody, and nothing is sent to it. On a Mac without a network both say no.
+    let far = await tries("/usr/bin/nc", ["-u", "-w", "1", "192.0.2.1", "9"])
+    #expect(far.inside == far.outside)
+  }
+}
+
+/// Takes connections in the kernel and never looks at them.
+private final class Listener: Sendable {
+  private let descriptor: Int32
+  let port: UInt16
+
+  init(unix path: String) throws {
+    descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+    port = 0
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+    try withUnsafePointer(to: &address) { try bound($0, MemoryLayout<sockaddr_un>.size) }
+  }
+
+  init() throws {
+    descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+    var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let descriptor = descriptor
+    let isBound = withUnsafeMutablePointer(to: &address) { pointer in
+      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        bind(descriptor, $0, size) == 0 && listen(descriptor, 8) == 0
+          && getsockname(descriptor, $0, &size) == 0
+      }
+    }
+    guard isBound else { throw LaunchFault.system("bind", errno) }
+    port = UInt16(bigEndian: address.sin_port)
+  }
+
+  private func bound<T>(_ address: UnsafePointer<T>, _ size: Int) throws {
+    let isBound = address.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+      bind(descriptor, $0, socklen_t(size)) == 0 && listen(descriptor, 8) == 0
+    }
+    guard isBound else { throw LaunchFault.system("bind", errno) }
+  }
+
+  deinit { close(descriptor) }
+}

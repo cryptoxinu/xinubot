@@ -51,6 +51,11 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
 
+  /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).
+  public var isolated: Bool?
+  /// The free relay on which this Mac is. Paired phones know it.
+  public var freeRelay: String?
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

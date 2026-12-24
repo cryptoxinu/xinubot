@@ -33,8 +33,10 @@ struct PairingCase {
   let host: TestHost
   let phone = TestDevice("0")
 
-  init(wantsEnclave: Bool = true) throws {
-    host = try TestHost(wantsEnclave: wantsEnclave)
+  init(
+    wantsEnclave: Bool = true, place: @escaping @Sendable () throws -> LinkPlace? = { nil }
+  ) throws {
+    host = try TestHost(wantsEnclave: wantsEnclave, place: place)
     let (clock, count) = (host.clock, Counter())
     host.daemon.on(.daemonPairingBegin) { _ in
       // Each attempt has a name of its own; the code is the same here, so that only the name tells them apart.
@@ -96,6 +98,24 @@ struct PairingCase {
       c.host.prompts.asked.withLock { $0 } == [
         .pair(name: "Phone", kind: "phone", digits: digits, canApprove: true)
       ])
+  }
+
+  /// Where this Mac is found goes into the code. While that is not known there is none, and the attempt before stays.
+  @Test func theCodeSaysHowThisMacIsFound() async throws {
+    let place = LinkPlace(
+      id: String(repeating: "0a", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+    let known = Mutex(true)
+    let c = try PairingCase(place: {
+      guard known.withLock({ $0 }) else { throw HelperFailure(.toolFailed, "not yet") }
+      return place
+    })
+    _ = try await c.host.service.pairing.open(c.host.daemon)
+    #expect(
+      c.host.daemon.params(.daemonPairingBegin) == [["link": try jsonValue(place)]])
+    known.withLock { $0 = false }
+    #expect(await lateCode { try await c.host.service.pairing.open(c.host.daemon) } == .toolFailed)
+    #expect(c.host.daemon.params(.daemonPairingBegin).count == 1)
   }
 
   @Test func aNoOnEitherSideLeavesNothing() async throws {

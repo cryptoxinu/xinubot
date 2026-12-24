@@ -53,7 +53,7 @@ struct PairingWindow: View {
         .background(.white, in: .rect(cornerRadius: 12))
         .accessibilityLabel("Pairing code")
     }
-    if model.inputs.startedWith?.name == nil {
+    if model.inputs.link == nil && model.inputs.startedWith?.name == nil {
       Label(
         "A phone cannot reach this Mac yet. Health says what to do.",
         systemImage: "exclamationmark.triangle")
@@ -91,6 +91,8 @@ struct PairingWindow: View {
       } while true
     } catch is CancellationError {
       await pairing.close()
+    } catch let failure as HelperFailure where failure.code == .conflict {
+      fault = model.inputs.link.map(\.sentence) ?? "Xinu Bot could not make a code."
     } catch let failure as HelperFailure where failure.code == .hostLocked {
       fault = "The Mac was locked."
     } catch {
