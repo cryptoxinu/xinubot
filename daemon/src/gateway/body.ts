@@ -68,7 +68,9 @@ export async function* readBody(
 export async function wholeBody(req: IncomingMessage, clock: Clock, o: BodyLimits): Promise<Buffer> {
   const parts: Uint8Array[] = [];
   for await (const part of readBody(req, clock, o)) parts.push(part);
-  return Buffer.concat(parts);
+  const whole = Buffer.concat(parts);
+  for (const part of parts) part.fill(0);
+  return whole;
 }
 
 export function readJson(bytes: Buffer): JsonObject {
@@ -77,6 +79,9 @@ export function readJson(bytes: Buffer): JsonObject {
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value as JsonObject;
   } catch {
     // Said below, without the text.
+  } finally {
+    // It may hold a value of the vault.
+    bytes.fill(0);
   }
   throw new XinuError('invalid_argument', 'the body is not a JSON object');
 }

@@ -33,6 +33,16 @@ export function setMeta(t: Tx, key: string, value: string | null, now: number): 
     ).run([key, value, now]);
 }
 
+/** Commits made by hand of which something is known: the newest of them. */
+type CommitList = 'home_left' | 'home_told' | 'home_sealed';
+const MOST_LISTED = 2000;
+export const listed = (r: Reader, key: CommitList): Set<string> =>
+  new Set(JSON.parse(meta(r, key) ?? '[]') as string[]);
+export function addListed(t: Tx, key: CommitList, commits: Iterable<string>, now: number): void {
+  const all = new Set([...listed(t, key), ...commits]);
+  setMeta(t, key, JSON.stringify([...all].slice(-MOST_LISTED)), now);
+}
+
 export function logChange(t: Tx, c: LoggedChange & { runId?: string }): void {
   const row = t
     .prepare(

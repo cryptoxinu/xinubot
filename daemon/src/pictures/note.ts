@@ -26,9 +26,9 @@ export const secretsOf = (n: Pick<PictureNote, 'hides'>): string => {
   const all = [...new Set(n.hides.map((k) => SECRETS[k]))];
   return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 };
-/** What a bot says of a picture that belongs into the vault (L84a), which is not there yet. */
+/** What a bot says of a picture that belongs into the vault, which takes none before L84a. */
 export const VAULT =
-  'Tell the owner so. A picture of a card or a password belongs in the vault, which this version does not have yet: until then the picture stays in this conversation until they delete it.';
+  'Tell the owner so. A picture of a card or a password belongs in the vault, which takes no pictures yet: this one stays in the conversation until they delete it.';
 
 const FAULTS = {
   invalid_file: 'it is damaged or of a kind that is not known here',
