@@ -55,7 +55,10 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
-    let handlers: [String: any NamespaceHandling] = [:]
+    let handlers: [String: any NamespaceHandling] = [
+      "vault": VaultSealer(
+        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
+    ]
     let service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),

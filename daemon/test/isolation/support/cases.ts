@@ -333,7 +333,9 @@ export async function updateOfOne(
   const next = (name: string, sql: string): string => {
     const to = join(releases, name);
     cpSync(join(releases, 'built'), to, { recursive: true });
-    const n = String(readdirSync(join(to, 'migrations')).length + 1).padStart(4, '0');
+    // After the highest one: the numbers of lanes that are built side by side leave gaps.
+    const last = Math.max(...readdirSync(join(to, 'migrations')).map((f) => Number(f.slice(0, 4))));
+    const n = String(last + 1).padStart(4, '0');
     writeFileSync(join(to, 'migrations', `${n}_${name}.sql`), sql);
     return to;
   };

@@ -24,8 +24,12 @@ function commitsByHand(root: string, texts: Record<string, string>): string {
 }
 const textAt = (root: string, path: string): string | null =>
   existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
-const keptIn = (root: string): string[] =>
-  gitIn(root, 'for-each-ref', '--format=%(refname)', 'refs/xinu').split('\n').filter(Boolean);
+const namesIn = (root: string, folder: string): string[] =>
+  gitIn(root, 'for-each-ref', '--format=%(refname:lstrip=3)', `refs/xinu/${folder}`)
+    .split('\n')
+    .filter(Boolean);
+/** The commits that somebody has to be asked about. */
+const keptIn = (root: string): string[] => namesIn(root, 'kept');
 const wanted = (h: HomeTest) => h.home.outside().edits.map((e) => [e.path, e.text]);
 
 test('home.kept_commit: a change of ours moves the branch, and the commit made by hand has a name', async (t) => {
@@ -43,6 +47,7 @@ test('home.kept_commit: a change of ours moves the branch, and the commit made b
   assert.deepEqual(wanted(h), [[SOUL, LINES.replace('one', 'ONE').replace('five', 'FIVE')]]);
   h.home.forget(h.home.outside().edits);
   assert.deepEqual([keptIn(h.root), wanted(h)], [[], []], 'also from the list that git has packed');
+  assert.deepEqual(namesIn(h.root, 'done'), [mine], 'the commit itself keeps a name for good');
 });
 
 test('home.kept_commit: also one beside the branch, two in a row, and what of one is left over', async (t) => {

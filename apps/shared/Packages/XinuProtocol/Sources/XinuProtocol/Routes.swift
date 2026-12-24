@@ -2884,6 +2884,94 @@ public struct CancelAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the value stood. The answer never holds it: the message comes back with its event.
+public struct VaultPutBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+}
+
+public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
+  public var runId: RunId?
+
+  public init(runId: RunId? = nil) {
+    self.runId = runId
+  }
+}
+
+public struct VaultForgetAnswer: Codable, Sendable, Equatable {
+  public var tombstoneId: TombstoneId
+
+  public init(tombstoneId: TombstoneId) {
+    self.tombstoneId = tombstoneId
+  }
+}
+
+/// A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.
+public struct VaultSaveRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var message: VaultSaveMessage?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, message: VaultSaveMessage? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, message
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.message = try values.decodeIfPresent(VaultSaveMessage.self, forKey: .message)
+    try decoder.require([self.messageId != nil, self.message != nil].count { $0 } == 1, "not exactly one of messageId, message")
+  }
+}
+
+public struct VaultSaveMessage: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var blocks: [MessageBlock]
+
+  public init(threadId: ThreadId, blocks: [MessageBlock]) {
+    self.threadId = threadId
+    self.blocks = blocks
+  }
+}
+
+public struct VaultSaveAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var item: ItemId
+  public var runId: RunId?
+
+  public init(messageId: MessageId, item: ItemId, runId: RunId? = nil) {
+    self.messageId = messageId
+    self.item = item
+    self.runId = runId
+  }
+}
+
 /// entry names one value inside a bundle.
 public struct SecretRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -3055,6 +3143,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
