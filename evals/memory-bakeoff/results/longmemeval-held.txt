@@ -1,0 +1,16 @@
+round | L12 as written             turn 0.563 0.800 0.887 0.900 mrr 0.695 6:[0.81,0.95] vs first:[0.00,0.00] session 0.838 0.912 all@6 0.738
+round | bm25 alone                 turn 0.537 0.825 0.900 0.938 mrr 0.691 6:[0.82,0.96] vs first:[-0.03,0.05] session 0.863 0.938 all@6 0.838
+round | bge-small                  turn 0.438 0.675 0.825 0.887 mrr 0.593 6:[0.74,0.90] vs first:[-0.15,0.03] session 0.838 0.975 all@6 0.825
+round | bge-small + bm25 x1        turn 0.487 0.813 0.912 0.912 mrr 0.661 6:[0.85,0.96] vs first:[-0.04,0.09] session 0.887 0.963 all@6 0.838
+round | granite-97m                turn 0.412 0.700 0.787 0.838 mrr 0.563 6:[0.70,0.88] vs first:[-0.17,-0.03] session 0.800 0.950 all@6 0.762
+round | granite-97m + bm25 x1      turn 0.500 0.787 0.887 0.912 mrr 0.659 6:[0.81,0.95] vs first:[-0.06,0.06] session 0.863 0.963 all@6 0.813
+round | bekko-a25m                 turn 0.550 0.775 0.875 0.912 mrr 0.671 6:[0.80,0.95] vs first:[-0.09,0.06] session 0.863 0.963 all@6 0.825
+round | bekko-a25m + bm25 x1       turn 0.500 0.825 0.925 0.975 mrr 0.680 6:[0.86,0.97] vs first:[-0.04,0.11] session 0.875 0.963 all@6 0.850
+user | L12 as written              turn 0.550 0.775 0.787 0.813 mrr 0.660 6:[0.70,0.88] vs first:[-0.17,-0.03] session 0.800 0.863 all@6 0.700
+user | bm25 alone                  turn 0.525 0.800 0.813 0.850 mrr 0.660 6:[0.72,0.90] vs first:[-0.15,0.00] session 0.850 0.938 all@6 0.762
+user | bekko-a25m                  turn 0.438 0.700 0.800 0.825 mrr 0.582 6:[0.70,0.88] vs first:[-0.19,0.00] session 0.875 0.963 all@6 0.838
+user | bekko-a25m + bm25 x1        turn 0.425 0.750 0.813 0.875 mrr 0.589 6:[0.72,0.89] vs first:[-0.16,0.00] session 0.887 0.963 all@6 0.850
+session | L12 as written           turn 0.800 0.900 0.925 0.950 mrr 0.854 6:[0.86,0.97] vs first:[-0.01,0.10] session 0.825 0.925 all@6 0.863
+session | bm25 alone               turn 0.825 0.950 0.950 0.975 mrr 0.884 6:[0.90,0.99] vs first:[0.01,0.11] session 0.850 0.950 all@6 0.887
+session | bekko-a25m               turn 0.863 0.950 0.988 0.988 mrr 0.908 6:[0.96,1.00] vs first:[0.04,0.17] session 0.875 0.988 all@6 0.925
+session | bekko-a25m + bm25 x1     turn 0.875 0.938 0.975 1.000 mrr 0.913 6:[0.94,1.00] vs first:[0.04,0.15] session 0.900 0.975 all@6 0.900

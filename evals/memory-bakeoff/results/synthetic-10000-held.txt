@@ -1,0 +1,64 @@
+1 L12 as written                                     0.625 0.759 0.795 0.813 mrr 0.693 6:[0.75,0.84] vs1:[0.00,0.00] old first 0.15 old only 0.10 leak 0
+2a bm25 alone                                        0.580 0.723 0.798 0.804 mrr 0.659 6:[0.75,0.84] vs1:[-0.03,0.04] old first 0.31 old only 0.04 leak 0
+2b better query                                      0.723 0.851 0.878 0.881 mrr 0.785 6:[0.84,0.91] vs1:[0.05,0.12] old first 0.40 old only 0.02 leak 0
+6a L12, ledger first                                 0.625 0.759 0.795 0.813 mrr 0.693 6:[0.75,0.84] vs1:[0.00,0.00] old first 0.15 old only 0.10 leak 0
+6b better query, leaned, ledger first                0.622 0.845 0.878 0.881 mrr 0.729 6:[0.84,0.91] vs1:[0.05,0.11] old first 0.13 old only 0.02 leak 0
+3 bge-small 384                                      0.610 0.765 0.830 0.863 mrr 0.695 6:[0.79,0.87] vs1:[-0.01,0.09] old first 0.33 old only 0.13 leak 0
+4a bge-small 384 + L12                               0.652 0.818 0.887 0.908 mrr 0.741 6:[0.85,0.92] vs1:[0.06,0.13] old first 0.29 old only 0.10 leak 0
+4b bge-small 384 + better query, x1                  0.747 0.872 0.905 0.914 mrr 0.812 6:[0.87,0.93] vs1:[0.07,0.15] old first 0.40 old only 0.02 leak 0
+4c bge-small 384 hybrid, leaned 0.1/0.1              0.759 0.878 0.905 0.914 mrr 0.822 6:[0.87,0.93] vs1:[0.07,0.15] old first 0.23 old only 0.02 leak 0
+6c bge-small 384 hybrid, leaned, ledger first        0.765 0.878 0.905 0.914 mrr 0.825 6:[0.87,0.93] vs1:[0.07,0.15] old first 0.23 old only 0.02 leak 0
+7 bge-small 384 as 6c, by sign bits, 500             0.753 0.869 0.902 0.917 mrr 0.816 6:[0.87,0.93] vs1:[0.07,0.15] old first 0.23 old only 0.02 leak 0
+8 bge-small 384 as 6c, by 128 whole numbers          0.744 0.854 0.875 0.899 mrr 0.804 6:[0.84,0.91] vs1:[0.04,0.13] old first 0.23 old only 0.04 leak 0
+8 bge-small 384 as 6c, by 384 whole numbers          0.744 0.863 0.899 0.920 mrr 0.810 6:[0.87,0.93] vs1:[0.07,0.15] old first 0.23 old only 0.02 leak 0
+3 granite-97m 384 no header                          0.658 0.818 0.878 0.905 mrr 0.741 6:[0.84,0.91] vs1:[0.03,0.14] old first 0.27 old only 0.04 leak 0
+3 granite-97m 384                                    0.679 0.830 0.899 0.917 mrr 0.762 6:[0.87,0.93] vs1:[0.05,0.16] old first 0.29 old only 0.04 leak 0
+4a granite-97m 384 + L12                             0.682 0.842 0.932 0.958 mrr 0.776 6:[0.90,0.96] vs1:[0.10,0.18] old first 0.27 old only 0.06 leak 0
+4b granite-97m 384 + better query, x1                0.756 0.896 0.935 0.952 mrr 0.828 6:[0.91,0.96] vs1:[0.10,0.18] old first 0.40 old only 0.02 leak 0
+4c granite-97m 384 hybrid, leaned 0.1/0.1            0.738 0.905 0.935 0.952 mrr 0.824 6:[0.91,0.96] vs1:[0.10,0.18] old first 0.10 old only 0.02 leak 0
+6c granite-97m 384 hybrid, leaned, ledger first      0.753 0.905 0.935 0.952 mrr 0.831 6:[0.91,0.96] vs1:[0.10,0.18] old first 0.10 old only 0.02 leak 0
+7 granite-97m 384 as 6c, by sign bits, 500           0.735 0.887 0.905 0.935 mrr 0.814 6:[0.87,0.93] vs1:[0.07,0.16] old first 0.13 old only 0.02 leak 0
+8 granite-97m 384 as 6c, by 128 whole numbers        0.744 0.881 0.914 0.938 mrr 0.818 6:[0.88,0.94] vs1:[0.07,0.17] old first 0.13 old only 0.02 leak 0
+8 granite-97m 384 as 6c, by 384 whole numbers        0.744 0.887 0.917 0.935 mrr 0.818 6:[0.89,0.95] vs1:[0.08,0.17] old first 0.13 old only 0.02 leak 0
+3 bekko-a25m 384                                     0.747 0.902 0.946 0.961 mrr 0.830 6:[0.92,0.97] vs1:[0.11,0.20] old first 0.31 old only 0.02 leak 0
+4a bekko-a25m 384 + L12                              0.705 0.860 0.943 0.961 mrr 0.796 6:[0.92,0.97] vs1:[0.11,0.19] old first 0.23 old only 0.04 leak 0
+4b bekko-a25m 384 + better query, x1                 0.798 0.917 0.955 0.958 mrr 0.859 6:[0.93,0.98] vs1:[0.12,0.20] old first 0.38 old only 0.00 leak 0
+4c bekko-a25m 384 hybrid, leaned 0.1/0.1             0.756 0.938 0.952 0.958 mrr 0.844 6:[0.93,0.97] vs1:[0.12,0.20] old first 0.08 old only 0.00 leak 0
+6c bekko-a25m 384 hybrid, leaned, ledger first       0.789 0.938 0.952 0.958 mrr 0.861 6:[0.93,0.97] vs1:[0.12,0.20] old first 0.08 old only 0.00 leak 0
+7 bekko-a25m 384 as 6c, by sign bits, 500            0.789 0.935 0.952 0.958 mrr 0.862 6:[0.93,0.97] vs1:[0.12,0.20] old first 0.08 old only 0.00 leak 0
+8 bekko-a25m 384 as 6c, by 128 whole numbers         0.780 0.929 0.949 0.952 mrr 0.853 6:[0.92,0.97] vs1:[0.11,0.20] old first 0.08 old only 0.00 leak 0
+8 bekko-a25m 384 as 6c, by 384 whole numbers         0.789 0.935 0.952 0.958 mrr 0.861 6:[0.93,0.97] vs1:[0.12,0.20] old first 0.08 old only 0.00 leak 0
+5a bekko-a25m 384 best, reranked by minilm           0.223 0.429 0.622 0.738 mrr 0.366 6:[0.57,0.68] vs1:[-0.24,-0.11] old first 0.21 old only 0.08 leak 0
+5b bekko-a25m 384 best, fused with minilm            0.491 0.720 0.854 0.949 mrr 0.632 6:[0.82,0.89] vs1:[0.01,0.11] old first 0.25 old only 0.08 leak 0
+5a bekko-a25m 384 best, reranked by bge-m3           0.833 0.935 0.964 0.967 mrr 0.885 6:[0.94,0.98] vs1:[0.13,0.21] old first 0.38 old only 0.00 leak 0
+5b bekko-a25m 384 best, fused with bge-m3            0.839 0.955 0.958 0.964 mrr 0.896 6:[0.93,0.98] vs1:[0.12,0.21] old first 0.29 old only 0.00 leak 0
+3 bekko-a25m 128                                     0.693 0.857 0.929 0.946 mrr 0.783 6:[0.90,0.96] vs1:[0.09,0.18] old first 0.31 old only 0.02 leak 0
+4a bekko-a25m 128 + L12                              0.690 0.857 0.938 0.952 mrr 0.783 6:[0.91,0.96] vs1:[0.11,0.18] old first 0.23 old only 0.04 leak 0
+4b bekko-a25m 128 + better query, x1                 0.768 0.905 0.949 0.955 mrr 0.839 6:[0.93,0.97] vs1:[0.12,0.20] old first 0.40 old only 0.00 leak 0
+4c bekko-a25m 128 hybrid, leaned 0.1/0.1             0.750 0.917 0.946 0.952 mrr 0.837 6:[0.92,0.97] vs1:[0.11,0.19] old first 0.10 old only 0.00 leak 0
+6c bekko-a25m 128 hybrid, leaned, ledger first       0.774 0.917 0.946 0.952 mrr 0.849 6:[0.92,0.97] vs1:[0.11,0.19] old first 0.10 old only 0.00 leak 0
+7 bekko-a25m 128 as 6c, by sign bits, 500            0.777 0.926 0.946 0.955 mrr 0.851 6:[0.92,0.97] vs1:[0.11,0.19] old first 0.10 old only 0.00 leak 0
+3 qwen3-0.6b 1024                                    0.756 0.875 0.911 0.940 mrr 0.821 6:[0.88,0.94] vs1:[0.06,0.17] old first 0.23 old only 0.02 leak 0
+4a qwen3-0.6b 1024 + L12                             0.670 0.848 0.926 0.964 mrr 0.772 6:[0.90,0.95] vs1:[0.09,0.18] old first 0.21 old only 0.04 leak 0
+4b qwen3-0.6b 1024 + better query, x1                0.768 0.893 0.932 0.955 mrr 0.835 6:[0.90,0.96] vs1:[0.10,0.18] old first 0.35 old only 0.00 leak 0
+4c qwen3-0.6b 1024 hybrid, leaned 0.1/0.1            0.717 0.908 0.926 0.952 mrr 0.811 6:[0.90,0.95] vs1:[0.09,0.18] old first 0.10 old only 0.00 leak 0
+6c qwen3-0.6b 1024 hybrid, leaned, ledger first      0.738 0.908 0.926 0.955 mrr 0.822 6:[0.90,0.95] vs1:[0.09,0.18] old first 0.10 old only 0.00 leak 0
+7 qwen3-0.6b 1024 as 6c, by sign bits, 500           0.738 0.905 0.926 0.949 mrr 0.821 6:[0.90,0.95] vs1:[0.09,0.18] old first 0.10 old only 0.00 leak 0
+3 qwen3-0.6b 256                                     0.688 0.839 0.908 0.929 mrr 0.771 6:[0.88,0.94] vs1:[0.06,0.17] old first 0.25 old only 0.02 leak 0
+4a qwen3-0.6b 256 + L12                              0.664 0.848 0.929 0.955 mrr 0.763 6:[0.90,0.95] vs1:[0.09,0.18] old first 0.23 old only 0.08 leak 0
+4b qwen3-0.6b 256 + better query, x1                 0.741 0.896 0.946 0.958 mrr 0.822 6:[0.92,0.97] vs1:[0.11,0.20] old first 0.40 old only 0.02 leak 0
+4c qwen3-0.6b 256 hybrid, leaned 0.1/0.1             0.729 0.902 0.935 0.949 mrr 0.818 6:[0.90,0.96] vs1:[0.09,0.19] old first 0.08 old only 0.02 leak 0
+6c qwen3-0.6b 256 hybrid, leaned, ledger first       0.747 0.902 0.935 0.949 mrr 0.827 6:[0.90,0.96] vs1:[0.09,0.19] old first 0.08 old only 0.02 leak 0
+7 qwen3-0.6b 256 as 6c, by sign bits, 500            0.750 0.908 0.935 0.952 mrr 0.831 6:[0.91,0.96] vs1:[0.10,0.18] old first 0.08 old only 0.02 leak 0
+3 apple-contextual 512                               0.152 0.223 0.286 0.357 mrr 0.205 6:[0.24,0.34] vs1:[-0.57,-0.45] old first 0.42 old only 0.29 leak 0
+4a apple-contextual 512 + L12                        0.411 0.598 0.732 0.821 mrr 0.534 6:[0.68,0.78] vs1:[-0.10,-0.02] old first 0.33 old only 0.13 leak 0
+4b apple-contextual 512 + better query, x1           0.414 0.601 0.738 0.836 mrr 0.534 6:[0.69,0.79] vs1:[-0.10,-0.01] old first 0.50 old only 0.15 leak 0
+4c apple-contextual 512 hybrid, leaned 0.1/0.1       0.402 0.580 0.741 0.833 mrr 0.521 6:[0.69,0.79] vs1:[-0.10,-0.01] old first 0.33 old only 0.13 leak 0
+6c apple-contextual 512 hybrid, leaned, ledger first 0.491 0.634 0.774 0.845 mrr 0.589 6:[0.73,0.82] vs1:[-0.06,0.02] old first 0.25 old only 0.08 leak 0
+7 apple-contextual 512 as 6c, by sign bits, 500      0.476 0.592 0.762 0.839 mrr 0.571 6:[0.71,0.81] vs1:[-0.07,0.01] old first 0.17 old only 0.06 leak 0
+3 apple-sentence 512                                 0.089 0.125 0.173 0.232 mrr 0.121 6:[0.13,0.21] vs1:[-0.68,-0.57] old first 0.04 old only 0.04 leak 0
+4a apple-sentence 512 + L12                          0.393 0.518 0.589 0.655 mrr 0.469 6:[0.54,0.64] vs1:[-0.25,-0.16] old first 0.06 old only 0.04 leak 0
+4b apple-sentence 512 + better query, x1             0.387 0.557 0.619 0.673 mrr 0.481 6:[0.57,0.67] vs1:[-0.22,-0.13] old first 0.06 old only 0.04 leak 0
+4c apple-sentence 512 hybrid, leaned 0.1/0.1         0.324 0.452 0.574 0.661 mrr 0.419 6:[0.52,0.63] vs1:[-0.27,-0.17] old first 0.04 old only 0.04 leak 0
+6c apple-sentence 512 hybrid, leaned, ledger first   0.363 0.470 0.586 0.670 mrr 0.446 6:[0.54,0.64] vs1:[-0.26,-0.16] old first 0.02 old only 0.02 leak 0
+7 apple-sentence 512 as 6c, by sign bits, 500        0.366 0.473 0.586 0.676 mrr 0.448 6:[0.54,0.64] vs1:[-0.26,-0.16] old first 0.02 old only 0.02 leak 0

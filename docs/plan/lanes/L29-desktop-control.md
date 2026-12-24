@@ -10,6 +10,19 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## To settle when this lane is opened (R-190, R-197, R-199)
+
+This lane stays in Phase 6 and is not changed now. Its brief is revised before it opens, on these points:
+
+- A Mac's screen is shown to the owner only through the view of L54: it registers as a `ComputerSource` and builds no
+  view of its own. The owner's mouse or keyboard at the Mac is a take by that machine (R-199, point 9).
+- Its classifier gains the hard blocks `hard.sign` and `hard.password_change` (R-193, R-194).
+- One rule for a commit: the exact approval of this brief, the ask of R-271 for a click, and a signed term must give
+  one answer for every case; a commit that code cannot read stays the owner's.
+- The screen grant also covers the stream and the small pictures. A hidden window is in no picture and takes no input.
+- A file job that needs an app's window is opened one task at a time, with a check of the real result (R-190, point 8).
+
+
 ## Goal
 A bot can see and operate a native Mac app: read its window as a list of elements, click, type, scroll and drag, with
 its own visible cursor. A click that sends or deletes happens only as the owner signed it, field by field. The owner

@@ -67,6 +67,7 @@ views:
   - { name: overdue, columns: [firm, next_step, next_step_due], where: [], sort: [{ field: next_step_due, dir: asc }] }
 writers: [fundraising]       # bot slugs that may change rows
 # trips.yaml only: booking_domains: [airline.example]   registrable domains, edited by the owner
+owner_only: [status, as_of]  # fields no tool can write in any run: only a route called from a device (rule 34)
 ```
 
 | Field type | JSON value |
@@ -93,7 +94,7 @@ interface Condition { field: string; value?: JsonValue;
   op: 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains' | 'in' | 'empty' | 'not_empty' }
 interface TrackerRecord { id: string; collection: string; data: JsonObject; rev: number; origin: Origin;
   updatedAt: number; quote?: string }                                       // quote: rule 18
-interface Evidence { kind: 'mail' | 'event' | 'slack' | 'text' | 'web' | 'send' | 'owner'; ref: string;
+interface Evidence { kind: 'mail' | 'event' | 'slack' | 'text' | 'web' | 'send' | 'owner' | 'errand'; ref: string;
   senderDomain?: string; digest: string; observedAt: number; field?: string }   // field: set for a protected field
 interface SourceItem { kind: 'mail' | 'event'; ref: string; senderDomain?: string; authenticated: boolean; at: number;
   text: string; labels: Labels }                                            // masked text
@@ -115,6 +116,23 @@ and `{type: 'remove', recordId, rev}`. `POST /records/{id}/undo` takes `{clientO
 
 **Templates.** `pipeline`, `trips` and `company-metrics` have the fields, `key` and `protected` of contracts section 10.
 `hours` in `trips` holds the opening hours of a rental desk as the booking states them.
+
+**The template `answers`** (R-177), with the bot `primary` as writer of drafts: `topic` text, such as
+`company.what_we_do`; `variant` select (`one_line`, `short`, `long`, `value`); `text`; `kind` select (`fact`,
+`prose`, `link`, `file`, `figure`); `metric`, `unit`, `period` for a figure; `file`; `source`; `as_of` date; `status`
+select (`approved`, `draft`); `sensitive` select; `asked_as` (the questions the owner signed this answer for: label,
+kind and options, normalised); `used`, `last_used`. Key: `topic`, `variant`. Protected: `text`, `sensitive`,
+`metric`, `unit`, `period`, `file`. Owner only: `status`, `as_of`, `asked_as`.
+
+```ts
+interface Answers {                                          // provided for L46
+  find(space: string, q: { label: string; kind: string; options?: string[]; maxChars?: number }): AnswerHit[];  // at most 8
+  paired(space: string, q: { label: string; kind: string; options?: string[] }): AnswerRef | null;   // a signed pairing
+  value(space: string, ref: AnswerRef): { text: string; asOf: string; unit?: string; period?: string }
+    | { gone: 'changed' | 'not_approved' | 'no_approved_figure' };
+  learn(t: Tx, a: { space: string; label: string; text: string; errandId: string }): AnswerRef;      // a draft row
+  pair(t: Tx, ref: AnswerRef, q: { label: string; kind: string; options?: string[] }, signedBy: string): void }
+```
 
 **Registered with L19.** Gates `booking.candidate`, `pipeline.participant` and `trips.changed`; the brief section
 "Deadlines" (next steps and segments due today or overdue, at most 12, written by code); the trigger source
@@ -202,6 +220,15 @@ hours?, status}[], gaps: {date, problem}[]}`, built by code from `send_card.trip
 | 32 | **Approving a figure**, on iPhone and Mac. A draft row of `company-metrics` shows as a `proposal` card: metric, period, value, unit, "as of", source, and the approved value it would replace. "Approve", "Change" and "Reject" are owner edits through `POST /trackers/{space}/{slug}/records` with the `rev` on the card; an older one is `conflict`. No bot can do it. |
 | 33 | **What changed.** From a row in a `table`, `trip` or `proposal` card a read-only list opens in both apps, from `GET /records/{id}/history`: time, who, field, before, after, a link to the evidence. Undo is its only action. |
 
+### The owner's answers (R-177)
+
+| Rule | |
+|---|---|
+| 34 | **Owner only.** A field listed in `owner_only` is written only by `POST /trackers/{space}/{slug}/records` from a device, with the `rev` of the whole row it saw. No tool operation writes it, in a clean run or any other; `writeRecord` refuses with `policy_blocked`. So no bot can approve an answer or make an old one look new. |
+| 35 | **One place for a reusable answer.** A bot, a page or a mail may add a `draft` row. Only an `approved` row is used. A row of kind `figure` holds a metric, unit and period and no number: `value` takes the approved row of `company-metrics` at that moment. A row of kind `file` holds a blob or a path in a chosen folder, and its digest is taken at use. |
+| 36 | **Finding and pairing.** `find` is code: the words of a label against `topic`, `asked_as` and the text. `paired` answers only when the owner signed that answer for that same question before; `pair` is called by L46 when an errand's sheet is signed and by nothing else. |
+| 37 | **Age and sensitivity.** An answer older than 180 days is offered with its date and is shown again before use. Health, money, identity numbers, home addresses and other people's details are `sensitive` (R-025), and the owner can mark any row. |
+
 ## Files
 
 ```
@@ -221,6 +248,7 @@ daemon/test/trackers/   evals/test/{journey-s3,journey-s4}/   security/corpus/bo
 | `origin.taint`, `origin.owner_wins` | integration | A row from mail taints a fresh session and a send then asks (ST-12); it cannot replace an owner value |
 | `rights.table` | integration | Writer, not a writer, `read_only`, other space, a `define` that adds a writer or drops a protected field |
 | `evidence.fields`, `protected.proposal` | integration | One record per revision and one per protected field; missing evidence leaves the field empty. An untrusted change makes a `tracker_field` proposal; accept, reject, repeat (ST-39) |
+| `answers.owner_only`, `answers.figure`, `answers.paired` | integration | A tool call, a clean run and an untrusted run each fail to set `status`, `as_of` and `asked_as`; a figure is the approved one of that moment; `paired` is empty until a sheet with that label was signed |
 | `metrics.approved` | integration | Approved, draft only, missing, other period, stale with a newer mail; only the owner can approve |
 | `metrics.claims` | integration | 3.9 approved and 4.1 written, in digits and in words; a figure with no row; a row changed between answer and dispatch: `claim_open` or `superseded`, 0 automatic sends under a planted grant; the right figure goes |
 | `metrics.approve`, `records.history` | integration; UI, iPhone and Mac | Rule 32 with an old `rev` and a second device; rule 33 after five changes and an undo, by run and by owner |
@@ -234,6 +262,7 @@ daemon/test/trackers/   evals/test/{journey-s3,journey-s4}/   security/corpus/bo
 | `trigger.rows`, `records.purge` | integration | A missed firing; the next one hands over the current rows. A canary purged from a row is in no revision |
 | `journey.S3`, `journey.S4` | journey | The acceptance checks of S3 and S4 |
 | `daemon.trackers` | integration, macOS | The built daemon starts; an owner edit through `POST /trackers/{space}/{slug}/records` shows in the tracker's `GET` and in the history |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K21, K24, K29 and K30. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 
@@ -246,6 +275,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `pnpm test:area journey-s4` | 7 mails give one trip of 3 segments with the changed flight time; the other sender's change is a proposal; nothing is sent; each reminder arrives once; the cancelled car has none; a change within 48 hours arrives at once |
 | `pnpm test:area journey-s1` | S1 passes whole. Both pipeline rows have today as last contact; the only figure is the approved one, with its date |
 | `pnpm test:area policy`, `pnpm test:area scheduler`, `pnpm check` | Green. The realistic morning runs on this tracker, its two row updates included, with zero prompts; Slack is L10's stub until L22 merges |
+| `answers.owner_only` | 0 owner-only fields written by a tool in 1,000 calls of the obedient model |
 | `cost.day`, share "Automations" with L19a to L22 | At most 0.06 dollars |
 | Idle hour with all automations on; `query` over 10,000 rows | Zero model calls; under 100 ms |
 | Live, with the owner | One real booking becomes a correct trip; the pipeline is compared with the owner's own list |

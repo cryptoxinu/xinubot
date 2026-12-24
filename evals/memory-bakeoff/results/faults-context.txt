@@ -1,0 +1,11 @@
+| Case | Model | What code does | Requests | Size sent, estimated | Result |
+| 88,000 tokens inside a run, then a 128K model takes over | cloud model with 128K | compact, send | 1 | 37800 | sent |
+| the same, a local 30B model takes over | local, about 30B, 128K | cut_result, compact, send | 1 | 18889 | sent |
+| the same, a local 8B model is offered | local, 4B to 12B, 32K | other_model | 0 | 0 | handed to another model |
+| the estimate is half of the truth, 128K model, nothing known yet | cloud model with 128K | compact, send | 1 | 36800 | sent |
+| the estimate is a third of the truth, 128K model | cloud model with 128K | compact, send | 1 | 36800 | sent |
+| a server takes 24,000 although its entry says 128K, inside a run | local, about 30B, 128K | send, refused, other_model | 1 | 0 | handed to another model |
+| one tool result of 1.5 million tokens | Claude Sonnet 5.6 | cut_result, send | 1 | 32800 | sent |
+| thirty results of 15,000 in one run | Claude Sonnet 5.6 | shrink_live, send | 1 | 36300 | sent |
+| forty pictures of 1,600 | Claude Sonnet 5.6 | drop_picture, send | 1 | 24000 | sent |
+| the owner pastes 300,000 tokens to a 128K model | cloud model with 128K | other_model | 0 | 0 | handed to another model |

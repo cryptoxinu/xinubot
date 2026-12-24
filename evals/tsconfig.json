@@ -1,1 +1,1 @@
-{ "extends": "../tsconfig.base.json", "include": ["src", "test", "live", "../spikes/E1"] }
+{ "extends": "../tsconfig.base.json", "include": ["src", "test", "live", "memory-bakeoff", "../spikes/E1"] }

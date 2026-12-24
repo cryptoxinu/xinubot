@@ -36,3 +36,17 @@ with the manifests. A version must be at least seven days old; an exception name
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `yaml` | 2.9.1 | ISC | the checks in `tools/src/` | no | L00 | 2026-12-23 |
 | `zod` | 4.6.7 | MIT | a peer of the `@ai-sdk` packages; nothing of ours imports it | yes | L04 | 2026-12-23 |
+
+## Native programs and model files
+
+Planned by spike E8 and rule R-299; none is in a manifest yet. L12 adds each to `tools/pinned-tools.json` with its
+full digest, and L33 puts them into the signed app. A row here is a decision, not yet a pin.
+
+| File | Version or source | Licence | Size | What it is behind | Shipped | Lane |
+|---|---|---|---|---|---|---|
+| `llama-server` with its libraries | llama.cpp, the build E8 measured (10090) or a newer one at least seven days old | MIT | about 50 MB | `Embedder`; a sandboxed child on a Unix socket, never a port | yes, signed with Xinu Host | L12, L33 |
+| Bekko A25M, GGUF, Q8_0 | Hugging Face, `hotchpotch/bekko-embedding-v1-a25m-GGUF`; SHA-256 begins `f905325002c0ac60` | MIT | about 137 MB | the vectors of memory | yes, inside the app bundle; never downloaded by an installation | L12, L33 |
+| Granite 97M multilingual, GGUF, Q8_0 | Hugging Face, `mykor/granite-embedding-97m-multilingual-r2-GGUF`, a conversion by a third party of weights published under Apache 2.0; SHA-256 begins `25155b89638e501a` | Apache-2.0 | about 100 MB | the other candidate, L12 rule 46 | only if it wins the check; then it is converted from the publisher's own weights in the release job | L12 |
+
+Both models are fetched by digest when a release is built and copied into our own release, so that a file withdrawn at
+its source changes nothing. `check:licences` gains these rows with L12.
