@@ -173,7 +173,9 @@ test('plain.big_table: a table is read once from end to end, whatever its quotes
     'only quotes': '"'.repeat(5e6),
     'only spaces': ' '.repeat(5e6),
   };
-  for (const [what, table] of Object.entries(tables)) {
+  for (const [what, made] of Object.entries(tables)) {
+    // As it comes from a file: in one piece.
+    const table = Buffer.from(made).toString('utf8');
     // It reads two tables of 5 MB, the old one and the new one: 200 ms for each.
     const ms = cpuMs(() => void assert.equal(gainsFormula(table, table), false, what));
     assert.ok(ms < 400, `${what}: ${ms} ms`);
@@ -182,6 +184,14 @@ test('plain.big_table: a table is read once from end to end, whatever its quotes
   assert.equal(isKept('/p/a.csv', big), false, 'above 1 MB the owner is asked');
   assert.equal(isKept('/p/a.csv', 'a', { was: big }), false);
   assert.equal(isKept('/p/a.csv', big, { untrusted: false }), true);
+});
+
+test('plain.gains: what was there may move and go, and once more of the same is more', () => {
+  const was = 'a,=A1\nb,=B1\nc,=A1\n';
+  for (const is of ['c,=A1\nb,=B1\na,=A1\n', 'b,=B1\n', 'x,1\na,=A1\nc,=A1\n', ''])
+    assert.equal(gainsFormula(was, is), false, is);
+  for (const is of [`${was}d,=A1\n`, 'a,=A1\nb,=A1\nc,=A1\n', 'b,=C1\n'])
+    assert.equal(gainsFormula(was, is), true, is);
 });
 
 test('plain.big_note: a note is read once too', () => {

@@ -18,9 +18,13 @@ const plainSigns = (table: string): string => (/^[\0-\x7f]*$/.test(table) ? tabl
 const [TAB, LINE, RETURN, SPACE] = [9, 10, 13, 32];
 const [QUOTE, APOSTROPHE, COMMA, SEMICOLON] = [34, 39, 44, 59];
 const [OPEN, CLOSE] = [40, 41];
+const [PLUS, MINUS] = [43, 45];
 const LAST_ASCII = 0x7f;
-const isBetween = (c: number): boolean => c === COMMA || c === SEMICOLON || c === TAB;
 const isLineEnd = (c: number): boolean => c === LINE || c === RETURN;
+const isBetween = (c: number): boolean => c === COMMA || c === SEMICOLON || c === TAB;
+/** The signs that end a cell, by their code: looked up, as this is asked of every sign of a table. */
+const ENDS = Uint8Array.from({ length: LAST_ASCII }, (_, c) => Number(isBetween(c) || isLineEnd(c)));
+const endsCell = (c: number): boolean => c < LAST_ASCII && ENDS[c] === 1;
 /** What stands before a cell and is not its first sign. */
 const isBlank = (table: string, at: number, c: number): boolean =>
   c <= SPACE || c === QUOTE || c === APOSTROPHE || (c >= LAST_ASCII && /[\s\p{C}]/u.test(table.charAt(at)));
@@ -47,10 +51,10 @@ function* formulas(table: string): Generator<string> {
   let sign = 0;
   for (let at = 0; at < length;) {
     let c = table.charCodeAt(at);
-    while (at < length && !isBetween(c) && !isLineEnd(c) && isBlank(table, at, c)) c = table.charCodeAt(++at);
+    while (at < length && !endsCell(c) && isBlank(table, at, c)) c = table.charCodeAt(++at);
     if (at >= length) return;
     const start = at;
-    while (at < length && !isBetween(c) && !isLineEnd(c) && c !== QUOTE) c = table.charCodeAt(++at);
+    while (at < length && c !== QUOTE && !endsCell(c)) c = table.charCodeAt(++at);
     if (at > start && BEGINS.has(table.charCodeAt(start)) && !isNumber(table, start, at)) {
       const end = told >= start ? null : endOf(table, start, sign);
       if (end !== null) yield table.slice(start, end);
@@ -67,20 +71,21 @@ function* formulas(table: string): Generator<string> {
       }
     }
     // The rest of a cell with a quote in it.
-    while (at < length && !isBetween(c) && !isLineEnd(c)) c = table.charCodeAt(++at);
+    while (at < length && !endsCell(c)) c = table.charCodeAt(++at);
     sign = isLineEnd(c) ? 0 : c;
     at += 1;
   }
 }
 
 function isNumber(table: string, start: number, end: number): boolean {
-  if (end - start > MAX_NUMBER) return false;
+  const first = table.charCodeAt(start);
+  if ((first !== PLUS && first !== MINUS) || end - start > MAX_NUMBER) return false;
   // Behind the quote that ends a cell nothing follows. Anything else belongs to it.
   let at = end;
   while (at < table.length && (table.charCodeAt(at) === QUOTE || table.charCodeAt(at) === SPACE)) at += 1;
   if (at - end > MAX_NUMBER) return false;
   const c = table.charCodeAt(at);
-  if (at < table.length && !isBetween(c) && !isLineEnd(c)) return false;
+  if (at < table.length && !endsCell(c)) return false;
   const cell = table.slice(start, end).trim();
   return NUMBER.test(cell) || FIGURES.test(cell);
 }
