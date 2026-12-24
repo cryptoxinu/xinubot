@@ -51,6 +51,21 @@ test('runner: a package or an area without a test file, and a file left behind, 
   assert.equal(runTests(root, selectTests(root, { area: 'area' }), { stdio: 'ignore' }), 1);
 });
 
+test('runner: an area that ends in -long runs when it is named, and never among all the others', (t) => {
+  const root = scratchDir(t);
+  const put = (file: string): string => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), GOOD);
+    return file;
+  };
+  const usual = PACKAGES.map((p) => put(`${p}/test/area/a.test.ts`)).sort();
+  const long = put('proto/test/area-long/deep/a.test.ts');
+  assert.deepEqual(selectTests(root, {}), usual);
+  assert.deepEqual(selectTests(root, { package: 'proto' }), ['proto/test/area/a.test.ts']);
+  assert.deepEqual(selectTests(root, { area: 'area' }), usual);
+  assert.deepEqual(selectTests(root, { area: 'area-long' }), [long]);
+});
+
 test('runner: a name picks tests, and one that no test has fails', (t) => {
   const root = scratchDir(t);
   const file = 'proto/test/area/a.test.ts';

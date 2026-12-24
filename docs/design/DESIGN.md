@@ -602,7 +602,8 @@ stats side by side; on the Mac two columns of blocks), `tabs` (the words of sect
   place shows as many as fit and names the rest), 60 events, 8 lanes and 60 tokens, 25 stops, 64 nodes, 200 shapes, 12
   pictures, 400 points a series (more are thinned by the kit). What is over a limit is cut, and the cut is said.
 - **Text.** Every text has a role of section 3. A title is one line and is cut at the end; a warning, a sentence
-  that explains an emphasis and a "not checked" line always wrap and are never cut.
+  that explains an emphasis and a "not checked" line always wrap and are never cut. The value an emphasis
+  stands on is never cut either: a meter, a second detail or a column gives way first.
 
 ### What the code works out, never the bot
 
@@ -657,9 +658,9 @@ the view.
 | State | Look |
 |---|---|
 | Waiting | The frame at its final size at once. Bars of `fill` where text will be, one block where the chart will be, and the bot's avatar at 24, working, with one `small` line ("Reading today's prices"). No spinner |
-| Old | The head says "as of 9:12". One `small` line with `wifi.slash`: how old, why, and "Try now". Numbers stay in `ink` |
+| Old | The head says "as of 9:12". One `small` line with `wifi.slash`: how old, why, and "Try now" ("29 minutes old. Can't reach your Mac."). The age is made by the kit from the time the head shows. Numbers stay in `ink` |
 | Nothing yet | The bot's avatar at 44, "Nothing here yet" semibold, one `small` line that says how to start, one soft pill |
-| A part is wrong | The part is left out. In its place a note on `fillSoft`, radius 14, with the warning sign: what is missing and why, in one sentence, and that the bot is asked to mend it |
+| A part is wrong | The part is left out. In its place a note on `fillSoft`, radius 14, with the warning sign: what is missing, in the owner's words, and that the bot is checking it ("The split by shop didn't add up. Ledger is checking it."). Never the validator's text or a figure of the fault |
 | Offline act | The row stays as the owner left it, with `wifi.slash` and "Waiting to send" |
 
 ### Sizes and largest text

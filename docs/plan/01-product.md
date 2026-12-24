@@ -695,8 +695,8 @@ vault on "Ask me". The words are those of the drawn example (`docs/design/screen
 2. A week later, in another chat: "Lisbon, 12 to 19 March." The line under Atlas's name reads "Trip search · Lisbon
    · 12 to 19 March". Nothing is asked. One run card lists the five places. Farefinch and Rondo are done while
    Larkwing reads "Needs you: sign in"; the owner taps "Sign in", signs in on Atlas's computer and hands back.
-3. The answer: "Fly Larkwing on points and take the Rondo car. The points save 145 EUR against the cheapest fare, and
-   Rondo is 40 EUR under Wayline with your code." Under it the comparison: flights and cars, each row with its
+3. The answer: "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
+   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it the comparison: flights and cars, each row with its
    source, when it was seen and its total; the two picks marked; "Not checked: Kestrel refused your code today."
 4. "Always skip basic economy." Atlas answers "Done. No basic economy from now on.", the comparison on screen loses
    that row without a new search, and the quiet line reads "Trip search changed · Undo".
