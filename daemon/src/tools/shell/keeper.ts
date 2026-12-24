@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { macSystem } from './mac-system.ts';
@@ -18,7 +18,12 @@ const system = macSystem(mark);
 const record = records === '' ? null : join(records, `${process.pid}.json`);
 if (record !== null) {
   const [startedAt, startedMicros] = (system.now(process.pid)?.started ?? '0.0').split('.').map(Number);
-  mkdirSync(records, { recursive: true, mode: 0o700 });
+  // Only this one folder: a data folder that is gone by now does not come back, and then there is no keeper.
+  try {
+    mkdirSync(records, { mode: 0o700 });
+  } catch (e) {
+    if (!existsSync(records)) throw e;
+  }
   const text = JSON.stringify({ pid: process.pid, startedAt, startedMicros, role: 'job', group: false });
   writeFileSync(`${record}.new`, text, { mode: 0o600 });
   renameSync(`${record}.new`, record);

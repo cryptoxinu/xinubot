@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { systemClock } from '../../src/clock.ts';
+import { KeeperLink } from '../../src/tools/shell/keeper-link.ts';
 import { endLeftovers } from '../../src/tools/shell/runner.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
@@ -157,6 +167,26 @@ test('containment.silent_keeper', ON_MAC, async (t) => {
   // Nobody can see the job, so it does not go on.
   writeFileSync(join(beside, 'bad'), 'look');
   await assert.rejects(lab.run('sleep 20'), { code: 'sandbox_unavailable' });
+});
+
+test('containment.keeper_of_a_folder_that_is_gone', ON_MAC, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const start = async (records: string): Promise<KeeperLink | null> => {
+    const kept = await KeeperLink.start(`xinu.job.${randomUUID()}`, { clock: systemClock, records });
+    t.after(() => kept?.keeper.close());
+    return kept?.keeper ?? null;
+  };
+  assert.ok((await start(join(root, 'data', 'run', 'processes'))) === null, 'it works without its folder');
+  assert.ok(!existsSync(join(root, 'data')), 'a keeper that starts late brings no data folder back');
+  mkdirSync(join(root, 'run'));
+  const records = join(root, 'run', 'processes');
+  const keeper = await start(records);
+  assert.equal(readdirSync(records).length, 1);
+  // Its end takes its record away.
+  keeper?.close();
+  for (let n = 0; n < 200 && readdirSync(records).length > 0; n++) await wait(50);
+  assert.deepEqual(readdirSync(records), []);
 });
 
 test('containment.stop_has_an_end', ON_MAC, async (t) => {
