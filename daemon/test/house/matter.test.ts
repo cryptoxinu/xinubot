@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { ColorTemperatureLightDevice } from '@matter/node/devices/color-temperature-light';
+import { OccupancySensingServer } from '@matter/node/behaviors/occupancy-sensing';
+import { DoorbellDevice } from '@matter/node/devices/doorbell';
+import { OccupancySensorDevice } from '@matter/node/devices/occupancy-sensor';
+import { SnapshotCameraDevice, SnapshotCameraRequirements } from '@matter/node/devices/snapshot-camera';
 import { DoorLockDevice } from '@matter/node/devices/door-lock';
 import { OnOffPlugInUnitDevice } from '@matter/node/devices/on-off-plug-in-unit';
 import { TemperatureSensorDevice } from '@matter/node/devices/temperature-sensor';
@@ -120,9 +126,75 @@ test('house.matter.conformance: a bridge is one link, its children are the devic
   await r.event('paired', (e) => e.paired.devices.length === 12);
 });
 
+test('house.matter.conformance: a camera and a doorbell are what their sensors tell, and no picture is asked for (ST-312)', async (t) => {
+  const r = await runningHouse(t);
+  let pictures = 0;
+  const picture = 'picture-'.repeat(20);
+  class Snapshots extends SnapshotCameraRequirements.CameraAvStreamManagementServer {
+    override captureSnapshot(): never {
+      pictures += 1;
+      return { data: Buffer.from(picture), imageCodec: 0, resolution: { width: 64, height: 64 } } as never;
+    }
+    override snapshotStreamAllocate(): never {
+      pictures += 1;
+      return { snapshotStreamId: 1 } as never;
+    }
+    override snapshotStreamDeallocate(): void {}
+    override setStreamPriorities(): void {}
+  }
+  const camera = await r.house.device('Porch camera');
+  await camera.add(SnapshotCameraDevice.with(Snapshots), 'main', {
+    cameraAvStreamManagement: {
+      ...{ maxContentBufferSize: 1_000_000, maxNetworkBandwidth: 1_000_000 },
+      ...{ supportedStreamUsages: [3], streamUsagePriorities: [3], allocatedSnapshotStreams: [] },
+      snapshotCapabilities: [
+        {
+          ...{ resolution: { width: 64, height: 64 }, maxFrameRate: 1, imageCodec: 0 },
+          requiresEncodedPixels: false,
+        },
+      ],
+    },
+  });
+  await camera.add(OccupancySensorDevice.with(OccupancySensingServer.with('PassiveInfrared')), 'eye', {
+    occupancySensing: { occupancy: { occupied: true } },
+  });
+  await camera.node.start();
+  const bell = await r.house.device('Doorbell');
+  await bell.add(DoorbellDevice, 'main', { switch: { numberOfPositions: 2, currentPosition: 0 } });
+  await bell.node.start();
+
+  const [c, b] = [
+    await r.ask('pair', { proof: { code: camera.code } }),
+    await r.ask('pair', { proof: { code: bell.code } }),
+  ];
+  const parts = [c, b].flatMap((p) => p.devices.flatMap((d) => d.parts));
+  assert.deepEqual(
+    parts.map((p) => [p.kind, ...p.abilities]),
+    [['camera'], ['sensor', 'sensor'], ['switch', 'sensor']],
+  );
+  await r.event(
+    'state',
+    (e) => e.state.part === parts[1]?.id && JSON.stringify(e.state.value) === '{"motion":true}',
+  );
+  await bell.set('switch', { currentPosition: 1 });
+  const rung = await r.event('state', (e) => e.state.part === parts[2]?.id);
+  assert.deepEqual(rung.state.value, { press: 'single' });
+
+  // Whatever is asked of it, it is never asked for a picture.
+  assert.equal(
+    (await r.ask('act', { part: first(c), ability: 'camera', value: 'present', deadlineMs: 3_000 })).result,
+    'refused',
+  );
+  await r.ask('read', { part: first(c) });
+  await r.restart();
+  assert.equal(pictures, 0);
+  assert.equal(JSON.stringify(r.events).includes('picture-'), false);
+});
+
 test('house.matter.conformance: quick taps on slow lamps are not taken back by a late word of the tap before', async (t) => {
   const r = await runningHouse(t);
   const lamps = await Promise.all(Array.from({ length: 8 }, (_, i) => r.house.lamp(`Slow lamp ${i}`)));
+  assert.equal(new Set(lamps.map((l) => l.square)).size, 8, 'each has a code of its own');
   const parts: PartId[] = [];
   for (const lamp of lamps) parts.push(first(await r.ask('pair', { proof: { code: lamp.square } })));
   for (const part of parts) await r.event('state', (e) => e.state.part === part && e.state.value === 'off');
@@ -179,6 +251,48 @@ test('house.matter.conformance: one that lies, one that is lost and found, and a
   await r.event('reach', (e) => e.reach.device === b.devices[0]?.id && e.reach.state === 'ok');
   assert.equal((await act(r, first(b), 'power', 'on')).result, 'confirmed');
   assert.equal(lamp.is('onOff')['onOff'], true);
+});
+
+test('house.matter.conformance: after a crash it says nothing of a device until it knows it whole again', async (t) => {
+  const r = await runningHouse(t);
+  const file = join(r.dir, 'matter.json');
+  const lamp = await r.house.lamp('Lamp');
+  const bridge = await r.house.bridge('Bridge', 6, ['Hall']);
+  const [one, many] = [
+    await r.ask('pair', { proof: { code: lamp.code } }),
+    await r.ask('pair', { proof: { code: bridge.code } }),
+  ];
+  // What a crash can leave: the devices, and nothing of what they are.
+  const lose = (): void => {
+    type Contexts = Record<string, unknown>;
+    const all = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Contexts>;
+    for (const contexts of Object.values(all))
+      for (const name of Object.keys(contexts))
+        if (/^nodes\.[^.]+\.endpoints\.\d+\.\d+$/.test(name)) Reflect.deleteProperty(contexts, name);
+    writeFileSync(file, JSON.stringify(all));
+  };
+  await r.restart(lose);
+  await r.event('paired', (e) => e.paired.link.kind === 'bridge');
+  await r.event('paired', (e) => e.paired.link.kind === 'fabric');
+  const { paired } = await r.ask('describe', {});
+  const ids = (all: Paired[]) => all.flatMap((p) => p.devices.flatMap((d) => d.parts.map((x) => x.id)));
+  assert.deepEqual(new Set(ids(paired)), new Set(ids([one, many])));
+  for (const e of r.events)
+    if (e.event === 'paired')
+      assert.equal(ids([e.paired]).length, e.paired.link.kind === 'bridge' ? 6 : 1, 'never the half of it');
+  assert.equal((await act(r, first(one), 'power', 'on')).result, 'confirmed');
+
+  // One that never speaks again can be left all the same, and so our key for it goes.
+  await r.restart(() => {
+    lose();
+    lamp.manners.isOff = true;
+  });
+  assert.equal(
+    (await r.ask('describe', {})).paired.some((p) => p.link.kind === 'fabric'),
+    false,
+  );
+  assert.deepEqual(await r.ask('unpair', { ref: one.devices[0]?.id ?? '' }), { answered: false });
+  await assert.rejects(r.ask('unpair', { ref: one.devices[0]?.id ?? '' }), fault('not_known'));
 });
 
 test('house.matter.conformance: the keys are with the helper, and nothing is asked on the internet', async (t) => {

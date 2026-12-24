@@ -32,6 +32,7 @@ export interface FakePart {
   told: Partial<Record<Ability, Value>>;
   tells?: boolean;
   room?: string;
+  model?: string;
   limits?: PairedPart['limits'];
 }
 
@@ -97,6 +98,7 @@ export class FakeDriver implements HouseDriver {
         return {
           ...{ id, kind: first?.kind ?? 'other', maker: 'Fake' },
           ...(first?.room === undefined ? {} : { room: first.room }),
+          ...(first?.model === undefined ? {} : { model: first.model }),
           parts: own.map(([part, p]) => ({
             ...{ id: part, name: p.name, kind: p.kind, tells: p.tells ?? true },
             abilities: Object.keys(p.told) as Ability[],
@@ -127,6 +129,8 @@ export class FakeDriver implements HouseDriver {
     const made = 'code' in proof ? this.codes.get(proof.code) : undefined;
     return made === undefined ? Promise.reject(new HouseError('wrong_code')) : Promise.try(made);
   }
+  holds = (ref: string): boolean =>
+    this.paired().some((p) => p.link.id === ref || p.devices.some((d) => d.id === ref));
   unpair(ref: string): Promise<boolean> {
     this.asked.push('unpair');
     for (const [id, { devices }] of this.links)
@@ -221,7 +225,7 @@ export class FakeHost implements HostSide {
 const asMark = (mark: string | null): Mark | null =>
   mark === null ? null : { mark, link: 'wifi', since: 0 };
 
-const NO_DIALER: LocalDialer = {
+export const NO_DIALER: LocalDialer = {
   connect: () => Promise.reject(new Error('nothing is dialled here')),
   udp: () => Promise.reject(new Error('nothing is dialled here')),
   own: () => [],

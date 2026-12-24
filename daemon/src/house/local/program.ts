@@ -126,9 +126,7 @@ export class HouseProgram {
       }),
     unpair: ({ ref }) =>
       this.#within(UNPAIR_MS, async (signal) => {
-        const driver = this.#owner((d) =>
-          d.paired().some((p) => p.link.id === ref || p.devices.some((x) => x.id === ref)),
-        );
+        const driver = this.#owner((d) => d.holds(ref));
         const answered = await driver.unpair(ref, signal);
         this.#finder.again();
         return { answered };

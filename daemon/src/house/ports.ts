@@ -105,6 +105,8 @@ export interface HouseDriver {
   pair(c: Candidate | null, proof: PairProof, signal: AbortSignal): Promise<Paired>;
   /** False: the device did not answer, and its keys are gone here all the same. */
   unpair(ref: string, signal: AbortSignal): Promise<boolean>;
+  /** Whether the key for this link or device is here, also when what it is cannot be said now. */
+  holds(ref: string): boolean;
   paired(): Paired[];
   /** What every part told last, and how each device can be reached, for `xinud` after a start. */
   states(): State[];

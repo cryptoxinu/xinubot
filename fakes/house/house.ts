@@ -58,10 +58,12 @@ export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<
   const hub = await openHub();
   const devices: MatterDevice[] = [];
   const others = announcer(hub);
+  let count = 0;
   const device: SimulatedHouse['device'] = async (name, o = {}) => {
-    const nth = devices.length + 1;
+    // Counted before it is made: two that are made at once are two, with a code of its own each.
+    const nth = ++count;
     const made = await MatterDevice.make(hub, nth, { name, ...o, memory: memoryOf(before[nth]) });
-    devices.push(made);
+    devices[nth - 1] = made;
     return made;
   };
   const addChild: SimulatedHouse['addChild'] = async (bridge, nth, room) => {

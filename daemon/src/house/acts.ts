@@ -67,8 +67,10 @@ export class Acts {
   readonly #o: ActsOptions;
   /** The newest act on each value. Only that one settles it. */
   readonly #pending = new Map<string, Pending>();
+  /** Written and not yet sent: the change that wrote them has only just committed. */
+  readonly #unsent = new Set<number>();
   readonly #ends = new Map<number, HouseActOutcome>();
-  readonly #waiting = new Map<number, ((o: HouseActOutcome) => void)[]>();
+  readonly #waiting = new Map<number, ((o: HouseActOutcome | null) => void)[]>();
   readonly #recent = new Map<string, Pick<Pending, 'cause' | 'ability' | 'value'> & { at: number }>();
   #counted: { part: string; at: number }[] = [];
 
@@ -140,6 +142,7 @@ export class Acts {
       });
     }
     // After the commit: the rows say then whether it was one.
+    for (const p of sends) this.#unsent.add(p.id);
     if (sends.length > 0) queueMicrotask(() => this.#afterCommit(sends));
     return started;
   }
@@ -154,6 +157,7 @@ export class Acts {
   }
 
   #afterCommit(sends: readonly Pending[]): void {
+    for (const p of sends) this.#unsent.delete(p.id);
     const there = this.#o
       .store()
       .readTx((r) =>
@@ -230,10 +234,14 @@ export class Acts {
     this.#waiting.delete(p.id);
   }
 
-  /** What became of a row of the log. One that is not known any more is read from the log itself. */
-  ended(id: number): Promise<HouseActOutcome> {
-    const known = this.#ends.get(id) ?? this.outcomeOf(id);
-    if (known !== null) return Promise.resolve(known);
+  /**
+   * What became of a row of the log. One that is not known any more is read from the log itself; null when it is gone from
+   * there too, with the part that it was of, and nothing is under way that could end it.
+   */
+  ended(id: number): Promise<HouseActOutcome | null> {
+    const known = this.outcomeOf(id);
+    const isUnderWay = this.#unsent.has(id) || [...this.#pending.values()].some((p) => p.id === id);
+    if (known !== null || !isUnderWay) return Promise.resolve(known);
     return new Promise((resolve) => this.#waiting.set(id, [...(this.#waiting.get(id) ?? []), resolve]));
   }
   outcomeOf(id: number): HouseActOutcome | null {

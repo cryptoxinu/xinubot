@@ -26,10 +26,14 @@ export function adopt(t: Tx, { link, devices }: Paired, o: { now: number; newId:
   for (const d of devices) putDevice(t, d, link, o);
   const parts = readParts(t);
   const own = new Set<string>(devices.map((d) => d.id));
+  // A device of no parts is one that has not said yet what it is: it takes away nothing of what was known of it.
+  const silent = new Set<string>(devices.filter((d) => d.parts.length === 0).map((d) => d.id));
   const named = new Set<string>(devices.flatMap((d) => d.parts.map((p) => p.id)));
   // A bridge says all that it has. The fabric is told of one device at a time, so it takes none of the others away.
   const gone = parts.filter((p) =>
-    own.has(p.device) ? !named.has(p.id) : link.kind === 'bridge' && p.link === link.id,
+    own.has(p.device)
+      ? !named.has(p.id) && !silent.has(p.device)
+      : link.kind === 'bridge' && p.link === link.id,
   );
   forgetParts(
     t,

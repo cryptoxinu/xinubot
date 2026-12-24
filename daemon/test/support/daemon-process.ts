@@ -10,6 +10,7 @@ const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
 export interface DaemonProcess {
   child: ChildProcess;
   helper: FakeHelper;
+  port: number;
   /** Every line the daemon logged so far. */
   lines(): string[];
   /** Resolves when a line with this event was logged. */
@@ -20,10 +21,16 @@ export interface DaemonProcess {
 /** The real daemon as a process of its own, started as Xinu Host does it: one end of a socket pair is descriptor 3. */
 export async function startDaemon(
   t: TestContext,
-  o: { data: string; helper?: Omit<FakeHelperOptions, 'stream'>; main?: string; env?: NodeJS.ProcessEnv },
+  o: {
+    data: string;
+    helper?: Omit<FakeHelperOptions, 'stream'>;
+    main?: string;
+    env?: NodeJS.ProcessEnv;
+    port?: number;
+  },
 ): Promise<DaemonProcess> {
-  const port = String(await freePort());
-  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', port], {
+  const port = o.port ?? (await freePort());
+  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', String(port)], {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
   });
@@ -40,7 +47,7 @@ export async function startDaemon(
     child.once('close', (code, signal) => resolve({ code, signal })),
   );
   return {
-    ...{ child, helper, lines, ended },
+    ...{ child, helper, port, lines, ended },
     logged(event) {
       return new Promise((resolve, reject) => {
         const look = (): void => {

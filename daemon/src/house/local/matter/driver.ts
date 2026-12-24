@@ -48,6 +48,7 @@ import {
   aboutOf,
   askOf,
   describePart,
+  pressOf,
   roomOf,
   thingsOf,
   toldBy,
@@ -58,6 +59,8 @@ import { MatterStorage } from './storage.ts';
 /** The clusters that say what a device is and not what it does. */
 const WHAT_IT_IS = new Set(['descriptor', 'parts', 'basicInformation', 'bridgedDeviceBasicInformation']);
 const SETTLE_MS = 100;
+/** One that lists an endpoint and says nothing of it, and nothing at all for so long, is taken as it is. */
+const WHOLE_MS = 10_000;
 /** What other apps show as the name of this controller. */
 const LABEL = 'Xinu Bot';
 const FABRIC = 'fabric';
@@ -100,7 +103,8 @@ interface Asked {
 interface NodeHere {
   id: string;
   node: ClientNode;
-  paired: Paired;
+  /** Null until it is known what it is: after a crash that is only when the device has spoken. */
+  paired: Paired | null;
   parts: Map<string, PartHere>;
   /** The devices of a bridge that the bridge itself does not reach. */
   gone: Set<string>;
@@ -108,6 +112,8 @@ interface NodeHere {
   since: number;
   /** What it is, or what it tells, has changed and is looked at in a moment. */
   isStale?: boolean;
+  /** How often it has been another than it was. */
+  turns: number;
   isDirty?: boolean;
   timers: Set<{ cancel(): void }>;
   off: () => void;
@@ -259,15 +265,14 @@ export class MatterDriver implements HouseDriver {
       throw new HouseError(whyNot(e, isCodeRight));
     }
     const here = this.#adopt(node);
+    const paired = (here.paired ??= this.#describe(here.id, node, here.parts, here.gone));
     await this.#storage?.flush();
     this.#tellAll(here);
-    return here.paired;
+    return paired;
   }
 
   async unpair(ref: string, signal: AbortSignal): Promise<boolean> {
-    const nodes = [...this.#nodes].filter(([, n]) =>
-      n.paired.link.id === ref ? true : n.paired.devices.some((d) => d.id === ref),
-    );
+    const nodes = this.#nodesOf(ref);
     if (nodes.length === 0) throw new HouseError('not_known');
     let answered = true;
     for (const [id, here] of nodes) {
@@ -286,6 +291,13 @@ export class MatterDriver implements HouseDriver {
     else await this.#storage?.flush();
     return answered;
   }
+  holds = (ref: string): boolean => this.#nodesOf(ref).length > 0;
+  /** By the ids that were given out, not by what is known now: also one that has not spoken since a crash can be left. */
+  #nodesOf(ref: string): [string, NodeHere][] {
+    const { things } = this.#o;
+    const isFabric = things.holds(FABRIC, ref);
+    return [...this.#nodes].filter(([id]) => (isFabric ? !things.isBridge(id) : things.holds(id, ref)));
+  }
   /** With the last device our fabric is one of nobody: a new one is made at the next adding, and no key is kept. */
   async #forgetFabric(): Promise<void> {
     const controller = await this.#controller?.catch(() => null);
@@ -296,7 +308,7 @@ export class MatterDriver implements HouseDriver {
     this.#o.things.forget(FABRIC);
   }
 
-  paired = (): Paired[] => [...this.#nodes.values()].map((n) => n.paired);
+  paired = (): Paired[] => [...this.#nodes.values()].flatMap((n) => n.paired ?? []);
 
   // What a device is, tells and does.
 
@@ -312,7 +324,7 @@ export class MatterDriver implements HouseDriver {
     network.subscriptionStatusChanged.on(active);
     const here: NodeHere = {
       ...{ id, node, parts: new Map(), gone: new Set(), reach: 'ok', since: this.#o.clock.now() },
-      ...{ paired: this.#describe(id, node, new Map(), new Set()), timers: new Set() },
+      ...{ paired: null, turns: 0, timers: new Set() },
       off: () => {
         network.subscriptionAlive.off(alive);
         network.subscriptionStatusChanged.off(active);
@@ -320,7 +332,7 @@ export class MatterDriver implements HouseDriver {
       },
     };
     this.#nodes.set(id, here);
-    here.paired = this.#describe(id, node, here.parts, here.gone);
+    if (isWhole(node)) here.paired = this.#describe(id, node, here.parts, here.gone);
     // What was there before a start is old until the device has spoken again.
     if (!node.lifecycle.isOnline) here.reach = 'no_answer';
     return here;
@@ -392,23 +404,35 @@ export class MatterDriver implements HouseDriver {
     });
   }
 
-  /** Its endpoints are others now: something came or went behind a bridge. They arrive one by one, so it waits a little. */
+  /**
+   * Its endpoints are others now: something came or went behind a bridge. They arrive one by one, so it waits until all
+   * that are listed are there. What is told of half a device would take the other half, and its names, from the house.
+   */
   #isOther(here: NodeHere): void {
+    here.turns += 1;
     if (here.isStale === true) return;
     here.isStale = true;
-    this.#later(here, SETTLE_MS, () => {
-      here.isStale = false;
+    const look = (): void => {
       this.#redescribe(here);
       this.#tellAll(here);
+    };
+    this.#later(here, SETTLE_MS, () => {
+      here.isStale = false;
+      if (isWhole(here.node)) return look();
+      const { turns } = here;
+      this.#later(here, WHOLE_MS, () => {
+        if (here.turns === turns) look();
+      });
     });
   }
 
   #redescribe(here: NodeHere): void {
-    const [before, gone] = [JSON.stringify(here.paired), new Set(here.gone)];
-    here.paired = this.#describe(here.id, here.node, here.parts, here.gone);
-    if (JSON.stringify(here.paired) !== before) this.#sinks?.paired(here.paired);
-    for (const d of here.paired.devices)
-      if (gone.has(d.id) !== here.gone.has(d.id)) this.#sinks?.reach(this.#reachOf(here, d.id));
+    const [before, gone] = [here.paired, new Set(here.gone)];
+    const paired = (here.paired = this.#describe(here.id, here.node, here.parts, here.gone));
+    if (JSON.stringify(paired) !== JSON.stringify(before)) this.#sinks?.paired(paired);
+    for (const d of paired.devices)
+      if (before === null || gone.has(d.id) !== here.gone.has(d.id))
+        this.#sinks?.reach(this.#reachOf(here, d.id));
   }
 
   #tellAll(here: NodeHere): void {
@@ -439,17 +463,7 @@ export class MatterDriver implements HouseDriver {
       p.thing.endpoints.some((e) => e.number === endpoint.number),
     );
     if (part === undefined) return;
-    const count = (payload as { totalNumberOfPressesCounted?: number } | undefined)
-      ?.totalNumberOfPressesCounted;
-    const name = event.toLowerCase();
-    const press =
-      name === 'longpress'
-        ? 'long'
-        : name === 'multipresscomplete'
-          ? count === 2
-            ? 'double'
-            : 'single'
-          : null;
+    const press = pressOf(viewOf(endpoint), event, payload);
     if (press !== null) this.#sinks?.tell(this.#state(part[0], 'sensor', { press }, 'told'), 'switch');
   }
 
@@ -470,7 +484,7 @@ export class MatterDriver implements HouseDriver {
     if (here.reach === state) return;
     here.reach = state;
     here.since = this.#o.clock.now();
-    for (const d of here.paired.devices) this.#sinks?.reach(this.#reachOf(here, d.id));
+    for (const d of here.paired?.devices ?? []) this.#sinks?.reach(this.#reachOf(here, d.id));
   }
 
   /**
@@ -602,7 +616,7 @@ export class MatterDriver implements HouseDriver {
     );
   }
   reaches = (): Reach[] =>
-    [...this.#nodes.values()].flatMap((h) => h.paired.devices.map((d) => this.#reachOf(h, d.id)));
+    [...this.#nodes.values()].flatMap((h) => (h.paired?.devices ?? []).map((d) => this.#reachOf(h, d.id)));
 }
 
 const battery = (e: View): boolean => typeof e.state('powerSource')?.['batPercentRemaining'] === 'number';
@@ -615,6 +629,15 @@ const viewOf = (e: Endpoint): View => ({
   },
   state: (cluster) => e.maybeStateOf(cluster),
 });
+/** Whether all is there of what it says that it has. The root lists every endpoint, also those behind a bridge. */
+function isWhole(node: ClientNode): boolean {
+  const listed = viewOf(node).state('descriptor')?.['partsList'];
+  if (!Array.isArray(listed) || listed.length === 0) return false;
+  const there = new Set(
+    [...node.endpoints].filter((e) => viewOf(e).types.length > 0).map((e) => Number(e.number)),
+  );
+  return listed.every((n) => there.has(Number(n)));
+}
 const below = (e: Endpoint): Endpoint[] => [...e.parts].flatMap((p) => [p, ...below(p)]);
 
 /** A code as it is printed: eleven digits with their check digit, or the text of the square. Null for anything else. */

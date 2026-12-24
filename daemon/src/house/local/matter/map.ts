@@ -19,7 +19,16 @@ const KINDS: Readonly<Record<number, Kind>> = {
   ...{ 0x002b: 'fan', 0x002d: 'fan', 0x007a: 'fan', 0x0022: 'speaker', 0x0074: 'vacuum' },
   ...{ 0x0015: 'sensor', 0x0106: 'sensor', 0x0107: 'sensor', 0x0302: 'sensor', 0x0307: 'sensor' },
   ...{ 0x0076: 'sensor', 0x0043: 'sensor', 0x0041: 'sensor', 0x0044: 'sensor', 0x002c: 'sensor' },
-  ...{ 0x0042: 'valve', 0x0142: 'camera', 0x0143: 'camera', 0x0144: 'camera' },
+  // What sees or hears is a tile and tells what its sensors tell; no picture and no sound is asked for (SEC-443).
+  ...{
+    0x0042: 'valve',
+    0x0140: 'camera',
+    0x0142: 'camera',
+    0x0143: 'camera',
+    0x0144: 'camera',
+    0x0145: 'camera',
+  },
+  ...{ 0x0141: 'switch', 0x0148: 'switch' },
   ...{ 0x0077: 'cooker', 0x0078: 'cooker', 0x0079: 'cooker', 0x007b: 'cooker' },
 };
 /** Endpoints that carry something for the others and are no thing by themselves. */
@@ -222,7 +231,8 @@ export function thingsOf(endpoints: readonly View[]): Thing[] {
 export function abilitiesOf(t: Thing): Ability[] {
   const found = new Set<Ability>();
   for (const [ability] of valuesOf(t)) found.add(ability);
-  if (t.endpoints[0]?.types.includes(0x000f) === true) found.add('sensor');
+  // A button is no state, so nothing of it is there before it is pressed.
+  if (t.endpoints.some((e) => e.state('switch') !== undefined)) found.add('sensor');
   // The volume of a speaker is its level, and nothing plays on one that only knows its volume.
   return [...found];
 }
@@ -246,6 +256,18 @@ export function toldBy(t: Thing): Told {
     if (isTold(ability, whole)) told[ability] = whole;
   }
   return told;
+}
+
+/** A press of a button, by the event that ends it: each device sends only those that it has. */
+export function pressOf(e: View, event: string, payload: unknown): 'single' | 'double' | 'long' | null {
+  const c = e.state('switch') ?? {};
+  const count = (payload as { totalNumberOfPressesCounted?: number } | undefined)
+    ?.totalNumberOfPressesCounted;
+  if (event === 'LongPress') return 'long';
+  if (event === 'MultiPressComplete') return count === 2 ? 'double' : 'single';
+  if (has(c, 'momentarySwitchMultiPress')) return null;
+  // One that counts nothing says that it was let go, and a plain doorbell only that it was pressed.
+  return event === (has(c, 'momentarySwitchRelease') ? 'ShortRelease' : 'InitialPress') ? 'single' : null;
 }
 
 const LABELS = ['fixedLabel', 'userLabel'];

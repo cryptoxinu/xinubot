@@ -230,7 +230,8 @@ export class House {
   }
   /** Waits until each is confirmed or given up. */
   async ended(s: Started): Promise<HouseActOutcome[]> {
-    return [...s.outcomes, ...(await Promise.all(s.rows.map((r) => this.acts.ended(r.id))))];
+    const ended = await Promise.all(s.rows.map((r) => this.acts.ended(r.id)));
+    return [...s.outcomes, ...ended.flatMap((o) => o ?? [])];
   }
   answerOf(outcomes: HouseActOutcome[]): HouseActAnswer {
     const [first] = outcomes;

@@ -15,7 +15,7 @@ const everything = (d: WholeDaemon): string =>
     .concat(d.lines)
     .join('\n');
 
-test('house.daemon: the started daemon adds a lamp by its code, switches it from the phone and in a chat, and hears its switch', async (t) => {
+test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its code, switches it from the phone and in a chat, and hears its switch', async (t) => {
   const { d, home } = await withHouse(t);
   const lamp = await home.lamp('Desk lamp');
   const thread = await d.thread();

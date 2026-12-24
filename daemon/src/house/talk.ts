@@ -87,7 +87,7 @@ export class HouseTalk {
       this.do(t, at, { targets: this.#p.house.targetsOf(t, c.group), cause, says });
       return;
     }
-    const left = leftOut(c.left.filter((l) => l.why !== 'named').map((l) => nameIn(t, l.part)));
+    const left = leftOut(c.left.map((l) => nameIn(t, l.part)));
     const { ability, value } = c;
     if (c.parts.length === 0) {
       this.#put(t, at, { line: `Nothing to do.${left}`, parts: [] });

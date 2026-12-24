@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { duplexPair } from 'node:stream';
 import { test } from 'node:test';
+import { HouseProgram } from '../../src/house/local/program.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { lines } from './support/program.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { type FakeDriver, HUB, fakeHouse, prt } from './support/fake-house.ts';
+import { FABRIC, FakeDriver, HUB, NO_DIALER, fakeHouse, prt } from './support/fake-house.ts';
 
 const lamp = (d: FakeDriver): unknown =>
   d.has(1, { name: 'Big lamp', kind: 'light', told: { power: 'off', level: 40 } });
@@ -209,6 +213,31 @@ test('house.state: an act that a crash cut off is over, and the part is what it 
   assert.equal(h.log_().at(-1)?.['result'], 'no_answer');
 });
 
+test('house.state: a device that says of itself that it has no parts takes none away, nor what the owner called them', async (t) => {
+  const h = await fakeHouse(t, { has: lamp });
+  h.store.tx((x) => x.prepare("UPDATE house_parts SET name = 'Reading lamp', name_by = 'owner'").run([]));
+  const known = h.driver.parts.get(prt(1));
+  h.driver.parts.delete(prt(1));
+  h.driver.says(FABRIC);
+  await h.clock.advance(10);
+  assert.equal(h.part(1)?.name, 'Reading lamp');
+  if (known !== undefined) h.driver.parts.set(prt(1), known);
+  h.driver.says(FABRIC);
+  await h.clock.advance(10);
+  assert.equal(h.part(1)?.name, 'Reading lamp');
+});
+
+test('house.state: who waits for an act whose part is gone does not wait for ever', async (t) => {
+  const h = await fakeHouse(t, { has: lamp });
+  const tap = h.act(1, 'power', 'on');
+  assert.equal((await h.house.ended(tap))[0]?.result, 'confirmed');
+  h.store.tx((x) => h.house.forget(x, prt(1).replace('prt', 'dev')));
+  assert.equal(h.log_().length, 0);
+  // As after a restart: nothing of it is held any more.
+  const { acts } = h.make();
+  assert.equal(await acts.ended(tap.rows[0]?.id ?? 0), null);
+});
+
 test('house.state: an act whose transaction is taken back is never sent', async (t) => {
   const h = await fakeHouse(t, { has: lamp });
   h.driver.asked.length = 0;
@@ -222,6 +251,18 @@ test('house.state: an act whose transaction is taken back is never sent', async 
   assert.deepEqual(h.driver.asked, []);
   assert.throws(() => h.act(9, 'power', 'on'), codeIs('invalid_argument'));
   assert.throws(() => h.act(1, 'cover', 3), codeIs('invalid_argument'));
+});
+
+test('house.model: a driver that offers an ability outside the list is refused at registration', (t) => {
+  const clock = new FakeClock();
+  const driver = Object.assign(new FakeDriver(clock), { abilities: ['power', 'teleport'] });
+  const [stream] = duplexPair();
+  t.after(() => stream.destroy());
+  const signs = { open: () => () => undefined, ask: () => undefined };
+  const make = (d: FakeDriver) =>
+    new HouseProgram({ stream, dialer: NO_DIALER, signs, drivers: [d], clock, log: lines() });
+  assert.throws(() => make(driver), /not in the list/);
+  assert.ok(make(new FakeDriver(clock)));
 });
 
 test('house.model: what comes and goes behind a bridge comes and goes here, and what he set himself stays', async (t) => {

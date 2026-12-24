@@ -79,7 +79,13 @@ export function mountHouse(o: {
     },
     present: (_, { outcomes, rows }) => {
       const ended = rows.flatMap((id) => house().acts.outcomeOf(id) ?? []);
-      return house().answerOf([...outcomes, ...ended]) satisfies HouseActAnswer as unknown as JsonObject;
+      const all = [...outcomes, ...ended];
+      // The part went, and what was written of the tap went with it: nobody can say that it was done.
+      const answer: HouseActAnswer =
+        all.length === 0 && rows.length > 0
+          ? { outcomes: [], code: 'house_no_answer' }
+          : house().answerOf(all);
+      return answer as unknown as JsonObject;
     },
   });
 

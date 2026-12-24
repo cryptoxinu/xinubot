@@ -55,6 +55,13 @@ export class Things {
     }
     return parts[name];
   }
+  /** Whether this id was given to the owner's link or to a device of it. */
+  holds(owner: string, id: string): boolean {
+    const known = this.#known[owner];
+    return known !== undefined && (known.link === id || Object.values<string>(known.devices).includes(id));
+  }
+  /** A bridge is a link by itself. */
+  isBridge = (owner: string): boolean => this.#known[owner]?.link !== undefined;
   /** A thing that is removed and added again is a new one. */
   forget(owner: string): void {
     if (this.#known[owner] === undefined) return;

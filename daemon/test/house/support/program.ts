@@ -41,8 +41,8 @@ export interface Running {
     name: E,
     is?: (e: Extract<HouseEvent, { event: E }>) => boolean,
   ): Promise<Extract<HouseEvent, { event: E }>>;
-  /** Ends the program and starts it again with what it had stored. */
-  restart(): Promise<void>;
+  /** Ends the program and starts it again with what it had stored. `meanwhile` can spoil that first. */
+  restart(meanwhile?: () => void | Promise<void>): Promise<void>;
 }
 
 /** The program of the house as it runs, in this process, against a simulated house on the loopback interface. */
@@ -83,8 +83,9 @@ export async function runningHouse(t: TestContext): Promise<Running> {
       await until(() => find() !== undefined, `the event ${name}`);
       return find() as never;
     },
-    async restart() {
+    async restart(meanwhile) {
       await program.stop();
+      await meanwhile?.();
       events.length = 0;
       await start();
     },
