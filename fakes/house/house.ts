@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { MemoryStorageDriver, type SupportedStorageTypes, fromJson, toJson } from '@matter/general';
 import type { Endpoint } from '@matter/node';
 import { BridgedDeviceBasicInformationServer } from '@matter/node/behaviors/bridged-device-basic-information';
 import { FixedLabelServer } from '@matter/node/behaviors/fixed-label';
@@ -8,7 +10,7 @@ import { AggregatorEndpoint } from '@matter/node/endpoints/aggregator';
 import { BridgedNodeEndpoint } from '@matter/node/endpoints/bridged-node';
 import { type Announcer, announcer } from './announce.ts';
 import { type Hub, openHub } from './hub.ts';
-import { MatterDevice, quietMatter } from './matter.ts';
+import { MatterDevice, type Memory, quietMatter } from './matter.ts';
 
 /** A lamp that says yes and does nothing. */
 class LyingOnOff extends OnOffServer {
@@ -30,14 +32,35 @@ export interface SimulatedHouse {
   close(): Promise<void>;
 }
 
-/** A house on the loopback interface (rule 105). Every device of it is a program here and none is a thing. */
-export async function simulatedHouse(): Promise<SimulatedHouse> {
+type Kept = Record<string, Record<string, SupportedStorageTypes>>;
+function kept(path: string | undefined): Record<string, Kept> {
+  if (path === undefined || !existsSync(path)) return {};
+  const read: unknown = fromJson(readFileSync(path, 'utf8'));
+  return read as Record<string, Kept>;
+}
+function memoryOf(k: Kept = {}): Memory {
+  const memory: Memory = new Map<string, MemoryStorageDriver>();
+  for (const [name, data] of Object.entries(k)) {
+    const space = new MemoryStorageDriver(data as never);
+    space.initialize();
+    memory.set(name, space);
+  }
+  return memory;
+}
+
+/**
+ * A house on the loopback interface (rule 105). Every device of it is a program here and none is a thing. `keep`: the file
+ * in which its devices remember over a restart of the house who has added them.
+ */
+export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<SimulatedHouse> {
   quietMatter();
+  const before = kept(keep);
   const hub = await openHub();
   const devices: MatterDevice[] = [];
   const others = announcer(hub);
   const device: SimulatedHouse['device'] = async (name, o = {}) => {
-    const made = await MatterDevice.make(hub, devices.length + 1, { name, ...o });
+    const nth = devices.length + 1;
+    const made = await MatterDevice.make(hub, nth, { name, ...o, memory: memoryOf(before[nth]) });
     devices.push(made);
     return made;
   };
@@ -77,6 +100,12 @@ export async function simulatedHouse(): Promise<SimulatedHouse> {
     },
     async close() {
       await Promise.all(devices.map((d) => d.close()));
+      const all = devices.map((d, i) => [
+        String(i + 1),
+        Object.fromEntries([...d.memory].map(([name, space]) => [name, space.data])),
+      ]);
+      if (keep !== undefined)
+        writeFileSync(keep, toJson(Object.fromEntries(all) as SupportedStorageTypes), { mode: 0o600 });
       await others.close();
       await hub.close();
     },

@@ -114,6 +114,9 @@ export class MatterDriver implements HouseDriver {
   #sinks: Sinks | null = null;
   #storage: MatterStorage | null = null;
   #controller: Promise<ServerNode> | null = null;
+  /** Addings under way. While there is one the controller stays. */
+  #adding = 0;
+  #forgetting: Promise<void> = Promise.resolve();
   /** The name of our fabric in what a device announces. */
   #fabric: string | null = null;
 
@@ -219,6 +222,15 @@ export class MatterDriver implements HouseDriver {
   async pair(_: Candidate | null, proof: PairProof, signal: AbortSignal): Promise<Paired> {
     const code = 'code' in proof ? codeOf(proof.code) : null;
     if (code === null) throw new HouseError('wrong_code');
+    this.#adding += 1;
+    try {
+      await this.#forgetting;
+      return await this.#add(code, signal);
+    } finally {
+      this.#adding -= 1;
+    }
+  }
+  async #add(code: Code, signal: AbortSignal): Promise<Paired> {
     const controller = await this.#open();
     let node: ClientNode;
     let isCodeRight = false;
@@ -257,8 +269,18 @@ export class MatterDriver implements HouseDriver {
       }
       this.#o.things.forget(id);
     }
-    await this.#storage?.flush();
+    if (this.#nodes.size === 0 && this.#adding === 0) await (this.#forgetting = this.#forgetFabric());
+    else await this.#storage?.flush();
     return answered;
+  }
+  /** With the last device our fabric is one of nobody: a new one is made at the next adding, and no key is kept. */
+  async #forgetFabric(): Promise<void> {
+    const controller = await this.#controller?.catch(() => null);
+    this.#controller = null;
+    this.#fabric = null;
+    await controller?.close();
+    await this.#storage?.forget();
+    this.#o.things.forget(FABRIC);
   }
 
   paired = (): Paired[] => [...this.#nodes.values()].map((n) => n.paired);
@@ -558,7 +580,8 @@ const viewOf = (e: Endpoint): View => ({
 const below = (e: Endpoint): Endpoint[] => [...e.parts].flatMap((p) => [p, ...below(p)]);
 
 /** A code as it is printed: eleven digits with their check digit, or the text of the square. Null for anything else. */
-function codeOf(given: string): { pairingCode: string } | { passcode: number; discriminator: number } | null {
+type Code = { pairingCode: string } | { passcode: number; discriminator: number };
+function codeOf(given: string): Code | null {
   const text = given.trim();
   try {
     if (/^MT:/i.test(text)) {

@@ -61,6 +61,8 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 export interface WholeDaemon {
   host: Host;
   store: OpenedStore;
+  /** Its data folder. */
+  root: string;
   port: number;
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
@@ -176,7 +178,7 @@ export async function wholeDaemon(
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ host, store, port, script, server, lines, phone, rows },
+    ...{ host, store, root, port, script, server, lines, phone, rows },
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;

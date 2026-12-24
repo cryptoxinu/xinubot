@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MemoryStorageDriver, type SupportedStorageTypes, fromJson, toJson } from '@matter/general';
 import type { Clock } from '../../../ports.ts';
@@ -36,7 +36,7 @@ export class MatterStorage {
     const s = new MatterStorage(o);
     const secret = await o.secrets.secretRead(FABRIC_SECRET);
     // Without the keys nothing here is of use, so what a file still says is not believed.
-    if (secret === null) return s;
+    if (secret === null || secret.byteLength === 0) return s;
     const keys = Buffer.from(secret).toString('utf8');
     const plain = readOr(join(o.dir, FILE), '{}');
     for (const text of [plain, keys])
@@ -89,6 +89,18 @@ export class MatterStorage {
 
   async close(): Promise<void> {
     await this.flush();
+  }
+
+  /** Our controller is with no device any more: its keys and all that it knew go. */
+  async forget(): Promise<void> {
+    this.#timer?.cancel();
+    this.#timer = null;
+    await this.#writing.catch(() => undefined);
+    this.#spaces.clear();
+    // What nothing is written as: else the end of the program would write it.
+    this.#written = { plain: '{}', secret: '{}' };
+    rmSync(join(this.#o.dir, FILE), { force: true });
+    await this.#o.secrets.secretStore(FABRIC_SECRET, new Uint8Array());
   }
 }
 

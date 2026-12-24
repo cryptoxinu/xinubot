@@ -1,5 +1,6 @@
 import { type Socket as UdpSocket, createSocket } from 'node:dgram';
-import { connect } from 'node:net';
+import { Socket, connect } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Datagram, DatagramSocket, LocalDialer, LocalStream } from '../ports.ts';
@@ -145,3 +146,6 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
     own: () => ['127.0.0.1', '::1'],
   };
 }
+
+/** An end of a socket pair that whoever started this program left here. It reaches that program and nothing else. */
+export const inherited = (fd: number): Duplex => new Socket({ fd, readable: true, writable: true });

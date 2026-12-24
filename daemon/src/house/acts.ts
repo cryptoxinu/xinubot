@@ -17,6 +17,7 @@ export const CONFIRM_MS = 3_000;
 const DEVICE_MS = 2_700;
 /** What one act moves besides comes within this: a lamp that is switched on tells its level too. */
 const FOLLOWS_MS = 3_000;
+const STEADY: readonly Ability[] = ['power', 'lock', 'mode'];
 const MINUTE = 60_000;
 /** For bots and rules (R-478, point 6). The owner's own finger is not counted. */
 const MOST = { part: 30, house: 120 } as const;
@@ -68,7 +69,7 @@ export class Acts {
   readonly #pending = new Map<string, Pending>();
   readonly #ends = new Map<number, HouseActOutcome>();
   readonly #waiting = new Map<number, ((o: HouseActOutcome) => void)[]>();
-  readonly #recent = new Map<string, { cause: Cause; at: number }>();
+  readonly #recent = new Map<string, Pick<Pending, 'cause' | 'ability' | 'value'> & { at: number }>();
   #counted: { part: string; at: number }[] = [];
 
   constructor(o: ActsOptions) {
@@ -164,7 +165,8 @@ export class Acts {
       // The newer wish is the one that counts. The older is over, and what becomes of the part is the newer one's.
       if (older !== undefined) this.#end(older, 'confirmed');
       this.#pending.set(at, p);
-      this.#recent.set(p.part, { cause: p.cause, at: this.#o.clock.now() });
+      const { cause, ability, value } = p;
+      this.#recent.set(p.part, { cause, ability, value, at: this.#o.clock.now() });
       p.timer = this.#o.clock.setTimer(CONFIRM_MS, () => this.#settle(p, 'no_answer'));
       void this.#send(p);
     }
@@ -262,7 +264,12 @@ export class Acts {
     }
     if (!isPress(s) && !isNews(ability, before, value, at)) return;
     const recent = this.#recent.get(s.part);
-    const follows = by === undefined && recent !== undefined && at - recent.at <= FOLLOWS_MS;
+    // What is on or off, locked or not, does not move on by itself: another value than was asked is another hand's.
+    const isOther =
+      recent?.ability === ability &&
+      STEADY.includes(ability) &&
+      !isWhatWasAsked(ability, recent.value, value);
+    const follows = by === undefined && recent !== undefined && !isOther && at - recent.at <= FOLLOWS_MS;
     const cause: Cause = follows && ability !== 'sensor' ? recent.cause : (by ?? 'switch');
     writeState(t, s.part, { ability, value, at, source: s.source });
     writeLog(t, { part: s.part, ability, from: before?.value ?? null, to: value, cause, result: 'told', at });

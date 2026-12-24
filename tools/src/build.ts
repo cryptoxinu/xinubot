@@ -9,6 +9,7 @@ import { ROOT, isMain } from './lib.ts';
 const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
 ];
 
@@ -53,8 +54,8 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         target: 'node26',
         logLevel: 'warning',
         banner: { js: REQUIRE },
-        // The named places where a test stops the process are not in what the owner runs.
-        dropLabels: o.kind === 'release' ? ['FAULT'] : [],
+        // What the owner runs has no named places where a test stops the process, and no simulated house.
+        dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),

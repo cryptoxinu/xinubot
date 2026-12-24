@@ -67,7 +67,8 @@ export class Keeper {
     this.#mark = await this.#o.host.mark();
     this.#begun = true;
     if (this.place !== 'here') this.#o.onDown('away');
-    await this.settle();
+    // Nobody waits for the program here: what it is asked for waits for it, and the rest is shown without it.
+    void this.settle();
   }
   async end(): Promise<void> {
     this.#begun = false;
@@ -79,15 +80,15 @@ export class Keeper {
   get mark(): string | null {
     return this.#mark?.mark ?? null;
   }
-  /** `unknown`: no network was ever called home, or the host says nothing of the one it is in. */
+  /** `unknown`: no network was ever called home, or it has not begun and nobody has said yet where this is. */
   get place(): Place {
     const marks = this.#o.marks();
-    if (marks.length === 0) return 'unknown';
+    if (!this.#begun || marks.length === 0) return 'unknown';
     return this.#mark !== null && marks.includes(this.#mark.mark) ? 'here' : 'away';
   }
   /** For an act: only `here` can one be sent. */
   get reach(): 'here' | 'away' | 'lost' {
-    if (this.place !== 'here') return 'away';
+    if (this.place === 'away') return 'away';
     return this.#client === null ? 'lost' : 'here';
   }
   get isReconnecting(): boolean {

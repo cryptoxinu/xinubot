@@ -67,7 +67,8 @@ function spacesOfPath(
   const space = spaceOf(path) ?? /^bots\/[^/]+\/memory\/([^/]+)\//.exec(path)?.[1];
   if (space !== undefined) return [space];
   const bot = botOf(path);
-  if (bot === null) return null;
+  // The house is in the space that is his own (R-460).
+  if (bot === null) return path.startsWith('house/') ? ['personal'] : null;
   const works = o.roster.find(r, bot)?.rights.spaces ?? ofNew ?? null;
   const ofOne = works === null || works.length < 2 ? works : [];
   const kind = kindOf(path);

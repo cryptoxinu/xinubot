@@ -13,25 +13,30 @@ import { Endpoint, type EndpointType, ServerNode } from '@matter/node';
 import type { Hub } from './hub.ts';
 import { DeviceNetwork, type Manners } from './net.ts';
 
+export type Memory = Map<string, MemoryStorageDriver>;
+
 /** A device of the library's own simulator, with the two things that matter about it: what it is and how it answers. */
 export class MatterDevice {
   readonly name: string;
   readonly manners: Manners;
   readonly node: ServerNode;
   readonly host: string;
+  /** What it has in its own memory: who controls it, and what it is set to. */
+  readonly memory: Memory;
   readonly #children = new Map<string, Endpoint>();
 
-  private constructor(o: { name: string; manners: Manners; node: ServerNode; host: string }) {
+  private constructor(o: { name: string; manners: Manners; node: ServerNode; host: string; memory: Memory }) {
     this.name = o.name;
     this.manners = o.manners;
     this.node = o.node;
     this.host = o.host;
+    this.memory = o.memory;
   }
 
   static async make(
     hub: Hub,
     nth: number,
-    o: { name: string; maker?: string; delayMs?: number },
+    o: { name: string; maker?: string; delayMs?: number; memory?: Memory },
   ): Promise<MatterDevice> {
     const hex = nth.toString(16).padStart(4, '0');
     const mac = `02:00:00:00:${hex.slice(0, 2)}:${hex.slice(2)}`;
@@ -42,7 +47,7 @@ export class MatterDevice {
     env.set(Crypto, crypto);
     env.set(Network, new DeviceNetwork(hub, mac, manners));
     const service = new StorageService(env);
-    const spaces = new Map<string, MemoryStorageDriver>();
+    const spaces: Memory = o.memory ?? new Map<string, MemoryStorageDriver>();
     service.registerDriver({
       id: 'memory',
       create({ namespace }) {
@@ -66,7 +71,7 @@ export class MatterDevice {
       name: o.name,
       manners,
       node,
-      host: `${mac.replaceAll(':', '').toUpperCase()}0000`,
+      ...{ host: `${mac.replaceAll(':', '').toUpperCase()}0000`, memory: spaces },
     });
   }
 

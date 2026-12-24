@@ -256,6 +256,7 @@ export async function fakeHouse(
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));
   await house.begin();
+  await house.keeper.settle();
   // What is there from the start was added before.
   if (driver.parts.size > 0) {
     await house.find();

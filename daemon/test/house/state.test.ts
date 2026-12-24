@@ -158,6 +158,10 @@ test('house.state: a change that nobody here made has the cause "switch", and wh
   h.driver.tells(1, 'level', 0);
   await h.clock.advance(1);
   assert.equal(h.log_().at(-1)?.['cause'], 'you:dev_1');
+  // Somebody is at the wall a moment after his tap: that is not his tap.
+  h.driver.tells(1, 'power', 'on');
+  await h.clock.advance(1);
+  assert.deepEqual([h.log_().at(-1)?.['value_to'], h.log_().at(-1)?.['cause']], ['"on"', 'switch']);
   await h.clock.advance(4_000);
   h.driver.tells(1, 'level', 70, 'maker');
   await h.clock.advance(1);

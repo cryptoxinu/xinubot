@@ -185,8 +185,10 @@ export class House {
       if (isAway) return words.NEVER_HOME;
       return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
     }
-    if (this.keeper.place !== 'here') return words.NOT_HOME;
-    return this.keeper.isReconnecting ? words.RECONNECTING : words.sentence(parts, on);
+    if (isAway) return words.NOT_HOME;
+    return this.keeper.place === 'unknown' || this.keeper.isReconnecting
+      ? words.RECONNECTING
+      : words.sentence(parts, on);
   }
 
   /** Rule 21: for a screen that opens, and for no other reason. */
