@@ -25,7 +25,7 @@ struct Composer: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       if let problem = model.problem {
-        Text(problem).font(Letters.note).foregroundStyle(Tint.bad)
+        Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
       GlassEffectContainer(spacing: Space.s) {
@@ -37,7 +37,7 @@ struct Composer: View {
     }
     .padding(.horizontal, Space.m)
     .padding(.bottom, Space.s)
-    .frame(maxWidth: Size.reading + Space.xxl)
+    .frame(maxWidth: Size.column + Space.xxl)
     .frame(maxWidth: .infinity)
     .photosPicker(
       isPresented: $picksPhotos, selection: $photos, maxSelectionCount: 10, matching: .images
@@ -61,7 +61,7 @@ struct Composer: View {
       Button("Photo", systemImage: "photo") { picksPhotos = true }
       Button("File", systemImage: "doc") { picksFiles = true }
     } label: {
-      IconLabel("Add", "plus", font: Letters.symbol)
+      RoundLabel("Add", "plus", place: .flat)
     }
     .buttonStyle(.plain)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -79,7 +79,7 @@ struct Composer: View {
         )
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text("Message \(botName)").foregroundStyle(Tint.quiet).allowsHitTesting(false)
+            Text("Message \(botName)").foregroundStyle(Tint.text2).allowsHitTesting(false)
               .accessibilityHidden(true)
               .lineLimit(1)
           }
@@ -98,7 +98,8 @@ struct Composer: View {
     Button {
       if stops { Task { await model.stop() } } else { send() }
     } label: {
-      SendLabel(stops ? "Stop" : "Send", stops: stops, isReady: stops || model.canSend)
+      ComposerButton(stops ? .stop : .send, isReady: stops || model.canSend)
+        .accessibilityLabel(stops ? "Stop" : "Send")
     }
     .buttonStyle(.plain)
     .dynamicTypeSize(...DynamicTypeSize.large)
@@ -113,15 +114,15 @@ struct Composer: View {
       HStack(spacing: Space.s) {
         ForEach(model.attachments, id: \.blob) { file in
           HStack(spacing: Space.xs) {
-            Image(systemName: ShownFile(file).symbol).foregroundStyle(Tint.accent)
+            Image(systemName: ShownFile(file).symbol).foregroundStyle(Tint.ink)
               .accessibilityHidden(true)
-            Text(file.name).font(Letters.note).lineLimit(1).truncationMode(.middle)
+            Text(file.name).font(Letters.small).lineLimit(1).truncationMode(.middle)
             Button("Remove \(file.name)", systemImage: "xmark.circle.fill") { model.remove(file) }
-              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.quiet)
+              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
               .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
           }
           .padding(.leading, Space.m)
-          .background(Tint.well, in: .capsule)
+          .background(Tint.fillSoft, in: .capsule)
           .frame(maxWidth: Size.tableColumn)
         }
       }
@@ -134,18 +135,18 @@ struct Composer: View {
     Button {
       Task { if let new = await model.askInNewThread() { openThread(new) } }
     } label: {
-      Label("Ask in a new thread", systemImage: "plus.bubble").font(Letters.lineButton)
+      Label("Ask in a new thread", systemImage: "plus.bubble").font(Letters.small.semibold)
         .padding(.horizontal, Space.m).frame(minHeight: Size.touch - Space.s)
     }
-    .buttonStyle(.plain).foregroundStyle(Tint.accent)
+    .buttonStyle(.plain).foregroundStyle(Tint.ink)
     .floating(.pill)
     .accessibilityIdentifier("composer.new_thread")
   }
 
   private func offer(_ other: UnsentText) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("You also wrote this on another device").font(Letters.note).foregroundStyle(Tint.quiet)
-      Text(other.text).font(Letters.text).lineLimit(3)
+      Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
+      Text(other.text).font(Letters.second).lineLimit(3)
       HStack(spacing: Space.s) {
         QuietButton("Use this", .line, id: "composer.other.use") { model.settle(useOther: true) }
         QuietButton("Keep mine", .line, id: "composer.other.keep") {
@@ -155,7 +156,7 @@ struct Composer: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.m)
-    .ground(.block)
+    .ground(.card)
   }
 
   // MARK: Acting

@@ -63,18 +63,18 @@ private struct ApprovalRow: View {
     switch model.check {
     case .success(let approval):
       VStack(alignment: .leading, spacing: Space.s) {
-        Text(ActionWords.title(approval.content)).font(Letters.strong)
+        Text(ActionWords.title(approval.content)).font(Letters.message.semibold)
         if let line = ActionWords.brief(approval.content.target) {
-          Text(MarkedText.attributed(line)).font(Letters.text).lineLimit(2).exactly()
+          Text(MarkedText.attributed(line)).font(Letters.second).lineLimit(2).exactly()
         }
         if let words = ActionWords.excerpt(approval.payloadText) {
-          Text(MarkedText.attributed(words)).font(Letters.text).foregroundStyle(Tint.quiet)
+          Text(MarkedText.attributed(words)).font(Letters.second).foregroundStyle(Tint.text2)
             .lineLimit(3)
         }
         if !approval.earlier.isEmpty {
           NoteLine(
             symbol: "exclamationmark.triangle.fill", text: Text("An earlier copy may have gone"),
-            tint: Tint.warn)
+            tint: Tint.danger)
         }
       }
     case .failure(.payloadNeeded):
@@ -85,7 +85,7 @@ private struct ApprovalRow: View {
   }
 
   private func problem(_ words: LocalizedStringKey) -> some View {
-    NoteLine(symbol: "exclamationmark.octagon.fill", text: Text(words), tint: Tint.bad)
+    NoteLine(symbol: "exclamationmark.octagon.fill", text: Text(words), tint: Tint.danger)
   }
 }
 
@@ -114,7 +114,8 @@ public enum GrantRenewalModule: CardModule {
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("^[\(model.grants.count) permission](inflect: true) ending soon").font(Letters.strong)
+      Text("^[\(model.grants.count) permission](inflect: true) ending soon").font(
+        Letters.message.semibold)
       ForEach(Array(model.grants.enumerated()), id: \.offset) { _, grant in
         NoteLine(
           symbol: "clock.arrow.circlepath",

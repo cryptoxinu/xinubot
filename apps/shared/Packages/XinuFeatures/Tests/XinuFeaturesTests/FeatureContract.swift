@@ -50,7 +50,7 @@ import XinuCards
 
   @Test func onlyTheSheetWearsTheSealColour() throws {
     for file in try sources("XinuFeatures/Sources") where file.text.contains("Tint.seal") {
-      #expect(["SealBand.swift", "SigningSheet.swift"].contains(file.name), "\(file.name)")
+      #expect(["SealMark.swift", "SigningSheet.swift"].contains(file.name), "\(file.name)")
     }
   }
 }

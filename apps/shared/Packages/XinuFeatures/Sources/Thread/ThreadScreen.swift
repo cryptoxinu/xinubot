@@ -8,7 +8,7 @@ import XinuSync
 /// One thread with one bot.
 public struct ThreadScreen: View {
   @State private var model: ThreadModel
-  private let bot: BotFace
+  private let bot: BotLook
   private let threads: [ThreadSummary]
   private let stage: Stage
   private let workspace: Workspace
@@ -21,7 +21,7 @@ public struct ThreadScreen: View {
   @Environment(\.scenePhase) private var scenePhase
 
   public init(
-    _ id: ThreadId, bot: BotFace, threads: [ThreadSummary], stage: Stage, workspace: Workspace,
+    _ id: ThreadId, bot: BotLook, threads: [ThreadSummary], stage: Stage, workspace: Workspace,
     openThread: @escaping (ThreadId) -> Void
   ) {
     _model = State(initialValue: ThreadModel(id, workspace: workspace))
@@ -80,7 +80,7 @@ public struct ThreadScreen: View {
       .font(Letters.message)
       .padding(.horizontal, Space.l)
       .padding(.vertical, Space.m)
-      .frame(maxWidth: Size.reading + Space.xxl)
+      .frame(maxWidth: Size.column + Space.xxl)
       .frame(maxWidth: .infinity)
     }
     .scrollPosition($position)
@@ -97,7 +97,7 @@ public struct ThreadScreen: View {
     .onScrollGeometryChange(for: Edges.self) { geometry in
       Edges(
         isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
-        isAtStart: geometry.contentOffset.y < Size.reading,
+        isAtStart: geometry.contentOffset.y < Size.column,
         room: geometry.containerSize.height - geometry.contentInsets.bottom,
         length: geometry.contentSize.height)
     } action: { old, edges in
@@ -142,7 +142,7 @@ public struct ThreadScreen: View {
 
   private var toTheEnd: some View {
     Button(action: toEnd) {
-      IconLabel("Go to the end", "chevron.down")
+      RoundLabel("Go to the end", "chevron.down", place: .flat)
     }
     .buttonStyle(.plain)
     .floating(.button)
@@ -153,9 +153,9 @@ public struct ThreadScreen: View {
 
   private var empty: some View {
     VStack(spacing: Space.m) {
-      Face(bot, size: Size.faceLarge)
-      Text(bot.name).font(Letters.page)
-      Text("Write a message to begin.").font(Letters.text).foregroundStyle(Tint.quiet)
+      Avatar(bot, size: Size.Avatar.page)
+      Text(bot.name).font(Letters.title)
+      Text("Write a message to begin.").font(Letters.second).foregroundStyle(Tint.text2)
     }
     .accessibilityElement(children: .combine)
   }
@@ -167,7 +167,7 @@ public struct ThreadScreen: View {
       BotTitle(bot, line: subtitle).lineLimit(1)
         .padding(.leading, Space.xs).padding(.trailing, Space.m).padding(.vertical, Space.xs)
         // Words of the thread pass below it.
-        .floating(.title)
+        .floating(.pill)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityIdentifier("thread.title")
     }
@@ -214,7 +214,7 @@ public struct ThreadScreen: View {
 private struct TimelineRowView: View {
   let row: TimelineRow
   let model: ThreadModel
-  let bot: BotFace
+  let bot: BotLook
   let stage: Stage
   let live: LiveText?
 
@@ -240,7 +240,7 @@ private struct TimelineRowView: View {
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
-  let bot: BotFace
+  let bot: BotLook
   let stage: Stage
   @State private var isVisible = false
   @Environment(\.scenePhase) private var scenePhase

@@ -1,0 +1,269 @@
+import SwiftUI
+
+/// Side by side, and one below the other at the largest text sizes, where two columns would break every word.
+struct Abreast<Content: View>: View {
+  let alignment: VerticalAlignment
+  let spacing: CGFloat
+  @ViewBuilder let content: Content
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let layout =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
+      : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+    layout { content }
+  }
+}
+
+/// A row of a page: a picture, a name, a line, and what stands at its end.
+public struct ListRow<Picture: View, End: View>: View {
+  private let title: Text
+  private let line: Text?
+  private let picture: Picture
+  private let end: End
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  public init(
+    _ title: Text, line: Text? = nil, @ViewBuilder picture: () -> Picture,
+    @ViewBuilder end: () -> End = { EmptyView() }
+  ) {
+    self.title = title
+    self.line = line
+    self.picture = picture()
+    self.end = end()
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.card) {
+      picture
+      Abreast(alignment: .center, spacing: Space.card) {
+        VStack(alignment: .leading, spacing: 0) {
+          title.font(Letters.message.medium).foregroundStyle(Tint.ink)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+          if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        end.font(Letters.second).foregroundStyle(Tint.text2)
+      }
+    }
+    .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
+    .frame(minHeight: Size.row)
+  }
+}
+
+/// The word over a group of rows.
+public struct GroupLabel: View {
+  private let title: LocalizedStringKey
+  private let note: String?
+
+  public init(_ title: LocalizedStringKey, note: String? = nil) {
+    self.title = title
+    self.note = note
+  }
+
+  public var body: some View {
+    Abreast(alignment: .firstTextBaseline, spacing: Space.s) {
+      Text(title).font(Letters.second.semibold).accessibilityAddTraits(.isHeader)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if let note { Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.text2) }
+    }
+    .foregroundStyle(Tint.ink)
+    .padding(.horizontal, Space.page).padding(.top, Corner.menu).padding(.bottom, Space.xs)
+  }
+}
+
+/// A fact on a card or a sheet: what it is, and beside it the fact.
+public struct FactRow<Value: View>: View {
+  private let label: Text
+  private let value: Value
+  @ScaledMetric(relativeTo: .subheadline) private var width = Size.factLabel
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  public init(_ label: Text, @ViewBuilder value: () -> Value) {
+    self.label = label
+    self.value = value()
+  }
+
+  public var body: some View {
+    Abreast(alignment: .firstTextBaseline, spacing: Space.card) {
+      label.foregroundStyle(Tint.text2)
+        .frame(width: textSize.isAccessibilitySize ? nil : width, alignment: .leading)
+      value.foregroundStyle(Tint.ink).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .font(Letters.second)
+    .padding(.vertical, Corner.tile)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+public struct Hairline: View {
+  public init() {}
+  public var body: some View {
+    Rectangle().fill(Tint.hairline).frame(height: Size.line).accessibilityHidden(true)
+  }
+}
+
+/// One step of a piece of work.
+public struct StepRow: View {
+  public enum State: Sendable { case done, now, toCome }
+
+  private let text: Text
+  private let state: State
+  private let bot: BotLook
+  /// As tall as a line, so that the mark stands beside the first one.
+  @ScaledMetric(relativeTo: .callout) private var mark = Size.mark
+
+  public init(_ text: Text, _ state: State, bot: BotLook) {
+    self.text = text
+    self.state = state
+    self.bot = bot
+  }
+
+  public var body: some View {
+    HStack(alignment: .top, spacing: Space.m) {
+      Group {
+        switch state {
+        case .done:
+          Image(systemName: "checkmark").font(Letters.wordSymbol).foregroundStyle(Tint.text2)
+        case .now: Avatar(bot, state: .working, size: Size.mark)
+        case .toCome:
+          Circle().strokeBorder(Tint.faint, lineWidth: Self.ring)
+            .frame(width: Size.emptyRing, height: Size.emptyRing)
+        }
+      }
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      .frame(width: mark, height: mark)
+      .accessibilityHidden(true)
+      text.font(state == .now ? Letters.message.medium : Letters.message)
+        .foregroundStyle(state == .now ? Tint.ink : Tint.text2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityValue(state == .done ? "Done" : state == .now ? "Now" : "To come")
+  }
+
+  private static let ring: CGFloat = 1.5
+}
+
+public enum PlaceMark: Sendable { case done, working, next, needsOwner }
+
+/// One place that a task looks at, with its state in words.
+public struct PlaceRow<End: View>: View {
+  private let place: String
+  private let words: Text
+  private let mark: PlaceMark
+  private let bot: BotLook
+  private let end: End
+
+  public init(
+    _ place: String, words: Text, mark: PlaceMark, bot: BotLook,
+    @ViewBuilder end: () -> End = { EmptyView() }
+  ) {
+    self.place = place
+    self.words = words
+    self.mark = mark
+    self.bot = bot
+    self.end = end()
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.m) {
+      Group {
+        switch mark {
+        case .done: Image(systemName: "checkmark").foregroundStyle(Tint.text2)
+        case .working: Avatar(bot, state: .working, size: Size.mark)
+        case .next:
+          Circle().strokeBorder(Tint.faint, lineWidth: Size.line * 3)
+            .frame(width: Size.emptyRing, height: Size.emptyRing)
+        case .needsOwner: Image(systemName: "lock").foregroundStyle(Tint.ink)
+        }
+      }
+      .font(Letters.wordSymbol).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      .frame(minWidth: Size.mark, minHeight: Size.mark)
+      .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(verbatim: place).font(Letters.message.medium).foregroundStyle(Tint.ink)
+        words.font(mark == .needsOwner ? Letters.small.semibold : Letters.small)
+          .foregroundStyle(mark == .needsOwner ? Tint.ink : Tint.text2)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      end
+    }
+    .frame(minHeight: Self.height)
+    .accessibilityElement(children: .combine)
+  }
+
+  private static var height: CGFloat { Size.pillLarge }
+}
+
+/// One offer beside others: what it is and where it was seen, and what it costs with what comes on top.
+public struct ComparisonRow: View {
+  private let option: String
+  private let source: String
+  private let total: String
+  private let onTop: String?
+  private let isPick: Bool
+
+  public init(option: String, source: String, total: String, onTop: String?, isPick: Bool) {
+    self.option = option
+    self.source = source
+    self.total = total
+    self.onTop = onTop
+    self.isPick = isPick
+  }
+
+  public var body: some View {
+    Abreast(alignment: .top, spacing: Space.m) {
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Abreast(alignment: .center, spacing: Space.s) {
+          Text(verbatim: option).font(Letters.second.medium)
+          if isPick { Tag("Pick") }
+        }
+        Text(verbatim: source).font(Letters.small).foregroundStyle(Tint.text2)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      VStack(alignment: .trailing, spacing: Space.hair) {
+        Text(verbatim: total).font(Letters.second.semibold).monospacedDigit()
+        if let onTop { Text(verbatim: onTop).font(Letters.small).foregroundStyle(Tint.text2) }
+      }
+    }
+    .foregroundStyle(Tint.ink)
+    .padding(.vertical, Space.ten)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      [option, total, onTop, source, isPick ? "picked" : nil].compactMap(\.self)
+        .joined(separator: ", "))
+  }
+}
+
+public struct Tag: View {
+  private let title: LocalizedStringKey
+
+  public init(_ title: LocalizedStringKey) { self.title = title }
+
+  public var body: some View {
+    Text(title).font(Letters.tiny).lineLimit(1).fixedSize().foregroundStyle(Tint.onInk)
+      .padding(.horizontal, Space.s).padding(.vertical, Space.hair)
+      .background(Tint.ink, in: .capsule)
+  }
+}
+
+/// How far a piece of work is.
+public struct ProgressBar: View {
+  private let part: Double
+
+  public init(_ part: Double) { self.part = part }
+
+  public var body: some View {
+    Capsule().fill(Tint.fill).frame(height: Size.bar)
+      .overlay(alignment: .leading) {
+        GeometryReader { place in
+          Capsule().fill(Tint.ink).frame(width: place.size.width * min(1, max(0, part)))
+        }
+      }
+      .accessibilityElement()
+      .accessibilityLabel("Progress")
+      .accessibilityValue(Text(part, format: .percent.precision(.fractionLength(0))))
+  }
+}

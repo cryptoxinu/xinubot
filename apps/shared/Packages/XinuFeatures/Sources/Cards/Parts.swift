@@ -10,12 +10,12 @@ struct WrongBody: Error {}
 struct NoteLine: View {
   let symbol: String
   let text: Text
-  var tint: Color = Tint.quiet
+  var tint: Color = Tint.text2
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
       Image(systemName: symbol).foregroundStyle(tint).imageScale(.small).accessibilityHidden(true)
-      text.font(Letters.text).fixedSize(horizontal: false, vertical: true)
+      text.font(Letters.second).fixedSize(horizontal: false, vertical: true)
     }
     .accessibilityElement(children: .combine)
   }
@@ -33,8 +33,8 @@ struct FieldLine: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      Text(name).font(Letters.label).foregroundStyle(Tint.quiet)
-      Text(value).font(Letters.text).exactly().fixedSize(horizontal: false, vertical: true)
+      Text(name).font(Letters.caption).foregroundStyle(Tint.text2)
+      Text(value).font(Letters.second).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
@@ -55,15 +55,15 @@ struct DiffView: View {
         Line(line: String(line))
       }
     }
-    .clipped(to: .well)
+    .clipped(to: .field)
   }
 
   private struct Line: View {
     let line: String
 
     private var kind: (word: LocalizedStringKey?, tint: Color?) {
-      if line.hasPrefix("+") { return ("Added", Tint.good) }
-      if line.hasPrefix("-") { return ("Removed", Tint.bad) }
+      if line.hasPrefix("+") { return ("Added", Tint.text2) }
+      if line.hasPrefix("-") { return ("Removed", Tint.danger) }
       return (nil, nil)
     }
 
@@ -74,7 +74,7 @@ struct DiffView: View {
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.hair)
         .background((kind.tint ?? .clear).opacity(Fade.changedLine))
-        .background(Tint.well)
+        .background(Tint.fillSoft)
         .accessibilityLabel(
           kind.word.map { Text("\(Text($0)): \(String(line.dropFirst()))") } ?? Text(line))
     }

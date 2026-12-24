@@ -9,11 +9,11 @@ struct SigningSheet: View {
   @State private var model: SigningModel
   private let stage: Stage
   private let workspace: Workspace
-  private let bots: [BotFace]
+  private let bots: [BotLook]
   private static let end = "end"
 
   init(
-    _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotFace],
+    _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotLook],
     close: @escaping () -> Void
   ) {
     _model = State(initialValue: SigningModel(item, workspace: workspace, close: close))
@@ -33,12 +33,16 @@ struct SigningSheet: View {
         }
         .padding(.horizontal, Space.l)
         .padding(.top, Space.xl)
-        .frame(maxWidth: Size.reading, alignment: .leading)
+        .frame(maxWidth: Size.column, alignment: .leading)
         .frame(maxWidth: .infinity)
       }
       .accessibilityIdentifier("signing.sheet")
       .safeAreaInset(edge: .top, spacing: 0) {
-        SealBand(title: "Your signature") { model.dismiss() }
+        HStack {
+          SealHead(words: "Xinu Bot")
+          RoundButton("Close", "xmark", place: .flat, id: "signing.close") { model.dismiss() }
+        }
+        .padding(.leading, Space.page).background(Tint.raised)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         SigningBar(model: model) {
@@ -46,7 +50,7 @@ struct SigningSheet: View {
         }
       }
     }
-    .background(Tint.sealPage.ignoresSafeArea())
+    .background(Tint.raised.ignoresSafeArea())
     .tint(Tint.seal)
     .interactiveDismissDisabled()
     .task { await model.load() }
@@ -76,7 +80,7 @@ struct SigningSheet: View {
   }
 
   private func heading(_ text: LocalizedStringKey) -> some View {
-    Text(text).font(Letters.seal).accessibilityAddTraits(.isHeader)
+    Text(text).font(Letters.title).accessibilityAddTraits(.isHeader)
   }
 }
 
@@ -90,7 +94,7 @@ private struct OwnerContent: View {
   }
 
   var body: some View {
-    Text(OwnerWords.title(request)).font(Letters.seal)
+    Text(OwnerWords.title(request)).font(Letters.title)
       .accessibilityAddTraits(.isHeader)
     let fields = OwnerWords.fields(request)
     if !fields.isEmpty { Panel { ForEach(fields) { SignedField(field: $0) } } }
@@ -100,9 +104,9 @@ private struct OwnerContent: View {
     }
     ForEach(Array(OwnerWords.automations(request).enumerated()), id: \.offset) { _, item in
       Panel {
-        Text(MarkedText.attributed(item.slug)).font(Letters.strong)
-        Text(MarkedText.attributed("\(item.bot), version \(item.version)")).font(Letters.text)
-        Text(verbatim: item.digest).font(Letters.digest).foregroundStyle(Tint.quiet)
+        Text(MarkedText.attributed(item.slug)).font(Letters.message.semibold)
+        Text(MarkedText.attributed("\(item.bot), version \(item.version)")).font(Letters.second)
+        Text(verbatim: item.digest).font(Letters.codeSmall).foregroundStyle(Tint.text2)
       }
     }
   }
@@ -114,12 +118,12 @@ private struct DecisionContent: View {
   let approval: VerifiedApproval
   let differences: [DraftDifference]
   let stage: Stage
-  let bot: BotFace?
+  let bot: BotLook?
   let now: @Sendable () -> Date
 
   var body: some View {
     let content = approval.content
-    Text(ActionWords.title(content)).font(Letters.seal)
+    Text(ActionWords.title(content)).font(Letters.title)
       .accessibilityAddTraits(.isHeader)
     ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
       SheetWarning(Self.words(difference))
@@ -164,7 +168,7 @@ private struct DecisionContent: View {
     if let text = approval.payloadText {
       if !text.isEmpty {
         VStack(alignment: .leading, spacing: Space.s) {
-          Text("Exactly this").font(Letters.label).foregroundStyle(Tint.quiet)
+          Text("Exactly this").font(Letters.caption).foregroundStyle(Tint.text2)
           if text.hasPrefix("--- ") || text.hasPrefix("@@") {
             DiffView(diff: text)
           } else {
@@ -174,7 +178,7 @@ private struct DecisionContent: View {
           }
         }
         .padding(Space.l)
-        .ground(.signed)
+        .ground(.marked)
       }
     } else {
       SheetWarning("The content is not text and cannot be shown in full. It can only be denied.")
@@ -185,8 +189,8 @@ private struct DecisionContent: View {
     VStack(alignment: .leading, spacing: Space.s) {
       SheetWarning("An earlier copy may have gone. Signing sends it anyway.")
       ForEach(approval.earlier, id: \.id) { copy in
-        Text(Words.moment(Date(millis: copy.at), now: now())).font(Letters.note)
-          .foregroundStyle(Tint.quiet)
+        Text(Words.moment(Date(millis: copy.at), now: now())).font(Letters.small)
+          .foregroundStyle(Tint.text2)
       }
       if let card = model.item.card {
         QuietButton("Check again", .line, id: "signing.check_again") {
@@ -201,10 +205,10 @@ private struct DecisionContent: View {
 
   private var howLong: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("How long this counts").font(Letters.strong).accessibilityAddTraits(.isHeader)
+      Text("How long this counts").font(Letters.message.semibold).accessibilityAddTraits(.isHeader)
       ForEach(model.standingChoices, id: \.self) { choice in
-        ChoiceRow(
-          Text(Self.words(choice)), isChosen: model.choice == choice, on: .paper,
+        AnswerRow(
+          Text(Self.words(choice)), isPicked: model.choice == choice,
           id: "signing.choice.\(choice.rawValue)"
         ) { model.choice = choice }
       }
@@ -213,8 +217,9 @@ private struct DecisionContent: View {
 
   private func grantPanel(_ grant: GrantBody) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("The permission you would sign too").font(Letters.strong).accessibilityAddTraits(
-        .isHeader)
+      Text("The permission you would sign too").font(Letters.message.semibold)
+        .accessibilityAddTraits(
+          .isHeader)
       GrantPanel(grant: grant, bot: bot?.name, now: now()) {
         ForEach([GrantSwitch.tainted, .disclosure], id: \.self) { kind in
           VStack(alignment: .leading, spacing: Space.xs) {
@@ -226,8 +231,8 @@ private struct DecisionContent: View {
             .disabled(!model.isOffered(kind))
             .accessibilityIdentifier("signing.covers.\(kind.rawValue)")
             if !model.isOffered(kind) {
-              Text("Your rules do not offer this here.").font(Letters.note).foregroundStyle(
-                Tint.quiet)
+              Text("Your rules do not offer this here.").font(Letters.small).foregroundStyle(
+                Tint.text2)
             }
           }
         }
@@ -277,7 +282,7 @@ private struct SignedField: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      name.font(Letters.label).foregroundStyle(Tint.quiet)
+      name.font(Letters.caption).foregroundStyle(Tint.text2)
       Text(MarkedText.attributed(value)).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -291,7 +296,7 @@ private struct SheetWarning: View {
   init(_ words: LocalizedStringKey) { self.words = words }
 
   var body: some View {
-    NoteLine(symbol: "exclamationmark.triangle.fill", text: Text(words), tint: Tint.warn)
+    NoteLine(symbol: "exclamationmark.triangle.fill", text: Text(words), tint: Tint.danger)
   }
 }
 
@@ -302,7 +307,7 @@ private struct Panel<Content: View>: View {
     VStack(alignment: .leading, spacing: Space.m) { content }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(Space.l)
-      .ground(.paper)
+      .ground(.card)
   }
 }
 
@@ -323,7 +328,8 @@ private struct GrantPanel<More: View>: View {
     Panel {
       ForEach(Array(GrantWords.lines(grant, bot: bot, now: now).enumerated()), id: \.offset) {
         index, line in
-        Text(MarkedText.attributed(line)).exactly().font(index == 0 ? Letters.strong : Letters.text)
+        Text(MarkedText.attributed(line)).exactly().font(
+          index == 0 ? Letters.message.semibold : Letters.second)
       }
       more
     }
@@ -338,12 +344,12 @@ private struct SigningBar: View {
   var body: some View {
     VStack(spacing: Space.s) {
       if let problem = model.problem {
-        Text(problem).font(Letters.note).foregroundStyle(Tint.bad)
+        Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("signing.problem")
       }
       if let hint = model.hint {
         if model.wasReadToTheEnd {
-          Text(hint).font(Letters.note).foregroundStyle(Tint.quiet)
+          Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
         } else {
           Button(action: scrollToEnd) {
             Label {
@@ -353,7 +359,7 @@ private struct SigningBar: View {
             }
             .frame(minHeight: Size.touch).contentShape(.rect)
           }
-          .font(Letters.lineButton)
+          .font(Letters.small.semibold)
           .buttonStyle(.plain).foregroundStyle(Tint.seal)
           .accessibilityIdentifier("signing.scroll")
         }
@@ -362,9 +368,9 @@ private struct SigningBar: View {
     }
     .padding(.horizontal, Space.l)
     .padding(.vertical, Space.m)
-    .frame(maxWidth: Size.reading)
+    .frame(maxWidth: Size.column)
     .frame(maxWidth: .infinity)
-    .background(Tint.sealPage.ignoresSafeArea())
+    .background(Tint.raised.ignoresSafeArea())
     .overlay(alignment: .top) { Tint.seal.frame(height: Size.line) }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
@@ -382,7 +388,7 @@ private struct SigningBar: View {
           Label(title, systemImage: "faceid").lineLimit(1)
         }
       }
-      .foregroundStyle(model.canSign ? Tint.onSeal : Tint.quiet)
+      .foregroundStyle(model.canSign ? Tint.onSeal : Tint.text2)
       .disabled(!model.canSign)
     }
   }
@@ -398,7 +404,7 @@ private struct SigningBar: View {
     if let approval = model.approval {
       Group {
         if approval.choices.contains(.never) {
-          QuietMenu(.page, id: "signing.deny") {
+          WordMenu(id: "signing.deny") {
             Button("Deny this time") { Task { await model.deny() } }
               .accessibilityIdentifier("signing.deny.once")
             Button("Never allow this", role: .destructive) { Task { await model.never() } }
@@ -410,7 +416,7 @@ private struct SigningBar: View {
           QuietButton("Deny", id: "signing.deny") { Task { await model.deny() } }
         }
       }
-      .tint(Tint.bad)
+      .tint(Tint.danger)
       .disabled(model.isSigning)
     } else {
       QuietButton("Not now", id: "signing.not_now") { model.dismiss() }

@@ -12,7 +12,7 @@ struct Steps<Content: View, Buttons: View>: View {
         VStack(spacing: Space.l) { content }
           .multilineTextAlignment(.center)
           .padding(Space.xl)
-          .frame(maxWidth: Size.reading)
+          .frame(maxWidth: Size.column)
           .frame(maxWidth: .infinity, minHeight: room.size.height)
       }
       .scrollBounceBehavior(.basedOnSize)
@@ -20,7 +20,7 @@ struct Steps<Content: View, Buttons: View>: View {
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: Space.s) { buttons }
         .padding(.horizontal, Space.xl).padding(.bottom, Space.l)
-        .frame(maxWidth: Size.reading)
+        .frame(maxWidth: Size.column)
     }
     .background(Tint.canvas)
   }
@@ -32,7 +32,7 @@ struct StepMark: View {
   let tint: Color
 
   var body: some View {
-    Image(systemName: symbol).font(Letters.largeSymbol).imageScale(.large).foregroundStyle(tint)
+    Image(systemName: symbol).font(Letters.hero).imageScale(.large).foregroundStyle(tint)
       .accessibilityHidden(true)
   }
 }
@@ -42,5 +42,5 @@ struct StepTitle: View {
 
   init(_ words: LocalizedStringKey) { self.words = words }
 
-  var body: some View { Text(words).font(Letters.page).accessibilityAddTraits(.isHeader) }
+  var body: some View { Text(words).font(Letters.title).accessibilityAddTraits(.isHeader) }
 }

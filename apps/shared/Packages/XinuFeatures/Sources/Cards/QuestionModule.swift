@@ -42,17 +42,19 @@ private struct QuestionView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      MarkdownView(question.prompt).font(Letters.lead)
+      MarkdownView(question.prompt).font(Letters.message.medium)
       if let answer = question.answer { FieldLine("Your answer", answer) }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {
           TextField("Your answer", text: $words, axis: .vertical).lineLimit(1...5)
             .entryLook()
             .accessibilityIdentifier("question.text")
-          Button(action: answer) { SendLabel("Answer", isReady: !trimmed.isEmpty) }
-            .buttonStyle(.plain)
-            .disabled(trimmed.isEmpty)
-            .accessibilityIdentifier("question.answer")
+          Button(action: answer) {
+            ComposerButton(.send, isReady: !trimmed.isEmpty).accessibilityLabel("Answer")
+          }
+          .buttonStyle(.plain)
+          .disabled(trimmed.isEmpty)
+          .accessibilityIdentifier("question.answer")
         }
       }
     }

@@ -25,7 +25,7 @@ public struct WelcomeScreen: View {
 
   public var body: some View {
     Steps {
-      Face(.app, size: Size.faceLarge).padding(.bottom, Space.s)
+      Avatar(.app, size: Size.Avatar.page).padding(.bottom, Space.s)
       Text("Xinu Bot").font(Letters.hero).accessibilityAddTraits(.isHeader)
       if wasRevoked {
         Text(
@@ -36,7 +36,7 @@ public struct WelcomeScreen: View {
       Text(
         "Your bots live on your own Mac. Pair this \(Compat.deviceWord) with it to talk to them and to approve what they do."
       )
-      .foregroundStyle(Tint.quiet)
+      .foregroundStyle(Tint.text2)
     } buttons: {
       MainButton("Pair with your Mac", id: "welcome.pair", action: start)
     }
@@ -79,7 +79,7 @@ public struct PairingScreen: View {
     case .claiming:
       Steps {
         ProgressView().controlSize(.large)
-        Text("Checking that this is your Mac").foregroundStyle(Tint.quiet)
+        Text("Checking that this is your Mac").foregroundStyle(Tint.text2)
       } buttons: {
       }
     case .match(let digits): match(digits)
@@ -87,13 +87,13 @@ public struct PairingScreen: View {
       Steps {
         ProgressView().controlSize(.large)
         StepTitle("Now confirm on your Mac")
-        Text("Nothing is paired until both sides have said yes.").foregroundStyle(Tint.quiet)
+        Text("Nothing is paired until both sides have said yes.").foregroundStyle(Tint.text2)
       } buttons: {
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.waiting")
     case .done:
       Steps {
-        StepMark(symbol: "checkmark.circle.fill", tint: Tint.good)
+        StepMark(symbol: "checkmark.circle.fill", tint: Tint.text2)
         StepTitle("Paired")
       } buttons: {
       }
@@ -112,8 +112,8 @@ public struct PairingScreen: View {
       .clipped(to: .card)
       .accessibilityLabel("Camera, looking for the code")
       VStack(spacing: Space.xs) {
-        Text("Scan the code on your Mac").font(Letters.heading).accessibilityAddTraits(.isHeader)
-        Text("In Xinu Host, choose “Pair a phone”.").foregroundStyle(Tint.quiet)
+        Text("Scan the code on your Mac").font(Letters.lead).accessibilityAddTraits(.isHeader)
+        Text("In Xinu Host, choose “Pair a phone”.").foregroundStyle(Tint.text2)
       }
       .multilineTextAlignment(.center)
     }
@@ -127,10 +127,10 @@ public struct PairingScreen: View {
       Text(verbatim: "\(digits.prefix(3)) \(digits.dropFirst(3))")
         .font(Letters.digits).monospacedDigit()
         .padding(.horizontal, Space.xl).padding(.vertical, Space.l)
-        .ground(.well)
+        .ground(.field)
         .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         .accessibilityIdentifier("pairing.digits")
-      Text("If it does not, somebody else may be answering.").foregroundStyle(Tint.quiet)
+      Text("If it does not, somebody else may be answering.").foregroundStyle(Tint.text2)
     } buttons: {
       MainButton("They match", id: "pairing.match") { Task { await pairing.answer(match: true) } }
       QuietButton("No", id: "pairing.no") { Task { await pairing.answer(match: false) } }
@@ -140,12 +140,12 @@ public struct PairingScreen: View {
   private func failed(_ failure: PairingFailure) -> some View {
     Steps {
       if failure == .wrongKey {
-        StepMark(symbol: "exclamationmark.octagon.fill", tint: Tint.bad)
+        StepMark(symbol: "exclamationmark.octagon.fill", tint: Tint.danger)
       } else {
-        StepMark(symbol: "xmark.circle.fill", tint: Tint.warn)
+        StepMark(symbol: "xmark.circle.fill", tint: Tint.danger)
       }
       StepTitle("Not paired")
-      Text(Self.words(failure)).foregroundStyle(Tint.quiet)
+      Text(Self.words(failure)).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       MainButton("Scan again", id: "pairing.again") { pairing.again() }
@@ -154,9 +154,9 @@ public struct PairingScreen: View {
 
   private var alreadyPaired: some View {
     Steps {
-      StepMark(symbol: "macbook.and.iphone", tint: Tint.accent)
+      StepMark(symbol: "macbook.and.iphone", tint: Tint.ink)
       StepTitle("Unpair first")
-      Text(Self.words(.alreadyPaired)).foregroundStyle(Tint.quiet)
+      Text(Self.words(.alreadyPaired)).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       MainButton("Scan another code", id: "pairing.again") { pairing.again() }

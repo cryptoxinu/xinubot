@@ -92,7 +92,7 @@ public struct RosterScreen: View {
     return Button(on ? "Unpin" : "Pin", systemImage: on ? "pin.slash" : "pin") {
       Task { await model.pin(entry.id, !on) }
     }
-    .tint(Tint.accent)
+    .tint(Tint.ink)
   }
 
   private func hide(_ entry: RosterModel.Entry) -> some View {
@@ -100,7 +100,7 @@ public struct RosterScreen: View {
     return Button(on ? "Show" : "Hide", systemImage: on ? "eye" : "eye.slash") {
       Task { await model.hide(entry.id, !on) }
     }
-    .tint(Tint.aside)
+    .tint(Tint.fill)
   }
 
   private func open(_ entry: RosterModel.Entry) {

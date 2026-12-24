@@ -27,14 +27,14 @@ private struct TripView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
-      if !trip.trip.isEmpty { Text(trip.trip).font(Letters.strong) }
+      if !trip.trip.isEmpty { Text(trip.trip).font(Letters.message.semibold) }
       ForEach(Array(trip.segments.enumerated()), id: \.offset) { _, segment in
         SegmentView(segment: segment, inFull: inFull)
       }
       ForEach(Array(trip.gaps.enumerated()), id: \.offset) { _, gap in
         NoteLine(
           symbol: "exclamationmark.triangle.fill", text: Text("\(gap.date): \(gap.problem)"),
-          tint: Tint.warn)
+          tint: Tint.danger)
       }
     }
   }
@@ -47,18 +47,18 @@ private struct SegmentView: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: Space.m) {
-      Image(systemName: symbol).foregroundStyle(Tint.accent).frame(width: icon)
+      Image(systemName: symbol).foregroundStyle(Tint.ink).frame(width: icon)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.xs) {
-        Text(places).font(Letters.name)
-        Text(LocalTime.range(segment.start, segment.end)).font(Letters.text)
-        Text(what).font(Letters.note).foregroundStyle(Tint.quiet)
+        Text(places).font(Letters.second.semibold)
+        Text(LocalTime.range(segment.start, segment.end)).font(Letters.second)
+        Text(what).font(Letters.small).foregroundStyle(Tint.text2)
         if inFull, let hours = segment.hours, !hours.isEmpty {
-          Text(hours).font(Letters.note).foregroundStyle(Tint.quiet)
+          Text(hours).font(Letters.small).foregroundStyle(Tint.text2)
         }
         switch segment.status {
-        case .changed: note("Changed", Tint.warn)
-        case .cancelled: note("Cancelled", Tint.bad)
+        case .changed: note("Changed", Tint.danger)
+        case .cancelled: note("Cancelled", Tint.danger)
         default: EmptyView()
         }
       }
@@ -68,7 +68,7 @@ private struct SegmentView: View {
   }
 
   private func note(_ word: LocalizedStringKey, _ tint: Color) -> some View {
-    Text(word).font(Letters.lineButton).foregroundStyle(tint)
+    Text(word).font(Letters.small.semibold).foregroundStyle(tint)
   }
 
   private var symbol: String {

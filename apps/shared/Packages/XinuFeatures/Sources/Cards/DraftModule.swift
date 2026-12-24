@@ -123,12 +123,12 @@ struct DraftNotes: View {
     VStack(alignment: .leading, spacing: Space.s) {
       ForEach(Array(draft.flags.enumerated()), id: \.offset) { _, flag in
         NoteLine(
-          symbol: "exclamationmark.triangle.fill", text: Text(Self.words(flag)), tint: Tint.warn)
+          symbol: "exclamationmark.triangle.fill", text: Text(Self.words(flag)), tint: Tint.danger)
       }
       if !draft.earlier.isEmpty {
         NoteLine(
           symbol: "exclamationmark.triangle.fill", text: Text("An earlier copy may have gone"),
-          tint: Tint.warn)
+          tint: Tint.danger)
       }
       if let canSend = draft.canSend, canSend != .ok {
         NoteLine(symbol: "paperplane", text: Text(Self.words(canSend)))
@@ -150,7 +150,7 @@ struct DraftNotes: View {
         NoteLine(symbol: "clock.arrow.circlepath", text: Text("A permission you gave covers this"))
       }
     }
-    .foregroundStyle(Tint.quiet)
+    .foregroundStyle(Tint.text2)
   }
 
   static func words(_ flag: DraftFlag) -> LocalizedStringKey {
@@ -264,7 +264,7 @@ private struct DraftEditor: View {
 
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(name).font(Letters.label).foregroundStyle(Tint.quiet).accessibilityHidden(true)
+      Text(name).font(Letters.caption).foregroundStyle(Tint.text2).accessibilityHidden(true)
       TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
       Divider()
     }

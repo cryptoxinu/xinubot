@@ -15,10 +15,26 @@ public protocol CardModule {
   static func model(_ card: CardRecord) throws -> Model
   /// Pure. The framework draws them.
   static func actions(_ model: Model, _ status: CardStatus) -> [CardAction]
+  /// What the framework draws around the row in a thread.
+  static var look: CardLook { get }
   /// In a thread and in the inbox.
   @MainActor static func row(_ model: Model, _ context: CardContext) -> Row
   /// The full screen, which a deep link opens too.
   @MainActor static func detail(_ model: Model, _ context: CardContext) -> Detail
+}
+
+public enum CardLook: Sendable {
+  case card
+  /// A card whose one action stands in the corner beside its title.
+  case headed
+  /// Words that read like any other words of the bot.
+  case bubble
+  /// The module brings its own shape, or needs none.
+  case bare
+}
+
+extension CardModule {
+  public static var look: CardLook { .card }
 }
 
 /// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
@@ -157,10 +173,10 @@ extension ActionEffect {
 public struct CardContext {
   public let card: CardRecord
   public let status: CardStatus
-  public let bot: BotFace
+  public let bot: BotLook
   public let stage: Stage
 
-  public init(card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage) {
+  public init(card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage) {
     self.card = card
     self.status = status
     self.bot = bot
@@ -169,6 +185,9 @@ public struct CardContext {
 
   /// The card takes an answer now. A field or a switch that a module draws itself asks this.
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
+
+  /// The card on a screen of its own, where all of it is shown.
+  public func open() { stage.opened = card.id }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

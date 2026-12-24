@@ -45,9 +45,9 @@ public enum TableModule: CardModule {
   @MainActor
   private static func table(_ model: TableCard, limit: Int?) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if let title = model.title, !title.isEmpty { Text(title).font(Letters.strong) }
+      if let title = model.title, !title.isEmpty { Text(title).font(Letters.message.semibold) }
       if model.rows.isEmpty {
-        Text("No rows").font(Letters.text).foregroundStyle(Tint.quiet)
+        Text("No rows").font(Letters.second).foregroundStyle(Tint.text2)
       } else {
         TableGrid(rows: [model.columns] + model.rows, limit: limit)
       }
@@ -83,7 +83,7 @@ public enum ProgressModule: CardModule {
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      if !model.body.title.isEmpty { Text(model.body.title).font(Letters.strong) }
+      if !model.body.title.isEmpty { Text(model.body.title).font(Letters.message.semibold) }
       ForEach(Array(model.body.steps.enumerated()), id: \.offset) { _, step in StepLine(step: step)
       }
     }
@@ -102,8 +102,8 @@ private struct StepLine: View {
       Image(systemName: look.symbol).foregroundStyle(look.tint)
         .contentTransition(.symbolEffect(.replace))
         .accessibilityHidden(true)
-      Text(step.label).font(Letters.text)
-        .foregroundStyle(step.state == .todo ? Tint.quiet : Color.primary)
+      Text(step.label).font(Letters.second)
+        .foregroundStyle(step.state == .todo ? Tint.text2 : Color.primary)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text("\(step.label), \(Text(look.word))"))
@@ -111,9 +111,9 @@ private struct StepLine: View {
 
   private var look: (symbol: String, tint: Color, word: LocalizedStringKey) {
     switch step.state {
-    case .done: ("checkmark.circle.fill", Tint.good, "done")
-    case .doing: ("circle.dotted.circle", Tint.accent, "in progress")
-    case .failed: ("exclamationmark.circle.fill", Tint.bad, "failed")
+    case .done: ("checkmark.circle.fill", Tint.text2, "done")
+    case .doing: ("circle.dotted.circle", Tint.ink, "in progress")
+    case .failed: ("exclamationmark.circle.fill", Tint.danger, "failed")
     default: ("circle", .secondary, "not started")
     }
   }

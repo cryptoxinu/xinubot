@@ -51,55 +51,82 @@ public enum Compat {
     #endif
   }
 
-  /// A colour with one value for light and one for dark, each `0xRRGGBB`.
-  public static func colour(light: UInt32, dark: UInt32) -> Color {
+  /// Which of the two apps this is, for the few sizes that differ between them.
+  public static let isPhone: Bool = {
     #if canImport(UIKit)
-      Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? rgb(dark) : rgb(light) })
+      true
     #else
-      Color(
-        nsColor: NSColor(name: nil) {
-          $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? rgb(dark) : rgb(light)
+      false
+    #endif
+  }()
+
+  /// A font of a text style at a size of its own, which still grows with the text size of the system.
+  public static func letters(_ style: Font.TextStyle, phone: CGFloat, mac: CGFloat) -> Font {
+    let wanted = isPhone ? phone : mac
+    let usual = usualSize(style)
+    let font = Font.system(style)
+    return wanted == usual ? font : font.scaled(by: wanted / usual)
+  }
+
+  private static func usualSize(_ style: Font.TextStyle) -> CGFloat {
+    switch style {
+    case .largeTitle: isPhone ? 34 : 26
+    case .title: isPhone ? 28 : 22
+    case .title2: isPhone ? 22 : 17
+    case .title3: isPhone ? 20 : 15
+    case .headline, .body: isPhone ? 17 : 13
+    case .callout: isPhone ? 16 : 12
+    case .subheadline: isPhone ? 15 : 11
+    case .footnote: isPhone ? 13 : 10
+    case .caption: isPhone ? 12 : 10
+    case .caption2: isPhone ? 11 : 10
+    default: isPhone ? 17 : 13
+    }
+  }
+
+  /// A colour with one value for light and one for dark, each `0xRRGGBB`, and with how much of it is seen in each.
+  /// `contrast` holds the two parts for the owner who asked the system for more contrast.
+  public static func colour(
+    light: UInt32, dark: UInt32, opacity: (light: Double, dark: Double) = (1, 1),
+    contrast: (light: Double, dark: Double)? = nil
+  ) -> Color {
+    let strong = contrast ?? opacity
+    #if canImport(UIKit)
+      return Color(
+        uiColor: UIColor { traits in
+          let part = traits.accessibilityContrast == .high ? strong : opacity
+          return traits.userInterfaceStyle == .dark ? rgb(dark, part.dark) : rgb(light, part.light)
+        })
+    #else
+      return Color(
+        nsColor: NSColor(name: nil) { appearance in
+          let match = appearance.bestMatch(from: [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+          ])
+          return switch match {
+          case .darkAqua: rgb(dark, opacity.dark)
+          case .accessibilityHighContrastAqua: rgb(light, strong.light)
+          case .accessibilityHighContrastDarkAqua: rgb(dark, strong.dark)
+          default: rgb(light, opacity.light)
+          }
         })
     #endif
   }
 
   #if canImport(UIKit)
-    private static func rgb(_ value: UInt32) -> UIColor {
-      UIColor(red: part(value, 16), green: part(value, 8), blue: part(value, 0), alpha: 1)
+    private static func rgb(_ value: UInt32, _ opacity: Double) -> UIColor {
+      UIColor(
+        red: part(value, 16), green: part(value, 8), blue: part(value, 0), alpha: opacity)
     }
   #else
-    private static func rgb(_ value: UInt32) -> NSColor {
-      NSColor(srgbRed: part(value, 16), green: part(value, 8), blue: part(value, 0), alpha: 1)
+    private static func rgb(_ value: UInt32, _ opacity: Double) -> NSColor {
+      NSColor(
+        srgbRed: part(value, 16), green: part(value, 8), blue: part(value, 0), alpha: opacity)
     }
   #endif
 
   private static func part(_ value: UInt32, _ shift: UInt32) -> CGFloat {
     CGFloat((value >> shift) & 0xFF) / 255
-  }
-
-  /// The page colour behind lists, and the colour of a block that lies on it.
-  public static var page: Color {
-    #if canImport(UIKit)
-      Color(uiColor: .systemGroupedBackground)
-    #else
-      Color(nsColor: .windowBackgroundColor)
-    #endif
-  }
-
-  public static var block: Color {
-    #if canImport(UIKit)
-      Color(uiColor: .secondarySystemGroupedBackground)
-    #else
-      Color(nsColor: .controlBackgroundColor)
-    #endif
-  }
-
-  public static var canvas: Color {
-    #if canImport(UIKit)
-      Color(uiColor: .systemBackground)
-    #else
-      Color(nsColor: .textBackgroundColor)
-    #endif
   }
 }
 

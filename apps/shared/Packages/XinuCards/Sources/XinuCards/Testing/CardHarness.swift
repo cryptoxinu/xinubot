@@ -1,6 +1,5 @@
 #if DEBUG
   import SwiftUI
-  import XinuCompat
   import XinuProtocol
   import XinuStore
   import XinuSync
@@ -90,7 +89,11 @@
     private static func draw(_ fixture: Fixture, _ stage: Stage, _ look: Look) -> [String] {
       let view = CardFrame(
         card: fixture.card, status: CardStatus(state: fixture.card.state),
-        bot: BotFace(slug: "sage", name: "Sage"), stage: stage, fullScreen: look.full)
+        bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato),
+        stage: stage, fullScreen: look.full
+      )
+      // The same space around it as on its own screen.
+      .padding(look.full ? Space.page : 0)
       // A busy simulator sometimes has no surface to draw on. A card that cannot be drawn fails twice.
       guard let image = picture(view, look) ?? picture(view, look) else {
         return ["\(fixture.name) (\(look.name)): no picture"]
@@ -100,7 +103,8 @@
         problems.append("\(fixture.name) (\(look.name)): \(image.width) wide")
       }
       if image.height < 20 { problems.append("\(fixture.name) (\(look.name)): empty") }
-      if hasSealColour(image) {
+      // Only the engine makes an approval, and its row points to the sheet with the app's own mark.
+      if fixture.card.kind != CardKind.approval.rawValue, hasSealColour(image) {
         problems.append("\(fixture.name) (\(look.name)): uses the colour of the signing sheet")
       }
       return problems
@@ -108,7 +112,7 @@
 
     static func picture(_ view: some View, _ look: Look) -> CGImage? {
       let renderer = ImageRenderer(
-        content: view.background(Compat.canvas).environment(\.colorScheme, look.scheme)
+        content: view.background(Tint.canvas).environment(\.colorScheme, look.scheme)
           .dynamicTypeSize(look.size))
       renderer.proposedSize = ProposedViewSize(width: width, height: nil)
       renderer.scale = 1

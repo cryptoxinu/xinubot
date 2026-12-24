@@ -17,16 +17,16 @@ struct LinkBanner: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
           Image(systemName: look.symbol).foregroundStyle(look.tint).accessibilityHidden(true)
           VStack(alignment: .leading, spacing: Space.xs) {
-            Text(look.words).font(Letters.notice)
+            Text(look.words).font(Letters.second.medium)
             if let contact = lastContact {
-              Text("Last contact: \(contact)").font(Letters.note).foregroundStyle(Tint.quiet)
+              Text("Last contact: \(contact)").font(Letters.small).foregroundStyle(Tint.text2)
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           action
         }
         .padding(Space.m)
-        .ground(.notice)
+        .ground(.card)
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.xs)
         .background(Tint.canvas)
@@ -72,40 +72,40 @@ struct LinkBanner: View {
     switch workspace.link {
     case .live, .revoked: nil
     case .connecting:
-      isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", Tint.quiet) : nil
+      isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", Tint.text2) : nil
     case .noInternet:
-      ("No internet. What you write is sent when it is back.", "wifi.slash", Tint.warn)
+      ("No internet. What you write is sent when it is back.", "wifi.slash", Tint.danger)
     case .hostSilent:
       (
         "Cannot reach your bot’s computer. It may be asleep, or waiting for you to log in after a restart.",
-        "moon.zzz.fill", Tint.warn
+        "moon.zzz.fill", Tint.danger
       )
     case .daemonDown:
       (
         "Your Mac is on, but Xinu Bot is not answering. Open Xinu Host there to start it again.",
-        "exclamationmark.triangle.fill", Tint.warn
+        "exclamationmark.triangle.fill", Tint.danger
       )
     case .notVerified:
       (
         "This computer did not prove that it is your Mac. Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, pair again.",
-        "exclamationmark.octagon.fill", Tint.bad
+        "exclamationmark.octagon.fill", Tint.danger
       )
     case .paused:
-      ("Xinu Bot is paused. Bots do not work until you resume.", "pause.circle.fill", Tint.warn)
+      ("Xinu Bot is paused. Bots do not work until you resume.", "pause.circle.fill", Tint.danger)
     case .tooOld(.app):
       (
         "This app is too old for your bot’s computer. Update it to go on. You can still read, stop and deny.",
-        "arrow.down.app.fill", Tint.warn
+        "arrow.down.app.fill", Tint.danger
       )
     case .tooOld(.daemon):
       (
         "Xinu Host on your bot’s computer is too old for this app. Update it there. You can still read, stop and deny.",
-        "arrow.down.app.fill", Tint.warn
+        "arrow.down.app.fill", Tint.danger
       )
     case .clock(let seconds):
       (
         "The clocks of this \(Compat.deviceWord) and your Mac are \(abs(seconds)) seconds apart. Set both to automatic.",
-        "clock.badge.exclamationmark", Tint.warn
+        "clock.badge.exclamationmark", Tint.danger
       )
     }
   }

@@ -11,7 +11,7 @@ import XinuSync
 public final class RosterModel {
   public struct Entry: Identifiable, Equatable {
     public let bot: BotRecord
-    public let face: BotFace
+    public let face: BotLook
     /// Newest first.
     public let threads: [ThreadSummary]
     public var id: Slug { bot.slug }
@@ -63,7 +63,7 @@ public final class RosterModel {
     threads = Dictionary(new.threads.map { ($0.id, $0) }) { $1 }
     let byBot = Dictionary(grouping: new.threads, by: \.thread.bot)
     let entries = new.bots.filter { $0.state != .archived }
-      .map { Entry(bot: $0, face: BotFace($0), threads: byBot[$0.slug] ?? []) }
+      .map { Entry(bot: $0, face: BotLook($0), threads: byBot[$0.slug] ?? []) }
     let result = Self.arrange(entries, new.roster)
     if isLoaded {
       withAnimation(Motion.settle) { (sections, hidden) = result }
@@ -109,13 +109,13 @@ public final class RosterModel {
     entry.newest.map { $0.last?.createdAt ?? $0.thread.createdAt } ?? 0
   }
 
-  public func face(of thread: ThreadId) -> BotFace {
+  public func face(of thread: ThreadId) -> BotLook {
     guard let slug = threads[thread]?.thread.bot else { return .app }
-    return content.bots.first { $0.slug == slug }.map(BotFace.init)
-      ?? BotFace(slug: slug, name: Words.space(slug))
+    return content.bots.first { $0.slug == slug }.map(BotLook.init)
+      ?? BotLook(slug: slug, name: Words.space(slug))
   }
 
-  public var faces: [BotFace] { content.bots.map(BotFace.init) }
+  public var faces: [BotLook] { content.bots.map(BotLook.init) }
 
   public func siblings(of thread: ThreadId) -> [ThreadSummary] {
     guard let bot = threads[thread]?.thread.bot else { return [] }

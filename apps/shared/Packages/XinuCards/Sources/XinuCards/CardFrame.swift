@@ -7,14 +7,14 @@ import XinuVerify
 public struct CardFrame: View {
   private let card: CardRecord
   private let status: CardStatus
-  private let bot: BotFace
+  private let bot: BotLook
   private let stage: Stage
   private let labels: Labels?
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
 
   public init(
-    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, labels: Labels? = nil,
+    card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage, labels: Labels? = nil,
     thisDevice: DeviceId? = nil, fullScreen: Bool = false
   ) {
     self.card = card
@@ -29,21 +29,28 @@ public struct CardFrame: View {
   public var body: some View {
     let loaded = stage.catalog.load(card)
     let context = CardContext(card: card, status: status, bot: bot, stage: stage)
-    VStack(alignment: .leading, spacing: Space.m) {
-      header(canOpen: loaded != nil && !fullScreen && !isSigned)
-      if let loaded {
-        if fullScreen { loaded.detail(context) } else { loaded.row(context) }
-      } else {
-        FallbackCard()
+    let look = fullScreen ? .bare : loaded?.look ?? .card
+    let bar = ActionBar(
+      actions: actions, status: status, isCorner: look == .headed,
+      busy: stage.busy.contains(card.id)
+    ) { context.perform($0) }
+    VStack(alignment: .leading, spacing: Space.card) {
+      HStack(alignment: .top, spacing: Space.m) {
+        Group {
+          if let loaded {
+            if fullScreen { loaded.detail(context) } else { loaded.row(context) }
+          } else {
+            FallbackCard()
+          }
+        }
+        .frame(maxWidth: look == .headed ? .infinity : nil, alignment: .leading)
       }
+      .overlay(alignment: .topTrailing) { if look == .headed { bar } }
       footer
-      ActionBar(
-        actions: actions, status: status,
-        busy: stage.busy.contains(card.id)
-      ) { context.perform($0) }
+      if look != .headed { bar }
     }
-    .padding(fullScreen ? 0 : Space.l)
-    .modifier(CardShape(isDrawn: !fullScreen))
+    .font(Letters.message).foregroundStyle(Tint.ink)
+    .modifier(CardShape(look: look))
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("card.\(card.kind)")
   }
@@ -55,34 +62,15 @@ public struct CardFrame: View {
     }
   }
 
-  /// Its content belongs on the signing sheet, never on a second full screen that looks like one.
-  private var isSigned: Bool { card.kind == "approval" || card.kind == "grant_renewal" }
-
-  private func header(canOpen: Bool) -> some View {
-    HStack(spacing: Space.s) {
-      BotTitle(bot, line: Words.kind(card.kind))
-      Spacer(minLength: 0)
-      if canOpen {
-        Button {
-          stage.opened = card.id
-        } label: {
-          IconLabel(
-            "Open full screen", "arrow.up.left.and.arrow.down.right", font: Letters.lineButton)
-        }
-        .buttonStyle(.plain).foregroundStyle(Tint.quiet)
-        .padding(-Space.m)
-      }
-    }
-  }
-
   @ViewBuilder private var footer: some View {
     let state = Words.status(card, status, thisDevice: thisDevice)
+    // A decision to sign says its time in its own head.
     let left =
-      status.state == .open
+      status.state == .open && card.kind != "approval"
       ? expiry.flatMap { Words.timeLeft(until: $0, now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
     if !words.isEmpty {
-      Text(words.joined(separator: " · ")).font(Letters.note).foregroundStyle(Tint.quiet)
+      Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -99,27 +87,41 @@ public struct CardFrame: View {
 
 /// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
 private struct CardShape: ViewModifier {
-  let isDrawn: Bool
+  let look: CardLook
 
   func body(content: Content) -> some View {
-    if isDrawn { content.ground(.card).clipped(to: .card) } else { content }
+    switch look {
+    case .card, .headed:
+      content.padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
+        .clipped(to: .card).ground(.card)
+    case .bubble:
+      content.padding(.horizontal, Space.bubbleSide).padding(.vertical, Space.bubbleEdge)
+        .clipped(to: .bubble).ground(.bubble)
+    case .bare: content
+    }
   }
 }
 
 /// For a kind this version does not know, or a body it cannot read.
 struct FallbackCard: View {
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      Text("Update the app").font(Letters.lead)
-      Text("This version cannot show this card.").font(Letters.text).foregroundStyle(Tint.quiet)
+    HStack(spacing: Space.m) {
+      Tile("exclamationmark.triangle")
+      VStack(alignment: .leading, spacing: 0) {
+        Text("This needs a newer app").font(Letters.message.medium)
+        Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+      }
     }
+    .accessibilityElement(children: .combine)
   }
 }
 
-/// The actions of a card, side by side while they fit and below each other when they do not.
+/// The actions of a card: one pill, and words left of it. Answers to choose from are rows with a key.
 struct ActionBar: View {
   let actions: [CardAction]
   let status: CardStatus
+  /// In the corner of the card, beside its title.
+  let isCorner: Bool
   let busy: Bool
   let perform: (ActionEffect) -> Void
   @State private var asking: CardAction?
@@ -131,12 +133,20 @@ struct ActionBar: View {
     if !actions.isEmpty {
       VStack(alignment: .leading, spacing: Space.s) {
         if actions.contains(where: { $0.style == .choice }) {
-          VStack(spacing: Space.s) { ForEach(actions) { choice($0) } }
+          VStack(spacing: 0) {
+            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+              ChoiceRow(
+                key: ChoiceRow.key(index), text: Text(action.title), id: "action.\(action.id)"
+              ) { tap(action) }
+            }
+          }
+        } else if isCorner {
+          HStack(spacing: Space.l) { ForEach(actions) { button($0) } }
         } else {
-          ButtonRow { buttons }
+          row
         }
         if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
-          Text(reason).font(Letters.note).foregroundStyle(Tint.quiet)
+          Text(reason).font(Letters.small).foregroundStyle(Tint.text2)
         }
       }
       .disabled(busy)
@@ -154,48 +164,56 @@ struct ActionBar: View {
     }
   }
 
-  @ViewBuilder private var buttons: some View {
-    let first = actions.count > Self.shown ? Array(actions.prefix(Self.shown - 1)) : actions
-    ForEach(first) { button($0) }
-    if first.count < actions.count {
-      QuietMenu(.card, id: "action.more") {
-        ForEach(actions.dropFirst(first.count)) { action in
-          Button(role: action.style == .destructive ? .destructive : nil) {
-            tap(action)
-          } label: {
-            Text(action.title)
-          }
-          .disabled(Words.disabled(action.effect, status) != nil)
-        }
-      } words: {
-        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
-      }
+  private var row: some View {
+    let main = actions.first { $0.style == .main }
+    let others = actions.filter { $0.id != main?.id }
+    let room = main == nil ? Self.shown : Self.shown - 1
+    let words = others.count > room ? Array(others.prefix(room - 1)) : others
+    let hidden = others.dropFirst(words.count)
+    // The first of two words stands apart from the pill, so that the row reads as a side step and a decision.
+    let far = main != nil && words.count > 1 ? words.first : nil
+    return Acts {
+      if let far { button(far) }
+    } words: {
+      ForEach(words.filter { $0.id != far?.id }) { button($0) }
+      if !hidden.isEmpty { more(Array(hidden)) }
+    } main: {
+      if let main { button(main) }
     }
   }
 
-  private func choice(_ action: CardAction) -> some View {
-    ChoiceRow(Text(action.title), id: "action.\(action.id)") { tap(action) }
+  private func more(_ actions: [CardAction]) -> some View {
+    WordMenu(id: "action.more") {
+      ForEach(actions) { action in
+        Button(role: action.style == .destructive ? .destructive : nil) {
+          tap(action)
+        } label: {
+          Text(action.title)
+        }
+        .disabled(Words.disabled(action.effect, status) != nil)
+      }
+    } words: {
+      Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+    }
   }
 
-  private func button(_ action: CardAction) -> some View {
+  @ViewBuilder private func button(_ action: CardAction) -> some View {
     let id = "action.\(action.id)"
-    return Group {
+    Group {
       if action.style == .main {
-        MainButton(.card, id: id) {
+        Pill(id: id) {
           tap(action)
         } words: {
           Text(action.title)
         }
       } else {
-        QuietButton(.card, role: action.style == .destructive ? .destructive : nil, id: id) {
+        WordButton(action.style == .destructive ? .danger : .quiet, id: id) {
           tap(action)
         } words: {
           Text(action.title)
         }
       }
     }
-    .lineLimit(1)
-    .tint(action.style == .destructive ? Tint.bad : Tint.accent)
     .disabled(Words.disabled(action.effect, status) != nil)
   }
 
@@ -216,8 +234,8 @@ public struct CardScreen: View {
 
   public var body: some View {
     ScrollView {
-      frame.padding(Space.l).frame(maxWidth: Size.reading).frame(maxWidth: .infinity)
+      frame.padding(Space.page).frame(maxWidth: Size.column).frame(maxWidth: .infinity)
     }
-    .navigationTitle(title)
+    .background(Tint.canvas).navigationTitle(title)
   }
 }

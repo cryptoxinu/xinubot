@@ -16,7 +16,7 @@ public struct AppView: View {
 
   public var body: some View {
     phase
-      .tint(Tint.accent)
+      .tint(Tint.ink)
       .curtain(isDown: client.isCovered) { Cover() }
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
@@ -24,7 +24,7 @@ public struct AppView: View {
         } remove: {
           Task { await client.wipe() }
         }
-        .tint(Tint.accent)
+        .tint(Tint.ink)
       }
       .task { await client.start() }
   }
@@ -53,7 +53,7 @@ public struct AppView: View {
         Text(
           "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again."
         )
-        .foregroundStyle(Tint.quiet)
+        .foregroundStyle(Tint.text2)
       } buttons: {
         QuietButton("Remove everything from this \(Compat.deviceWord)", id: "broken.wipe") {
           Task { await client.wipe() }
@@ -61,12 +61,12 @@ public struct AppView: View {
       }
     case .notRemoved:
       Steps {
-        StepMark(symbol: "externaldrive.badge.exclamationmark", tint: Tint.warn)
+        StepMark(symbol: "externaldrive.badge.exclamationmark", tint: Tint.danger)
         StepTitle("Some of the old data is still here")
         Text(
           "Everything from the last pairing has to go before this \(Compat.deviceWord) can be paired again. If this stays, restart the \(Compat.deviceWord) and open the app once more."
         )
-        .foregroundStyle(Tint.quiet)
+        .foregroundStyle(Tint.text2)
       } buttons: {
         MainButton("Try again", id: "rest.remove") { Task { await client.wipe() } }
       }
@@ -78,7 +78,7 @@ public struct AppView: View {
 /// What the app switcher sees.
 struct Cover: View {
   var body: some View {
-    Face(.app, size: Size.faceLarge).frame(maxWidth: .infinity, maxHeight: .infinity)
+    Avatar(.app, size: Size.Avatar.page).frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Tint.canvas.ignoresSafeArea())
       .accessibilityLabel("Xinu Bot")
       .accessibilityIdentifier("cover")
@@ -90,7 +90,7 @@ struct LockScreen: View {
 
   var body: some View {
     Steps {
-      Face(.app, size: Size.faceLarge)
+      Avatar(.app, size: Size.Avatar.page)
       StepTitle("Locked")
     } buttons: {
       MainButton("Unlock", id: "lock.unlock", action: unlock)
@@ -137,15 +137,15 @@ struct WorkspaceView: View {
   private var keyNotice: some View {
     HStack(spacing: Space.m) {
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text("This \(Compat.deviceWord) cannot approve").font(Letters.name)
+        Text("This \(Compat.deviceWord) cannot approve").font(Letters.second.semibold)
         Text("You can still read, write and deny. Pair again to approve.")
-          .font(Letters.note).foregroundStyle(Tint.quiet)
+          .font(Letters.small).foregroundStyle(Tint.text2)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       QuietButton("Pair again", .line, id: "key.pair_again") { client?.beginPairing(.newKeys) }
     }
     .padding(Space.l)
-    .floating(.panel)
+    .floating(.field)
     .padding(Space.l)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("key.notice")

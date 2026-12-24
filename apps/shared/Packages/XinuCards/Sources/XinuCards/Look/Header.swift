@@ -1,0 +1,251 @@
+import SwiftUI
+
+/// The bar over a page: no ground and no line, only shapes on glass that the content scrolls under.
+public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
+  private let leading: Leading
+  private let middle: Middle
+  private let trailing: Trailing
+
+  public init(
+    @ViewBuilder leading: () -> Leading = { EmptyView() },
+    @ViewBuilder middle: () -> Middle = { EmptyView() },
+    @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+  ) {
+    self.leading = leading()
+    self.middle = middle()
+    self.trailing = trailing()
+  }
+
+  public var body: some View {
+    // Closer than the container's own distance the shapes would flow into each other at rest.
+    GlassEffectContainer(spacing: Space.xs) {
+      HStack(spacing: Space.s) {
+        leading
+        middle
+        Spacer(minLength: 0)
+        trailing
+      }
+    }
+    .padding(.horizontal, Space.l).padding(.top, Size.headerTop)
+  }
+}
+
+/// The bot of a chat. While it works, the pill grows a line that names the task.
+public struct NamePill: View {
+  private let bot: BotLook
+  private let state: AvatarState
+  private let line: String?
+  private let id: String
+  private let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  public init(
+    _ bot: BotLook, state: AvatarState, line: String? = nil, id: String,
+    action: @escaping () -> Void
+  ) {
+    self.bot = bot
+    self.state = state
+    self.line = line
+    self.id = id
+    self.action = action
+  }
+
+  public var body: some View {
+    let isLive = line != nil
+    let isLargest = textSize.isAccessibilitySize
+    let height = isLargest ? Size.headerLargest : isLive ? Size.headerLive : Size.header
+    Button(action: action) {
+      HStack(spacing: Space.s) {
+        Avatar(
+          bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
+          isHead: true)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(verbatim: bot.name)
+            .font(isLive ? Letters.second.medium : Letters.message.medium)
+            .foregroundStyle(Tint.ink)
+          if let line, !isLargest {
+            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
+              .transition(.opacity)
+          }
+        }
+        .lineLimit(1)
+      }
+      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+      .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
+      .frame(minHeight: height)
+      .contentShape(.capsule)
+      .floating(.pill)
+    }
+    .buttonStyle(.plain)
+    .animation(Motion.unless(reduceMotion, Motion.settle), value: isLive)
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits([.isButton, .isHeader])
+    .accessibilityLabel(
+      [bot.name, state.word, line].compactMap(\.self).joined(separator: ", ")
+    )
+    .accessibilityHint("Opens its page")
+    .accessibilityIdentifier(id)
+  }
+}
+
+/// The title of a page that is no chat.
+public struct TitlePill: View {
+  private let title: LocalizedStringKey
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  public init(_ title: LocalizedStringKey) { self.title = title }
+
+  public var body: some View {
+    Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink).lineLimit(1)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+      .padding(.horizontal, Corner.menu)
+      .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
+      .floating(.pill)
+      .accessibilityAddTraits(.isHeader)
+  }
+}
+
+/// One sentence of the app under the header, with at most one act.
+public struct Banner<Act: View>: View {
+  private let symbol: String?
+  private let text: Text
+  private let act: Act
+
+  public init(
+    _ text: Text, symbol: String? = nil, @ViewBuilder act: () -> Act = { EmptyView() }
+  ) {
+    self.text = text
+    self.symbol = symbol
+    self.act = act()
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.s) {
+      if let symbol {
+        Image(systemName: symbol).font(Letters.wordSymbol).accessibilityHidden(true)
+      }
+      text.font(Letters.detail.medium)
+      act
+    }
+    .foregroundStyle(Tint.ink)
+    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    .padding(.leading, Corner.tile).padding(.trailing, Space.card).padding(.vertical, Space.s)
+    .frame(minHeight: Size.banner)
+    .floating(.field)
+  }
+}
+
+/// The head of a page, and every page that has nothing on it: an avatar, a title and a line.
+public struct Hero: View {
+  private let bot: BotLook
+  private let state: AvatarState
+  private let size: CGFloat
+  private let title: Text
+  private let line: Text?
+
+  public init(
+    _ bot: BotLook, state: AvatarState = .idle, size: CGFloat = Size.Avatar.page, title: Text,
+    line: Text? = nil
+  ) {
+    self.bot = bot
+    self.state = state
+    self.size = size
+    self.title = title
+    self.line = line
+  }
+
+  public var body: some View {
+    VStack(spacing: 0) {
+      Avatar(bot, state: state, size: size)
+      HeroWords(title: title, line: line).padding(.top, Space.card)
+    }
+    .frame(maxWidth: .infinity).padding(.horizontal, Space.xl)
+  }
+}
+
+public struct HeroWords: View {
+  private let title: Text
+  private let line: Text?
+
+  public init(title: Text, line: Text?) {
+    self.title = title
+    self.line = line
+  }
+
+  public var body: some View {
+    VStack(spacing: Space.xs) {
+      title.titleLetters().foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
+      if let line { line.font(Letters.message).foregroundStyle(Tint.text2) }
+    }
+    .multilineTextAlignment(.center)
+  }
+}
+
+/// The canvas fading in behind what floats at the foot of a list.
+public struct FlowFade: View {
+  public init() {}
+
+  public var body: some View {
+    LinearGradient(
+      colors: [Tint.canvas.opacity(0), Tint.canvas, Tint.canvas], startPoint: .top,
+      endPoint: .bottom
+    )
+    .frame(height: Self.height).allowsHitTesting(false).accessibilityHidden(true)
+  }
+
+  private static let height: CGFloat = 132
+}
+
+/// "3 need you", with the bots that do.
+public struct NeedPill: View {
+  private let count: Int
+  private let bots: [BotLook]
+  private let id: String
+  private let action: () -> Void
+
+  public init(count: Int, bots: [BotLook], id: String, action: @escaping () -> Void) {
+    self.count = count
+    self.bots = bots
+    self.id = id
+    self.action = action
+  }
+
+  public var body: some View {
+    Button(action: action) {
+      HStack(spacing: Space.ten) {
+        AvatarStack(bots: bots, size: Size.Avatar.inbox)
+        Text(count == 1 ? "1 needs you" : "\(count) need you").font(Letters.message.medium)
+        Image(systemName: "chevron.right").font(Letters.chevron).accessibilityHidden(true)
+      }
+      .foregroundStyle(Tint.onInk)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+      .padding(.leading, Space.ten).padding(.trailing, Corner.menu)
+      .frame(minHeight: Size.needPill)
+      .background(Tint.ink, in: .capsule)
+    }
+    .buttonStyle(RowStyle()).accessibilityIdentifier(id)
+  }
+}
+
+/// Up to three bots that stand a little over each other.
+public struct AvatarStack: View {
+  private let bots: [BotLook]
+  private let size: CGFloat
+  private let state: AvatarState
+
+  public init(bots: [BotLook], size: CGFloat, state: AvatarState = .needs) {
+    self.bots = Array(bots.prefix(3))
+    self.size = size
+    self.state = state
+  }
+
+  public var body: some View {
+    HStack(spacing: -size * Self.overlap) {
+      ForEach(bots, id: \.slug) { Avatar($0, state: state, size: size) }
+    }
+    .accessibilityHidden(true)
+  }
+
+  private static let overlap: CGFloat = 10 / 32
+}

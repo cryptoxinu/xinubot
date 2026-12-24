@@ -18,6 +18,6 @@ let package = Package(
         .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),
-    .testTarget(name: "XinuCardsTests", dependencies: ["XinuCards"]),
+    .testTarget(name: "XinuCardsTests", dependencies: ["XinuCards"], exclude: ["Pictures"]),
   ],
   swiftLanguageModes: [.v6])

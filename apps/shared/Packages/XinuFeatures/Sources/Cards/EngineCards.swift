@@ -83,8 +83,8 @@ private struct AtTheMac: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text(MarkedText.attributed(what)).font(Letters.strong)
-      why.font(Letters.text).fixedSize(horizontal: false, vertical: true)
+      Text(MarkedText.attributed(what)).font(Letters.message.semibold)
+      why.font(Letters.second).fixedSize(horizontal: false, vertical: true)
       NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
     }
   }
@@ -130,7 +130,7 @@ public enum ProposalModule: CardModule {
   public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty {
-        Text(MarkedText.attributed(line)).font(Letters.text)
+        Text(MarkedText.attributed(line)).font(Letters.second)
       } else {
         content(model)
       }
@@ -201,12 +201,12 @@ public enum NoticeModule: CardModule {
 
   private static func look(_ code: String) -> (symbol: String, tint: Color) {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
-      return ("exclamationmark.octagon.fill", Tint.bad)
+      return ("exclamationmark.octagon.fill", Tint.danger)
     }
-    if code.contains("device") { return ("key.fill", Tint.warn) }
+    if code.contains("device") { return ("key.fill", Tint.danger) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
-      return ("gauge.with.dots.needle.67percent", Tint.warn)
+      return ("gauge.with.dots.needle.67percent", Tint.danger)
     }
-    return ("info.circle.fill", Tint.accent)
+    return ("info.circle.fill", Tint.ink)
   }
 }

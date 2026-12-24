@@ -18,25 +18,25 @@ struct BotRow: View {
         if typeSize.isAccessibilitySize {
           VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.m) {
-              Face(entry.face, size: Size.faceRow)
+              Avatar(entry.face, size: Size.Avatar.row)
               name
               Spacer(minLength: 0)
               mark
             }
-            status.font(Letters.text).lineLimit(3)
-            if let time { Text(time).font(Letters.text).foregroundStyle(Tint.quiet) }
+            status.font(Letters.second).lineLimit(3)
+            if let time { Text(time).font(Letters.second).foregroundStyle(Tint.text2) }
           }
         } else {
           HStack(spacing: Space.m) {
-            Face(entry.face, size: Size.faceRow)
+            Avatar(entry.face, size: Size.Avatar.row)
             VStack(alignment: .leading, spacing: Space.hair) {
               HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 name
                 Spacer(minLength: Space.s)
-                if let time { Text(time).font(Letters.text).foregroundStyle(Tint.quiet) }
+                if let time { Text(time).font(Letters.second).foregroundStyle(Tint.text2) }
               }
               HStack(alignment: .top, spacing: Space.s) {
-                status.font(Letters.text).lineLimit(2, reservesSpace: true)
+                status.font(Letters.second).lineLimit(2, reservesSpace: true)
                   .frame(maxWidth: .infinity, alignment: .leading)
                 mark
               }
@@ -54,9 +54,10 @@ struct BotRow: View {
 
   private var name: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-      Text(entry.face.name).font(Letters.strong).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+      Text(entry.face.name).font(Letters.message.semibold).lineLimit(
+        typeSize.isAccessibilitySize ? 2 : 1)
       if isPinned {
-        Image(systemName: "pin.fill").font(Letters.smallSymbol).foregroundStyle(Tint.quiet)
+        Image(systemName: "pin.fill").font(Letters.caption).foregroundStyle(Tint.text2)
           .accessibilityLabel("Pinned")
       }
     }
@@ -65,13 +66,13 @@ struct BotRow: View {
   /// How many cards wait for the owner, or a dot for what was not read yet.
   @ViewBuilder private var mark: some View {
     if entry.waiting > 0 {
-      Text(entry.waiting, format: .number).font(Letters.badge).monospacedDigit()
-        .foregroundStyle(Tint.onBubble)
+      Text(entry.waiting, format: .number).font(Letters.tiny).monospacedDigit()
+        .foregroundStyle(Tint.onInk)
         .padding(.horizontal, Space.s).padding(.vertical, Space.hair)
-        .background(Tint.bubble, in: .capsule)
+        .background(Tint.ink, in: .capsule)
         .accessibilityLabel("\(entry.waiting) waiting for you")
     } else if entry.isUnread {
-      Circle().fill(Tint.accent).frame(width: Size.dot, height: Size.dot)
+      Circle().fill(Tint.ink).frame(width: Space.s, height: Space.s)
         .padding(.top, Space.xs)
         .accessibilityLabel("Unread")
     }
@@ -79,13 +80,13 @@ struct BotRow: View {
 
   private var status: Text {
     if let run = entry.working, model.workspace.link.isLive {
-      return Text(WorkingLine.words(run)).foregroundStyle(entry.face.colour)
+      return Text(WorkingLine.words(run)).foregroundStyle(Tint.text2)
     }
     guard let last = entry.toOpen?.last else {
-      return Text("Write a message to begin").foregroundStyle(Tint.quiet)
+      return Text("Write a message to begin").foregroundStyle(Tint.text2)
     }
     let words = Self.preview(last)
-    return Text(last.role == .owner ? "You: \(words)" : words).foregroundStyle(Tint.quiet)
+    return Text(last.role == .owner ? "You: \(words)" : words).foregroundStyle(Tint.text2)
   }
 
   /// The first words, without the signs of Markdown.

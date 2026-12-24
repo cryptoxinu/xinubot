@@ -1,76 +1,111 @@
 import SwiftUI
 
-/// The filled and outlined shapes that content lies on. Each has its colour, corner and line here.
+/// The shapes that content lies on. Each has its colour, corner and shadow here.
 public enum Ground: Sendable {
-  /// Something to write in, or code.
-  case well
   case card
-  /// A thing of its own in a talk that is no card: a file, an offer.
-  case block
-  /// The owner's words.
-  case bubble
-  /// A sentence of the app above the content.
-  case notice
-  /// What another bot said.
-  case aside
-  /// The signing sheet: a panel, and the exact content that gets signed.
-  case paper, signed
+  /// The words of a bot, and the owner's.
+  case bubble, ownerBubble
+  /// Behind an icon.
+  case tile, tileSmall
+  /// Something to write in, or code.
+  case field
+  /// A line that stands out inside a card or a note.
+  case marked
+  case warning
+  /// Beside the chat of the Mac.
+  case panel
 
   public var corner: CGFloat {
     switch self {
-    case .well, .notice, .aside, .paper, .signed: Corner.small
-    case .block, .bubble: Corner.bubble
     case .card: Corner.card
+    case .bubble, .ownerBubble: Corner.bubble
+    case .tile: Corner.tile
+    case .tileSmall: Corner.tileSmall
+    case .field, .marked: Corner.screen
+    case .warning: Corner.warning
+    case .panel: Corner.panel
     }
   }
 
   var fill: Color {
     switch self {
-    case .well: Tint.well
-    case .card, .block, .notice: Tint.card
-    case .bubble: Tint.bubble
-    case .aside: .clear
-    case .paper, .signed: Tint.sealPaper
-    }
-  }
-
-  var line: (colour: Color, width: CGFloat)? {
-    switch self {
-    case .notice, .aside: (Tint.hairline, Size.line)
-    case .signed: (Tint.seal, Space.hair)
-    default: nil
+    case .card: Tint.raised
+    case .bubble, .marked: Tint.bubble
+    case .ownerBubble: Tint.ink
+    case .tile, .tileSmall, .field: Tint.fillSoft
+    case .warning: Tint.dangerSoft
+    case .panel: Tint.side
     }
   }
 }
 
-/// What floats above the content, with the glass of the system.
+/// What floats above the content, on the glass of the system. Nothing here has a tint.
 public enum Floating: Sendable {
-  case button, pill, title, field, panel
+  case button, pill, field
 
   var glass: Glass {
     switch self {
     case .button, .pill: .regular.interactive()
-    case .title, .field, .panel: .regular
+    case .field: .regular
     }
   }
 
-  var shape: AnyShape {
+  var shape: AnyInsettableShape {
     switch self {
-    case .button: AnyShape(.circle)
-    case .pill, .title: AnyShape(.capsule)
-    case .field: AnyShape(.rect(cornerRadius: Size.touch / 2))
-    case .panel: AnyShape(.rect(cornerRadius: Corner.card))
+    case .button: AnyInsettableShape(.circle)
+    case .pill: AnyInsettableShape(.capsule)
+    case .field: AnyInsettableShape(.rect(cornerRadius: Size.field / 2))
+    }
+  }
+}
+
+/// One type for the three shapes of the bar.
+struct AnyInsettableShape: InsettableShape {
+  private let inset: @Sendable (CGFloat, CGRect) -> Path
+  private var amount: CGFloat = 0
+
+  init(_ shape: some InsettableShape & Sendable) {
+    inset = { shape.inset(by: $0).path(in: $1) }
+  }
+
+  func path(in rect: CGRect) -> Path { inset(amount, rect) }
+
+  func inset(by more: CGFloat) -> AnyInsettableShape {
+    var copy = self
+    copy.amount += more
+    return copy
+  }
+}
+
+extension EnvironmentValues {
+  /// Glass drawn as a solid shape: for pictures taken by tests, which have no window behind them.
+  @Entry public var glassIsSolid = false
+}
+
+private struct FloatingLook: ViewModifier {
+  let kind: Floating
+  @Environment(\.glassIsSolid) private var isSolid
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  func body(content: Content) -> some View {
+    if isSolid || reduceTransparency || contrast == .increased {
+      content.lifted(.float, in: kind.shape)
+        .overlay {
+          if contrast == .increased {
+            kind.shape.strokeBorder(Tint.hairline, lineWidth: Size.line * 2)
+          }
+        }
+    } else {
+      content.glassEffect(kind.glass, in: kind.shape)
     }
   }
 }
 
 extension View {
-  public func ground(_ ground: Ground) -> some View {
+  @ViewBuilder public func ground(_ ground: Ground) -> some View {
     let shape = RoundedRectangle(cornerRadius: ground.corner)
-    return background(ground.fill, in: shape)
-      .overlay {
-        if let line = ground.line { shape.strokeBorder(line.colour, lineWidth: line.width) }
-      }
+    if ground == .card { lifted(.card, in: shape) } else { background(ground.fill, in: shape) }
   }
 
   /// Nothing inside reaches over the edge of the shape.
@@ -78,15 +113,23 @@ extension View {
     clipShape(.rect(cornerRadius: ground.corner))
   }
 
-  public func floating(_ kind: Floating) -> some View { glassEffect(kind.glass, in: kind.shape) }
+  public func floating(_ kind: Floating) -> some View { modifier(FloatingLook(kind: kind)) }
 
-  /// A field to write in, inside a card.
+  /// A field to write in, inside a card or a sheet.
   public func entryLook() -> some View {
-    textFieldStyle(.plain).padding(Space.m).ground(.well)
+    textFieldStyle(.plain).padding(.horizontal, Space.card).padding(.vertical, Space.m)
+      .ground(.field)
   }
 
-  /// Every sheet but the signing sheet, which has a look of its own.
+  /// Every sheet of the app: its grabber, its corners and its ground.
   public func sheetLook() -> some View {
-    tint(Tint.accent).presentationDragIndicator(.visible)
+    presentationDragIndicator(.visible).presentationCornerRadius(Corner.sheet)
+      .presentationBackground(Tint.raised)
+  }
+
+  /// Drawn as small as the design has it, and as large as a finger needs.
+  func target(drawn: CGFloat) -> some View {
+    let missing = max(0, Size.target - drawn) / 2
+    return padding(.vertical, missing).contentShape(.rect).padding(.vertical, -missing)
   }
 }

@@ -15,7 +15,7 @@ struct OwnerBubble: View {
     VStack(alignment: .trailing, spacing: Space.xs) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block {
-        case .text(let text): Bubble(text.text)
+        case .text(let text): Bubble(text.text, from: .owner)
         case .attachment(let file): AttachmentView(file: file, stage: stage)
         default: EmptyView()
         }
@@ -37,10 +37,10 @@ struct AttachmentView: View {
     Group {
       if let image {
         image.resizable().scaledToFit().frame(maxHeight: Size.picture)
-          .clipped(to: .block)
+          .clipped(to: .card)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileRow(file: ShownFile(file), stage: stage).padding(Space.m).ground(.block)
+        FileRow(file: ShownFile(file), stage: stage).padding(Space.m).ground(.card)
       }
     }
     .task(id: file.blob) {
@@ -54,7 +54,7 @@ struct AttachmentView: View {
 
 /// A bot's words, across the whole width, so that a long answer reads like a page.
 struct BotWords: View {
-  let bot: BotFace
+  let bot: BotLook
   let text: String
   let startsTurn: Bool
 
@@ -70,7 +70,7 @@ struct BotWords: View {
 /// The words that are being written. Nothing but this view follows them.
 struct LiveWords: View {
   let live: LiveText
-  let bot: BotFace
+  let bot: BotLook
   let startsTurn: Bool
 
   var body: some View {
@@ -84,7 +84,7 @@ struct LiveWords: View {
 
 struct MessageView: View {
   let message: MessageRecord
-  let bot: BotFace
+  let bot: BotLook
   let startsTurn: Bool
   let stage: Stage
   let quote: (String) -> Void
@@ -128,8 +128,8 @@ private struct PeerNote: View {
   let text: String
 
   var body: some View {
-    MarkdownView(text).font(Letters.text).foregroundStyle(Tint.quiet).padding(Space.m).ground(
-      .aside)
+    MarkdownView(text).font(Letters.second).foregroundStyle(Tint.text2).padding(Space.m).ground(
+      .marked)
   }
 }
 
@@ -137,7 +137,7 @@ struct SystemLine: View {
   let text: Text
 
   var body: some View {
-    text.font(Letters.note).foregroundStyle(Tint.quiet).multilineTextAlignment(.center)
+    text.font(Letters.small).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
       .frame(maxWidth: .infinity)
   }
 }
@@ -175,12 +175,12 @@ struct WaitingMessage: View {
         }
       HStack(spacing: Space.xs) {
         if isStuck {
-          Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tint.bad)
+          Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tint.danger)
             .accessibilityHidden(true)
         }
         Text(words).accessibilityIdentifier("message.state")
       }
-      .font(Letters.label).foregroundStyle(Tint.quiet)
+      .font(Letters.caption).foregroundStyle(Tint.text2)
       if isStuck {
         HStack(spacing: Space.s) {
           // The same words would be refused again. A long press on the message copies them.
@@ -218,7 +218,7 @@ struct WaitingMessage: View {
 
 /// What the bot is doing now. It is drawn only while the link is live.
 struct WorkingLine: View {
-  let bot: BotFace
+  let bot: BotLook
   let run: RunStatus
   let startsTurn: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -228,11 +228,11 @@ struct WorkingLine: View {
       if startsTurn { BotTitle(bot) }
       HStack(spacing: Space.s) {
         Image(systemName: run.needs == nil ? "ellipsis" : "hand.raised.fill")
-          .font(Letters.working)
-          .foregroundStyle(run.needs == nil ? bot.colour : Tint.warn)
+          .font(Letters.lead)
+          .foregroundStyle(run.needs == nil ? Tint.ink : Tint.danger)
           .symbolEffect(.variableColor.iterative, isActive: run.needs == nil && !reduceMotion)
           .accessibilityHidden(true)
-        Text(Self.words(run)).font(Letters.text).foregroundStyle(Tint.quiet)
+        Text(Self.words(run)).font(Letters.second).foregroundStyle(Tint.text2)
           .contentTransition(.opacity)
           .lineLimit(2)
       }

@@ -4,26 +4,49 @@ import SwiftUI
 /// written costs one paragraph per frame.
 public struct MarkdownView: View {
   private let blocks: [Markdown.Block]
-  private let isCut: Bool
+  private let more: (() -> Void)?
 
-  /// With a limit, a long text ends after so many blocks and says that there is more.
-  public init(_ text: String, limit: Int? = nil) {
+  /// With a limit, a long text ends after so many blocks, and `more` shows the rest.
+  public init(_ text: String, limit: Int? = nil, more: (() -> Void)? = nil) {
     let all = Markdown.blocks(text)
     blocks = limit.map { Array(all.prefix($0)) } ?? all
-    isCut = blocks.count < all.count
+    self.more = blocks.count < all.count ? more : nil
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: Space.m) {
+    VStack(alignment: .leading, spacing: Space.paragraph) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         BlockView(block: block).equatable()
       }
-      if isCut {
-        Text("Open full screen for the rest").font(Letters.note).foregroundStyle(Tint.quiet)
+      if let more { WordButton("Read all of it", id: "text.more", action: more) }
+    }
+    .textSelection(.enabled)
+  }
+}
+
+/// The words of one block. Bold is semibold here, and a link is ink with a line under it.
+private struct Styled: View {
+  let text: String
+  var font = Letters.message
+
+  var body: some View { Text(words).font(font) }
+
+  private var words: AttributedString {
+    var words = Markdown.inline(text)
+    for run in words.runs {
+      if let intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized) {
+        words[run.range].font =
+          intent.contains(.emphasized) ? font.semibold.italic() : font.semibold
+        words[run.range].inlinePresentationIntent = intent.subtracting([
+          .stronglyEmphasized, .emphasized,
+        ])
+      }
+      if run.link != nil {
+        words[run.range].foregroundColor = Tint.ink
+        words[run.range].underlineStyle = .single
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .textSelection(.enabled)
+    return words
   }
 }
 
@@ -32,21 +55,21 @@ private struct BlockView: View, Equatable {
 
   var body: some View {
     switch block {
-    case .paragraph(let text): Text(Markdown.inline(text)).lineSpacing(Space.hair)
+    case .paragraph(let text): Styled(text: text)
     case .heading(let level, let text):
-      Text(Markdown.inline(text)).font(level <= 2 ? Letters.heading : Letters.strong)
+      Styled(text: text, font: level <= 2 ? Letters.lead : Letters.message.semibold)
         .padding(.top, Space.xs)
         .accessibilityAddTraits(.isHeader)
     case .item(let level, let marker, let text): ItemView(level: level, marker: marker, text: text)
     case .code(let text): CodeView(text: text)
     case .quote(let text):
-      Text(Markdown.inline(text)).foregroundStyle(Tint.quiet)
+      Styled(text: text).foregroundStyle(Tint.text2)
         .padding(.leading, Space.m)
         .overlay(alignment: .leading) {
           Capsule().fill(Tint.hairline).frame(width: Size.quote)
         }
     case .table(let rows): TableGrid(rows: rows, limit: nil)
-    case .rule: Divider().padding(.vertical, Space.xs)
+    case .rule: Hairline().padding(.vertical, Space.xs)
     }
   }
 }
@@ -55,18 +78,22 @@ private struct ItemView: View {
   let level: Int
   let marker: Markdown.Marker
   let text: String
+  @ScaledMetric(relativeTo: .callout) private var hang = Space.xl
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-      switch marker {
-      case .bullet: Text(verbatim: "•").foregroundStyle(Tint.quiet).accessibilityHidden(true)
-      case .number(let number):
-        Text(verbatim: "\(number).").foregroundStyle(Tint.quiet).monospacedDigit()
-      case .box(let done):
-        Image(systemName: done ? "checkmark.square" : "square").foregroundStyle(Tint.quiet)
-          .accessibilityLabel(done ? "Done" : "Not done")
+    HStack(alignment: .firstTextBaseline, spacing: 0) {
+      Group {
+        switch marker {
+        case .bullet: Text(verbatim: "•").accessibilityHidden(true)
+        case .number(let number): Text(verbatim: "\(number).")
+        case .box(let done):
+          Image(systemName: done ? "checkmark.square" : "square")
+            .accessibilityLabel(done ? "Done" : "Not done")
+        }
       }
-      Text(Markdown.inline(text)).lineSpacing(Space.hair)
+      .font(Letters.message).foregroundStyle(Tint.text2)
+      .frame(minWidth: hang, alignment: .leading)
+      Styled(text: text)
     }
     .padding(.leading, CGFloat(level) * Space.l)
     .accessibilityElement(children: .combine)
@@ -81,44 +108,42 @@ private struct CodeView: View {
       Text(verbatim: text).font(Letters.code).fixedSize().padding(Space.m)
     }
     .scrollIndicators(.hidden)
-    .ground(.well)
+    .ground(.field)
   }
 }
 
 /// A table that scrolls sideways when it is too wide. The first row holds the titles.
 public struct TableGrid: View {
   private let rows: [[String]]
-  private let more: Int
+  /// The last row adds up the others.
+  private let hasSum: Bool
   @ScaledMetric(relativeTo: .callout) private var widest = Size.tableColumn
 
   public init(rows: [[String]], limit: Int?) {
     let shown = limit.map { min(rows.count, $0 + 1) } ?? rows.count
     self.rows = Array(rows.prefix(shown))
-    more = rows.count - shown
+    let last = shown == rows.count && shown > 2 ? rows.last?.first?.lowercased() : nil
+    hasSum = last == "total" || last == "sum"
   }
 
   public var body: some View {
     let width = rows.map(\.count).max() ?? 0
-    VStack(alignment: .leading, spacing: Space.s) {
-      ScrollView(.horizontal) {
-        Grid(alignment: .topLeading, horizontalSpacing: Space.l, verticalSpacing: Space.s) {
-          ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-            GridRow {
-              ForEach(0..<width, id: \.self) { column in
-                cell(column < row.count ? row[column] : "", title: index == 0)
-                  .gridColumnAlignment(isNumeric(column) ? .trailing : .leading)
-              }
+    FullWidth {
+      Grid(alignment: .topLeading, horizontalSpacing: Space.l, verticalSpacing: 0) {
+        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+          if index > 0 { Hairline().gridCellUnsizedAxes(.horizontal) }
+          GridRow {
+            ForEach(0..<width, id: \.self) { column in
+              cell(column < row.count ? row[column] : "", index)
+                .gridColumnAlignment(isNumeric(column) ? .trailing : .leading)
+                // The first column takes what the others leave.
+                .frame(maxWidth: column == 0 ? .infinity : nil, alignment: .topLeading)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label(row, index))
-            if index < rows.count - 1 { Divider() }
           }
+          .padding(.top, index == 0 ? 0 : Space.s).padding(.bottom, Space.s)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(label(row, index))
         }
-        .padding(.vertical, Space.xs)
-      }
-      .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-      if more > 0 {
-        Text("\(more) more rows").font(Letters.note).foregroundStyle(Tint.quiet)
       }
     }
   }
@@ -132,11 +157,13 @@ public struct TableGrid: View {
       }
   }
 
-  private func cell(_ text: String, title: Bool) -> some View {
-    AtMost(width: widest) {
+  private func cell(_ text: String, _ row: Int) -> some View {
+    let isSum = hasSum && row == rows.count - 1
+    return AtMost(width: widest) {
       Text(Markdown.inline(text))
-        .font(title ? Letters.columnTitle : Letters.cell)
-        .foregroundStyle(title ? Tint.quiet : Color.primary)
+        .font(row == 0 ? Letters.small : isSum ? Letters.detail.semibold : Letters.detail)
+        .monospacedDigit()
+        .foregroundStyle(row == 0 ? Tint.text2 : Tint.ink)
     }
   }
 
@@ -144,6 +171,18 @@ public struct TableGrid: View {
   private func label(_ row: [String], _ index: Int) -> String {
     guard index > 0, let titles = rows.first else { return row.joined(separator: ", ") }
     return zip(titles, row).map { "\($0): \($1)" }.joined(separator: ", ")
+  }
+}
+
+/// Fills the width while the content fits into it, and scrolls sideways when it does not.
+private struct FullWidth<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      content
+      ScrollView(.horizontal) { content }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
   }
 }
 

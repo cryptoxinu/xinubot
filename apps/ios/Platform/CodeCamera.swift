@@ -32,7 +32,7 @@ struct CodeCamera: View {
         if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
       }
     }
-    .background(Tint.well)
+    .background(Tint.fillSoft)
   }
 }
 
