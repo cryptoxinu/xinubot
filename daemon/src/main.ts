@@ -15,6 +15,7 @@ import { checkRuntime } from './runtime-check.ts';
 import { dataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
 import { takeWriterLock } from './store/lock.ts';
+import { emptyTemp, useOwnTemp } from './store/temp.ts';
 
 /**
  * Xinu Host says where the data lies. Without that a release takes the usual place, and a development build never
@@ -80,6 +81,7 @@ async function run(data: string | undefined, address: Address): Promise<void> {
         if (BUILD_KIND === 'release') checkRuntime(process);
         await checkPort(address.port);
         openDataDir(dir.root);
+        useOwnTemp(dir);
       },
       helper: async () => {
         link = await connectHelper({ transport, clock: systemClock, log });
@@ -88,8 +90,9 @@ async function run(data: string | undefined, address: Address): Promise<void> {
           link?.client.close();
         };
       },
-      restore: () => {
+      restore: async () => {
         const lock = takeWriterLock(dir); // L34 puts the files of a restore in place after it
+        await emptyTemp(dir, { log });
         return () => lock.release();
       },
       store: () => openStore({ dir, clock: systemClock, redactor, log }),

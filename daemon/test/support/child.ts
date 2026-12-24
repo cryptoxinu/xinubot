@@ -1,6 +1,7 @@
 /** A process that a test kills. It says on stdout what it has done; the test gives it the folder and the kind of work. */
 import { DEVICE } from './temp-store.ts';
 import { writeSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 import { systemClock } from '../../src/clock.ts';
 import { createLogger } from '../../src/log.ts';
@@ -9,13 +10,36 @@ import { FileBlobStore } from '../../src/store/blobs.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { openOf, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import { useOwnTemp } from '../../src/store/temp.ts';
 import { Mortal, die } from './mortal.ts';
 
 const [root = '', what = '', argument = ''] = process.argv.slice(2);
 const dir = dataDir(root);
 const say = (line: string): void => void writeSync(1, `${line}\n`);
 const mortal = new Mortal(argument);
+useOwnTemp(dir);
 
+if (what === 'race') {
+  say('ready');
+  let mine: { release(): void } | null = null;
+  for await (const line of createInterface(process.stdin)) {
+    if (line === 'release') {
+      mine?.release();
+      mine = null;
+      say('free');
+      continue;
+    }
+    // Every racer is given the same moment, and none sleeps until then.
+    while (systemClock.now() < Number(line));
+    try {
+      mine = takeWriterLock(dir);
+      say('taken');
+    } catch {
+      say('refused');
+    }
+  }
+  process.exit(0);
+}
 const lock = takeWriterLock(dir);
 if (what === 'hold') {
   say('locked');
