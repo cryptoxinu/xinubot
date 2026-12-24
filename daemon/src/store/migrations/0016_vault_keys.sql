@@ -5,8 +5,7 @@ CREATE TABLE cards_next (
   run_id TEXT,
   kind TEXT NOT NULL CHECK (kind IN (
     'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
-    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view',
-    'secret_form')),
+    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'secret_form')),
   state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
   body TEXT NOT NULL CHECK (json_valid(body)),
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),
