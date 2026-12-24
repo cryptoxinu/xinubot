@@ -97,3 +97,35 @@ test('a daemon that is killed in the middle of an answer tells the phone of it o
     [['answer', 'Here it is again.']],
   );
 });
+
+test('the key of a vendor that the phone hands over makes one sign-in, and a new key makes it whole again', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const signIns = async (): Promise<string[]> => {
+    const { profiles } = (await d.phone.call('GET', '/models/usage')) as unknown as {
+      profiles: { provider: string; label: string; state: string }[];
+    };
+    return profiles.filter((p) => p.provider !== 'fake').map((p) => `${p.provider} ${p.label} ${p.state}`);
+  };
+  const give = (name: string): Promise<unknown> =>
+    d.phone.change('POST', `/secrets/${name}`, { value: 'a-key-of-the-test' });
+  assert.deepEqual(await signIns(), []);
+  await give('provider.anthropic');
+  assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
+  d.store.tx((tx) => tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE label = 'Anthropic'").run([]));
+  await give('provider.anthropic');
+  // One whose address nobody said cannot be asked, so its key alone makes nothing.
+  await give('provider.somewhere-else');
+  assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
+  assert.ok(!d.lines.join('').includes('a-key-of-the-test'));
+
+  // What waits for the owner's signature is told in plain words too.
+  const item = { kind: 'provider_entry', key: 'personal/anthropic' };
+  const value = { slug: 'anthropic', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' };
+  const models = [{ model: 'some-model', role: 'primary' }];
+  await d.phone.change('POST', '/policy/pending', { items: [{ ...item, value: { ...value, models } }] });
+  const { pending } = (await d.phone.call('GET', '/policy')) as unknown as { pending: { words: string[] }[] };
+  assert.deepEqual(
+    pending.map((p) => p.words),
+    [['Personal may use anthropic (some-model)']],
+  );
+});

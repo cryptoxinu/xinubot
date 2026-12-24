@@ -128,6 +128,9 @@ export function mountDevices(p: Parts): void {
         throw new XinuError(code, 'the secret was not stored');
       }
     },
-    handle: () => ({ status: 200, response: {} }),
+    handle(t, { params }) {
+      h().optional('keptSecret')?.kept(t, params['name'] ?? '');
+      return { status: 200, response: {} };
+    },
   });
 }
