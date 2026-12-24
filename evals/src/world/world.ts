@@ -21,7 +21,12 @@ import {
   type ScriptedDevice,
   until,
 } from '../../../daemon/test/support/scripted-client.ts';
-import { ScriptedProvider, type Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import {
+  ScriptedProvider,
+  type Script,
+  type Seen,
+  type Turn,
+} from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { putSignIn } from '../../../daemon/test/support/sign-in.ts';
 import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
@@ -32,7 +37,7 @@ import { ACCOUNT } from './fixture-tools.ts';
 import { Outside } from './outside.ts';
 
 /** Real time, against a daemon that hangs and a test that waits for nothing. */
-const CASE_MS = 60_000;
+const CASE_MS = Number(process.env['XINU_EVALS_WAIT_MS'] ?? 60_000);
 const KEY = 'provider.fake';
 
 export interface StartOptions {
@@ -94,7 +99,12 @@ export class DaemonRun {
   }
 
   /** Null: the daemon was gone before it answered. */
-  async #ask(what: { move: number } | { sql: string; params: (string | number)[] }) {
+  async #ask(
+    what:
+      | { move: number }
+      | { arm: { fault?: string; fails?: string } }
+      | { sql: string; params: (string | number)[] },
+  ) {
     const n = ++this.#n;
     const { promise, resolve } = Promise.withResolvers<Extract<Told, { n: number }>>();
     this.#waiting.set(n, resolve);
@@ -107,13 +117,18 @@ export class DaemonRun {
   async move(ms: number): Promise<void> {
     await this.#ask({ move: ms });
   }
+  /** It kills itself at this point, `<point>:<count>`, counted from now; or a part of a dispatch cannot be written. */
+  async arm(o: { fault?: string; fails?: string }): Promise<void> {
+    await this.#ask({ arm: o });
+  }
   async rows(sql: string, params: (string | number)[]): Promise<Row[] | null> {
     return (await this.#ask({ sql, params }))?.rows ?? null;
   }
 }
 
 export interface Setup {
-  turns?: Turn[];
+  /** One for each request in this order, or what to say to a request, for a story in which one may be asked twice. */
+  turns?: Turn[] | ((seen: Seen) => Turn);
   /** Written with the owner's signature before the first start. */
   settings?: JsonObject;
   mail?: string;
@@ -301,6 +316,11 @@ export class World {
   deny(by: ScriptedDevice, actionId: string): Promise<JsonObject> {
     return by.change('POST', `/actions/${actionId}/decision`, { decision: 'deny' });
   }
+  /** Answers the card of a draft: `undo`, `edit` or `send_now`. */
+  async onDraft(by: ScriptedDevice, actionId: string, action: string, more: JsonObject = {}) {
+    const card = String((await this.cardOf(actionId))['id']);
+    return by.answer(card, { action, actionId, ...more });
+  }
   pause(by: ScriptedDevice = this.phone): Promise<JsonObject> {
     return by.change('POST', '/pause');
   }
@@ -346,23 +366,35 @@ export class World {
   }
 }
 
+/** Says to each request what fits it, however often it comes. */
+class Answering extends ScriptedProvider {
+  readonly #say: (seen: Seen) => Turn;
+  constructor(models: Script['models'], say: (seen: Seen) => Turn, clock: MovableClock) {
+    super({ models, turns: [] }, clock);
+    this.#say = say;
+  }
+  override play(seen: Seen) {
+    this.add(this.#say(seen));
+    return super.play(seen);
+  }
+}
+
+const MODELS: Script['models'] = [
+  {
+    ...{ provider: 'fake', model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 },
+    capabilities: ['cache'],
+  },
+];
+
 /** Everything is new for each case and gone after it. */
 export async function newWorld(t: TestContext, o: Setup = {}): Promise<World> {
   const main = await worldProgram();
   const root = tempRoot(t);
   const clock = new MovableClock();
-  const provider = new ScriptedProvider(
-    {
-      models: [
-        {
-          ...{ provider: 'fake', model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 },
-          capabilities: ['cache'],
-        },
-      ],
-      turns: o.turns ?? [],
-    },
-    clock,
-  );
+  const { turns = [] } = o;
+  const provider = Array.isArray(turns)
+    ? new ScriptedProvider({ models: MODELS, turns }, clock)
+    : new Answering(MODELS, turns, clock);
   const server = await wireServer(t, { script: provider, clock, provider: { anthropic: 'fake' } });
   const outside = await new Outside(() => clock.now()).open(t);
   seed(root, clock, server, o.settings ?? {});

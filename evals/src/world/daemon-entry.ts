@@ -24,7 +24,11 @@ export interface WorldOptions {
 }
 export type Row = Record<string, string | number | null>;
 /** What the test asks for: that time passes, or rows. The daemon holds its database alone, so only it can read them. */
-export type Asked = { n: number; move: number } | { n: number; sql: string; params: (string | number)[] };
+export type Asked =
+  | { n: number; move: number }
+  /** From now on `XINU_FAULT` and `XINU_FAULT_FAIL` say this, so that pairing is over before a point can be met. */
+  | { n: number; arm: { fault?: string; fails?: string } }
+  | { n: number; sql: string; params: (string | number)[] };
 export type Told = { ready: true } | { n: number; rows?: Row[]; error?: string };
 
 const o = JSON.parse(process.argv[2] ?? '') as WorldOptions;
@@ -44,6 +48,11 @@ const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
 const answer = (m: Asked): Told => {
   if ('move' in m) {
     clock.move(m.move);
+    return { n: m.n };
+  }
+  if ('arm' in m) {
+    process.env['XINU_FAULT'] = m.arm.fault ?? '';
+    process.env['XINU_FAULT_FAIL'] = m.arm.fails ?? '';
     return { n: m.n };
   }
   if (host === null) return { n: m.n, error: 'the daemon has no store yet' };

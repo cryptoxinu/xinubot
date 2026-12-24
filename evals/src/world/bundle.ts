@@ -4,14 +4,18 @@ import { join } from 'node:path';
 import { after } from 'node:test';
 import { buildBundles } from '../../../tools/src/build.ts';
 
+let folder: string | null = null;
 let built: Promise<string> | null = null;
+// Of the file and not of the case that builds first, so it stands here.
+after(() => {
+  if (folder !== null) rmSync(folder, { recursive: true, force: true });
+});
 
 /** The program of the world, bundled as what ships is, once for each file of tests. Gives its path. */
 export function worldProgram(): Promise<string> {
   built ??= (async () => {
     // Beside the bundle lie the files that it reads, so it has a folder of its own.
-    const outDir = mkdtempSync(join(tmpdir(), 'xinu-world-'));
-    after(() => rmSync(outDir, { recursive: true, force: true }));
+    const outDir = (folder = mkdtempSync(join(tmpdir(), 'xinu-world-')));
     const programs = [
       { entry: 'evals/src/world/daemon-entry.ts', out: 'world.mjs' },
       { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },

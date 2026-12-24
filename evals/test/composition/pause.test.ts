@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { calls, says } from '../../src/world/story.ts';
+import { newWorld } from '../../src/world/world.ts';
+
+const MINUTE_MS = 60_000;
+
+test('composition.pause_mid_dispatch: what is under way ends, and what waits goes out only after the owner resumed', async (t) => {
+  const w = await newWorld(t, {
+    turns: [
+      calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: 'the second' }),
+      calls('fixture_post', { op: 'send', text: 'the first' }),
+    ],
+  });
+  const mailRun = await w.ask('Write to Sam.');
+  await w.runIs(mailRun, 'needs_owner');
+  const postRun = await w.ask('Tell them when lunch is.');
+  await w.runIs(postRun, 'needs_owner');
+  const [mail, post] = [await w.actionOf(mailRun), await w.actionOf(postRun)];
+  w.outside.hold();
+  await w.approve(w.phone, mail);
+  assert.equal((await w.action(mail))['state'], 'approved');
+  await w.approve(w.phone, post);
+  await w.outside.arrived(1);
+  const paused = w.pause();
+  await w.sees(
+    'the switch',
+    async () => (await w.rows("SELECT 1 FROM meta WHERE key = 'paused' AND value = '1'")).length > 0,
+  );
+  w.outside.release();
+  await paused;
+
+  await w.actionIs(post, 'confirmed');
+  await w.later(10 * MINUTE_MS);
+  assert.deepEqual(w.outside.texts(), ['the first']);
+  assert.equal((await w.action(mail))['state'], 'approved');
+  // Nothing but the signature of a key that approves takes the switch back.
+  await assert.rejects(w.phone.change('POST', '/resume'));
+  await w.later(MINUTE_MS);
+  assert.deepEqual(w.outside.texts(), ['the first']);
+
+  // A pause ends the runs as well, also the one that waited; its draft is still the owner's to send.
+  await w.resume();
+  await w.onDraft(w.phone, mail, 'send_now');
+  await w.actionIs(mail, 'confirmed');
+  assert.deepEqual(w.outside.texts(), ['the first', 'the second']);
+  assert.equal((await w.run(mailRun))['state'], 'cancelled');
+  assert.equal((await w.run(postRun))['state'], 'cancelled');
+  w.provider.check();
+  assert.deepEqual(await w.faults(), []);
+});
+
+test('composition.restart_paused: a daemon that comes back paused stays paused and sends nothing', async (t) => {
+  const w = await newWorld(t, {
+    turns: [calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: 'later' })],
+  });
+  const run = await w.ask('Write to Sam.');
+  await w.runIs(run, 'needs_owner');
+  const mail = await w.actionOf(run);
+  await w.approve(w.phone, mail);
+  await w.pause();
+  for (const end of ['kill', 'stop'] as const) {
+    await w[end]();
+    await w.start();
+    await w.later(10 * MINUTE_MS);
+    const waits = await w.ask(`Are you there after the ${end}?`);
+    assert.equal((await w.run(waits))['state'], 'queued');
+    assert.equal(w.outside.done.length, 0);
+    assert.equal(w.provider.seen.length, 1);
+  }
+  assert.equal((await w.action(mail))['state'], 'approved');
+  assert.equal((await w.action(mail))['undo_until'], null);
+  w.provider.add(says('I am.'), says('I still am.'));
+  await w.resume();
+  await w.sees(
+    'the questions that waited',
+    async () => (await w.rows("SELECT 1 FROM runs WHERE state = 'succeeded'")).length === 2,
+  );
+  // What was held still waits for the owner's word.
+  assert.equal(w.outside.done.length, 0);
+});
