@@ -133,7 +133,7 @@ test('house.tool: it reads with ids and ages, explains who did it, and marks wha
   assert.deepEqual([change?.from, change?.to, change?.by], ['on', 'off', 'the owner, in Xinu Bot']);
   await assert.rejects(h.calls('explain', { part: prt(9) }), codeIs('not_found'));
 
-  h.store.tx((x) => h.house.patchPart(x, prt(1), { name: 'Big lamp' }));
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { name: 'Big lamp' }));
   assert.equal((await h.calls('explain', { part: prt(1) })).result.labels?.untrusted, false);
 });
 

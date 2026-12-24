@@ -12,7 +12,9 @@ import { OnOffPlugInUnitDevice } from '@matter/node/devices/on-off-plug-in-unit'
 import { TemperatureSensorDevice } from '@matter/node/devices/temperature-sensor';
 import type { PartId } from '@xinu/proto';
 import type { Paired } from '@xinu/proto/house';
+import { type Thing, type View, askOf, describePart, thingsOf } from '../../src/house/local/matter/map.ts';
 import { until } from '../support/scripted-client.ts';
+import { prt } from './support/fake-house.ts';
 import { type Running, runningHouse } from './support/program.ts';
 
 const first = (p: Paired): PartId => p.devices[0]?.parts[0]?.id as PartId;
@@ -49,6 +51,11 @@ test('house.matter.conformance: a lamp is added, told, set, read and removed', a
   assert.equal(states.find((s) => s.ability === 'power')?.value, 'on');
   await lamp.set('onOff', { onOff: false });
   await r.event('state', (e) => e.state.value === 'off' && e.state.at > (states[0]?.at ?? 0));
+
+  // "Undo" of a lamp that was off: it takes its old brightness and stays dark.
+  const quiet = { part, ability: 'level', value: 10, deadlineMs: 3_000, quiet: true } as const;
+  assert.equal((await r.ask('act', quiet)).result, 'confirmed');
+  assert.deepEqual([lamp.is('levelControl')['currentLevel'], lamp.is('onOff')['onOff']], [25, false]);
 
   assert.deepEqual(await r.ask('unpair', { ref: paired.devices[0]?.id ?? '' }), { answered: true });
   assert.equal(lamp.controllers, 0);
@@ -104,6 +111,28 @@ test('house.matter.conformance: each kind of thing, and what is dropped', async 
   await r.event('state', (e) => e.state.ability === 'lock' && e.state.value === 'locked');
   assert.equal((await act(r, first(l), 'lock', 'unlocked')).result, 'refused');
   assert.equal(lock.is('doorLock')['lockState'], 1);
+});
+
+test('house.matter.map: a door that moves is shown and not moved, and a valve closes on its own word (R-476)', () => {
+  const view = (type: number, clusters: Record<string, Record<string, unknown>>): View => ({
+    ...{ number: 1, types: [type] },
+    state: (cluster) => clusters[cluster],
+  });
+  const thing = (v: View) => thingsOf([v])[0] as Thing;
+  const door = thing(
+    view(0x0230, { closureControl: { overallCurrentState: { position: 1 }, mainState: 0 } }),
+  );
+  assert.equal(door.kind, 'garage');
+  const part = describePart(door, prt(1), { name: 'Garage' }, null);
+  assert.deepEqual([part.abilities, part.limits], [['cover'], { tellsOnly: ['cover'] }]);
+  for (const value of [0, 100, 'stop']) assert.equal(askOf(door, 'cover', value), null);
+  const blind = thing(view(0x0202, { windowCovering: { currentPositionLiftPercent100ths: 0 } }));
+  assert.equal(describePart(blind, prt(2), { name: 'Blind' }, null).limits, undefined);
+  const valve = thing(view(0x0042, { valveConfigurationAndControl: { currentState: 1 } }));
+  assert.equal(askOf(valve, 'power', 'on'), null);
+  assert.deepEqual(askOf(valve, 'power', 'off'), {
+    ...{ endpoint: 1, cluster: 'valveConfigurationAndControl', command: 'close' },
+  });
 });
 
 test('house.matter.conformance: a bridge is one link, its children are the devices, and they come and go', async (t) => {

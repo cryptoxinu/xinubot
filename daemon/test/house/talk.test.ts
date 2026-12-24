@@ -19,7 +19,7 @@ const acts = (d: FakeDriver): string[] => d.asked.filter((a) => a.startsWith('ac
 test('house.talk: a plain sentence is carried out by code, and its card says what came of it (rule 26)', async (t) => {
   const h = await chatHouse(t, some);
   assert.equal(h.says('turn off the kitchen lamp'), true);
-  assert.equal(h.last().body.line, 'Kitchen lamp: off, not confirmed yet.');
+  assert.equal(h.last().body.line, 'Kitchen lamp: off, sent and not confirmed yet.');
   await h.clock.advance(10);
   const { body, labels } = h.last();
   assert.equal(h.cards().length, 1);
@@ -45,10 +45,10 @@ test('house.talk: talk about the house, a question and a wish with a condition g
 
 test('house.talk: "everything off" leaves what must not go off, and names it (rule 25)', async (t) => {
   const h = await chatHouse(t, some);
-  h.store.tx((x) => h.house.patchPart(x, prt(3), { leaveAlone: true }));
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(3), { leaveAlone: true }));
   assert.equal(h.says('turn everything off'), true);
   await h.clock.advance(10);
-  assert.match(h.last().body.line, /^Kitchen lamp, Desk lamp: off\. Left as they are: .*Freezer/);
+  assert.match(h.last().body.line, /^Kitchen lamp and Desk lamp: off\. Left as they are: .*Freezer/);
   assert.deepEqual([h.part(3)?.state[0]?.value, h.part(4)?.state[0]?.value], ['on', 'locked']);
 });
 
@@ -59,13 +59,13 @@ test('house.talk: more than eight are listed first, and "Do it" does them (rule 
   const { id, body } = h.last();
   assert.deepEqual(
     [body.line, body.ask?.kind, body.ask?.parts.length, body.parts.length, body.more],
-    ['9 things to on. Do it?', 'do', 9, 6, 3],
+    ['Turn on 9 lights?', 'do', 9, 6, 3],
   );
   assert.deepEqual(acts(h.driver), []);
   h.taps(id, { action: 'do' });
   await h.clock.advance(10);
   assert.equal(acts(h.driver).length, 9);
-  assert.deepEqual([h.last().body.line, h.last().body.ask], ['9 things: on.', undefined]);
+  assert.deepEqual([h.last().body.line, h.last().body.ask], ['9 lights: on.', undefined]);
 });
 
 test('house.talk: "No" does nothing, and with "Run everything" nothing is asked', async (t) => {
@@ -130,7 +130,7 @@ test('house.talk: a scene is run by its name, and what is silent is named', asyn
   ]);
   h.driver.answers.set(prt(2), () => Promise.resolve('no_answer'));
   assert.equal(h.says('movie night'), true);
-  assert.equal(h.last().body.line, 'Movie night: not confirmed yet.');
+  assert.equal(h.last().body.line, 'Movie night: sent and not confirmed yet.');
   await h.clock.advance(10);
   assert.equal(h.last().body.line, 'Movie night: done. Desk lamp did not answer.');
   assert.deepEqual(

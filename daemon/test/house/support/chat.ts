@@ -3,7 +3,7 @@ import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/pr
 import type { Tx } from '../../../src/store/index.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
 import { houseTool } from '../../../src/house/tool.ts';
-import type { ActionFacts, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
+import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
 import { signed } from '../../support/engine-start.ts';
 import { NO_LABELS, typed } from '../../support/temp-store.ts';
 import { type FakeDriver, fakeHouse } from './fake-house.ts';
@@ -24,26 +24,29 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   const h = await fakeHouse(t, { has });
   const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
   const talk = new HouseTalk(parts);
-  const tool = houseTool({ house: h.house, talk, store: () => h.store });
+  /** What this talk has read, as the engine keeps it. */
+  let read: ReturnType<LabelStore['read']> = { labels: NO_LABELS, sources: [] };
+  const labels = { read: () => read };
+  const tool = houseTool({ house: h.house, talk, store: () => h.store, labels: () => labels });
   let n = 0;
-  h.store.tx((x) =>
-    x
-      .prepare(
+  const opens = (id: string, space: string): void =>
+    h.store.tx((x) => {
+      x.prepare(
         `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
-         VALUES (?, 'main', 'personal', 'A thread', 1, ?, '[]', 1)`,
-      )
-      .run([THREAD, JSON.stringify(NO_LABELS)]),
-  );
+         VALUES (?, 'main', ?, 'A thread', 1, ?, '[]', 1)`,
+      ).run([id, space, JSON.stringify(NO_LABELS)]);
+    });
+  opens(THREAD, 'personal');
 
   /** A message of his with its run, as the engine has it once the run has taken it. */
-  function wrote(words: string, blocks: MessageBlock[] = typed(words)) {
+  function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD) {
     n += 1;
     return h.store.tx((x) => {
       x.prepare("UPDATE runs SET state = 'succeeded'").run([]);
-      const said = { deviceId: PHONE, clientOpId: `op_${n}`, threadId: THREAD, blocks };
+      const said = { deviceId: PHONE, clientOpId: `op_${n}`, threadId, blocks };
       const { messageId: id, runId } = x.acceptOwnerMessage(said);
       x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, id]);
-      return { id, runId, threadId: THREAD };
+      return { id, runId, threadId };
     });
   }
   const cards = (): Shown[] =>
@@ -72,12 +75,12 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   return {
     ...h,
-    ...{ talk, tool: tool, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    ...{ talk, tool, opens, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
     /** The owner writes. True: code has answered, and no model is asked. */
-    says(words: string): boolean {
-      const at = wrote(words);
+    says(words: string, o: { at?: ReturnType<typeof wrote>; space?: string } = {}): boolean {
+      const { at = wrote(words) } = o;
       const answer = talk.handle(
-        { ...at, words, bot: 'main', space: 'personal' },
+        { ...at, words, bot: 'main', space: o.space ?? 'personal' },
         { signal: new AbortController().signal, read: (fn) => h.store.readTx(fn) },
       );
       if (answer === 'pass') return false;
@@ -106,6 +109,9 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
       await h.clock.advance(5_000);
       const result = await work;
       return { effect, facts, result, json: jsonOf(result) };
+    },
+    hasRead: (sources: ReturnType<LabelStore['read']>['sources']): void => {
+      read = { labels: { ...NO_LABELS, untrusted: true }, sources };
     },
     runsEverything: (): void =>
       h.store.tx((x) =>

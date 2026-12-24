@@ -75,8 +75,8 @@ test('house.pair: each way in which it does not work has its own words, and noth
 test('house.pair: a removal takes our controller off and every row with it, also of a device that is silent (rule 14)', async (t) => {
   const h = await fakeHouse(t, { has: lamp });
   h.store.tx((x) => {
-    h.house.alias(x, 'the big one', prt(1));
-    h.house.group(x, 'Evening', [prt(1)]);
+    h.house.edits.alias(x, 'the big one', prt(1));
+    h.house.edits.group(x, 'Evening', [prt(1)]);
   });
   h.driver.leaves = false;
   assert.deepEqual(await h.house.leave(dev(1)), { answered: false });

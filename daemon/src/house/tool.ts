@@ -7,21 +7,26 @@ import { modeOf } from '../policy/settings.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import type { Store } from '../store/index.ts';
-import type { ActionFacts, Tool, ToolContext, ToolResult } from '../tools/types.ts';
+import { taintIn } from '../policy/card-words.ts';
+import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import type { Target } from './acts.ts';
 import { labelsOf } from './cards.ts';
 import { classOf } from './classes.ts';
-import { grammarOf } from './commands.ts';
+import { languageOf } from './commands.ts';
+import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { ABILITIES, type Ability, type Value, isAct } from './model.ts';
-import { MAX_ALIAS, Names, asWords, wordsOf } from './names.ts';
+import { asWords, wordsOf } from './grammar.ts';
+import { MAX_ALIAS, Names } from './names.ts';
 import { type PartRow, readGroups, readPart, readParts, readRooms } from './rows.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
-import { refusal, saying } from './words.ts';
+import { refusal, saying, showsOnly } from './words.ts';
 
 const NAME = 'house';
 /** What is heard comes within this after a question. */
 const LISTEN_MS = 4_000;
+/** A lock or a blind takes longer than a lamp. What is not over by then is said to be under way. */
+const ANSWER_MS = 25_000;
 const MOST_LOG = 30;
 const AROUND_MS = 30 * 60_000;
 /** Of his words, for finding the names in them. */
@@ -59,6 +64,8 @@ export interface HouseToolParts {
   house: House;
   talk: HouseTalk;
   store: () => Store;
+  /** What marks a talk, and what in it came from outside. */
+  labels: () => Pick<LabelStore, 'read'>;
 }
 
 export function houseTool(p: HouseToolParts): Tool {
@@ -90,6 +97,8 @@ export function houseTool(p: HouseToolParts): Tool {
         throw new XinuError('invalid_argument', `a ${row.kind} takes no such value for ${ability}`);
       if (classOf(row.kind, ability, value, row.limits) === 'guarded')
         throw new XinuError('house_refused', refusal(row.kind));
+      if (row.limits.tellsOnly?.includes(ability) === true)
+        throw new XinuError('house_refused', showsOnly(row.kind));
     }
     return targets;
   }
@@ -117,18 +126,12 @@ export function houseTool(p: HouseToolParts): Tool {
   }
 
   async function act(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> {
-    const at = { threadId: ctx.threadId, runId: ctx.runId };
+    const { labels, sources } = p.labels().read(ctx.threadId);
+    // The same sentence as on the card of an approval: a yes is worth what he knows of the wish.
+    const at = { threadId: ctx.threadId, runId: ctx.runId, ...taintIn(labels, sources) };
     if (ctx.approved === undefined) {
-      const { ability, value } = args as ActArgs;
       return p.store().tx((t) => {
-        const targets = targetsOf(t, op, args);
-        talk.askFirst(
-          t,
-          at,
-          targets.map((x) => x.part),
-          ability,
-          value,
-        );
+        talk.askFirst(t, at, targetsOf(t, op, args));
         return answer(
           { asked: true, note: 'A card lists the parts. Nothing is done until the owner taps "Do it".' },
           labelsOf([]),
@@ -139,8 +142,8 @@ export function houseTool(p: HouseToolParts): Tool {
     const targets = (ctx.approved.target as unknown as Aim).parts.map((x) => ({
       ...{ part: x.id, ability: x.ability as Ability, value: x.value },
     }));
-    const { started } = p.store().tx((t) => talk.do(t, at, { targets, cause: `bot:${ctx.runId}` }));
-    const outcomes = await house.ended(started);
+    const started = p.store().tx((t) => talk.do(t, at, targets, `bot:${ctx.runId}`));
+    const outcomes = await house.ended(started, ANSWER_MS);
     const rows = read((r) => targets.flatMap((x) => readPart(r, x.part) ?? []));
     const result = answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows));
     const done = outcomes.filter((o) => o.result === 'confirmed').length;
@@ -242,19 +245,35 @@ export function houseTool(p: HouseToolParts): Tool {
           throw new XinuError('policy_blocked', 'the owner has not said this name in this chat');
         return name.trim();
       };
-      if (op === 'name') {
-        const { part, alias } = args as { part: string; alias: string };
-        house.patchPart(t, part, { name: his(alias) });
-        house.alias(t, alias, part);
-      } else if (op === 'room') {
-        const { part, room } = args as { part: string; room: string };
-        const there = readRooms(t).find((x) => x.id === room || asWords(x.name) === asWords(room));
-        house.patchPart(t, part, there === undefined ? { newRoom: his(room) } : { room: there.id });
-      } else {
-        const { name, parts } = args as { name: string; parts: string[] };
-        house.group(t, his(name), parts);
-      }
-      return answer({ ok: true }, labelsOf([]));
+      const { edits } = house;
+      const change = (): Edited => {
+        if (op === 'name') {
+          const { part, alias } = args as { part: string; alias: string };
+          const named = edits.patchPart(t, part, { name: his(alias) });
+          edits.alias(t, alias, part);
+          return named;
+        }
+        if (op === 'room') {
+          const { part, room } = args as { part: string; room: string };
+          const there = readRooms(t).find((x) => x.id === room || asWords(x.name) === asWords(room));
+          return edits.patchPart(t, part, there === undefined ? { newRoom: his(room) } : { room: there.id });
+        }
+        if (op === 'runs') {
+          const { part, runs } = args as { part: string; runs: string };
+          return edits.patchPart(t, part, { runs: his(runs) });
+        }
+        const { name, parts } = args as { name: string; parts?: string[] };
+        if (op === 'group') return edits.group(t, his(name), parts ?? []);
+        const { group, words } = edits.saveScene(t, his(name), parts);
+        if (group === null) throw new XinuError('conflict', words);
+        return { words };
+      };
+      const { words } = change();
+      // For the bot to pass on: what else is another now.
+      return answer(
+        { ok: true, ...(words === undefined ? {} : { tell: words }) },
+        labelsOf([], words !== undefined),
+      );
     });
   }
 
@@ -276,7 +295,7 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. It cannot unlock, open or disarm.',
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a plug runs, and save the lights as they are now as a scene. It cannot unlock, open or disarm.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
       find: { ...look(form({})), timeoutMs: 30_000 },
@@ -287,6 +306,8 @@ export function houseTool(p: HouseToolParts): Tool {
       name: inside(form({ part: id('prt'), alias: text(MAX_ALIAS) }, ['part', 'alias'])),
       room: inside(form({ part: id('prt'), room: text(64) }, ['part', 'room'])),
       group: inside(form({ name: text(64), parts: PARTS }, ['name', 'parts'])),
+      runs: inside(form({ part: id('prt'), runs: text(40) }, ['part', 'runs'])),
+      save: inside(form({ name: text(64), parts: PARTS }, ['name'])),
       rule: {
         ...inside(form({ name: text(64), rule: { type: 'object' } }, ['name', 'rule'])),
         notYet: 'rule',
@@ -366,13 +387,15 @@ export function ownWords(r: Reader, runId: string): string {
 
 /** The parts that a text of his names: by their name, by a room with a kind, by a group, or as "all the lights". */
 export function namedIn(house: House, r: Reader, said: string): Set<string> {
-  const names = new Names(house.view(r), grammarOf('en'));
+  const names = new Names(house.view(r), languageOf('en'));
   const words = wordsOf(said).slice(0, MOST_WORDS);
   const found = new Set<string>();
   for (let from = 0; from < words.length; from++)
     for (let n = 1; n <= LONGEST_NAME && from + n <= words.length; n++) {
       const m = names.resolve(words.slice(from, from + n));
-      for (const part of m === null ? [] : 'ask' in m ? m.ask : m.parts) found.add(part);
+      if (m === null || ('how' in m && m.how === 'room')) continue;
+      // A room by itself names none of the things in it.
+      for (const part of 'ask' in m ? m.ask : m.parts) found.add(part);
     }
   return found;
 }

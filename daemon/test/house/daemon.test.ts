@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HouseActAnswer, HouseCard } from '@xinu/proto';
+import type { HouseActAnswer, HouseCard, JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
@@ -71,12 +71,21 @@ test('house.daemon: a new room is in home/, and "Remove the house" leaves no key
   const house = d.host.port('house');
   const secrets = (): string => readFileSync(join(d.root, 'house/simulated-secrets.json'), 'utf8');
   assert.match(secrets(), /"house\.fabric":".{100}/);
-  assert.deepEqual(await house.removeAll(), { unanswered: 0 });
+  // Only his signature does it, and one that is for something else is none.
+  const remove = (authority?: JsonObject) =>
+    d.phone.change('POST', '/house/remove', authority === undefined ? {} : { authority });
+  await assert.rejects(remove(), /invalid_argument|approval|signature/);
+  await assert.rejects(remove(d.phone.own({ kind: 'resume' }) as unknown as JsonObject), /approval_mismatch/);
+  assert.equal(lamp.controllers, 1);
+  assert.deepEqual(await remove(d.phone.own({ kind: 'house_remove' }) as unknown as JsonObject), {
+    unanswered: 0,
+  });
   assert.equal(lamp.controllers, 0);
   assert.equal(secrets(), '{"house.fabric":""}');
   for (const table of ['house', 'house_links', 'house_devices', 'house_parts', 'house_rooms', 'house_log'])
     assert.equal(d.rows(`SELECT count(*) AS n FROM ${table}`)[0]?.['n'], 0, table);
-  assert.equal(readdirSync(join(d.root, 'house')).includes('matter.json'), false);
+  const left = readdirSync(join(d.root, 'house')).filter((f) => !f.startsWith('simulated-'));
+  assert.deepEqual(left, [], 'no file of the house');
   assert.throws(() => readFileSync(file), /ENOENT/);
   assert.throws(() => house.keeper.client, /home|running/);
   leaves();

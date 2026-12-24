@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HouseActAnswer, HouseFindAnswer, HouseView, JsonObject } from '@xinu/proto';
+import type { HouseActAnswer, HouseFindAnswer, HouseSceneAnswer, HouseView, JsonObject } from '@xinu/proto';
 import { simulatedHouse } from '../../../fakes/house/index.ts';
 import { systemClock } from '../../src/clock.ts';
 import { PLACE } from '../../src/house/simulated-host.ts';
@@ -56,7 +56,7 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   );
 
   // A group, which a chat makes and a phone changes and switches.
-  const group = d.store.tx((x) => d.host.port('house').group(x, 'Evening', [one.id]));
+  const { id: group } = d.store.tx((x) => d.host.port('house').edits.group(x, 'Evening', [one.id]));
   const members = [{ part: one.id }, { part: two.id }];
   await change('PATCH', `/house/groups/${group}`, { name: 'Night', members });
   assert.deepEqual(
@@ -72,6 +72,21 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
     lamps.map((l) => l.is('onOff')['onOff']),
     [true, true],
   );
+
+  // What it looks like now, kept under a name. What he said to leave alone is not in it.
+  const { group: kept, words } = (await change('POST', '/house/scenes', {
+    name: 'Reading',
+  })) as unknown as HouseSceneAnswer;
+  assert.deepEqual(
+    [kept.name, kept.kind, words],
+    ['Reading', 'scene', 'Saved: Reading, with Floor lamp as it is now.'],
+  );
+  await assert.rejects(change('POST', '/house/scenes', { name: 'Office' }), /conflict/, 'a room has it');
+  // A name that is given means nothing else any more, and the answer says so.
+  d.store.tx((x) => d.host.port('house').edits.alias(x, 'the tall one', one.id));
+  assert.deepEqual(await change('PATCH', `/house/parts/${two.id}`, { name: 'Tall one' }), {
+    ...{ ok: true, words: 'Tall one no longer means Big lamp.' },
+  });
 
   const { part } = (await change('POST', '/house/read', { part: one.id })) as unknown as {
     part: HouseView['parts'][number];

@@ -45,7 +45,7 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry'],
+    requires: ['toolRegistry', 'labels'],
     wire(h) {
       let host = given ?? NO_HOST;
       let isSimulated = false;
@@ -87,11 +87,21 @@ function build(h: Host, host: HostSide): House {
   const { clock } = h;
   const store = (): Store => h.store;
   const log = () => h.log;
-  const house = new House({ host, clock, log, store, newId: idMaker(clock), onRooms: (t) => rooms(h, t) });
+  const house = new House({
+    host,
+    clock,
+    log,
+    store,
+    newId: idMaker(clock),
+    onRooms: (t) => rooms(h, t),
+    live: (key, make) => h.optional('deltas')?.house(key, make),
+  });
   const talk = new HouseTalk({ house, clock, log, store });
 
   h.provide('house', house);
-  h.extend('toolRegistry', (r) => r.register(houseTool({ house, talk, store })));
+  h.extend('toolRegistry', (r) =>
+    r.register(houseTool({ house, talk, store, labels: () => h.port('labels') })),
+  );
   registerFacts('house', '*', []);
   registerTurnHandler('house', 20, async (m, ctx) => {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.

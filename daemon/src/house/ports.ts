@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream';
 import type { Ability, Value } from './model.ts';
-import type { Candidate, PairProof, Paired, Reach, State } from '@xinu/proto/house';
+import type { Candidate, Described, PairProof, Paired, Reach, State } from '@xinu/proto/house';
 import type { SignedAuthority } from '@xinu/proto';
 
 // The house reaches the world through these three alone (rule 104). Each has a fake for a test and a loopback form for
@@ -108,6 +108,8 @@ export interface HouseDriver {
   /** Whether the key for this link or device is here, also when what it is cannot be said now. */
   holds(ref: string): boolean;
   paired(): Paired[];
+  /** What its files were at the start, when one was damaged. */
+  readonly damaged?: Described['damaged'];
   /** What every part told last, and how each device can be reached, for `xinud` after a start. */
   states(): State[];
   reaches(): Reach[];
@@ -115,7 +117,8 @@ export interface HouseDriver {
     part: string,
     ability: Ability,
     value: Value,
-    o: { authority?: SignedAuthority; signal: AbortSignal },
+    /** `quiet`: a lamp that is off takes the value and stays off. */
+    o: { authority?: SignedAuthority; signal: AbortSignal; quiet?: boolean },
   ): Promise<ActResult>;
   /** Only by rule 21: for "Check again", and for a part that cannot tell. */
   read(part: string, signal: AbortSignal): Promise<State[]>;

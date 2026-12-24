@@ -10,6 +10,8 @@ export const ABILITIES: readonly Ability[] = [
   ...(['power', 'level', 'colour', 'white', 'target', 'mode', 'lock', 'cover', 'sensor', 'media'] as const),
   ...(['vacuum', 'energy', 'camera'] as const),
 ];
+/** All that is seen of a lamp. A colour and a white are never both there: it is in one of the two. */
+export const LIGHT: readonly Ability[] = ['power', 'level', 'colour', 'white'];
 export const isAbility = (v: unknown): v is Ability => (ABILITIES as readonly unknown[]).includes(v);
 
 /** What a thermostat may be put to without a signature, in tenths of a degree, until the owner says otherwise. */
@@ -110,13 +112,16 @@ export function asTold(ability: Ability, asked: Value, before: Value | undefined
   return asked;
 }
 
-/** What must be asked of a part to have it as it was told before. Null for what cannot be set back. */
-export function asAct(ability: Ability, told: Value): Value | null {
-  if (ability === 'cover' && isObject(told)) return told['position'] ?? null;
-  if (ability === 'media' && isObject(told)) return told['play'] ?? null;
-  if (ability === 'vacuum') return told === 'cleaning' ? 'cleaning' : told === 'paused' ? 'paused' : 'docked';
-  return ACTS[ability] === undefined || told === 'jammed' ? null : told;
+/** What must be asked of a part to have it as it was told before, in this order. Nothing for what cannot be set back. */
+export function asActs(ability: Ability, told: Value): Value[] {
+  if (ability === 'cover' && isObject(told)) return only(told['position']);
+  if (ability === 'media' && isObject(told))
+    return [...(told['volume'] === undefined ? [] : [{ volume: told['volume'] }]), ...only(told['play'])];
+  if (ability === 'vacuum')
+    return [told === 'cleaning' ? 'cleaning' : told === 'paused' ? 'paused' : 'docked'];
+  return ACTS[ability] === undefined || told === 'jammed' ? [] : [told];
 }
+const only = (v: Value | undefined): Value[] => (v === undefined || v === null ? [] : [v]);
 
 export const stateOf = (states: readonly HouseState[], ability: Ability): HouseState | undefined =>
   states.find((s) => s.ability === ability);

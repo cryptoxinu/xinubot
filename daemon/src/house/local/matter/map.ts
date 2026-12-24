@@ -303,6 +303,8 @@ export function aboutOf(c: Cluster | undefined): About {
 }
 
 function limitsOf(t: Thing): Limits {
+  // A door that moves is shown. It closes from here only once its driver knows that nothing stands in its way.
+  if (t.kind !== 'blind' && abilitiesOf(t).includes('cover')) return { tellsOnly: ['cover'] };
   if (!t.endpoints.some((e) => e.state('thermostat') !== undefined)) return {};
   const c = t.endpoints.map((e) => e.state('thermostat')).find((s) => s !== undefined) ?? {};
   const modes = ['off'];
@@ -333,8 +335,11 @@ export type Ask =
 const WHILE_OFF = { optionsMask: { executeIfOff: true }, optionsOverride: { executeIfOff: true } };
 const SWEEP = { transitionTime: 0 };
 
-/** Null when the thing has no way to do it. What opens a lock, a door or a valve is not here at all. */
-export function askOf(t: Thing, ability: Ability, value: Value): Ask | null {
+/**
+ * Null when the thing has no way to do it. What opens a lock, a door or a valve is not here at all. `isQuiet`: a lamp
+ * that is off takes the value and stays off.
+ */
+export function askOf(t: Thing, ability: Ability, value: Value, isQuiet = false): Ask | null {
   const at = (cluster: string): { endpoint: number; cluster: string; state: Cluster } | null => {
     for (const e of t.endpoints) {
       const state = e.state(cluster);
@@ -370,6 +375,7 @@ export function askOf(t: Thing, ability: Ability, value: Value): Ask | null {
       if (at('levelControl') === null) return write('fanControl', { percentSetting: wanted });
       if (wanted === 0 && at('onOff') !== null) return ask('onOff', 'off');
       const level = Math.max(1, Math.round(wanted * 2.54));
+      if (isQuiet) return ask('levelControl', 'moveToLevel', { level, ...SWEEP, ...WHILE_OFF });
       return ask('levelControl', 'moveToLevelWithOnOff', {
         ...{ level, ...SWEEP, optionsMask: {}, optionsOverride: {} },
       });
