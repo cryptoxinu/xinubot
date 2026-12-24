@@ -3,7 +3,7 @@
 Xinu Bot is a personal assistant that one person runs on their own always-on Mac and uses from their iPhone. It has
 named bots with their own identity, memory and way of writing, it can use the web, a real browser, mail, calendar,
 Slack, texts and the desktop, it works with any model, and it asks before it acts. One installation serves one owner.
-A second person gets an installation of their own, which may run on the same Mac (R-240).
+A second person gets an installation of their own, which may be hosted on the same Mac (R-240).
 
 This folder is the complete plan. It was written to be built by one model, audited by another, and picked up cold by
 either after losing all context.
@@ -26,7 +26,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `01-product.md` | Who it is for, the owner's asks traced to the design, the scenarios with their acceptance checks, the feature matrix, starter bots, open questions |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
-| `08-rulings.md` | Numbered rules (R-001 to R-146, R-240 to R-251 for a second person on the same host, and the later ones) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
+| `08-rulings.md` | Numbered rules (R-001 to R-146, R-240 to R-256 for a second person on the same host, and the later ones) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
 | `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks, and a table of what is kept, where, and when it goes |
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
@@ -41,8 +41,9 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 - **Xinu Host**, a signed app on the always-on Mac, holds the macOS permissions and does what only a signed app may do.
 - **A real Chrome**, with one profile of its own per space, starts when a task needs it and closes after.
 - **One owner for each installation.** Another person gets a whole installation in an account of its own: own bot,
-  memory, keys, browser and backups. Nothing in one names the other, and the operator of the machine sees health, never
-  content (`02-architecture.md`, section 16).
+  memory, keys, browser and backups. Nothing in one names the other. The operator of the machine sees its state and never its content in normal
+  use; as administrator they could look in, and the person reads that before they join (`02-architecture.md`,
+  section 16).
 - **Xinu Bot for iPhone and for Mac** are two native apps from the same code, kept in step within a second over the
   owner's private network. Approvals are signed with Face ID or Touch ID.
 - **Any model** through an API key in the daemon's own loop; vendors' own programs on a subscription login only if a

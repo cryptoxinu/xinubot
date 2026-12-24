@@ -48,7 +48,7 @@ them works inside a hosted installation and nowhere else.
   `/push/register` and `/backup`.
 - `06-verification.md` section 4.15 and journey S30; ST-160 to ST-179.
 - `spike-results/E13.md` and `spike-results/E14.md`.
-- `CHANGES.md`, entries 80 to 93: what the earlier lanes were asked to do. Where one was not taken up, say so in the
+- `CHANGES.md`, entries 80 to 92: what the earlier lanes were asked to do. Where one was not taken up, say so in the
   hand-over and do not build round it.
 - "Interfaces" of L01 (the data folder check), L02 (the gateway's order of checks, the listener, the QR payload), L03
   (admission and pausing of runs), L08 (`system` operations, the start of the daemon, `xinu-stop`, posture, the
