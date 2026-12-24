@@ -7,6 +7,9 @@ import { ROOT, isMain } from './lib.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
+/** An area with this end takes minutes. It runs when it is asked for by name, and not among all the others. */
+const LONG = /^[^/]+\/test\/[^/]+-long\//;
+
 /** The test files to run. Throws when a package, or the area asked for, has none. */
 export function selectTests(root: string, o: { area?: string; package?: string }): string[] {
   const packages = o.package === undefined ? PACKAGES : PACKAGES.filter((p) => p === o.package);
@@ -14,7 +17,9 @@ export function selectTests(root: string, o: { area?: string; package?: string }
   if (o.area !== undefined && !/^[a-z0-9-]+$/.test(o.area)) throw new Error('not a valid area name');
   const files: string[] = [];
   for (const p of packages) {
-    const found = globSync(`${p}/test/${o.area ?? '**'}/**/*.test.ts`, { cwd: root });
+    const found = globSync(`${p}/test/${o.area ?? '**'}/**/*.test.ts`, { cwd: root }).filter(
+      (f) => o.area !== undefined || !LONG.test(f),
+    );
     if (o.area === undefined && found.length === 0) throw new Error(`package ${p} has no test`);
     files.push(...found);
   }
@@ -27,6 +32,15 @@ export function selectTests(root: string, o: { area?: string; package?: string }
  * they take the ports and the processor from each other, and then a slow computer looks like a fault.
  */
 const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
+
+/** Every so-many-th file, so that several computers share the work: `2/4` is the second of four parts. */
+export function partOf(files: readonly string[], part: string): string[] {
+  const [, at = 0, of = 0] = (/^(\d{1,2})\/(\d{1,2})$/.exec(part) ?? []).map(Number);
+  if (at < 1 || at > of) throw new Error('not a valid part, such as 2/4');
+  const some = files.filter((_, i) => i % of === at - 1);
+  if (some.length === 0) throw new Error(`part ${part} has no test`);
+  return some;
+}
 
 /** The packages of these files in which no test ran to its end. A skipped test, or a file without one, does not count. */
 export function withoutTests(files: readonly string[], ran: readonly string[]): string[] {
@@ -97,11 +111,13 @@ if (isMain(import.meta.url)) {
   // `pnpm --filter <package> test -- <name>` runs the tests whose name begins so.
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2).filter((a) => a !== '--'),
-    options: { area: { type: 'string' }, package: { type: 'string' } },
+    options: { area: { type: 'string' }, package: { type: 'string' }, part: { type: 'string' } },
     allowPositionals: true,
   });
   const [name, ...more] = positionals;
   if (more.length > 0 || (name !== undefined && !/^[\w.-]+$/.test(name)))
     throw new Error('give one test name');
-  process.exitCode = runTests(ROOT, selectTests(ROOT, values), name === undefined ? {} : { name });
+  const files = selectTests(ROOT, values);
+  const some = values.part === undefined ? files : partOf(files, values.part);
+  process.exitCode = runTests(ROOT, some, name === undefined ? {} : { name });
 }

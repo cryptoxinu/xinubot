@@ -1572,6 +1572,83 @@ what the owner judged; a builder does not.
 10. The same data makes the morning card, the evening look and the week look, so the three and the screen never
     disagree.
 
+### 13.22 L92, the house (R-460 to R-489)
+
+Names that wait for their lane, as the rest of this section. None of them stands in the tables of sections 2 to 8
+before its slice is merged.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L92a | process | `xinu-house` | The program of R-462, with its ports: `HelperPort` (the mark, secrets by name, start and stop), `SignSource` (what was heard) and `LocalDialer`. In L92a the tests start it, the ports have fakes behind them and the dialer is given the loopback prefixes |
+| L92j | process | `xinu-house` on the host | The second child of the helper, inside its profile. Its bundle path and digest stand in the sealed manifest beside the daemon's |
+| L92j | helper | `system.network_mark`; `house.start`, `house.stop`, `house.state` | The mark: `{mark, link: 'wifi' \| 'ethernet', since}`, no name of a network. `house.start` hands `xinud` one end of a socket pair to the child and answers `not_this_installation` where R-486 says so, `permission_missing` when Local Network was refused |
+| L92a | secret names | `house.fabric`; from L92d `house.link.<link id>` for a bridge or hub with a key of its own | The fabric's root key and our controller's keys; with the driver `hue`, a bridge's key, which the bridge gives after its button was pressed. A bridge that speaks Matter has no key of its own. `xinu-house` writes and reads them through the helper by name and never through `xinud`. No connection of L36 and no form is involved |
+| L92d | secret names | `connector.<account id>` for a maker's account, a Home Assistant's token, a relay's password | What he typed on the secure form of L36. A local driver reads it through the helper by name |
+| L92a | channel | `find`, `pair`, `unpair`, `act`, `read`, `describe`, `stop`; events `candidate`, `state`, `reach`, `paired` | JSON lines over the socket pair, typed in `proto/house/`. `act`: `{id, part, ability, value, authority?, deadlineMs}`, answered by `{id, result: 'confirmed' \| 'sent' \| 'no_answer' \| 'refused', at}` |
+| L92a | interface | `HouseDriver` | `{ name; find?(signs): Candidate[]; pair(c: Candidate, proof: PairProof): Promise<Paired>; unpair(device): Promise<void>; parts(device): Part[]; act(part, ability, value, signal): Promise<ActResult>; read(part): Promise<State[]>; watch(device, tell: (s: State) => void, reach: (r: Reach) => void): Stop }`. Registered in `xinu-house` by name; a cloud driver registers in `xinud` with the same shape |
+| L92a | types | `Candidate`, `PairProof`, `Part`, `State`, `Reach` | `Candidate`: `{key, sign, driver, kind?, maker?, shown, known: boolean}`; `shown` is untrusted text of at most 64 characters. `PairProof`: `{code}` \| `{button: true}` \| `{entries}` \| `{}`. `State`: `{part, ability, value, at, source: 'told' \| 'read' \| 'set' \| 'assumed'}`. `Reach`: `{device, state: 'ok' \| 'no_answer' \| 'sleeping' \| 'away' \| 'unconfirmed', since}`; `away` is a local thing while the host is not at home, `unconfirmed` a guarded part whose act got no report |
+| L92a | tables | `house`, `house_rooms`, `house_links`, `house_devices`, `house_parts`, `house_groups`, `house_names` | `house`: `name`, `place_label`, `lat_tenths`, `lon_tenths`, `tz`, `marks` (json, at most 2), `keeper` (the bot of the composer). Rooms: `id` (`rm_`), `name`, `ord`. Links: `id` (`hl_`), `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`; no key. Devices: `id` (`dev_`), `link_id?`, `account_id?` (from L92d, for a maker's cloud), `driver`, `maker`, `model`, `room_id`, `kind`, `reach`, `reach_since`, `added_at`. Parts: `id` (`prt_`), `device_id`, `name`, `name_by` (device, owner), `runs?` (what he says a plug runs; its icon), `kind`, `abilities` (json), `class_floor`, `choice` (always, ask, never), `choice_body?`, `limits` (json), `leave_alone`, `ord`. Groups: `id`, `name`, `kind` (group, scene), `members` (json: parts, with values for a scene). Names: `part_id` or `group_id`, `alias`, `uses`. All content; purged with the house |
+| L92a | tables | `house_state`, `house_log` | State: `part_id`, `ability`, `value`, `at`, `source`; one row a part and ability. Log: `id`, `at`, `part_id`, `ability`, `from`, `to`, `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result`. Content; rows 30 days, then `house_days` (`part_id`, `day`, counts, a meter's sum) for 13 months |
+| L92j | signed body | `house_network` | `{mark, at}`, on the signing sheet, with its case in `proto/vectors/` |
+| L92c | signed bodies | `house_act`; `house_choice` | `{part, ability, value, at, nonce}`, good for 30 seconds and one use, asked by the part's own sheet or by the proposal card with the system's Face ID or Touch ID and no signing sheet; the line the system shows is made by code from the same fields ("Unlock Front door"). `{part, choice: 'always', limits?}`, on the signing sheet. Each with its case in `proto/vectors/` |
+| L92a | routes | `GET /house`; `POST /house/act`; `POST /house/read`; `POST /house/find`; `POST /house/pair`; `DELETE /house/devices/{id}`; `POST /house/network` **K**; `PATCH /house/parts/{id}`, `/house/rooms/{id}`, `/house/groups/{id}` | `GET /house`: `{asOf, place: 'here' \| 'away' \| 'unknown', line, rooms[], parts[], groups[], candidates[], counts}`; a part is `{id, room, name, kind, icon, abilities, state[], reach, class, choice?}`. `act`: `{part \| group, ability, value, tTap, signed?}`, answered when the device confirmed or after its deadline. `pair`: `{candidate, proof}`; a code is read from the body and written nowhere. All need the device; `act` on a `guarded` part needs `house_act` |
+| L92a | event | `house.changed` | Ids of parts, rooms or candidates; never a value |
+| L92a | card | `house` | `{line, parts[] (at most 6), more?, undo?}`; typed data that the app draws with `RoomsTile` (L92i). Created by `engine` and by the tool; its fallback text is the line |
+| L92a | tool | `house` (deferred) | read: `find`, `read(room? \| part? \| group?)`, `explain(part, around?)`. external_effect: `act(parts \| group, ability, value)`, `scene(name)`. internal_write: `name(part, alias)`, `room(part, room)`, `group(name, parts)`, `rule(HouseRule, name)` from L92b, which proposes through L19's `Automations.propose`. A model is given ids and names, never a key or a code |
+| L92a | grammar | `shared/grammar/house.<language>.json`, `HouseCommands.read(text, house): Command \| null` | One reader in TypeScript (L92a) and one in Swift (L92e, for Siri) from the same tables; null when a word is left over. The handler `house` of `TurnHandlers` calls it (R-475). From L92c on it reads "unlock", "open" and "disarm" with a name, and code makes the proposal card with no model |
+| L92i | Swift | `RoomsTile`, `RoomsPartSheet`, `RoomsModel`, `RoomsAdd` in the shared package `XinuRooms` | The tile, the thing held, the data of Rooms and the screens for adding a device; used by the card `house`, the page, the strip on Home and, from L92e, the widget. Nothing of `XinuKit` is used, and no view's schema names them |
+| L92a | files | `daemon/src/house/signs.json`; `home/house/` | The Bonjour types and SSDP targets that are listened for; reviewed, in the signed build. `home/house/` holds what he may read and version: `rooms.json` (names and order) and, from L92d, `connectors/` |
+| L92a | error codes | `house_away`, `house_no_answer`, `house_refused`, `house_not_home` | The process is not running; the device did not confirm; the class or the choice forbids it; no confirmed home network |
+| L92a | module | `house`, not core (R-101) | Requires the ports `policy`, `cards`, `purge`, `turnHandlers`; provides `house`. L92d adds `connections`. With it off there is no process, `GET /house` answers `{place: 'unknown', parts: []}` and nothing else changes |
+| L92b | automation | `job: { runner: 'house', params: HouseRule }`; `Trigger` gains `{ kind: 'house'; when: HouseWhen }` | `HouseRule`: `{ when: HouseWhen \| null; onlyIf?: Cond[]; do: Act[]; except?: PartId[]; then?: { after?: seconds; at?: 'sunrise' \| 'sunset'; do: Act[] }; window?: seconds }`; `when` is null when the trigger is one of L19's own. `Act`: `{ part \| group \| scene, ability?, value? }`. `HouseWhen`: `{sun: 'rise' \| 'set', offset}` \| `{presence: 'i_arrive' \| 'i_leave' \| 'first_arrives' \| 'last_leaves'}` \| `{sensor: part, what, op?, value?, margin?}` \| `{state: part, ability, is, for?: seconds}` \| `{scene: id}` \| `{button: part, press}`. `Cond`: `{between: [time, time]}` \| `{sun: 'up' \| 'down'}` \| `{home: 'somebody' \| 'nobody'}` \| `{state: ...}` \| `{sensor: ...}` |
+| L92b | functions | `checkRule(rule, house): Fault[]`; `sentence(rule, house): Span[]`; `replay(rule, days): { looked: days, runs: instant[] }`; `overlaps(rule, others): Overlap[]` | All code. `Span` is text or a pill with the field it edits; the sentence of R-479 is made from it on both apps |
+| L92b | table, route | `house_presence`; `POST /house/presence` | `device_id`, `state` (home, away), `at`; 30 days. The body is signed by the device as every request and refused when older than 2 minutes for a rule of R-478, point 4 |
+| L92b | finder | `house_repeat` | A kind of `repeat` (R-432); registered with `registerFinder` on the source `house_log` |
+| L92b | view source | `house` | `registerViewSource('house', ...)`: state, daily sums, counts of the log; read only |
+| L92c | view | `ChoiceControl` of L81a, on a part | The same control; a widening posts `house_choice` |
+| L92c | policy | `Risk` gains `house_guarded`, a floor; `registerSubjectRule('house', 'act', ...)` | Set by the tool's facts from `house_parts`; the unattended gate refuses it. For an act that carries it the rule reads the context's labels as the daemon recorded them: with `untrusted` among them it answers `refuse` with `house_refused` and the sources, before any ask, card or notice is made. The same check stands in `Automations.propose` for a rule with a `guarded` act and in the action of a view |
+| L92c | card | `approval` of the subject `house` | Made only in a run whose labels hold no `untrusted`. The main button is the refusal in the part's own words ("Keep locked", "Keep closed", "Keep armed"); the quiet one is the act, once ("Unlock once"), and it asks for his face at once |
+| L92d | file | `daemon/src/house/makers.json`; `home/house/connectors/<slug>.json` | The makers' list of R-463, reviewed, with `checked` for each row. A described connector: `{ name, maker, base: {device} \| {origin}, auth, requests[], abilities[], stream?, readEverySeconds? }`, checked by `checkDescription` |
+| L92d | connection | descriptors `house_maker`, `house_hass`, `house_relay` | A maker's account, a Home Assistant's token, a relay's password: each a row of `accounts`, entered on the secure form. A bridge's button is no sign-in of L36: the house waits for it itself, with the driver `hue` of this slice |
+| L92e | intents | `SetPartIntent`, `RunSceneIntent`; the control `PartControl`; widgets `RoomsSmall`, `RoomsMedium` | App Intents in the shared package; a `guarded` part asks for authentication |
+| L92g | node | namespace `house` of `node.capabilities` | The channel of `xinu-house`, carried over `WS /node` |
+| L92h | system | `Use` gains `{ device: DeviceId; ... }` | A request of a built connector that the daemon hands to `xinu-house` for that device alone |
+
+**Defaults that come with it.**
+
+| Default | Value |
+|---|---|
+| A search stays open | 30 seconds |
+| A tile goes back when nothing confirms | 3 seconds; a `guarded` act says so after 10 |
+| An act is tried | 10 seconds, then twice more, for a rule; once, for 3 seconds, for a tap |
+| A device that cannot tell is read | on opening a screen that shows it; at most every 5 minutes for a waiting rule |
+| A missed firing is still run | inside 5 minutes of its time |
+| Acts from bots and rules | 30 a minute for a part, 120 for the house |
+| A thermostat's limits | 16 and 25 degrees |
+| A phone's word on presence counts for an unlock | 2 minutes |
+| The log in full; the days as counts; presence | 30 days; 13 months; 30 days |
+| `xinu-house` | 150 MB with 40 devices; restarted after 1 to 60 seconds |
+| New devices offered | one card; three or more in an hour as one |
+| A habit offered | after 3 equal days; one a week; worth 20 |
+
+**What Rooms needs of the screens** (for `DESIGN.md`, section 16, and for L25a and L35b).
+
+1. Rooms is drawn from `GET /house` alone. No bot composes it, and no view of a bot carries a tile that acts.
+2. A tile has a name of at most 24 characters, on one line where it fits and on two where it does not, one line
+   of state, an icon by kind and five looks: on, off, waiting for the device, not answering (or out of reach),
+   and not known, for a guarded part that did not confirm.
+3. A tap sends a value and never "toggle". The tile shows it at once only where R-472 says so.
+4. Every value on the screen can say its age; an old one is never shown as fresh.
+5. A `guarded` part acts only on his signature: from its own sheet, which the app draws and no bot can raise or
+   draw on, with the system's Face ID or Touch ID at once. Nothing in Rooms imitates the signing sheet of section 11.
+6. An open app shows a change inside 1 second; nothing on the screen polls.
+7. The same data makes the strip on Home, the card `house`, the widget and the control, so they never disagree.
+8. A locked device, a widget and a notification show no history and no line of the log.
+9. It has four states beside the full one: nothing paired, the host is not at home, reconnecting, and the Mac
+   cannot be reached (the last values with their age).
+10. Every word or pill that acts has a touch area of at least 44 by 44, and neighbours that act are 12 apart.
+11. Each tile is one element for VoiceOver ("Big lamp, on, 62 percent") with "Turn off" and "Adjust" as actions.
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or
