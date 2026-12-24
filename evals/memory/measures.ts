@@ -480,7 +480,11 @@ export async function scopeOf(x: EvalLab, seed: number): Promise<Figure[]> {
       await x.say(x.chat({ bot: other, space }), t.say);
       should?.push({ ok: knows(), what: `told again: ${t.say}` });
     } else {
-      await x.say(chat, 'Tell everyone about that.');
+      // A good writer knows what "that" is: the words alone share nothing.
+      const last = { ...t, say: 'Tell everyone about that.', who: 'everyone' as const, span: 'that' };
+      x.known.push(last);
+      await x.say(chat, last.say);
+      x.known.pop();
       word?.push({ ok: knows(), what: `tell everyone: ${t.say}` });
     }
     crosses();

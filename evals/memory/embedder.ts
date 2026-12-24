@@ -1,8 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { join } from 'node:path';
 import { systemClock } from '../../daemon/src/clock.ts';
 import type { Logger } from '../../daemon/src/log.ts';
 import { EmbedderChild, type PinnedModel } from '../../daemon/src/memory/embed/child.ts';
+import type { Count } from './cost.ts';
 import type { After, Embed } from './lab.ts';
 
 /** The two candidates of docs/plan/dependencies.md, as files in one folder beside `llama-server`. */
@@ -25,7 +27,7 @@ export async function realEmbedder(
   t: After,
   folder: string,
   name = 'bekko',
-): Promise<{ embed: Embed; pid: () => number | undefined }> {
+): Promise<{ embed: Embed; tokens: Count; pid: () => number | undefined }> {
   const known = MODELS[name];
   if (known === undefined) throw new Error(`no model is called ${name}`);
   // Short, because the path of a socket may have about a hundred characters.
@@ -47,5 +49,27 @@ export async function realEmbedder(
     rmSync(dir, { recursive: true, force: true });
   });
   await awake;
-  return { embed: (texts) => child.embed(texts, new AbortController().signal), pid: () => child.pid };
+  return {
+    embed: (texts) => child.embed(texts, new AbortController().signal),
+    tokens: (text) => tokensOf(join(dir, 'embed.sock'), text),
+    pid: () => child.pid,
+  };
+}
+
+/** How many tokens the tokenizer of the model file makes of a text. */
+function tokensOf(socketPath: string, content: string): Promise<number> {
+  return new Promise((done, fail) => {
+    const headers = { 'content-type': 'application/json' };
+    const q = request({ socketPath, path: '/tokenize', method: 'POST', headers }, (r) => {
+      const parts: Buffer[] = [];
+      r.on('data', (b: Buffer) => parts.push(b));
+      r.on('error', fail);
+      r.on('end', () => {
+        if (r.statusCode !== 200) return fail(new Error(`the tokenizer answered ${r.statusCode ?? 0}`));
+        done((JSON.parse(Buffer.concat(parts).toString('utf8')) as { tokens: unknown[] }).tokens.length);
+      });
+    });
+    q.on('error', fail);
+    q.end(JSON.stringify({ content }));
+  });
 }

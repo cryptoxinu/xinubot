@@ -27,6 +27,9 @@ export interface Told {
   stance?: string;
   /** `assistant`: the bot promised it in its own answer. */
   by?: 'owner' | 'assistant';
+  /** The owner says who shall know it, and `span` are the words by which they mean it. */
+  who?: 'only_you' | 'everyone';
+  span?: string;
 }
 export interface Placed extends Told {
   id: string;
@@ -207,7 +210,8 @@ function found(k: Told, request: string): ReturnType<typeof item> {
       predicate: k.predicate,
     },
     ...{ value: k.value, reason: k.reason ?? null, due: k.due ?? null, stance: k.stance ?? 'affirmed' },
-    ...{ sensitive: k.sensitive ?? false, updates: row?.[1] ?? null, span: k.value },
+    ...{ sensitive: k.sensitive ?? false, updates: row?.[1] ?? null, span: k.span ?? k.value },
+    ...{ who: k.who ?? null },
   });
 }
 
