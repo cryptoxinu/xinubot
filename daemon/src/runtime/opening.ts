@@ -5,13 +5,16 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { textTokens } from '../prompt/estimate.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { earlierNotes } from './log-writer.ts';
-import { ownerContent, plainText } from './input.ts';
+import { messageText } from './input.ts';
+import { parseNotes, shortened, showNotes, withAdded } from './log.ts';
+import { coveredTo, earlierNotes, keptRows } from './log-writer.ts';
 import { clipped, plainNotes } from './notes.ts';
+import type { NoteOf } from './pictures.ts';
 import type { Opening, Session, Sessions } from './session.ts';
 
 const DIGEST_TOKENS = 1_500;
@@ -28,14 +31,13 @@ export interface OpeningParts {
   sources: () => PromptSources;
   labels: LabelStore;
   sessions: Sessions;
+  noteOf: NoteOf;
 }
 
 /** The owner's words and the bot's last answer of the newest runs, oldest first, with the labels of those runs. */
 function lastExchanges(
   r: Reader,
-  threadId: string,
-  from: number,
-  but: string,
+  { threadId, from, but, noteOf }: { threadId: string; from: number; but: string; noteOf: NoteOf },
 ): { messages: CanonicalMessage[]; labels: Labels[] } {
   const runs = r
     .prepare(
@@ -46,7 +48,7 @@ function lastExchanges(
     .map((x) => String(x['id']))
     .reverse();
   const words = (row: Record<string, unknown>): string =>
-    plainText(ownerContent(JSON.parse(String(row['blocks'])) as MessageBlock[]));
+    messageText(JSON.parse(String(row['blocks'])) as MessageBlock[], noteOf);
   const messages: CanonicalMessage[] = [];
   const labels: Labels[] = [];
   for (const id of runs) {
@@ -91,7 +93,9 @@ export async function openingAfter(
   const { clock, store } = p;
   const from = p.sessions.since(o.threadId);
   const { exchanges, end } = store().readTx((r) => ({
-    exchanges: lastExchanges(r, o.threadId, from, o.begun === true ? '' : o.runId),
+    exchanges: lastExchanges(r, {
+      ...{ threadId: o.threadId, from, but: o.begun === true ? '' : o.runId, noteOf: p.noteOf },
+    }),
     end: lastEnd(r, o.threadId, o.runId),
   }));
   let given: Awaited<ReturnType<PromptSources['opening']>> | null = null;
@@ -103,19 +107,25 @@ export async function openingAfter(
     p.log().error('runtime.opening', e, { thread: o.threadId });
   }
   let digest = given === null ? '' : clipped(given.text, DIGEST_TOKENS);
+  let notes = digest;
   let digestLabels = given?.labels;
   let throughTseq = given?.throughTseq ?? -1;
   if (digest === '' || throughTseq < end) {
-    digest = store().readTx((r) =>
+    const kept = await keptRows(p, o.threadId, DIGEST_TOKENS);
+    const fresh = store().readTx((r) =>
       plainNotes(r, {
-        ...{ threadId: o.threadId, from: Math.max(from, o.before?.startedAt ?? 0), now: clock.now() },
-        ...{ zone: ownerZone(r), tokens: DIGEST_TOKENS, earlier: earlierNotes(o.before) },
+        ...{ threadId: o.threadId, since: from, from: coveredTo(o.before), until: null },
+        ...{ now: clock.now(), zone: ownerZone(r), visible: [], noteOf: p.noteOf },
       }),
     );
+    const room = DIGEST_TOKENS - textTokens(kept.text);
+    notes = showNotes(shortened(withAdded(parseNotes(earlierNotes(o.before)), fresh), room));
+    digest = [kept.text, notes].filter((s) => s !== '').join('\n\n');
     // It may quote anything that was said, so it has the labels of all of it.
-    digestLabels = p.labels.read(o.threadId).labels;
+    digestLabels = unionLabels(p.labels.read(o.threadId).labels, kept.labels);
     throughTseq = end;
   }
   const labels = exchanges.labels.reduce(unionLabels, digestLabels ?? p.labels.read(o.threadId).labels);
-  return { opening: { v: 1, digest, exchanges: exchanges.messages, throughTseq }, labels };
+  const until = { run: o.runId, step: '' };
+  return { opening: { v: 1, notes, until, digest, exchanges: exchanges.messages, throughTseq }, labels };
 }

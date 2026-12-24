@@ -12,7 +12,7 @@ import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Contexts, isGone } from './context.ts';
-import { type Unread, neverShown, ownerContent, ownerLabels, plainText, unread } from './input.ts';
+import { type Unread, neverShown, ownerContent, ownerLabels, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { ResolveModels } from './resolve-models.ts';
@@ -23,7 +23,7 @@ import type { AgentRuntime, RuntimeEvent } from './types.ts';
 
 /** So long after its last request a conversation starts afresh (rule 35). */
 const QUIET_MS = 30 * 60_000;
-/** What is recalled for a message may take so long, and then the turn goes on without it. */
+/** Recall keeps to its own 150 ms. This is no wait for it, only the end of one by a module that hangs. */
 const RECALL_MS = 5_000;
 
 export interface WorkerParts extends OpeningParts {
@@ -171,7 +171,8 @@ export class Worker implements RunWorker {
   #ended(screen: Screen | null, { code, message, details }: ErrorBody): RunOutcome {
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
-    screen?.say(TOLD[code] ?? (code === 'provider_not_allowed' ? message : FAILED));
+    const own = code === 'provider_not_allowed' || details?.['maxChars'] !== undefined;
+    screen?.say(own ? message : (TOLD[code] ?? FAILED));
     const reason = details?.['reason'];
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
@@ -311,10 +312,13 @@ class Inbox {
     }));
     this.#given = new Set(found.map((u) => u.id));
     this.#task = task.reduce((l, u) => unionLabels(l, u.labels), NONE);
+    this.#begins = !begun;
     const content = [...task, ...found].flatMap((u) => u.content);
     return content.length === 0 ? [] : [{ role: 'user', content }];
   }
   #task: Labels = NONE;
+  /** The next step is the first of the run. */
+  #begins = false;
   /** What else a run begins with: words of the owner that were left over, or its task. */
   #asked(r: Pick<Tx, 'prepare'>): Unread[] {
     const { id, threadId, source } = this.#run;
@@ -331,7 +335,7 @@ class Inbox {
     for (const u of found) {
       if (this.#given.has(u.id)) continue;
       this.#given.add(u.id);
-      this.#runtime.steer(plainText(u.content));
+      this.#runtime.steer(u.content);
     }
   }
 
@@ -348,11 +352,24 @@ class Inbox {
       .prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1')
       .get([this.#run.id])?.['id'];
     if (typeof step !== 'string') return;
+    if (this.#begins) this.#fromAbove(t, step);
+    this.#begins = false;
     this.#p.labels.add(t, this.#run.threadId, labels, step);
     // What the model says now can come from all of it.
     t.prepare('UPDATE steps SET labels = (SELECT labels FROM threads WHERE id = ?) WHERE id = ?').run([
       ...[this.#run.threadId, step],
     ]);
+  }
+  /** A child was told what to do by a run that had read things: whatever marked that context marks this one. */
+  #fromAbove(t: Tx, step: string): void {
+    const { parentId, threadId } = this.#run;
+    if (parentId === undefined) return;
+    const parent = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([parentId]);
+    if (parent !== undefined) this.#p.labels.inherit(t, threadId, String(parent['thread_id']));
+    // Its thread may have been reset since.
+    const read = t.prepare('SELECT labels FROM steps WHERE run_id = ?').all([parentId]);
+    const labels = read.map((s) => JSON.parse(String(s['labels'])) as Labels).reduce(unionLabels, NONE);
+    this.#p.labels.add(t, threadId, labels, step);
   }
 }
 

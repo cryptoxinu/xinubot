@@ -562,8 +562,8 @@ interface ModelControl {                                // the port `modelContro
 // runtime/
 interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
-  steer(text: string): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is cancel and
-}                                                                          // prompt again, R-068
+  steer(content: ContentBlock[]): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is
+}                                                                          // cancel and prompt again, R-068
 // tools/
 interface Tool {
   name: string;  description: string;  load: 'always' | 'deferred';

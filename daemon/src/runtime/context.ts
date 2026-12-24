@@ -5,7 +5,8 @@ import { NOTES, withVolatile } from '../prompt/volatile.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import type { Session } from './session.ts';
+import { type NoteOf, asText, hasPicture } from './pictures.ts';
+import type { Mark, Session } from './session.ts';
 
 /** What the blob of a model step holds. It is written before the request, and again with the answer. */
 export interface StoredStep {
@@ -16,6 +17,8 @@ export interface StoredStep {
   /** What this step added to the conversation. */
   input: CanonicalMessage[];
   volatile: string;
+  /** What stands from this step on in the place of pictures that were seen before it, by blob. */
+  notes?: Record<string, string>;
   /** No message before this step had a volatile text any more when it was sent. */
   alone?: true;
   /** Null: no answer came, or none that counts. */
@@ -36,6 +39,14 @@ export interface Tail {
   runId: string;
   step: StoredStep;
   tools: ToolStep[];
+}
+
+/** A model step of a session. `at`: its end, else its start. */
+interface SessionStep {
+  id: string;
+  runId: string;
+  at: number;
+  step: StoredStep;
 }
 
 /**
@@ -64,18 +75,42 @@ export const withoutState = (m: CanonicalMessage): CanonicalMessage =>
   hasState(m) ? { ...m, content: m.content.filter((b) => b.type !== 'provider_state') } : m;
 const bare = ({ role, content }: CanonicalMessage): CanonicalMessage => ({ role, content });
 
+/**
+ * A picture goes out until a model has answered, which is once when nothing fails (R-183). From then on its text stands
+ * there. The answers after it lose their provider state, as what came before them reads otherwise now.
+ */
+export function seenOnce(messages: readonly CanonicalMessage[], noteOf: NoteOf): CanonicalMessage[] {
+  const answered = messages.findLastIndex((m) => m.role === 'assistant');
+  const first = messages.findIndex((m, i) => i < answered && hasPicture(m));
+  if (first < 0) return [...messages];
+  return messages.map((m, i) => (i < first ? m : withoutState(i < answered ? asText(m, noteOf) : m)));
+}
+/** Marks the last of the messages up to `last` that the next request will still hold as it is. */
+export function marked(messages: readonly CanonicalMessage[], last: number): CanonicalMessage[] {
+  const picture = messages.findIndex(hasPicture);
+  const at = picture < 0 ? last : Math.min(last, picture - 1);
+  return messages.map((m, i) => (i === at ? { ...m, cacheMark: true } : m));
+}
+
 /** A text of ours among the messages, marked as notes. */
 export const noted = (text: string): CanonicalMessage => ({
   ...{ role: 'user', content: [{ type: 'text', text: `${NOTES}${text}` }] },
 });
 
+/** The message with the notes of a session, which is its first; null when it has none. */
+export function notesMessage(s: Pick<Session, 'opening'>): CanonicalMessage | null {
+  const o = s.opening;
+  if (o === null) return null;
+  if ('log' in o) return o.log === '' ? null : noted(o.log);
+  const digest = `, not the owner's words. What was said here before, in short:\n${o.digest}`;
+  return o.digest === '' ? null : noted(digest);
+}
 /** What a session starts with, after its prefix. */
 export function openingMessages(s: Pick<Session, 'opening'>): CanonicalMessage[] {
   const o = s.opening;
   if (o === null) return [];
-  if ('log' in o) return [...(o.log === '' ? [] : [noted(o.log)]), ...o.messages];
-  const digest = `, not the owner's words. What was said here before, in short:\n${o.digest}`;
-  return [...(o.digest === '' ? [] : [noted(digest)]), ...o.exchanges];
+  const notes = notesMessage(s);
+  return [...(notes === null ? [] : [notes]), ...('log' in o ? o.messages : o.exchanges)];
 }
 
 /** Reads the conversation of a session back from its steps, in their order. */
@@ -107,7 +142,7 @@ export class Contexts {
    * the provider has it.
    */
   async load(session: Session, runId: string): Promise<CanonicalMessage[]> {
-    const history = openingMessages(session);
+    let history = openingMessages(session);
     const steps = await this.#steps(session);
     const last = steps.at(-1);
     let kept = steps.length;
@@ -127,13 +162,14 @@ export class Contexts {
     let mark = -1;
     let changed = false;
     steps.forEach(({ runId: of, step }, i) => {
+      history = seenOnce(history, (blob) => step.notes?.[blob]);
       history.push(...withVolatile(step.input, i < alone ? '' : step.volatile).map(bare));
       if (of === last?.runId && !changed) mark = history.length - 1;
       if (step.output === null) return;
       history.push(i >= kept ? step.output : withoutState(step.output));
       if (of === last?.runId && i < kept && hasState(step.output)) changed = true;
     });
-    return history.map((m, i) => (i === mark ? { ...m, cacheMark: true } : m));
+    return marked(history, mark);
   }
 
   /** The texts of every answer of a run that is a part of the conversation, oldest first. */
@@ -186,12 +222,22 @@ export class Contexts {
     }
   }
 
-  async #steps(session: Session): Promise<{ runId: string; at: number; step: StoredStep }[]> {
-    const steps: { runId: string; at: number; step: StoredStep }[] = [];
-    for (const { kind, runId, at, blob } of this.#rows(session, 'ASC')) {
+  /** The step with which the last `count` messages of a session begin. Null: they reach before its first step. */
+  async markOf(session: Session, count: number): Promise<Mark | null> {
+    let left = count;
+    for (const { id, runId, step } of (await this.#steps(session)).reverse()) {
+      left -= withVolatile(step.input, step.volatile).length + (step.output === null ? 0 : 1);
+      if (left <= 0) return { run: runId, step: id };
+    }
+    return null;
+  }
+
+  async #steps(session: Session): Promise<SessionStep[]> {
+    const steps: SessionStep[] = [];
+    for (const { kind, blob, ...row } of this.#rows(session, 'ASC')) {
       if (kind !== 'model' || blob === null) continue;
       const step = await readJson<StoredStep>(this.#blobs(), blob);
-      if (step.sessionId === session.id && step.aside === undefined) steps.push({ runId, at, step });
+      if (step.sessionId === session.id && step.aside === undefined) steps.push({ ...row, step });
     }
     return steps;
   }
@@ -199,17 +245,19 @@ export class Contexts {
   #rows(
     s: Pick<Session, 'threadId' | 'startedAt'>,
     order: 'ASC' | 'DESC',
-  ): { id: string; runId: string; kind: string; at: number; blob: string | null }[] {
+  ): (Omit<SessionStep, 'step'> & { kind: string; blob: string | null })[] {
     return this.#store().readTx((r) =>
       r
         .prepare(
-          `SELECT s.id, s.run_id, s.kind, s.result_blob, ifnull(s.ended_at, s.started_at) AS at FROM steps s JOIN runs r ON r.id = s.run_id
+          `SELECT s.id, s.run_id, s.kind, s.result_blob, ifnull(s.ended_at, s.started_at) AS at
+           FROM steps s JOIN runs r ON r.id = s.run_id
            WHERE r.thread_id = ? AND s.created_at >= ? ORDER BY s.id ${order === 'ASC' ? '' : `DESC LIMIT ${TAIL_ROWS}`}`,
         )
         .all([s.threadId, s.startedAt])
         .map((x) => ({
           ...{ id: String(x['id']), runId: String(x['run_id']), kind: String(x['kind']) },
-          ...{ at: Number(x['at']), blob: x['result_blob'] as string | null },
+          at: Number(x['at']),
+          blob: x['result_blob'] as string | null,
         })),
     );
   }

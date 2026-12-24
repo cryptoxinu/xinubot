@@ -1,6 +1,6 @@
 import type { ErrorBody, Needs } from '@xinu/proto';
 import type { RunContext } from '../engine/types.ts';
-import type { CanonicalMessage, ModelRef, TokenUsage } from '../models/types.ts';
+import type { CanonicalMessage, ContentBlock, ModelRef, TokenUsage } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolExecutor } from '../tools/types.ts';
@@ -57,7 +57,8 @@ export type RuntimeEvent =
 export interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;
   send(input: TurnInput): AsyncIterable<RuntimeEvent>;
-  steer(text: string): void;
+  /** What the owner sent while a turn is under way. The next request of the turn carries it. */
+  steer(content: ContentBlock[]): void;
   interrupt(): void;
   stop(): Promise<void>;
 }

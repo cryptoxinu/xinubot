@@ -23,6 +23,8 @@ export interface PromptSources {
   }): Promise<{ recall: string; openLoops: string; labels: Labels }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */
   opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;
+  /** What must stand first in all notes of a thread: its open rows (decisions, promises, preferences, identifiers). */
+  kept(threadId: string): Promise<{ text: string; labels: Labels }>;
 }
 
 export const PREFIX_PARTS = [

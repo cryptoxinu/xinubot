@@ -6,15 +6,25 @@ import { messageTokens, textTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { NOTES, hasVolatile } from '../prompt/volatile.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
 import type { Tools } from '../tools/registry.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type AnswerParts, ask } from './answer.ts';
-import { callsOf, openingMessages, withoutState } from './context.ts';
-import { type Whole, fit } from './fit.ts';
+import { callsOf, notesMessage, openingMessages, withoutState } from './context.ts';
+import { type Cuttable, type Whole, fit } from './fit.ts';
 import type { ContextLimits } from './limits.ts';
-import { type LogWriter, aside, deadline, logWriter, quietly } from './log-writer.ts';
-import type { Opening, Session, Sessions } from './session.ts';
+import {
+  type KeptParts,
+  type LogWriter,
+  aside,
+  coveredTo,
+  deadline,
+  logWriter,
+  quietly,
+} from './log-writer.ts';
+import { type NoteOf, withoutPictures } from './pictures.ts';
+import type { Mark, Opening, Session, Sessions } from './session.ts';
 
 const FLUSH_MS = 60_000;
 const FLUSH_REQUESTS = 3;
@@ -66,7 +76,11 @@ function inputBefore(history: readonly CanonicalMessage[], cut: number): Canonic
   return at < cut ? history[at] : undefined;
 }
 
-export interface CompactionParts extends AnswerParts {
+/** The conversation without the notes that it begins with. */
+export const afterNotes = (s: Session, history: readonly CanonicalMessage[]): readonly CanonicalMessage[] =>
+  notesMessage(s) === null ? history : history.slice(1);
+
+export interface CompactionParts extends AnswerParts, KeptParts {
   clock: Clock;
   log: () => Logger;
   store: () => Store;
@@ -75,6 +89,7 @@ export interface CompactionParts extends AnswerParts {
   tools: Tools;
   executor: Executor;
   sessions: Sessions;
+  noteOf: NoteOf;
 }
 
 export interface CompactionOrder {
@@ -90,6 +105,8 @@ export interface CompactionOrder {
   limits: ContextLimits;
   /** Writes notes and log: the model and what is known of it; null when none may see this context. */
   background: { chain: ModelRef[]; info: ModelInfo } | null;
+  /** What of the messages may be cut when they are too large even so. */
+  cuttable: Cuttable;
 }
 
 /** Shortens a conversation that has grown too long. It never fails: what no model does, code does (rule 31). */
@@ -106,12 +123,12 @@ export class Compactor {
   async compact(o: CompactionOrder): Promise<{ session: Session; history: CanonicalMessage[] } | null> {
     const { ctx, limits } = o;
     const { run } = ctx;
-    const { clock, log, store, sessions } = this.#p;
+    const { clock, log, store, sessions, contexts } = this.#p;
     const began = clock.now();
     await this.#flush(o);
     if (ctx.signal.aborted) return null;
 
-    const history = o.history.map(withoutState);
+    const history = afterNotes(o.session, o.history).map(withoutState);
     const cut = cutPoint(history, limits.recent);
     const old = history.slice(0, cut);
     const input = o.begun ? inputBefore(history, cut) : undefined;
@@ -119,20 +136,29 @@ export class Compactor {
       ...(input === undefined ? [] : [{ ...input, content: input.content.filter((b) => !isResult(b)) }]),
       ...history.slice(cut),
     ].map(({ role, content }): CanonicalMessage => ({ role, content }));
+    const stays = history.length - cut;
+    const until: Mark =
+      stays === 0
+        ? { run: run.id, step: newestStep(store(), run.id) }
+        : ((await contexts.markOf(o.session, stays)) ?? coveredTo(o.session));
 
-    const written =
-      old.length === 0 ? null : await this.#writer.write({ ...o, old, kept: [...kept, ...o.next] });
+    const written = await this.#writer.write({ ...o, old, kept: [...kept, ...o.next], until });
     if (ctx.signal.aborted) return null;
-    const notes = written?.text ?? '';
 
     const prefix = await sessions.build(run.bot, run.space);
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
-    const left = limits.request - fixed - textTokens(notes) - messageTokens(o.next);
-    const { messages, wholes } = fit(kept, Math.max(0, left));
-    const opening: Opening = { v: 1, log: notes, throughStepId: newestStep(store(), run.id), messages };
+    const left = limits.request - fixed - textTokens(written.text) - messageTokens(o.next);
+    const { messages, wholes } = fit(kept, Math.max(0, left), o.cuttable);
+    const throughStepId = newestStep(store(), run.id);
+    const opening: Opening = {
+      ...{ v: 1, notes: written.notes, until },
+      ...{ log: written.text, throughStepId, messages },
+    };
     let session: Session | null = null;
     ctx.commit((t) => {
-      const { labels } = this.#p.labels.read(run.threadId);
+      // What the rows to keep bring is in every request from now on.
+      this.#p.labels.add(t, run.threadId, written.labels, throughStepId);
+      const labels = unionLabels(this.#p.labels.read(run.threadId).labels, written.labels);
       keepWhole(t, this.#p.blobs(), wholes, labels);
       session = sessions.open(t, {
         ...{ threadId: run.threadId, reason: 'compaction', prefix, labels, opening },
@@ -143,7 +169,7 @@ export class Compactor {
     log().info('runtime.compacted', {
       ...{
         run: run.id,
-        byModel: written?.byModel,
+        byModel: written.byModel,
         ms: clock.now() - began,
         dropped: old.length,
         kept: messages.length,
@@ -160,7 +186,8 @@ export class Compactor {
     if (!has || o.background === null) return;
     const { chain, info } = o.background;
     const words: CanonicalMessage = { role: 'user', content: [{ type: 'text', text: FLUSH_WORDS }] };
-    let messages = [...o.history.map(withoutState), ...o.next, words];
+    // It is not the request that shows a new picture.
+    let messages = withoutPictures([...o.history.map(withoutState), ...o.next, words]);
     const size =
       messageTokens(messages) + Object.values(o.prefix.tokens).reduce((n, t) => n + t, FLUSH_OUTPUT);
     if (size > info.contextTokens) return;

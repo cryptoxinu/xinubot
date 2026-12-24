@@ -24,6 +24,7 @@ export const FIELDS: { readonly [K in Part]: readonly Field<K>[] } = {
   indexes: ['skills', 'connectors'],
   volatile: ['recall', 'openLoops', 'labels'],
   opening: ['text', 'labels', 'throughTseq'],
+  kept: ['text', 'labels'],
 };
 
 export type GivenPart = (...a: never[]) => unknown;

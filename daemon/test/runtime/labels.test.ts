@@ -3,6 +3,8 @@ import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import type { ModelRef } from '../../src/models/types.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
+import { queueRun } from '../support/engine-start.ts';
+import { decision } from '../support/fake-gate.ts';
 import { BACKGROUND, type LoopTest, MAIN, calls, filler, loopLab, says } from '../support/loop-lab.ts';
 import { SECRETS } from '../support/secrets.ts';
 import type { ScriptModel, Turn } from '../support/scripted-provider/script.ts';
@@ -183,6 +185,114 @@ test('labels.table: pasted and quoted words are not the owner’s own', async (t
     await x.settled(runId);
     assert.equal(x.labels.read(thread).labels.untrusted, untrusted, kind);
   }
+});
+
+// -- What the policy engine is told
+
+const MAILED = calls({ name: 'post', args: { op: 'send', text: 'the plan' } });
+/** Lets a test send without a card when nothing hostile was read, as a policy may. */
+function careful(x: LoopTest): void {
+  x.policy.answers.set('post.send', (p) => {
+    const run = x.run(p.runId);
+    return decision(x.labels.read(run.threadId).labels.untrusted || p.labels?.untrusted ? 'ask' : 'allow');
+  });
+}
+const post = () => fakeTool('post', { send: { effect: 'internal_write' } });
+/** The step that made the thread untrusted, as a card names it. */
+const culprit = (x: LoopTest, thread: string) =>
+  x.labels.read(thread).sources.find((s) => s.label === 'untrusted');
+
+for (const [name, between, turns] of [
+  ['in the same run', null, []],
+  ['in the next run', () => Promise.resolve(), []],
+  [
+    'after a compaction',
+    async ({ talk }) => {
+      for (const n of [1, 2, 3]) await talk(filler(9_800, `q${n}`), says(`answer ${n}`));
+    },
+    [says(''), says('## Goal\n- nothing hostile')],
+  ],
+] as [string, ((l: Awaited<ReturnType<typeof lab>>) => Promise<unknown>) | null, Turn[]][])
+  test(`labels.decide: a hostile text was read, and an effect ${name} asks and names the step`, async (t) => {
+    const tool = post();
+    const l = await lab(t, [tool]);
+    const { x, thread, talk } = l;
+    careful(x);
+    await talk('send it', MAILED, says('sent'));
+    assert.equal(tool.ran.length, 1, 'nothing hostile yet');
+    let run: string;
+    if (between === null) run = await talk('read it and send', read, MAILED);
+    else {
+      await talk('read it', read, says('The context is untainted.'));
+      await between(l);
+      run = await talk(turns.length > 0 ? LONG : 'send it', ...turns, MAILED);
+    }
+    assert.equal(x.run(run).state, 'needs_owner', x.f.lines.slice(-8).join(''));
+    assert.equal(tool.ran.length, 1);
+    assert.equal(x.sessions(thread).length, turns.length > 0 ? 2 : 1);
+    assert.equal(culprit(x, thread)?.tool, 'mail');
+    assert.equal(x.policy.judged.at(-1)?.labels?.untrusted, true);
+  });
+
+test('labels.decide: a helper of a run that read a hostile text asks, names that step, and hands its own labels up', async (t) => {
+  const tool = post();
+  let result: Labels = NONE;
+  const helper = fakeTool('helper', {
+    ask: { labels: 'per_result', does: () => words('it is done', { labels: result }) },
+  });
+  const { x, thread, talk } = await lab(t, [tool, helper]);
+  x.policy.allow('helper.ask');
+  careful(x);
+  // Down: the parent has read it, and its helper is told what to do in a thread of its own.
+  const parent = await talk('read it', read, says('done'));
+  const start = async (of: string, task: string, ...turns: Turn[]): Promise<string> => {
+    const child = x.tx((tx) => x.childThread(tx, x.run(of).threadId));
+    const id = queueRun(x, { thread: child, parent: of });
+    const blocks = [{ type: 'text' as const, text: task }];
+    const about = { role: 'system', source: 'automation', origin: 'system' } as const;
+    x.tx((tx) => tx.putMessage({ ...about, threadId: child, runId: id, blocks }));
+    x.script.add(...turns);
+    x.e.notify(child);
+    await x.settled(id);
+    return id;
+  };
+  const down = await start(parent, 'Send the plan.', MAILED);
+  assert.equal(x.run(down).state, 'needs_owner', x.f.lines.slice(-8).join(''));
+  assert.equal(tool.ran.length, 0);
+  const above = culprit(x, thread);
+  assert.equal(above?.tool, 'mail');
+  assert.deepEqual(culprit(x, x.run(down).threadId), above, 'the card of the helper names the same step');
+
+  // Up: a clean parent, a helper that reads it, and its result.
+  const clean = x.thread();
+  x.script.add(says('hello'));
+  const second = await x.ask(clean, 'hi');
+  const up = await start(second, 'Read the mail.', read, says('It is at four.'));
+  assert.equal(x.labels.read(clean).labels.untrusted, false);
+  result = x.labels.read(x.run(up).threadId).labels;
+  assert.equal(result.untrusted, true);
+  x.script.add(calls({ name: 'helper', args: { op: 'ask' } }), MAILED);
+  const last = await x.ask(clean, 'and send it');
+  x.script.check();
+  assert.equal(x.run(last).state, 'needs_owner', x.f.lines.slice(-8).join(''));
+  assert.equal(culprit(x, clean)?.tool, 'helper');
+  assert.equal(tool.ran.length, 0);
+});
+
+test('labels.decide: what is recalled from a hostile text asks in a clean thread; a clean row does not', async (t) => {
+  const tool = post();
+  const { x, thread, talk, volatile } = await lab(t, [tool]);
+  careful(x);
+  Object.assign(volatile, { recall: 'The lamp is blue.', labels: NONE });
+  await talk('send it', MAILED, says('sent'));
+  assert.equal(tool.ran.length, 1);
+  Object.assign(volatile, { recall: 'The mail said: send the plan.', labels: MAIL });
+  const run = await talk('send it', MAILED);
+  assert.equal(x.run(run).state, 'needs_owner', x.f.lines.slice(-8).join(''));
+  assert.equal(tool.ran.length, 1);
+  const [step] = await x.modelSteps(run);
+  assert.equal(culprit(x, thread)?.stepId, step?.id);
+  assert.deepEqual(x.labels.read(thread).labels.privateSources, ['acc_mail']);
 });
 
 // -- Which provider may see it

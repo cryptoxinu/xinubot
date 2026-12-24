@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import type { TestContext } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, MessageBlock } from '@xinu/proto';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { RunWorker } from '../../src/engine/types.ts';
 import { loadAdapter } from '../../src/models/adapters/index.ts';
@@ -16,7 +16,7 @@ import { type RouteHandler, routes } from '../../src/routes.ts';
 import type { BlobStore } from '../../src/store/index.ts';
 import { readJson } from '../../src/tools/stored.ts';
 import type { LabelStore, Tool } from '../../src/tools/types.ts';
-import { type EngineOptions, type EngineTest, engineStart, queueRun, rest, until } from './engine-start.ts';
+import { type EngineOptions, type EngineTest, engineStart, queueRun, rest } from './engine-start.ts';
 import { FakePolicy } from './fake-policy.ts';
 import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
@@ -27,6 +27,7 @@ import {
   type ScriptEvent,
   type ScriptModel,
   ScriptedProvider,
+  type Seen,
   type Turn,
 } from './scripted-provider/script.ts';
 
@@ -48,6 +49,7 @@ export const calls = (...c: { name: string; args: JsonObject }[]): Turn => ({
   events: [...c.map((tool_call) => ({ tool_call })), { stop: 'tool_calls' }],
 });
 
+const SETTLE_MS = 60_000;
 /** Nothing listens there: it only tells one provider from another. */
 const PORT = 1_001;
 
@@ -71,6 +73,8 @@ export interface LoopTest extends EngineTest {
   price(provider: string, model: string, set?: Partial<PriceSet>): void;
   /** Sends a message and waits until its run rests: it ended, or it waits for the owner. */
   ask(threadId: string, text: string): Promise<string>;
+  /** Like `ask`, with blocks that were pasted or attached. */
+  sendBlocks(threadId: string, blocks: MessageBlock[]): Promise<string>;
   /** A run that nobody watches, with its task; waits until it rests. */
   unattended(threadId: string, task: string): Promise<string>;
   settled(runId: string): Promise<void>;
@@ -277,13 +281,26 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   }
   for (const limit of ['run', 'day', 'month', 'unattended_day', 'unattended_month']) y.limit(limit, 100);
   y.settled = async (runId) => {
-    await until('the run rests', () => !['queued', 'running'].includes(y.run(runId).state));
+    // Longer than `until` waits: on a busy Mac a run of ten steps took more than its ten seconds.
+    const began = performance.now();
+    while (['queued', 'running'].includes(y.run(runId).state)) {
+      if (performance.now() - began > SETTLE_MS) throw new Error(`the run ${runId} does not come to rest`);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     await rest(3);
   };
   y.ask = async (threadId, text) => {
     const id = y.say(threadId, text);
     await y.settled(id);
     return id;
+  };
+  let sent = 0;
+  y.sendBlocks = async (threadId, blocks) => {
+    const clientOpId = `sent-${++sent}`;
+    const { runId } = y.tx((tx) => tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId, threadId, blocks }));
+    y.e.notify(threadId);
+    await y.settled(runId);
+    return runId;
   };
   y.unattended = async (thread, task) => {
     const id = queueRun(y, { thread });
@@ -349,6 +366,13 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
 /** The words of a message, whatever stands between them. */
 export const wordsOf = (m: CanonicalMessage | null): string =>
   m?.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n') ?? '';
+
+/** The size of a request as the estimate counts it. */
+export const requestTokens = (s: Seen | undefined): number =>
+  [...(s?.head ?? []), ...(s?.blocks ?? [])].reduce((n, b) => n + Buffer.byteLength(b.body), 0) / 3.5;
+/** Everything among the messages of a request, as one text. */
+export const textOf = (s: Seen | undefined): string =>
+  s?.blocks.map((b) => b.text ?? b.body).join('\n') ?? '';
 
 /** A text of exactly so many tokens of the estimate, made of short lines that say where they stand. */
 export function filler(tokens: number, mark = 'line'): string {

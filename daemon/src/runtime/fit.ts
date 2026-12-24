@@ -8,6 +8,15 @@ export interface Whole {
   sha256: string;
   bytes: Uint8Array;
 }
+/** A part of a text, in UTF-16 units. */
+export interface Span {
+  start: number;
+  end: number;
+}
+/** The parts of a text among the messages that may be cut. What the owner typed or spoke is in none of them. */
+export type Cuttable = (text: string) => readonly Span[];
+const all: Cuttable = (text) => [{ start: 0, end: text.length }];
+
 /** Of what is left of a text, the part that its beginning gets. */
 const HEAD = 0.8;
 /** What the line about the cut takes, and the least that a text is cut to. */
@@ -17,7 +26,6 @@ function cutTo(text: string, tokens: number, wholes: Whole[]): string {
   if (textTokens(text) <= tokens) return text;
   const bytes = new TextEncoder().encode(text);
   const sha256 = sha256Hex(bytes);
-  wholes.push({ sha256, bytes });
   // By the bytes that this text takes for each character, so that a script with long characters is cut enough.
   const chars = Math.floor((bytesFor(Math.max(0, tokens - LINE_TOKENS)) * text.length) / bytes.length);
   let share = 1;
@@ -27,38 +35,54 @@ function cutTo(text: string, tokens: number, wholes: Whole[]): string {
     const left = text.length - head.length - tail.length;
     const line = `[${left} characters are left out here, as there is no room for them. The whole text is the file ${sha256}.]`;
     const cut = `${head}\n${line}\n${tail}`;
-    if (textTokens(cut) <= Math.max(tokens, LINE_TOKENS) || share < 0.05) return cut;
+    if (textTokens(cut) <= Math.max(tokens, LINE_TOKENS) || share < 0.05) {
+      // Short lines between the owner's words would only grow.
+      if (textTokens(cut) >= textTokens(text)) return text;
+      wholes.push({ sha256, bytes });
+      return cut;
+    }
     share *= 0.9;
   }
 }
 
-const each = (content: readonly ContentBlock[], fn: (b: ContentBlock) => ContentBlock): ContentBlock[] =>
-  content.map((b) => fn(b.type === 'tool_result' ? { ...b, content: each(b.content, fn) } : b));
+/** Every text and picture. `cuttable` counts only for texts beside a result, as nothing in a result is the owner's. */
 const over = (
   messages: readonly CanonicalMessage[],
-  fn: (b: ContentBlock) => ContentBlock,
-): CanonicalMessage[] => messages.map((m) => ({ ...m, content: each(m.content, fn) }));
+  cuttable: Cuttable,
+  fn: (b: ContentBlock, cuttable: Cuttable) => ContentBlock,
+): CanonicalMessage[] =>
+  messages.map((m) => ({
+    ...m,
+    content: m.content.map((b) =>
+      b.type === 'tool_result' ? { ...b, content: b.content.map((c) => fn(c, all)) } : fn(b, cuttable),
+    ),
+  }));
 
 /**
- * Makes new input small enough: the largest texts are cut to one size, until all together take at most `tokens`.
- * Pictures go first when even short texts would not fit beside them. What is cut names the file that holds the whole.
+ * Makes new input smaller: the largest texts that may be cut are cut to one size, until all together take at most
+ * `tokens`. Pictures go first when even short texts would not fit beside them. What is cut names the file that holds
+ * the whole. The owner's own words stay, so the result can still be larger.
  */
 export function fit(
   messages: readonly CanonicalMessage[],
   tokens: number,
+  cuttable: Cuttable = all,
 ): { messages: CanonicalMessage[]; wholes: Whole[] } {
   if (messageTokens(messages) <= tokens) return { messages: [...messages], wholes: [] };
   const texts: number[] = [];
   let pictures = 0;
-  over(messages, (b) => {
-    if (b.type === 'text') texts.push(textTokens(b.text));
+  let least = 0;
+  over(messages, cuttable, (b, may) => {
     if (b.type === 'image') pictures += 1;
+    if (b.type !== 'text') return b;
+    const sizes = may(b.text).map((s) => textTokens(b.text.slice(s.start, s.end)));
+    texts.push(...sizes);
+    least += textTokens(b.text) - sizes.reduce((n, t) => n + t - Math.min(t, 2 * LINE_TOKENS), 0);
     return b;
   });
-  const least = texts.reduce((n, t) => n + Math.min(t, 2 * LINE_TOKENS), 0);
   const room = Math.max(0, Math.min(pictures, Math.floor((tokens - least) / IMAGE_TOKENS)));
   let seen = 0;
-  const some = over(messages, (b) =>
+  const some = over(messages, cuttable, (b) =>
     b.type === 'image' && ++seen > room
       ? {
           type: 'text',
@@ -68,9 +92,16 @@ export function fit(
   );
   const cut = (each: number): { messages: CanonicalMessage[]; wholes: Whole[] } => {
     const wholes: Whole[] = [];
-    const cutMessages = over(some, (b) =>
-      b.type === 'text' ? { ...b, text: cutTo(b.text, each, wholes) } : b,
-    );
+    const cutMessages = over(some, cuttable, (b, may) => {
+      if (b.type !== 'text') return b;
+      let text = '';
+      let at = 0;
+      for (const { start, end } of may(b.text)) {
+        text += b.text.slice(at, start) + cutTo(b.text.slice(start, end), each, wholes);
+        at = end;
+      }
+      return { ...b, text: text + b.text.slice(at) };
+    });
     return { messages: cutMessages, wholes };
   };
   let [low, high] = [LINE_TOKENS, Math.max(LINE_TOKENS, ...texts)];
@@ -82,8 +113,6 @@ export function fit(
   return cut(low);
 }
 
-/** For models that read no pictures: a line stands in place of each. */
-export const withoutPictures = (messages: readonly CanonicalMessage[]): CanonicalMessage[] =>
-  over(messages, (b) =>
-    b.type === 'image' ? { type: 'text', text: '[This model cannot see the picture.]' } : b,
-  );
+/** What the messages take at the very least, with everything cut that may be. */
+export const leastTokens = (messages: readonly CanonicalMessage[], cuttable: Cuttable): number =>
+  messageTokens(fit(messages, 0, cuttable).messages);

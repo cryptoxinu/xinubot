@@ -6,6 +6,7 @@ import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
 import { Contexts } from './context.ts';
 import { NativeRuntime } from './native.ts';
+import { noteReader } from './pictures.ts';
 import { Planner } from './planner.ts';
 import { mountRoutes } from './routes.ts';
 import { modelResolver } from './resolve-models.ts';
@@ -38,7 +39,20 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const contexts = new Contexts(clock, store, blobs);
       const control = () => h.optional('modelControl');
       const resolveModels = modelResolver({ store, sources, control });
-      const common = { clock, log, store, blobs, redactor, labels, sessions, contexts, sources, executor };
+      const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
+      const common = {
+        noteOf,
+        clock,
+        log,
+        store,
+        blobs,
+        redactor,
+        labels,
+        sessions,
+        contexts,
+        sources,
+        executor,
+      };
 
       registerRuntime(
         'native',

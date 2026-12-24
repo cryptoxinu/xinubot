@@ -4,22 +4,20 @@ import { storedInputs } from '../engine/run-states.ts';
 import type { ResumedBy } from '../engine/types.ts';
 import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
 import { NOTES } from '../prompt/volatile.ts';
-import type { Tx } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import type { Cuttable, Span } from './fit.ts';
+import { type NoteOf, asText, fileLine } from './pictures.ts';
 
 const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-
-/** One line, so that a name cannot pass for more than a name. */
-const oneLine = (s: string): string => s.replace(/\s+/g, ' ').slice(0, 200);
 
 /** A message of the owner as a model reads it, word for word. */
 export function ownerContent(blocks: readonly MessageBlock[]): ContentBlock[] {
   return blocks.flatMap((b): ContentBlock[] => {
     if (b.type === 'text') return b.text === '' ? [] : [{ type: 'text', text: b.text }];
     if (b.type === 'card') return [];
-    const line = `[Attached file: ${oneLine(b.name)}, ${oneLine(b.mediaType)}, ${b.size} bytes, file ${b.blob}]`;
-    const text: ContentBlock = { type: 'text', text: line };
+    const text: ContentBlock = { type: 'text', text: fileLine(b) };
     return PICTURES.has(b.mediaType)
       ? [text, { type: 'image', blob: b.blob, mediaType: b.mediaType }]
       : [text];
@@ -27,6 +25,10 @@ export function ownerContent(blocks: readonly MessageBlock[]): ContentBlock[] {
 }
 export const plainText = (content: readonly ContentBlock[]): string =>
   content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+
+/** The words of a message, with the note of a picture in its place. */
+export const messageText = (blocks: readonly MessageBlock[], noteOf: NoteOf): string =>
+  plainText(asText({ role: 'user', content: ownerContent(blocks) }, noteOf).content);
 
 /** What the owner typed or spoke adds nothing. What was pasted or quoted has another author, and a file may be private. */
 export function ownerLabels(blocks: readonly MessageBlock[]): Labels {
@@ -84,7 +86,7 @@ export function unread(
 
 /**
  * What the owner wrote and no model has ever read, because the run was stopped or failed before. The next run of the
- * owner begins with it. `from`: what is older stands in the notes of the session.
+ * owner begins with it, unless it was told to be too long. `from`: what is older stands in the notes of the session.
  */
 export function neverShown(
   r: Pick<Tx, 'prepare'>,
@@ -96,7 +98,8 @@ export function neverShown(
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'owner' AND m.run_id <> ?2
          AND m.created_at >= ?3 AND e.seq > (
            SELECT ifnull(max(x.input_seq), 0) FROM runs x WHERE x.thread_id = ?1 AND EXISTS (
-             SELECT 1 FROM steps s WHERE s.run_id = x.id AND s.kind = 'model' AND s.result_blob IS NOT NULL))
+             SELECT 1 FROM steps s WHERE s.run_id = x.id AND s.kind = 'model' AND s.result_blob IS NOT NULL)
+             OR x.thread_id = ?1 AND x.state = 'failed' AND x.state_reason = 'context_too_long')
        ORDER BY e.seq`,
     )
     .all([o.threadId, o.runId, o.from])
@@ -105,6 +108,45 @@ export function neverShown(
 function ownerMessage(m: Record<string, unknown>): Unread {
   const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
   return { id: String(m['id']), content: ownerContent(blocks), labels: ownerLabels(blocks) };
+}
+
+/**
+ * Which parts of the texts of this thread may be cut: what was pasted or quoted, and all that is no message of the
+ * owner. The messages are read when the first text is asked about, as that is rare.
+ */
+export function strangers(store: () => Store, threadId: string): Cuttable {
+  let known: Map<string, Span[]> | null = null;
+  const read = (): Map<string, Span[]> => {
+    const rows = store().readTx((r) =>
+      r.prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'owner'").all([threadId]),
+    );
+    const found = new Map<string, Span[]>();
+    const size = (spans: readonly Span[]): number => spans.reduce((n, s) => n + s.end - s.start, 0);
+    const note = (text: string, spans: Span[]): void => {
+      const there = found.get(text);
+      if (there === undefined || size(spans) < size(there)) found.set(text, spans);
+    };
+    for (const row of rows)
+      for (const b of JSON.parse(String(row['blocks'])) as MessageBlock[])
+        for (const c of ownerContent([b]))
+          if (c.type === 'text') note(c.text, b.type === 'text' ? pastedIn(b) : []);
+    return found;
+  };
+  return (text) => (known ??= read()).get(text) ?? [{ start: 0, end: text.length }];
+}
+/** What another hand wrote in a text of the owner, in its order and without overlaps. */
+function pastedIn({ text, inputKind, ranges = [] }: Extract<MessageBlock, { type: 'text' }>): Span[] {
+  if (inputKind === 'pasted' || inputKind === 'quoted') return [{ start: 0, end: text.length }];
+  const spans: Span[] = [];
+  let at = 0;
+  for (const r of ranges.toSorted((a, b) => a.start - b.start)) {
+    const start = Math.max(at, r.start);
+    const end = Math.min(text.length, r.end);
+    if (end <= start) continue;
+    spans.push({ start, end });
+    at = end;
+  }
+  return spans;
 }
 
 /** Puts more content of the user's side behind what is there: results and new words go out in one message. */

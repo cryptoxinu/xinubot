@@ -11,10 +11,12 @@ import {
   calls,
   filler,
   loopLab,
+  requestTokens,
   says,
+  textOf,
   wordsOf,
 } from '../support/loop-lab.ts';
-import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { aroundReconcile, until } from '../support/engine-start.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
@@ -32,9 +34,6 @@ async function sizeOf(x: LoopTest, thread: string): Promise<number> {
   const { session, history } = await x.context(thread);
   return fixedOf(session.prefix.tokens) + messageTokens(history) - volatileTokens(history);
 }
-const requestTokens = (s: Seen | undefined): number =>
-  [...(s?.head ?? []), ...(s?.blocks ?? [])].reduce((n, b) => n + Buffer.byteLength(b.body), 0) / 3.5;
-const textOf = (s: Seen | undefined): string => s?.blocks.map((b) => b.text ?? b.body).join('\n') ?? '';
 
 async function lab(t: Parameters<typeof loopLab>[0], turns: Turn[], o: LoopOptions = {}): Promise<LoopTest> {
   return loopLab(t, turns, { models: [bound, { ...BACKGROUND, ...SAME }], ...o });
@@ -258,36 +257,7 @@ test('compaction.cases: a move to a model with a smaller window, between turns a
   );
 });
 
-test('compaction.cases: a provider that finds it too long gets a shorter one once, and then the run ends', async (t) => {
-  const tooLong: Turn = { events: [{ error: { code: 'context_too_long' } }] };
-  const x = await lab(
-    t,
-    [1, 2].map((n) => says(`answer ${n}`)),
-  );
-  const thread = x.thread();
-  for (let n = 1; n <= 2; n++) await x.ask(thread, filler(9_000, `q${n}`));
-  x.script.add(tooLong, LOG, says('done'));
-  const run = await x.ask(thread, 'And the lamp?');
-  assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
-  x.script.check();
-  const [refused, again] = [x.script.seen.at(-3), x.script.seen.at(-1)];
-  assert.ok(requestTokens(again) < requestTokens(refused) / 1.5);
-  assert.match(textOf(again), /And the lamp\?/);
-
-  x.script.add(tooLong, LOG, tooLong);
-  const next = await x.ask(thread, `And this? ${filler(9_000, 'more')}`);
-  x.script.check();
-  assert.equal(x.run(next).state, 'failed');
-  assert.equal(x.run(next).stateReason, 'context_too_long');
-  const told = x.messages(thread).at(-1);
-  assert.equal(told?.role, 'system');
-  assert.match(told.text, /more to read than the model can take/);
-  // The conversation goes on.
-  x.script.add(says('Yes?'));
-  assert.equal(x.run(await x.ask(thread, 'Still there?')).state, 'succeeded', x.f.lines.slice(-8).join(''));
-});
-
-test('compaction.cases: a message or a result larger than what is left is cut, and the whole is a file', async (t) => {
+test('compaction.cases: a pasted text or a result larger than what is left is cut, and the whole is a file', async (t) => {
   const tiny = { ...bound, contextTokens: 20_000, maxOutputTokens: 4_000, bindsHistory: false };
   const read = fakeTool('pages', {
     read: { does: () => words(`first ${'\u20ac'.repeat(13_900)} last`) },
@@ -297,7 +267,11 @@ test('compaction.cases: a message or a result larger than what is left is cut, a
   const thread = x.thread();
   const page = { name: 'pages', args: { op: 'read' } };
   x.script.add(calls(page, { ...page, args: { op: 'read', n: 2 } }), LOG, says('read'));
-  const run = await x.ask(thread, `Please read them. ${filler(25_000, 'long')}`);
+  const pasted = filler(25_000, 'long');
+  const run = await x.sendBlocks(thread, [
+    { type: 'text', text: 'Please read them.', inputKind: 'typed' },
+    { type: 'text', text: pasted, inputKind: 'pasted' },
+  ]);
   assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
   for (const s of x.script.seen.filter((s) => s.model === 'main'))
     assert.ok(requestTokens(s) <= 16_100, `${requestTokens(s)}`);
@@ -306,7 +280,7 @@ test('compaction.cases: a message or a result larger than what is left is cut, a
   const [, file] = /The whole text is the file ([0-9a-f]{64})/.exec(first) ?? [];
   assert.ok(file !== undefined);
   const whole = new TextDecoder().decode(await readBlob(x.h.port('blobs'), file));
-  assert.equal(whole, x.messages(thread)[0]?.text);
+  assert.equal(whole, pasted);
   assert.match(textOf(x.script.seen.at(-1)), /The whole text is the file/);
   assert.equal(wordsOf((await x.modelSteps(run)).at(-1)?.output ?? null), 'read');
 });

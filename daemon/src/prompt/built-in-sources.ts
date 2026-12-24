@@ -90,6 +90,7 @@ export function builtInSources(d: Deps): PromptSources {
     indexes: () => Promise.resolve({ skills: '', connectors: '' }),
     volatile: () => Promise.resolve({ recall: '', openLoops: '', labels: NONE }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
+    kept: () => Promise.resolve({ text: '', labels: NONE }),
   };
 
   /** The given fields of a part, each function called once. A module that is off or fails leaves its fields empty. */
@@ -152,7 +153,7 @@ export function builtInSources(d: Deps): PromptSources {
       return result;
     },
     ...{ owner: merged('owner'), bot: merged('bot'), memory: merged('memory'), indexes: merged('indexes') },
-    ...{ volatile: merged('volatile'), opening: merged('opening') },
+    ...{ volatile: merged('volatile'), opening: merged('opening'), kept: merged('kept') },
   };
 }
 const EMPTY: Readonly<Record<string, unknown>> = {

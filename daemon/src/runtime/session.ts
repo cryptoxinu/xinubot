@@ -11,11 +11,24 @@ import { jsonBlob, readJson } from '../tools/stored.ts';
 
 export type SessionReason = 'new' | 'idle' | 'reset' | 'compaction' | 'purge';
 
+/** A place in a thread: a run, and one of its steps. Many things can have one time, so no time says it. */
+export interface Mark {
+  run: string;
+  step: string;
+}
+
 /** `sessions.observation_blob`: what stands between the prefix and the first step of the session. */
-export type Opening =
-  /** `messages`: what the compaction left as it was, after the log. */
-  | { v: 1; log: string; throughStepId: string; messages: CanonicalMessage[] }
-  | { v: 1; digest: string; exchanges: CanonicalMessage[]; throughTseq: number };
+export type Opening = {
+  v: 1;
+  /** The lines of the log or digest alone. The next compaction adds to them. */
+  notes: string;
+  /** Up to where the notes tell what was said. */
+  until: Mark;
+} & (
+  | /** `messages`: what the compaction left as it was, after the log. */
+    { log: string; throughStepId: string; messages: CanonicalMessage[] }
+  | { digest: string; exchanges: CanonicalMessage[]; throughTseq: number }
+);
 
 export interface Session {
   id: string;

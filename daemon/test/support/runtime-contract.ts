@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Run } from '../../src/engine/types.ts';
+import { plainText } from '../../src/runtime/input.ts';
 import { runtimes } from '../../src/runtime/runtimes.ts';
 import type { AgentRuntime, RuntimeEvent, TurnInput } from '../../src/runtime/types.ts';
 import type { Tool } from '../../src/tools/types.ts';
@@ -79,9 +80,9 @@ function watched(inner: AgentRuntime, turns: Turn[]): AgentRuntime {
         yield e;
       }
     },
-    steer: (text) => {
-      turn?.steered.push(text);
-      inner.steer(text);
+    steer: (content) => {
+      turn?.steered.push(plainText(content));
+      inner.steer(content);
     },
     interrupt: () => {
       inner.interrupt();
