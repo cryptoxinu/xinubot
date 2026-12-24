@@ -1,5 +1,6 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
+import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -17,6 +18,7 @@ import {
   saidIn,
   textPart,
 } from './history.ts';
+import { linkedInput } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
 
@@ -75,7 +77,7 @@ const TOLD_BY: Readonly<Partial<Record<StoredInput['kind'], readonly ResumedBy[]
 };
 
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
-  if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true) return null;
+  if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true && !isGivenAway(r, i)) return null;
   if (i.kind === 'child') return `: a helper has ended its task (${i.runId}): ${i.state}.`;
   if (i.kind === 'action_result') {
     const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
@@ -83,6 +85,10 @@ function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | 
   }
   return null;
 }
+
+/** One that the waiting call tells of sends no input, so the input of another one is news whatever ended the wait. */
+const isGivenAway = (r: Reader, i: StoredInput): boolean =>
+  i.kind === 'child' && findRun(r, i.runId)?.link !== undefined;
 
 const blocksOf = (row: Record<string, unknown>): MessageBlock[] =>
   JSON.parse(String(row['blocks'])) as MessageBlock[];
@@ -98,6 +104,8 @@ export function unread(
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
+    const given = linkedInput()?.news(r, i) ?? null;
+    if (given !== null) return [{ id: JSON.stringify(i), parts: given }];
     const text = newsOf(r, i, by);
     return text === null ? [] : [{ id: JSON.stringify(i), parts: [noted('told', text, NONE)] }];
   });
@@ -250,8 +258,9 @@ export const refusedRuns = (r: Reader, ids: readonly string[]): Set<string> =>
   );
 
 /** What the run above has read, also before a reset of its thread: a child was told what to do by it. */
-export function labelsAbove(r: Reader, { parentId }: Pick<Run, 'parentId'>): Labels {
-  if (parentId === undefined) return NONE;
+export function labelsAbove(r: Reader, { parentId, link }: Pick<Run, 'parentId' | 'link'>): Labels {
+  // What was handed on has a thread of its own, which had its labels from the start.
+  if (parentId === undefined || link === 'handoff') return NONE;
   return r
     .prepare(
       `SELECT labels FROM steps WHERE run_id = ?1
@@ -263,14 +272,17 @@ export function labelsAbove(r: Reader, { parentId }: Pick<Run, 'parentId'>): Lab
 }
 
 /** What a run of an automation or of another bot is asked to do: the messages that were written for it. */
-export function taskOf(r: Reader, run: Pick<Run, 'id' | 'parentId'>): Part[] {
+export function taskOf(r: Reader, run: Run): Part[] {
   const about = labelsAbove(r, run);
+  const linked = run.link === undefined ? undefined : linkedInput()?.opening(r, run, about);
+  if (linked !== undefined) return linked;
   return r
     .prepare(
       `SELECT blocks, origin FROM messages
-       WHERE run_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot') ORDER BY id`,
+       WHERE run_id = ? AND thread_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot')
+       ORDER BY id`,
     )
-    .all([run.id])
+    .all([run.id, run.threadId])
     .flatMap((m) => {
       const untrusted = m['origin'] === 'untrusted' || m['origin'] === 'imported';
       return messageParts(blocksOf(m), 'task', unionLabels(about, { ...NONE, untrusted }));

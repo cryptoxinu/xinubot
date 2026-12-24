@@ -1,5 +1,6 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { refusedTo } from '../bots/delegation/rights.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -138,7 +139,7 @@ export class Executor implements ToolExecutor {
     try {
       const halted = (): Outcome | null =>
         lane.waiting
-          ? said('not started: an earlier call waits for the owner')
+          ? said('not started: an earlier call still waits')
           : ctx.signal.aborted
             ? stopped()
             : null;
@@ -223,7 +224,9 @@ export class Executor implements ToolExecutor {
       return refused('policy_blocked', 'only notes can be saved now');
     const fault = argsFault(op.schema, args);
     if (fault !== null) return refused('invalid_argument', `${tool.name}.${operation}: ${fault}`);
-    return { tool, op, effect: this.#effectOf(at, op) };
+    const effect = this.#effectOf(at, op);
+    const beyond = refusedTo(at.ctx.run, { tool: tool.name, operation, effect });
+    return beyond === null ? { tool, op, effect } : refused('policy_blocked', beyond.text);
   }
 
   async #find(at: At): Promise<{ tool: Tool; op: Operation } | Outcome> {
@@ -411,7 +414,7 @@ export class Executor implements ToolExecutor {
     let ran: Outcome | null = null;
     try {
       const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
-        const effect = outside ? { key, approved: { target, payload } } : {};
+        const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
         ran = await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
@@ -463,7 +466,7 @@ export class Executor implements ToolExecutor {
       const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
-            ...this.#context(at, signal),
+            ...this.#context(at, signal, op),
             ...o.effect,
           }),
         o.signal,
@@ -481,7 +484,8 @@ export class Executor implements ToolExecutor {
     }
   }
 
-  #context(at: At, signal: AbortSignal = at.ctx.signal): ToolContext {
+  /** `op`: for the call itself. Whatever only looks at a call writes nothing. */
+  #context(at: At, signal: AbortSignal = at.ctx.signal, op?: Operation): ToolContext {
     const { clock, blobs, labels } = this.#p;
     const { run } = at.ctx;
     const cards = botCards({
@@ -494,6 +498,10 @@ export class Executor implements ToolExecutor {
       ...{ attended: run.attended, signal, clock, blobs: blobs() },
       cards: this.#view.flush === true ? withoutQuestions(cards) : cards,
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
+      commit: (fn) => {
+        if (op === undefined) throw new XinuError('conflict', 'only a call writes');
+        return this.#steps.together(at, op, fn);
+      },
     };
   }
 

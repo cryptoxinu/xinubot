@@ -1,3 +1,4 @@
+import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
@@ -46,6 +47,8 @@ export const modules = (o: {
   { module: botsModule({ dir: o.dir }), whenPaused: true },
   { module: purgeModule({ dir: o.dir }), whenPaused: true },
   { module: memoryModule({ dir: o.dir }) },
+  // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
+  { module: delegationModule({ dir: o.dir }) },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: skillsModule({ folder: o.dir.root }) },

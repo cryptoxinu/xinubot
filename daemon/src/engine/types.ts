@@ -286,11 +286,7 @@ export interface LinkedRunsPort {
   /** What the root of this run may still give away: its limit, less what is spent and what its children may still spend. */
   left(r: Pick<Tx, 'prepare'>, runId: string): number;
   /** News for whoever works in the thread of that run; when nobody does, for a run of its own. */
-  tell(
-    t: Tx,
-    runId: string,
-    input: { kind: 'child'; runId: string; state: RunState } | { kind: 'task'; taskId: string },
-  ): void;
+  tell(t: Tx, runId: string, input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' }>): void;
   /** The call that waited for this run goes on without it: its end comes as an input. */
   answerLater(t: Tx, runId: string): void;
   /** In the caller's transaction: the run and all below it start nothing more. `EngineControl.cancel` has to follow. */

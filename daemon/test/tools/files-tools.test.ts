@@ -37,7 +37,9 @@ test('files: a bot writes, reads, edits, finds, moves and puts away its own file
 
   const read = await x.call(w, 'files', { op: 'read', path: 'notes/a.md' });
   assert.equal(below(read), 'one\ntwo');
-  assert.deepEqual(said(read), {
+  const { modifiedAt, ...whole } = said(read);
+  assert.ok(Math.abs(Date.now() - Number(modifiedAt)) < 600_000, 'when it was last written');
+  assert.deepEqual(whole, {
     ...{ path: 'notes/a.md', startLine: 1, endLine: 2, totalLines: 2, truncated: false },
     sha256: made['sha256'],
   });

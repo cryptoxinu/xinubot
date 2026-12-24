@@ -1,0 +1,200 @@
+import { putNotice } from '../../engine/health.ts';
+import { DEADLINE } from '../../engine/links.ts';
+import type { LinkHooks } from '../../engine/registry.ts';
+import { type Reader, isActive, readRun } from '../../engine/rows.ts';
+import type { Run } from '../../engine/types.ts';
+import { Wakes } from '../../engine/wakes.ts';
+import { fault, defineFaultPoints } from '../../engine/fault.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import { answerOf, labelsOfRun, lastWords } from './answer.ts';
+import { modeBelow } from './limits.ts';
+import { nameOfBot, say } from './links.ts';
+import type { DelegationParts } from './parts.ts';
+import { ANSWER_TOKENS, cutAtSentence } from './peer-block.ts';
+import { type Task, markedWith, runsFor, tasksWhere, without, writeTask } from './tasks.ts';
+
+FAULT: defineFaultPoints('delegation', ['before_claim', 'after_report']);
+
+const LEASE_MS = 15 * 60_000;
+/** So often a task may end without a result. After that it wakes nobody any more. */
+const MOST_ATTEMPTS = 2;
+const HANDED_ON = 'root_run_id IS NOT NULL';
+
+/**
+ * The tasks that bots hand to each other. Nobody asks it for work: the run that a task woke claims it as it starts, holds
+ * it while it lives, and its end is written here in the transaction that ends it (rules 32 to 35).
+ */
+export class Board implements LinkHooks {
+  readonly #p: DelegationParts;
+  readonly #wakes: Wakes;
+
+  constructor(p: DelegationParts) {
+    this.#p = p;
+    this.#wakes = new Wakes(p.clock, { error: (what, e, more) => p.log().error(what, e, more) });
+  }
+
+  // -- What the engine tells, in its own transactions
+
+  starts(t: Tx, run: Run): string | null {
+    const task = this.#of(t, run);
+    if (task === null) return 'task_gone';
+    if (task.state !== 'open') return task.state === 'claimed' ? 'task_taken' : 'task_over';
+    FAULT: fault('before_claim');
+    const leaseUntil = this.#p.clock.now() + LEASE_MS;
+    writeTask(t, { ...task, state: 'claimed', claimedBy: run.id, leaseUntil });
+    return null;
+  }
+
+  ended(t: Tx, run: Run): void {
+    if (run.link === 'consult' || run.link === 'spawn') return this.#answered(t, run);
+    if (run.link !== 'handoff') return;
+    const task = this.#of(t, run);
+    // The owner has cancelled it, or another run has it by now: whatever this one says comes too late.
+    if (task === null || task.state === 'cancelled' || task.body.report !== undefined) return;
+    // One that never began has claimed nothing.
+    if (task.claimedBy !== run.id && task.state !== 'open') return;
+    const { state, stateReason } = run;
+    const broke = state === 'failed' || (state === 'cancelled' && stateReason === DEADLINE);
+    if (broke && task.state !== 'done') return this.#lapsed(t, task, run);
+    // Also one that the bot itself has marked as done before it ended.
+    const well = state === 'succeeded' || state === 'nothing_to_do';
+    const { text } = cutAtSentence(lastWords(t, run), ANSWER_TOKENS);
+    const over = markedWith(
+      {
+        ...without(task, 'leaseUntil'),
+        state: well || task.state === 'done' ? 'done' : 'cancelled',
+        body: { ...task.body, report: { state, runId: run.id, text } },
+      },
+      labelsOfRun(t, run),
+    );
+    writeTask(t, over);
+    FAULT: fault('after_report');
+    this.#report(t, over, state === 'cancelled');
+  }
+
+  /** The task that woke this run. Each has a thread of its own. */
+  #of(r: Reader, run: Run): Task | null {
+    return tasksWhere(r, `thread_id = ? AND ${HANDED_ON}`, [run.threadId])[0] ?? null;
+  }
+
+  /** The exchange stands in the thread of the one that asked, too (rule 21). One that ended with it has nobody to tell. */
+  #answered(t: Tx, run: Run): void {
+    if (run.parentId === undefined || run.stateReason === 'parent') return;
+    const a = answerOf(t, run.id, this.#p.blob);
+    const name = nameOfBot(this.#p, t, run.bot);
+    const text =
+      a.text === '' ? `${name} ended without an answer (${a.state}).` : `${name} answered: ${a.text}`;
+    const { threadId } = readRun(t, run.parentId);
+    say(this.#p, t, { threadId, runId: run.id, text, origin: a.origin });
+  }
+
+  /** A run took it and did not come to an end. Once more it is tried by itself, and then the owner hears of it. */
+  #lapsed(t: Tx, task: Task, run: Run | null): void {
+    const attempts = task.body.attempts + 1;
+    const open: Task = {
+      ...without(task, 'leaseUntil', 'claimedBy'),
+      ...{ state: 'open', body: { ...task.body, attempts } },
+    };
+    const marked = run === null ? open : markedWith(open, labelsOfRun(t, run));
+    writeTask(t, marked);
+    if (attempts < MOST_ATTEMPTS) return this.wake(t, marked);
+    const sender = this.#sender(t, marked);
+    const who = marked.toBot === undefined ? 'A bot' : nameOfBot(this.#p, t, marked.toBot);
+    putNotice(t, {
+      ...{ code: 'task_stuck', labels: marked.labels },
+      text: `${who} could not finish "${marked.title}" and has tried twice. It is not tried again by itself.`,
+      ...(sender === null || sender.space !== marked.space
+        ? threadOf(marked)
+        : { threadId: sender.threadId }),
+    });
+  }
+
+  /** Lets the receiving bot begin with a task, once for each attempt. */
+  wake(t: Tx, task: Task): void {
+    const [first] = runsFor(t, task);
+    if (first?.parentId === undefined || task.toBot === undefined || task.threadId === undefined) return;
+    const { attempts, budgetMicro = 0, requestRef } = task.body;
+    this.#p.linked().begin(t, {
+      ...{ link: 'handoff', from: first.parentId, stepId: `${first.linkStep ?? task.id}#${attempts}` },
+      ...{ threadId: task.threadId, bot: task.toBot, space: task.space, attended: false, budgetMicro },
+      mode: modeBelow(t, task.mode, task.toBot),
+      ...(requestRef === undefined ? {} : { requestRef }),
+    });
+  }
+
+  #sender(r: Reader, task: Task): Run | null {
+    const [first] = runsFor(r, task);
+    return first?.parentId === undefined ? null : readRun(r, first.parentId);
+  }
+
+  /** In the same space the sender goes on with what came of it; another space gets the state and no word more (rule 16). */
+  #report(t: Tx, task: Task, stopped: boolean): void {
+    const sender = this.#sender(t, task);
+    if (sender === null) return;
+    if (sender.space === task.space && !stopped)
+      return this.#p.linked().tell(t, sender.id, { kind: 'task', taskId: task.id });
+    this.tellState(t, task, sender);
+  }
+  /** One line of code in the thread of the bot that handed it on. */
+  tellState(t: Tx, task: Task, sender = this.#sender(t, task)): void {
+    if (sender === null) return;
+    const who = task.toBot === undefined ? 'the other bot' : nameOfBot(this.#p, t, task.toBot);
+    const how =
+      task.state === 'done'
+        ? 'is done'
+        : `has ended: ${task.body.report?.state.replaceAll('_', ' ') ?? 'cancelled'}`;
+    t.putMessage({
+      ...{ role: 'system', source: 'system', origin: 'system', threadId: sender.threadId },
+      blocks: [{ type: 'text', text: `"${task.title}", given to ${who}, ${how}.` }],
+    });
+  }
+
+  // -- Leases
+
+  /** At the start, and whenever the next lease is over: one timer for all of them, and none when nothing is claimed. */
+  look(): void {
+    this.#p.store().tx((t) => {
+      const now = this.#p.clock.now();
+      for (const task of tasksWhere(t, `state = 'claimed' AND lease_until <= ? AND ${HANDED_ON}`, [now])) {
+        const run = task.claimedBy === undefined ? null : readRun(t, task.claimedBy);
+        if (run !== null && isActive(run.state)) renew(t, task, now + LEASE_MS);
+        else this.#lapsed(t, task, run);
+      }
+    });
+    this.#arm();
+  }
+  #arm(): void {
+    const next = this.#p
+      .store()
+      .readTx((r) => r.prepare("SELECT min(lease_until) AS at FROM tasks WHERE state = 'claimed'").get())?.[
+      'at'
+    ];
+    this.#wakes.set('lease', typeof next === 'number' ? next : null, () => this.look());
+  }
+  /** After a start: a task that nobody works on and that may still be tried. */
+  wakeOpen(): void {
+    this.#p.store().tx((t) => {
+      for (const task of tasksWhere(t, `state = 'open' AND ${HANDED_ON}`)) {
+        if (task.body.attempts >= MOST_ATTEMPTS || task.body.text === '') continue;
+        if (!runsFor(t, task).some((r) => isActive(r.state))) this.wake(t, task);
+      }
+    });
+  }
+
+  /** Follows what is claimed. */
+  follow(s: Store): () => void {
+    return s.onCommit((events) => {
+      if (events.some((e) => e.type === 'task.changed')) this.#arm();
+    });
+  }
+  close(): void {
+    this.#wakes.close();
+  }
+}
+
+/** Nobody is told: nothing has changed for anybody but the clock. */
+function renew(t: Tx, task: Task, until: number): void {
+  t.prepare('UPDATE tasks SET lease_until = ? WHERE id = ?').run([until, task.id]);
+}
+const threadOf = (task: Task): { threadId?: string } =>
+  task.threadId === undefined ? {} : { threadId: task.threadId };

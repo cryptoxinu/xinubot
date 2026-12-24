@@ -1,0 +1,166 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { TaskRecord, TasksQuery } from '@xinu/proto';
+import { setLinkHooks } from '../../engine/registry.ts';
+import { begunBy } from '../../engine/links.ts';
+import { mountTasks } from '../../gateway/routes/tasks.ts';
+import type { DaemonModule, Host } from '../../host.ts';
+import { idMaker } from '../../ids.ts';
+import { registerFacts, registerFloor } from '../../policy/index.ts';
+import { promptPart } from '../../prompt/parts.ts';
+import { registerLinkedInput } from '../../runtime/linked-input.ts';
+import type { DataDir } from '../../store/datadir.ts';
+import type { Tx } from '../../store/index.ts';
+import { consultBotTool } from '../../tools/consult-bot/index.ts';
+import { spawnTaskTool } from '../../tools/spawn-task/index.ts';
+import { taskTool } from '../../tools/task/index.ts';
+import { Board } from './board.ts';
+import { OwnerCancel } from './cancel.ts';
+import { Consult } from './consult.ts';
+import { Handoff } from './handoff.ts';
+import { keepLoops, openLoops } from './loops.ts';
+import { OwnTasks } from './own-tasks.ts';
+import { partsOf } from './parts.ts';
+import { Spawn } from './spawn.ts';
+import { findTask, recordOfTask, tasksWhere } from './tasks.ts';
+import { Words } from './words.ts';
+
+/** What bots can do for each other, for a part that is no tool. Each call belongs to a step of a run. */
+export interface Delegation {
+  consult: Pick<Consult, 'begin' | 'end' | 'answer'>;
+  spawn: Pick<Spawn, 'begin' | 'check' | 'message' | 'stop'>;
+  handoff: Pick<Handoff, 'facts' | 'run'>;
+  /** Resolves when every run of that root has ended, within two seconds. */
+  cancelTree(rootId: string, by: string): Promise<{ runs: number }>;
+}
+declare module '../../host.ts' {
+  interface PortMap {
+    delegation: Delegation;
+  }
+}
+
+const NAME = 'delegation';
+
+/** Bots ask each other, hand work on and split it (L14). No run that begins here has more than the one that began it. */
+export function delegationModule(o: { dir: DataDir }): DaemonModule {
+  let parts: ReturnType<typeof build> | null = null;
+  const built = (): ReturnType<typeof build> => {
+    if (parts === null) throw new Error('the module of delegation is not wired');
+    return parts;
+  };
+  return {
+    name: NAME,
+    core: false,
+    requires: [
+      ...([
+        'linkedRuns',
+        'engine',
+        'labels',
+        'policy',
+        'allowedChain',
+        'pickModels',
+        'toolRegistry',
+      ] as const),
+      ...(['roster', 'spaceContext', 'memoryService', 'retriever'] as const),
+    ],
+    wire(h) {
+      parts = build(h, o.dir);
+    },
+    work: () => built().work(),
+    stop: () => {
+      parts?.stop();
+      return Promise.resolve();
+    },
+  };
+}
+
+function build(h: Host, dir: DataDir) {
+  const p = partsOf(h, {
+    newId: idMaker(h.clock),
+    blob(sha256) {
+      try {
+        return readFileSync(join(dir.blobs, sha256));
+      } catch (e) {
+        // A purge takes the bytes, and with them what was read there.
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw e;
+      }
+    },
+  });
+  const board = new Board(p);
+  const cancel = new OwnerCancel(p, board);
+  const own = new OwnTasks(p, cancel);
+  const [consult, spawn, handoff] = [new Consult(p), new Spawn(p), new Handoff(p)];
+
+  h.provide('delegation', {
+    ...{ consult, spawn, handoff },
+    cancelTree: (rootId, by) => p.linked().cancelTree(rootId, by),
+  });
+  setLinkHooks(board);
+  registerLinkedInput(new Words(p, () => h.ready(NAME)));
+  // What it says of its labels counts beside those of the other parts.
+  const loops = (runId: string) => p.store().readTx((r) => openLoops(r, runId));
+  promptPart('volatile', ({ runId }) => Promise.try(() => loops(runId)), ['openLoops']);
+
+  const isDone = (stepId: string): boolean => p.store().readTx((r) => begunBy(r, stepId)) !== null;
+  const tools = [
+    taskTool({ own: () => own, handoff: () => handoff, isDone }),
+    consultBotTool(() => consult),
+    spawnTaskTool(() => spawn),
+  ];
+  h.extend('toolRegistry', (r) => {
+    for (const tool of tools) r.register(tool);
+  });
+  for (const { name } of tools) registerFacts(name, '*', []);
+  // The owner's own words go anywhere they send them. Whatever a bot adds is shown to them first (SEC-029).
+  registerFloor('task', 'handoff', null, (a) => (a.target['crosses'] === true ? 'crosses_spaces' : null));
+
+  h.extend('memoryService', (memory) => {
+    memory.onLoops((of, loops) => Promise.try(() => keepLoops(p, of, loops)));
+  });
+  mountTasks({
+    older,
+    find(t, id) {
+      const task = findTask(t, id);
+      return task === null ? null : recordOfTask(task);
+    },
+    cancel: (t, id, by) => void cancel.in(t, id, by),
+    ended: (id, by) => {
+      cancel.after(id, by);
+    },
+  });
+
+  let unfollow: (() => void) | null = null;
+  return {
+    work(): Promise<void> {
+      unfollow ??= board.follow(h.store);
+      board.look();
+      board.wakeOpen();
+      return Promise.resolve();
+    },
+    stop(): void {
+      unfollow?.();
+      unfollow = null;
+      board.close();
+    },
+  };
+}
+
+const AT_ONCE = 50;
+/** One after the other, so that a page reads no more than it shows. */
+function* older(t: Tx, q: TasksQuery): Generator<TaskRecord> {
+  let last = q.after === undefined ? null : findTask(t, q.after);
+  if (q.after !== undefined && last === null) return;
+  for (;;) {
+    const next = tasksWhere(
+      t,
+      `(?1 IS NULL OR space = ?1) AND (?2 IS NULL OR state = ?2)
+         AND (?3 IS NULL OR created_at < ?3 OR (created_at = ?3 AND id < ?4))
+       ORDER BY created_at DESC, id DESC LIMIT ${AT_ONCE}`,
+      [q.space ?? null, q.state ?? null, last?.createdAt ?? null, last?.id ?? null],
+    );
+    for (const task of next) yield recordOfTask(task);
+    if (next.length < AT_ONCE) return;
+    last = next.at(-1) ?? null;
+  }
+}
