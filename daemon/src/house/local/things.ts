@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceId, HouseLinkId, PartId } from '@xinu/proto';
 import { idMaker } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
+import { ownFolder } from './folder.ts';
 
 interface Known {
   link?: HouseLinkId;
@@ -70,7 +71,7 @@ export class Things {
   }
 
   #save(): void {
-    mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
+    if (!ownFolder(this.#dir)) return;
     writeFileSync(`${this.#path}.new`, JSON.stringify(this.#known), { mode: 0o600 });
     renameSync(`${this.#path}.new`, this.#path);
   }

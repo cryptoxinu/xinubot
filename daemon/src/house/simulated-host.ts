@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { Json } from '@xinu/proto';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import { ownFolder } from './local/folder.ts';
 import { serveSecrets } from './local/secrets.ts';
 import type { Channel, HostSide, Mark, SecretSide } from './ports.ts';
 
@@ -86,7 +87,7 @@ export function simulatedHost(o: { dir: string; clock: Clock; log: () => Logger 
 
   return {
     mark() {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (!ownFolder(dir)) return Promise.resolve(null);
       place = look();
       watcher ??= watch(dir, (_, file) => {
         if (file !== PLACE) return;

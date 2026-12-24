@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { MatterStorage } from '../../src/house/local/matter/storage.ts';
+import { Things } from '../../src/house/local/things.ts';
+import { simulatedHost } from '../../src/house/simulated-host.ts';
 import { keepHouseSmall } from '../../src/house/upkeep.ts';
+import { tempRoot, tempStore } from '../support/temp-store.ts';
 import { fakeHouse, prt } from './support/fake-house.ts';
+import { secrets } from './support/program.ts';
 
 const DAY = 86_400_000;
 
@@ -32,4 +39,22 @@ test('house.upkeep: after 30 days a day is one row of counts with the watt-hours
   h.store.tx((x) => x.prepare("UPDATE house_days SET day = '2001-01-01'").run([]));
   run();
   assert.deepEqual(days(), []);
+});
+
+test('house.upkeep: what still ends when the data folder is taken away does not bring it back', async (t) => {
+  const { clock, log } = tempStore(t);
+  const data = tempRoot(t);
+  const dir = join(data, 'house');
+  const host = simulatedHost({ dir, clock, log: () => log });
+  t.after(host.close);
+  assert.equal(await host.mark(), null);
+  new Things({ dir, clock }).link('fabric');
+  const storage = await MatterStorage.open({ dir, clock, secrets: secrets() });
+  storage.space('controller').set(['nodes'], 'a', 1);
+  await storage.close();
+  assert.equal(existsSync(data), false);
+
+  mkdirSync(data);
+  new Things({ dir, clock }).link('fabric');
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
 });

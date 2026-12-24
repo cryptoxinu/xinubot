@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MemoryStorageDriver, type SupportedStorageTypes, fromJson, toJson } from '@matter/general';
 import type { Clock } from '../../../ports.ts';
+import { ownFolder } from '../folder.ts';
 import { FABRIC_SECRET, type SecretSide } from '../../ports.ts';
 
 type Contexts = Record<string, Record<string, SupportedStorageTypes>>;
@@ -72,7 +73,7 @@ export class MatterStorage {
     }
     const plain = this.#part(isPlain);
     if (plain === this.#written.plain) return;
-    mkdirSync(this.#o.dir, { recursive: true, mode: 0o700 });
+    if (!ownFolder(this.#o.dir)) return;
     const path = join(this.#o.dir, FILE);
     writeFileSync(`${path}.new`, plain, { mode: 0o600 });
     renameSync(`${path}.new`, path);

@@ -106,8 +106,9 @@ test('house.idle: with 40 devices that rest, nobody asks them anything, and the 
   const { paired } = await client.ask('describe', {}, 10_000);
   assert.equal(paired.flatMap((p) => p.devices).length, 40);
 
-  // What an adding leaves to do is done a few seconds later: the file is written, and the devices have told all.
-  await pause(12_000);
+  // What the addings leave to do is done half a minute later: the file is written, the devices have told all, and the
+  // memory that forty addings took is cleared up. What is measured is the rest after that.
+  await pause(30_000);
   const count = () => all.map((x) => ({ in: x.manners.received, out: x.manners.sent }));
   const [before, was, told] = [count(), usageOf(child.pid ?? 0), events.length];
   await pause(STILL_MS);
