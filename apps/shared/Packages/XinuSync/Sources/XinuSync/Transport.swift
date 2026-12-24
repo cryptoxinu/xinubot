@@ -8,6 +8,15 @@ public struct WireRequest: Sendable {
   public let path: String
   public var headers: [String: String]
   public let body: Data
+  /// Of a larger answer nothing but its head is loaded. Nil takes any.
+  var largestAnswer: Int?
+}
+
+/// The answer has this many bytes, which is more than may be loaded here.
+public struct AnswerTooLarge: Error, Equatable {
+  public let size: Int
+
+  public init(size: Int) { self.size = size }
 }
 
 public struct WireAnswer: Sendable {
@@ -52,8 +61,14 @@ public protocol Transport: Sendable {
   var path: PathState { get }
   /// A value each time the way becomes another one, as from Wi-Fi to cellular, also when its state stays the same.
   var pathChanges: AsyncStream<PathState> { get }
+  /// Whether each byte costs the owner something, as over mobile data.
+  var isCostly: Bool { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
+}
+
+extension Transport {
+  public var isCostly: Bool { false }
 }
 
 /// Plain HTTPS to the address in the code.
@@ -64,6 +79,7 @@ public struct URLSessionTransport: Transport {
 
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
+  public var isCostly: Bool { watch.isCostly }
 
   public init?(host: String) {
     var scheme = "https"
@@ -100,7 +116,12 @@ public struct URLSessionTransport: Transport {
     outgoing.allHTTPHeaderFields = request.headers
     if !request.body.isEmpty { outgoing.httpBody = request.body }
     do {
-      let (body, response) = try await session.data(for: outgoing)
+      let (body, response) =
+        if let limit = request.largestAnswer {
+          try await Collector(limit: limit).load(outgoing, in: session)
+        } else {
+          try await session.data(for: outgoing)
+        }
       guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
       var headers: [String: String] = [:]
       for (name, value) in response.allHeaderFields {
@@ -137,6 +158,7 @@ public struct URLSessionTransport: Transport {
 private final class PathWatch: Sendable {
   private struct State {
     var path = PathState.open
+    var isCostly = false
     /// Which interfaces lead out. The system often repeats what it said.
     var way: String?
     var watchers: [UUID: AsyncStream<PathState>.Continuation] = [:]
@@ -153,6 +175,7 @@ private final class PathWatch: Sendable {
   deinit { monitor.cancel() }
 
   var path: PathState { state.withLock { $0.path } }
+  var isCostly: Bool { state.withLock { $0.isCostly } }
 
   var changes: AsyncStream<PathState> {
     let (stream, continuation) = AsyncStream.makeStream(
@@ -172,6 +195,7 @@ private final class PathWatch: Sendable {
       // The first word is the present state and no change.
       let isNew = state.way != nil && state.way != way
       (state.path, state.way) = (next, way)
+      state.isCostly = path.isExpensive || path.isConstrained
       return isNew ? Array(state.watchers.values) : []
     }
     for watcher in watchers { watcher.yield(next) }
@@ -179,11 +203,73 @@ private final class PathWatch: Sendable {
 }
 
 /// A signed request is for one address and never follows another.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+private class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection: HTTPURLResponse,
     newRequest: URLRequest
   ) async -> URLRequest? { nil }
+}
+
+/// Loads one answer and stops as soon as that is larger than it may be: by what its head says, or by what came.
+private final class Collector: NoRedirects, URLSessionDataDelegate, @unchecked Sendable {
+  private struct State {
+    var body = Data()
+    var tooLarge: AnswerTooLarge?
+    var done: CheckedContinuation<(Data, URLResponse), any Error>?
+  }
+
+  private let limit: Int
+  private let state = Mutex(State())
+
+  init(limit: Int) { self.limit = limit }
+
+  func load(_ request: URLRequest, in session: URLSession) async throws -> (Data, URLResponse) {
+    let task = session.dataTask(with: request)
+    task.delegate = self
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        state.withLock { $0.done = continuation }
+        task.resume()
+      }
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  func urlSession(
+    _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse
+  ) async -> URLSession.ResponseDisposition {
+    allows(Int(response.expectedContentLength)) ? .allow : .cancel
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    let size = state.withLock {
+      $0.body.append(data)
+      return $0.body.count
+    }
+    if !allows(size) { dataTask.cancel() }
+  }
+
+  private func allows(_ size: Int) -> Bool {
+    if size > limit { state.withLock { $0.tooLarge = AnswerTooLarge(size: size) } }
+    return size <= limit
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
+  ) {
+    let end = state.withLock {
+      defer { $0.done = nil }
+      return $0
+    }
+    if let why = end.tooLarge ?? error {
+      end.done?.resume(throwing: why)
+    } else if let response = task.response {
+      end.done?.resume(returning: (end.body, response))
+    } else {
+      end.done?.resume(throwing: TransportError.hostSilent)
+    }
+  }
 }
 
 /// A URL session does not always answer a call on a socket that was closed meanwhile. So closing ends every call that

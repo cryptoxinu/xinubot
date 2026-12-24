@@ -1,0 +1,216 @@
+#if DEBUG
+  import Look
+  import SwiftUI
+  import XinuCards
+  import XinuSeal
+  import XinuProtocol
+  import XinuStore
+  import XinuSync
+
+  /// Tests one module or part on both platforms: every fixture in light and dark, at the usual and at the largest text
+  /// size, in every state. A lane calls it from its own tests and changes nothing here.
+  @MainActor
+  public enum CardHarness {
+    public struct Fixture: Sendable {
+      public let name: String
+      public let card: CardRecord
+      /// The body cannot be read, so the fallback is what should show.
+      public let isUnreadable: Bool
+
+      public init(_ name: String, _ card: CardRecord, isUnreadable: Bool = false) {
+        self.name = name
+        self.card = card
+        self.isUnreadable = isUnreadable
+      }
+    }
+
+    public static let width: CGFloat = 390
+
+    public static func run<M: CardModule>(_ module: M.Type, fixtures: [Fixture]) -> [String] {
+      check(Catalog([.card(module)]), fixtures: fixtures, kind: M.kind)
+    }
+
+    public static func run<P: CardPart, M: CardModule>(
+      _ part: P.Type, on module: M.Type, fixtures: [Fixture]
+    ) -> [String] {
+      check(Catalog([.card(module), .part(part)]), fixtures: fixtures, kind: P.kind)
+    }
+
+    /// Says what is wrong, one line each. Empty when all is well.
+    public static func check(
+      _ catalog: Catalog, fixtures: [Fixture], kind: CardKind
+    ) -> [String] {
+      var problems = catalog.problems.map { "\($0)" }
+      let stage = Stage(host: HarnessHost(), catalog: catalog)
+      for fixture in fixtures {
+        if fixture.card.kind != kind.rawValue { problems.append("\(fixture.name): another kind") }
+        if (catalog.load(fixture.card) == nil) != fixture.isUnreadable {
+          problems.append("\(fixture.name): the body was read when it should not, or not read")
+        }
+        problems += actions(catalog, fixture)
+        for look in Look.all { problems += draw(fixture, stage, look) }
+      }
+      return problems
+    }
+
+    private static func actions(_ catalog: Catalog, _ fixture: Fixture) -> [String] {
+      var problems: [String] = []
+      for state in CardState.known {
+        var status = CardStatus(state: state)
+        let drawn = catalog.actions(fixture.card, status)
+        if Set(drawn.map(\.id)).count != drawn.count {
+          problems.append("\(fixture.name): two actions with one id")
+        }
+        if drawn.contains(where: { String(localized: $0.title).isEmpty }) {
+          problems.append("\(fixture.name): an action without a title")
+        }
+        if state != .open,
+          drawn.contains(where: { state == .resolved ? !$0.afterAnswer : !$0.afterExpiry })
+        {
+          problems.append("\(fixture.name): an action on a card that is \(state.rawValue)")
+        }
+        status.outbox = .queued
+        if !catalog.actions(fixture.card, status).isEmpty {
+          problems.append("\(fixture.name): an action while an answer waits")
+        }
+      }
+      return problems
+    }
+
+    struct Look {
+      let scheme: ColorScheme
+      let size: DynamicTypeSize
+      let full: Bool
+
+      static let all = [ColorScheme.light, .dark].flatMap { scheme in
+        [DynamicTypeSize.large, .accessibility5].flatMap { size in
+          [false, true].map { Look(scheme: scheme, size: size, full: $0) }
+        }
+      }
+
+      var name: String { "\(scheme), \(size), \(full ? "detail" : "row")" }
+    }
+
+    private static func draw(_ fixture: Fixture, _ stage: Stage, _ look: Look) -> [String] {
+      var view = CardFrame(
+        card: fixture.card, status: CardStatus(state: fixture.card.state),
+        bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato),
+        stage: stage, fullScreen: look.full)
+      view.isBounded = false
+      // The same space around it as on its own screen.
+      let framed = view.padding(look.full ? Space.page : 0)
+      // A busy simulator sometimes has no surface to draw on. A card that cannot be drawn fails twice.
+      guard let image = picture(framed, look) ?? picture(framed, look) else {
+        return ["\(fixture.name) (\(look.name)): no picture"]
+      }
+      var problems: [String] = []
+      if CGFloat(image.width) > width + 1 {
+        problems.append("\(fixture.name) (\(look.name)): \(image.width) wide")
+      }
+      if image.height < 20 { problems.append("\(fixture.name) (\(look.name)): empty") }
+      // Only the engine makes an approval, and its row points to the sheet with the app's own mark.
+      if fixture.card.kind != CardKind.approval.rawValue, hasSealColour(image) {
+        problems.append("\(fixture.name) (\(look.name)): uses the colour of the signing sheet")
+      }
+      return problems
+    }
+
+    static func picture(_ view: some View, _ look: Look) -> CGImage? {
+      let renderer = ImageRenderer(
+        content: view.background(Tint.canvas).environment(\.colorScheme, look.scheme)
+          .dynamicTypeSize(look.size))
+      renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+      renderer.scale = 1
+      return renderer.cgImage
+    }
+
+    /// Bot text must not be able to look like the sheet, so its colour may not appear anywhere on a card.
+    public static func hasSealColour(_ image: CGImage) -> Bool {
+      let (width, height) = (image.width, image.height)
+      var bytes = [UInt8](repeating: 0, count: width * height * 4)
+      let drawn = bytes.withUnsafeMutableBytes { buffer in
+        CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+          bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ).map { $0.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height)) } != nil
+      }
+      guard drawn else { return false }
+      // Plain loops over 32-bit words: a debug build runs this for some hundred pictures.
+      let seals = [SealTint.light, SealTint.dark]
+      let red = seals.map { Int32($0 >> 16 & 255) }
+      let green = seals.map { Int32($0 >> 8 & 255) }
+      let blue = seals.map { Int32($0 & 255) }
+      var hits = 0
+      bytes.withUnsafeBytes { raw in
+        let pixels = raw.bindMemory(to: UInt32.self)
+        var last: UInt32 = 0
+        var lastHit = false
+        var index = 0
+        while index < pixels.count {
+          let pixel = pixels[index]
+          index += 1
+          // Most neighbours are the same.
+          if pixel != last {
+            last = pixel
+            let (r, g, b) = (
+              Int32(pixel & 255), Int32(pixel >> 8 & 255), Int32(pixel >> 16 & 255)
+            )
+            lastHit =
+              (abs(r - red[0]) < 10 && abs(g - green[0]) < 10 && abs(b - blue[0]) < 10)
+              || (abs(r - red[1]) < 10 && abs(g - green[1]) < 10 && abs(b - blue[1]) < 10)
+          }
+          if lastHit { hits += 1 }
+        }
+      }
+      return hits > 12
+    }
+  }
+
+  /// An open app without a daemon: it remembers what was asked of it.
+  @MainActor
+  public final class HarnessHost: StageHost {
+    public var link: LinkState = .live
+    public var canApprove = true
+    public private(set) var queued: [Mutation] = []
+    public private(set) var sentNow: [Mutation] = []
+    public private(set) var sentAgain: [String] = []
+    public private(set) var discarded: [String] = []
+    public private(set) var browsed: [URL] = []
+    public var blobs: [Sha256: Data] = [:]
+    public var failure: (any Error)?
+
+    public init() {}
+
+    public func queue(_ mutation: Mutation) async throws {
+      if let failure { throw failure }
+      queued.append(mutation)
+    }
+
+    public func now(_ mutation: Mutation) async throws -> JSONValue {
+      if let failure { throw failure }
+      sentNow.append(mutation)
+      return .object([:])
+    }
+
+    public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
+    public func discard(_ item: String) async throws { discarded.append(item) }
+
+    public func blob(_ sha: Sha256) async throws -> Data {
+      guard let data = blobs[sha] else { throw TransportError.hostSilent }
+      return data
+    }
+
+    public func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
+
+    /// The harness never opens the viewer.
+    public func viewerCopy(_ data: Data, named name: String) async throws -> URL {
+      throw CocoaError(.fileWriteNoPermission)
+    }
+
+    public func browse(_ url: URL) async -> Bool {
+      browsed.append(url)
+      return true
+    }
+  }
+#endif

@@ -1,0 +1,112 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuSync
+
+/// Why nothing is live, in one sentence, and what helps. Each state has its own.
+struct LinkWords {
+  let title: LocalizedStringKey
+  let words: LocalizedStringKey
+  let symbol: String
+
+  private init(title: LocalizedStringKey, words: LocalizedStringKey, symbol: String) {
+    self.title = title
+    self.words = words
+    self.symbol = symbol
+  }
+
+  /// Nil when all is well.
+  init?(_ link: LinkState) {
+    if link.isLive || link == .revoked { return nil }
+    switch link {
+    case .live, .revoked: return nil
+    case .connecting:
+      self = Self(
+        title: "Connecting to your Mac",
+        words: "It takes longer than usual. What you write is sent when it is there.",
+        symbol: "arrow.triangle.2.circlepath")
+    case .noInternet:
+      self = Self(
+        title: "No internet",
+        words: "You can read everything here. What you write is sent when it is back.",
+        symbol: "wifi.slash")
+    case .hostSilent:
+      self = Self(
+        title: "Cannot reach your Mac",
+        words: "It may be asleep, or waiting for you to log in after a restart.",
+        symbol: "wifi.slash")
+    case .daemonDown:
+      self = Self(
+        title: "Xinu Bot is not answering",
+        words: "Your Mac is on. Open Xinu Host there to start it again.",
+        symbol: "wifi.slash")
+    case .notVerified:
+      self = Self(
+        title: "This did not prove that it is your Mac",
+        words:
+          "Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, pair again.",
+        symbol: "exclamationmark.triangle")
+    case .paused:
+      self = Self(
+        title: "Xinu Bot is paused", words: "Your bots do not work until you resume.",
+        symbol: "pause")
+    // Only a host that proved who it is still takes a Stop and a No.
+    case .tooOld(.app, let isProven):
+      self = Self(
+        title: "This app is too old for your Mac",
+        words: isProven
+          ? "Update it to go on. You can still read, stop and say no."
+          : "Update it to go on. You can still read.",
+        symbol: "arrow.down.circle")
+    case .tooOld(.daemon, let isProven):
+      self = Self(
+        title: "Xinu Host on your Mac is too old",
+        words: isProven
+          ? "Update it there. You can still read, stop and say no."
+          : "Update it there. You can still read.",
+        symbol: "arrow.down.circle")
+    case .clock(let seconds):
+      self = Self(
+        title: "The clocks do not match",
+        words:
+          "This \(Compat.deviceWord) and your Mac are \(abs(seconds)) seconds apart. Set both to automatic.",
+        symbol: "clock.badge.exclamationmark")
+    }
+  }
+}
+
+/// What the owner can do about it from here.
+struct LinkHelp: View {
+  let workspace: Workspace
+  let done: () -> Void
+  @Environment(Client.self) private var client: Client?
+
+  var body: some View {
+    switch workspace.link {
+    case .hostSilent, .daemonDown, .clock: retry(.main)
+    case .notVerified:
+      Pill("Pair again", size: .large, id: "link.pair_again") {
+        done()
+        client?.beginPairing(.newKeys)
+      }
+      retry(.pale)
+    default: EmptyView()
+    }
+  }
+
+  private func retry(_ kind: PillKind) -> some View {
+    Pill("Try again", kind, size: .large, id: "link.action") {
+      done()
+      Task { await workspace.retry() }
+    }
+  }
+}
+
+extension Workspace {
+  /// "Last seen 14:02"
+  var lastSeen: String? {
+    guard !link.isLive, let lastContact else { return nil }
+    return "Last seen \(Words.moment(lastContact, now: now()))"
+  }
+}

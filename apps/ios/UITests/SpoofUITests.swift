@@ -4,7 +4,7 @@ import XCTest
 final class SpoofUITests: DemoCase {
   private func shows(_ kind: String) {
     start("cards.\(kind)")
-    open("sage")
+    open("poppy")
     see("card.\(kind)")
     picture("spoof-\(kind)")
     for part in ["signing.sheet", "signing.approve", "signing.deny", "action.review"] {
