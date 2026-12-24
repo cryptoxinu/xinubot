@@ -42,17 +42,15 @@ struct Daemon: Sendable {
   /// Sends nothing but a random number and the versions of this app. Throws unless the pinned key signed it, and then
   /// when the versions do not meet.
   func hello() async throws {
-    let (key, range) = try await Self.hello(transport)
-    guard key == daemonPub else { throw DaemonError.notVerified }
-    if let side = ProtocolRange.own.tooOld(against: range) { throw DaemonError.tooOld(side) }
+    let answer = try await Self.hello(transport)
+    guard answer.daemonPub == daemonPub else { throw DaemonError.notVerified }
+    if let side = answer.tooOld { throw DaemonError.tooOld(side) }
   }
 
-  /// Returns the key that signed, checked against itself only.
-  static func hello(_ transport: any Transport) async throws -> (
-    key: String, range: ProtocolRange?
-  ) {
+  /// The answer with the key that signed it, checked against itself only.
+  static func hello(_ transport: any Transport) async throws -> HelloAnswer {
     let nonce = Wire.nonce()
-    let body = try JSONEncoder().encode(Greeting(nonce: nonce, protocol: .own))
+    let body = try JSONEncoder().encode(HelloRequest(nonce: nonce, protocol: .own))
     let answer = try await transport.send(
       WireRequest(method: "POST", path: prefix + "/hello", headers: json, body: body))
     if (502...504).contains(answer.status) { throw DaemonError.down }
@@ -64,10 +62,11 @@ struct Daemon: Sendable {
     }
     guard answer.status == 200,
       let hello = try? JSONDecoder().decode(HelloAnswer.self, from: answer.body),
-      verifySignature(Wire.hello(nonce: nonce), hello.signature, hello.daemonPub)
+      verifySignature(
+        Wire.hello(nonce: nonce, protocol: hello.protocol, refused: hello.refused),
+        hello.signature, hello.daemonPub)
     else { throw DaemonError.notVerified }
-    let range = try? JSONDecoder().decode(GreetingAnswer.self, from: answer.body).protocol
-    return (hello.daemonPub, range)
+    return hello
   }
 
   private static let json = ["Content-Type": "application/json"]
@@ -152,9 +151,10 @@ struct Daemon: Sendable {
       guard verifySignature(proof, socket.header("x-xinu-daemon-sig") ?? "", daemonPub) else {
         throw DaemonError.notVerified
       }
-      let text = Wire.stream(challenge: frame.challenge, epoch: epoch, after: after)
-      let hello = FirstFrame(
-        epoch: epoch, after: after, signature: try signer.sign(Data(text.utf8)), protocol: .own)
+      let text = Wire.stream(
+        challenge: frame.challenge, epoch: epoch, after: after, protocol: .own)
+      let hello = StreamHello(
+        epoch: epoch, after: after, protocol: .own, signature: try signer.sign(Data(text.utf8)))
       try await socket.send(String(decoding: JSONEncoder().encode(hello), as: UTF8.self))
       return socket
     } catch {

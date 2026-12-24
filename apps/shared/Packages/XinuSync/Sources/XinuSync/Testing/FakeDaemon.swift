@@ -57,6 +57,8 @@
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
     public var range = ProtocolRange.own
+    /// Somebody on the way puts this range in the place of the one that was signed.
+    public var forgedRange: ProtocolRange?
     public private(set) var ranges: (hello: ProtocolRange?, stream: ProtocolRange?)
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
@@ -291,16 +293,22 @@
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
-      let greeting = try JSONDecoder().decode(Greeting.self, from: request.body)
+      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body)
       ranges.hello = greeting.protocol
       let nonce = greeting.nonce
       let pair = impostor ? P256.Signing.PrivateKey() : pair
-      let body: JSONObject = [
-        "daemonPub": .string(base64url(pair.publicKey.x963Representation)),
-        "signature": .string(try sign(Wire.hello(nonce: nonce), pair)),
-        "protocol": try value(range),
-      ]
-      return WireAnswer(status: 200, headers: [:], body: try json(body))
+      let refused: HelloAnswer.Refused? =
+        switch greeting.protocol.tooOld(against: range) {
+        case .app: .clientTooOld
+        case .daemon: .daemonTooOld
+        case nil: nil
+        }
+      let text = Wire.hello(nonce: nonce, protocol: range, refused: refused)
+      let answer = HelloAnswer(
+        daemonPub: base64url(pair.publicKey.x963Representation), protocol: forgedRange ?? range,
+        refused: refused,
+        signature: try sign(text, pair))
+      return WireAnswer(status: 200, headers: [:], body: try JSONEncoder().encode(answer))
     }
 
     private func sign(_ text: String, _ pair: P256.Signing.PrivateKey) throws -> String {
@@ -380,8 +388,8 @@
         let page = Array(entries.prefix(partSize))
         let isLast = page.count == entries.count
         return try json(
-          StatePage(stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page),
-          with: ["more": .bool(!isLast)])
+          StatePage(
+            stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "threads", 3):
@@ -593,7 +601,7 @@
       Snapshot(
         epoch: epoch, seq: log.last?.seq ?? 0, stateSeq: stateSeq, ledgerN: missed.last?.n ?? 0,
         missed: missed, nextExpectedAt: .null, threads: threads, messages: messages, bots: bots,
-        inbox: inbox, cards: cards, state: Array(state.values))
+        inbox: inbox, cards: cards, state: Array(state.values), next: .null)
     }
 
     /// The messages come in parts and everything else in the first one.
@@ -608,14 +616,15 @@
       whole.messages = Array(all[start...].prefix(partSize))
       if part > 0 { (whole.threads, whole.bots, whole.cards, whole.state) = ([], [], [], []) }
       let isLast = start + whole.messages.count == all.count
-      return try json(whole, with: ["next": isLast ? .null : .string("\(part + 1)")])
+      if !isLast { whole.next = .value("\(part + 1)") }
+      return try json(whole)
     }
 
     // MARK: Pairing
 
     private func complete(_ body: Data) throws -> Data {
       let signed = try read(SignedPairing.self, body)
-      if let pairing = try? parseCanonical(signed.body, as: PairingClaim.self, whole: true),
+      if let pairing = try? parseCanonical(signed.body, as: PairingBody.self, whole: true),
         pairing.kind == "pairing"
       {
         guard claim == nil, pairing.code == code,
@@ -630,7 +639,7 @@
             sixDigits: Wire.sixDigits(daemonPub: publicKey, signPub: pairing.signPub),
             daemonPub: publicKey))
       }
-      let reply = try parseCanonical(signed.body, as: PairingReply.self, whole: true)
+      let reply = try parseCanonical(signed.body, as: PairingAnswer.self, whole: true)
       guard let waiting = claim, waiting.id == reply.deviceId,
         verifySignature(signed.body, signed.signature, waiting.key)
       else { throw refusal(.notFound) }
@@ -671,9 +680,10 @@
     }
 
     private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
-      guard let hello = try? read(FirstFrame.self, Data(text.utf8)) else { return }
+      guard let hello = try? read(StreamHello.self, Data(text.utf8)) else { return }
       ranges.stream = hello.protocol
-      let signed = Wire.stream(challenge: challenge, epoch: hello.epoch, after: hello.after)
+      let signed = Wire.stream(
+        challenge: challenge, epoch: hello.epoch, after: hello.after, protocol: hello.protocol)
       guard verifySignature(signed, hello.signature, pub) else {
         socket.end(TransportError.closed(4401))
         return
@@ -695,11 +705,6 @@
     // MARK: JSON
 
     private func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
-    /// With fields that the generated types do not have yet.
-    private func json(_ value: some Encodable, with more: JSONObject) throws -> Data {
-      guard case .object(let fields) = try self.value(value) else { throw refusal(.toolFailed) }
-      return try json(fields.merging(more) { $1 })
-    }
     private func text(_ value: some Encodable) throws -> String {
       String(decoding: try json(value), as: UTF8.self)
     }

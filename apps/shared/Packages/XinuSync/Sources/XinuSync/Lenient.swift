@@ -22,19 +22,16 @@ enum Lenient {
       payload: .unknown(type, fields["payload"] ?? .null))
   }
 
-  /// One part of a snapshot, and the name of the next one.
-  static func snapshot(_ data: Data) throws -> (snapshot: Snapshot, next: String?) {
-    let next = try JSONDecoder().decode(SnapshotNext.self, from: data).next
-    if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
-      return (snapshot, next)
-    }
+  /// One part of a snapshot.
+  static func snapshot(_ data: Data) throws -> Snapshot {
+    if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) { return snapshot }
     var fields = try JSONDecoder().decode(JSONObject.self, from: data)
     if case .array(let cards)? = fields["cards"] {
       fields["cards"] = .array(
         cards.map { (decode($0) as CardRecord?) == nil ? unreadable($0) : $0 })
     }
     guard let snapshot: Snapshot = decode(.object(fields)) else { throw DaemonError.unreadable }
-    return (snapshot, next)
+    return snapshot
   }
 
   /// The card with a kind that no version knows, so its body is kept as it is.
@@ -52,8 +49,6 @@ enum Lenient {
   }
 }
 
-private struct SnapshotNext: Decodable { let next: String? }
-
 extension Snapshot {
   /// Every part repeats the cursors and the inbox; the lists go on.
   mutating func join(_ part: Snapshot) {
@@ -64,13 +59,6 @@ extension Snapshot {
     cards += part.cards
     state += part.state
   }
-}
-
-/// `StatePage` of a daemon that sends pages, and of one that does not.
-struct RawStatePage: Decodable {
-  let stateSeq: Int
-  let entries: [OwnerStateEntry]
-  let more: Bool?
 }
 
 /// `SyncPage` and `ThreadEventsPage` with events that are read one by one.

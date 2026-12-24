@@ -15,8 +15,6 @@ import XinuStore
     #expect(own.tooOld(against: ProtocolRange(min: 1, max: 3)) == nil)
     #expect(own.tooOld(against: ProtocolRange(min: 6, max: 9)) == .app)
     #expect(own.tooOld(against: ProtocolRange(min: 1, max: 2)) == .daemon)
-    // One that names none speaks the first version.
-    #expect(ProtocolRange.own.tooOld(against: nil) == nil)
   }
 
   @Test func theGreetingNamesTheRange() async throws {
@@ -59,6 +57,18 @@ import XinuStore
     await daemon.turn { $0.range = own }
     try await eventually("live again") { workspace.link.isLive }
     try await eventually("sent") { try await workspace.texts().contains("waits") }
+    await workspace.close()
+  }
+
+  /// The range is signed, so nobody on the way can make this side look too old, or the other one.
+  @Test func aRangeChangedOnTheWayIsNoRange() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.forgedRange = ProtocolRange(min: 7, max: 9)
+      $0.cut()
+    }
+    try await eventually("the host is not taken for the Mac") { workspace.link == .notVerified }
     await workspace.close()
   }
 

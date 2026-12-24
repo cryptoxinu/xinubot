@@ -259,6 +259,7 @@
           Self.question,
           .question(QuestionCard(prompt: long, options: [long, word], allowFreeText: false)),
           .question(QuestionCard(prompt: "", options: nil, allowFreeText: true)),
+          .question(QuestionCard(prompt: "?", allowFreeText: true, answer: trick)),
           .question(
             QuestionCard(prompt: Self.lookAlike, options: ["Approve", trick], allowFreeText: false)),
         ]

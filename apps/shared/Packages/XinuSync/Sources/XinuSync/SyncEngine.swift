@@ -316,20 +316,21 @@ public actor SyncEngine {
     var more = true
     while more {
       let after = try await store.link().stateSeq
-      let page: RawStatePage = try await daemon.get("/state?after=\(after)")
+      let page: StatePage = try await daemon.get("/state?after=\(after)")
       try await store.applyState(page.entries, stateSeq: page.stateSeq)
-      more = page.more == true && page.stateSeq > after
+      more = page.more && page.stateSeq > after
     }
   }
 
   /// One cut through everything, in parts. Nothing is stored before the last of them is here.
   private func readSnapshot(_ link: Link) async throws {
-    var (snapshot, next) = try Lenient.snapshot(
+    var snapshot = try Lenient.snapshot(
       await daemon.send("GET", "/snapshot?ledger=\(link.ledgerN)"))
+    var next = snapshot.next.value
     while let token = next {
       let part = try Lenient.snapshot(await daemon.send("GET", "/snapshot?part=\(token)"))
-      snapshot.join(part.snapshot)
-      next = part.next
+      snapshot.join(part)
+      next = part.next.value
     }
     await withdraw(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)

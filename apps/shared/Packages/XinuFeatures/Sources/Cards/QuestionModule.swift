@@ -43,6 +43,7 @@ private struct QuestionView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       MarkdownView(question.prompt).font(Letters.lead)
+      if let answer = question.answer { FieldLine("Your answer", answer) }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {
           TextField("Your answer", text: $words, axis: .vertical).lineLimit(1...5)

@@ -18,10 +18,21 @@ public enum Wire {
     ["XINU1R", nonce, String(status), bodyDigest].joined(separator: "\n")
   }
 
-  public static func hello(nonce: String) -> String { "XINU1HELLO\n\(nonce)" }
+  /// What the daemon signs at a greeting: its own range, and its word on the range of this app.
+  public static func hello(
+    nonce: String, protocol range: ProtocolRange, refused: HelloAnswer.Refused?
+  ) -> String {
+    ["XINU1HELLO", nonce, String(range.min), String(range.max), refused?.rawValue ?? ""]
+      .joined(separator: "\n")
+  }
 
-  public static func stream(challenge: String, epoch: Int, after: Int) -> String {
-    ["XINU1WS", challenge, String(epoch), String(after)].joined(separator: "\n")
+  /// The range is that of this device.
+  public static func stream(
+    challenge: String, epoch: Int, after: Int, protocol range: ProtocolRange
+  ) -> String {
+    [
+      "XINU1WS", challenge, String(epoch), String(after), String(range.min), String(range.max),
+    ].joined(separator: "\n")
   }
 
   public static func nonce() -> String {
@@ -83,58 +94,6 @@ public struct PairingCode: Codable, Sendable, Equatable {
   /// The hash travels as hexadecimal or as base64url.
   public func names(_ daemonPub: String) -> Bool {
     daemonKeyHash == Wire.keyHash(daemonPub) || daemonKeyHash == Wire.keyId(daemonPub)
-  }
-}
-
-/// `PairingBody` of lane L02.
-public struct PairingClaim: Codable, Sendable, Equatable {
-  public struct RePair: Codable, Sendable, Equatable {
-    public let deviceId: String
-    public let epoch: Int
-    public init(deviceId: String, epoch: Int) {
-      self.deviceId = deviceId
-      self.epoch = epoch
-    }
-  }
-
-  public var v = 1
-  public var kind = "pairing"
-  public let code: String
-  public let daemonKeyHash: String
-  public let name: String
-  public let deviceKind: DeviceKind
-  public let signPub: String
-  public let approvePub: String?
-  public let approveKeyKind: String?
-  public let rePair: RePair?
-
-  public init(
-    code: String, daemonKeyHash: String, name: String, deviceKind: DeviceKind, signPub: String,
-    approvePub: String?, approveKeyKind: String?, rePair: RePair?
-  ) {
-    self.code = code
-    self.daemonKeyHash = daemonKeyHash
-    self.name = name
-    self.deviceKind = deviceKind
-    self.signPub = signPub
-    self.approvePub = approvePub
-    self.approveKeyKind = approveKeyKind
-    self.rePair = rePair
-  }
-}
-
-/// `PairingAnswer` of lane L02: what the owner said about the six digits on this device.
-public struct PairingReply: Codable, Sendable, Equatable {
-  public var v = 1
-  public var kind = "pairing_answer"
-  public let deviceId: String
-  public let daemonKeyHash: String
-  public let match: Bool
-
-  public init(deviceId: String, daemonKeyHash: String, match: Bool) {
-    self.deviceId = deviceId
-    self.daemonKeyHash = daemonKeyHash
-    self.match = match
   }
 }
 

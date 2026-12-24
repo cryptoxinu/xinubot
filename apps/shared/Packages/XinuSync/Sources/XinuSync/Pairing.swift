@@ -115,19 +115,23 @@ public final class Pairing {
     _ code: PairingCode, _ transport: any Transport, name: String, kind: DeviceKind
   ) async throws {
     // The code is spent only at the host that owns the key in it.
-    let (daemonPub, range) = try await Daemon.hello(transport)
+    let hello = try await Daemon.hello(transport)
+    let daemonPub = hello.daemonPub
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
-    if let side = ProtocolRange.own.tooOld(against: range) { throw DaemonError.tooOld(side) }
+    if let side = hello.tooOld { throw DaemonError.tooOld(side) }
     try checkOwnerIsHere()
     let keys = current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
     try onKeys(self, keys)
     self.keys = keys
     let signer = try vault.makeDeviceKey(keys)
     let approval = try vault.makeApprovalKey(keys)
-    let body = PairingClaim(
+    guard let kind = PairingBody.DeviceKind(rawValue: kind.rawValue) else {
+      throw PairingFailure.refused
+    }
+    let body = PairingBody(
       code: code.code, daemonKeyHash: code.daemonKeyHash, name: name, deviceKind: kind,
       signPub: signer.publicKey, approvePub: approval.publicKey,
-      approveKeyKind: vault.approvalKeyKind, rePair: nil)
+      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind), rePair: nil)
     let daemon = Daemon(
       transport: transport, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub, now: now)
     let answer: PairCompleteAnswer = try await daemon.call(
@@ -153,7 +157,7 @@ public final class Pairing {
     guard case .match = step, let claim else { return }
     step = match ? .waiting : .claiming
     do {
-      let reply = PairingReply(
+      let reply = PairingAnswer(
         deviceId: claim.deviceId, daemonKeyHash: claim.keyHash, match: match)
       try await tell(claim, signed(reply, by: claim.daemon.signer))
       guard match else { throw PairingFailure.declined }
