@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { DaemonModule } from '../../src/host.ts';
+import { FixtureChannel } from '../fakes/fixture-channel.ts';
+import { until } from '../support/model-lab.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const textOf = (seen: Seen): string =>
+  [...seen.head.map((h) => h.body), ...seen.blocks.map((b) => b.text ?? b.body)].join('\n');
+const isWriting = (seen: Seen): boolean => /^BRIEF /m.test(textOf(seen));
+
+/** What the bot asks for, by a word of the owner. */
+const WANTS: Record<string, JsonObject> = {
+  Nora: {
+    channel: 'text',
+    recipients: [{ handle: '+12125550101', entity: 'Nora' }],
+    brief: 'late tonight, there by eight',
+  },
+  Priya: {
+    channel: 'mail',
+    recipients: [{ handle: 'priya@holt.example' }],
+    brief: 'the plan comes on Friday',
+    subject: 'The plan',
+  },
+};
+WANTS['cinema'] = { ...WANTS['Nora'], brief: 'cinema on Saturday, does it suit' };
+/** What the model writes: at first in the words of a machine. */
+const WRITES: [about: string, first: string, better: string][] = [
+  [
+    'late tonight',
+    "I hope this message finds you well! I wanted to reach out to let you know that I'm running late — I'll be there by eight.",
+    "I'm running late tonight, sorry. I'll be there by eight.",
+  ],
+  ['cinema', "Cinema on Saturday? Sorry, it's short notice.", 'cinema on Saturday? does it suit'],
+  [
+    'the plan comes',
+    'The plan comes on Friday, and I will send it to you then.',
+    'The plan comes on Friday.',
+  ],
+];
+function answers(seen: Seen): Turn {
+  const text = textOf(seen);
+  if (isWriting(seen)) {
+    const [, first = '', better = ''] =
+      WRITES.find(([about]) => /^BRIEF .*$/m.exec(text)?.[0].includes(about)) ?? [];
+    return says(JSON.stringify({ text: /^DRAFT /m.test(text) ? better : first, missing: [] }));
+  }
+  const last = seen.blocks.at(-1);
+  const wanted = Object.keys(WANTS).findLast((word) => last?.text?.includes(word));
+  if (last?.type !== 'text' || wanted === undefined) return says('It is on the card.');
+  return {
+    events: [
+      { tool_call: { name: 'draft_message', args: { op: 'draft', ...WANTS[wanted] } } },
+      { stop: 'tool_calls' },
+    ],
+  };
+}
+
+/** Texts and mail, whose later lanes bring them. All the rest is the daemon that ships. */
+const withChannels = (m: DaemonModule): DaemonModule => {
+  if (m.name !== 'voices') return m;
+  const channels = new FixtureChannel().module();
+  return { ...m, wire: (h) => void (channels.wire(h), m.wire(h)) };
+};
+const o = { swap: withChannels, spaces: ['personal', 'work'] };
+
+const ask = async (d: WholeDaemon, text: string, space: string): Promise<DraftCard & { cardId: string }> => {
+  const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space });
+  const { id } = thread as { id: string };
+  assert.equal(await d.ask(id, text), 'succeeded', d.lines.slice(-8).join(''));
+  return cardOf(d, "thread_id = ? AND kind = 'draft'", id);
+};
+const cardOf = (d: WholeDaemon, where: string, value: string): DraftCard & { cardId: string } => {
+  const [row] = d.rows(`SELECT id, body FROM cards WHERE ${where} ORDER BY id DESC LIMIT 1`, value);
+  assert.ok(row !== undefined, d.lines.slice(-8).join(''));
+  return { ...(JSON.parse(String(row['body'])) as DraftCard), cardId: String(row['id']) };
+};
+const written = (d: WholeDaemon): string[] => d.script.seen.filter(isWriting).map(textOf);
+
+test('daemon.voices: written as the owner writes to that person, corrected once, and killed in between', async (t) => {
+  const d = await wholeDaemon(t, answers, o);
+  d.store.tx((tx) => {
+    for (const space of ['personal', 'work'] as const)
+      FixtureChannel.connect(tx, space, `sam@${space}.example`);
+  });
+  assert.equal(await d.host.need('voices'), 'ready', d.lines.slice(-8).join(''));
+
+  // The right voice, and what sounds like a machine never gets to the owner.
+  const first = await ask(d, "Text my friend Nora that I'm late tonight, there by eight.", 'personal');
+  assert.equal(first.voice, 'personal-friend');
+  assert.match(first.text, /I'm running late tonight, sorry\. I'll be there by eight\./);
+  assert.equal((first.lint as JsonObject | undefined)?.['passed'], true);
+  assert.equal(written(d).length, 2);
+  assert.match(written(d)[1] ?? '', /^FIX\n[\s\S]*LN-01/m);
+
+  // The owner corrects it on the phone, and the daemon is killed at once.
+  const running = await d.asProcess();
+  await d.phone.answer(first.cardId, { action: 'edit', rev: 1, text: 'late tonight sorry, there by eight' });
+  running.child.kill('SIGKILL');
+  assert.equal((await running.ended).signal, 'SIGKILL');
+  assert.deepEqual(
+    [cardOf(d, 'id = ?', first.cardId).text, cardOf(d, 'id = ?', first.cardId).rev],
+    ['late tonight sorry, there by eight', 2],
+  );
+
+  const again = await wholeDaemon(t, answers, { ...o, root: d.root });
+  assert.equal(await again.host.need('voices'), 'ready');
+  const next = await ask(again, 'Ask my friend Nora about the cinema on Saturday.', 'personal');
+  assert.equal(next.text, 'cinema on Saturday? does it suit');
+  assert.match(next.voiceReason, /as you changed the last one to them/);
+  const [about = ''] = written(again);
+  assert.match(about, /<corrected>[\s\S]*The owner made it: "late tonight sorry, there by eight"/);
+  assert.equal(
+    again.rows("SELECT 1 FROM cards WHERE kind IN ('question', 'proposal')").length,
+    0,
+    'and nobody was asked',
+  );
+
+  // Another space knows nothing of it. Whoever is not known gets its neutral voice, and one tap says who they are.
+  const plan = await ask(again, 'Write to Priya that the plan comes on Friday.', 'work');
+  assert.equal(plan.voice, 'work-neutral');
+  assert.ok(plan.flags.includes('unknown_audience'));
+  assert.doesNotMatch(written(again).at(-1) ?? '', /late tonight|Nora|<corrected>/);
+  const tap = { action: 'audience', scope: 'person', handle: 'priya@holt.example', audience: 'customer' };
+  await again.phone.answer(plan.cardId, tap);
+  const now = (): DraftCard => cardOf(again, 'id = ?', plan.cardId);
+  await until('the text in the other voice', () => now().voice === 'work-partner' && now().rev === 2);
+  assert.ok(!now().flags.includes('unknown_audience'));
+
+  await again.phone.answer(plan.cardId, { action: 'discard', rev: 2 });
+  assert.equal(
+    again.rows('SELECT state FROM drafts WHERE card_id = ?', plan.cardId)[0]?.['state'],
+    'discarded',
+  );
+  assert.equal(again.rows('SELECT 1 FROM actions').length, 0, 'nothing of it can go out');
+  assert.doesNotMatch([...d.lines, ...again.lines].join(''), /late tonight|cinema on|plan comes/);
+});
