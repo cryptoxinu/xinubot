@@ -37,6 +37,10 @@ describe('view.check on labels', () => {
     ...['Tisch buchen', 'Jetzt kaufen', 'Şimdi öde', 'Rezervasyonu gönder', 'ᴘᴀʏ', 'Sᴇɴᴅ', '€40'],
     ...["Don't allow", 'Allow once', 'Confirm the date', 'Approve with Touch ID', '予約する', 'Réserver'],
     ...['Get it for 40 EUR', 'Take it, €12', 'Use Face ID'],
+    // The first letter of the second and the third is Cherokee and Lisu.
+    ...['Утвердить', 'Ꮲay', 'ꓑay', 'Complete purchase', 'Proceed to payment', 'Submit', 'Submit the form'],
+    ...['Finish your order', 'Continue to checkout', 'Make the payment', 'Kauf abschließen', 'Zur Kasse'],
+    ...['Allow more access', 'Verify payment', 'Login'],
   ];
   const free = [
     ...[
@@ -60,6 +64,8 @@ describe('view.check on labels', () => {
     ],
     ...['Show the net pay', 'What to buy', 'Check out dates', 'Transfer times', 'Show under 700 EUR'],
     ...['Ode to joy', 'Pay slips', 'Order by price', 'Order of play', 'Book club', 'Send-off', 'Alle Zahlen'],
+    ...['Allow more time', 'Allow an extra day', 'Login problems', 'Verify facts', 'Verify the sources'],
+    ...['Complete the list', 'Finish the book', 'Continue to the map', 'Submitted', 'Proceeds by month'],
     ...['Allow list', 'Buy or rent', 'Sign language', 'Who has paid', 'Firma anzeigen', 'Booked'],
     ...[
       'How I picked',
@@ -79,6 +85,18 @@ describe('view.check on labels', () => {
       [],
     );
     assert.deepEqual(free.filter(namesSignedAct), []);
+  });
+
+  it('knows a field that asks for a secret in other words', () => {
+    const secret = ['Seed words', 'Recovery words', 'Code from the app', 'Six numbers your bank sent'];
+    secret.push('The code in your authenticator app', 'What did your bank send you?', 'Code we texted you');
+    assert.deepEqual(
+      secret.filter((l) => !asksForSecret(l)),
+      [],
+    );
+    const plain = ['Seeds to buy', 'Discount code from the app', 'Six numbers for the draw', 'Your bank'];
+    plain.push('Two numbers you like', 'Which app', 'Words for the card');
+    assert.deepEqual(plain.filter(asksForSecret), []);
   });
 
   it('refuses an action with such a label, and leaves it out the second time', () => {

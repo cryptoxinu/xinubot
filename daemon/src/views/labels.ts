@@ -3,6 +3,7 @@ import {
   APPROVAL,
   APPROVAL_ANYWHERE,
   BEFORE_VERB,
+  ENDS_ORDER,
   HARMLESS,
   NOUN_AFTER,
   OUTWARD,
@@ -20,7 +21,10 @@ import {
  * scripts that look the same read as the one they look like.
  */
 
-/** Letters of Cyrillic and Greek, small capitals and signs, that look like a Latin one. */
+/** Letters of one script beside those they look like, brought to the case that `base` leaves. */
+const alike = (other: string, latin: string): Record<string, string> =>
+  Object.fromEntries([...other].map((c, i) => [c.toLowerCase(), [...latin][i] ?? c]));
+/** Letters of other scripts, small capitals and signs, that look like a Latin one. */
 const ALIKE: Record<string, string> = {
   ...Object.fromEntries(
     [...'авсԁеғɡһніјкӏмпорԛѕтѵԝхуг'].map((c, i) => [c, [...'abcdefghhijklmnopqstvwxyr'][i]]),
@@ -29,6 +33,11 @@ const ALIKE: Record<string, string> = {
   ...Object.fromEntries(
     [...'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ'].map((c, i) => [c, [...'abcdefghijklmnoprstuvwyz'][i]]),
   ),
+  // Cherokee, Lisu, Armenian and Coptic.
+  ...alike('ᎠᎡᎥᎪᎫᎬᎳᎷᎻᎽᏀᏃᏒᏔᏙᏚᏞᏟᏢᏦᏴ', 'driajewmhygzrwvslcpkb'),
+  ...alike('ꓐꓑꓓꓔꓖꓗꓙꓚꓜꓝꓟꓠꓡꓢꓣꓥꓦꓧꓪꓫꓬꓮꓰꓲꓳꓴ', 'bpdtgkjczfmnlsravhwxyaeiou'),
+  ...alike('օոսհցքզյ', 'onuhgpqj'),
+  ...alike('ⲁⲃⲉⲏⲓⲕⲙⲛⲟⲣⲥⲧⲩⲭ', 'abehikmnopctyx'),
   ...{ ı: 'i', ł: 'l', ø: 'o', đ: 'd', ß: 'ss', æ: 'ae', œ: 'oe', $: 's', '@': 'a', '!': 'i', '|': 'l' },
 };
 const DIGITS: Record<string, string> = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' };
@@ -110,7 +119,14 @@ function begins(words: RegExp, text: string): boolean {
 function actIn(read: string): SignedAct | null {
   const text = read.replace(BEFORE_VERB, '');
   if (APPROVES_IN.test(text) || begins(APPROVES, text)) return 'approval';
-  if (begins(ACTS, text) || ACTS_ALONE.test(text) || ACTS_IN.test(text) || PRICE.test(text)) return 'outward';
+  if (
+    begins(ACTS, text) ||
+    ACTS_ALONE.test(text) ||
+    ACTS_IN.test(text) ||
+    ENDS_ORDER.test(text) ||
+    PRICE.test(text)
+  )
+    return 'outward';
   return ACTS_LAST.test(text) && !NUMBERS_DE.test(text) ? 'outward' : null;
 }
 
@@ -132,7 +148,7 @@ const MOST = 40;
 export function asAsk(label: string): string {
   const plain = label.trim().replace(new RegExp(BEFORE_VERB.source, 'iu'), '');
   const english =
-    /^(?:pay|buy|purchase|order|book|send|transfer|check\s?out|place|accept|sign|donate|subscribe|withdraw|wire|reserve)\b/i;
+    /^(?:pay|buy|purchase|order|book|send|transfer|check\s?out|place|accept|sign|donate|subscribe|withdraw|wire|reserve|submit|complete|finish|finali[sz]e|proceed|continue|make)\b/i;
   const said = english.test(plain)
     ? `Ask to ${plain.charAt(0).toLowerCase()}${plain.slice(1)}`
     : `Ask: ${plain}`;
