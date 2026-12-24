@@ -1,3 +1,4 @@
+import type { PlainText } from '../csv/read.ts';
 import { ABOVE, LEFT, joinedNote, spanOf } from '../spans.ts';
 import { plural } from '../telling.ts';
 import type { Doc, Unit } from '../text.ts';
@@ -71,7 +72,7 @@ interface Table {
 }
 
 /** The paragraphs, headings and tables of a web page. Nothing is run or loaded. */
-export function openHtml(html: string, doubts: readonly string[]): Doc {
+export function openHtml(html: string, { doubts, notes }: Pick<PlainText, 'doubts' | 'notes'>): Doc {
   const units: Unit[] = [];
   const tables: Table[] = [];
   let [text, level, paragraphs, tableCount, scripts, pictures, joined, fields] = [
@@ -203,6 +204,7 @@ export function openHtml(html: string, doubts: readonly string[]): Doc {
       ...(isBare ? [`The page holds no text of its own; ${plural(scripts, 'script')} may make it.`] : []),
     ],
     notes: [
+      ...notes,
       ...(scripts > 0 && !isBare ? [`${plural(scripts, 'script')} of the page did not run.`] : []),
       ...(joined > 0 ? [joinedNote(joined)] : []),
     ],

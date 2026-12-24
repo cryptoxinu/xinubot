@@ -9,7 +9,7 @@ const sum = (table: string, column: string) => ({
   measures: [{ fn: 'sum' as const, column, as: 's' }],
 });
 
-test('tables.totals: a last sale of 30 after 10 and 20 may be a total, and a sum has to say so', async () => {
+test('tables.totals: a last sale of 30 after 10 and 20 may be a total, and a sum gives both figures', async () => {
   const sales = oneSheet([
     ['Item', 'Sales'],
     ['a', 10],
@@ -18,14 +18,16 @@ test('tables.totals: a last sale of 30 after 10 and 20 may be a total, and a sum
   ]);
   const [t] = await tablesIn(sales);
   assert.deepEqual([t?.id, t?.totals, t?.totalsRef, t?.rows], ['Data!A1:B4', 'maybe', 'A4:B4', 3]);
-  await refuses(ask(sales, sum('Data!A1:B4', 'Sales')), /A4:B4 of Data!A1:B4 looks like a total.*leave_out/);
+  const open = await ask(sales, sum('Data!A1:B4', 'Sales'));
+  assert.equal(open.exact, false);
+  assert.match(`${JSON.stringify(open.rows)} ${open.notes.join()}`, /"60".*"s" is 30\.|"30".*"s" is 60\./);
   const without = await ask(sales, { ...sum('Data!A1:B4', 'Sales'), totals: 'leave_out' });
   assert.deepEqual([without.rows, without.totalsLeftOut], [[[{ n: '30' }]], ['A4:B4']]);
   const kept = await ask(sales, { ...sum('Data!A1:B4', 'Sales'), totals: 'keep' });
   assert.deepEqual([kept.rows, kept.totalsLeftOut], [[[{ n: '60' }]], []]);
   const listed = await ask(sales, { table: 'Data!A1:B4' });
-  assert.equal(listed.total, 3);
-  assert.match(listed.notes.join(), /looks like a total/);
+  assert.equal(listed.exact, false);
+  assert.match(listed.notes.join(), /1 row .*A4:B4\. With.* there are \d rows/);
 });
 
 test('tables.totals: a marked total is left out and named; a word and a subtotal are found', async () => {
@@ -107,7 +109,7 @@ test('tables: numbers that belong to no table are named, so that nobody takes th
     map.sheets[0]?.tables.map((t) => t.id),
     ['Data!A1:B3'],
   );
-  assert.match(map.warnings.join(), /Data!A1:B3: 2 rows below a blank row go on .*: A5:B6/);
+  assert.match(map.warnings.join(), /Data!A1:B3: 2 rows below a blank row were counted: A5:B5, A6:B6/);
   assert.equal(map.exact, false);
   const beside = await describe(oneSheet([['Item', 'Qty'], ['a', 1], ['b', 2], [], [null, null, null, 7]]));
   assert.match(beside.warnings.join(), /1 block of numbers without a row of names: Data!D5/);
@@ -182,12 +184,12 @@ test('tables: a table that goes on below a blank row says so in each answer abou
     ...Array.from({ length: 12 }, (_, i) => row(i + 3)),
   ]);
   const short = await ask(bytes, sum('Data!A1:B3', 'Qty'));
-  assert.deepEqual([short.rows, short.exact], [[[{ n: '3' }]], false]);
-  assert.match(short.notes.join(), /12 rows below a blank row go on in the same columns.*A5:B16/);
+  assert.deepEqual([short.rows, short.exact], [[[{ n: '105' }]], false]);
+  assert.match(short.notes.join(), /12 rows below a blank row were counted: A5:B5.*Without them, "s" is 3\./);
   // With words alone the first of them would be taken for the names of the columns.
   const names = oneSheet([['Name', 'City'], ['Ada', 'Rom'], [], ['Ben', 'Oslo'], ['Eve', 'Bonn']]);
   const [first, ...others] = await tablesIn(names);
-  assert.deepEqual([first?.id, first?.rows, others], ['Data!A1:B2', 1, []]);
+  assert.deepEqual([first?.id, first?.rows, others], ['Data!A1:B2', 3, []]);
   assert.match((await ask(names, { table: 'Data!A1:B2' })).notes.join(), /2 rows below a blank row/);
   const whole = await ask(names, { table: { sheet: 'Data', range: 'A1:B5', headerRows: 1 } });
   assert.deepEqual([whole.total, whole.exact], [3, true]);
@@ -249,6 +251,8 @@ test('describe: rows that a sheet hides by its default are counted, and a zero h
   const seen = await ask(hidden, { table: 'Data!A1:B3', visibleOnly: true });
   assert.equal(seen.exact, false);
   assert.match(seen.notes.join(), /hides every row that does not say otherwise, and 2 rows here say nothing/);
+  const all = await ask(hidden, { table: 'Data!A1:B3' });
+  assert.match(all.notes.join(), /so rows that it hides are counted here/);
   const text = csv('K,V\na,-0.00\nb,3.00\n');
   const r = await ask(text, { table: 'Sheet1!A1:B3', measures: [{ fn: 'min', column: 'V', as: 'm' }] });
   assert.doesNotMatch(JSON.stringify(r.rows), /-0/);

@@ -110,7 +110,11 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       o.places?.(h, references.purgePlace());
       const made = new DocumentReader({
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job) },
-        parser: new ParserProcess({ folder: o.folder, sandbox: () => o.sandbox ?? proven(h) }),
+        parser: new ParserProcess({
+          folder: o.folder,
+          clock: h.clock,
+          sandbox: () => o.sandbox ?? proven(h),
+        }),
       });
       reader = made;
       h.provide('workbooks', made);

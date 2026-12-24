@@ -9,6 +9,8 @@ export interface Request {
   /** The digest of the file, worked out by the daemon. */
   tag: string;
   withEntries: boolean;
+  /** The day by the clock of the daemon. */
+  today: string;
   ask: Ask;
 }
 export type Said =

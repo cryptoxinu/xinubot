@@ -17,6 +17,7 @@ import {
 import { dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
 import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, PARSER_LIMITS } from './limits.ts';
 import type { EntryDraft } from './entries.ts';
@@ -96,6 +97,7 @@ export type ParserLimits = { [K in keyof typeof PARSER_LIMITS]: number };
 export interface ParserParts {
   /** The data folder. */
   folder: string;
+  clock: Clock;
   sandbox: () => SandboxRunner | Promise<SandboxRunner>;
   /** For tests: another program than ours, and limits that are reached sooner. */
   program?: Program;
@@ -170,7 +172,8 @@ export class ParserProcess {
       const input = join(folder, INPUT);
       const { tag, size } = await source.copy(input);
       if (o.signal.aborted) throw stopped();
-      const request: Request = { name: source.name, tag, withEntries: o.withEntries, ask: o.ask };
+      const today = new Date(this.#p.clock.now()).toISOString().slice(0, 10);
+      const request: Request = { name: source.name, tag, withEntries: o.withEntries, today, ask: o.ask };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, o.signal);
       try {

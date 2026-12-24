@@ -26,9 +26,9 @@ test('doc.read: what is filled in a form of a PDF stands at its place, marked, a
   const all = await readFile(bytes, { part: 'text' });
   assert.deepEqual(all.text?.split('\n'), [
     '[page 1] Amount claimed:\t[filled in: 1250.00]',
-    'Note:',
-    'I agree\t[box: yes]',
-    'It is sold\t[box: no]',
+    'Note:\t[empty]',
+    'I agree\t[box "agree": yes]',
+    'It is sold\t[box "sold": no]',
     'Land\t[filled in: Italy]',
     '[typed in: paid in cash]',
     '[page 2] The end',
@@ -45,6 +45,45 @@ test('doc.read: what is filled in a form of a PDF stands at its place, marked, a
   );
   assert.equal(signed.exact, false);
   assert.match(signed.notes?.join() ?? '', /1 field of the form.*could not be read/);
+});
+
+test('doc.read: a box says which one it is, and a field stands in its own column of a line', async () => {
+  const box = (name: string, left: number, isOn: boolean): string => {
+    const state = isOn ? '/V /Yes /AS /Yes' : '/V /Off /AS /Off';
+    return `/Subtype /Widget /T (${name}) /Rect [${left} 780 ${left + 10} 790] /F 4 ${BOX} ${state}`;
+  };
+  const cell = (name: string, left: number, bottom: number, value: string): string =>
+    `/Subtype /Widget /T (${name}) /Rect [${left} ${bottom} ${left + 60} ${bottom + 12}] /F 4 /FT /Tx${value === '' ? '' : ` /V (${value})`}`;
+  // The boxes stand to the left of their words, so what comes behind a word is the box of the next one.
+  const line: Placed[] = [
+    [50, 783, 'Married?'],
+    [130, 783, 'Yes'],
+    [190, 783, 'No'],
+    [50, 743, 'Item'],
+    [150, 743, '2023'],
+    [250, 743, '2024'],
+    [50, 723, 'Food'],
+    [50, 703, 'Rent'],
+  ];
+  const r = await readFile(
+    makePdf([line], {
+      over: [
+        ...[box('single', 175, true), box('married', 115, false)],
+        ...[cell('f23', 150, 720, ''), cell('f24', 250, 720, '44')],
+        ...[cell('r23', 150, 700, '900'), cell('r24', 250, 700, '')],
+      ],
+    }),
+    { part: 'text' },
+  );
+  assert.deepEqual(
+    r.text?.split('\n').map((l) => l.replaceAll(/\s+/g, ' ')),
+    [
+      '[page 1] Married? [box "married": no] Yes [box "single": yes] No',
+      'Item 2023 2024',
+      'Food [empty] [filled in: 44]',
+      'Rent [filled in: 900] [empty]',
+    ],
+  );
 });
 
 test('doc.read: a page that is only a form is no picture', async () => {
