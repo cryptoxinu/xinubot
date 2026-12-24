@@ -17,7 +17,7 @@ import type { Adapter, WireBlock, WireCall, WireEvent } from '../../src/models/w
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, mount } from '../../src/routes.ts';
-import { agentLoopModule } from '../../src/runtime/module.ts';
+import { agentLoopModule, registerTurnHandler } from '../../src/runtime/module.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
@@ -41,17 +41,29 @@ const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
 /** Its clock runs faster than time, so that nobody waits for a look-up. It goes on over a restart. */
 const SPEED = 100;
 /**
- * The points of the loop itself: around the commit of a request, of its answer, of what a call waits for, and of the
- * receipt that stands between the last two.
+ * The points of the loop itself: around the commit of a request, of its answer, of what a call waits for, of the receipt
+ * that stands between the last two, and of the end of a run.
  */
-const RUNTIME = ['ask', 'answer', 'park', 'receipt'].flatMap((p) => [
+const RUNTIME = ['ask', 'answer', 'park', 'receipt', 'terminal'].flatMap((p) => [
   `before_${p}_commit`,
   `after_${p}_commit`,
 ]);
+/**
+ * Time stands still within one turn of the event loop. A handler has 200 ms, which are two at this speed, and on a busy
+ * computer a process can lose more than that in the middle of a line.
+ */
+let turn: number | null = null;
+function elapsed(): number {
+  if (turn === null) {
+    turn = performance.now();
+    setImmediate(() => (turn = null));
+  }
+  return turn * SPEED;
+}
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
   now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
-  elapsed: () => performance.now() * SPEED,
+  elapsed,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };
@@ -104,8 +116,13 @@ const PLANS: Record<string, Call[][]> = {
     [['wait', 'three-d']],
   ],
 };
-const THREADS: Record<string, string> = { one: 'one', more: 'one', two: 'two', three: 'three' };
-const MESSAGES = Object.keys(PLANS);
+/** Code answers this one, so no model may ever be asked for its run. */
+const HANDLED = 'rule';
+const THREADS: Record<string, string> = {
+  ...{ one: 'one', more: 'one', two: 'two', three: 'three' },
+  [HANDLED]: HANDLED,
+};
+const MESSAGES = [...Object.keys(PLANS), HANDLED];
 /** The call that is sent and then waits. */
 const WAITS = 'three-d';
 
@@ -241,6 +258,13 @@ const fakes = fakeModule('fakes', {
     h.provide('policy', policy);
     h.provide('audit', new DevAuditSink());
     h.provide('secretSource', { get: () => Promise.resolve('a key') });
+    registerTurnHandler('rules', 1, ({ words: text, threadId, runId }) => {
+      if (text !== HANDLED) return 'pass';
+      const about = { threadId, runId, createdBy: 'engine', labels: NO_LABELS } as const;
+      return {
+        handled: (t) => void t.putCard({ ...about, kind: 'text', body: { markdown: 'Noted.' } }),
+      };
+    });
     h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 2 ** 40 }) });
     mount<{ text: string }, { runId: string }>('POST /threads/{id}/messages', {
       handle(t, { text }) {
@@ -314,6 +338,10 @@ function prepare(t: Tx): void {
       `INSERT OR IGNORE INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
        VALUES (?, 'primary', 'work', ?, 1, ?, '[]', 0)`,
     ).run([threadId(m), m, JSON.stringify(NO_LABELS)]);
+  t.prepare(
+    `INSERT OR IGNORE INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces,
+       capabilities, last_seen_at, created_at) VALUES (?, 'p', 'phone', 0, 'enrolled', 'own', 'own', '[]', '[]', 1, 1)`,
+  ).run([DEVICE]);
   const provider = {
     ...{ slug: 'fake', wire: 'openai_compatible', baseUrl: 'http://127.0.0.1:1001/v1' },
     models: [

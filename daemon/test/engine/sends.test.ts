@@ -14,7 +14,7 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
-import { race, reasonOf } from '../support/race.ts';
+import { crashAt, race } from '../support/race.ts';
 import { codeIs } from '../support/temp-store.ts';
 
 const newest = (x: EngineTest, runId: string): Action => {
@@ -193,13 +193,11 @@ test('race.stricter_kill', async (t) => {
       const w = await atWork(x);
       const a = await allowed(x, w);
       x.gate.second = () => decision('ask');
-      const held = race(
+      await crashAt(
         point,
         () => x.send(w.ctx, a.id),
         () => x.crash(),
       );
-      const [, crashed] = await held;
-      assert.equal(reasonOf(crashed), null);
       assert.equal(x.state(a.id), 'superseded');
       const b = newest(x, w.run.id);
       assert.equal(b.id === a.id, point.startsWith('before'));
@@ -214,7 +212,7 @@ test('race.stricter_kill', async (t) => {
     x.gate.refuse = () => {
       throw new XinuError('duplicate_unresolved', 'an earlier copy', { earlier: [a.id] });
     };
-    await race(
+    await crashAt(
       'after_reask_commit',
       async () => {
         x.approve(a.id);
