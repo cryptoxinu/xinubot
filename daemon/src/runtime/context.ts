@@ -117,8 +117,8 @@ export class Contexts {
   }
 
   /** A run may have in its memory what went into the vault since, and that is not written down again. */
-  blob(step: StoredStep, labels: Labels): JsonBlob {
-    const kept = this.#redactor?.().withoutWithheld(step) ?? step;
+  blob(step: StoredStep, labels: Labels, thread: string): JsonBlob {
+    const kept = this.#redactor?.().withoutWithheld(step, { thread, inMemory: true }) ?? step;
     return jsonBlob(this.#blobs(), kept, { origin: 'agent', labels });
   }
   /** Puts another blob in the place of the one that a step holds now. */

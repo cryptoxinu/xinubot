@@ -163,6 +163,8 @@ export interface Skipped {
 }
 
 export interface ModelRequest {
+  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). */
+  threadId?: string;
   chain: ModelRef[];
   /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
   left?: readonly ModelRef[];

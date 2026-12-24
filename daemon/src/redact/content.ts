@@ -1,0 +1,97 @@
+import type { Json, JsonObject } from '@xinu/proto';
+
+/*
+ * Which fields of what is stored and sent say something, and which ones hold the record together. Words go out of the
+ * first alone: a message whose `type` or `role` says "[vault: Shed]" can be read by nobody. The test `content.fields`
+ * walks every schema, so that a new field gets its place here.
+ */
+
+/** Words that somebody said or a program gave: the text itself, or each one of a list. */
+export const CONTENT: ReadonlySet<string> = new Set([
+  ...['a', 'about', 'account', 'alt', 'answer', 'aside', 'ask', 'atLeast', 'atMost', 'audience', 'b', 'bcc'],
+  ...['caption', 'cc', 'change', 'chat', 'columns', 'contradicts', 'conversation', 'detail', 'diff'],
+  ...[
+    'digestInput',
+    'disclosure',
+    'end',
+    'endNote',
+    'endPlace',
+    'fallback',
+    'goal',
+    'group',
+    'handle',
+    'hours',
+  ],
+  ...['is', 'label', 'leg', 'letters', 'limit', 'markdown', 'means', 'more', 'name', 'not', 'note', 'notes'],
+  ...['oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place', 'placeholder', 'prefix'],
+  ...['preview', 'problem', 'prompt', 'reason', 'recipients', 'reference', 'result', 'right', 'round'],
+  ...['rowTitle', 'rows', 'rule', 'score', 'service', 'show', 'start', 'startPlace', 'step', 'strong'],
+  ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to', 'total', 'trip', 'unit', 'until'],
+  ...['url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
+]);
+/** Everything below them is content, by whatever name. With a point: under this parent alone. */
+export const WHOLE: ReadonlySet<string> = new Set([
+  ...['args', 'cells', 'claims', 'fields', 'notes', 'query', 'target', 'task.body', 'values'],
+]);
+/** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
+export const FORM: ReadonlySet<string> = new Set([
+  ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'card', 'cause'],
+  ...[
+    'claimedBy',
+    'code',
+    'codeSource',
+    'commit',
+    'component',
+    'control',
+    'counts',
+    'current',
+    'date',
+    'day',
+  ],
+  ...['decidedBy', 'deviceId', 'emoji', 'ending', 'field', 'folderId', 'from', 'grantId', 'handoffId', 'id'],
+  ...['key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint', 'machine', 'marks', 'mediaType'],
+  ...['membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of', 'operation', 'origin', 'pick'],
+  ...['privateSources', 'profile', 'provider', 'range', 'readAt', 'ref', 'refs', 'resource', 'runId'],
+  ...['scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort', 'source', 'space', 'state'],
+  ...['threadId', 'threadTs', 'tool', 'user'],
+]);
+/** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
+const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);
+
+export const isObject = (v: Json | undefined): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export interface Visitor {
+  text(s: string): string;
+  /** The name of a field in the words of a call, where a program can write anything. */
+  key(s: string): string;
+  /** After the fields of an object are done; `before` is what it was. */
+  object?(after: JsonObject, before: JsonObject): JsonObject;
+  /** Another visitor for all of an object, or null: it stays as it is. */
+  enter?(v: JsonObject, name: string): Visitor | null;
+}
+/** `args`: the words of a call, of which nothing reads the names of its fields again. */
+type Whole = 'args' | 'all' | null;
+
+/** The value with other words in its content, and otherwise as it is. A text by itself is content. */
+export function inContent(value: Json, visitor: Visitor, whole: Whole = null): Json {
+  const go = (v: Json, name: string, whole: Whole, is: Visitor): Json => {
+    if (typeof v === 'string') return whole !== null || name === '' || CONTENT.has(name) ? is.text(v) : v;
+    if (Array.isArray(v)) return v.map((x) => go(x, name, whole, is));
+    if (!isObject(v)) return v;
+    const its = is.enter === undefined ? is : is.enter(v, name);
+    if (its === null) return v;
+    // The name beside the words of a call is the tool's, and why an answer ended is a word of ours.
+    const ours = 'args' in v ? ['name'] : 'output' in v ? ['reason', 'aside'] : [];
+    const out = Object.fromEntries(
+      Object.entries(v).map(([key, inner]): [string, Json] => {
+        if (typeof inner === 'string' && (NAMES_A_KIND.has(key) || ours.includes(key))) return [key, inner];
+        const isWhole = WHOLE.has(key) || WHOLE.has(`${name}.${key}`);
+        const below = whole ?? (key === 'args' ? 'args' : isWhole ? 'all' : null);
+        return [whole === 'args' ? its.key(key) : key, go(inner, key, below, its)];
+      }),
+    );
+    return its.object?.(out, v) ?? out;
+  };
+  return go(value, '', whole, visitor);
+}

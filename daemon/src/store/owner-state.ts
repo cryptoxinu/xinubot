@@ -1,5 +1,6 @@
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { moveOffset } from '../redact/edits.ts';
+import type { Whose } from '../redact/withheld.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
 import { checkItem, fitting } from './events.ts';
@@ -17,8 +18,9 @@ export function cleanRanged<R extends { start: number; end: number }>(
   o: Open,
   words: string,
   ranges: readonly R[],
+  whose: Whose = null,
 ): { text: string; ranges: R[] } {
-  const { text: out, edits } = o.redactor.redact(words, 'store');
+  const { text: out, edits } = o.redactor.redact(words, 'store', whose);
   const moved = ranges.map((r) => ({
     ...r,
     start: moveOffset(r.start, edits, 'start'),
@@ -88,9 +90,9 @@ function checkSize({ text: words, attachments }: JsonObject): void {
 
 /** The value as it is stored: cleaned, and the ranges moved with the text they point into. */
 export function asStored(o: Open, given: Json | null): Json {
-  if (!isObject(given) || typeof given['text'] !== 'string') return cleaned(o, given);
+  if (!isObject(given) || typeof given['text'] !== 'string') return cleaned(o, given, null);
   // The text is cleaned once, together with the ranges.
-  const value = cleaned(o, { ...given, text: '' });
+  const value = cleaned(o, { ...given, text: '' }, null);
   if (!isObject(value)) return value;
   const ranges = (Array.isArray(given['ranges']) ? given['ranges'] : []) as unknown as Range[];
   const clean = cleanRanged(o, given['text'], ranges);

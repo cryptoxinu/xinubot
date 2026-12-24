@@ -127,7 +127,8 @@ export class Sessions {
     const prefix = jsonBlob(blobs(), o.prefix, about);
     prefix.put(t);
     // It is made of what a run has in its memory, and a part of that may be in the vault since.
-    const begins = this.#p.redactor?.().withoutWithheld(o.opening) ?? o.opening;
+    const begins =
+      this.#p.redactor?.().withoutWithheld(o.opening, { thread: o.threadId, inMemory: true }) ?? o.opening;
     const opening = begins === undefined ? null : jsonBlob(blobs(), begins, about);
     opening?.put(t);
     t.prepare(

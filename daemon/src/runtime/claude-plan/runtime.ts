@@ -29,6 +29,7 @@ import {
   type Part,
   bare,
   inWords,
+  isOwners,
   joined,
   labelsOf,
   textPart,
@@ -62,7 +63,7 @@ type Terminal = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
  * so a subscription step reads back like any other. An interface, not the class, so a hermetic test can record it.
  */
 export interface StepStore {
-  blob(step: StoredStep, labels: Labels): JsonBlob;
+  blob(step: StoredStep, labels: Labels, thread: string): JsonBlob;
   swap(t: Tx, stepId: string, to: JsonBlob): void;
 }
 
@@ -617,7 +618,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         through: readTo(t, ctx.run.id),
         output: null,
       };
-      const first = this.#deps.contexts.blob(step, labels);
+      const first = this.#deps.contexts.blob(step, labels, ctx.run.threadId);
       this.#deps.contexts.swap(t, stepId, first);
       t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
         JSON.stringify(labels),
@@ -735,7 +736,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       output,
       ...(reason === null ? {} : { reason }),
     };
-    const blob = this.#deps.contexts.blob(next, labels);
+    const blob = this.#deps.contexts.blob(next, labels, ctx.run.threadId);
     try {
       ctx.endStep(stepId, { status }, (t) => this.#deps.contexts.swap(t, stepId, blob));
     } catch (e) {
@@ -759,13 +760,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   async #userMessage(handover: string | null, turn: Turn): Promise<SdkUserMessage> {
     const content: SdkUserMessage['message']['content'] = [];
-    const redact = (s: string): string => this.#deps.redactor.redact(s, 'provider').text;
+    const thread = this.#spec?.threadId;
+    const redact = (s: string, isOwner = false): string =>
+      this.#deps.redactor.redact(s, 'provider', { thread, isOwners: isOwner }).text;
     if (handover !== null) content.push({ type: 'text', text: redact(handover) });
     for (const e of turn.step.input) {
       for (const p of e.parts) {
         const b = inWords(p);
         if (b.type === 'text') {
-          if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
+          if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text, isOwners(p)) });
         } else if (b.type === 'image' && this.#deps.image !== undefined) {
           const img = await this.#deps.image(b.blob);
           if (img !== null)

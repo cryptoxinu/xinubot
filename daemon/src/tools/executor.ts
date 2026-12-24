@@ -152,7 +152,9 @@ export class Executor implements ToolExecutor {
       const before = halted();
       if (before !== null) return this.#settle(at, null, before);
       // The call before this one may have put a part of it into the vault.
-      at.args = this.#p.redactor().withoutWithheld(at.args);
+      at.args = this.#p
+        .redactor()
+        .withoutWithheld(at.args, { thread: ctx.run.threadId, inMemory: true }, 'args');
       const judged = await this.#judge(at, ready);
       if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
 

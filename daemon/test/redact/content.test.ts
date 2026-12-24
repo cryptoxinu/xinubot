@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { test } from 'node:test';
+import type { Json, JsonObject } from '@xinu/proto';
+import { CONTENT, FORM, WHOLE } from '../../src/redact/content.ts';
+import type { Opening } from '../../src/runtime/session.ts';
+import type { StoredStep } from '../../src/runtime/context.ts';
+import type { StoredCall, StoredResult } from '../../src/tools/stored.ts';
+
+const DIR = new URL('../../../proto/schema/', import.meta.url);
+type Schema = Record<string, unknown>;
+const FILES = new Map(
+  readdirSync(DIR).map((f) => [f, JSON.parse(readFileSync(new URL(f, DIR), 'utf8')) as Schema]),
+);
+const isObject = (v: unknown): v is Schema => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function resolved(file: string, ref: string): { file: string; id: string; schema: unknown } {
+  const [name = '', path = ''] = ref.split('#');
+  const target = name === '' ? file : (name.split('/').at(-1) ?? '');
+  const schema = path
+    .split('/')
+    .slice(1)
+    .reduce<unknown>((v, k) => (isObject(v) ? v[k] : undefined), FILES.get(target));
+  return { file: target, id: `${target}#${path}`, schema };
+}
+const PARTS = ['oneOf', 'anyOf', 'allOf'] as const;
+const OF_A_ROW = /(?:Id|Key|Sha256|Slug|Millis|Digest)$/;
+
+/** Whether a field can hold any text, or anything at all. A list of values or the id of a row holds none. */
+function isFree(file: string, s: unknown): boolean {
+  if (!isObject(s)) return false;
+  if (typeof s['$ref'] === 'string') {
+    if (OF_A_ROW.test(s['$ref'])) return false;
+    const to = resolved(file, s['$ref']);
+    return isFree(to.file, to.schema);
+  }
+  if (s['enum'] !== undefined || s['const'] !== undefined) return false;
+  const types = [s['type']].flat();
+  if (types.includes('string')) return s['pattern'] === undefined;
+  if (types.includes('array') && isFree(file, s['items'])) return true;
+  if (types.includes('object') && s['properties'] === undefined) return true;
+  return PARTS.some((k) => ((s[k] ?? []) as unknown[]).some((x) => isFree(file, x)));
+}
+
+/** Every field with a text of its own, from what a thread stores and sends, with where it stands. */
+function freeFields(): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const done = new Set<string>();
+  const walk = (file: string, s: unknown, where: string): void => {
+    if (Array.isArray(s)) return s.forEach((x) => walk(file, x, where));
+    if (!isObject(s)) return;
+    if (typeof s['$ref'] === 'string') {
+      const to = resolved(file, s['$ref']);
+      if (!done.has(to.id)) {
+        done.add(to.id);
+        walk(to.file, to.schema, to.id);
+      }
+    }
+    for (const [name, field] of Object.entries((s['properties'] ?? {}) as Schema)) {
+      if (isFree(file, field)) out.set(name, [...(out.get(name) ?? []), where]);
+      walk(file, field, where);
+    }
+    for (const k of [...PARTS, 'items', 'additionalProperties']) walk(file, s[k], where);
+  };
+  for (const file of ['events.json', 'cards.json', 'views.json'])
+    for (const part of ['$defs', 'events'])
+      for (const [name, s] of Object.entries((FILES.get(file)?.[part] ?? {}) as Schema))
+        walk(file, s, `${file}#${name}`);
+  return out;
+}
+
+test('content.fields: each field of an event, a card or a screen is content or form, and none is both', () => {
+  const fields = freeFields();
+  assert.ok(fields.size > 100, String(fields.size));
+  const isSaid = (name: string): boolean =>
+    CONTENT.has(name) || WHOLE.has(name) || [...WHOLE].some((w) => w.endsWith(`.${name}`));
+  const open = [...fields].filter(([name]) => !isSaid(name) && !FORM.has(name));
+  assert.deepEqual(open, [], 'give each a place in src/redact/content.ts');
+  assert.deepEqual(
+    [...FORM].filter((name) => CONTENT.has(name) || WHOLE.has(name)),
+    [],
+  );
+});
+
+/** What a run keeps of its steps has no schema. A field that is added there does not compile until it stands here. */
+type Place = 'content' | 'form' | 'number' | 'record';
+const STEP: Record<keyof StoredStep, Place> = {
+  ...{ v: 'number', sessionId: 'form', ref: 'record', input: 'record', through: 'number', notes: 'content' },
+  ...{ alone: 'number', output: 'record', reason: 'form', aside: 'form', size: 'record' },
+};
+const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
+  ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
+  ...{ name: 'form', operation: 'form', args: 'content' },
+};
+const RESULT: Record<keyof StoredResult, Place> = {
+  ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
+  ...{ unsupported: 'record', full: 'form' },
+};
+const OPENING: Record<keyof Opening, Place> = {
+  ...{ v: 'number', notes: 'content', words: 'record', entries: 'record' },
+};
+
+test('content.steps: the same for what a run keeps of its steps', async () => {
+  const { inContent } = await import('../../src/redact/content.ts');
+  const seen = (record: Record<string, Place>, whole: JsonObject): string[] => {
+    const out = inContent(whole, { text: () => 'GONE', key: (s) => s }) as Record<string, Json>;
+    return Object.keys(record).filter((k) => k in out && JSON.stringify(out[k]).includes('GONE'));
+  };
+  const said = (record: Record<string, Place>): string[] =>
+    Object.keys(record).filter((k) => record[k] === 'content');
+  const step = { sessionId: 's', notes: { sha: 'x' }, output: null, reason: 'end', aside: 'log' };
+  assert.deepEqual(seen(STEP, step), said(STEP));
+  const call = {
+    name: 'post',
+    operation: 'send',
+    args: { text: 'x', op: 'send' },
+    callId: 'c',
+    late: 'over',
+  };
+  assert.deepEqual(seen(CALL, call), said(CALL));
+  assert.deepEqual(seen(OPENING, { notes: 'x' }), said(OPENING));
+  assert.deepEqual(said(RESULT), []);
+});

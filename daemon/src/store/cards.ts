@@ -66,8 +66,13 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
 const SPARE_BYTES = 2048;
 
 /** The body as it is stored: cleaned, and still one that belongs to the kind. */
-function bodyOf(o: Open, kind: CardKind, given: CardContent['body'], words: string | null): Json {
-  const body = cleaned(o, given as unknown as Json);
+function bodyOf(
+  o: Open,
+  { kind, thread }: { kind: CardKind; thread: string },
+  given: CardContent['body'],
+  words: string | null,
+): Json {
+  const body = cleaned(o, given as unknown as Json, { thread });
   const validate = BODIES[kind];
   if (!validate(body)) {
     const { path = '', rule = '' } = validate.faults[0] ?? {};
@@ -77,8 +82,8 @@ function bodyOf(o: Open, kind: CardKind, given: CardContent['body'], words: stri
   return body;
 }
 
-const wordsOf = (o: Open, c: { fallback?: string }): string | null =>
-  c.fallback === undefined ? null : (cleaned(o, c.fallback) as string);
+const wordsOf = (o: Open, c: { fallback?: string }, thread: string): string | null =>
+  c.fallback === undefined ? null : (cleaned(o, c.fallback, { thread }) as string);
 
 /**
  * The file a card shows. The store holds the reference for it. Its labels come with the card, from the lane that makes it
@@ -112,8 +117,8 @@ export function putCard(o: Open, c: NewCard): string {
     fail('invalid_argument', `only the engine makes a card of kind ${c.kind}`);
   }
   const id = c.id ?? o.newId('crd');
-  const words = wordsOf(o, c);
-  const body = bodyOf(o, c.kind, c.body, words);
+  const words = wordsOf(o, c, c.threadId);
+  const body = bodyOf(o, { kind: c.kind, thread: c.threadId }, c.body, words);
   const file = fileOf(c.kind, body);
   if (file !== null) addRef(o.db, file);
   o.db
@@ -151,13 +156,15 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
   let labels = json(row, 'labels') as unknown as Labels;
   if (patch.labels !== undefined) labels = unionLabels(labels, requireLabels(patch.labels));
   const kind = text(row, 'kind') as CardKind;
+  const thread = text(row, 'thread_id');
   if (kind === 'question' && patch.body !== undefined) {
     // An option is the bot's, and its words were cleaned when the card was made.
     const { answer, options = [] } = patch.body as QuestionCard;
     if (answer !== undefined && !options.includes(answer)) refuseSecrets(o, answer);
   }
-  const words = patch.body === undefined ? (row['fallback'] ?? null) : wordsOf(o, patch);
-  const body = patch.body === undefined ? null : bodyOf(o, kind, patch.body, words as string | null);
+  const words = patch.body === undefined ? (row['fallback'] ?? null) : wordsOf(o, patch, thread);
+  const body =
+    patch.body === undefined ? null : bodyOf(o, { kind, thread }, patch.body, words as string | null);
   if (body !== null) {
     const [old, next] = [fileOf(kind, json(row, 'body')), fileOf(kind, body)];
     // The new reference first, so that a file in both bodies is never without one.

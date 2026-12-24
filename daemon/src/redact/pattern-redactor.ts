@@ -1,9 +1,9 @@
 import type { Json } from '@xinu/proto';
-import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
+import type { RedactEdit, RedactHit, RedactKind, RedactPlace, Redactor } from '../ports.ts';
 import { KeptList, type KeptWords, type Span } from './kept.ts';
 import { reading, remembered } from './remembered.ts';
 import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
-import { type Swap, WithheldList } from './withheld.ts';
+import { type Held, type Whose, WithheldList } from './withheld.ts';
 
 export interface Found {
   start: number;
@@ -101,19 +101,24 @@ export class PatternRedactor implements Redactor {
     return this.#kept.has(text, at, thread);
   }
 
-  withhold(swaps: readonly Swap[]): () => void {
-    return this.#withheld.add(swaps);
+  withhold(held: Held): () => void {
+    return this.#withheld.add(held);
   }
-  withoutWithheld<T>(value: T): T {
-    return this.#withheld.without(value);
+  withoutWithheld<T>(value: T, whose: Whose, whole?: 'args'): T {
+    return this.#withheld.without(value, whose, whole);
   }
 
-  redact(text: string): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
+  redact(
+    text: string,
+    place?: RedactPlace,
+    whose: Whose = {},
+  ): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
     const counts = new Map<RedactKind, number>();
     const edits: RedactEdit[] = [];
     let out = '';
     let at = 0;
-    const inVault = this.#withheld.in(text).map((w) => ({ ...w, kind: 'password' as const, vault: true }));
+    const held = place === 'log' ? this.#withheld.inLog(text) : this.#withheld.in(text, whose);
+    const inVault = held.map((w) => ({ ...w, kind: 'password' as const, vault: true }));
     const found = secretsIn(text)
       .filter((f) => !inVault.some((w) => w.start < f.end && f.start < w.end))
       .map((f) => ({ ...f, text: placeholder(f.kind), vault: false }));
@@ -129,13 +134,16 @@ export class PatternRedactor implements Redactor {
     return { text: out + text.slice(at), hits: hitList(counts), edits };
   }
 
-  redactJson(v: Json): { value: Json; hits: RedactHit[] } {
+  redactJson(given: Json, place?: RedactPlace, whose: Whose = {}): { value: Json; hits: RedactHit[] } {
     const counts = new Map<RedactKind, number>();
+    // What is withheld knows which field says something, and a secret by its form is one in every field.
+    const v = place === 'log' ? given : this.withoutWithheld(given, whose);
+    if (v !== given && JSON.stringify(v) !== JSON.stringify(given)) counts.set('password', 1);
     const add = (kind: RedactKind, n = 1): void => {
       counts.set(kind, (counts.get(kind) ?? 0) + n);
     };
     const text = (s: string): string => {
-      const r = this.redact(s);
+      const r = this.redact(s, place, place === 'log' ? {} : null);
       for (const h of r.hits) add(h.kind, h.count);
       return r.text;
     };

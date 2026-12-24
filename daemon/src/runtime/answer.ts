@@ -136,7 +136,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     p.labels.add(t, run.threadId, labelsOf(entries), stepId);
     const { labels } = p.labels.read(run.threadId);
     kept = { step: { ...step, input: step.input.map(bare) }, entries };
-    const first = p.contexts.blob(kept.step, labels);
+    const first = p.contexts.blob(kept.step, labels, run.threadId);
     p.contexts.swap(t, stepId, first);
     t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
       ...[JSON.stringify(labels), step.aside === undefined ? step.sessionId : null, stepId],
@@ -148,7 +148,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + tokensOf(entries);
 
   const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
-    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
+    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels, run.threadId);
     ctx.endStep(stepId, { status }, (t) => p.contexts.swap(t, stepId, next));
   };
   const failed = (
@@ -177,6 +177,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     const left = q.left ?? [];
     const request = {
       ...q.request,
+      threadId: run.threadId,
       chain,
       left,
       policy,
@@ -216,7 +217,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const said = (kinds: readonly ContentBlock['type'][]): Entry | null => {
     const content = pieces.content(kinds);
     if (content === null) return null;
-    const { value, hits } = p.redactor().redactJson(content, 'store');
+    const { value, hits } = p.redactor().redactJson(content, 'store', { thread: run.threadId });
     const clean =
       hits.length === 0
         ? content

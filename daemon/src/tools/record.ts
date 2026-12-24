@@ -49,7 +49,12 @@ export class StepRecords {
   of(at: At): StoredCall {
     const { callId, name, operation, args } = at;
     // The words that went into the vault meanwhile, also by this very call.
-    return this.#p.redactor().withoutWithheld({ v: 1, callId, call: { name, operation, args } });
+    return this.#p
+      .redactor()
+      .withoutWithheld(
+        { v: 1, callId, call: { name, operation, args } },
+        { thread: at.ctx.run.threadId, inMemory: true },
+      );
   }
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
@@ -89,7 +94,7 @@ export class StepRecords {
     const { log, redactor } = this.#p;
     let out = given;
     try {
-      const { value } = redactor().redactJson(out.content, 'store');
+      const { value } = redactor().redactJson(out.content, 'store', { thread: at.ctx.run.threadId });
       out = { ...out, content: value as unknown as Outcome['content'] };
     } catch (e) {
       log().error('tools.redact', e, { step: at.stepId });
