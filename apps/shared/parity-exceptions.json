@@ -1,0 +1,79 @@
+[
+  {
+    "ids": [
+      "remote-push"
+    ],
+    "what": "Remote push, the notification extension, the push key",
+    "iPhone": "yes",
+    "mac": "no",
+    "why": "R-095: push delivery is the iPhone's. The Mac shows local notices while it runs"
+  },
+  {
+    "ids": [
+      "host-code-scan"
+    ],
+    "what": "Scanning the pairing code of Xinu Host",
+    "iPhone": "yes",
+    "mac": "no",
+    "why": "A Mac cannot scan its own screen. It shows an offer"
+  },
+  {
+    "ids": [
+      "offer-scan"
+    ],
+    "what": "Scanning a Mac's offer and enrolling it",
+    "iPhone": "yes",
+    "mac": "no",
+    "why": "Needs a camera. A Mac may gain it later"
+  },
+  {
+    "ids": [
+      "build-expiry"
+    ],
+    "what": "The expiry card of the installed build; TestFlight",
+    "iPhone": "yes",
+    "mac": "no",
+    "why": "A Developer ID build does not expire (rule 29)"
+  },
+  {
+    "ids": [
+      "optional-surfaces"
+    ],
+    "what": "Live Activity, widget, share extension, quick capture (L25c)",
+    "iPhone": "optional",
+    "mac": "no",
+    "why": "The Mac has the five rows below"
+  },
+  {
+    "ids": [
+      "talk-hardware"
+    ],
+    "what": "Haptic tick, call cases, the Lock Screen case of L26",
+    "iPhone": "yes",
+    "mac": "no",
+    "why": "No such hardware state on a Mac"
+  },
+  {
+    "ids": [
+      "menu-bar",
+      "quick-ask",
+      "services",
+      "windows",
+      "key-map",
+      "drag-drop"
+    ],
+    "what": "Rules 32 to 41",
+    "iPhone": "no",
+    "mac": "yes",
+    "why": "R-095"
+  },
+  {
+    "ids": [
+      "app-shell"
+    ],
+    "what": "Tab bar; sidebar and Settings window",
+    "iPhone": "tab bar",
+    "mac": "sidebar",
+    "why": "The shell belongs to each app"
+  }
+]

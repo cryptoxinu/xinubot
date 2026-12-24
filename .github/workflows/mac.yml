@@ -102,16 +102,17 @@ jobs:
   mac_client:
     needs: changes
     if: needs.changes.outputs.changed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    runs-on: xcode-27
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Lane L35a builds and tests the Mac chat app here. Until then the app may not exist.
-      - run: |
-          if [ -e apps/mac-client/project.yml ]; then echo "the app exists, but this job is still empty"; exit 1; fi
-          echo "nothing to check yet"
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: >-
+          xcodebuild test -project apps/mac-client/XinuMac.xcodeproj -scheme XinuMac -destination 'platform=macOS'
+          -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
 
   daemon:
     needs: changes
