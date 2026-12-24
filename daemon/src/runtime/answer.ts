@@ -11,6 +11,7 @@ import type {
   ModelClient,
   ModelRef,
   ModelRequest,
+  Skipped,
 } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
@@ -58,6 +59,8 @@ export type Answer =
       output: Entry | null;
       reason: EndReason;
       size?: NonNullable<StoredStep['size']>;
+      /** The entries before it that did not answer. */
+      passed: Skipped[];
     }
   | { kind: 'stopped'; output: Entry | null }
   | {
@@ -222,7 +225,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const gate = gateOf(ctx, stepId);
   const pieces = new Pieces();
   let size: StoredStep['size'];
-  let end: { ref: ModelRef; reason: Extract<Answer, { kind: 'answer' }>['reason'] } | null = null;
+  let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
     const messages = forModel(entries);
     const left = q.left ?? [];
@@ -246,7 +249,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         const reported = usage.input + usage.cachedRead + usage.cacheWrite;
         size = reported > 0 ? { estimate, reported } : undefined;
         yield { type: 'usage', ref, usage, costMicro };
-      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason };
+      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
       else {
         const { code, detail, retryable, hadOutput, ref, skipped } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
@@ -308,7 +311,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
   return {
-    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason },
+    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
   };
 }

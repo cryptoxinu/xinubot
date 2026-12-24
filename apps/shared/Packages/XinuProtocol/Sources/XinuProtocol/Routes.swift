@@ -2431,30 +2431,6 @@ public struct Selection: Codable, Sendable, Equatable {
   }
 }
 
-/// The scope, its id (absent for `everyone`) and the role one choice is keyed by.
-public struct SelectionKey: Codable, Sendable, Equatable {
-  public var kind: ModelScope
-  public var id: String?
-  public var role: ModelRole
-
-  public init(kind: ModelScope, id: String? = nil, role: ModelRole) {
-    self.kind = kind
-    self.id = id
-    self.role = role
-  }
-}
-
-/// One row write: set `choice`, or clear the row by leaving `choice` out.
-public struct SelectionWrite: Codable, Sendable, Equatable {
-  public var key: SelectionKey
-  public var choice: Selection?
-
-  public init(key: SelectionKey, choice: Selection? = nil) {
-    self.key = key
-    self.choice = choice
-  }
-}
-
 public struct ModelChoiceQuery: Codable, Sendable, Equatable {
   public var role: ModelRole
   public var scope: ModelScope
@@ -2500,32 +2476,27 @@ public struct EveryonePreviewRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed.
 public struct EveryoneApplyRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public var role: ModelRole
-  public var choice: Selection
-  public var keepPerBot: Bool
-  public var revision: Int
+  public var id: String
+  public var digest: Sha256
 
-  public init(clientOpId: ClientOpId, role: ModelRole, choice: Selection, keepPerBot: Bool, revision: Int) {
+  public init(clientOpId: ClientOpId, id: String, digest: Sha256) {
     self.clientOpId = clientOpId
-    self.role = role
-    self.choice = choice
-    self.keepPerBot = keepPerBot
-    self.revision = revision
+    self.id = id
+    self.digest = digest
   }
 }
 
-/// Apply the inverse writes an apply returned, against the revision it left behind (single-use).
+/// Takes back the change with this id, once. The daemon holds what was there before.
 public struct EveryoneUndoRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public var revision: Int
-  public var writes: [SelectionWrite]
+  public var id: String
 
-  public init(clientOpId: ClientOpId, revision: Int, writes: [SelectionWrite]) {
+  public init(clientOpId: ClientOpId, id: String) {
     self.clientOpId = clientOpId
-    self.revision = revision
-    self.writes = writes
+    self.id = id
   }
 }
 

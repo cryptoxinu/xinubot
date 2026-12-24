@@ -5,7 +5,6 @@ import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
-import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -23,11 +22,12 @@ import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
 import { ScriptedProvider, type Turn } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { shipped } from './shipped.ts';
+import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
-const ACCOUNT = 'acc_00000000000000000000000000';
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
 const KEY = 'provider.fake';
+const keyOf = (id: string): string => `provider.${id.toLowerCase()}`;
 
 /** An answer of one block that pauses in the middle, in the words of the wire, until the clock of the model has moved. */
 export const inTwoHalves = (first: string, second: string): Turn => {
@@ -94,6 +94,8 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule) => DaemonModule;
+    /** More sign-ins than the one of `fake`, whose model is `main`. */
+    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
@@ -103,16 +105,27 @@ export async function wholeDaemon(
   const clock = systemClock;
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const more = o.signIns ?? [];
+  const known = more.map((s) => ({
+    ...{ ...main, provider: s.slug, model: s.model, capabilities: s.capabilities ?? ['cache' as const] },
+  }));
   const script = new ScriptedProvider(
-    { models: [{ provider: 'fake', ...main, capabilities: ['cache'] }], turns },
+    { models: [{ provider: 'fake', ...main, capabilities: ['cache'] }, ...known], turns },
     clock,
   );
   const server = await wireServer(t, {
-    ...{ script, clock: o.modelClock ?? clock, provider: { anthropic: 'fake' } },
+    ...{
+      script,
+      clock: o.modelClock ?? clock,
+      provider: { ...Object.fromEntries(more.map((s) => [s.wire, s.slug])), anthropic: 'fake' },
+    },
   });
   const mac = new FakeHelper({
     fixtures: {},
-    secrets: { [KEY]: 'a-key-of-the-test' },
+    secrets: {
+      ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
+      [KEY]: 'a-key-of-the-test',
+    },
   });
   let link!: HelperLink;
 
@@ -159,27 +172,15 @@ export async function wholeDaemon(
 
   store.tx((tx) => {
     const at = clock.now();
-    const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
-    const provider = {
-      ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
-      models: [{ ...model, capabilities: ['cache'], efforts: [] }],
+    const first: Omit<SignIn, 'baseUrl' | 'keyName'> = {
+      ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
     };
-    tx.prepare(
-      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-    ).run([ACCOUNT, JSON.stringify({ provider })]);
-    const value = {
-      ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
-      ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
-    };
-    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at });
+    for (const s of [first, ...more]) {
+      const keyName = s === first ? KEY : keyOf(s.id);
+      putSignIn(tx, { ...s, baseUrl: server.baseUrl(s.wire), keyName, store: () => store, clock });
+    }
     for (const key of ['day', 'month'])
       signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
-    new PriceBook(() => store, clock).put(tx, {
-      ...NO_PRICE,
-      ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
-      ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
-    });
   });
 
   const phone = await new ScriptedClients(t, { port, clock })

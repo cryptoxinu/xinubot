@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { ModelRef } from '../models/types.ts';
@@ -44,10 +45,11 @@ type Role = (typeof ROLES)[number];
  * The models that the owner's provider entries give a role, those of one space when it is named, oldest entry first. The first `primary` one talks; those of
  * other providers take over when it fails, then the `background` ones.
  */
-export function modelsInForce(store: Store, space?: string): BotModel | null {
+export const modelsInForce = (store: Store, space?: string): BotModel | null =>
+  store.readTx((r) => modelsSetUp(r, space));
+export function modelsSetUp(r: Reader, space?: string): BotModel | null {
   // An entry that the owner did not sign names no model (SH-14).
-  const entries = store
-    .readTx((r) => itemsInForce(r, 'provider_entry'))
+  const entries = itemsInForce(r, 'provider_entry')
     .filter((e) => e.trust === 'in_force' && (space === undefined || e.key.startsWith(`${space}/`)))
     .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
   const found: Record<Role, ModelRef[]> = { primary: [], writing: [], background: [] };

@@ -5,83 +5,83 @@ import type { Resolved } from '../../src/model-control/types.ts';
 import type { ModelRef } from '../../src/models/types.ts';
 import type { PromptSources } from '../../src/prompt/types.ts';
 import type { Store } from '../../src/store/index.ts';
-import { modelResolver } from '../../src/runtime/resolve-models.ts';
+import { modelPicker } from '../../src/runtime/resolve-models.ts';
 
 const ref = (model: string, profile?: string): ModelRef => ({
-  provider: 'anthropic',
-  model,
+  ...{ provider: 'anthropic', model },
   ...(profile === undefined ? {} : { profile }),
 });
-
-/** A sources stub whose one bot has a configured primary, fallback and writing model. */
+/** One bot that is set up with a first model, one behind it, and one for writing. */
 const sources = (): PromptSources =>
   ({
     bot: () =>
       Promise.resolve({
-        soul: '',
-        voiceCard: '',
+        ...{ soul: '', voiceCard: '' },
         model: { primary: ref('sonnet'), fallback: [ref('haiku')], writing: ref('opus') },
       }),
   }) as unknown as PromptSources;
-
-/** A store whose `threads.model_choice` is whatever the test seeds. */
-const store = (modelChoice: string | null) => (): Store =>
-  ({
-    readTx: (fn: (r: unknown) => unknown) =>
-      fn({
-        prepare: () => ({ get: () => (modelChoice === null ? undefined : { model_choice: modelChoice }) }),
-      }),
-  }) as unknown as Store;
-
-/** A ModelChoice whose resolve returns a canned outcome, ignoring its input. */
-const choice = (resolved: Resolved): ModelChoice => ({ store: undefined as never, resolve: () => resolved });
-
-const scope = { bot: 'ada', threadId: 'thr_1', space: 'work' };
-
-test('resolve-models: an L40 "ok" choice replaces the bot-configured chain', async () => {
-  const resolved: Resolved = {
+const base: Resolved = {
+  ...{
     outcome: 'ok',
-    chain: [ref('opus', 'plan'), ref('sonnet', 'key')],
+    chain: [],
+    chosen: [],
+    role: 'talk',
     mode: 'fixed',
     from: 'thread',
-    why: 'the thread choice',
-  };
-  const resolve = modelResolver({
-    store: store(null),
-    sources,
-    control: () => null,
-    choice: () => choice(resolved),
+    why: '',
+    skipped: [],
+  },
+};
+/** A talk whose switch to the model for writing stands like this. */
+const store = (switched: string | null) => () =>
+  ({
+    readTx: (fn: (r: unknown) => unknown) =>
+      fn({ prepare: () => ({ get: () => ({ model_choice: switched }) }) }),
+  }) as unknown as Store;
+const pick = (found?: Partial<Resolved>, switched: string | null = null) =>
+  modelPicker({
+    ...{ store: store(switched), sources, control: () => null },
+    choice: () =>
+      found === undefined
+        ? null
+        : ({ resolve: () => ({ ...base, ...found }) } satisfies Pick<
+            ModelChoice,
+            'resolve'
+          > as unknown as ModelChoice),
   });
-  assert.deepEqual(await resolve('talk', scope), [ref('opus', 'plan'), ref('sonnet', 'key')]);
+const scope = { bot: 'ada', threadId: 'thr_1', space: 'work' };
+const [plan, key] = [ref('opus', 'plan'), ref('sonnet', 'key')];
+
+test('resolve-models: what was chosen is asked in its order, and only the first was meant', async () => {
+  const found = await pick({ chain: [plan, key], chosen: [plan] })('talk', scope);
+  assert.deepEqual(found, { chain: [plan, key], wanted: [plan] });
 });
 
-test('resolve-models: a "none" outcome falls back to the bot-configured chain', async () => {
-  const resolved: Resolved = { outcome: 'none', chain: [], mode: 'fixed', from: 'everyone', why: 'none set' };
-  const resolve = modelResolver({
-    store: store(null),
-    sources,
-    control: () => null,
-    choice: () => choice(resolved),
-  });
-  // No writing flag: primary then fallback, as bot config says.
-  assert.deepEqual(await resolve('talk', scope), [ref('sonnet'), ref('haiku')]);
+test('resolve-models: of those that take turns each was meant', async () => {
+  const found = await pick({ chain: [plan, key], chosen: [plan, key], mode: 'balanced' })('talk', scope);
+  assert.deepEqual(found.wanted, [plan, key]);
 });
 
-test('resolve-models: a "not_allowed" / "exhausted" choice also falls back (the bot stays alive)', async () => {
-  for (const outcome of ['not_allowed', 'exhausted'] as const) {
-    const resolved: Resolved = { outcome, chain: [], mode: 'fixed', from: 'thread', why: outcome };
-    const resolve = modelResolver({
-      store: store(null),
-      sources,
-      control: () => null,
-      choice: () => choice(resolved),
-    });
-    assert.deepEqual(await resolve('talk', scope), [ref('sonnet'), ref('haiku')], outcome);
+test('resolve-models: a choice that cannot be used now is not swapped for what the bot is set up with', async () => {
+  for (const outcome of ['not_allowed', 'exhausted'] as const)
+    assert.deepEqual((await pick({ outcome, chain: [plan], chosen: [plan] })('talk', scope)).chain, [plan]);
+});
+
+test('resolve-models: with nothing chosen, or without that part, the bot has what it is set up with', async () => {
+  for (const found of [undefined, { outcome: 'none' } as const]) {
+    const expected = { chain: [ref('sonnet'), ref('haiku')], wanted: [] };
+    assert.deepEqual(await pick(found)('talk', scope), expected);
   }
+  assert.deepEqual((await pick()('write_out', scope)).chain, [ref('opus'), ref('sonnet'), ref('haiku')]);
 });
 
-test('resolve-models: without the L40 port the writing flag still bumps talk to the writing model', async () => {
-  const resolve = modelResolver({ store: store('writing'), sources, control: () => null });
-  // writing flag → write_out → writing model first, then primary, then fallback.
-  assert.deepEqual(await resolve('talk', scope), [ref('opus'), ref('sonnet'), ref('haiku')]);
+test('resolve-models: for pictures only what was chosen for pictures', async () => {
+  assert.deepEqual((await pick({ chain: [plan], chosen: [plan] })('vision', scope)).chain, []);
+  const found = await pick({ chain: [key, plan], chosen: [key], role: 'vision' })('vision', scope);
+  assert.deepEqual(found, { chain: [key], wanted: [key] });
+});
+
+test('resolve-models: without that part the switch of a talk to the model for writing still counts', async () => {
+  const found = await pick(undefined, 'writing')('talk', scope);
+  assert.deepEqual(found.chain, [ref('opus'), ref('sonnet'), ref('haiku')]);
 });

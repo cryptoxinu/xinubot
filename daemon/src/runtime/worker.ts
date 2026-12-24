@@ -4,6 +4,7 @@ import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
+import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
@@ -17,7 +18,7 @@ import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } fr
 import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
-import type { ResolveModels } from './resolve-models.ts';
+import type { PickModels, Picked } from './resolve-models.ts';
 import { runtimes } from './runtimes.ts';
 import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
@@ -34,7 +35,9 @@ export interface WorkerParts extends OpeningParts {
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
   deltas: () => DeltaSink | null;
-  resolveModels: ResolveModels;
+  pickModels: PickModels;
+  /** Tells the owner when another model answers than theirs. */
+  choice: () => ModelChoice | null;
   newId: (p: IdPrefix) => string;
 }
 
@@ -68,12 +71,13 @@ export class Worker implements RunWorker {
 
   async #execute(ctx: RunContext, screen: Screen | null): Promise<RunOutcome> {
     const { run } = ctx;
-    const { contexts, need, whyOff, resolveModels, executor, clock, log } = this.#p;
+    const { contexts, need, whyOff, pickModels, executor, clock, log } = this.#p;
     const make = runtimes.get(run.lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    const chain = await resolveModels('talk', run);
+    const [talk, vision] = [await pickModels('talk', run), await pickModels('vision', run)];
+    const { chain } = talk;
 
     let session = await this.#session(ctx);
     const history = await contexts.load(session, run.id).catch(async (e: unknown) => {
@@ -99,6 +103,7 @@ export class Worker implements RunWorker {
       await runtime.start({
         ...{ threadId: run.threadId, sessionId: session.id, bot: run.bot, space: run.space },
         ...{ prefix: session.prefix, history, chain, tools },
+        ...(vision.chain.length === 0 ? {} : { vision: vision.chain }),
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
       let begun = tail?.runId === run.id;
@@ -112,7 +117,7 @@ export class Worker implements RunWorker {
           look: () => reader.look(),
           take: (t) => reader.take(t),
         });
-        const end = await this.#show(turn, screen, progress);
+        const end = await this.#show(turn, screen, progress, (e) => this.#answered(ctx, e, { talk, vision }));
         if (end.type === 'waiting')
           return { state: 'needs_owner', needs: end.needs, ref: end.ref, until: end.expiresAt };
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
@@ -135,6 +140,7 @@ export class Worker implements RunWorker {
     turn: AsyncIterable<RuntimeEvent>,
     screen: Screen | null,
     progress: Progress,
+    answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => void,
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
     for await (const e of turn) {
@@ -149,6 +155,9 @@ export class Worker implements RunWorker {
           break;
         case 'answer':
           screen?.end();
+          break;
+        case 'answered':
+          answered(e);
           break;
         case 'tool':
           if (e.phase === 'started') {
@@ -168,6 +177,22 @@ export class Worker implements RunWorker {
       }
     }
     throw new XinuError('provider_error', 'the turn had no end');
+  }
+
+  /** The owner of a talk reads when it was not the model that they chose. The answer stands, whatever becomes of that. */
+  #answered(
+    ctx: RunContext,
+    { ref, passed, seen }: Extract<RuntimeEvent, { type: 'answered' }>,
+    { talk, vision }: { talk: Picked; vision: Picked },
+  ): void {
+    if (!ctx.run.attended) return;
+    const { wanted } = seen && vision.wanted.length > 0 ? vision : talk;
+    try {
+      this.#p.choice()?.answered(ctx, { ref, wanted, passed });
+    } catch (e) {
+      if (e instanceof LeaseLost || ctx.signal.aborted) throw e;
+      this.#p.log().error('runtime.stand_in', e, { run: ctx.run.id });
+    }
   }
 
   /** How a run ends that could not do its work. The owner of an attended one reads why. */

@@ -1,6 +1,6 @@
 import type { ErrorBody, Needs } from '@xinu/proto';
 import type { RunContext } from '../engine/types.ts';
-import type { ModelRef, TokenUsage } from '../models/types.ts';
+import type { ModelRef, Skipped, TokenUsage } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolExecutor } from '../tools/types.ts';
@@ -16,6 +16,8 @@ export interface SessionSpec {
   /** Each part says what it is and which labels it has; a runtime sends nothing that has none. */
   history: Entry[];
   chain: ModelRef[];
+  /** Asked first when the request shows a picture. */
+  vision?: ModelRef[];
   tools: ToolExecutor;
 }
 export interface SessionHandle {
@@ -47,6 +49,11 @@ export type RuntimeEvent =
   | { type: 'restart' }
   /** The present answer is complete and kept. The next text belongs to another one. */
   | { type: 'answer' }
+  /**
+   * Who has made the step that was just kept. `passed`: those before it that did not, and why. `seen`: the request showed
+   * a picture.
+   */
+  | { type: 'answered'; ref: ModelRef; passed: Skipped[]; seen: boolean }
   | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
   /** `ref` becomes `runs.wait_ref`: the step, or the draft for `draft_review`. */
