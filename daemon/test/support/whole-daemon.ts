@@ -100,6 +100,8 @@ export async function wholeDaemon(
     secrets?: Record<string, string>;
     /** The module of this name throws when it starts to work. */
     broken?: string;
+    /** The module of this name is not there. */
+    without?: string;
   } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
@@ -144,9 +146,9 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link).map((e) =>
-        e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e,
-      ),
+      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+        .filter((e) => e.module.name !== o.without)
+        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],
     steps: {

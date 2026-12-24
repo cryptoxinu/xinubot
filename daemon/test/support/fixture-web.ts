@@ -36,6 +36,8 @@ export interface FixtureWeb {
   set(path: string, b: Behaviour): void;
   hits(path?: string): number;
   asked: Asked[];
+  /** The status that this request got. */
+  answered(one: Asked): number | undefined;
   close(): Promise<void>;
 }
 
@@ -83,6 +85,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   const behaviours = new Map<string, Behaviour>();
   const asked: Asked[] = [];
+  const statuses = new WeakMap<Asked, number>();
   const sockets = new Set<Socket>();
 
   const server = createServer({ key, cert }, (req, res) => {
@@ -101,10 +104,10 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
         .map((k) => behaviours.get(k))
         .find((x) => x !== undefined);
       const n = asked.filter((x) => x.host === host && x.path.replace(/[?#].*$/, '') === plain).length;
-      answer(
-        res,
-        b === undefined ? { status: 404, body: 'not here' } : typeof b === 'function' ? b(n, one) : b,
-      );
+      const said =
+        b === undefined ? { status: 404, body: 'not here' } : typeof b === 'function' ? b(n, one) : b;
+      statuses.set(one, said.status ?? 200);
+      answer(res, said);
     });
   });
   server.on('connection', (s) => {
@@ -118,6 +121,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
   let closed = false;
   const web: FixtureWeb = {
     ...{ net, ca: cert, asked, url: (host, path) => `https://${host}${path}` },
+    answered: (one) => statuses.get(one),
     set: (path, b) => void behaviours.set(path, b),
     hits: (path) =>
       asked.filter((a) => {
