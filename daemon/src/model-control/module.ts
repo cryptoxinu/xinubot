@@ -55,12 +55,15 @@ export interface OrderDeps {
  * The one `ChainOrder` installed on L04. Because the seam is told neither role nor scope, it reads one global mode:
  * Balanced when the owner has set any `everyone`-level choice to `balanced`, Fixed otherwise. The predicate is read on
  * every request, so turning the global Balanced switch on or off takes effect from the next request without a restart.
+ *
+ * `store` is an accessor, not a `SelectionStore`, so the store is built on first request and never while wiring (where
+ * reading `h.store` throws). `orderChain` only installs this closure; the store is not touched until the first turn.
  */
-export function chosenOrder(store: SelectionStore, deps: OrderDeps): ChainOrder {
+export function chosenOrder(store: () => SelectionStore, deps: OrderDeps): ChainOrder {
   const fixed = fixedOrder(deps);
   const balanced = balancedOrder(deps);
   const globalBalanced = (): boolean =>
-    ROLES.some((role) => store.read({ kind: 'everyone', role })?.mode === 'balanced');
+    ROLES.some((role) => store().read({ kind: 'everyone', role })?.mode === 'balanced');
   return (chain, req) => (globalBalanced() ? balanced : fixed)(chain, req);
 }
 
@@ -91,7 +94,7 @@ export function modelControlModule(): DaemonModule {
       // provides `modelControl`, which is exactly "off when modelControl is absent" (R-137).
       h.extend('modelControl', (mc) => {
         mc.orderChain(
-          chosenOrder(store(), { profiles: () => mc.profiles(), choices: (c, p) => mc.choices(c, p) }),
+          chosenOrder(store, { profiles: () => mc.profiles(), choices: (c, p) => mc.choices(c, p) }),
         );
       });
 

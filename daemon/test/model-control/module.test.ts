@@ -24,7 +24,7 @@ function deps(): OrderDeps {
 }
 
 const run = (store: InMemorySelectionStore): readonly ModelRef[] => {
-  const out = chosenOrder(store, deps())([ref('small'), ref('big')], { policy });
+  const out = chosenOrder(() => store, deps())([ref('small'), ref('big')], { policy });
   return 'refs' in out ? out.refs : out;
 };
 
