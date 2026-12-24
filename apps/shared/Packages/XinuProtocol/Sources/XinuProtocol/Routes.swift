@@ -524,6 +524,107 @@ public struct MessageRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct ViewQuery: Codable, Sendable, Equatable {
+  public var rev: Int?
+
+  public init(rev: Int? = nil) {
+    self.rev = rev
+  }
+}
+
+public struct ViewAnswer: Codable, Sendable, Equatable {
+  public var view: KitView
+  public var cardId: CardId
+  public var state: JSONValue?
+  public var changed: ViewLastChange?
+
+  public init(view: KitView, cardId: CardId, state: JSONValue? = nil, changed: ViewLastChange? = nil) {
+    self.view = view
+    self.cardId = cardId
+    self.state = state
+    self.changed = changed
+  }
+}
+
+/// The last change, when the bot made it: the foot of the card offers to undo it.
+public struct ViewLastChange: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var line: String
+
+  public init(at: Millis, line: String) {
+    self.at = at
+    self.line = line
+  }
+}
+
+/// A tap whose action is a step or a question. A change of the view itself never leaves the app.
+public struct ViewActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var rev: Int
+  public var action: ViewActionId
+  public var row: RowId?
+  public var values: JSONValue?
+  public var digest: Sha256?
+
+  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, row: RowId? = nil, values: JSONValue? = nil, digest: Sha256? = nil) {
+    self.clientOpId = clientOpId
+    self.rev = rev
+    self.action = action
+    self.row = row
+    self.values = values
+    self.digest = digest
+  }
+}
+
+/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+public struct ViewActAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId?
+  public var runId: RunId?
+  public var seq: Int?
+  public var held: ViewHeld?
+
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+    self.messageId = messageId
+    self.runId = runId
+    self.seq = seq
+    self.held = held
+  }
+}
+
+public struct ViewHeld: Codable, Sendable, Equatable {
+  public var why: Why
+  public var until: Millis?
+
+  public init(why: Why, until: Millis? = nil) {
+    self.why = why
+    self.until = until
+  }
+
+  public enum Why: OpenEnum {
+    case atWork
+    case tooMany
+    case unknown(String)
+
+    public static let known: [Self] = [.atWork, .tooMany]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "at_work": self = .atWork
+      case "too_many": self = .tooMany
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .atWork: "at_work"
+      case .tooMany: "too_many"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct MessageAccepted: Codable, Sendable, Equatable {
   public var messageId: MessageId
   public var runId: RunId
@@ -1346,7 +1447,7 @@ public struct RecordRemove: Codable, Sendable, Equatable {
   }
 }
 
-public enum RecordEdit: Codable, Sendable, Equatable {
+public indirect enum RecordEdit: Codable, Sendable, Equatable {
   case upsert(RecordUpsert)
   case remove(RecordRemove)
   case unknown(String, JSONValue)
@@ -1392,7 +1493,7 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-public enum WikiPageRequest: Codable, Sendable, Equatable {
+public indirect enum WikiPageRequest: Codable, Sendable, Equatable {
   case person(WikiPersonPage)
   case company(WikiCompanyPage)
   case project(WikiProjectPage)
@@ -1798,8 +1899,9 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var can: ConnectionCan
   public var canAdd: [String]?
   public var parts: [ConnectionPart]?
+  public var on: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -1816,6 +1918,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.can = can
     self.canAdd = canAdd
     self.parts = parts
+    self.on = on
   }
 
   public enum Words: OpenEnum {
@@ -1897,6 +2000,154 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   }
 }
 
+public struct ServicePart: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var can: ConnectionCan
+
+  public init(id: String, name: String, can: ConnectionCan) {
+    self.id = id
+    self.name = name
+    self.can = can
+  }
+}
+
+/// One value that the owner types for a service with a key.
+public struct ServiceEntry: Codable, Sendable, Equatable {
+  public var name: String
+  public var label: String
+  public var secret: Bool
+  public var `default`: String?
+  public var optional: Bool?
+
+  public init(name: String, label: String, secret: Bool, `default`: String? = nil, optional: Bool? = nil) {
+    self.name = name
+    self.label = label
+    self.secret = secret
+    self.`default` = `default`
+    self.optional = optional
+  }
+}
+
+/// One sentence and one button. text: what is copied there, or the request to an administrator.
+public struct GuideStep: Codable, Sendable, Equatable {
+  public var say: String
+  public var kind: Kind
+  public var url: String?
+  public var text: String?
+  public var entry: String?
+  public var secret: Bool?
+  public var fromFile: FromFile?
+  public var key: String?
+
+  public init(say: String, kind: Kind, url: String? = nil, text: String? = nil, entry: String? = nil, secret: Bool? = nil, fromFile: FromFile? = nil, key: String? = nil) {
+    self.say = say
+    self.kind = kind
+    self.url = url
+    self.text = text
+    self.entry = entry
+    self.secret = secret
+    self.fromFile = fromFile
+    self.key = key
+  }
+
+  public enum Kind: OpenEnum {
+    case open
+    case copy
+    case enter
+    case check
+    case sign
+    case admin
+    case unknown(String)
+
+    public static let known: [Self] = [.open, .copy, .enter, .check, .sign, .admin]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "open": self = .open
+      case "copy": self = .copy
+      case "enter": self = .enter
+      case "check": self = .check
+      case "sign": self = .sign
+      case "admin": self = .admin
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .open: "open"
+      case .copy: "copy"
+      case .enter: "enter"
+      case .check: "check"
+      case .sign: "sign"
+      case .admin: "admin"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum FromFile: OpenEnum {
+    case googleClientJson
+    case unknown(String)
+
+    public static let known: [Self] = [.googleClientJson]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "google_client_json": self = .googleClientJson
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .googleClientJson: "google_client_json"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A set-up that is done once. It holds nothing of any account.
+public struct ServiceGuide: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var ownedBy: OwnedBy
+  public var steps: [GuideStep]
+
+  public init(id: String, name: String, ownedBy: OwnedBy, steps: [GuideStep]) {
+    self.id = id
+    self.name = name
+    self.ownedBy = ownedBy
+    self.steps = steps
+  }
+
+  public enum OwnedBy: OpenEnum {
+    case personalAccount
+    case organisation
+    case unknown(String)
+
+    public static let known: [Self] = [.personalAccount, .organisation]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "personal_account": self = .personalAccount
+      case "organisation": self = .organisation
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .personalAccount: "personal_account"
+      case .organisation: "organisation"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct ServiceView: Codable, Sendable, Equatable {
   public var id: String
   public var name: String
@@ -1909,8 +2160,15 @@ public struct ServiceView: Codable, Sendable, Equatable {
   public var signInLasts: Int?
   public var available: Bool
   public var note: String?
+  public var signIn: SignIn?
+  public var redirect: Redirect?
+  public var can: ConnectionCan?
+  public var parts: [ServicePart]?
+  public var entries: [ServiceEntry]?
+  public var keyPage: String?
+  public var guide: ServiceGuide?
 
-  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil) {
+  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil) {
     self.id = id
     self.name = name
     self.aliases = aliases
@@ -1922,6 +2180,13 @@ public struct ServiceView: Codable, Sendable, Equatable {
     self.signInLasts = signInLasts
     self.available = available
     self.note = note
+    self.signIn = signIn
+    self.redirect = redirect
+    self.can = can
+    self.parts = parts
+    self.entries = entries
+    self.keyPage = keyPage
+    self.guide = guide
   }
 
   public enum Setup: OpenEnum {
@@ -1946,6 +2211,66 @@ public struct ServiceView: Codable, Sendable, Equatable {
       case .none: "none"
       case .once: "once"
       case .done: "done"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum SignIn: OpenEnum {
+    case oauth
+    case key
+    case code
+    case macPermission
+    case liveView
+    case none
+    case unknown(String)
+
+    public static let known: [Self] = [.oauth, .key, .code, .macPermission, .liveView, .none]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "oauth": self = .oauth
+      case "key": self = .key
+      case "code": self = .code
+      case "mac_permission": self = .macPermission
+      case "live_view": self = .liveView
+      case "none": self = .none
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .oauth: "oauth"
+      case .key: "key"
+      case .code: "code"
+      case .macPermission: "mac_permission"
+      case .liveView: "live_view"
+      case .none: "none"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Redirect: OpenEnum {
+    case appScheme
+    case loopback
+    case unknown(String)
+
+    public static let known: [Self] = [.appScheme, .loopback]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "app_scheme": self = .appScheme
+      case "loopback": self = .loopback
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .appScheme: "app_scheme"
+      case .loopback: "loopback"
       case .unknown(let value): value
       }
     }
@@ -2043,7 +2368,7 @@ public struct LoopbackRedirect: Codable, Sendable, Equatable {
   }
 }
 
-public enum Redirect: Codable, Sendable, Equatable {
+public indirect enum Redirect: Codable, Sendable, Equatable {
   case appScheme(AppSchemeRedirect)
   case loopback(LoopbackRedirect)
   case unknown(String, JSONValue)
@@ -2776,6 +3101,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/cards/{id}/answer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/notify", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/views/{id}/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),

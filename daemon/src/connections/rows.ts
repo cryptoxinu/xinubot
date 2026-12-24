@@ -1,0 +1,123 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
+import type { Row, Tx } from '../store/index.ts';
+import type { Account, ConnectionState } from './types.ts';
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function accountOf(r: Row): Account {
+  const config = JSON.parse(String(r['config'])) as JsonObject;
+  const c = config['connection'];
+  // Rows of other parts, and of tests, may say less than ours do.
+  const own = isObject(c) && typeof c['service'] === 'string' && typeof c['inForce'] === 'number';
+  return {
+    ...{ id: String(r['id']), space: String(r['space']), kind: String(r['kind']), label: String(r['label']) },
+    ...{ state: String(r['state']) as Account['state'], paused: r['paused'] === 1 },
+    identityKey: r['identity_key'] === null ? null : String(r['identity_key']),
+    ...{ binding: Number(r['binding']), generation: Number(r['generation']), rev: Number(r['rev']) },
+    ...{ config, connection: own ? (c as unknown as ConnectionState) : null },
+  };
+}
+
+export function findRow(r: Reader, id: string): Account | null {
+  const row = r.prepare('SELECT * FROM accounts WHERE id = ?').get([id]);
+  return row === undefined ? null : accountOf(row);
+}
+export function rowOf(r: Reader, id: string): Account {
+  return findRow(r, id) ?? gone();
+}
+export const gone = (): never => {
+  throw new XinuError('not_found', 'there is no such account');
+};
+export const allRows = (r: Reader): Account[] =>
+  r.prepare('SELECT * FROM accounts ORDER BY id').all([]).map(accountOf);
+/** The rows of the parts of this suite. */
+export const partRows = (r: Reader, suite: string): Account[] =>
+  r
+    .prepare("SELECT * FROM accounts WHERE json_extract(config, '$.connection.suite') = ? ORDER BY id")
+    .all([suite])
+    .map(accountOf);
+/** The row that holds the bundle and the identity: that of the suite, or its own. */
+export function rootOf(r: Reader, a: Account): Account {
+  const suite = a.connection?.suite;
+  return suite === undefined ? a : rowOf(r, suite);
+}
+export const isRoot = (a: Account): boolean => a.connection?.suite === undefined;
+export function holderOf(r: Reader, identity: string): Account | null {
+  const row = r.prepare('SELECT * FROM accounts WHERE identity_key = ?').get([identity]);
+  return row === undefined ? null : accountOf(row);
+}
+
+/** The state of our part of a row. For one that somebody else made, one is begun. */
+export const stateOf = (a: Account): ConnectionState =>
+  a.connection ?? { service: a.kind, inForce: a.state === 'ok' ? 1 : 0, since: 0, deadlines: [] };
+
+export type RowPatch = Partial<
+  Pick<Account, 'space' | 'label' | 'state' | 'paused' | 'identityKey' | 'binding'>
+> & {
+  /** Raises `generation`: every answer that is still on its way is dropped then. */
+  ends?: true;
+  connection?: { [K in keyof ConnectionState]?: ConnectionState[K] | undefined };
+};
+
+/**
+ * The only way in which a row changes. Each change raises `rev` and is told in the same transaction, so that the other
+ * app reads it again (rule 28).
+ */
+export function changeRow(t: Tx, clock: Clock, id: string, p: RowPatch): Account {
+  const before = rowOf(t, id);
+  const { connection = {}, ends, ...columns } = p;
+  const state = { ...stateOf(before), ...connection } as ConnectionState & Record<string, unknown>;
+  for (const [k, v] of Object.entries(state)) if (v === undefined) delete state[k];
+  if (columns.state !== undefined && columns.state !== before.state) state.since = clock.now();
+  // A name at the service is a text from outside.
+  if (typeof connection.shown === 'string') state.shown = t.clean(connection.shown);
+  const after: Account = {
+    ...{ ...before, ...columns, connection: state, rev: before.rev + 1 },
+    generation: before.generation + (ends === true ? 1 : 0),
+    config: { ...before.config, connection: state as unknown as JsonObject },
+  };
+  t.prepare(
+    `UPDATE accounts SET space = ?, label = ?, state = ?, paused = ?, identity_key = ?, binding = ?, generation = ?,
+       rev = ?, config = ? WHERE id = ?`,
+  ).run([
+    ...[after.space, t.clean(after.label), after.state, after.paused ? 1 : 0, after.identityKey],
+    ...[after.binding, after.generation, after.rev, JSON.stringify(after.config), id],
+  ]);
+  t.append({ type: 'connection.changed', payload: { accountId: id, rev: after.rev } });
+  const word = healthWord(after);
+  if (word !== healthWord(before) && after.state !== 'removing')
+    t.append({ type: 'health.changed', payload: { component: `connection:${id}`, state: word } });
+  return after;
+}
+const healthWord = (a: Account): string =>
+  a.state === 'ok' ? (a.connection?.reason === undefined ? 'ok' : 'degraded') : a.state;
+
+export function insertRow(
+  t: Tx,
+  clock: Clock,
+  a: Pick<Account, 'id' | 'space' | 'kind' | 'label'> & { config: JsonObject; connection: ConnectionState },
+): Account {
+  const config = { ...a.config, connection: a.connection as unknown as JsonObject };
+  t.prepare(
+    `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+     VALUES (?, ?, ?, ?, 'needs_sign_in', 0, 1, 1, 1, ?, ?)`,
+  ).run([a.id, a.space, a.kind, t.clean(a.label), JSON.stringify(config), clock.now()]);
+  t.append({ type: 'connection.changed', payload: { accountId: a.id, rev: 1 } });
+  return rowOf(t, a.id);
+}
+
+export function deleteRow(t: Tx, a: Account): void {
+  t.prepare('DELETE FROM cursors WHERE account_id = ?').run([a.id]);
+  t.prepare('DELETE FROM accounts WHERE id = ?').run([a.id]);
+  // An app that hears of a row which is not in the list any more takes it out of its own.
+  t.append({ type: 'connection.changed', payload: { accountId: a.id, rev: a.rev + 1 } });
+}
+
+/** The generations under which something began (rule 46). */
+export type Stamp = ReadonlyMap<string, number>;
+export const stampOf = (rows: readonly Account[]): Stamp => new Map(rows.map((a) => [a.id, a.generation]));
+export const stillHolds = (r: Reader, s: Stamp): boolean =>
+  [...s].every(([id, generation]) => findRow(r, id)?.generation === generation);

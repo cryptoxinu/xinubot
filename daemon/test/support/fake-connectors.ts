@@ -1,0 +1,219 @@
+import { googleGuide } from '../../src/connections/guides/google.ts';
+import { microsoftGuide } from '../../src/connections/guides/microsoft.ts';
+import { SLACK_LASTS_DAYS, slackGuide, slackRequest } from '../../src/connections/guides/slack.ts';
+import { ConnectionError } from '../../src/connections/oauth.ts';
+import { registerConnection, registerGuide, registerSuite } from '../../src/connections/registry.ts';
+import { googleSuite } from '../../src/connections/suites/google.ts';
+import { microsoftSuite } from '../../src/connections/suites/microsoft.ts';
+import type { Account, AskService, ConnectionDescriptor, Credentials } from '../../src/connections/types.ts';
+import { XinuError } from '../../src/errors.ts';
+import { APP_CALLBACK, MCP } from './fake-auth/profiles.ts';
+
+/** What the stand-ins of connectors were called for, in order. */
+export interface Told {
+  what: 'catch_up' | 'stop' | 'forget';
+  service: string;
+  account: string;
+}
+
+/** Held by a connector that ends something, catches up, or proves that it works. */
+export interface Waits {
+  stop: () => Promise<void>;
+  catchUp: () => Promise<void>;
+  proof: () => Promise<void>;
+}
+
+const reading = async (
+  ask: AskService,
+  c: Credentials,
+  id: string,
+  scope?: string,
+): Promise<{ id: string; email: string; newest: string }> => {
+  const { status, body } = await ask({
+    url: `https://api.example.com/${id}${scope === undefined ? '' : `?scope=${scope}`}`,
+    headers: { authorization: `Bearer ${await c.token()}` },
+  });
+  if (status === 401) throw new ConnectionError('expired');
+  if (status === 403) throw new ConnectionError('more_access_needed');
+  if (status !== 200) throw new ConnectionError('server_unreachable');
+  return body as { id: string; email: string; newest: string };
+};
+const met = async (fn: () => Promise<unknown>): Promise<ConnectionError['reason'] | null> => {
+  try {
+    await fn();
+    return null;
+  } catch (e) {
+    if (e instanceof ConnectionError) return e.reason;
+    if (e instanceof XinuError) return 'server_unreachable';
+    throw e;
+  }
+};
+
+/**
+ * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
+ * a directory, and three that take a key. Each brings one descriptor and nothing else.
+ */
+export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; waits: Waits }): void {
+  /** The parts that every descriptor of this test shares. */
+  const common = (id: string, service: string, ask: AskService, scope?: string) =>
+    ({
+      route: 'built_in',
+      proof: async (_a: Account, c: Credentials) => {
+        await waits.proof();
+        const { email, newest } = await reading(ask, c, id, scope);
+        return { account: email, item: newest };
+      },
+      health: (_a: Account, c: Credentials) => met(() => reading(ask, c, id, scope)),
+      async catchUp(a: Account) {
+        told.push({ what: 'catch_up', service, account: a.id });
+        await waits.catchUp();
+      },
+      async stop(a: Account) {
+        told.push({ what: 'stop', service, account: a.id });
+        await waits.stop();
+      },
+      forget(a: Account) {
+        told.push({ what: 'forget', service, account: a.id });
+        return Promise.resolve();
+      },
+    }) as const;
+  const part = (
+    suite: 'google' | 'microsoft',
+    name: string,
+    kind: string,
+    ask: AskService,
+  ): ConnectionDescriptor => {
+    const [id, scope] = [`${suite}_${name.toLowerCase()}`, `${name.toLowerCase()}.read`];
+    return {
+      ...common(suite, id, ask, scope),
+      ...{ id, name, suite, group: 'mail', accountKind: kind, signIn: 'oauth', redirect: 'loopback' },
+      can: { reads: [`Read and search ${name.toLowerCase()}`], asks: [`Change ${name.toLowerCase()}`] },
+      oauth: (_a, use) => ({
+        scopes: [scope, ...(use === 'read_write' ? [`${name.toLowerCase()}.write`] : [])],
+      }),
+      async granted(_a, c, scopes) {
+        if (scopes !== null) return scopes.includes(scope) ? 'yes' : 'no';
+        const said = await met(() => reading(ask, c, suite, scope));
+        return said === null ? 'yes' : said === 'more_access_needed' ? 'no' : 'unknown';
+      },
+    };
+  };
+  const ofMcp = (
+    id: string,
+    name: string,
+    own: boolean,
+    ask: AskService,
+    at = own ? MCP.own : MCP.open,
+  ): ConnectionDescriptor => ({
+    ...common(id, id.replaceAll('-', '_'), ask),
+    ...{
+      id: id.replaceAll('-', '_'),
+      name,
+      group: 'files',
+      accountKind: 'mcp',
+      route: 'mcp',
+      signIn: 'oauth',
+    },
+    ...{ redirect: 'app_scheme', can: { reads: ['Read your notes'], asks: ['Change a note'] } },
+    ...{ removeBy: 'open its settings.', ...(own ? { registration: 'own_app' } : {}) },
+    oauth: () => ({
+      ...{ issuer: at, issAdvertised: true, appCallback: APP_CALLBACK, scopes: ['notes'] },
+      ...{
+        client: { kind: own ? ('own_app' as const) : ('dynamic' as const) },
+        resource: 'https://notes.example.com',
+      },
+    }),
+    identity: () => Promise.resolve(null),
+    async revoke(_a, c) {
+      await ask({ url: `${at}/revoke`, form: { token: await c.token() } });
+    },
+  });
+  const byKey = (
+    ask: AskService,
+    more: Partial<ConnectionDescriptor> & { id: string; name: string },
+  ): ConnectionDescriptor => {
+    const me = async (c: Credentials): Promise<{ id: string; email: string; newest: string }> => {
+      const { status, body } = await ask({
+        url: 'https://key.example.com/me',
+        headers: {
+          authorization: `Bearer ${c.entry(more.entries === undefined ? 'key' : 'password') ?? ''}`,
+        },
+      });
+      if (status === 401) throw new ConnectionError('expired');
+      if (status !== 200) throw new ConnectionError('server_unreachable');
+      return body as { id: string; email: string; newest: string };
+    };
+    return {
+      ...common('key', more.id, ask),
+      ...{ group: 'chat', accountKind: 'mcp', signIn: 'key', keyPage: 'https://key.example.com/keys' },
+      ...{ can: { reads: ['Read your lists'], asks: ['Add to a list'] }, removeBy: 'delete the key there.' },
+      async identity(_a, c) {
+        const { id, email } = await me(c);
+        return { service: more.id, principal: id, shown: email };
+      },
+      proof: async (_a, c) => {
+        const { email, newest } = await me(c);
+        return { account: email, item: newest };
+      },
+      health: (_a, c) => met(() => me(c)),
+      ...more,
+    };
+  };
+
+  registerSuite(googleSuite(() => ask));
+  registerSuite(microsoftSuite());
+  registerGuide(googleGuide);
+  registerGuide(microsoftGuide);
+  registerGuide(slackGuide(['channels:history']));
+  registerGuide({
+    ...{ id: 'own_app', name: 'Own notes', ownedBy: 'organisation', serves: 'one_account' },
+    ...{ minutes: 3, place: 'its settings' },
+    steps: [
+      { kind: 'enter', entry: 'client_id', secret: false, say: 'Paste the ID.' },
+      { kind: 'check', run: 'registration', say: 'Looking.' },
+    ],
+  });
+  for (const [suite, names] of [
+    ['google', ['Mail', 'Calendar', 'Files']],
+    ['microsoft', ['Mail', 'Calendar']],
+  ] as const)
+    for (const name of names)
+      registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
+  registerConnection({
+    ...common('slack', 'slack', ask),
+    ...{ id: 'slack', name: 'Slack', group: 'chat', accountKind: 'slack', signIn: 'oauth' },
+    ...{ redirect: 'loopback', registration: 'slack', removeBy: 'open your apps in Slack.' },
+    signInLasts: { days: SLACK_LASTS_DAYS, counted: 'from_last_renewal' },
+    can: { reads: ['Read your channels'], asks: ['Post a message'] },
+    oauth: () => slackRequest(['channels:history']),
+    async identity(_a, c) {
+      const { id, email } = await reading(ask, c, 'slack');
+      return { service: 'slack', principal: id, shown: email };
+    },
+    async revoke(_a, c) {
+      await ask({
+        ...{ url: 'https://slack.com/api/auth.revoke', method: 'POST' },
+        headers: { authorization: `Bearer ${await c.token()}` },
+      });
+    },
+  });
+  registerConnection(ofMcp('mcp-open', 'Notes', false, ask));
+  registerConnection(ofMcp('mcp-own-app', 'Own notes', true, ask));
+  registerConnection(byKey(ask, { id: 'lists', name: 'Lists' }));
+  registerConnection(byKey(ask, { id: 'maker', name: 'A maker of models', group: 'models' }));
+  registerConnection(
+    byKey(ask, {
+      ...{ id: 'imap', name: 'Other mail', group: 'mail', accountKind: 'mail' },
+      entries: [
+        { name: 'address', label: 'Address', secret: false },
+        { name: 'password', label: 'App password', secret: true },
+        { name: 'server', label: 'Server', secret: false, default: 'imap.example.com' },
+      ],
+      async identity(_a, c) {
+        const login = c.entry('address') ?? '';
+        await Promise.resolve();
+        return { service: 'imap', tenant: c.entry('server') ?? '', principal: login, shown: login };
+      },
+    }),
+  );
+}
