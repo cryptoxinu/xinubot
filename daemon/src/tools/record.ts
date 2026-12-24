@@ -108,7 +108,9 @@ export class StepRecords {
     const { out, flags } = this.#cleaned(at, op, given);
     const origin = (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin;
     const long =
-      textLength(out.content) > MAX_RESULT_CHARS ? new TextEncoder().encode(wholeText(out.content)) : null;
+      textLength(out.content) > (op?.maxChars ?? MAX_RESULT_CHARS)
+        ? new TextEncoder().encode(wholeText(out.content))
+        : null;
     const full = long === null ? undefined : sha256Hex(long);
     const result: StoredResult = {
       content: full === undefined ? out.content : cutResult(out.content, full),

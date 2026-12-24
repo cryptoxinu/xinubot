@@ -94,6 +94,17 @@
         "part": { "type": "string", "maxLength": 64 }
       }
     },
+    "SnapshotRun": {
+      "description": "A run that has not ended, as run.state tells it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "startedAt", "run"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "run": { "$ref": "events.json#/$defs/RunStateChanged" }
+      }
+    },
     "Snapshot": {
       "type": "object",
       "additionalProperties": false,
@@ -109,6 +120,7 @@
         "bots",
         "inbox",
         "cards",
+        "runs",
         "state",
         "next"
       ],
@@ -124,6 +136,7 @@
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
         "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
         "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/SnapshotRun" } },
         "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
         "next": { "type": "string", "x-nullable": true }
       }

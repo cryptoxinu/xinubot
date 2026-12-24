@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -16,6 +16,8 @@ import { type DataDir, dataDir, openDataDir } from '../../../src/store/datadir.t
 import { signed } from '../../support/engine-start.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
+import { PUBLIC } from '../../support/fake-network.ts';
+import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { freePort } from '../../support/program.ts';
 import { quickStore } from '../../support/quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from '../../support/scripted-client.ts';
@@ -54,6 +56,8 @@ export class Installation {
   /** Where the program lies. An update puts another one in its place. */
   main = MAIN;
   model!: { script: ScriptedProvider; server: WireServer; clock: FakeClock };
+  /** All of the internet that this daemon can reach. It writes down what it is asked. */
+  web!: FixtureWeb;
   phone!: ScriptedDevice;
   helper!: FakeHelper;
   process: ChildProcess | null = null;
@@ -91,6 +95,8 @@ export class Installation {
     const clock = new FakeClock();
     const server = await wireServer(this.#t, { script, clock, provider: { anthropic: 'fake' } });
     this.model = { script, server, clock };
+    this.web = await startFixtureWeb(this.#t);
+    writeFileSync(this.#authority, this.web.ca);
     this.#secrets = { [KEY]: `the-key-of-${this.id}` };
 
     openDataDir(this.dir.root);
@@ -139,6 +145,11 @@ export class Installation {
     seedRows(this);
   }
 
+  /** Who signed the certificate of its site. */
+  get #authority(): string {
+    return join(this.folder, 'authority.pem');
+  }
+
   /** Starts the daemon as Xinu Host does, with folders of its own, and waits until it works or has ended. */
   async start(o: StartOptions = {}): Promise<this> {
     await this.launch(o);
@@ -159,11 +170,15 @@ export class Installation {
     const plant = new URL('./plant.ts', import.meta.url);
     if (o.plant !== undefined)
       plant.search = new URLSearchParams({ name: o.plant, shared: this.shared }).toString();
+    const way = new URL('./way.ts', import.meta.url);
+    const site = String(this.web.net.places.get(PUBLIC.a));
+    way.search = new URLSearchParams({ port: site, address: PUBLIC.a }).toString();
     const args = [
       ...['--permission-audit', '--allow-child-process', '--allow-net', '--allow-worker', '--no-warnings'],
       ...[ROOT, ...own].map((path) => `--allow-fs-read=${path}`),
       `--allow-fs-write=${this.folder}`,
       ...['--import', new URL('./watch.ts', import.meta.url).href],
+      ...['--import', way.href],
       ...(o.plant === undefined ? [] : ['--import', plant.href]),
       ...(o.flags ?? []),
       ...[this.main, '--data', o.data ?? this.dir.root, '--port', String(o.port ?? this.port)],
@@ -174,6 +189,7 @@ export class Installation {
       env: {
         ...{ HOME: join(this.folder, 'home'), TMPDIR: join(this.folder, 'tmp') },
         ...{ XDG_CACHE_HOME: join(this.folder, 'cache'), PATH: '/usr/bin:/bin' },
+        NODE_EXTRA_CA_CERTS: this.#authority,
       },
     });
     const helper = new FakeHelper({

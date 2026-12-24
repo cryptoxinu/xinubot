@@ -9,6 +9,8 @@ import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
+import { fetchTool } from '../../../daemon/src/tools/web/fetch-tool.ts';
+import { searchTool } from '../../../daemon/src/tools/web/search-tool.ts';
 
 /** Nothing here is run: a model is shown the tools, and what it calls is only looked at. */
 const unused = <T extends object>(has: Partial<T> = {}): T =>
@@ -29,6 +31,8 @@ const built: readonly Tool[] = [
   shellTool(unused<Parameters<typeof shellTool>[0]>({ developer: developerTools() })),
   toolSearch(unused<{ tools: Tools } & Parameters<typeof toolSearch>[0]>()),
   toolCall,
+  searchTool(unused()),
+  fetchTool(unused()),
 ];
 
 const text = (description?: string): Json => ({
@@ -46,14 +50,6 @@ const PLANNED: Record<string, { about: string; operations: Record<string, Record
     operations: {
       draft: { channel: text('mail, slack or text'), to: text(), subject: text(), body: text() },
     },
-  },
-  web_search: {
-    about: 'Search the web. Gives titles, addresses and short excerpts.',
-    operations: { search: { query: text() }, x_search: { query: text() } },
-  },
-  web_fetch: {
-    about: 'Read one page of the web by its address, as plain text.',
-    operations: { fetch: { url: text() } },
   },
   browser: {
     about: 'Use a page that needs clicks or a sign-in: open it, look at it, act on it.',

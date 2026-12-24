@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { DeviceChanged, JsonObject } from '@xinu/proto';
 import { keyIdOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson, verifySignature } from '@xinu/proto/signing';
+import { proofHolds } from '../../src/gateway/identity.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { type Paired, paired } from '../support/paired.ts';
 import { ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
@@ -325,6 +326,36 @@ test('approval_key.replace: the old key signs until the first request with the n
   const proven = canonicalJson({ v: 1, kind: 'key', id: old.keyId, refs: [mac.id] });
   assert.ok(event?.proof !== undefined && verifySignature(proven, event.proof.sig, g.identity.publicKey));
   assert.equal(event.proof.keyId, keyIdOf(g.identity.publicKey));
+  // The line as it stands in the ledger: the device record names the new key, never the one that ended.
+  assert.deepEqual(event.entry, { kind: 'key', id: old.keyId, refs: [mac.id], proof: event.proof });
+  assert.equal(event.device.approvalKeyId, mac.approve?.keyId);
+});
+
+test('device.changed: a dropped key and a revoked device come with the whole line of the ledger', async (t) => {
+  const p = await paired(t, { ledger: true });
+  const { g, phone } = p;
+  const mac = await p.add('mac');
+  const other = await p.add('phone');
+  const [macKey = '', otherKey = ''] = [mac.approve?.keyId, other.approve?.keyId];
+  await phone.change('POST', `/devices/${mac.id}/drop-approval`, { keyId: macKey });
+  await phone.change('POST', `/devices/${other.id}/revoke`);
+  await phone.sync();
+  const lines = phone.applied().flatMap((e) => (e.payload as DeviceChanged).entry ?? []);
+  assert.deepEqual(
+    lines.map(({ kind, id, refs }) => ({ kind, id, refs })),
+    [
+      { kind: 'key', id: macKey, refs: [mac.id] },
+      { kind: 'device', id: other.id, refs: [otherKey] },
+    ],
+  );
+  for (const { proof, ...line } of lines)
+    assert.ok(proofHolds({ v: 1, ...line }, proof, [g.identity.publicKey]), line.id);
+  // The same lines that a snapshot hands to a device that was away.
+  const { missed } = await phone.snapshot(0);
+  assert.deepEqual(
+    missed.map(({ kind, id, refs, proof }) => ({ kind, id, refs, proof })),
+    lines,
+  );
 });
 
 test('approval_key.replace: one that stops half-way leaves the old key in force and the device paired', async (t) => {

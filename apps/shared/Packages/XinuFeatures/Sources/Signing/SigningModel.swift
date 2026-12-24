@@ -1,0 +1,289 @@
+import Foundation
+import Observation
+import XinuCards
+import XinuProtocol
+import XinuSigning
+import XinuSync
+import XinuVerify
+
+/// What the signing sheet shows and what a tap on it does. Everything it shows comes from a body whose hash was
+/// checked on this device.
+@MainActor @Observable
+final class SigningModel {
+  enum Content {
+    case loading
+    case decision(VerifiedApproval, differences: [DraftDifference])
+    case renewal([GrantRenewal])
+    case owner(OwnerBody, change: String?)
+    /// Nothing can be signed. The sheet says why.
+    case refused(String)
+  }
+
+  let item: SigningItem
+  private(set) var content: Content = .loading
+  private(set) var isSigning = false
+  private(set) var isDone = false
+  /// Why the last try did not go through.
+  private(set) var problem: String?
+  /// The end of what is shown now was on screen.
+  private(set) var wasReadToTheEnd = false
+  /// Goes up with everything that is new to read. The end of the sheet is a new one with it, so it has to come on
+  /// screen again, however short the sheet is.
+  private(set) var reading = 0
+  var end: String { "end \(reading)" }
+  var choice: ApprovalDecision = .once {
+    didSet { if choice != oldValue { startReadingAgain() } }
+  }
+  private(set) var covering: Set<GrantSwitch> = []
+
+  @ObservationIgnored private let workspace: Workspace
+  @ObservationIgnored private let close: () -> Void
+  /// The card as it is shown, and as the store has it now.
+  @ObservationIgnored private var card: CardRecord?
+  @ObservationIgnored private var newest: CardRecord??
+
+  init(_ item: SigningItem, workspace: Workspace, close: @escaping () -> Void) {
+    self.item = item
+    self.workspace = workspace
+    self.close = close
+    card = item.card
+    if case .renewal(let card) = item.request { self.card = card }
+  }
+
+  /// Runs while the sheet is open. What it shows changes and ends with its card.
+  func run() async {
+    await load()
+    guard let card else { return }
+    for await now in workspace.store.observeCard(card.id) {
+      newest = .some(now)
+      follow()
+    }
+  }
+
+  /// Asked once more between the face and the outbox.
+  private func isStillAsked() async throws -> Bool {
+    guard let card else { return true }
+    let now = try await workspace.store.card(card.id)
+    newest = .some(now)
+    guard let now, now.state == .open else { return false }
+    if case .draft(_, let rev, _, _) = item.request { return Self.isDraft(now, rev) }
+    return isShown(now)
+  }
+
+  private func isShown(_ now: CardRecord) -> Bool {
+    now.body == card?.body && now.runId == card?.runId
+  }
+
+  private static func isDraft(_ card: CardRecord, _ rev: Int) -> Bool {
+    guard case .draft(let draft) = card.body else { return false }
+    return draft.rev == rev && (draft.state == .open || draft.state == .prepared)
+  }
+
+  /// Not while the face is asked: what is signed then is what was shown.
+  private func follow() {
+    guard !isSigning, !isDone, let newest else { return }
+    guard let now = newest, now.state == .open else {
+      return refuse("This was answered already, or it is no longer asked.")
+    }
+    guard card != nil, !isShown(now) else { return }
+    card = now
+    switch item.request {
+    case .decision:
+      do {
+        let approval = try verify(now)
+        show(.decision(approval, differences: []))
+        if !approval.choices.contains(choice) { choice = .once }
+      } catch { refuse(Words.problem(error)) }
+    case .renewal: showRenewal(now)
+    case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .draft(_, let rev, _, _):
+      // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
+      guard Self.isDraft(now, rev) else {
+        return refuse("The draft was changed or sent in the meantime.")
+      }
+    }
+  }
+
+  private func show(_ new: Content) {
+    content = new
+    covering = []
+    startReadingAgain()
+  }
+
+  private func refuse(_ why: String) { show(.refused(why)) }
+
+  private func showRenewal(_ card: CardRecord) {
+    guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
+      return refuse("This card did not come from Xinu Bot itself.")
+    }
+    show(.renewal(body.grants))
+  }
+
+  func load() async {
+    guard case .loading = content else { return }
+    switch item.request {
+    case .decision(let approval, let decision):
+      content = .decision(approval, differences: [])
+      choice = approval.choices.contains(decision) ? decision : .once
+    case .renewal(let card): showRenewal(card)
+    case .owner(let body): content = .owner(body, change: change(of: body))
+    case .draft(let draft, let rev, let target, let text):
+      do {
+        let (approval, differences) = try await workspace.prepare(
+          draft: draft, rev: rev, text: text, target: target)
+        content = .decision(approval, differences: differences)
+      } catch { content = .refused(Words.problem(error)) }
+    }
+  }
+
+  /// The change that a suggestion makes, only when it is the one whose digest gets signed.
+  private func change(of body: OwnerBody) -> String? {
+    guard case .proposal(let proposal) = body, case .proposal(let card)? = card?.body,
+      sha256Hex(card.diff) == proposal.diffDigest
+    else { return nil }
+    return card.diff
+  }
+
+  // MARK: Reading
+
+  /// The end that was drawn for one reading says nothing about the next one.
+  func end(of reading: Int, isVisible: Bool) {
+    if isVisible, reading == self.reading { wasReadToTheEnd = true }
+  }
+
+  /// Another choice shows other things to read, such as the whole permission.
+  private func startReadingAgain() {
+    if choice != .task, choice != .always { covering = [] }
+    wasReadToTheEnd = false
+    reading += 1
+  }
+
+  // MARK: Choices
+
+  var approval: VerifiedApproval? {
+    if case .decision(let approval, _) = content { approval } else { nil }
+  }
+
+  /// How long the answer counts. A floor card offers one only.
+  var standingChoices: [ApprovalDecision] {
+    [.once, .task, .always].filter { approval?.choices.contains($0) == true }
+  }
+
+  /// The permission exactly as it would be signed.
+  var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
+
+  func isOffered(_ kind: GrantSwitch) -> Bool { approval?.covers.contains(kind) == true }
+
+  func set(_ kind: GrantSwitch, _ on: Bool) {
+    guard isOffered(kind) else { return }
+    if on { covering.insert(kind) } else { covering.remove(kind) }
+  }
+
+  var canSign: Bool {
+    guard wasReadToTheEnd, !isSigning, !isDone, workspace.link.isLive, workspace.canApprove
+    else { return false }
+    switch content {
+    case .decision(let approval, _):
+      return approval.payloadText != nil && approval.choices.contains(choice)
+        && approval.expiresAt > workspace.now()
+    case .renewal(let grants): return !grants.isEmpty
+    case .owner(let body, let change):
+      // A suggestion whose text is not the one that gets signed cannot be shown, so it cannot be signed.
+      if case .proposal = body { return change != nil }
+      return true
+    case .loading, .refused: return false
+    }
+  }
+
+  /// Why the button is grey, in the order in which the owner can do something about it.
+  var hint: LocalizedStringResource? {
+    if case .refused = content { return nil }
+    if !workspace.canApprove { return "This device cannot approve. Pair it again to change that." }
+    if !workspace.link.isLive { return "This needs a connection to your Mac." }
+    if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
+    if approval != nil, approval?.payloadText == nil {
+      return "This cannot be shown in full, so it can only be denied."
+    }
+    if !wasReadToTheEnd { return "Read to the end to go on." }
+    return nil
+  }
+
+  // MARK: Signing
+
+  func sign() async {
+    guard canSign else { return }
+    await signing { [workspace, card, covering, choice] in
+      switch self.content {
+      case .decision(let approval, _):
+        try await workspace.decide(
+          approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
+          reason: ActionWords.title(approval.content), thread: card?.threadId, card: card?.id,
+          ifStill: self.isStillAsked)
+      case .renewal:
+        guard let card else { return }
+        try await workspace.renew(
+          card, reason: "Renew these permissions", ifStill: self.isStillAsked)
+      case .owner(let body, _):
+        try await workspace.submit(
+          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+      case .loading, .refused: return
+      }
+    }
+  }
+
+  /// "Never" is a rule for the time to come, so it is signed. A plain "Deny" is not.
+  func never() async {
+    guard let approval, approval.choices.contains(.never), workspace.link.isLive else { return }
+    await signing { [workspace, item] in
+      try await workspace.decide(
+        approval, .never, reason: "Never allow this", thread: item.card?.threadId,
+        card: item.card?.id, ifStill: self.isStillAsked)
+    }
+  }
+
+  func deny() async {
+    guard let approval else { return close() }
+    do {
+      try await workspace.deny(
+        approval.actionId, expiresAt: approval.expiresAt.millis, thread: item.card?.threadId,
+        card: item.card?.id)
+      close()
+    } catch { problem = Words.problem(error) }
+  }
+
+  /// The change of the rules that this sheet can put away.
+  var change: ProposalId? {
+    if case .owner(.policy(let policy), _) = content { policy.pendingId } else { nil }
+  }
+
+  func decline() async {
+    guard let change, !isSigning, !isDone else { return }
+    do {
+      try await workspace.decline(change: change)
+      isDone = true
+      close()
+    } catch { problem = Words.problem(error) }
+  }
+
+  func dismiss() { if !isSigning { close() } }
+
+  private func signing(_ work: () async throws -> Void) async {
+    guard !isSigning else { return }
+    isSigning = true
+    problem = nil
+    defer {
+      isSigning = false
+      // What came in while the face was asked counts now.
+      follow()
+    }
+    do {
+      try await work()
+      isDone = true
+      close()
+    } catch WorkspaceError.notSigned {
+      // A closed Face ID changes nothing.
+    } catch WorkspaceError.askedNoLonger {
+      // `follow` shows what became of the card.
+    } catch { problem = Words.problem(error) }
+  }
+}

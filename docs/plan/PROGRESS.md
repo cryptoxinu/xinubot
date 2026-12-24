@@ -56,7 +56,7 @@ Trial data only. No real account is connected.
 | L39 | Claude on the owner's subscription | changes_requested | | | | | Needs L03-L06; terms read 2026-12-23; CLI spike informs the design but proves no parity row (L39-A11); Part-2 rewrite wires the real loop/executor/budget/store/session, so rows 2-9 and L1-L2 now met at the adapter boundary (tested), rows 1/3-parity/10 stay end-to-end/owner-present | | | Attended owner turns only on the plan; unattended stays native-only as a Xinu rule; drives unmodified Claude Code via the Agent SDK behind AgentRuntime; round-A fixes landed, round-B trace + owner-present eval pending |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
-| L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
+| L09a | Phone app, first version: chat and approvals | done | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
 | L88a | The link | todo | | | | | | | | After L02, L08 and L09a, before L09b. The library is seven days old on 2026-12-28 |
 | L88b | Our relay and the switch | todo | | | | | | | | After L88a. The relay's folder exists; the owner puts it on Railway at this gate (row 90) |
@@ -74,7 +74,7 @@ Trial data only. No real account is connected.
 | L11 | Bots and spaces | done | | | | | | | | |
 | L40 | Model control | changes_requested | | | | | Needs L04, L05, L06, L11; terms read 2026-12-23; Part-2 wiring landed: module, resolver order, Models routes, `model_picker` card and the `model_choices` store (migration 0009); `resolve-models` honors a per-bot/everyone choice | | | Profiles per provider, one resolver, per-bot and change-for-everyone, Fixed/Balanced switching; a reached limit never switches within a vendor (R-148, `not_allowed`), choosing an account is a setting; round-A fixes landed, round-B trace pending |
 | L12 | Memory | todo | | | | | | | | |
-| L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
+| L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
