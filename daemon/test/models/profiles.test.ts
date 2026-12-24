@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ContentBlock, Effort, ModelRef } from '../../src/models/types.ts';
 import { effortFor } from '../../src/models/chain.ts';
+import { sharesAllowance } from '../../src/models/switch-policy.ts';
 import { type Lab, errorOf, refOf, textOf, until, user } from '../support/model-lab.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
@@ -30,13 +31,16 @@ test('profiles.default: without a profile the first one in use answers, with its
   assert.equal(lab.gate.before_[1]?.ref.profile, second);
 });
 
-test('profiles.quota: an empty account moves to the next profile, and no entry on it is tried again', async (t) => {
+test('profiles.quota: an empty account moves to the next profile with a limit of its own, and no entry on it is tried again', async (t) => {
   const lab = await twoProviders(t, [
     fails({ code: 'provider_quota' }),
     says('from the second'),
     says('two', 'main'),
   ]);
-  const second = lab.profile('one', 'anthropic', { models: [settings('strong'), settings('other')] });
+  const second = lab.profile('one', 'anthropic', {
+    ...{ models: [settings('strong'), settings('other')], allowance: 'own' },
+  });
+  lab.name(lab.first, 'team');
   await lab.ready();
   const chain = [at(ONE, lab.first), at({ ...ONE, model: 'strong' }, lab.first), at(ONE, second), TWO];
   const events = await lab.ask({ chain });
@@ -53,7 +57,8 @@ test('profiles.quota: an empty account moves to the next profile, and no entry o
 
 test('profiles.rate_limit: a limit cools the profile; an outage cools the vendor for all its profiles', async (t) => {
   const lab = await twoProviders(t, [fails({ code: 'provider_capacity' }), says('second')]);
-  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')], allowance: 'own' });
+  lab.name(lab.first, 'team');
   await lab.ready();
   const both = [at(ONE, lab.first), at(ONE, second)];
   assert.equal(textOf(await lab.ask({ chain: both })), 'second');
@@ -173,4 +178,75 @@ test('profiles.retired: a model that the vendor no longer lists is reported and 
   assert.equal(textOf(await lab.ask({ chain: [ONE, TWO] })), 'two');
   await until('the catalogue', () => lab.server.requests.filter((r) => r.method === 'GET').length > before);
   lab.script.check();
+});
+
+const PLAN = { slug: 'claude', kind: 'plan_login', runtime: 'claude' };
+function planned(lab: Lab, provider: object): string {
+  const id = `acc_${String(lab.clock.now()).padStart(26, '0')}`;
+  lab.f.store?.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'personal', 'provider', 'My plan', 'ok', 0, 1, 1, 1, ?, ?)`,
+      )
+      .run([id, JSON.stringify({ provider }), lab.clock.now()]),
+  );
+  return id;
+}
+
+test('profiles.plan: a plan is a sign-in that can be chosen, that names its program, and that no request goes to', async (t) => {
+  const lab = await twoProviders(t, [says('two', 'main')]);
+  const id = planned(lab, { ...PLAN, allowance: 'my-plan', models: [settings('strong')] });
+  const plan = { provider: 'claude', model: 'strong', profile: id };
+  lab.allow('personal', 'claude', { models: ['strong'], profiles: { [id]: true } });
+  await lab.ready();
+  const control = lab.host.port('modelControl');
+  assert.deepEqual(stateOf(lab, id), {
+    ...{ provider: 'claude', profile: id, kind: 'plan_login', runtime: 'claude', allowance: 'my-plan' },
+    ...{ state: 'ok', usable: true },
+  });
+  assert.deepEqual([control.runtimeOf(plan), control.runtimeOf(ONE)], ['claude', null]);
+  assert.deepEqual(
+    control.models(id).map((m) => [m.model, m.priced]),
+    [['strong', true]],
+  );
+  const policy = { spaces: ['personal'], dataClass: 'personal', private: false } as const;
+  assert.deepEqual(
+    control.choices([{ provider: 'claude', model: 'strong' }], { ...policy, spaces: ['personal'] }),
+    [{ ref: plan }],
+  );
+  const events = await lab.ask({ chain: [plan, TWO] });
+  assert.equal(textOf(events), 'two');
+  const alone = errorOf(await lab.ask({ chain: [plan] }));
+  assert.deepEqual([alone?.code, alone?.skipped?.[0]?.why], ['unsupported', 'unsupported']);
+  lab.script.check();
+});
+
+test('profiles.plan_holds_nothing: a plan with a key, a token, an address or a login path is not taken', async (t) => {
+  const lab = await twoProviders(t, []);
+  const models = [settings('strong')];
+  const faults: object[] = [
+    ...['keyName', 'token', 'baseUrl', 'wire', 'configDir'].map((k) => ({ ...PLAN, models, [k]: 'x' })),
+    { ...PLAN, models, runtime: 'somebody' },
+    { ...PLAN, models: [] },
+    { ...PLAN, models, allowance: 'Not A Name' },
+  ];
+  for (const f of faults) {
+    planned(lab, f);
+    await lab.clock.advance(1);
+  }
+  const states = lab.host.port('modelControl').profiles();
+  assert.deepEqual(
+    states.map((p) => p.provider),
+    ['one', 'two'],
+  );
+});
+
+test('profiles.allowance: two of one provider share a limit, unless the owner named both and the names differ', () => {
+  const p = (provider: string, allowance: string | null) => ({ provider, allowance });
+  assert.equal(sharesAllowance(p('one', null), p('one', null)), true);
+  assert.equal(sharesAllowance(p('one', 'a'), p('one', null)), true);
+  assert.equal(sharesAllowance(p('one', 'a'), p('one', 'b')), false);
+  assert.equal(sharesAllowance(p('one', 'a'), p('two', 'a')), true);
+  assert.equal(sharesAllowance(p('one', null), p('two', null)), false);
 });

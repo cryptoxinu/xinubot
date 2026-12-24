@@ -81,7 +81,8 @@ type ModelEvent =
   | { type: 'tool_call'; id: string; name: string; args: Json }        // sent once, when complete
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number; estimated: boolean }
   | { type: 'opaque'; block: ContentBlock }                             // a provider_state block, in its place
-  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
+  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused';
+      skipped?: Skipped[] }                                             // those before it that did not answer
   | { type: 'error'; ref?: ModelRef; code: ErrorCode; retryable: boolean; hadOutput: boolean; detail: string;
       skipped?: Skipped[] };                                            // contracts section 7; rule 9
 type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
@@ -115,11 +116,13 @@ run ends with `provider_error`, and nothing else of the daemon stops.
 **Provider configuration** (`config.provider` of an `accounts` row, one for each profile; no secrets): `{ slug, wire, baseUrl, auth: "api_key" | "none", keyName?, models?: [{
 id, contextTokens, maxOutputTokens, capabilities }] }`. `wire` is `anthropic`, `openai`, `google` or
 `openai_compatible`. No other `auth` value exists. `keyName` is a secret name,
-`provider.<slug>.<account id>` when it is not stated.
+`provider.<slug>.<account id>` when it is not stated. `allowance?` names a limit that this sign-in shares with others.
+The owner's plan at a vendor is `{ slug, kind: "plan_login", runtime, models?, allowance? }`, with no address and no key:
+only the vendor's own program uses it (L39).
 
 **Provider policy entry** (`policy_items`, `kind = 'provider_entry'`, `key` = `<space>/<provider>`, `value`): the
 provider entry of contracts section 10 (`slug`, `kind`, `dataClasses[]`, `trains`, `billing?`, `models[]` with `role?`),
-with `retention` and `region` as text for SEC-110. `trains` is `no`, `yes` or `unknown`, and `unknown` when it is not
+with `retention` and `region` as text for SEC-110, and `chosen?` (L40). This lane takes the signed item. `trains` is `no`, `yes` or `unknown`, and `unknown` when it is not
 stated. `no` counts only in an item in force that the owner signed; from a file or an import it is read as `unknown`.
 Only entries of kind `model` count here.
 

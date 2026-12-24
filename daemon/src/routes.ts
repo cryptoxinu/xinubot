@@ -33,7 +33,7 @@ FAULT: defineFaultPoints('routes', ['before_accept_commit', 'after_accept_commit
 export const routes = new Registry<RouteId, RouteHandler<unknown, unknown>>('route');
 
 /** Hands over the handler of a route, in `wire` only. */
-export function mount<Q, R>(route: RouteId, h: RouteHandler<Q, R>): void {
+export function mount<Q extends RouteInput, R>(route: RouteId, h: RouteHandler<Q, R>): void {
   routes.add(route, h);
 }
 

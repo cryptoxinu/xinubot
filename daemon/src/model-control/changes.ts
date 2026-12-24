@@ -1,0 +1,334 @@
+import type { Json, ModelPickerChange } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { PartChange } from '../bots/model-part.ts';
+import type { Bot, Roster } from '../bots/roster.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { idMaker } from '../ids.ts';
+import type { ModelControl, Skipped } from '../models/types.ts';
+import type { PolicyChanges } from '../policy/changes.ts';
+import type { Clock } from '../ports.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
+import type { Row, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import { checkChoice, messageAt, tidy } from './check.ts';
+import { reasonOf } from './labels.ts';
+import type { Places, ReadPlace, Step, Stored } from './places.ts';
+import type { Resolver } from './resolver.ts';
+import type { Place, Role, Selection } from './types.ts';
+
+/** What a bot has in a space now, and would have. */
+export interface Line {
+  bot: string;
+  name: string;
+  space: string;
+  /** The first model of what counts there; null: none. */
+  from: string | null;
+  to: string | null;
+  /** A choice of its own still counts. */
+  keeps?: 'bot' | 'space';
+  /** Why the new one could not be used there. */
+  blocked?: string;
+}
+export interface Preview {
+  id: string;
+  digest: string;
+  lines: Line[];
+  /** Talks that have a choice of their own and go on with it. */
+  talks: number;
+}
+interface AskedOfAll {
+  role: Role;
+  /** Null: that there is none for everyone, so that each space has what it is set up with. */
+  choice: Selection | null;
+  /** Bots with a choice of their own go on with it. */
+  keepPerBot: boolean;
+}
+
+export interface ChangesParts {
+  clock: Clock;
+  newId: ReturnType<typeof idMaker>;
+  places: Places;
+  resolver: Resolver;
+  roster: () => Roster | null;
+  control: () => ModelControl;
+  policy: () => Pick<PolicyChanges, 'stage'>;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+/** So many changes can be taken back. */
+const KEPT = 50;
+/** What stays so until somebody does something, unlike a limit that ends by itself. */
+const LASTING: readonly Skipped['why'][] = ['policy', 'paused', 'auth', 'price', 'model'];
+const same = (a: Stored, b: Stored): boolean => canonicalJson(a as Json) === canonicalJson(b as Json);
+const stale = (why: string): XinuError => new XinuError('conflict', why, { reason: 'changed' });
+
+/**
+ * Every change of a choice, each with a way back that the daemon holds. One for everyone is shown first, and is put in
+ * force only as it was shown.
+ */
+export class Changes {
+  readonly #o: ChangesParts;
+
+  constructor(o: ChangesParts) {
+    this.#o = o;
+  }
+
+  /** `changeId` takes it back. `pendingId`: it is for a space, and holds once the owner has signed it. */
+  set(
+    t: Tx,
+    place: Place,
+    wanted: Selection | null,
+    c: { deviceId: string; threadId?: string },
+  ): { changeId?: string; pendingId?: string } {
+    const { places } = this.#o;
+    const choice = wanted === null ? null : tidy(wanted);
+    if (choice !== null) checkChoice(t, this.#checks(), place, choice);
+    if (place.scope === 'message' && messageAt(t, place.id)?.isTaken === true)
+      throw new XinuError('conflict', 'a model is at work on this message already', { reason: 'taken' });
+    if (place.scope === 'space') {
+      const items = places.ofSpaceItems(t, place.id, place.role, choice);
+      return items.length === 0 ? {} : { pendingId: this.#o.policy().stage(t, items, c.deviceId).pendingId };
+    }
+    const before = places.read(t, place);
+    if (same(before, choice)) return {};
+    const steps = withParts(
+      [{ ...place, before, after: choice }],
+      places.write(t, [{ ...place, choice }], c.deviceId),
+    );
+    const id = this.#keep(t, 'applied', place, { choice }, steps, c.threadId);
+    return { changeId: id };
+  }
+
+  /** What a change for everyone would do. Nothing is changed yet. */
+  preview(t: Tx, asked: AskedOfAll, threadId?: string): Preview {
+    const { role, keepPerBot } = asked;
+    const choice = asked.choice === null ? null : tidy(asked.choice);
+    const everyone: Place = { scope: 'everyone', id: '', role };
+    if (choice !== null) checkChoice(t, this.#checks(), everyone, choice);
+    const seen = this.#look(t, { role, choice, keepPerBot }, threadId);
+    const id = this.#keep(t, 'shown', everyone, { choice, keepPerBot }, [], threadId, seen.digest);
+    return { id, digest: seen.digest, lines: seen.lines, talks: this.#talks(t, role, threadId) };
+  }
+
+  /** Puts a change in force that was shown. `conflict`: a bot, a choice or a model is not as it was. */
+  apply(t: Tx, id: string, digest: string, deviceId: string): { changeId: string; lines: Line[] } {
+    const row = this.#row(t, id);
+    if (row.state !== 'shown') throw stale('this change was made already');
+    const asked = { role: row.role, ...row.asked };
+    const seen = this.#look(t, asked, row.threadId);
+    if (row.digest !== digest || seen.digest !== digest)
+      throw stale('something has changed since this was shown');
+    if (asked.choice !== null)
+      checkChoice(t, this.#checks(), { scope: 'everyone', id: '', role: row.role }, asked.choice);
+    const parts = this.#o.places.write(
+      t,
+      seen.steps.map(({ after, ...place }) => ({ ...place, choice: after })),
+      deviceId,
+    );
+    t.prepare("UPDATE model_changes SET state = 'applied', steps = ?, updated_at = ? WHERE id = ?").run([
+      ...[JSON.stringify(withParts(seen.steps, parts)), this.#o.clock.now(), id],
+    ]);
+    return { changeId: id, lines: seen.lines };
+  }
+
+  /** Takes a change back, once. `left`: the bots whose choice has been changed again since, which keep that one. */
+  undo(t: Tx, id: string, deviceId: string): { left: string[] } {
+    const { places } = this.#o;
+    const row = this.#row(t, id);
+    if (row.state !== 'applied')
+      throw stale(row.state === 'undone' ? 'this was taken back already' : 'this was never put in force');
+    const stands = (s: Step): boolean =>
+      (s.scope !== 'bot' || (this.#o.roster()?.find(t, s.id) ?? null) !== null) &&
+      same(places.read(t, s), s.after);
+    const [main, ...others] = row.steps;
+    if (main === undefined || !stands(main)) throw stale('this has been changed again since');
+    const back = [main, ...others.filter(stands)];
+    places.write(
+      t,
+      back.map(({ before, scope, id: of, role, part }) => ({
+        ...{ scope, id: of, role, choice: before },
+        ...(part === undefined ? {} : { back: part }),
+      })),
+      deviceId,
+    );
+    t.prepare("UPDATE model_changes SET state = 'undone', updated_at = ? WHERE id = ?").run([
+      ...[this.#o.clock.now(), id],
+    ]);
+    return { left: others.filter((s) => s.scope === 'bot' && !back.includes(s)).map((s) => s.id) };
+  }
+
+  /** The card that shows a change, so that its button finds it. */
+  shownOn(t: Tx, id: string, cardId: string): void {
+    t.prepare('UPDATE model_changes SET card_id = ? WHERE id = ?').run([cardId, id]);
+  }
+  ofCard(r: Reader, cardId: string): string | null {
+    const row = r.prepare('SELECT id FROM model_changes WHERE card_id = ?').get([cardId]);
+    return row === undefined ? null : String(row['id']);
+  }
+  /** What was asked for with a change that was shown, to show it again. */
+  askedWith(r: Reader, id: string): AskedOfAll {
+    const row = this.#row(r, id);
+    return { role: row.role, ...row.asked };
+  }
+
+  /** With a bot goes what a change would give back to it, and a preview that names it is no longer true. */
+  removed(t: Tx, slug: string): void {
+    t.prepare("DELETE FROM model_changes WHERE state = 'shown' OR (scope_kind = 'bot' AND scope_id = ?)").run(
+      [slug],
+    );
+    t.prepare(
+      `UPDATE model_changes SET steps = (
+         SELECT json_group_array(json(s.value)) FROM json_each(steps) s
+         WHERE NOT (s.value ->> '$.scope' = 'bot' AND s.value ->> '$.id' = ?1))
+       WHERE EXISTS (SELECT 1 FROM json_each(steps) s
+         WHERE s.value ->> '$.scope' = 'bot' AND s.value ->> '$.id' = ?1)`,
+    ).run([slug]);
+  }
+
+  #checks() {
+    return { control: this.#o.control, roster: this.#o.roster };
+  }
+
+  /** The change as it would be now: its steps, its lines, and the digest of all that it was worked out from. */
+  #look(r: Reader, asked: AskedOfAll, threadId?: string): { steps: Step[]; lines: Line[]; digest: string } {
+    const { places, resolver } = this.#o;
+    const { role, choice, keepPerBot } = asked;
+    const bots = (this.#o.roster()?.all(r) ?? []).filter((b) => b.state === 'active');
+    const step = (place: Omit<Place, 'role'>, after: Stored): Step => ({
+      ...{ ...place, role, before: places.read(r, { ...place, role }), after },
+    });
+    const own = [
+      ...(keepPerBot ? [] : bots.map((b) => step({ scope: 'bot', id: b.slug }, null))),
+      ...(threadId === undefined ? [] : [step({ scope: 'thread', id: threadId }, null)]),
+    ].filter((s) => s.before !== null);
+    const steps = [step({ scope: 'everyone', id: '' }, choice), ...own];
+    const after: ReadPlace = (p) => {
+      const changed = steps.find((s) => s.scope === p.scope && s.id === p.id && s.role === p.role);
+      return changed === undefined ? places.read(r, p) : changed.after;
+    };
+    const first = (bot: Bot, space: string, read?: ReadPlace) =>
+      resolver.layers(r, role, { bot: bot.slug, space }, read)[0];
+    const lines = bots.flatMap((bot) =>
+      bot.rights.spaces.map((space): Line => {
+        const [now, then] = [first(bot, space), first(bot, space, after)];
+        const keeps = then?.from === 'bot' || then?.from === 'space' ? then.from : undefined;
+        const blocked = keeps === undefined && choice !== null ? this.#blocked(choice, space) : null;
+        return {
+          ...{ bot: bot.slug, name: bot.file?.name ?? bot.slug, space },
+          ...{ from: modelsOf(now?.choice), to: modelsOf(then?.choice) },
+          ...(keeps === undefined ? {} : { keeps }),
+          ...(blocked === null ? {} : { blocked }),
+        };
+      }),
+    );
+    const facts = {
+      ...{ role, choice, keepPerBot, steps, lines },
+      choices: bots.map((b) => [b.slug, ...b.rights.spaces.map((s) => first(b, s)?.choice ?? null)]),
+      models: (choice?.refs ?? []).map((ref) =>
+        this.#o
+          .control()
+          .profiles()
+          .filter((p) => p.provider === ref.provider)
+          .flatMap((p) => {
+            const out = p.state === 'paused' || p.state === 'sign_in_lost' ? p.state : null;
+            const offers = this.#o
+              .control()
+              .models(p.profile)
+              .filter((m) => m.model === ref.model);
+            return offers.map((m) => ({ ...m, profile: p.profile, out }));
+          }),
+      ),
+    };
+    return { steps, lines, digest: sha256Hex(canonicalJson(facts as unknown as Json)) };
+  }
+  /** Why none of these can be used in a space, when that does not pass by itself. */
+  #blocked({ refs }: Selection, space: string): string | null {
+    const seen = this.#o.control().choices(refs, contextPolicy(NONE, space));
+    const [one] = seen;
+    if (one?.skipped === undefined || seen.some((c) => !LASTING.includes(c.skipped?.why ?? 'cooling')))
+      return null;
+    return one.skipped.why === 'policy' ? 'this space may not use it' : `it ${reasonOf(one.skipped)}`;
+  }
+
+  #talks(r: Reader, role: Role, but = ''): number {
+    const row = r
+      .prepare(
+        `SELECT count(*) AS n FROM threads WHERE archived_at IS NULL AND private_to IS NULL AND id <> ?2 AND (
+           id IN (SELECT scope_id FROM model_choices WHERE scope_kind = 'thread' AND role = ?1)
+           OR (?1 = 'talk' AND model_choice = 'writing'))`,
+      )
+      .get([role, but]);
+    return Number(row?.['n']);
+  }
+
+  #row(r: Reader, id: string) {
+    const row = r.prepare('SELECT * FROM model_changes WHERE id = ?').get([id]);
+    if (row === undefined) throw new XinuError('not_found', 'there is no such change');
+    return changeOf(row);
+  }
+  #keep(
+    t: Tx,
+    state: 'shown' | 'applied',
+    { scope, id: scopeId, role }: Place,
+    asked: object,
+    steps: readonly Step[],
+    threadId?: string,
+    digest?: string,
+  ): string {
+    const now = this.#o.clock.now();
+    const id = this.#o.newId('prp').slice('prp_'.length);
+    t.prepare("DELETE FROM model_changes WHERE state = 'shown' AND created_at < ?").run([now - DAY_MS]);
+    t.prepare(
+      `DELETE FROM model_changes WHERE id IN (
+         SELECT id FROM model_changes WHERE state <> 'shown' ORDER BY id DESC LIMIT -1 OFFSET ?)`,
+    ).run([KEPT]);
+    t.prepare(
+      `INSERT INTO model_changes (id, state, scope_kind, scope_id, role, asked, digest, steps, thread_id,
+         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([
+      ...[id, state, scope, scopeId, role, JSON.stringify(asked), digest ?? null, JSON.stringify(steps)],
+      ...[threadId ?? null, now, now],
+    ]);
+    return id;
+  }
+}
+
+/** Each change with what it made of the file of its bot. */
+const withParts = (steps: readonly Step[], parts: ReadonlyMap<string, PartChange>): Step[] =>
+  steps.map((s) => {
+    const part = s.scope === 'bot' ? parts.get(s.id) : undefined;
+    return part === undefined ? s : { ...s, part };
+  });
+const changeOf = (row: Row) => ({
+  state: String(row['state']) as 'shown' | 'applied' | 'undone',
+  role: String(row['role']) as Role,
+  asked: JSON.parse(String(row['asked'])) as Omit<AskedOfAll, 'role'>,
+  digest: row['digest'] === null ? null : String(row['digest']),
+  steps: JSON.parse(String(row['steps'])) as Step[],
+  ...(row['thread_id'] === null ? {} : { threadId: String(row['thread_id']) }),
+});
+const modelsOf = (c: Selection | undefined): string | null => {
+  const names = [...new Set(c?.refs.map((r) => r.model))];
+  if (c === undefined || names.length === 0) return null;
+  return c.mode === 'balanced' && names.length > 1 ? `${names.join(' and ')} by turns` : (names[0] ?? null);
+};
+
+/** The preview as the lines of a card. */
+export function cardChange({ id, digest, lines, talks }: Preview): ModelPickerChange {
+  const spaces = new Map<string, number>();
+  for (const l of lines) spaces.set(l.bot, (spaces.get(l.bot) ?? 0) + 1);
+  const texts = lines.map((l) => {
+    const who = (spaces.get(l.bot) ?? 1) > 1 ? `${l.name} in ${l.space}` : l.name;
+    if (l.keeps !== undefined)
+      return `${who} keeps ${l.to ?? 'what it has'}, which was chosen for the ${l.keeps}`;
+    if (l.blocked !== undefined)
+      return `${who} ${l.from === null ? 'still has none' : `stays with ${l.from}`}: ${l.blocked}`;
+    return l.from === l.to
+      ? `${who} has ${l.to ?? 'none'} already`
+      : `${who}: ${l.from ?? 'none'} → ${l.to ?? 'none'}`;
+  });
+  const own =
+    talks === 0 ? [] : [talks === 1 ? 'One talk keeps its own model' : `${talks} talks keep their own model`];
+  return { id, digest, lines: [...texts, ...own] };
+}

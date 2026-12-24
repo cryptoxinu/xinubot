@@ -10,7 +10,7 @@ import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import type { ModelInfo, TokenUsage } from '../../../daemon/src/models/types.ts';
 import { bytesFor, systemTokens, toolTokens } from '../../../daemon/src/prompt/estimate.ts';
 import { promptPart } from '../../../daemon/src/prompt/parts.ts';
-import { type RouteHandler, routes } from '../../../daemon/src/routes.ts';
+import { type RouteHandler, type RouteInput, routes } from '../../../daemon/src/routes.ts';
 import { agentLoopModule } from '../../../daemon/src/runtime/module.ts';
 import trace from '../../../daemon/test/scripts/ten-turns.json' with { type: 'json' };
 import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
@@ -214,10 +214,10 @@ export async function playTrace(
 /** The model that the product's own first entry for this provider names for talking. */
 async function suggested(store: OpenedStore, slug: string): Promise<string | undefined> {
   const route = routes.get('GET /models') as RouteHandler<
-    { provider: string; spaces: string },
+    RouteInput<null, { provider: string; spaces: string }>,
     { models: ModelInfo[]; suggested: { entry: { models: { model: string; role?: string }[] } }[] }
   >;
-  const q = { provider: slug, spaces: 'personal' };
+  const q = { params: {}, query: { provider: slug, spaces: 'personal' }, body: null };
   const caller = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
   const prepared = await route.prepare?.(q, caller);
   const { response } = store.tx((tx) => route.handle(tx, q, caller, prepared));

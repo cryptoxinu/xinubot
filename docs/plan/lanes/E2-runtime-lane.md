@@ -19,6 +19,11 @@ judged alone.
 **ACP** is the Agent Client Protocol: JSON-RPC between a client and an agent program over standard input and output.
 **MCP** is the Model Context Protocol, by which an agent program calls tools that a server offers.
 
+**Narrowed by L39 for Claude (2026-12-23, R-147).** Claude Code on the owner's plan is served for attended turns by lane
+L39 through the official Claude Agent SDK, so this spike no longer needs to run Claude Code to decide whether to build a
+Claude adapter: run E2 for **Codex and Antigravity** (and keep Claude Code here only if a future ACP-specific need for
+Claude appears). Everything else in this spike is unchanged.
+
 ## What needs the owner
 
 The first item comes before any code runs. Without it the spike does not start.

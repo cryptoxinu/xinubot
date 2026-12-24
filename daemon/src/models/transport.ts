@@ -38,7 +38,12 @@ export function quotaIn(h: Headers, now: number): QuotaSeen | null {
     const date = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) ?? '');
     const wait = durationMs(h.get(`x-ratelimit-reset-${kind}`) ?? '');
     const resetsAt = Number.isFinite(date) ? date : wait === null ? null : now + wait;
-    const count = { left: Number(left), ...(resetsAt === null ? { snapshot: true as const } : { resetsAt }) };
+    const of = h.get(`anthropic-ratelimit-${kind}-limit`) ?? h.get(`x-ratelimit-limit-${kind}`);
+    const count = {
+      left: Number(left),
+      ...(of !== null && /^[1-9]\d*$/.test(of) ? { of: Number(of) } : {}),
+      ...(resetsAt === null ? { snapshot: true as const } : { resetsAt }),
+    };
     return { [kind]: count, seenAt: now };
   };
   const seen = { ...pick('requests'), ...pick('tokens') };
