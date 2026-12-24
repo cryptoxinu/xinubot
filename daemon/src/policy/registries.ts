@@ -4,11 +4,14 @@ import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import type { Ask } from './asks.ts';
+import type { StoreAccess } from './facts.ts';
 import type { AccountKind, NeededFact, ProposedAction } from './types.ts';
 
 /** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
 
 export type FloorRule = (a: ProposedAction) => readonly Ask[];
+/** Reads who has access to the place that a target names. */
+export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
@@ -51,6 +54,7 @@ export interface Applier {
 }
 
 const floors = new Registry<string, Rule<FloorRule>>('floor');
+const stores = new Registry<string, StoreAccessRule>('reader of who has access');
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
@@ -137,6 +141,15 @@ export const listFacts = (): { tool: string; operation: string; needs: NeededFac
       needs: [...(facts.get(placeKey({ tool, operation, kind: null }))?.fn ?? [])],
     },
   }));
+
+/**
+ * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers
+ * one: without it nobody knows, and the effect asks.
+ */
+export function registerStoreAccess(tool: string, fn: StoreAccessRule): void {
+  stores.add(tool, fn);
+}
+export const storeAccessRule = (tool: string): StoreAccessRule | undefined => stores.get(tool);
 
 /** The handles that wrote in the thread a send answers. One function for each kind of account. */
 export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {
