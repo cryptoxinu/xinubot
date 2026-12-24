@@ -239,7 +239,9 @@ import Testing
     let question = OwnerQuestion.pair(
       name: "A phone", kind: "phone", digits: "123456", canApprove: true)
     let title = try #require(NewDevice(question)).title
-    func isOpen() -> Bool { NSApplication.shared.windows.contains { $0.title == title && $0.isVisible } }
+    func isOpen() -> Bool {
+      NSApplication.shared.windows.contains { $0.title == title && $0.isVisible }
+    }
     let asked = Task { try await OwnerWindow().confirm(question) }
     for _ in 0..<1000 where !isOpen() { try await Task.sleep(for: .milliseconds(10)) }
     #expect(isOpen())
