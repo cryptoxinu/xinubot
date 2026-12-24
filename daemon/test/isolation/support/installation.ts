@@ -229,6 +229,23 @@ export class Installation {
     });
   }
 
+  /**
+   * Waits until every module has begun or is off. They begin spread over the first minute, so without this a sweep sees
+   * what one touches as it begins, or does not, as it happens.
+   */
+  async allBegun(): Promise<void> {
+    const end = performance.now() + 2 * LONGEST_MS;
+    for (;;) {
+      const { components } = (await this.phone.call('GET', '/health')) as {
+        components: { component: string; state: string }[];
+      };
+      const waits = components.filter((c) => c.state === 'starting').map((c) => c.component);
+      if (waits.length === 0) return;
+      if (performance.now() > end) throw new Error(`${this.id} never began ${waits.join(', ')}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
   get running(): boolean {
     return this.process !== null && this.process.exitCode === null && this.process.signalCode === null;
   }
