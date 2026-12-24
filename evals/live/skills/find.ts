@@ -12,6 +12,7 @@ import { toolCall } from '../../../daemon/src/tools/call.ts';
 import held from '../../../daemon/test/fixtures/skills/held-out.json' with { type: 'json' };
 import taught from '../../../daemon/test/fixtures/skills/taught.json' with { type: 'json' };
 import type { LiveLab } from '../models/lab.ts';
+import { requestTools } from './tools.ts';
 
 export interface Said {
   say: string;
@@ -48,7 +49,7 @@ export async function setting() {
     ...taught.map(({ name, title, description, when, body }) => ({
       ...{ name, about: { title, description, when: [when], notFor: [], body } },
     })),
-    ...(await builtinSkills().list()),
+    ...(await builtinSkills().list()).filter((s) => s.off !== true),
   ];
   const own = new Set(taught.map((s) => s.name));
   const index = indexText(
@@ -57,7 +58,7 @@ export async function setting() {
     })),
   );
   const { prefix } = assemble({
-    tools: { core: [toolCall], pinned: [] },
+    tools: { core: requestTools(), pinned: [] },
     texts: {
       ...{ ...shippedTexts(), profile: '', standing: '', memory: '', spaceIndex: '', connectors: '' },
       skills: index,
