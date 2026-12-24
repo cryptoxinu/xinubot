@@ -37,7 +37,14 @@ import type { ResolveModels } from './resolve-models.ts';
 import { readTo } from './input.ts';
 import { lateNote, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
-import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from './types.ts';
+import type {
+  AgentRuntime,
+  RuntimeEvent,
+  SessionHandle,
+  SessionSpec,
+  TurnInput,
+  WhoAnswered,
+} from './types.ts';
 
 /** Of a model that the catalogue does not know. */
 const UNKNOWN = {
@@ -106,6 +113,8 @@ interface Turn {
   broken: ModelRef[];
   /** Those that cannot take this step, however much of it is shortened. */
   small: ModelRef[];
+  /** Who answered in the background since the last step. */
+  beside: WhoAnswered[];
   rounds: number;
 }
 type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
@@ -207,6 +216,7 @@ export class NativeRuntime implements AgentRuntime {
         wholes: [],
         broken: [],
         small: [],
+        beside: [],
         rounds: 0,
       },
     };
@@ -243,6 +253,7 @@ export class NativeRuntime implements AgentRuntime {
       if (ctx.signal.aborted) return done('interrupted');
       const step = await this.#prepare(turn);
       if (ctx.signal.aborted) return done('interrupted');
+      for (const a of turn.beside.splice(0)) yield { type: 'answered', ...a, seen: false, background: true };
       if ('type' in step) return step;
       const answer = yield* this.#ask(turn, step);
       if (answer.kind === 'stopped') {
@@ -424,6 +435,7 @@ export class NativeRuntime implements AgentRuntime {
       ...{ ctx: turn.ctx, session, prefix, history: this.#history, next },
       ...{ limits: { ...limits, ...smaller } },
       ...{ begun: !turn.first, background: await this.#background(turn) },
+      answered: ({ ref, passed }) => void turn.beside.push({ ref, passed }),
     });
     if (made !== null) {
       this.#session = made.session;

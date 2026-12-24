@@ -31,6 +31,11 @@ CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX cards_by_kind ON cards (kind, created_at);
 CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
 
+-- Who worked in a run in the place of a model that the owner chose, where no line of the talk says it at once: in work
+-- that nobody watched, and in background work of a talk until its next answer tells it (R-126).
+ALTER TABLE runs ADD COLUMN stand_ins TEXT CHECK (json_valid(stand_ins));
+CREATE INDEX runs_with_stand_ins ON runs (thread_id) WHERE stand_ins IS NOT NULL;
+
 -- What the owner chose for one message, for one talk and for everyone. What a bot has of its own stands in its file,
 -- and what a space has in the entries of its providers that the owner signed (R-148).
 CREATE TABLE model_choices (

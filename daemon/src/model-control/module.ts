@@ -19,7 +19,7 @@ import type { Resolved, Role, Where } from './types.ts';
 export interface ModelChoice {
   /** Which model, through which sign-in, and why. For a talk without content of others `policy` can be left out. */
   resolve(role: Role, where: Where, policy?: ContextPolicy): Resolved;
-  /** Tells the owner of a talk when another model has answered than the one that was chosen. */
+  /** Tells the owner of a talk, or keeps with the run, when another model answered than the one that was chosen. */
   answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: Answered): void;
   /** For writing to other people: a card that asks which model may take over. Gives its id. */
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
@@ -61,7 +61,7 @@ export function modelControlModule(): DaemonModule {
           h.store.readTx((r: Reader) =>
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
-        answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl }, a),
+        answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 

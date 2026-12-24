@@ -147,7 +147,7 @@ export class Worker implements RunWorker {
     turn: AsyncIterable<RuntimeEvent>,
     screen: Screen | null,
     progress: Progress,
-    answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => void,
+    answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>,
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
     for await (const e of turn) {
@@ -164,7 +164,7 @@ export class Worker implements RunWorker {
           screen?.end();
           break;
         case 'answered':
-          answered(e);
+          await answered(e);
           break;
         case 'tool':
           if (e.phase === 'started') {
@@ -186,16 +186,17 @@ export class Worker implements RunWorker {
     throw new XinuError('provider_error', 'the turn had no end');
   }
 
-  /** The owner of a talk reads when it was not the model that they chose. The answer stands, whatever becomes of that. */
-  #answered(
+  /** It is told or kept when it was not the model that the owner chose. The answer stands, whatever becomes of that. */
+  async #answered(
     ctx: RunContext,
-    { ref, passed, seen }: Extract<RuntimeEvent, { type: 'answered' }>,
+    { ref, passed, seen, background }: Extract<RuntimeEvent, { type: 'answered' }>,
     { talk, vision }: { talk: Picked; vision: Picked },
-  ): void {
-    if (!ctx.run.attended) return;
-    const { wanted } = seen && vision.wanted.length > 0 ? vision : talk;
+  ): Promise<void> {
     try {
-      this.#p.choice()?.answered(ctx, { ref, wanted, passed });
+      const role = background === true ? 'background' : seen && vision.wanted.length > 0 ? 'vision' : 'talk';
+      const { wanted } =
+        role === 'background' ? await this.#p.pickModels(role, ctx.run) : role === 'vision' ? vision : talk;
+      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed });
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw e;
       this.#p.log().error('runtime.stand_in', e, { run: ctx.run.id });

@@ -1,64 +1,150 @@
 import type { RunContext } from '../engine/types.ts';
 import { putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { ModelControl, ModelRef, Skipped } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
-import type { Tx } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { nameOf, reasonOf, signInNames, speaksFor, timeWords } from './labels.ts';
+import { nameOf, reasonOf, sameRef, signInNames, speaksFor, timeWords } from './labels.ts';
+import type { Role } from './types.ts';
 
 export const STAND_IN = 'model_stand_in';
+/** The same of work in the background. It has a code of its own, as neither says that the other was told. */
+export const STAND_IN_BESIDE = 'model_stand_in_background';
 const HOUR_MS = 60 * 60_000;
 
-/** A model has answered in a talk. */
+/** A model has answered in a run. */
 export interface Answered {
+  role: Role;
   ref: ModelRef;
   /** Any of these was meant to. */
   wanted: readonly ModelRef[];
   /** What was passed over before it, and why. */
   passed: readonly Skipped[];
 }
+/** An entry of `runs.stand_ins`: who worked in whose place, and why. */
+export interface StandIn {
+  role: Role;
+  ref: ModelRef;
+  /** The one that was chosen. */
+  wanted: ModelRef;
+  /** Missing when nobody knows. */
+  why?: Pick<Skipped, 'why' | 'detail' | 'until'>;
+  at: number;
+  /** `false`: the next answer in this talk tells it. Missing: no talk does. */
+  told?: boolean;
+}
+interface Parts {
+  clock: Clock;
+  control: () => ModelControl | null;
+  store: () => Pick<Store, 'readTx'>;
+}
 
 /**
- * One line for the owner when another model answers than the one they chose (R-126): which, why, and when theirs is
- * back. It is said once, for as long as that one is out, and nothing is said when theirs answers again.
+ * For the owner when another model answers than the one they chose (R-126). In a talk it is one line: which, why, and
+ * when theirs is back. It is said once, for as long as that one is out, and nothing is said when theirs answers again.
+ * What was done in the background of a talk is told with its next answer. A run that nobody watches keeps it in its row.
  */
-export function noteStandIn(
-  ctx: Pick<RunContext, 'run' | 'commit'>,
-  o: { clock: Clock; control: () => ModelControl | null },
-  { ref, wanted, passed }: Answered,
-): void {
-  const [first] = wanted;
-  if (first === undefined || wanted.some((w) => speaksFor(w, ref))) return;
+export function noteStandIn(ctx: Pick<RunContext, 'run' | 'commit'>, o: Parts, a: Answered): void {
   const { run } = ctx;
+  const found = standInOf(o, run.space, a);
+  if (!run.attended || a.role === 'background') {
+    if (found !== null) ctx.commit((t) => keep(t, run.id, run.attended ? { ...found, told: false } : found));
+    return;
+  }
+  const waiting = o.store().readTx((r) => waitingIn(r, run.threadId));
+  if (found === null && waiting.length === 0) return;
+  ctx.commit((t) => {
+    if (found !== null) tell(t, o.clock, run, STAND_IN, found);
+    for (const { runId, all } of waiting) {
+      for (const s of all)
+        // One line is enough when the same model is out for both.
+        if (s.told === false && (found === null || !speaksFor(found.wanted, s.wanted)))
+          tell(t, o.clock, run, STAND_IN_BESIDE, s);
+      put(
+        t,
+        runId,
+        all.map((s) => (s.told === false ? { ...s, told: true } : s)),
+      );
+    }
+  });
+}
+
+/** Null: one that was meant to answer did. */
+function standInOf(o: Parts, space: string, { role, ref, wanted, passed }: Answered): StandIn | null {
+  const [first] = wanted;
+  if (first === undefined || wanted.some((w) => speaksFor(w, ref))) return null;
   const told = passed.find((s) => speaksFor(first, s.ref));
   // What only broke off can have left a wait behind, and after a crash nobody remembers why.
-  const why =
+  const seen =
     told !== undefined && told.why !== 'failed'
       ? told
       : (o
           .control()
-          ?.choices([first], contextPolicy(NONE, run.space))
+          ?.choices([first], contextPolicy(NONE, space))
           .find((c) => c.skipped !== undefined)?.skipped ?? told);
-  ctx.commit((t) => {
-    const names = signInNames(t);
-    const now = o.clock.now();
-    const begins = `${nameOf(ref, names, first)} answers here, because `;
-    const head = `${begins}${nameOf(first, names, ref)} ${why === undefined ? 'did not answer' : reasonOf(why)}.`;
-    const until = why?.until;
-    const text =
-      until === undefined || until <= now
-        ? head
-        : `${head} It is back ${timeWords(until, now, ownerZone(t))}.`;
-    if (isSaid(t, { run, first, begins, head, text, now })) return;
-    putNotice(t, { code: STAND_IN, text, threadId: run.threadId, runId: run.id });
-  });
+  const { why, detail, until } = seen ?? {};
+  return {
+    ...{ role, ref, wanted: first, at: o.clock.now() },
+    ...(why === undefined || detail === undefined
+      ? {}
+      : { why: { why, detail, ...(until === undefined ? {} : { until }) } }),
+  };
+}
+
+// -- In the row of the run
+
+export const standInsOf = (row: Record<string, unknown> | undefined): StandIn[] =>
+  typeof row?.['stand_ins'] === 'string' ? (JSON.parse(row['stand_ins']) as StandIn[]) : [];
+const put = (t: Tx, runId: string, all: readonly StandIn[]): void =>
+  void t.prepare('UPDATE runs SET stand_ins = ? WHERE id = ?').run([JSON.stringify(all), runId]);
+/** Once for each reason, however many steps the run has. */
+function keep(t: Tx, runId: string, s: StandIn): void {
+  const all = standInsOf(t.prepare('SELECT stand_ins FROM runs WHERE id = ?').get([runId]));
+  const isThere = all.some(
+    (x) =>
+      x.role === s.role &&
+      sameRef(x.ref, s.ref) &&
+      sameRef(x.wanted, s.wanted) &&
+      x.why?.why === s.why?.why &&
+      x.told === s.told,
+  );
+  if (!isThere) put(t, runId, [...all, s]);
+}
+const waitingIn = (r: Reader, threadId: string): { runId: string; all: StandIn[] }[] =>
+  r
+    .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY id')
+    .all([threadId])
+    .map((row) => ({ runId: String(row['id']), all: standInsOf(row) }))
+    .filter(({ all }) => all.some((s) => s.told === false));
+
+// -- In the talk
+
+function tell(
+  t: Tx,
+  clock: Clock,
+  run: { id: string; threadId: string },
+  code: typeof STAND_IN | typeof STAND_IN_BESIDE,
+  { ref, wanted, why }: StandIn,
+): void {
+  const names = signInNames(t);
+  const now = clock.now();
+  const did = code === STAND_IN ? 'answers here' : 'did the background work here';
+  const begins = `${nameOf(ref, names, wanted)} ${did}, because `;
+  const head = `${begins}${nameOf(wanted, names, ref)} ${why === undefined ? 'did not answer' : reasonOf(why)}.`;
+  const until = why?.until;
+  const text =
+    until === undefined || until <= now ? head : `${head} It is back ${timeWords(until, now, ownerZone(t))}.`;
+  if (isSaid(t, { code, run, first: wanted, begins, head, text, now })) return;
+  putNotice(t, { code, text, threadId: run.threadId, runId: run.id });
 }
 
 function isSaid(
   t: Tx,
   a: {
+    code: string;
     run: { id: string; threadId: string };
     first: ModelRef;
     begins: string;
@@ -72,7 +158,7 @@ function isSaid(
       `SELECT run_id, created_at, json_extract(body, '$.text') AS text FROM cards
        WHERE thread_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id DESC LIMIT 1`,
     )
-    .get([a.run.threadId, STAND_IN]);
+    .get([a.run.threadId, a.code]);
   if (last === undefined) return false;
   const [text, at] = [String(last['text']), Number(last['created_at'])];
   if (last['run_id'] === a.run.id) return text.startsWith(a.begins);
