@@ -2,22 +2,23 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
-import XinuSeal
 import XinuSync
 import XinuVerify
 
 /// The signing sheet in the window of the Mac: as high as what it says, and never higher than the window. Return does
 /// not sign, and Escape leaves everything as it was.
-struct MacSigning<Content: View>: View {
+struct MacSigning<Head: View, Content: View>: View {
   let model: SigningModel
   let now: @Sendable () -> Date
+  /// The mark, and the time that is left.
+  @ViewBuilder let head: (String?) -> Head
   @ViewBuilder let content: Content
   @State private var height: CGFloat = 0
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       TimelineView(.periodic(from: .now, by: 1)) { _ in
-        SealHead("Xinu Bot", time: model.approval.flatMap(timeLeft))
+        head(model.approval.flatMap(timeLeft))
       }
       ScrollViewReader { scroll in
         ScrollView {

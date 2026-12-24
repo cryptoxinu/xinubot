@@ -29,7 +29,11 @@ struct SigningSheet: View {
       if Compat.isPhone {
         phone
       } else {
-        MacSigning(model: model, now: workspace.now) { content }
+        MacSigning(model: model, now: workspace.now) { time in
+          SealHead("Xinu Bot", time: time)
+        } content: {
+          content
+        }
       }
     }
     .task { await model.load() }
