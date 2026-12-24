@@ -84,12 +84,10 @@ test('audience.word: "only you" and "tell everyone" in the same breath, and abou
   await s.say(chat, 'My vet is Dr Moss and I drive a van');
   s.writer = () => [];
   await s.say(chat, 'Just between us');
-  const [card] = s.cards();
-  assert.deepEqual(card?.body['options'], ['drives, a van', 'vet, Dr Moss', 'None of them']);
-  await s.tap(card?.id ?? '', 'vet, Dr Moss');
+  assert.deepEqual(s.cards(), []);
   assert.deepEqual(knows(s).slice(1), [
     ['vet', ['one'], 'owner'],
-    ['drives', null, 'rule'],
+    ['drives', ['one'], 'owner'],
   ]);
   assert.equal(s.heard.length, 2, 'what is only for this bot is told to nobody');
 });

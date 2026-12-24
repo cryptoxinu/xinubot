@@ -6,7 +6,7 @@ import { begunBy } from '../../engine/links.ts';
 import { mountTasks } from '../../gateway/routes/tasks.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
-import { registerFacts, registerFloor } from '../../policy/index.ts';
+import { registerFacts, registerFloor, signature } from '../../policy/index.ts';
 import { promptPart } from '../../prompt/parts.ts';
 import { registerLinkedInput } from '../../runtime/linked-input.ts';
 import type { DataDir } from '../../store/datadir.ts';
@@ -113,7 +113,9 @@ function build(h: Host, dir: DataDir) {
   });
   for (const { name } of tools) registerFacts(name, '*', []);
   // The owner's own words go anywhere they send them. Whatever a bot adds is shown to them first (SEC-029).
-  registerFloor('task', 'handoff', null, (a) => (a.target['crosses'] === true ? 'crosses_spaces' : null));
+  registerFloor('task', 'handoff', null, (a) =>
+    a.target['crosses'] === true ? [signature('crossing')] : [],
+  );
 
   h.extend('memoryService', (memory) => {
     memory.onLoops((of, loops) => Promise.try(() => keepLoops(p, of, loops)));

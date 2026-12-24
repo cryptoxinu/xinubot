@@ -6,6 +6,8 @@ import type { ApprovalDecision, JsonObject, Labels, Origin } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import type { Action, RunContext } from '../../src/engine/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import type { Helper } from '../../src/helper/client.ts';
+import type { VolumeReader } from '../../src/tools/files/local-volume.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
@@ -16,6 +18,7 @@ import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import type { AtWork } from './engine-start.ts';
 import { folderAdder, ownerRoot } from './folders.ts';
+import { hostOfFiles, oneDisk } from './mac-disk.ts';
 import { changesStart } from './policy-changes.ts';
 import type { PolicyTest } from './policy-start.ts';
 import { NO_LABELS } from './temp-store.ts';
@@ -96,9 +99,16 @@ export async function coreTools(
   t: TestContext,
   {
     wire,
+    volumes = oneDisk(),
+    helper = hostOfFiles(),
     more,
     ...shell
-  }: ShellTestParts & { wire?: (h: Host) => void; more?: (root: string) => DaemonModule[] } = {},
+  }: ShellTestParts & {
+    wire?: (h: Host) => void;
+    volumes?: VolumeReader;
+    helper?: Pick<Helper, 'call'>;
+    more?: (root: string) => DaemonModule[];
+  } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const owner = ownerRoot(t);
@@ -117,7 +127,7 @@ export async function coreTools(
     },
     {
       tools: ({ root }) => [
-        coreToolsModule({ folder: root, toTrash }),
+        coreToolsModule({ folder: root, toTrash, volumes, helper }),
         onRealTime(coreShellModule({ folder: root, ...shell })),
         ...(more?.(root) ?? []),
       ],

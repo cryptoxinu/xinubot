@@ -1,10 +1,12 @@
-import { type Predicate, amountsIn, besideAmounts, predicateOf, secondOf, shownKey } from '../predicates.ts';
-import { UNSPACED, holds, plain } from '../tombstones.ts';
+import { type Predicate, amountsIn, predicateOf, secondOf, shownKey, spoken } from '../predicates.ts';
+import { holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
+import { isAtTimes, isIn, namesIn, namesOf, wordsIn } from './names.ts';
+import { type Over, isOfSpeaker, isSo, oversIn, whoOwes, whoPaid } from './over.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
-import { type Phrase, type Place, isSaidOf, saysLittle } from './phrases.ts';
+import { type Phrase, type Place, isSaidOf, phrasesIn, saysShare } from './phrases.ts';
 
-/** A new value, and the owner's words in which it stands. */
+/** One thing that the reading found, with the owner's words in which it stands. */
 export interface Said {
   subject: string;
   /** As it is kept. */
@@ -13,57 +15,78 @@ export interface Said {
   at: Place | null;
   words: string;
   phrases: readonly Phrase[];
-  /** The value replaces what the owner only considered when it speaks of no other month than that did. */
-  isOtherMonth: (row: Fact) => boolean;
+  /** Nothing but an end is said: "no longer", "cancelled", "paid back". `denied` and `done` as the reading says it. */
+  over: 'denied' | 'done' | 'said' | null;
+  /** Whether it speaks of the same month or occasion as the words that a row was kept from. */
+  isSameOccasion: (row: Fact) => boolean;
 }
 
-/** Of these the owner is asked in doubt: a wrong dose, allergy or sum is worse than a question. */
-export const isAsked = (kind: Predicate | undefined): boolean =>
-  kind?.sensitive === 'money' || kind?.slug === 'medication' || kind?.slug === 'allergic_to';
-const headOf = (key: string): string => key.split('/')[0]?.toLowerCase() ?? '';
+declare const door: unique symbol;
+/** The end of a row. Only `judge` makes one, and nothing else of the pass can end a row of the owner. */
+export interface End {
+  row: Fact;
+  /** `same`: the matter of the row has a new value. `other`: another thing is in its place. `over`: it is no longer so. */
+  as: 'same' | 'other' | 'over';
+  readonly [door]: true;
+}
+export interface Judged {
+  end: End | null;
+  /** A medicine, an allergy or an illness: the owner says whether these have changed or are over. */
+  ask: Fact[];
+}
+
+const CARED = new Set(['medication', 'allergic_to', 'condition', 'blood_type']);
+/** Of these no reading ends or changes a row by itself. */
+export const isCared = (key: string): boolean => CARED.has(predicateOf(key)?.slug ?? '');
+export const isMoney = (key: string): boolean => predicateOf(key)?.sensitive === 'money';
+export const isDebt = (key: string): boolean => predicateOf(key)?.slug === 'debt';
 export const isOneSubject = (a: string, b: string): boolean => plain(a) === plain(b);
+const headOf = (key: string): string => key.split('/')[0]?.toLowerCase() ?? '';
+const isOneKind = (a: string, b: string): boolean => headOf(a) === headOf(b);
 
 /**
- * Whether a new value ends the row that the reading names as the one it replaces. No other row is ever looked for, and
- * where one of these does not hold both rows stay: to lose a fact is worse than to have it twice.
- * `same`: the matter of the row has a new value. `other`: another thing is in its place. Null: the row stays.
+ * The one door by which a reading ends a row: the row that it names, and only when the owner's own words bear that out.
+ * Where they do not, both stay: to lose a fact is worse than to have it twice. `known`: what is in force of a kind,
+ * whoever knows it: to ask the owner, or to leave a thing in doubt, and never to tell it.
  */
-export function endsAs(s: Said, row: Fact): 'same' | 'other' | null {
+export function judge(s: Said, row: Fact | undefined, known: (key: string) => Fact[]): Judged {
+  if (isCared(s.key) || (row !== undefined && isCared(row.predicate)))
+    return { end: null, ask: changed(s, row, isCared(s.key) ? known(s.key) : []) };
+  const as =
+    row === undefined ? null : ((s.over === null ? replaces(s, row) : null) ?? endsPlainly(s, row, known));
+  return { end: row === undefined || as === null ? null : ({ row, as } as End), ask: [] };
+}
+
+// -- A new value
+
+function replaces(s: Said, row: Fact): 'same' | 'other' | null {
   const kind = predicateOf(s.key);
-  if (!isOneSubject(row.subject, s.subject) || headOf(row.predicate) !== headOf(s.key)) return null;
-  if (isAdded(s)) return null;
-  // What the owner only considered gives way to what they decided.
-  if (row.unsure) return s.isOtherMonth(row) ? null : isSame(s, row, kind) ? 'same' : 'other';
+  if (!isOneSubject(row.subject, s.subject) || !isOneKind(row.predicate, s.key) || isAdded(s)) return null;
+  const clause = clauseAt(s.words, s.at, kind);
+  if (isMoney(s.key)) return isSame(s, row, kind) && isNewSum(s) && !saysShare(clause) ? 'same' : null;
+  if (row.unsure && !isSame(s, row, kind))
+    return CHOICES.has(kind?.slug ?? '') && s.isSameOccasion(row) ? 'other' : null;
   if (isPart(s, kind)) return null;
   if (isSame(s, row, kind)) return 'same';
   return isInPlaceOf(s, row, kind) ? 'other' : null;
 }
-
-/** The rows that the owner is asked about, when a new value stands beside them and may be a change of one. */
-export function inDoubt(s: Said, named: Fact | undefined, rows: readonly Fact[]): Fact[] {
-  const kind = predicateOf(s.key);
-  if (!isAsked(kind) || isAdded(s)) return [];
-  // "The dose of Quokkaril" is about a medicine that somebody takes.
-  const isThing = (f: Fact): boolean =>
-    kind?.slug === 'medication' && namesOf(f.predicate, f.value, kind).includes(plain(s.subject));
-  const own = rows.filter((f) => isOneSubject(f.subject, s.subject) || isThing(f));
-  const told = own.find((f) => f.id === named?.id);
-  if (told !== undefined) return [told];
-  const isBare = amountsIn(s.value).length > 0 && wordsOfMatter(s, kind).length === 0;
-  return own.filter(
-    (f) =>
-      f.predicate === s.key ||
-      isOneOf(s.key, f.predicate) ||
-      (isBare && amountsIn(f.value).length > 0) ||
-      isAmountOf(s, f, kind) ||
-      (isThing(f) && amountsIn(s.value).length > 0),
-  );
-}
+/** Where one choice rules out the next. */
+const CHOICES = new Set(['trip', 'appointment', 'decision']);
 
 const isAdded = ({ phrases, at }: Said): boolean =>
   phrases.some(
     (p) => p.class === 'adds' && (at === null || (p.sentence.start < at.end && at.start < p.sentence.end)),
   );
+const isChange = ({ phrases, at }: Said): boolean =>
+  (['correction', 'newer', 'instead'] as const).some((c) => isSaidOf(phrases, c, at, false));
+/** "It is 5000", "I have 5000": how much there is, and no money that comes or goes. */
+const isNewSum = (s: Said): boolean =>
+  isChange(s) ||
+  (!isDebt(s.key) &&
+    s.at !== null &&
+    /(?<!there )(?<!\p{L})(?:is|are|have|earn|ist|sind|habe|verdiene) (?:at |about |only )?$/iu.test(
+      s.words.slice(0, s.at.start),
+    ));
 
 /** Whether two keys name one matter: `size/shoe` twice, and not `medication/ramipril` and `medication/metformin`. */
 const isOneOf = (a: string, b: string): boolean => shownKey(a) === shownKey(b) && secondOf(a) !== '';
@@ -77,89 +100,194 @@ function isAmountOf(s: Said, row: Fact, kind: Predicate | undefined): boolean {
   if (amountsIn(s.value).length === 0) return false;
   const there = namesOf(row.predicate, row.value, kind);
   const own = namesOf(s.key, s.value, kind);
-  if (own.length > 0) return areAlike(own, there);
-  const said = wordsOfMatter(s, kind);
-  return said.length > 0 && said.every((w) => there.includes(w));
+  const about = plain(s.subject).split(' ');
+  const said =
+    own.length > 0 ? own : wordsIn(clauseAt(s.words, s.at, kind), kind).filter((w) => !about.includes(w));
+  return (
+    said.length > 0 && there.length > 0 && (isWithin(said, there) || (own.length > 0 && isWithin(there, own)))
+  );
 }
-const isChange = ({ phrases, at }: Said): boolean =>
-  (['correction', 'newer', 'instead'] as const).some((c) => isSaidOf(phrases, c, at, false));
+const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
 
-/** "Metformin instead of ramipril", "not Porto but Lisbon": the old thing stands in the same words as the new one. */
+/** "Metformin instead of ramipril", "not Porto but Lisbon": the old thing stands where the words put what is replaced. */
 function isInPlaceOf(s: Said, row: Fact, kind: Predicate | undefined): boolean {
   const old = namesOf(row.predicate, row.value, kind);
   const says = (text: string): boolean => old.some((w) => holds(plain(text), w));
   const clause = clauseAt(s.words, s.at, kind);
-  if (s.phrases.some((p) => p.class === 'instead' && holds(plain(clause), plain(p.said))))
-    return says(clause);
+  const p = s.phrases.find((x) => x.class === 'instead' && holds(plain(clause), plain(x.said)));
+  if (p !== undefined) {
+    const after = clause.slice(clause.toLowerCase().indexOf(p.said) + p.said.length).trim();
+    if (BEFORE_OLD.test(p.said)) return says(after.split(NEXT_THING)[0] ?? '');
+    // "Changed from the one to the other": nothing else may be named.
+    const named = wordsIn(clause.replace(p.said, ` ${p.star} `).replace(s.value, ' '), kind);
+    return named.length > 0 && isWithin(named, old);
+  }
   const [, not, but] = NOT_BUT.exec(sentenceAt(s.words, s.at)) ?? [];
   return not !== undefined && but !== undefined && says(not) && holds(plain(but), plain(s.value));
 }
+const BEFORE_OLD = /(?:of|than|statt|anstelle|de|di|van|vez|вместо|代替|zamiast)$/iu;
+const NEXT_THING = /\s(?:with|and|after|before|for|mit|und|nach|vor|für|y|con|et|avec|e)\s/iu;
 const NOT_BUT =
   /(?<!\p{L})(?:not|nicht|kein\p{L}*|no|pas|non)(?!\p{L})((?:\s+\S+){1,4}?),?\s+(?:but|sondern|sino|mais|ma)(?!\p{L})(.+)/iu;
 
-const DAYS = `(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag)|lunes|martes|miércoles|jueves|viernes|sábado|domingo|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica`;
-const HOURS = `mornings?|noon|midday|afternoons?|evenings?|nights?|bedtime|breakfast|lunch|dinner|morgens?|früh|mittags?|nachmittags?|abends?|nachts?|nacht|frühstück|mittagessen|abendessen|mañanas?|mediodía|tardes?|noches?|desayuno|cena|matin|midi|soir|nuit|petit-déjeuner|mattina|pomeriggio|sera|notte|colazione|pranzo`;
-const TIMES = new RegExp(
-  `(?<!\\p{L})(?:${DAYS}|weekends?|weekdays?|wochenenden?|wochentags|werktags|fin(?:es)? de semana|week-ends?|fine settimana|${HOURS})s?(?!\\p{L})`,
-  'iu',
-);
-/** "This morning" and "yesterday evening" are when it changed. */
-const ONCE =
-  /(?<!\p{L})(?:this|yesterday|last|tomorrow|heute|gestern|diesen|letzten|esta|ayer|ce|hier|questa|ieri) (?:\p{L}+)/giu;
 /** Whether it holds for a part only: a dose of the evening, a place of the weekend, "more", "half". */
 function isPart(s: Said, kind: Predicate | undefined): boolean {
-  const isGrave = kind?.sensitive === 'health' || kind?.sensitive === 'money';
   const clause = clauseAt(s.words, s.at, kind);
-  if (s.phrases.some((p) => p.class === 'part' && holds(plain(clause), plain(p.said)))) return true;
+  // "Half price" is a price of its own, unless only some pay it.
+  const around = saysPart(s.value) ? sentenceAt(s.words, s.at) : clause;
+  if (saysPart(around.replace(s.value, ' '))) return true;
   // The day can be the value itself, or that of a change that is over.
   const rest = kind?.many === true ? clause : clause.replace(s.value, ' ');
-  return TIMES.test(rest.replace(ONCE, ' ')) && (isGrave || !(isChange(s) || MOVED.test(rest)));
+  return isAtTimes(rest) && !(isChange(s) || MOVED.test(rest));
 }
+const saysPart = (text: string): boolean =>
+  phrasesIn(text, { answersBot: false }).some((p) => p.class === 'part');
 const MOVED =
   /(?<!\p{L})(?:moved|changed|started|starts|switched|became|left|since|seit|umgezogen|gewechselt|angefangen)(?!\p{L})/iu;
 
-// -- What the owner's words name
+// -- An end
 
-/** Words that name nothing: how much, how often, and what one does with it. */
-const TALK = new Set(
-  `take takes taking took get gets got have has had owe owes owed pay pays paid earn put puts went goes going down only
-  still amount daily day days week weeks month months year every each per once twice today there then than its her his
-  their our total bank account accounts instead after before right just the for with and was are raised lowered
-  increased reduced changed way finally currently ich mein meine meinen meinem nehme habe schulde schuldet mir dir ihm ihr für den die der dem
-  jetzt nur noch auf wurde ist sind bin erhöht gesenkt reduziert geändert beträgt nun mittlerweile inzwischen tomo debo
-  ahora prends dois maintenant prendo devo adesso`.split(/\s+/),
-);
-/** When a medicine is taken. "For lunch" says what a debt is for. */
-const WHEN = new Set(
-  `dose doses doctor morning mornings evening evenings night nights noon midday breakfast lunch dinner bedtime morgens
-  abends mittags nachts`.split(/\s+/),
-);
-export function wordsIn(text: string, kind: Predicate | undefined): string[] {
-  const known = new Set([kind?.slug ?? '', ...(kind?.words ?? [])].flatMap((w) => plain(w).split(/[ _-]/)));
-  return (plain(besideAmounts(text)).match(/[\p{L}\p{N}]+/gu) ?? []).filter(
-    (w) =>
-      (w.length > 2 || UNSPACED.test(w)) &&
-      !/^\d+$/.test(w) &&
-      !saysLittle(w) &&
-      !TALK.has(w) &&
-      !(kind?.sensitive === 'health' && WHEN.has(w)) &&
-      !known.has(w) &&
-      !known.has(w.replace(/s$/, '')),
+/** Whether the owner's words say that the row is over, and speak of nothing and nobody else in the same clause. */
+function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over' | null {
+  const own = namesOfRow(row);
+  const isAll = (text: string): boolean => namesIn(text).every((w) => isIn(own, w));
+  const overs = oversIn(s.words, s.over === null ? null : s.at);
+  if (isMoney(row.predicate)) {
+    const settles = (f: Fact): boolean => overs.some((o) => o.class === 'paid' && isPaid(o, f, s.words));
+    // With two that are open, the words say which. What was paid is kept as a row too, and is no debt.
+    const isOther = (f: Fact): boolean => f.id !== row.id && !saysPaid(f.value, null) && settles(f);
+    return isDebt(row.predicate) && settles(row) && !known(row.predicate).some(isOther) ? 'over' : null;
+  }
+  const fits = (o: Over): boolean => {
+    // "Paid" and "packed" are said of a trip that takes place.
+    if (o.class === 'paid' && row.kind !== 'promise') return false;
+    if (s.over !== null && namesIn(o.rest).length === 0) return true;
+    if (s.over === 'denied' && o.class === 'stopped') return namesIt(o.rest, row);
+    if (!isAll(o.rest)) return false;
+    return s.over !== null || isOfSubject(o, row);
+  };
+  // A promise is kept in any words: "I sent the deck".
+  const isKept = s.over === 'done' && row.kind === 'promise';
+  const clause = clauseAt(s.words, s.at, undefined);
+  return overs.some(fits) || (isKept && isSo(clause) && namesIn(clause).length > 0 && isAll(clause))
+    ? 'over'
+    : null;
+}
+/** What a row is called: its subject, its kind and its value. */
+const namesOfRow = (f: Fact): string[] => [
+  ...namesIn(`${f.subject === 'owner' ? '' : f.subject} ${f.value}`),
+  ...namesIn(spoken(f.predicate)),
+];
+/** "No longer allergic to nuts" names nuts: that it is an allergy does not name the one to eggs. */
+function namesIt(text: string, row: Fact): boolean {
+  const kind = predicateOf(row.predicate);
+  const said = namesIn(text);
+  const things = said.filter((w) => wordsIn(w, kind).length > 0);
+  if (kind?.many !== true || things.length === 0) return said.some((w) => isIn(namesOfRow(row), w));
+  const own = [...namesOf(row.predicate, row.value, kind), ...namesIn(row.subject)];
+  return things.some((w) => isIn(own, w));
+}
+
+/**
+ * When what is new is of somebody or something else: "Lena stopped coaching the under-tens, Omar does it now". The
+ * sentence names the person of the row and what the row says of them, or the thing of the row is the one that is gone.
+ */
+function isOfSubject(o: Over, row: Fact): boolean {
+  const subject = row.subject === 'owner' ? [] : namesIn(row.subject);
+  const said = namesIn(o.rest);
+  if ((o.class === 'gone' || o.class === 'off') && said.length > 0 && said.every((w) => subject.includes(w)))
+    return !NOT_OURS.test(o.rest);
+  const all = namesIn(o.sentence);
+  const value = namesOf(row.predicate, row.value, predicateOf(row.predicate)).filter(
+    (w) => !subject.includes(w),
+  );
+  return (
+    all.some((w) => isIn(value, w)) &&
+    (row.subject === 'owner' ? isOfSpeaker(o.clause) : all.some((w) => subject.includes(w)))
   );
 }
-/** The words that tell a thing from others of its kind: its name in the key and in the value. */
-export const namesOf = (key: string, value: string, kind: Predicate | undefined): string[] => [
-  ...new Set([value, secondOf(key).replaceAll('_', ' ')].flatMap((w) => wordsIn(w, kind))),
-];
-/** What a new amount is said to be the amount of, by its key and value, or else by its clause. */
-function wordsOfMatter(s: Said, kind: Predicate | undefined): string[] {
-  const own = namesOf(s.key, s.value, kind);
-  if (own.length > 0) return own;
-  const about = plain(s.subject).split(' ');
-  return wordsIn(clauseAt(s.words, s.at, kind), kind).filter((w) => !about.includes(w));
+/** Of somebody else, or one of several: "his boat", "a boat". */
+const NOT_OURS = /(?<!\p{L})(?:his|her|their|an?|another|seine?n?|ihre?n?|eine?n?|un|una|sa|leur)(?!\p{L})/iu;
+
+/** Whether words about paying settle a debt: by its person, its whole sum and its reason, when they name them. */
+function isPaid(o: Over, row: Fact, words: string): boolean {
+  const own = namesOfRow(row);
+  const near = [o.rest, o.sentence].find((x) => namesIn(x).length > 0);
+  if (near === undefined ? !namesIt(words, row) : !namesIn(near).every((w) => isIn(own, w))) return false;
+  if (saysPart(o.rest) || saysShare(o.rest)) return false;
+  const [paid, owed] = [o.clause, row.value].map((x) => amountsIn(x).map(sumOf));
+  if (owed?.length !== 0 && paid?.some((sum) => owed?.includes(sum) !== true) === true) return false;
+  const payer = whoPaid(o.clause);
+  if (payer === null) return isOfSpeaker(o.sentence);
+  return payer === (isOneSubject(row.subject, 'owner') ? (whoOwes(row.value) ?? 'me') : 'them');
 }
-const areAlike = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length > 0 && b.length > 0 && (a.every((w) => b.includes(w)) || b.every((w) => a.includes(w)));
+const sumOf = (amount: string): string => amount.replace(/[.,](?=\d{3}(?!\d))/g, '').replace(/[^\d.,]/g, '');
+/** Whether the words say of a debt that it is settled, whichever it is. */
+export const saysPaid = (words: string, at: Place | null): boolean =>
+  oversIn(words, at).some((o) => o.class === 'paid');
+/** Whether a value says nothing but an end: "cancelled", "all paid back". */
+export const isOnlyOver = (value: string): boolean =>
+  value === '' ||
+  (value.split(/\s+/).length <= 4 && namesIn(value).length === 0 && oversIn(value, null).length > 0);
+
+// -- What only the owner can say
+
+/** The rows of a medicine, an allergy or an illness that may have changed, when the words speak of a change or an end. */
+function changed(s: Said, named: Fact | undefined, rows: readonly Fact[]): Fact[] {
+  const kind = predicateOf(s.key);
+  const own = rows.filter((f) => isOneSubject(f.subject, s.subject));
+  const overs = oversIn(s.words, s.over === null ? null : s.at);
+  const isOver = (f: Fact): boolean =>
+    overs.some((o) => (o.class === 'stopped' || o.class === 'off') && namesIt(o.rest, f));
+  if (s.over !== null) {
+    if (named !== undefined && (isOver(named) || overs.some((o) => namesIn(o.rest).length === 0)))
+      return [named];
+    return own.filter(isOver);
+  }
+  if (named !== undefined && !isCared(s.key)) return isOver(named) ? [named] : [];
+  if (isAdded(s) || (!isChange(s) && isKnownOf(s, own))) return [];
+  const isMoved = (f: Fact): boolean =>
+    isChange(s) ||
+    isOver(f) ||
+    (amountsIn(s.value).length > 0 && isSame(s, f, kind)) ||
+    isInPlaceOf(s, f, kind);
+  if (named !== undefined && isOneSubject(named.subject, s.subject) && isMoved(named)) return [named];
+  // "The dose of Quokkaril" is about a medicine that somebody takes.
+  const isThing = (f: Fact): boolean =>
+    kind?.slug === 'medication' && namesOf(f.predicate, f.value, kind).includes(plain(s.subject));
+  const isSum = amountsIn(s.value).length > 0;
+  const clause = wordsIn(clauseAt(s.words, s.at, kind), kind);
+  const isBare = isSum && clause.length === 0 && namesOf(s.key, s.value, kind).length === 0;
+  return rows.filter(
+    (f) =>
+      (isThing(f) && isSum) ||
+      (isOneSubject(f.subject, s.subject) &&
+        (f.predicate === s.key ||
+          isOneOf(s.key, f.predicate) ||
+          (isBare && amountsIn(f.value).length > 0) ||
+          isAmountOf(s, f, kind))),
+  );
+}
+/** "I take the ramipril with breakfast" says nothing that is not known. */
+export function isKnownOf(s: Said, rows: readonly Fact[]): boolean {
+  const kind = predicateOf(s.key);
+  const names = namesOf(s.key, s.value, kind);
+  return (
+    amountsIn(s.value).length === 0 &&
+    names.length > 0 &&
+    rows.some(
+      (f) => isOneSubject(f.subject, s.subject) && isWithin(names, namesOf(f.predicate, f.value, kind)),
+    )
+  );
+}
+type Named = Pick<Fact, 'predicate' | 'value'>;
+/** Whether a row names something that the other does not: "metformin instead of ramipril" is no new dose of ramipril. */
+export function isOtherThing(now: Named, row: Named): boolean {
+  const names = (f: Named): string[] => namesOf(f.predicate, f.value, predicateOf(f.predicate));
+  return !isWithin(names(now), names(row));
+}
+
+// -- The words around a thing
 
 const sentenceAt = (words: string, at: Place | null): string =>
   at === null ? '' : (sentencesOf(words).find((s) => s.start < at.end && at.start < s.end)?.text ?? '');
@@ -178,7 +306,7 @@ export function clausePlace(words: string, at: Place | null, kind: Predicate | u
   const own = from(first);
   return first > 0 && wordsIn(words.slice(own.start, own.end), kind).length === 0 ? from(first - 1) : own;
 }
-function clauseAt(words: string, at: Place | null, kind: Predicate | undefined): string {
+export function clauseAt(words: string, at: Place | null, kind: Predicate | undefined): string {
   const place = clausePlace(words, at, kind);
   return place === null ? '' : words.slice(place.start, place.end);
 }

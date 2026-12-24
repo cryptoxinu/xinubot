@@ -5,6 +5,7 @@ import { join } from 'node:path';
 export const TYPE_FILES = [
   'common',
   'signing',
+  'views',
   'entities',
   'events',
   'cards',
@@ -17,10 +18,12 @@ export type TypeFile = (typeof TYPE_FILES)[number];
 
 export interface Node {
   $ref?: string;
-  type?: 'object' | 'array' | 'string' | 'integer' | 'boolean';
+  type?: 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean';
   const?: string | number;
   enum?: string[];
   oneOf?: Node[];
+  /** A value that is one of these, each of another JSON type: a text, a number, a yes or no, or one kind of object. */
+  anyOf?: Node[];
   properties?: Record<string, Node>;
   required?: string[];
   additionalProperties?: boolean;

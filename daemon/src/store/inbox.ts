@@ -15,9 +15,13 @@ const WAITING = [
   'notice',
 ];
 
+/** Notices of what was done and can be taken back. Nothing waits for the owner, so they count nowhere. */
+const QUIET = ['files_changed'];
+
 /** Whether an open card offers the owner an action. The query below says the same to the database. */
 export const cardWaits = (c: CardRecord): boolean =>
-  WAITING.includes(c.kind) || (c.kind === 'digest' && c.body.items.some((i) => i.asksOwner));
+  (WAITING.includes(c.kind) && !(c.kind === 'notice' && QUIET.includes(c.body.code))) ||
+  (c.kind === 'digest' && c.body.items.some((i) => i.asksOwner));
 
 export interface InboxCounts {
   counts: Record<string, number>;
@@ -39,11 +43,13 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
   const cards = db
     .prepare(
       `SELECT kind, count(*) AS n FROM cards JOIN threads ON threads.id = cards.thread_id
-       WHERE state = 'open' AND ${SHOWN} AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
+       WHERE state = 'open' AND ${SHOWN} 
+         AND NOT (kind = 'notice' AND json_extract(cards.body, '$.code') IN (SELECT value FROM json_each(?3)))
+         AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
          SELECT 1 FROM json_each(cards.body, '$.items') WHERE json_extract(value, '$.asksOwner') = 1)))
        GROUP BY kind ORDER BY kind`,
     )
-    .all([deviceId, JSON.stringify(WAITING)]);
+    .all([deviceId, JSON.stringify(WAITING), JSON.stringify(QUIET)]);
   // A thread counts when its newest message of the bot lies past its read mark, hidden in the roster or not. What bots
   // say to each other calls nobody: the one that asked tells the owner.
   const unread = db

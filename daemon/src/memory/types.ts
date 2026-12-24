@@ -131,6 +131,15 @@ export interface RecallItem {
   heldBy?: string;
   /** Of a document whose text was not taken in whole. */
   partial?: true;
+  unsettled?: Unsettled;
+}
+/** The owner was asked about this row and has not answered, so it is no certain fact. */
+export interface Unsettled {
+  cardId: string;
+  /** On a card that is open; once more in the talk, as the card was closed without an answer; or that was done too. */
+  asks: 'card' | 'talk' | 'no';
+  /** What was said, the newest first. Fewer than two: it may be over, or changed to what this bot may not know. */
+  sides: { value: string; since: number }[];
 }
 export interface Retriever {
   search(q: RecallQuery): Promise<RecallItem[]>;

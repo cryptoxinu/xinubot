@@ -88,6 +88,8 @@ DROP TABLE messages_before;
 CREATE INDEX messages_by_thread ON messages (thread_id, created_at);
 CREATE INDEX messages_unread ON messages (thread_id) WHERE run_id IS NULL AND role = 'owner';
 CREATE INDEX messages_by_run ON messages (run_id) WHERE run_id IS NOT NULL;
+-- As 0011 made it.
+CREATE INDEX messages_of_taps ON messages (thread_id, created_at) WHERE role = 'owner' AND source = 'system';
 -- As 0010 made it: it went with the table before.
 CREATE TRIGGER model_choices_of_message AFTER DELETE ON messages
 WHEN OLD.device_id IS NOT NULL AND OLD.client_op_id IS NOT NULL BEGIN

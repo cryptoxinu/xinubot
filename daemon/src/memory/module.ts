@@ -27,6 +27,7 @@ import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
+import { SETTLED, unsettle } from './pass/apply.ts';
 import { DocumentIndex, type Indexer } from './indexer.ts';
 import { keptOf } from './kept.ts';
 import { Ledger } from './ledger.ts';
@@ -348,6 +349,10 @@ function build(h: Host, o: MemoryOptions) {
     if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
     forgetter.undoCard(t, card.id);
     forgetSoon();
+  });
+  onNoticeAction(SETTLED, (t, card, action) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
+    unsettle(t, ledger, card.id);
   });
   onNoticeAction(TOLD, (t, card, action) => {
     const change = toldBy(t, card.id);

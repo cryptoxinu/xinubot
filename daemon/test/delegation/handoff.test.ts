@@ -60,7 +60,7 @@ test('handoff.cross_space: the own words of the owner go over unasked, and anyth
     const [asks] = x.asks();
     assert.ok(asks);
     assert.ok(
-      asks.decision.rules.some((r) => r.ruleId === 'floor.crosses_spaces'),
+      asks.decision.rules.some((r) => r.ruleId === 'floor.crossing'),
       JSON.stringify(asks.decision),
     );
     const card = x.cards('approval').at(-1)?.body;

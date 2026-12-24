@@ -46,14 +46,19 @@ const nameOf = (words: string): string => (/^[\w:./-]{1,80}$/.test(words) ? word
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
+  // That others can read the place is never left out, whatever else asks.
+  const shared = rules.flatMap((r) => (r.ruleId.startsWith('store.') ? [r.ruleId] : []));
   const floor = new Set([...copies, ...rules.filter((r) => r.step === 4).map((r) => r.ruleId)]);
   if (floor.size > 0)
-    return [...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.')));
+    return [
+      ...[...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.'))),
+      ...shared,
+    ];
   const first =
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
-  return first === undefined ? [] : [first.ruleId];
+  return first === undefined ? [] : [...new Set([first.ruleId, ...shared])];
 }
 
 interface Receiver {
@@ -117,6 +122,10 @@ export function wordsFor(
   const sentence = (ruleId: string): string => {
     if (ruleId === 'floor.first_contact' && strangers.length > 0)
       return `Nothing was ever sent to ${strangers.map(shown).join(', ')} before.`;
+    const place = a.facts.store?.ref ?? '';
+    const name = place === '' ? 'this place' : quoted(place);
+    if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
+    if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
   return {

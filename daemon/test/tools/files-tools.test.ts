@@ -225,20 +225,36 @@ test('file-labels: what a file brings into the conversation', async (t) => {
   });
 });
 
+/**
+ * Until L42a every write in a folder asked. A plain document whose version before is kept does not any more (R-155), so
+ * this test holds the first of it, and the rest is about a file that is no plain document.
+ */
 test('safe-write: a write in a folder is the one that the owner saw', async (t) => {
   const x = await coreTools(t);
-  const path = x.put('papers/plan.txt', 'first\nold line\nlast\n');
+  const path = x.put('papers/plan.yaml', 'first\nold line\nlast\n');
   const folderId = await x.addFolder(join(x.owner, 'papers'), 'write');
   const expectedSha256 = sha256(readFileSync(path));
   const edit = { op: 'edit', path, edits: [{ find: 'old line', replace: 'new line' }], expectedSha256 };
 
+  await t.test('a plain document is changed without a question, and can be taken back', async () => {
+    const note = x.put('papers/note.txt', 'old\n');
+    const w = await x.p.atWork();
+    const args = { path: note, content: 'new\n', expectedSha256: sha256(readFileSync(note)) };
+    const done = await x.call(w, 'files_write', { op: 'write', ...args });
+    assert.equal(done.wait, undefined, words(done));
+    assert.equal(readFileSync(note, 'utf8'), 'new\n');
+    const [notice] = x.p.cards('notice').filter((c) => c.body['code'] === 'files_changed');
+    assert.deepEqual(notice?.body['actions'], ['undo', 'ack']);
+    assert.equal(x.p.cards('approval').length, 0);
+    await w.end();
+  });
   await t.test('the card shows the path and what changes', async () => {
     const w = await x.p.atWork();
     const asked = await x.call(w, 'files_write', edit);
     const a = x.actionOf(asked);
     assert.deepEqual(
       [a.target['path'], a.target['folderId'], a.target['relPath'], a.target['oldSha256']],
-      [path, folderId, 'plan.txt', expectedSha256],
+      [path, folderId, 'plan.yaml', expectedSha256],
     );
     assert.match(JSON.stringify(x.p.card(a.id).body), /- old line\\n\+ new line/);
     assert.equal(readFileSync(path, 'utf8').includes('new'), false);
@@ -265,20 +281,20 @@ test('safe-write: a write in a folder is the one that the owner saw', async (t) 
     const w = await x.p.atWork();
     const first = await x.call(w, 'files_write', {
       op: 'write',
-      path: join(x.owner, 'papers/one.txt'),
+      path: join(x.owner, 'papers/one.yaml'),
       content: '1',
     });
     await x.answer(w, first, 'always');
     const next = await x.call(w, 'files_write', {
       op: 'write',
-      path: join(x.owner, 'papers/two.txt'),
+      path: join(x.owner, 'papers/two.yaml'),
       content: '2',
     });
     assert.equal(next.wait, undefined, words(next));
-    assert.ok(existsSync(join(x.owner, 'papers/two.txt')));
+    assert.ok(existsSync(join(x.owner, 'papers/two.yaml')));
     const elsewhere = await x.call(w, 'files_write', {
       op: 'write',
-      path: join(x.owner, 'more/b.txt'),
+      path: join(x.owner, 'more/b.yaml'),
       content: '3',
     });
     assert.equal(elsewhere.wait?.needs, 'approval');

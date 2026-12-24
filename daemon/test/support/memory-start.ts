@@ -210,7 +210,7 @@ export async function memoryStart(
     if (card === undefined) throw new Error(`no notice ${code}`);
     x.tx((tx) => {
       const record = visibleCard(tx, card.id, DEVICE);
-      noticeActs.get(code)?.(tx, record, 'undo', { deviceId: DEVICE, kind: 'mac', epoch: 1 });
+      noticeActs.get(code)?.act(tx, record, 'undo', { deviceId: DEVICE, kind: 'mac', epoch: 1 });
       tx.updateCard(card.id, { state: 'resolved', resolvedBy: DEVICE });
     });
     await x.wait(1);

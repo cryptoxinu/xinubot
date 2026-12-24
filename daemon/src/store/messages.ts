@@ -1,4 +1,4 @@
-import type { Json, MessageBlock, MessageRecord, Origin } from '@xinu/proto';
+import type { Json, MessageBlock, MessageRecord, Origin, ViewActionBlock } from '@xinu/proto';
 import { validateMessageBlock } from '@xinu/proto/validators';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
@@ -25,6 +25,14 @@ export interface OwnerMessage {
   composerRev?: number;
   stops?: string;
 }
+export interface ViewTap {
+  deviceId: string;
+  clientOpId: string;
+  threadId: string;
+  block: ViewActionBlock;
+  /** The view was made from text of others, and so is what its taps say. */
+  untrusted: boolean;
+}
 
 function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void {
   if (blocks.length === 0) fail('invalid_argument', 'a message needs a block');
@@ -39,6 +47,8 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
           fail('invalid_argument', 'a range lies outside its text');
         }
       }
+    } else if (b.type === 'view_action') {
+      fail('invalid_argument', 'only a tap on a view makes such a block');
     } else if (fromOwner && (b.type !== 'attachment' || b.inputKind !== 'attached')) {
       fail('invalid_argument', 'inputKind is required');
     }
@@ -135,9 +145,7 @@ export function acceptOwnerMessage(
   o: Open,
   m: OwnerMessage,
 ): { messageId: string; runId: string; seq: number } {
-  const thread = o.db.prepare('SELECT bot, space, archived_at FROM threads WHERE id = ?').get([m.threadId]);
-  if (thread === undefined) return fail('not_found', 'no such thread');
-  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  const thread = openThread(o, m.threadId);
   checkBlocks(m.blocks, true);
   const messageId = o.newId('msg');
   const seq = insert(o, {
@@ -157,16 +165,42 @@ export function acceptOwnerMessage(
     putState(o, { key: composer, value: null, deviceId: m.deviceId });
   }
   if (m.stops !== undefined) return { messageId, runId: m.stops, seq };
+  return { messageId, runId: runFor(o, thread, m.threadId), seq };
+}
 
+/**
+ * Accepts a tap on a view. It waits for a run as a message of the owner does, for they have tapped; its words are those
+ * of a program, so its source and its origin say so, and nothing that looks for the owner's words finds it (R-414).
+ */
+export function acceptViewTap(o: Open, m: ViewTap): { messageId: string; runId: string; seq: number } {
+  const thread = openThread(o, m.threadId);
+  const messageId = o.newId('msg');
+  const seq = insert(o, {
+    ...{ id: messageId, threadId: m.threadId, blocks: [m.block], role: 'owner', source: 'system' },
+    ...{ origin: m.untrusted ? 'untrusted' : 'system', deviceId: m.deviceId, clientOpId: m.clientOpId },
+  });
+  return { messageId, runId: runFor(o, thread, m.threadId), seq };
+}
+
+function openThread(o: Open, id: string): { bot: string; space: string } {
+  const thread = o.db.prepare('SELECT bot, space, archived_at FROM threads WHERE id = ?').get([id]);
+  if (thread === undefined) return fail('not_found', 'no such thread');
+  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  return { bot: text(thread, 'bot'), space: text(thread, 'space') };
+}
+
+/** The run that will read what the owner has sent: the one that is there, else a new one. */
+function runFor(o: Open, { bot, space }: { bot: string; space: string }, threadId: string): string {
   const there = o.db
     .prepare(
       `SELECT id, state FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
        ORDER BY state = 'queued' LIMIT 1`,
     )
-    .get([m.threadId]);
+    .get([threadId]);
   if (there !== undefined) {
-    if (there['state'] === 'queued') becomesOwners(o.db, text(there, 'id'));
-    return { messageId, runId: text(there, 'id'), seq };
+    const id = text(there, 'id');
+    if (there['state'] === 'queued') becomesOwners(o.db, id);
+    return id;
   }
 
   const runId = o.newId('run');
@@ -176,13 +210,7 @@ export function acceptOwnerMessage(
          spent_micro, generation, created_at)
        VALUES (:id, :id, :thread, :bot, :space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, :at)`,
     )
-    .run({
-      id: runId,
-      thread: m.threadId,
-      bot: text(thread, 'bot'),
-      space: text(thread, 'space'),
-      at: o.clock.now(),
-    });
-  append(o, { type: 'run.state', threadId: m.threadId, payload: { runId, state: 'queued' } });
-  return { messageId, runId, seq };
+    .run({ id: runId, thread: threadId, bot, space, at: o.clock.now() });
+  append(o, { type: 'run.state', threadId, payload: { runId, state: 'queued' } });
+  return runId;
 }

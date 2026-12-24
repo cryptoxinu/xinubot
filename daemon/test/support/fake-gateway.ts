@@ -334,7 +334,7 @@ export interface GatewayOptions {
   buildKind?: StartOptions['buildKind'];
 }
 
-const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine']]);
+const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine', 'views']]);
 
 /** The gateway in a daemon with the real store, on a port of its own, with fakes for the lanes beside it. */
 export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promise<FakeGateway> {

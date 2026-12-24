@@ -36,6 +36,12 @@ export const namedIn = (request: string, items: JsonObject[]): JsonObject[] =>
 export const forget = (what: string, updates: string | null = null): JsonObject =>
   item({ stance: 'forget', value: '', updates, span: what });
 
+interface Card {
+  id: string;
+  kind: string;
+  state: string;
+  body: JsonObject;
+}
 export interface CaptureLab extends RecallLab {
   capture: Capture;
   /** What the writer is asked: the whole text of each request. */
@@ -55,7 +61,9 @@ export interface CaptureLab extends RecallLab {
   /** The same up to the end of the run. */
   sent(threadId: string, text: string | MessageBlock[]): { messageId: string; runId: string };
   answers(threadId: string, text: string): string;
-  cards(): { id: string; kind: string; state: string; body: JsonObject }[];
+  /** The questions to the owner, and the lines that only tell them something. */
+  cards(): Card[];
+  notices(): Card[];
   tap(cardId: string, answer: string): Promise<void>;
   again(): Capture;
 }
@@ -171,16 +179,18 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
     s.clock.set(1);
     return id;
   };
-  s.cards = () =>
+  const cards = (where: string): Card[] =>
     s.store.readTx((r) =>
       r
-        .prepare('SELECT id, kind, state, body FROM cards ORDER BY id')
+        .prepare(`SELECT id, kind, state, body FROM cards WHERE ${where} ORDER BY id`)
         .all()
         .map((c) => ({
           ...{ id: String(c['id']), kind: String(c['kind']), state: String(c['state']) },
           body: JSON.parse(String(c['body'])) as JsonObject,
         })),
     );
+  s.cards = () => cards("kind != 'notice'");
+  s.notices = () => cards("kind = 'notice'");
   s.tap = async (cardId, answer) => {
     const card = s.cards().find((c) => c.id === cardId);
     s.store.tx((tx) =>

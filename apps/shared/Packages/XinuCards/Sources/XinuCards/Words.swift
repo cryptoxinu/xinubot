@@ -24,6 +24,7 @@ public enum Words {
     case .grantRenewal: "Renewal"
     case .notice: "Notice"
     case .modelPicker: "Model"
+    case .view: "Overview"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
     }

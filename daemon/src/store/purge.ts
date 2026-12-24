@@ -48,7 +48,7 @@ const OWN = {
     const body = json(row, 'body') as { blob?: unknown };
     if (row['kind'] === 'file' && typeof body.blob === 'string') letGo(db, body.blob);
     db.prepare(
-      "UPDATE cards SET body = ?, state = iif(state = 'open', 'superseded', state) WHERE id = ?",
+      "UPDATE cards SET body = ?, fallback = NULL, state = iif(state = 'open', 'superseded', state) WHERE id = ?",
     ).run([marker(id), card]);
   },
   client_ops: (db: SqlDriver, op: string, id: string) =>

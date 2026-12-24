@@ -153,6 +153,137 @@ test('purge.derivatives: a row, a round and a tool answer that came from a messa
   assert.equal(x.count("SELECT count(*) FROM sessions WHERE reason = 'purge'"), 1);
 });
 
+test('purge.settled: the line about a debt that was paid back goes with the debt, and its undo with it', async (t) => {
+  const x = await memoryStart(t);
+  const debt = (more: object): ReturnType<typeof item> =>
+    item({ predicate: 'debt/quokkatown', value: '€500', sensitive: true, ...more });
+  x.writer = () => [debt({})];
+  const chat = x.chat();
+  await x.tell(chat, 'I owe Quokkatown €500', says('Noted.'));
+  await x.wait(1);
+  const [row] = x.rows();
+  x.writer = () => [
+    debt({ stance: 'done', value: '', span: 'I paid Quokkatown back', updates: row?.id ?? '' }),
+  ];
+  await x.tell(chat, 'I paid Quokkatown back', says('Good.'));
+  await x.wait(1);
+  const lines = (): string[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%uokkatown%'")
+        .all()
+        .map((c) => String(c['body'])),
+    );
+  assert.match(lines().join(), /Quokkatown's €500: settled/);
+  await purge(x, [row?.id ?? '']);
+  assert.deepEqual(lines(), []);
+  assert.ok(!columnsWith(x).some((c) => c.startsWith('memory_audit') || c.startsWith('cards')));
+});
+
+test('purge.view: a screen goes with its card or its shown revision, with every revision, its state and its pictures', async (t) => {
+  for (const way of ['crd_', 'vw_', 'vwr:'] as const) {
+    const x = await memoryStart(t);
+    const thread = x.chat();
+    const id = `vw_${'0'.repeat(26)}`;
+    const { card, sha } = x.tx((tx) => {
+      const labels = { spaces: ['work'], private: false, untrusted: false, privateSources: [] };
+      const { sha256 } = x.port('blobs').putIn(tx, Buffer.from('a picture'), {
+        ...{ mediaType: 'image/png', origin: 'agent', labels },
+      });
+      const body = JSON.stringify({
+        ...{ id, rev: 2, title: 'Boathouse at quokkatown' },
+        blocks: [{ id: 'a', type: 'media', pictures: [{ blob: sha256, alt: 'x' }] }],
+      });
+      const at = tx.putCard({
+        ...{ kind: 'view', threadId: thread, createdBy: 'bot', labels, fallback: 'Boathouse at quokkatown' },
+        body: { viewId: id, rev: 2 },
+      });
+      tx.prepare(
+        `INSERT INTO views (id, bot, space, thread_id, card_id, rev, title, body, labels, origin, created_at)
+         VALUES (?, 'primary', 'work', ?, ?, 2, 'Boathouse at quokkatown', ?, ?, 'trusted', 1)`,
+      ).run([id, thread, at, body, JSON.stringify(labels)]);
+      for (const rev of [1, 2]) {
+        x.port('blobs').addRef(tx, sha256);
+        tx.prepare("INSERT INTO view_revs VALUES (?, ?, ?, 'bot', 'quokkatown', 1)").run([id, rev, body]);
+      }
+      tx.prepare('INSERT INTO view_state VALUES (?, \'{"a":"quokkatown"}\', 2, 1)').run([id]);
+      return { card: at, sha: sha256 };
+    });
+    await purge(x, [way === 'crd_' ? card : way === 'vw_' ? id : `vwr:${id}:2`]);
+    assert.deepEqual(
+      columnsWith(x).filter((c) => /^(?:views|view_revs|view_state|cards)\./.test(c)),
+      [],
+      way,
+    );
+    assert.equal(
+      x.count('SELECT count(*) FROM view_revs') + x.count('SELECT count(*) FROM view_state'),
+      0,
+      way,
+    );
+    assert.equal(x.count('SELECT count(*) FROM views WHERE removed_at IS NULL'), 0, way);
+    assert.equal(x.count('SELECT count(*) FROM blobs WHERE sha256 = ? AND refs > 0', sha), 0, way);
+  }
+});
+
+test('purge.kept: an earlier version of a file goes with the talk, its row or its notice, and nothing of another talk goes', async (t) => {
+  for (const way of ['msg_', 'kpt:', 'crd_', 'back'] as const) {
+    const x = await memoryStart(t);
+    const [thread, other] = [x.chat(), x.chat()];
+    for (const chat of [thread, other]) await x.tell(chat, 'Bring my plan up to date', says('Done.'));
+    /** A change of a run, told of in a notice; the same bytes stood in the file of the other talk. */
+    const keep = (chat: string) =>
+      x.tx((tx) => {
+        const labels = { spaces: ['work'], private: false, untrusted: false, privateSources: [] };
+        const run = String(tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([chat])?.['id']);
+        const notice = (code: string): string =>
+          tx.putCard({
+            ...{ kind: 'notice', threadId: chat, createdBy: 'engine', labels, runId: run },
+            body: { code, text: `quokkatown-${chat}.md`, actions: ['ack'] },
+          });
+        const [card, back] = [notice('files_changed'), notice('files_put_back')];
+        const shas = ['the same in both', `quokkatown in ${chat}`].map((text) => {
+          const about = { mediaType: 'text/plain', origin: 'agent' as const, labels };
+          const { sha256 } = x.port('blobs').putIn(tx, Buffer.from(text), about);
+          x.port('blobs').addRef(tx, sha256);
+          return sha256;
+        });
+        const ids = shas.map((sha) =>
+          Number(
+            tx
+              .prepare(
+                `INSERT INTO kept_files (run_id, folder_id, path, temporary, old_blob, new_digest, card_id, not_after,
+                                         state, asked_at, back_card, created_at)
+                 VALUES (?, 'fld_1', ?, ?, ?, 'x', ?, 8e15, 'undone', 1, ?, 1) RETURNING id`,
+              )
+              .get([run, `/quokkatown-${chat}.md`, `/.quokkatown-${chat}`, sha, card, back])?.['id'],
+          ),
+        );
+        return { run, card, back, shas, ids };
+      });
+    const [mine, theirs] = [keep(thread), keep(other)];
+    const message = x.store.readTx((r) =>
+      String(r.prepare('SELECT id FROM messages WHERE run_id = ?').get([mine.run])?.['id']),
+    );
+    const ref = { msg_: message, 'kpt:': `kpt:${String(mine.ids[0])}`, crd_: mine.card, back: mine.back }[way];
+    await purge(x, [ref]);
+
+    const left = x.store.readTx((r) => r.prepare('SELECT id FROM kept_files ORDER BY id').all());
+    assert.deepEqual(
+      left.map((r) => r['id']),
+      theirs.ids,
+      way,
+    );
+    const names = (chat: string): number =>
+      x.count("SELECT count(*) FROM cards WHERE body LIKE '%' || ? || '.md%'", chat) +
+      x.count("SELECT count(*) FROM events WHERE payload LIKE '%' || ? || '.md%'", chat);
+    assert.equal(names(thread), 0, way);
+    assert.ok(names(other) > 0, way);
+    const refs = (sha = ''): number =>
+      x.count('SELECT coalesce(sum(refs), 0) FROM blobs WHERE sha256 = ?', sha);
+    assert.deepEqual([...mine.shas, theirs.shas[1]].map(refs), [1, 0, 1], way);
+  }
+});
+
 test('purge.wording: nothing here says that all is gone', async (t) => {
   const { x, fact } = await told(t);
   await purge(x, [fact]);

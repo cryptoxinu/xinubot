@@ -261,13 +261,33 @@ export class Ledger {
     // Since when it is so may lie before the day on which the old one was heard of.
     const from = f.saidAt === undefined ? Math.max(f.validFrom, there.validFrom) : f.validFrom;
     const at = Math.max(from, there.validFrom);
-    const id = this.#insert(t, { ...next, validFrom: from }, at);
+    return this.#succeed(t, there, { ...next, validFrom: from }, at);
+  }
+  #succeed(t: Tx, there: Fact, f: NewFact, at: number): Kept {
+    const id = this.#insert(t, f, at);
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, id, there.id]);
     t.prepare('UPDATE facts SET valid_to = NULL WHERE id = ?').run([id]);
     this.audit(t, { op: 'replace', target: there.id, after: id, origin: f.origin, runId: f.runId });
     const now = this.read(t, id);
     if (now !== null && !this.same(t, there.value, now.value)) this.#p.replaced?.(t, there, now);
     return { status: 'applied', id, replaced: there.id };
+  }
+  /** The owner takes an end back: what was, holds again just as it was. A row that was replaced stays, so it is a copy. */
+  restore(t: Tx, was: string, now: string): Kept {
+    const [old, there] = [this.read(t, was), this.read(t, now)];
+    if (old === null || there === null || there.validTo !== null || old.supersededBy !== there.id)
+      throw new XinuError('conflict', 'it has changed since');
+    if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
+    const { kind, scope, space, subject, predicate, value, reason, due, validFrom, origin, labels } = old;
+    const { sensitive, knownTo, knownBy, unsure, vaultRef, source } = old;
+    const f: NewFact = {
+      ...{ kind, scope, space, subject, predicate, value, validFrom, origin, labels, sensitive },
+      ...{ knownTo, knownBy, unsure, source: source ?? '' },
+      ...(reason === null ? {} : { reason }),
+      ...(due === null ? {} : { due }),
+      ...(vaultRef === null ? {} : { vaultRef }),
+    };
+    return this.#succeed(t, there, f, Math.max(validFrom, there.validFrom));
   }
 
   /** The other names of its subject and the words for its day, for the index alone. */
