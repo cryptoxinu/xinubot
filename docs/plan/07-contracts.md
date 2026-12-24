@@ -196,7 +196,7 @@ revoked, since its signature no longer checks.
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
 | Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
-| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
+| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.diff_blob`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Model choices | `model_changes.steps` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |

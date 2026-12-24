@@ -76,12 +76,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.created_at', remove: "UPDATE tombstones SET reason = '' WHERE id = :key" },
   },
   {
-    ...{ name: 'proposals.target proposals.diff proposals.source proposals.change', table: 'proposals' },
-    ...{ kind: 'proposal', ids: 'prp_', key: 'x.id', at: 'x.created_at' },
+    ...{ name: 'proposals.target proposals.diff proposals.diff_blob proposals.source proposals.change' },
+    ...{ table: 'proposals', kind: 'proposal', ids: 'prp_', key: 'x.id', at: 'x.created_at' },
+    blobs: ['diff_blob'],
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS} AND j.atom GLOB 'msg_*')`,
-    remove: `UPDATE proposals SET target = '', diff = '', source = '{}', change = NULL,
+    remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
   // Conversations.

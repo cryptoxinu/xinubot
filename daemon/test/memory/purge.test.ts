@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ActionState } from '@xinu/proto';
@@ -101,6 +101,31 @@ test('purge.card: other places are listed, and only those go that were ticked', 
   assert.equal(x.file(NOTE), '---\nspace: work\n---\n\nIt has two boats.\n');
   assert.match(x.file(SOUL), /quokkatown/);
   assert.match(notice(x), /still stand in the places that you left/);
+});
+
+test('purge.long_diff: with a proposal goes the file that holds its whole text, unless another one still needs it', async (t) => {
+  const x = await memoryStart(t);
+  const whole = `Orla Quist rents the boathouse at quokkatown.\n${'It has two boats.\n'.repeat(4_000)}`;
+  const propose = (target: string): string =>
+    x.propose({
+      ...{ kind: 'home_edit', target, diff: whole, short: 'A long page', origin: 'agent' },
+      ...{ source: {}, change: { target }, tainted: false },
+    });
+  const [one, two] = [propose('one.md'), propose('two.md')];
+  const kept = (): number[] => [
+    x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', blob),
+    x.count('SELECT count(*) FROM proposals WHERE diff_blob = ?', blob),
+    readdirSync(x.dir.blobs).filter((name) => name === blob).length,
+  ];
+  const blob = x.store.readTx((r) =>
+    String(r.prepare('SELECT diff_blob FROM proposals').get()?.['diff_blob']),
+  );
+  assert.deepEqual(kept(), [1, 2, 1]);
+  await purge(x, [one]);
+  assert.deepEqual(kept(), [1, 1, 1]);
+  await purge(x, [two]);
+  await x.port('blobs').sweep(0);
+  assert.deepEqual(kept(), [0, 0, 0]);
 });
 
 test('purge.derivatives: a row, a round and a tool answer that came from a message go with it, whatever words they use', async (t) => {
