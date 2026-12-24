@@ -6,7 +6,7 @@ import { textTokens } from '../../src/prompt/estimate.ts';
 import { checkView } from '../../src/views/check.ts';
 import { DRAWN } from '../../src/views/compose.ts';
 import { KINDS, OFFERED } from '../../src/views/form.ts';
-import { EXAMPLES, guideText, help, nearestTwo, offered, schemaText, taught } from '../../src/views/help.ts';
+import { EXAMPLES, guideText, help, nearestTwo, offered, schemaText } from '../../src/views/help.ts';
 import { SNIPPETS } from '../../src/views/snippets.ts';
 import { context, pathOf, viewOf } from './support.ts';
 
@@ -115,36 +115,5 @@ describe('view.help: the fields of a block', () => {
       const found = checkView(JSON.parse(JSON.stringify(view)) as Json, context());
       assert.deepEqual([kind, found.faults, found.leftOut], [kind, [], []]);
     }
-  });
-});
-
-describe('view.help: a fault is a lesson', () => {
-  const bad = viewOf([
-    { type: 'table', id: 'a', colour: 'red', columns: [], rows: [] },
-    { type: 'table', id: 'b', columns: 3, rows: [] },
-    { type: 'slider', id: 'c', label: 'How much' },
-  ]);
-
-  it('brings the fields and one example once for each kind of block', () => {
-    const found = checkView(JSON.parse(JSON.stringify(bad)) as Json, context());
-    const lessons = taught(found.faults, found.kinds);
-    const shown = lessons.filter((l) => l.schema !== undefined);
-    assert.deepEqual(
-      shown.map((l) => l.path.split('.')[1]),
-      ['a', 'c'],
-    );
-    assert.match(shown[0]?.schema ?? '', /^TableBlock: /);
-    assert.equal(shown[1]?.example?.['type'], 'slider');
-    assert.ok(lessons.every((l) => l.path !== '' && l.says !== ''));
-    const size = textTokens(JSON.stringify(lessons));
-    assert.ok(size <= 1800, `${size} tokens`);
-  });
-
-  it('stays short for a view that is wrong everywhere', () => {
-    const many = viewOf(OFFERED.map((type) => ({ type, id: type, wrong: 1 })));
-    const found = checkView(JSON.parse(JSON.stringify(many)) as Json, context());
-    const lessons = taught(found.faults, found.kinds);
-    assert.ok(lessons.length <= 12);
-    assert.ok(textTokens(JSON.stringify(lessons)) <= 3000, `${textTokens(JSON.stringify(lessons))} tokens`);
   });
 });

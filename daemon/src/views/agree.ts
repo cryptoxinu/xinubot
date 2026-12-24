@@ -299,7 +299,7 @@ export class Agreement {
       if (v === null) continue;
       if ('now' in v)
         out = report.mended(path, 'counted', out.slice(0, t.at) + v.now + out.slice(t.at + t.text.length));
-      else report.fault(path, 'wrong_number', v.fault);
+      else report.fault(path, 'wrong_number', v.fault, { sentence: t.sentence });
     }
     return out;
   }
@@ -534,7 +534,7 @@ const SHARE_WORDS = /\b(share|split|part|portion|of (the )?(total|whole|all|it)|
 
 /** Shares of one whole make 100. */
 export function checkShares(view: View, report: Report): void {
-  const check = (path: string, values: (Json | undefined)[]): void => {
+  const check = (path: string, values: (Json | undefined)[], key?: string): void => {
     const found = values.flatMap((v) => amountOf(v) ?? []);
     if (found.length < 2 || found.length < values.length || found.some((a) => a.n < 0)) return;
     const sum = tidy(found.reduce((s, a) => s + a.n, 0));
@@ -543,6 +543,7 @@ export function checkShares(view: View, report: Report): void {
       path,
       'wrong_shares',
       `the shares make ${sayNumber(sum)}%, not 100%. Send the amounts, and let {"rule":"share"} or a column of the kind share work them out`,
+      key === undefined ? {} : { key },
     );
   };
   for (const b of view.blocks) {
@@ -552,20 +553,22 @@ export function checkShares(view: View, report: Report): void {
           check(
             `blocks.${b.id}.columns`,
             b.rows.map((r) => r.cells[c.key]),
+            c.key,
           );
     if (b.type === 'list') {
       const percent = (v: Value | undefined): v is string =>
         typeof v === 'string' && /^\d+([.,]\d+)?\s?% of (it|the total|all|the whole)$/.test(v);
       const notes = b.rows.map((r) => r.endNote);
       const ends = b.rows.map((r) => r.end);
-      for (const list of [notes, ends])
+      for (const [list, key] of [[notes, 'endNote'] as const, [ends, 'end'] as const])
         if (list.length > 1 && list.every(percent))
           check(
             `blocks.${b.id}.rows`,
             list.map((v) => v.replace(/%.*/, '%')),
+            key,
           );
       if (SHARE_WORDS.test(b.title ?? '') && ends.every((v) => typeof v === 'string' && /%$/.test(v)))
-        check(`blocks.${b.id}.rows`, ends as string[]);
+        check(`blocks.${b.id}.rows`, ends as string[], 'end');
     }
     if (
       b.type === 'chart' &&
@@ -617,7 +620,7 @@ export function checkCopies(view: View, report: Report): void {
       const [a, b] = [momentOf(first.row['at'])?.day, momentOf(other.row['at'])?.day];
       if (typeof a === 'number' && typeof b === 'number' && a !== b) continue;
       const says = `${key} is ${textOf(other.row[key])} here and ${textOf(first.row[key])} in the block ${first.block}. Tell it once, or the same twice`;
-      report.fault(`${other.path}.${key}`, 'two_copies', says);
+      report.fault(`${other.path}.${key}`, 'two_copies', says, { row: other.title });
     }
   }
 }

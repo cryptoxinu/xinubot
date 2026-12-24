@@ -121,3 +121,17 @@ export const ACTION: JsonObject = {
   ...{ id: 'plan', label: 'Plan my day', role: 'soft' },
   does: { ask: 'Plan my day around these.' },
 };
+
+/** One right part of a block, for a fault that lies in it. */
+export const EXAMPLES_OF: Readonly<Record<string, JsonObject>> = {
+  Action: ACTION,
+  Column: { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+  TableRow: { id: 'alto', cells: { name: 'Alto', price: 11200 }, tag: 'new' },
+  ListRow: { id: 'a', title: 'Bakery', detail: 'Bread, twice', end: 11.4, at: '2027-03-11', tag: 'food' },
+  TimelineEvent: { at: '2027-03-12T07:10', title: 'Flight', detail: 'Bags only', state: 'done' },
+  CalendarEvent: { at: '2027-03-11T10:00', until: '2027-03-11T10:30', title: 'Stand-up' },
+  Series: { name: 'Hours slept', values: [7.2, null, 5.4] },
+  Question: { title: 'Capital of Peru?', options: ['Lima', 'Quito'], right: 'Lima' },
+  Worked: { rule: 'sum', of: { block: 'shops', field: 'cost' } },
+  Filter: { field: 'done', is: false },
+};

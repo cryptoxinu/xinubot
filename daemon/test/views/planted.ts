@@ -31,12 +31,15 @@ const rowsOf = (v: Made, id: string): Record<string, unknown>[] =>
 /** Every word that a view puts on a screen. */
 export function wordsOn(view: View): string {
   const out: string[] = [];
+  const silent = new Set(['id', 'type', 'was', 'blob', 'key', 'block', 'action', 'lead', 'does']);
   const walk = (v: unknown, key: string): void => {
-    if (['id', 'type', 'was', 'why', 'blob', 'key', 'block', 'action', 'lead', 'does'].includes(key)) return;
     if (Array.isArray(v)) for (const x of v) walk(x, key);
     else if (typeof v === 'object' && v !== null) {
-      if ('rule' in v || 'from' in v) out.push(sayValue(v as never));
-      else for (const [k, x] of Object.entries(v)) walk(x, k);
+      if ('rule' in v || ('from' in v && 'value' in v)) return void out.push(sayValue(v as never));
+      const left = 'type' in v && v.type === 'left_out';
+      // The names of the cells are the bot's own: "was" may be one of them.
+      for (const [k, x] of Object.entries(v))
+        if (key === 'cells' || !(silent.has(k) || (left && k === 'why'))) walk(x, k);
     } else if (typeof v === 'string' || typeof v === 'number') out.push(String(v));
   };
   walk(view, '');
@@ -98,7 +101,8 @@ export function planted(): Planted[] {
     add(
       'shares of a table',
       plus(v, { type: 'table', id: 'split', title: 'Who paid', columns, rows }),
-      (view) => block(view, 'split')['type'] === 'table',
+      // The names stay, without the column that is wrong.
+      (view) => JSON.stringify(block(view, 'split')).includes('"part"'),
     );
     add(
       'a share in a sentence',
@@ -132,7 +136,10 @@ export function planted(): Planted[] {
     add(
       'an event outside of its week',
       change(v, 'days', { events: [...events, { at: '2027-04-20', title: 'Home' }] }),
-      says('2027-04-20'),
+      // It is told beside the calendar, and stands on no day of it.
+      (view) =>
+        JSON.stringify(block(view, 'days')).includes('Home') ||
+        !wordsOn(view).includes('Home: 20 April 2027'),
     );
   }
   for (const seed of seedsOf(3, 6)) {

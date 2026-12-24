@@ -47,6 +47,8 @@ export type MendCode =
   | 'lead'
   | 'lifted'
   | 'named'
+  | 'look'
+  | 'filled'
   | 'counted'
   | 'marks'
   | 'in_order'
@@ -68,7 +70,12 @@ export interface Fault {
   code: FaultCode;
   /** One sentence for the bot that says how to put it right. */
   says: string;
+  /** For the repair by code, never sent: the sentence, the column or the row that it is about. */
+  sentence?: string;
+  key?: string;
+  row?: string;
 }
+type About = Pick<Fault, 'sentence' | 'key' | 'row'>;
 
 export interface Mend {
   path: string;
@@ -86,8 +93,8 @@ export class Report {
     return this.faults.length;
   }
 
-  fault(path: string, code: FaultCode, says: string): undefined {
-    this.faults.push({ path, code, says });
+  fault(path: string, code: FaultCode, says: string, about: About = {}): undefined {
+    this.faults.push({ path, code, says, ...about });
     return undefined;
   }
 

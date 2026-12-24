@@ -26,8 +26,16 @@ export const DRAWN: ReadonlySet<string> = new Set([
   ...['picker', 'field', 'button', 'section', 'columns', 'tabs', 'strip', 'left_out'],
 ]);
 
+/** Whether what a part says is wrong, or only the way it was written. */
+export type LeftOutReason = 'sum' | 'form';
+
 /** The one sentence that the owner reads for a part that is not there. It says nothing of the fault (rule 10). */
-export function leftOutText(title: string | undefined, why: LeftOutBlock['why'], bot: string): string {
+export function leftOutText(
+  title: string | undefined,
+  why: LeftOutBlock['why'],
+  bot: string,
+  reason: LeftOutReason = 'sum',
+): string {
   // A title with a number may be the fault itself.
   const plain = title === undefined ? null : cleaned(title, false);
   const named = plain === null || /\d/.test(plain) || plain.length > 60 ? undefined : plain.trim();
@@ -38,6 +46,7 @@ export function leftOutText(title: string | undefined, why: LeftOutBlock['why'],
         ? named
         : `“${named}”`;
   if (why === 'not_yet') return `${what} can’t be shown here yet.`;
+  if (reason === 'form') return `${what} could not be shown here. Ask ${bot} for it.`;
   return `${what} didn’t add up. ${bot} is checking it.`;
 }
 

@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { KINDS, isObject, nodeOf } from './form.ts';
 import type { Report } from './report.ts';
+import { Names } from './names.ts';
 import { ROW_FIELDS } from './one-row.ts';
 import { omit, textOf } from './rows.ts';
 
@@ -24,6 +25,7 @@ export function accepted(
   if (isObject(given) && isObject(given['view'])) given = given['view'];
   if (!isObject(given))
     return report.fault('', 'wrong_type', 'a view is an object with `title` and `blocks`');
+  given = new Names(given, report).view(given);
   // Who it is, which version and how old it is are for code to say.
   const out: JsonObject = { v: 1, ...ids, ...omit(given, 'v', 'id', 'rev', 'asOf') };
   if (Array.isArray(out['lead'])) out['lead'] = report.mended('lead', 'lead', out['lead'][0] ?? null);
@@ -188,7 +190,9 @@ function withCells(b: JsonObject): JsonObject {
     if (Array.isArray(r) && r.length <= keys.length)
       return { cells: Object.fromEntries(r.map((v, i) => [keys[i] ?? '', v])) };
     if (!isObject(r) || 'cells' in r) return r;
-    const isCell = ([k]: [string, Json]): boolean => keys.includes(k) && !ROW_FIELDS.includes(k);
+    // A column named after a field of the row takes what stands there, except what marks the row itself.
+    const isCell = ([k]: [string, Json]): boolean =>
+      keys.includes(k) && (!ROW_FIELDS.includes(k) || ['group', 'tag', 'state', 'action'].includes(k));
     const all = Object.entries(r);
     const cells = all.filter(isCell);
     if (cells.length === 0) return r;

@@ -8,7 +8,8 @@ import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsO
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
 import { isObject } from './form.ts';
-import { help, lessonJson, taught } from './help.ts';
+import { help } from './help.ts';
+import { lessonJson, lessonOf } from './lesson.ts';
 import { picturesFor } from './pictures.ts';
 import { type Fault, Report } from './report.ts';
 import { askedToRead, blocksFor, namesOf, readBack } from './read-back.ts';
@@ -233,8 +234,8 @@ class BotViews {
     const [oldest] = this.#sentBack;
     if (this.#sentBack.size >= MOST_RUNS && oldest !== undefined) this.#sentBack.delete(oldest);
     if (!second) this.#sentBack.add(key);
-    const faults = taught(found.faults, found.kinds).map(lessonJson);
-    return said({ faults }, what === 'view' ? AGAIN : second ? NOT_CHANGED : CHANGE_AGAIN, true);
+    const lesson = lessonJson(lessonOf(found.faults, found.kinds));
+    return said(lesson, what === 'view' ? AGAIN : second ? NOT_CHANGED : CHANGE_AGAIN, true);
   }
 }
 
@@ -245,14 +246,20 @@ function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
   return name.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }
 
+/** What a card does not show is said beside it. */
+const SAY_IT = 'The parts in `leftOut` are not shown. Say in your answer, in words, what they were to say.';
+
 /** The result of the step, which is the record of the run: what code changed, and what it left out and why (rule 10). */
 function answerOf(found: ViewCheck, whole: View, cardId: string): Json {
   const { mended, faults } = found;
-  const leftOut = shown(whole).blocks.flatMap((b) => (b.type === 'left_out' ? [b.id] : []));
+  const out = shown(whole).blocks.flatMap((b) => (b.type === 'left_out' ? [b] : []));
   return {
     ...{ viewId: whole.id, rev: whole.rev, cardId },
     mended: mended.slice(0, 20).map(({ path, code }) => ({ path, code })),
-    leftOut,
+    leftOut: out.map((b) => b.id),
+    // A figure that the bot typed though code could have worked it out (R-405).
+    ...((found.typed ?? []).length === 0 ? {} : { typed: (found.typed ?? []).slice(0, 12) }),
+    ...(out.some((b) => b.why === 'fault') ? { say: SAY_IT } : {}),
     ...(faults.length === 0
       ? {}
       : { faults: faults.slice(0, 12).map(({ path, code, says }) => ({ path, code, says })) }),

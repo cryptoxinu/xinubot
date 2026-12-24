@@ -115,7 +115,10 @@ class Joints {
     if (v.of.block === undefined) return asked;
     const block = this.block(v.of.block, `${path}.of`, WITH_ROWS, 'a block with rows');
     if (block === undefined) return asked;
-    const field = v.of.field === undefined ? undefined : this.#field(block, v.of.field, `${path}.of`);
+    const field =
+      v.of.field === undefined
+        ? this.#onlySeries(block, v.rule, `${path}.of`)
+        : this.#field(block, v.of.field, `${path}.of`);
     return { ...asked, of: { ...v.of, block, ...(field === undefined ? {} : { field }) } };
   }
 
@@ -144,11 +147,21 @@ class Joints {
     return { ...w, ...(a === undefined ? {} : { a }), ...(b === undefined ? {} : { b }) };
   }
 
+  /** A chart with one line has one thing to add up. */
+  #onlySeries(id: string, rule: Rule | undefined, path: string): string | undefined {
+    const block = this.#view.blocks.find((b) => b.id === id);
+    if (block?.type !== 'chart' || block.series.length !== 1 || rule === undefined || rule === 'count')
+      return undefined;
+    return this.#report.mended(path, 'named', block.series[0]?.name);
+  }
+
   /** The field of the rows of a block, in the letters the rows have. */
   #field(id: string, field: string, path: string): string {
     const block = this.#view.blocks.find((b) => b.id === id);
     const names = block === undefined ? [] : namesOf(block);
     if (names.includes(field)) return field;
+    if (/^(values?|y)$/i.test(field) && block?.type === 'chart')
+      return this.#onlySeries(id, 'sum', path) ?? field;
     const same = names.filter(
       (n) =>
         n.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === field.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''),
