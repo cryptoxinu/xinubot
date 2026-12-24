@@ -178,7 +178,10 @@ private struct ConnectedRow: View {
   }
 
   private var line: String {
-    let place = "\(model.name(row)) · \(Words.space(row.space))"
+    // Before anybody signed in, a row has the name of its service.
+    let name = model.name(row)
+    let space = Words.space(row.space)
+    let place = row.label == name ? space : "\(name) · \(space)"
     return row.step.map { "\(place) · step \($0.n) of \($0.of)" } ?? place
   }
 

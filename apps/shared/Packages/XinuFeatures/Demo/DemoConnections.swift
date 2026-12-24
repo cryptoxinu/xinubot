@@ -33,6 +33,8 @@
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
       public fileprivate(set) var pendingKeys: [String: String] = [:]
       public fileprivate(set) var pages = 0
+      /// The same request again, after its answer got lost, is not carried out twice.
+      fileprivate var answered: [String: Data] = [:]
       fileprivate var open: (state: String, row: AccountId, asked: AccountId)?
       fileprivate var choice: (id: String, row: AccountId)?
       fileprivate var count = 0
@@ -111,6 +113,8 @@
       }
       // The signature itself is looked at by the stand-in of the policy.
       if path == "/policy/confirm" { confirm() }
+      let op = method == "GET" ? nil : text("clientOpId")
+      if let before = op.flatMap({ op in turn { $0.answered[op] } }) { return before }
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
         switch (method, words.first, words.count) {
         case ("GET", "accounts", 1):
@@ -146,7 +150,9 @@
       }
       guard let (value, changed) = result else { return nil }
       if let changed { Task { await say(changed) } }
-      return try JSONEncoder().encode(value)
+      let answer = try JSONEncoder().encode(value)
+      if let op { turn { $0.answered[op] = answer } }
+      return answer
     }
 
     private struct Empty: Encodable {}

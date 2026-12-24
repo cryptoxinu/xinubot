@@ -72,14 +72,15 @@ final class ConnectionsModel {
     (answer?.accounts ?? []).filter { $0.words == .notFinished }
   }
 
-  /// The services by group, both suites first.
+  /// The services by group: both suites first, and what fits nowhere last.
   var groups: [(id: String, services: [ServiceView])] {
-    let all = (answer?.services ?? []).filter(\.available)
-    var order: [String] = []
-    for service in all where !order.contains(service.group) { order.append(service.group) }
-    order.sort { $0 == "suite" && $1 != "suite" }
-    return order.map { group in (group, all.filter { $0.group == group }) }
+    let all = Dictionary(grouping: (answer?.services ?? []).filter(\.available)) {
+      Self.order.contains($0.group) ? $0.group : Self.other
+    }
+    return (Self.order + [Self.other]).compactMap { group in all[group].map { (group, $0) } }
   }
+  private static let order = ["suite", "mail", "calendar", "chat", "home", "models"]
+  private static let other = "other"
 
   func row(_ id: AccountId?) -> ConnectionView? { answer?.accounts.first { $0.id == id } }
   func service(_ id: String?) -> ServiceView? { answer?.services.first { $0.id == id } }

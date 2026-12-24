@@ -48,6 +48,8 @@ final class ConnectionFlow {
 
   let model: ConnectionsModel
   @ObservationIgnored private let stage: Stage
+  /// Where the way back may be open.
+  @ObservationIgnored private let ports: [UInt16]
   private(set) var page: Page
   /// The connection that this is about, once it exists.
   private(set) var id: AccountId?
@@ -64,8 +66,11 @@ final class ConnectionFlow {
   /// What was just asked to be allowed, for the sentence of a refusal.
   @ObservationIgnored private var wanted: AccountId?
 
-  init(_ page: Page, id: AccountId? = nil, model: ConnectionsModel, stage: Stage) {
-    (self.page, self.id, self.model, self.stage) = (page, id, model, stage)
+  init(
+    _ page: Page, id: AccountId? = nil, model: ConnectionsModel, stage: Stage,
+    ports: [UInt16] = Loopback.ports
+  ) {
+    (self.page, self.id, self.model, self.stage, self.ports) = (page, id, model, stage, ports)
   }
 
   private var host: any ConnectionsHost { model.host }
@@ -262,7 +267,7 @@ final class ConnectionFlow {
   private func signIn(_ id: AccountId?, use: OAuthStartRequest.Use?) async throws {
     guard let id, let service else { return }
     // The way back is open before anything starts (rule 5).
-    let back = service.redirect == .loopback ? await Loopback.open() : nil
+    let back = service.redirect == .loopback ? await Loopback.open(on: ports) : nil
     defer { back?.close() }
     if service.redirect == .loopback, back == nil {
       return show(.trouble(Trouble(sentence: ConnectionWords.onYourMac)))

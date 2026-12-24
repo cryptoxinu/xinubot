@@ -26,7 +26,8 @@ struct ConnectionsScene {
   }
 
   func flow(_ page: ConnectionFlow.Page, id: AccountId? = nil) -> ConnectionFlow {
-    ConnectionFlow(page, id: id, model: model, stage: stage)
+    // Tests run beside each other, so each has a way back of its own.
+    ConnectionFlow(page, id: id, model: model, stage: stage, ports: [0])
   }
 
   func outcome(_ outcome: DemoConnections.Outcome) {

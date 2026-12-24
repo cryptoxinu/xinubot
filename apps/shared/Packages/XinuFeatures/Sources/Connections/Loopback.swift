@@ -10,7 +10,7 @@ final class Loopback: Sendable {
   static let ports: [UInt16] = [49391, 51873, 60217]
   private static let largest = 16_384
 
-  let port: UInt16
+  var port: UInt16 { listener.port?.rawValue ?? 0 }
   private let listener: NWListener
   private let queue: DispatchQueue
   private let held = Mutex(Held())
@@ -21,8 +21,8 @@ final class Loopback: Sendable {
     var answer: SignInReturn?
   }
 
-  /// Open on the first of the ports that is free, or nil.
-  static func open() async -> Loopback? {
+  /// Open on the first of the ports that is free, or nil. A test gives 0, for any that is free.
+  static func open(on ports: [UInt16] = ports) async -> Loopback? {
     for port in ports { if let open = await Loopback(port: port)?.ready() { return open } }
     return nil
   }
@@ -33,7 +33,6 @@ final class Loopback: Sendable {
     ways.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: place)
     ways.allowLocalEndpointReuse = true
     guard let listener = try? NWListener(using: ways) else { return nil }
-    self.port = port
     self.listener = listener
     queue = DispatchQueue(label: "connections.loopback")
   }
