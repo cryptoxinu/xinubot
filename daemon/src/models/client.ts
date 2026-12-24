@@ -1,0 +1,519 @@
+import type { ErrorCode } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
+import type { Clock, RedactHit, Redactor } from '../ports.ts';
+import type { BlobStore } from '../store/index.ts';
+import { type Breakers, profileKey } from './breakers.ts';
+import type { Catalogue, Denial } from './catalogue.ts';
+import { type Chain, type Target, effortFor } from './chain.ts';
+import { type Failure, classify, movesOn, retryable } from './errors.ts';
+import type { Health } from './health.ts';
+import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
+import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
+import type { Profile } from './profiles.ts';
+import { quietLog } from './quiet-log.ts';
+import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
+import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
+import { Transport, quotaIn } from './transport.ts';
+import type {
+  Bill,
+  ChainOrder,
+  ContentBlock,
+  ModelClient,
+  ModelEvent,
+  ModelInfo,
+  ModelRef,
+  ModelRequest,
+  QuotaSeen,
+  Skipped,
+  TokenUsage,
+  Wire,
+} from './types.ts';
+import { type VendorList, assumedFree, unbilled } from './vendor-list.ts';
+import type { AdapterLoader, WireCall, WireEvent } from './wire.ts';
+
+/** A wait this short is worth it: the same model is asked once more. */
+const SHORT_WAIT_MS = 5_000;
+/** Settings or a price that change this often while one request waits for its budget are not to be built on. */
+const BUILDS = 3;
+const UNSETTLED = 'What a request cost could not be written down, so this run asks no model again.';
+const NOTHING: TokenUsage = { input: 0, cachedRead: 0, cacheWrite: 0, output: 0, units: {} };
+
+type Outcome =
+  | { kind: 'done' }
+  | { kind: 'gone' }
+  /** Something came in its way while the budget was asked. */
+  | { kind: 'passed'; skipped: Skipped }
+  /** The settings or the price it was made with are not in force any more. It did not leave. */
+  | { kind: 'changed'; skipped: Skipped }
+  /** What it cost could not be written down. */
+  | { kind: 'unsettled'; hadOutput: boolean }
+  /** The answer had not the shape that was asked for. */
+  | { kind: 'shape'; detail: string }
+  | { kind: 'failed'; failure: Failure; hadOutput: boolean };
+type Finish = Extract<WireEvent, { type: 'finish' }>;
+
+/** What stays the same for every attempt of one request. */
+interface Job {
+  req: ModelRequest;
+  clean: Clean;
+  /** Null when no shape was asked for. */
+  check: ShapeCheck | null;
+  pictures: Map<string, Uint8Array>;
+  signal: AbortSignal;
+}
+
+/** Whether an entry of the chain speaks for this target; one without a profile speaks for all of its provider's. */
+const covers = (c: ModelRef, r: ModelRef): boolean =>
+  c.provider === r.provider && c.model === r.model && (c.profile === undefined || c.profile === r.profile);
+const nameOf = (r: ModelRef): string => JSON.stringify([r.provider, r.profile, r.model]);
+const images = (content: ContentBlock[]): string[] =>
+  content.flatMap((b) => (b.type === 'image' ? [b.blob] : b.type === 'tool_result' ? images(b.content) : []));
+/** A model asked in words for JSON often puts it in a fence. */
+const unfenced = (text: string): string => /^\s*```(?:json)?\s*\n([\s\S]*?)\n```\s*$/.exec(text)?.[1] ?? text;
+
+interface FallbackClientOptions {
+  clock: Clock;
+  log: () => Logger;
+  redactor: () => Redactor;
+  blobs: () => Pick<BlobStore, 'open'>;
+  breakers: Breakers;
+  prices: PriceBook;
+  catalogue: Catalogue;
+  list: VendorList;
+  health: Health;
+  chain: Chain;
+  load: AdapterLoader;
+  /** Counts what was taken out of a request, by kind. */
+  redacted: (hits: RedactHit[]) => void;
+}
+
+export class FallbackClient implements ModelClient {
+  readonly #o: FallbackClientOptions;
+  readonly quota = new Map<string, QuotaSeen>();
+  order: ChainOrder | null = null;
+  readonly #desk: TicketDesk;
+
+  constructor(o: FallbackClientOptions) {
+    this.#o = { ...o, log: quietLog(o.log) };
+    this.#desk = new TicketDesk(o);
+  }
+
+  catalogue(): Promise<ModelInfo[]> {
+    return Promise.resolve(this.#o.catalogue.models());
+  }
+
+  /** The entries to try, and those that the part above left out. */
+  #ordered(req: ModelRequest): { refs: readonly ModelRef[]; left: Skipped[] } {
+    const { health, log } = this.#o;
+    if (this.order === null) return { refs: req.chain, left: [] };
+    try {
+      const copy = Object.freeze(req.chain.map((r) => Object.freeze({ ...r })));
+      const { effort } = req;
+      const asked = { policy: structuredClone(req.policy), ...(effort === undefined ? {} : { effort }) };
+      const said = this.order(copy, asked);
+      const { refs, skipped } = 'refs' in said ? said : { refs: said, skipped: [] };
+      const known = (r: ModelRef): boolean => req.chain.some((c) => covers(c, r));
+      const [wanted, told] = [refs.filter(known), skipped.filter((s) => known(s.ref))];
+      const ignored = refs.length - wanted.length + skipped.length - told.length;
+      if (ignored > 0) log().info('models.order_ignored', { entries: ignored });
+      const named = [...wanted, ...told.map((s) => s.ref)];
+      const silent = req.chain.filter((c) => !named.some((r) => covers(c, r)));
+      health.set('order', 'ok', '');
+      const detail = 'it was left out when the models were put in order';
+      return {
+        refs: wanted,
+        left: [...told, ...silent.map((ref) => ({ ref, why: 'left_out' as const, detail }))],
+      };
+    } catch (e) {
+      log().error('models.order', e);
+      health.set(
+        'order',
+        'misconfigured',
+        'The order of the models could not be worked out; the chain is used as it is.',
+      );
+      return { refs: req.chain, left: [] };
+    }
+  }
+
+  /** Once the caller has gone, nothing more is delivered. */
+  async *stream(req: ModelRequest, signal: AbortSignal): AsyncGenerator<ModelEvent> {
+    for await (const e of this.#answer(req, signal)) {
+      if (signal.aborted) return;
+      yield e;
+    }
+  }
+
+  async *#answer(req: ModelRequest, signal: AbortSignal): AsyncGenerator<ModelEvent> {
+    const failed = (
+      code: ErrorCode,
+      detail: string,
+      o: { ref?: ModelRef; hadOutput?: boolean; skipped?: Skipped[] } = {},
+    ): ModelEvent => ({ type: 'error', code, retryable: retryable(code), hadOutput: false, detail, ...o });
+    let clean: Clean;
+    try {
+      clean = redactRequest(this.#o.redactor(), req);
+      if (clean.hits.length > 0) this.#o.redacted(clean.hits);
+    } catch (e) {
+      this.#o.log().error('models.redaction', e);
+      yield failed('tool_failed', 'The request could not be checked for secrets, so it was not sent.');
+      return;
+    }
+    let check: ShapeCheck | null = null;
+    try {
+      if (clean.output !== null) check = shapeCheck(clean.output);
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      yield failed(e.code, e.message);
+      return;
+    }
+    const job: Job = { req, clean, check, pictures: new Map(), signal };
+    const { refs, left } = this.#ordered(req);
+    const passed: Skipped[] = [];
+    const codes = new Map<Skipped, ErrorCode>();
+    const asked = new Set<string>();
+    let attempt = 0;
+    for (const entry of refs) {
+      let waited = false;
+      let misshapen = false;
+      let builds = 0;
+      let wanted = entry;
+      for (let first = true; ; first = false) {
+        if (signal.aborted) return;
+        if (this.#desk.broken(req.attempts)) {
+          yield failed('accounting_failed', UNSETTLED);
+          return;
+        }
+        let target: Target | Skipped;
+        try {
+          target = await this.#o.chain.target(wanted, req);
+        } catch (e) {
+          const known = e instanceof XinuError;
+          if (!known) this.#o.log().error('models.target', e);
+          yield failed(known ? e.code : 'tool_failed', known ? e.message : 'The model could not be chosen.', {
+            ref: entry,
+          });
+          return;
+        }
+        if (first && asked.has(nameOf(target.ref))) break;
+        asked.add(nameOf(target.ref));
+        if ('why' in target) {
+          passed.push(target);
+          break;
+        }
+        const { ref, profile } = target;
+        wanted = ref;
+        const out = yield* this.#attempt(target, job, attempt + 1);
+        if (out.kind === 'changed' && ++builds < BUILDS) continue;
+        attempt += 1;
+        if (out.kind === 'done' || out.kind === 'gone') return;
+        if (out.kind === 'unsettled') {
+          yield failed('accounting_failed', UNSETTLED, { ref, hadOutput: out.hadOutput });
+          return;
+        }
+        if (out.kind === 'passed' || out.kind === 'changed') {
+          passed.push(out.skipped);
+          break;
+        }
+        const fail = (code: ErrorCode, detail: string): void => {
+          const s: Skipped = { ref, why: 'failed', detail };
+          passed.push(s);
+          codes.set(s, code);
+        };
+        if (out.kind === 'shape') {
+          if (misshapen) {
+            fail('provider_error', out.detail);
+            break;
+          }
+          misshapen = true;
+          continue;
+        }
+        const { failure, hadOutput } = out;
+        if (hadOutput || !movesOn(failure.code)) {
+          yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput });
+          return;
+        }
+        const wait = (failure.until ?? Infinity) - this.#o.clock.now();
+        if (failure.code !== 'provider_capacity' || waited || wait > SHORT_WAIT_MS) {
+          fail(failure.code, failure.detail);
+          break;
+        }
+        waited = true;
+        this.#o.log().info('models.wait', { provider: ref.provider, profile: profile.profile, ms: wait });
+        await this.#pause(wait, signal);
+      }
+    }
+    const { code, detail, ...rest } = this.#o.chain.exhausted([...passed, ...left], codes, req);
+    yield failed(code, detail, rest);
+  }
+
+  #pause(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const end = (): void => {
+        timer.cancel();
+        signal.removeEventListener('abort', end);
+        resolve();
+      };
+      const timer = this.#o.clock.setTimer(Math.max(0, ms), end);
+      signal.addEventListener('abort', end, { once: true });
+    });
+  }
+
+  async #call(t: Target, { req, clean, pictures }: Job, transport: Transport) {
+    for (const blob of clean.messages.flatMap((m) => images(m.content))) {
+      if (pictures.has(blob)) continue;
+      const chunks: Uint8Array[] = [];
+      for await (const c of this.#o.blobs().open(blob)) chunks.push(c);
+      pictures.set(blob, Buffer.concat(chunks));
+    }
+    const { profile, entry, key } = t;
+    const to = targetOf(profile, entry.model, key);
+    const marked = placeMarks(clean.system, toWire(clean.messages, to, pictures), entry.cache?.maxMarks ?? 0);
+    const native = clean.output !== null && entry.structured && isPlain(clean.output);
+    if (clean.output !== null && !native) {
+      const words = `Answer with one JSON value and nothing else. It must match this JSON Schema:\n${JSON.stringify(clean.output)}`;
+      marked.messages.push({ role: 'user', content: [{ type: 'text', text: words }], mark: false });
+    }
+    const longCache = req.cacheTtl === 'long' && livesLong(profile.wire, marked);
+    const call: WireCall = {
+      ...{ baseUrl: profile.baseUrl, key, model: entry.model, ...marked, tools: clean.tools, transport },
+      maxOutputTokens: Math.min(req.maxOutputTokens, entry.maxOutputTokens),
+      effort: effortFor(entry.efforts, req.effort ?? 'medium'),
+      longCache,
+      schema: native ? clean.output : null,
+    };
+    return { call, to };
+  }
+
+  /** What the budget is asked about. Throws when the request does not fit into the window of this model. */
+  #size(
+    { ref, entry }: Target,
+    { clean, pictures }: Job,
+    bytes: number,
+    maxOutputTokens: number,
+  ): Made['size'] {
+    const shown = clean.messages.flatMap((m) => images(m.content));
+    const pictureBytes = shown.reduce((n, b) => n + Math.ceil((pictures.get(b)?.length ?? 0) / 3) * 4, 0);
+    const requestBytes = Math.max(0, bytes - pictureBytes);
+    // The plain estimate, not the cautious one of the hold: that would send back requests that fit.
+    const tokens = Math.ceil(requestBytes * PLAIN_RATIO) + shown.length * IMAGE_TOKENS;
+    if (tokens > entry.contextTokens) {
+      const detail = `about ${tokens} tokens do not fit into its window of ${entry.contextTokens}`;
+      throw new Passed({ ref, why: 'too_long', detail });
+    }
+    return { requestBytes, images: shown.length, maxOutputTokens };
+  }
+
+  /** What was sent counts in full, unless its cost is known, or its end is free or taken to be. */
+  #bill(p: Profile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
+    const usage = finish?.usage ?? NOTHING;
+    const end = {
+      ...{ status: transport.failure?.status ?? null },
+      ...(finish?.early === undefined ? {} : { early: finish.early }),
+    };
+    if (unbilled(this.#o.list, p, end)) return { usage, costMicro: 0, estimated: false };
+    if (assumedFree(end.status))
+      return { usage, costMicro: 0, estimated: true, assumedFreeMicro: held.micro };
+    if (usage !== NOTHING)
+      try {
+        const { micro, estimated } = quote.exact(usage);
+        return { usage, costMicro: micro, estimated };
+      } catch (e) {
+        this.#o.log().error('models.cost', e, { provider: p.provider });
+      }
+    return { usage, costMicro: held.micro, estimated: true };
+  }
+
+  /** One request to one model. Whatever happens, its ticket is settled once and its connection is closed. */
+  async *#attempt(t: Target, job: Job, attempt: number): AsyncGenerator<ModelEvent, Outcome> {
+    const { clock, breakers, catalogue } = this.#o;
+    const { req, check, signal } = job;
+    const { ref, profile, entry } = t;
+    const began = clock.now();
+    const before = { heard: breakers.heard(profile), denial: catalogue.denial(profile, ref.model) };
+    let call: WireCall | null = null;
+    let ticket: Ticket | null = null;
+    let finish: Finish | null = null;
+    const transport: Transport = new Transport({
+      ...{ clock, baseUrl: profile.baseUrl, signal },
+      gate: async (bytes) => {
+        const size = this.#size(t, job, bytes, call?.maxOutputTokens ?? 0);
+        const cacheTtl = call?.longCache === true ? 'long' : 'short';
+        ticket = await this.#desk.take({ target: t, req, attempt, size, cacheTtl });
+        // The budget can take longer than everybody who waited for it.
+        if (transport.signal.aborted) await settle();
+      },
+      leaving: () => ticket?.check(),
+      onHeaders: (h) => {
+        const seen = quotaIn(h, clock.now());
+        if (seen !== null) this.quota.set(profileKey(profile), seen);
+      },
+    });
+
+    /** Ends the ticket, if there is one. Whoever is first decides with what is known then. */
+    const settle = (): Promise<boolean> => {
+      const ms = clock.now() - began;
+      return (
+        ticket?.settle(
+          () => (transport.sent && ticket !== null ? this.#bill(profile, transport, finish, ticket) : null),
+          (bill) => this.#logged({ ref, attempt, ms, status: transport.failure?.status ?? null, bill }),
+        ) ?? Promise.resolve(true)
+      );
+    };
+
+    const watching = new AbortController();
+    const gone = new Promise<'gone'>((resolve) => {
+      const go = (): void => {
+        resolve('gone');
+        // Nobody may ever read on, so this does not wait for the reader.
+        transport.close();
+        void settle();
+      };
+      if (signal.aborted) go();
+      signal.addEventListener('abort', go, { once: true, signal: watching.signal });
+    });
+    let events: AsyncIterator<WireEvent> | null = null;
+    let hadOutput = false;
+    /** Held back while the next model could still take over, or while the shape of the answer is not checked. */
+    const held: ModelEvent[] = [];
+    const shaped = check !== null;
+    let answer = '';
+    try {
+      let failure: Failure | null = null;
+      try {
+        const ready = await Promise.race([this.#call(t, job, transport), gone]);
+        if (ready === 'gone') return { kind: 'gone' };
+        call = ready.call;
+        const adapter = await this.#o.load(profile.wire);
+        events = adapter.stream(call)[Symbol.asyncIterator]();
+        while (finish === null && failure === null) {
+          const next = await Promise.race([events.next(), gone]);
+          if (next === 'gone' || signal.aborted) return { kind: 'gone' };
+          if (next.done === true) break;
+          const e = next.value;
+          if (e.type === 'finish') finish = e;
+          else if (e.type === 'failure') failure = classify({ ...e, headers: null }, clock.now());
+          else if (e.type === 'state')
+            held.push({ type: 'opaque', block: sealState(profile, entry.model, ready.to, e.state) });
+          else if (shaped && e.type === 'text') answer += e.text;
+          else {
+            held.push(e);
+            if (!shaped) hadOutput = true;
+          }
+          if (hadOutput) for (const h of held.splice(0)) yield h;
+        }
+      } catch (e) {
+        if (signal.aborted) return { kind: 'gone' };
+        const { refused } = transport;
+        // A ticket for a request that did not leave goes back before anything else is asked.
+        if (refused !== null && !(await settle())) return { kind: 'unsettled', hadOutput };
+        if (refused instanceof Unsettled) return { kind: 'unsettled', hadOutput };
+        if (refused instanceof Passed)
+          return { kind: refused instanceof Changed ? 'changed' : 'passed', skipped: refused.skipped };
+        failure = this.#failureOf(transport, e, profile);
+      }
+      failure ??= brokenBy(finish, {
+        shaped,
+        hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
+      });
+      // What was learned is written down before the reader gets a word of it: it may never read on.
+      if (failure === null) this.#recovered(profile, ref.model, before);
+      else this.#note(profile, ref, failure);
+      if (!(await settle())) return { kind: 'unsettled', hadOutput };
+      if (signal.aborted) return { kind: 'gone' };
+      const bill = (ticket as Ticket | null)?.bill ?? null;
+      if (bill !== null) yield { type: 'usage', ref, ...bill };
+      if (failure !== null) return { kind: 'failed', failure, hadOutput };
+      const reason = finish?.reason;
+      if (check !== null && reason !== 'tool_calls') {
+        const text = unfenced(answer);
+        const fault = reason === 'end' ? check(text) : `it ended with ${reason}`;
+        if (fault !== null)
+          return { kind: 'shape', detail: `the answer has not the shape asked for: ${fault}` };
+        held.push({ type: 'text', index: 0, text, done: true });
+      }
+      yield* held;
+      yield { type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' };
+      return { kind: 'done' };
+    } finally {
+      watching.abort();
+      transport.close();
+      events?.return?.()?.catch(() => undefined);
+      await settle();
+    }
+  }
+
+  #logged(a: { ref: ModelRef; attempt: number; ms: number; status: number | null; bill: Bill | null }): void {
+    const { ref, attempt, ms, status, bill } = a;
+    const { provider, profile, model } = ref;
+    const { input, cachedRead, cacheWrite, output } = bill?.usage ?? {};
+    this.#o.log().info('models.attempt', {
+      ...{ provider, profile, model, attempt, ms, status, input, cachedRead, cacheWrite, output },
+      ...{ costMicro: bill?.costMicro ?? 0, assumedFreeMicro: bill?.assumedFreeMicro },
+    });
+  }
+
+  /** A good answer ends what stood against the profile and the model when its request began. */
+  #recovered(
+    p: Profile,
+    model: string,
+    before: { heard: ReturnType<Breakers['heard']>; denial: Denial | null },
+  ) {
+    const { breakers, catalogue, health } = this.#o;
+    if (breakers.clear(p, before.heard)) health.set(profileKey(p), 'ok', '');
+    catalogue.confirm(p, model, before.denial);
+  }
+
+  #failureOf(transport: Transport, e: unknown, p: Profile): Failure {
+    if (transport.refused !== null) {
+      const { refused } = transport;
+      if (!(refused instanceof XinuError)) this.#o.log().error('models.gate', refused);
+      const code = refused instanceof XinuError ? refused.code : 'tool_failed';
+      const detail = refused instanceof XinuError ? refused.message : 'the cost could not be reserved';
+      return { code, cools: null, detail };
+    }
+    if (transport.timedOut) return { code: 'timeout', cools: null, detail: 'it stopped answering' };
+    if (transport.failure !== null) return classify(transport.failure, this.#o.clock.now());
+    if (transport.unreachable)
+      return {
+        code: 'provider_capacity',
+        cools: 'vendor',
+        detail: `${new URL(p.baseUrl).host} cannot be reached`,
+      };
+    // The message of a library can quote the request, so only the kind is logged.
+    this.#o
+      .log()
+      .info('models.stream_error', { provider: p.provider, kind: e instanceof Error ? e.name : 'unknown' });
+    const detail = transport.sent ? 'the stream broke' : 'the request could not be written for it';
+    return { code: 'provider_error', cools: null, detail };
+  }
+
+  /** What a failure means for the next requests, from this chain and from others. */
+  #note(p: Profile, ref: ModelRef, f: Failure): void {
+    const { breakers, health, catalogue, chain } = this.#o;
+    if (f.code === 'provider_auth') chain.signInLost(p, f.detail);
+    if (f.code === 'provider_quota') {
+      breakers.trip(p, 'quota', 'quota', f.until);
+      health.set(profileKey(p), 'quota', `The credit or quota of this profile is used up (${f.detail}).`);
+    } else if (f.cools !== null) {
+      breakers.trip(p, f.cools === 'vendor' ? 'vendor' : 'limit', f.code, f.until);
+    }
+    if (f.modelMissing === true) catalogue.deny(p, ref.model);
+    if (f.nothingThere === true)
+      health.set(profileKey(p), 'misconfigured', `There is nothing at its address (${f.detail}).`);
+  }
+}
+
+/** Whether this wire has a longer life of the cache to ask for: OpenAI for all, Anthropic at the marks. */
+const livesLong = (wire: Wire, m: ReturnType<typeof placeMarks>): boolean =>
+  wire === 'openai' || (wire === 'anthropic' && [...m.system, ...m.messages].some((x) => x.mark));
+
+/** An end that is no answer: the stream broke, or reasoning is seen to have used up the room. */
+function brokenBy(f: Finish | null, o: { shaped: boolean; hadOutput: boolean }): Failure | null {
+  const broken = (detail: string): Failure => ({ code: 'provider_error', cools: null, detail });
+  if (f === null || f.reason === 'broken') return broken('the stream ended before the answer did');
+  if (f.reason === 'bad_shape' && !o.shaped) return broken('it could not keep to the shape of a tool');
+  if (f.reason === 'length' && !o.hadOutput && f.reasoned === true)
+    return broken('reasoning used up the output limit, so there is no answer');
+  return null;
+}
