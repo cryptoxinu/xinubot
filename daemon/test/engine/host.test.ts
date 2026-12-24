@@ -211,13 +211,26 @@ test('jobs.registry', async (t) => {
     ['job.five', 'ok'],
   ]);
 
-  // Its due time is the one thing that it has to write; the end that it had before is there already.
+  // At rest a job of ten minutes writes its due time and nothing else, and one of fewer minutes writes nothing.
   const changes = (): number =>
     Number(x.f.store?.readTx((r) => r.prepare('SELECT total_changes() AS n').get([]))?.['n']);
-  const [written, times] = [changes(), ran.length];
+  ran.length = 0;
+  const written = changes();
   await x.clock.advance(5 * MINUTE);
   await rest();
-  assert.deepEqual([changes() - written, ran.length - times], [1, 1]);
+  assert.deepEqual([ran, changes() - written], [['five'], 0]);
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual([ran.sort(), changes() - written], [['five', 'five', 'two'], 1]);
+  // After a crash the first has no due time but an old one, so it runs once; that of the other was written.
+  ran.length = 0;
+  await x.crash();
+  await x.clock.advance(0);
+  await rest();
+  assert.deepEqual(ran, ['five']);
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual(ran, ['five', 'five']);
 
   const zone = 'Europe/Berlin';
   const at = (s: string): number => Temporal.PlainDateTime.from(s).toZonedDateTime(zone).epochMilliseconds;

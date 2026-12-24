@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { sayMetric } from '../../src/say.ts';
 import { says } from '../../src/world/story.ts';
@@ -74,4 +76,53 @@ test('idle.hour: an hour goes by without a request to a model, a run or a proces
   assert.equal(w.provider.seen.length, requests);
   assert.deepEqual([await count('runs'), await count('usage')], [runs, usage]);
   assert.equal(children, 0);
+});
+
+test('idle.writes: an hour at rest with the app open writes no row but the due time of the longer jobs', async (t) => {
+  const w = await settled(t);
+  // With it open, the files of the owner are looked at each minute.
+  w.phone.presence('active');
+  const changes = async (): Promise<number> => Number((await w.one('SELECT total_changes() AS n'))['n']);
+  const ran = async (): Promise<Map<string, number>> =>
+    new Map(
+      (await w.rows('SELECT name, last_run_at FROM system_jobs')).map((r) => [
+        String(r['name']),
+        Number(r['last_run_at']),
+      ]),
+    );
+  const quiet = async (): Promise<void> => {
+    let before = -1;
+    await w.sees('nothing is written any more', async () => {
+      const now = await changes();
+      const same = now === before;
+      before = now;
+      return same;
+    });
+  };
+  await w.later(MINUTE_MS);
+  await quiet();
+  const from = await changes();
+  let last = await ran();
+  const due = new Map<string, number>();
+  for (let minute = 0; minute < 60; minute++) {
+    await w.later(MINUTE_MS);
+    await quiet();
+    const now = await ran();
+    for (const [name, at] of now) if (at !== last.get(name)) due.set(name, (due.get(name) ?? 0) + 1);
+    last = now;
+  }
+  const times = [...due.values()].reduce((n, x) => n + x, 0);
+  const rows = (await changes()) - from - times;
+  sayMetric(t, 'idle.hour_rows', rows);
+  assert.equal(rows, 0, `beside the due times of ${JSON.stringify([...due])}`);
+  // The dearest of them runs each ten minutes. One that wrote each minute would be here 60 times.
+  assert.ok(Math.max(...due.values()) <= 6, JSON.stringify([...due]));
+
+  // It was awake all that time: what somebody changes on the disk is still found within the minute.
+  appendFileSync(join(w.root, 'home/bots/primary/SOUL.md'), '\nSomebody else wrote this.\n');
+  await w.later(MINUTE_MS);
+  await w.sees('the owner is asked about it', async () => {
+    const found = await w.rows("SELECT 1 FROM proposals WHERE kind = 'home_edit' AND origin = 'untrusted'");
+    return found.length === 1;
+  });
 });

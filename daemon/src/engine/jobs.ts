@@ -5,6 +5,8 @@ import { nextLocal, ownerZone } from './zone.ts';
 const FAILURES_TOLD = 3;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const MINUTE = 60_000;
+/** A job that runs more often than this keeps its due time in memory: written each time, it would be a commit a minute. */
+const WRITTEN_FROM_MS = 10 * MINUTE;
 
 /** The first due time after `at`. */
 export function nextDue(schedule: string, at: number, zone: string): number {
@@ -18,11 +20,14 @@ export function nextDue(schedule: string, at: number, zone: string): number {
 
 /**
  * The jobs of the daemon itself (rule 26): plain code, one at a time. The next due time is written before a job runs,
- * so that no due time runs twice, whatever happens in the middle.
+ * so that no due time runs twice, whatever happens in the middle. That of a job of a few minutes is only kept: after a
+ * start its old row counts as missed, so it runs once then, and that costs less than a write each minute all day.
  */
 export class SystemJobs {
   readonly #e: Engine;
   readonly #ready = new Set<string>();
+  /** The due times that are in no row. */
+  readonly #kept = new Map<string, number>();
   #running = false;
 
   constructor(e: Engine) {
@@ -65,18 +70,23 @@ export class SystemJobs {
   #next(): void {
     const e = this.#e;
     if (this.#running || e.stopping || this.#ready.size === 0) return;
-    const row = e.store.readTx((r) =>
+    const rows = e.store.readTx((r) =>
       r
         .prepare(
-          `SELECT name, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?))
-           ORDER BY next_due_at, name LIMIT 1`,
+          'SELECT name, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?)) ORDER BY name',
         )
-        .get([JSON.stringify([...this.#ready])]),
+        .all([JSON.stringify([...this.#ready])]),
     );
-    if (row === undefined) return;
-    e.wakes.set('job', Number(row['next_due_at']), () => {
+    const [next] = rows
+      .map((r) => ({
+        name: String(r['name']),
+        at: this.#kept.get(String(r['name'])) ?? Number(r['next_due_at']),
+      }))
+      .sort((a, b) => a.at - b.at);
+    if (next === undefined) return;
+    e.wakes.set('job', next.at, () => {
       this.#running = true;
-      void this.#run(String(row['name'])).finally(() => {
+      void this.#run(next.name).finally(() => {
         this.#running = false;
         this.#next();
       });
@@ -87,13 +97,16 @@ export class SystemJobs {
     const e = this.#e;
     const job = jobs.get(name);
     if (job === undefined) return;
+    const now = e.clock.now();
+    const every = Number(SCHEDULE.exec(job.schedule)?.[1]) * MINUTE;
     try {
-      e.store.tx((t) => {
-        const now = e.clock.now();
-        t.prepare('UPDATE system_jobs SET next_due_at = ?, last_run_at = ? WHERE name = ?').run([
-          ...[nextDue(job.schedule, now, ownerZone(t)), now, name],
-        ]);
-      });
+      if (every < WRITTEN_FROM_MS) this.#kept.set(name, now + every);
+      else
+        e.store.tx((t) => {
+          t.prepare('UPDATE system_jobs SET next_due_at = ?, last_run_at = ? WHERE name = ?').run([
+            ...[nextDue(job.schedule, now, ownerZone(t)), now, name],
+          ]);
+        });
       let failed = false;
       try {
         await job.fn();
@@ -104,13 +117,13 @@ export class SystemJobs {
       const last = e.store.readTx((r) =>
         r.prepare('SELECT last_result, failure_count FROM system_jobs WHERE name = ?').get([name]),
       );
-      // A job of every minute that ends as it did before would write the same row all day, with nobody there.
+      // One that ends as it did before has nothing to say.
       if (!failed && last?.['last_result'] === 'done' && last['failure_count'] === 0) return;
       e.store.tx((t) => {
         t.prepare(
-          `UPDATE system_jobs SET last_result = ?, failure_count = CASE WHEN ? THEN failure_count + 1 ELSE 0 END
-           WHERE name = ?`,
-        ).run([failed ? 'failed' : 'done', failed ? 1 : 0, name]);
+          `UPDATE system_jobs SET last_run_at = ?, last_result = ?,
+             failure_count = CASE WHEN ? THEN failure_count + 1 ELSE 0 END WHERE name = ?`,
+        ).run([now, failed ? 'failed' : 'done', failed ? 1 : 0, name]);
         const failures = Number(
           t.prepare('SELECT failure_count AS n FROM system_jobs WHERE name = ?').get([name])?.['n'],
         );

@@ -67,6 +67,7 @@ export const BUDGETS: readonly Budget[] = [
   row('idle.children', 'count', none, 'ci'),
   row('idle.quiet_writes', 'count', none, 'ci'),
   row('idle.hour_writes', 'count', null, 'ci'),
+  row('idle.hour_rows', 'count', none, 'ci'),
   swinging(row('idle.cpu_share', 'ratio', atMost(0.01), 'ci')),
   row('recovery.double_effects', 'count', none, 'ci'),
   row('recovery.lost_messages', 'count', none, 'ci'),
