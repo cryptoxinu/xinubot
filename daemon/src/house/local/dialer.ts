@@ -1,0 +1,147 @@
+import { type Socket as UdpSocket, createSocket } from 'node:dgram';
+import { connect } from 'node:net';
+import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
+import type { Datagram, DatagramSocket, LocalDialer, LocalStream } from '../ports.ts';
+import { type Home, LOOPBACK, isOfHome, readAddress } from './address.ts';
+import { JOIN, LEAVE, senderOf } from './hub.ts';
+
+const isPort = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 65_535;
+
+/** One line for each refusal, without the address: that it was refused is ours to know, where it lay is not. */
+function check(home: Home, log: Logger, how: 'stream' | 'datagram', address: string, port: number): void {
+  if (isOfHome(address, home) && isPort(port)) return;
+  const read = readAddress(address);
+  log.info('house.dial_refused', { how, form: read === null ? 'no_address' : `ipv${read.family}` });
+  throw new XinuError('house_refused', 'this address is not in the home');
+}
+
+const bound = (s: UdpSocket, port: number, address: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    s.once('error', reject);
+    s.bind({ port, address, exclusive: true }, () => {
+      s.off('error', reject);
+      // A datagram to a device that has gone comes back as an error here. The device is known to be silent by then.
+      s.on('error', () => undefined);
+      resolve();
+    });
+  });
+
+/** A socket whose every datagram is checked on its way out. */
+class CheckedSocket implements DatagramSocket {
+  readonly port: number;
+  readonly family: 4 | 6;
+  readonly #s: UdpSocket;
+  readonly #to: (to: { address: string; port: number } | undefined) => { address: string; port: number };
+  readonly #read: (d: Datagram) => Datagram | null;
+  readonly #bye: (() => Promise<void>) | undefined;
+  #isClosed = false;
+
+  constructor(o: {
+    socket: UdpSocket;
+    family: 4 | 6;
+    to: (to: { address: string; port: number } | undefined) => { address: string; port: number };
+    read?: (d: Datagram) => Datagram | null;
+    bye?: () => Promise<void>;
+  }) {
+    this.#s = o.socket;
+    this.family = o.family;
+    this.port = o.socket.address().port;
+    this.#to = o.to;
+    this.#read = o.read ?? ((d) => d);
+    this.#bye = o.bye;
+  }
+
+  async send(data: Uint8Array, to?: { address: string; port: number }): Promise<void> {
+    const { address, port } = this.#to(to);
+    if (this.#isClosed) return;
+    await sent(this.#s, data, port, address);
+  }
+
+  onDatagram(fn: (d: Datagram) => void): () => void {
+    const heard = (data: Buffer, from: { address: string; port: number }): void => {
+      const d = this.#read({ data, address: from.address, port: from.port });
+      if (d !== null) fn(d);
+    };
+    this.#s.on('message', heard);
+    return () => void this.#s.off('message', heard);
+  }
+
+  async close(): Promise<void> {
+    if (this.#isClosed) return;
+    await this.#bye?.();
+    this.#isClosed = true;
+    await new Promise<void>((resolve) => this.#s.close(() => resolve()));
+  }
+}
+
+const sent = (s: UdpSocket, data: Uint8Array, port: number, address: string): Promise<void> =>
+  new Promise((resolve, reject) => s.send(data, port, address, (e) => (e === null ? resolve() : reject(e))));
+
+/** A group that nobody is in: the loopback form of the second address family, so that nothing is heard twice. */
+const emptyGroup = (): DatagramSocket => ({
+  ...{ port: 5353, family: 6 as const },
+  send: () => Promise.resolve(),
+  onDatagram: () => () => undefined,
+  close: () => Promise.resolve(),
+});
+
+/**
+ * The dialer of the simulated house: this machine and nothing else. `hub` is the port of its relay, which stands for the
+ * two groups, so nothing is ever sent to a group of a real network.
+ */
+export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): LocalDialer {
+  const home = LOOPBACK;
+
+  async function group(name: 'mdns' | 'ssdp'): Promise<DatagramSocket> {
+    const socket = createSocket('udp4');
+    await bound(socket, 0, '127.0.0.1');
+    const relay = { address: '127.0.0.1', port: hub };
+    const tell = (word: Buffer): Promise<void> =>
+      sent(socket, Buffer.concat([word, Buffer.from(` ${name}`)]), hub, relay.address);
+    await tell(JOIN);
+    return new CheckedSocket({
+      ...{ socket, family: 4 },
+      to(to) {
+        if (to === undefined) return relay;
+        check(home, log, 'datagram', to.address, to.port);
+        return to;
+      },
+      read(d) {
+        if (d.port !== hub) return d;
+        const from = senderOf(d.data);
+        return from === null || from.port === socket.address().port ? null : from;
+      },
+      bye: () => tell(LEAVE),
+    });
+  }
+
+  return {
+    connect(address, port, { signal }): Promise<LocalStream> {
+      return new Promise((resolve, reject) => {
+        check(home, log, 'stream', address, port);
+        const stream = connect({ host: address, port, signal });
+        stream.once('error', reject);
+        stream.once('connect', () => {
+          stream.off('error', reject);
+          resolve({ stream });
+        });
+      });
+    },
+    async udp(to, { family = 4, port = 0 } = {}) {
+      if (to !== 'home') return family === 6 ? emptyGroup() : group(to);
+      const socket = createSocket(family === 4 ? { type: 'udp4' } : { type: 'udp6', ipv6Only: true });
+      await bound(socket, port, family === 4 ? '127.0.0.1' : '::1');
+      return new CheckedSocket({
+        ...{ socket, family },
+        to(address) {
+          const given = address ?? { address: '', port: 0 };
+          const wrong = readAddress(given.address)?.family !== family;
+          check(home, log, 'datagram', wrong ? '' : given.address, given.port);
+          return given;
+        },
+      });
+    },
+    own: () => ['127.0.0.1', '::1'],
+  };
+}
