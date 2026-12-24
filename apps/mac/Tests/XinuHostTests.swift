@@ -167,7 +167,7 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    #expect(model.available.isEmpty)
+    #expect(model.available == ["media"])
     await model.core.end()
   }
 }

@@ -114,7 +114,7 @@ private final class Lab: Sendable {
   let blobs: URL
   let desk: MediaDesk
   static let tool = Bundle(for: Token.self).bundleURL.deletingLastPathComponent()
-    .appending(path: "xinu-media").resolvingSymlinksInPath().path(percentEncoded: false)
+    .appending(path: "MediaTool").resolvingSymlinksInPath().path(percentEncoded: false)
 
   init(_ steps: (any MediaSteps)? = nil) throws {
     folder = URL.temporaryDirectory.appending(path: "media-\(UUID().uuidString)")

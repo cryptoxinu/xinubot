@@ -8,7 +8,6 @@ let package = Package(
     .library(name: "HelperCore", targets: ["HelperCore"]),
     .library(name: "HelperTestSupport", targets: ["HelperTestSupport"]),
     .library(name: "MediaWork", targets: ["MediaWork"]),
-    .executable(name: "xinu-media", targets: ["xinu-media"]),
   ],
   dependencies: [.package(path: "../../../shared/Packages/XinuProtocol")],
   targets: [
@@ -21,10 +20,10 @@ let package = Package(
       path: "Sources"
     ),
     .target(name: "MediaWork", path: "MediaWork"),
-    .executableTarget(name: "xinu-media", dependencies: ["MediaWork"], path: "MediaTool"),
+    .executableTarget(name: "MediaTool", dependencies: ["MediaWork"], path: "MediaTool"),
     .target(name: "HelperTestSupport", dependencies: ["HelperCore"], path: "TestSupport"),
     .testTarget(
-      name: "HelperCoreTests", dependencies: ["HelperCore", "HelperTestSupport", "MediaWork", "xinu-media"],
+      name: "HelperCoreTests", dependencies: ["HelperCore", "HelperTestSupport", "MediaWork", "MediaTool"],
       path: "Tests"),
   ]
 )
