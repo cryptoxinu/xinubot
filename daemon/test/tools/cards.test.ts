@@ -13,6 +13,7 @@ import { textAt } from '../../src/tools/files/parts.ts';
 import { below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { rest, until } from '../support/engine-start.ts';
 import { calls, loopLab, says, textOf } from '../support/loop-lab.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
 import { DEVICE, NO_LABELS, typed } from '../support/temp-store.ts';
 
 const HOUR = 60 * 60_000;
@@ -322,7 +323,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   refusedWith(await digest('msg_77', { from: 200, to: 100 }), 'invalid_argument', /before/);
 });
 
-test('module-off: a canary that hangs takes only commands away', async (t) => {
+test('module-off: a canary that hangs takes only commands away', ON_MAC, async (t) => {
   let tries = 0;
   let late: ((worked: string[]) => void) | null = null;
   const x = await coreTools(t, {
@@ -352,6 +353,19 @@ test('module-off: a canary that hangs takes only commands away', async (t) => {
   (late as ((worked: string[]) => void) | null)?.([]);
   await rest();
   assert.equal(await x.p.port('sandbox').available(), false);
+});
+
+test('module-off: where there is no sandbox nothing is started, and the rest works', async (t) => {
+  const { platform } = process;
+  t.after(() => Object.defineProperty(process, 'platform', { value: platform }));
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  for (const command of ['ls', 'touch ran'])
+    refusedWith(await x.call(w, 'shell', { op: 'run', command }), 'sandbox_unavailable', /Nothing was run/);
+  assert.equal(existsSync(x.ws(w, 'ran')), false);
+  await x.call(w, 'files_write', { op: 'write', path: 'a.txt', content: 'works' });
+  assert.equal(below(await x.call(w, 'files', { op: 'read', path: 'a.txt' })), 'works');
 });
 
 test('workspace-sweep: old runs go, and one that may still go on keeps its files', async (t) => {
