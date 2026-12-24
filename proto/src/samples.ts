@@ -4,7 +4,7 @@ import { type Node, type Schema, getDef, refName, unionMembers } from './schema.
 
 const WORDS = ['A plain word', 'Größe 5 µm', 'שלום', '日本語', '👩‍🚀 launch', 'line\nbreak "quoted"'];
 
-/** One value for each type, and for each member of a union or frame: once with every field, once with the fewest. */
+/** One value for each type, and for each member of a union, frame or choice: once with every field, once with the fewest. */
 export function generateFixtures(schema: Schema): string {
   let n = 0;
   const sample = (node: Node, full: boolean): Json => {
@@ -27,12 +27,17 @@ export function generateFixtures(schema: Schema): string {
     if (node.type === 'boolean') return n % 2 === 0;
     return node.examples?.[0] ?? (full ? (WORDS[n % WORDS.length] ?? '').slice(0, node.maxLength) : '');
   };
-  const fields = (node: Node, full: boolean): JsonObject =>
-    Object.fromEntries(
+  const fields = (node: Node, full: boolean, chosen = node['x-exactlyOne']?.[0]): JsonObject => {
+    const wanted = (name: string): boolean =>
+      node['x-exactlyOne']?.includes(name) === true
+        ? name === chosen
+        : full || node.required?.includes(name) === true;
+    return Object.fromEntries(
       Object.entries(node.properties ?? {})
-        .filter(([name]) => full || node.required?.includes(name) === true)
+        .filter(([name]) => wanted(name))
         .map(([name, p]) => [name, sample(p, full)]),
     );
+  };
   const members = (name: string, full: boolean): Json[] => {
     const e = schema.envelopes.get(name);
     if (e !== undefined) {
@@ -43,6 +48,8 @@ export function generateFixtures(schema: Schema): string {
       }));
     }
     const { node } = getDef(schema, name);
+    const choice = node['x-exactlyOne'];
+    if (choice !== undefined) return choice.map((name) => fields(node, full, name));
     if (node.oneOf === undefined) return [sample(node, full)];
     return unionMembers(schema, node).map(([, member]) => first(member, full));
   };

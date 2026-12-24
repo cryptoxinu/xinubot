@@ -1149,6 +1149,7 @@
     "restore/": { "mark": "content", "tools": "none" },
     "backup-index.json": { "mark": "metadata", "tools": "none" },
     "desktop/act-journal.jsonl": { "mark": "metadata", "tools": "none" },
-    "logs/": { "mark": "content", "tools": "none" }
+    "logs/": { "mark": "content", "tools": "none" },
+    "tmp/": { "mark": "content", "tools": "none" }
   }
 }

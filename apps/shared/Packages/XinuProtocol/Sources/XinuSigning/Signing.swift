@@ -139,7 +139,8 @@ public enum SignedBody: Sendable, Equatable {
 }
 
 public enum SignedKind: String, Sendable, CaseIterable {
-  case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve, device
+  case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
+  case release, device
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

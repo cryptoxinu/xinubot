@@ -46,7 +46,9 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
 }
 
 function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
-  let block = cleaned(o, b as unknown as Json) as unknown as MessageBlock;
+  // The words are cleaned once, together with the ranges that point into them.
+  const rest = b.type === 'text' ? { ...b, text: '' } : b;
+  let block = cleaned(o, rest as unknown as Json) as unknown as MessageBlock;
   if (b.type === 'text' && block.type === 'text') {
     const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? []);
     if (words.length > MAX_TEXT) {

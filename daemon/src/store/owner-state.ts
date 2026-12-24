@@ -2,7 +2,7 @@ import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { moveOffset } from '../redact/pattern-redactor.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
-import { type Open, type OwnerStateRow, cleaned, fail, isObject, json, num, text } from './tx.ts';
+import { type Open, type OwnerStateRow, cleaned, deepFreeze, fail, isObject, json, num, text } from './tx.ts';
 
 const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
 
@@ -67,7 +67,8 @@ function checkSize({ text: words, attachments }: JsonObject): void {
 export function putState(o: Open, s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow {
   if (!KEY.test(s.key)) fail('invalid_argument', 'no such key of owner state');
   const old = readState(o.db, s.key);
-  let value: Json = cleaned(o, s.value);
+  const ranged = isObject(s.value) && typeof s.value['text'] === 'string';
+  let value: Json = cleaned(o, ranged ? { ...(s.value as JsonObject), text: '' } : s.value);
   if (isObject(s.value) && isObject(value) && typeof s.value['text'] === 'string') {
     const ranges = (Array.isArray(s.value['ranges']) ? s.value['ranges'] : []) as unknown as Range[];
     const clean = cleanRanged(o, s.value['text'], ranges);
@@ -99,7 +100,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
          device_id = excluded.device_id, updated_at = excluded.updated_at`,
     )
     .run([row.key, JSON.stringify(value), row.rev, row.stateSeq, row.deviceId, row.at, row.at]);
-  o.states.push(row);
+  o.states.push(deepFreeze(row));
   if (s.key.startsWith('read:')) o.inboxTouched = true;
   return row;
 }

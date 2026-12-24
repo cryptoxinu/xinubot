@@ -91,11 +91,15 @@ interface Entry {
   path: string;
   kind: 'folder' | 'file';
 }
-/** What lies in a folder, at every depth when `deep`. */
+/** What lies in a folder, at every depth when `deep`. A folder is checked before it is opened, so that a wrong one is named. */
 function inside(dir: string, deep: boolean): Entry[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e): Entry[] => {
     const path = join(dir, e.name);
-    if (e.isDirectory()) return deep ? [{ path, kind: 'folder' }, ...inside(path, true)] : [];
+    if (e.isDirectory()) {
+      if (!deep) return [];
+      check(path, 'folder');
+      return [{ path, kind: 'folder' }, ...inside(path, true)];
+    }
     return e.isSocket() || e.name === '.DS_Store' ? [] : [{ path, kind: 'file' }];
   });
 }

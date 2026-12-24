@@ -155,13 +155,22 @@ answer `tool_failed`, no text fires, and a draft for Messages can still be hande
 | 21 | **Health.** Checked at helper start, after an OS version change, on wake and every 15 minutes: permissions, store layout, scripting interface. It sends nothing and raises no prompt. **Pause** stops the watch, the poll and every helper read of that account at once, the extractor's and the watch of rule 19 too, so an open hand-off then ends only by the owner's tap; a send still waiting is refused, and one already running in the helper ends with its own result. After an OS change sending stays off until an approved test text to the owner's own number has a receipt. |
 | 22 | **Sampler and own last texts.** `sample` reads the owner's own texts of the last 12 months, at most 500, on the owner's request, with L20 rule 19. Its results are proposals of kind `exemplar`. `ThreadSource.ownLast` gives the owner's two newest texts in that chat, masked; `excerpt` gives the chat's newest messages with `notRead` items as in rule 3. |
 | 23 | The extractor reads the store inside the helper and returns a code only when exactly one matches the `CodeMatch`: its account, its sender, later than its `notBefore` and at most 5 minutes old. Until L18b only its tests call it. |
-| 24 | **Reminders, Notes and folders.** Creates and updates are ordinary asks, with subject `account`. An old `version` is `conflict`. Note bodies are plain text, at most 20,000 characters. A locked note is listed by title and never opened. A note is never changed except by `append`. |
+| 24 | **Reminders, Notes and folders.** A reminder here is an item in the owner's own lists, made when the owner says "in Reminders", names a list, or has set `reminders.store` to `apple`; a plain "remind me" is L19a's and makes nothing here (R-165). Creating one and adding to a note can be undone, so they are free by R-155; other updates are ordinary asks, with subject `account`. An old `version` is `conflict`. Note bodies are plain text, at most 20,000 characters. A locked note is listed by title and never opened. A note is never changed except by `append`. |
 | 25 | A row of these two apps is `untrusted` unless this bot created it in a clean context and it has not changed since, as lists and notes can be shared. |
 | 26 | A create or append that timed out is checked by title and time, or by the appended text. One match is `applied`, anything else is `unknown`. Nothing is repeated. |
 | 27 | **Adding a folder** takes two steps. In Xinu Host the owner picks it in the system's folder picker and confirms with local authentication; the helper keeps folder id, path and access in its own list. `xinud` reads that list, stages a `folders` row with `opened_by: helper`, and the owner signs the `folder` body in the app. A folder works only while both agree. `xinud` cannot change the helper's list. It holds paths, so it is a place in L12's `Purger`, cleared only by the owner in Xinu Host. A sensitive path of L07 is refused, also below an added folder. |
 | 28 | The helper opens each part of `relPath` in turn without following links and refuses `..`, separators inside a name and hard-linked targets. |
 | 29 | **File tools.** L07's zones, asking and digests stay. For a path in such a folder the tools call the helper, whose `stat` replaces the path check on disk. Other protected folders, and the shell in all of them, stay `permission_missing`. Content search reads at most 200 files. |
 | 30 | `write` uses a temporary file and a rename. A wrong or missing hash for an existing file, or an existing `to`, is `conflict`. `trash` uses the system Trash and never deletes. After a crash, `lookup` compares the hash or both places; if that does not settle it, the answer is `unknown`. |
+
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **"Own" is read, never assumed (R-269, SEC-295).** A reminder list, a note and a folder carry `audience` as in L21: a shared list or note, and a folder inside a synced or shared place, are `others`; where the store cannot say, `unknown`. The helper reads it again at dispatch. |
+| S2 | **Texts in the installation's own account (R-260).** That account has no iCloud. Messages may be signed in there alone. Until question Q13 of spike E6 has a yes for reading and for sending behind another account's screen, `apple.messages` answers `unsupported` and a text opens on the phone for the owner to send (R-028). Apple-only calendars, contacts and notes are reached through a node. |
 
 ## Files
 ```
@@ -188,6 +197,7 @@ daemon/test/support/fake-message-store/   evals/test/journey-s2/   security/corp
 | `apple_data.writes`, `apple_data.labels` | integration | Diff, old version, timeout, locked note, append only; labels of own and shared rows (ST-12) |
 | `files.bounds`, `files.tools` | integration (Swift, TypeScript) | Absolute path, `..`, links, a link swapped in mid-call, unknown folder id, read-only, one side only: refused (ST-32); L07's file tests pass through the helper |
 | `journey.S2` | journey | The acceptance check of S2, with two contacts of the same first name, and all three cases |
+| `apple.audience`, `messages.own_account` | integration | ST-183 for a list, a note and a folder. With the capability table's row for Messages empty, a send becomes the hand-off card and nothing is sent by the helper |
 
 ## Gate
 | Command or check | Passes when |

@@ -353,6 +353,18 @@ export interface OwnerResolve {
   outcome: "confirmed" | "failed";
 }
 
+export interface OwnerRelease {
+  v: 1;
+  kind: "release";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  version: string;
+  commit: string;
+  digest: string;
+}
+
 export interface OwnerDevice {
   v: 1;
   kind: "device";
@@ -370,7 +382,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerDevice;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
 
 export interface PairingOffer {
   v: 1;
@@ -1343,7 +1355,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -1575,18 +1587,40 @@ export interface TrackerEditRequest {
   op: RecordEdit;
 }
 
+/** Whatever the sender of a hook posts. */
+export type HookRequest = Json;
+
 export interface WikiQuery {
   kind?: string;
   q?: string;
 }
 
-/** entityId for a person; title with domains for a company; title with aliases for a project or trip. */
-export interface WikiPageRequest {
+export type WikiPageRequest = WikiPersonPage | WikiCompanyPage | WikiProjectPage | WikiTripPage;
+
+export interface WikiPersonPage {
   clientOpId: ClientOpId;
-  kind: "person" | "company" | "project" | "trip";
-  entityId?: EntityId;
-  title?: string;
-  domains?: string[];
+  kind: "person";
+  entityId: EntityId;
+}
+
+export interface WikiCompanyPage {
+  clientOpId: ClientOpId;
+  kind: "company";
+  title: string;
+  domains: string[];
+}
+
+export interface WikiProjectPage {
+  clientOpId: ClientOpId;
+  kind: "project";
+  title: string;
+  aliases?: string[];
+}
+
+export interface WikiTripPage {
+  clientOpId: ClientOpId;
+  kind: "trip";
+  title: string;
   aliases?: string[];
 }
 
@@ -1594,7 +1628,6 @@ export interface WikiPageAnswer {
   pageId: WikiPageId;
 }
 
-/** One of blob, url or source. */
 export interface WikiSourceRequest {
   clientOpId: ClientOpId;
   pages?: WikiPageId[];
