@@ -157,7 +157,9 @@ holds `desktop/` for L29's act journal and nothing else from this lane.
 
 **Stop command:** `/Applications/Xinu Host.app/Contents/MacOS/xinu-stop`, no arguments. Exit 0 only when
 everything of this account was seen to have ended; 1 when something is left or not known, or when Xinu Bot runs in
-another account only. What was stopped goes to the output, a warning to the error output, also beside a 0. **Release verification:** `scripts/verify-release.sh <app or disk image>`, for Xinu Host or the Mac chat app, exit
+another account only. It ends what is recorded, wherever that copy of Xinu Host was started from, and turns off the login
+job of that copy. A copy without a record is named with its folder and never signalled. `xinu stop` runs the command of
+the copy that is recorded and alive, and the one in the usual place when there is none. What was stopped goes to the output, a warning to the error output, also beside a 0. **Release verification:** `scripts/verify-release.sh <app or disk image>`, for Xinu Host or the Mac chat app, exit
 0 only when every check of rule 27 passes.
 
 ## Behaviour
