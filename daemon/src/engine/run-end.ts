@@ -10,6 +10,8 @@ export interface End {
   reason?: string;
   /** Up to this event all that the owner wrote counts as read, instead of up to where the run last looked. */
   readTo?: number;
+  /** The code that answered in the place of a model. */
+  handledBy?: string;
 }
 /** For `readTo`: whatever there is. */
 export const ALL_READ = Number.MAX_SAFE_INTEGER;
@@ -45,6 +47,7 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
     set: {
       ...{ lease_owner: null, lease_until: null, wait_ref: null, wait_until: null, waiting_since: null },
       ...{ inputs: '[]', ended_at: now },
+      ...(end.handledBy === undefined ? {} : { handled_by: end.handledBy }),
     },
   });
   if (run.parentId !== undefined)

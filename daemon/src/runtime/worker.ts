@@ -21,6 +21,7 @@ import { runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
+import type { TurnHandlers } from './turn-handlers.ts';
 import type { AgentRuntime, RuntimeEvent } from './types.ts';
 
 /** So long after its last request a conversation starts afresh (rule 35). */
@@ -29,6 +30,7 @@ const QUIET_MS = 30 * 60_000;
 export interface WorkerParts extends OpeningParts {
   executor: Executor;
   contexts: Contexts;
+  handlers: TurnHandlers;
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
   deltas: () => DeltaSink | null;
@@ -49,6 +51,7 @@ export class Worker implements RunWorker {
     const { run } = ctx;
     const screen = run.attended ? new Screen(this.#p, ctx) : null;
     try {
+      if (await this.#p.handlers.first(ctx)) return { state: 'succeeded' };
       return await this.#execute(ctx, screen);
     } catch (e) {
       if (e instanceof LegEnded) throw e;

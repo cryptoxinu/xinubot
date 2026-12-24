@@ -1068,6 +1068,16 @@ then on.
   page. Steps that held become data that code replays with a check after each; a model repairs them once and the
   repair is proved before it replaces the old. A task grants no right: the mandate, the mode and the vault's choices
   decide as without it.
+- **Screens that bots compose** (R-400 to R-429, lane L90). A bot never draws. It sends a view through `send_card`:
+  typed data that names blocks and fills them, with no field for a size, a colour or a place. The host checks it
+  before it is stored: the schema and limits, what can be counted worked out from the rows, a cut that says what it
+  hides, a warning never cut; what fails is mended by code, repaired once by the bot, or left out. Both apps draw
+  the stored view from one Swift package in the look of the design, as a card, a page, a panel on the Mac and a
+  widget. A tap is one of four things: a change of the view's own state on the device, a fact of the owner's
+  recorded through the route of the lane that owns the row, a declared step, or a typed event to the bot that is
+  never his word. Kept views are filled from typed sources with no model call and no timer. The one free page is
+  the only web view in the apps, closed against the network, the device and the app, and built only if a spike
+  proves that on devices.
 - **Connectors** beyond the built-in ones are MCP servers, from Phase 3; plug-ins follow in Phase 5. Their tools are
   deferred behind `tool_search` and `tool_call`, so adding a connector does not grow every prompt. Each connector tool
   has its own allow, ask or block setting. A local server that the owner installed and approved runs in the workspace
@@ -1271,3 +1281,42 @@ machine, Chrome's program files, and nothing else (R-243). What the operator cou
 read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
 nobody but the person could look in. The contracts are in `07-contracts.md`, section 14, and the proof is the
 isolation suite of `06-verification.md`, section 4.25.
+
+## 17. The house
+
+Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts.md`, section 13.22.
+
+- **One process meets the house.** `xinu-house` is a second child of Xinu Host's helper. It is the only program
+  that dials an address of the home network, it has no way to the internet, and it holds no content of the owner
+  but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself.
+  macOS asks "Local Network" once, for Xinu Host (R-462). The program reaches the world only through three
+  ports (the helper, what was heard, the one dialer), so the whole of it is built and tested against simulated
+  devices on the loopback interface before it meets his network (lane L92a, then L92j).
+- **One interface; one driver first.** `HouseDriver` has `matter` (our own controller on the library
+  `matter.js`, joined to a device beside Apple Home or the Alexa app as one more controller, by the code that
+  app shows). It is the only driver of the first slice, because that is what his home holds (E24). `hue`,
+  `shelly` and `hass`, for a Home Assistant that is already in a house, are built when a house needs them. A
+  bridge is a row of the house; where it has a key of its own, the key goes from its button into the helper's
+  secret store: no account and no form. A maker without one of these gets a connector described as data, or one
+  the bot builds as a system of L41. The host carries no radio of its own: a device on Thread, Zigbee or Z-Wave is
+  reached through a border router or bridge that is there (R-461, R-467, R-468).
+- **The home network is known.** It is asked once on a signed sheet and held as a mark that names no network. On
+  another network local work stops in 10 seconds and the screens say so (R-464, R-487).
+- **Finding is listening.** The process hears what announces itself and scans nothing. A new device is one card,
+  offered through `Attention.offer` (R-465).
+- **The model of things.** Rooms, devices, parts, groups and scenes, with a closed list of abilities. A tile is a
+  part. Every value carries its time and its source: told, read, set or assumed (R-469, R-471). Rooms is drawn
+  by the apps from this typed data, and by no kit for bot-made screens (lane L92i).
+- **A tap** goes from the app to `POST /house/act`, through the policy engine, to the process and the device, and
+  comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
+  model and no new process on the way (R-472, R-473).
+- **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
+  signature to the last hop, and the process checks it again. A run that holds text from outside can neither
+  move a lock nor ask to: the operation refuses by the labels the daemon recorded, before the policy asks, with
+  no card and no notice. A proposal exists only for the owner's own words (R-476 to R-478).
+- **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
+  a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
+  the log and runs it. History and "why" are answered from the log (R-479 to R-483).
+- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the
+  phones he named, for 30 days. No picture of any camera passes through at all (R-485). Two installations on one host never share a house
+  (R-486).

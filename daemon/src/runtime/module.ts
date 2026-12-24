@@ -12,9 +12,11 @@ import { mountRoutes } from './routes.ts';
 import { modelResolver } from './resolve-models.ts';
 import { registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
+import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
 
 export { registerRuntime } from './runtimes.ts';
+export { registerTurnHandler } from './turn-handlers.ts';
 export * from './types.ts';
 
 /** The agent loop: every bot's way from a message to an answer. */
@@ -70,6 +72,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         'worker',
         new Worker({
           ...common,
+          handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           deltas: () => h.optional('deltas'),
