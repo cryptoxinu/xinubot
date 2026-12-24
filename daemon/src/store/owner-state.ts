@@ -2,7 +2,7 @@ import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { moveOffset } from '../redact/pattern-redactor.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
-import { fitting } from './events.ts';
+import { checkItem, fitting } from './events.ts';
 import { type Open, type OwnerStateRow, cleaned, deepFreeze, fail, isObject, json, num, text } from './tx.ts';
 
 const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
@@ -48,8 +48,8 @@ export function readState(db: SqlDriver, key: string): OwnerStateRow | undefined
   return row === undefined ? undefined : toState(row);
 }
 
-/** `maxBytes`: ends at a whole value before it, in the order of `stateSeq`. */
-export type StateQuery = { after: number; maxBytes?: number } | { key: string };
+/** In the order of `stateSeq`. `maxBytes`: ends at a whole value before it; only the sizes of `limit` are read. */
+export type StateQuery = { after: number; limit?: number; maxBytes?: number } | { key: string };
 
 export function readStates(db: SqlDriver, q: StateQuery): OwnerStateRow[] {
   if ('key' in q) return db.prepare('SELECT * FROM owner_state WHERE key = ?').all([q.key]).map(toState);
@@ -57,7 +57,9 @@ export function readStates(db: SqlDriver, q: StateQuery): OwnerStateRow[] {
     db
       .prepare(`SELECT ${columns} FROM owner_state WHERE state_seq > ? ORDER BY state_seq LIMIT ?`)
       .all([q.after, limit]);
-  const limit = q.maxBytes === undefined ? -1 : fitting(rows('octet_length(value) AS size', -1), q.maxBytes);
+  const most = q.limit ?? -1;
+  const limit =
+    q.maxBytes === undefined ? most : fitting(rows('octet_length(value) AS size', most), q.maxBytes);
   return rows('*', limit).map(toState);
 }
 
@@ -102,6 +104,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
     at: o.clock.now(),
     value,
   };
+  const words = checkItem(JSON.stringify(value));
   // The new references first, so that a blob in both values is never without one.
   for (const sha of blobsOf(value)) addRef(o.db, sha);
   for (const sha of blobsOf(old?.value ?? null)) dropRef(o.db, sha);
@@ -111,7 +114,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
        ON CONFLICT (key) DO UPDATE SET value = excluded.value, rev = excluded.rev, state_seq = excluded.state_seq,
          device_id = excluded.device_id, updated_at = excluded.updated_at`,
     )
-    .run([row.key, JSON.stringify(value), row.rev, row.stateSeq, row.deviceId, row.at, row.at]);
+    .run([row.key, words, row.rev, row.stateSeq, row.deviceId, row.at, row.at]);
   o.states.push(deepFreeze(row));
   if (s.key.startsWith('read:')) o.inboxTouched = true;
   return row;

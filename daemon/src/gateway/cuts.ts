@@ -4,86 +4,104 @@ import type { Clock } from '../ports.ts';
 
 /** A cut that nobody asks for any more is let go after this long. */
 const KEEP_MS = 2 * 60_000;
-/** How many devices may be fetching one at a time. The oldest gives way. */
-const MOST = 4;
 
 /** In the order in which a client gets them: first what was purged, last what is largest. */
-const LISTS = ['missed', 'threads', 'bots', 'cards', 'state', 'messages'] as const;
+export const LISTS = ['missed', 'threads', 'bots', 'cards', 'state', 'messages'] as const;
+type ListName = (typeof LISTS)[number];
 
-/** The parts of a snapshot, each of about `maxBytes` or one entry. All carry the same numbers and an empty `next`. */
-export function split(s: Snapshot, maxBytes: number): Snapshot[] {
-  const empty = (): Snapshot => ({
-    ...s,
-    ...{ missed: [], threads: [], bots: [], cards: [], state: [], messages: [], next: null },
-  });
-  let part = empty();
-  let size = 0;
-  const parts = [part];
-  for (const name of LISTS) {
-    for (const entry of s[name]) {
-      const bytes = Buffer.byteLength(JSON.stringify(entry)) + 1;
-      if (size > 0 && size + bytes > maxBytes) {
-        part = empty();
-        parts.push(part);
-        size = 0;
-      }
-      (part[name] as unknown[]).push(entry);
-      size += bytes;
-    }
-  }
-  return parts;
+/**
+ * Where the next part begins: in which list, after which number, and how many entries under the next number are done
+ * already. It travels in `next`, so a part can be asked for again.
+ */
+export interface Place {
+  list: number;
+  after: number;
+  skip: number;
+}
+export const START: Place = { list: 0, after: 0, skip: 0 };
+
+/** One entry on its way into a part, and the place behind it. */
+export type Entry = { [K in ListName]: { list: K; entry: Snapshot[K][number]; next: Place } }[ListName];
+
+/**
+ * What a device is fetching. It holds the numbers of one moment and no content: rows that are newer than it are left
+ * out, and the content of the others is read when its part is asked for.
+ */
+export interface Cut {
+  /** What every part repeats. */
+  numbers: Omit<Snapshot, ListName | 'next'>;
+  bots: Snapshot['bots'];
+  /** The ledger line that the client has. */
+  ledger: number;
+  /** The newest row of each table at that moment. */
+  newest: { threads: number; cards: number; messages: number };
 }
 
-interface Cut {
+/** As many entries as fit into `maxBytes`, at least one, and the place behind them; null when there are no more. */
+export function partOf(entries: Iterable<Entry>, maxBytes: number): Omit<Snapshot, keyof Cut['numbers']> {
+  const lists = { missed: [], threads: [], bots: [], cards: [], state: [], messages: [] };
+  let size = 0;
+  let next = START;
+  for (const e of entries) {
+    const bytes = Buffer.byteLength(JSON.stringify(e.entry)) + 1;
+    if (size > 0 && size + bytes > maxBytes) return { ...lists, next: nameOf(next) };
+    (lists[e.list] as unknown[]).push(e.entry);
+    size += bytes;
+    next = e.next;
+  }
+  return { ...lists, next: null };
+}
+
+const nameOf = (p: Place): string => `${p.list}.${p.after}.${p.skip}`;
+function placeOf(name: string): Place | null {
+  const [, list, after, skip] = /^(\d)\.(\d{1,16})\.(\d{1,4})$/.exec(name) ?? [];
+  return list === undefined ? null : { list: Number(list), after: Number(after), skip: Number(skip) };
+}
+
+interface Kept {
   id: string;
-  parts: Snapshot[];
+  cut: Cut;
   timer: { cancel(): void };
 }
 
 /** The snapshots whose later parts are still to be fetched, in memory alone and one for each device. */
 export class Cuts {
   readonly #clock: Clock;
-  readonly #cuts = new Map<string, Cut>();
+  readonly #cuts = new Map<string, Kept>();
 
   constructor(clock: Clock) {
     this.#clock = clock;
   }
 
-  /** Keeps the parts and gives the first. */
-  begin(deviceId: string, parts: Snapshot[]): Snapshot {
-    this.#drop(deviceId);
-    const [first] = parts;
-    if (first === undefined) throw new TypeError('a snapshot has at least one part');
-    if (parts.length === 1) return first;
-    const [oldest] = this.#cuts.keys();
-    if (this.#cuts.size >= MOST && oldest !== undefined) this.#drop(oldest);
+  /** Keeps the cut and gives what its places are named with. */
+  begin(deviceId: string, cut: Cut): string {
+    this.drop(deviceId);
     const id = randomBytes(16).toString('base64url');
-    const linked = parts.map((p, i) => ({ ...p, next: i + 1 < parts.length ? `${id}.${i + 1}` : null }));
-    this.#cuts.set(deviceId, { id, parts: linked, timer: this.#watch(deviceId) });
-    return linked[0] ?? first;
+    this.#cuts.set(deviceId, { id, cut, timer: this.#watch(deviceId) });
+    return id;
   }
 
-  /** The part that `next` named, as often as it is asked for; null when its cut is gone. */
-  part(deviceId: string, token: string): Snapshot | null {
-    const [id, n] = token.split('.');
-    const cut = this.#cuts.get(deviceId);
-    const part = cut?.id === id ? cut?.parts[Number(n)] : undefined;
-    if (cut === undefined || part === undefined) return null;
-    cut.timer.cancel();
-    cut.timer = this.#watch(deviceId);
-    return part;
+  /** The cut that `next` belongs to and the place it names; null when the cut is gone. */
+  find(deviceId: string, token: string): { id: string; cut: Cut; from: Place } | null {
+    const dot = token.indexOf('.');
+    const kept = this.#cuts.get(deviceId);
+    const from = placeOf(token.slice(dot + 1));
+    if (kept === undefined || kept.id !== token.slice(0, dot) || from === null) return null;
+    kept.timer.cancel();
+    kept.timer = this.#watch(deviceId);
+    return { id: kept.id, cut: kept.cut, from };
   }
 
   #watch(deviceId: string): { cancel(): void } {
-    return this.#clock.setTimer(KEEP_MS, () => this.#drop(deviceId));
+    return this.#clock.setTimer(KEEP_MS, () => this.drop(deviceId));
   }
 
-  #drop(deviceId: string): void {
+  drop(deviceId: string): void {
     this.#cuts.get(deviceId)?.timer.cancel();
     this.#cuts.delete(deviceId);
   }
 
   clear(): void {
-    for (const deviceId of [...this.#cuts.keys()]) this.#drop(deviceId);
+    for (const deviceId of [...this.#cuts.keys()]) this.drop(deviceId);
   }
 }

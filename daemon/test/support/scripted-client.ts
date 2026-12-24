@@ -22,6 +22,9 @@ import { WebSocket } from 'ws';
 import type { Clock } from '../../src/ports.ts';
 import { randomFrom, typed } from './temp-store.ts';
 
+/** How often a snapshot that ends early is begun. */
+const SNAPSHOT_TRIES = 3;
+
 export interface Answer {
   status: number;
   headers: IncomingHttpHeaders;
@@ -377,11 +380,24 @@ export class ScriptedDevice {
     }
   }
 
-  /** Drops the mirror, keeps the outbox, and starts from what the snapshot holds. */
+  /** Drops the mirror, keeps the outbox, and starts from what the snapshot holds. One that ends early is begun again. */
   async snapshot(ledger?: number): Promise<Snapshot> {
+    for (let tries = 1; ; tries++) {
+      try {
+        const s = await this.#parts(ledger);
+        this.take(s);
+        return s;
+      } catch (e) {
+        const gone = e instanceof Refused && e.code === 'snapshot_required';
+        if (!gone || tries === SNAPSHOT_TRIES) throw e;
+      }
+    }
+  }
+
+  /** Nothing is taken before the last part is there. */
+  async #parts(ledger?: number): Promise<Snapshot> {
     const query = ledger === undefined ? '' : `?ledger=${ledger}`;
     const s = (await this.call('GET', `/snapshot${query}`)) as unknown as Snapshot;
-    // Nothing is taken before the last part is there.
     while (s.next !== null) {
       const p = (await this.call('GET', `/snapshot?part=${s.next}`)) as unknown as Snapshot;
       if (p.seq !== s.seq || p.epoch !== s.epoch) this.faults.push('the parts are of two snapshots');
@@ -393,6 +409,11 @@ export class ScriptedDevice {
       s.messages.push(...p.messages);
       s.next = p.next;
     }
+    return s;
+  }
+
+  /** Stores a whole snapshot and sets both cursors. */
+  take(s: Snapshot): void {
     this.snapshots.push(s);
     this.#applied = [];
     this.#states.clear();
@@ -400,7 +421,6 @@ export class ScriptedDevice {
     this.epoch = s.epoch;
     this.cursor = s.seq;
     this.stateSeq = s.stateSeq;
-    return s;
   }
 
   /** Opens the stream from the cursor. Resolves when the daemon has taken the first frame, or refused. */

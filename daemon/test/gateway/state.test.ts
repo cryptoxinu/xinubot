@@ -208,6 +208,18 @@ test('state.pages: many large texts come in pages, each a whole one', async (t) 
   assert.deepEqual(phone.state(), Object.fromEntries([...texts].map(([key, text]) => [key, unsent(text)])));
 });
 
+test('state.pages: a page has at most five hundred values, however small they are', async (t) => {
+  const { g, phone } = await paired(t);
+  const keys = Array.from({ length: 1100 }, () => `read:${g.thread()}`);
+  g.host.store.tx((x) => {
+    for (const key of keys) x.putState({ key, value: { seq: 1 }, deviceId: phone.id });
+  });
+  const first = await phone.call('GET', '/state?after=0');
+  assert.deepEqual([(first['entries'] as unknown[]).length, first['more']], [500, true]);
+  await phone.readState(0);
+  assert.equal(Object.keys(phone.state()).length, 1100);
+});
+
 test('presence.memory_only: active until idle or the last socket ends, and nowhere on the disk', async (t) => {
   const { g, phone, add } = await paired(t);
   const cli = await add('cli');

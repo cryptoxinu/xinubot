@@ -2,7 +2,7 @@ import type { CardKind, CardRecord, CardState, Json, JsonObject, Labels } from '
 import * as valid from '@xinu/proto/validators';
 import { addRef, dropRef, labelsOf } from './blob-rows.ts';
 import type { Row } from './driver.ts';
-import { append } from './events.ts';
+import { append, checkItem } from './events.ts';
 import { type Open, cleaned, fail, json, maybe, requireLabels, text, unionLabels } from './tx.ts';
 
 type Content<C> = C extends { kind: infer K; body: infer B } ? { kind: K; body: B } : never;
@@ -53,6 +53,9 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   notice: valid.validateNoticeCard,
 };
 
+/** Room that a new body leaves, so that the card can still be settled. */
+const SPARE_BYTES = 2048;
+
 /** The body as it is stored: cleaned, and still one that belongs to the kind. */
 function bodyOf(o: Open, kind: CardKind, given: CardContent['body']): Json {
   const body = cleaned(o, given as unknown as Json);
@@ -61,6 +64,7 @@ function bodyOf(o: Open, kind: CardKind, given: CardContent['body']): Json {
     const { path = '', rule = '' } = validate.faults[0] ?? {};
     fail('invalid_argument', `the body does not fit a card of kind ${kind}: ${rule} at ${path || 'the top'}`);
   }
+  checkItem(JSON.stringify(body), SPARE_BYTES);
   return body;
 }
 

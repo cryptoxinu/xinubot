@@ -8,6 +8,22 @@ export type NewEvent = {
   [K in EventType]: { type: K; threadId?: string; payload: EventPayloads[K] };
 }[EventType];
 
+/**
+ * The most bytes of one thing that is sent whole: an event, a message, a card or a value of owner state, as the UTF-8 of
+ * its JSON. So a page, a part of a snapshot and a frame stay about this small.
+ */
+export const MAX_ITEM_BYTES = 1024 * 1024;
+/** What stands around the content of an item. */
+const ENVELOPE_BYTES = 1024;
+
+/** Refuses content that would make an item larger than `MAX_ITEM_BYTES`; `spare` is kept free for what is added later. */
+export function checkItem(json: string, spare = 0): string {
+  if (Buffer.byteLength(json) > MAX_ITEM_BYTES - ENVELOPE_BYTES - spare) {
+    fail('invalid_argument', 'this is too large to send in one piece', { maxBytes: MAX_ITEM_BYTES });
+  }
+  return json;
+}
+
 /** Adds an event. `seq` has no gap: it is the highest stored one plus one, and a rollback gives the number back. */
 export function append(o: Open, e: NewEvent): EventRow {
   // `message.delta` and `state.changed` are sent live and never stored.
@@ -33,11 +49,14 @@ export function append(o: Open, e: NewEvent): EventRow {
     const { path = '', rule = '' } = validateEventFrame.faults[0] ?? {};
     fail('invalid_argument', `the event ${e.type} has the wrong form: ${rule} at ${path || 'the top'}`);
   }
+  // A purge may not fail for its size: its lists are the one item without a limit.
+  const words = JSON.stringify(payload);
+  if (e.type !== 'purge.applied') checkItem(words);
   o.db
     .prepare(
       'INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
-    .run([seq, row.threadId ?? null, row.tseq ?? null, row.type, JSON.stringify(payload), at, at]);
+    .run([seq, row.threadId ?? null, row.tseq ?? null, row.type, words, at, at]);
   o.events.push(row);
   // A thread that is archived or comes back changes what the inbox counts.
   if (e.type === 'thread.updated') o.inboxTouched = true;

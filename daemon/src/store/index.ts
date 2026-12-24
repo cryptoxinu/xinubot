@@ -29,7 +29,7 @@ import {
 
 export type { BlobStore } from './blobs.ts';
 export { cardRecord } from './cards.ts';
-export { eventRow, fitting } from './events.ts';
+export { MAX_ITEM_BYTES, eventRow, fitting } from './events.ts';
 export { cardWaits } from './inbox.ts';
 export type { CardContent, CardPatch, NewCard } from './cards.ts';
 export type { DataDir } from './datadir.ts';

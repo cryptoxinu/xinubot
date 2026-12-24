@@ -50,7 +50,7 @@ export function mountReads(p: Parts): void {
     // Before the cut, inside which nothing can wait. While the module is off there are no bots, and `/health` says so.
     prepare: ({ query }) => (query.part === undefined ? p.owners.toRead('botList') : Promise.resolve(null)),
     handle(t, { query: { ledger = 0, part } }, c, prepared) {
-      if (part !== undefined) return ok(p.sync.part(c.deviceId, part));
+      if (part !== undefined) return ok(p.sync.part(t, c.deviceId, part));
       const bots = (prepared as BotList | null)?.list(t) ?? [];
       return ok(p.sync.snapshot(t, c.deviceId, ledger, bots));
     },
