@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { faultPoints } from '../../../daemon/src/engine/fault.ts';
 import '../../../daemon/src/modules.ts';
 import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -34,7 +35,7 @@ interface End {
   out: string[];
   /** The states of the actions that did not end as confirmed. */
   others?: string[];
-  /** What the bot is told of a call that did not do its work, so that it says nothing else to the owner. */
+  /** What the bot reads of the calls that did not do their work, in full, so that it says nothing else to the owner. */
   told?: string[];
 }
 const ALL: End = { out: [NOTE, MAIL, NOTE_2, MAIL_2] };
@@ -42,24 +43,28 @@ const [LOST_NOTE, LOST_MAIL] = [
   [MAIL, NOTE_2, MAIL_2],
   [NOTE, NOTE_2, MAIL_2],
 ];
+const NOT_STARTED = 'not started';
+const BEFORE = 'interrupted before anything was done';
 const UNKNOWN = 'interrupted, result unknown';
-const NOT_DONE = 'it was not done';
+const NOT_DONE = 'tool_failed: it was not done';
+/** What the bot reads of a call that did its work: from the tool itself, from the end of a wait, or from the row. */
+const DONE = ['It is on the board.', 'the wait has ended: draft', 'done: submitted'];
 const ENDS: Readonly<Record<string, End>> = {
   // The call was cut before anything could go out. The bot may ask or try again, and nothing does so by itself.
-  'after_answer_commit:1': { out: LOST_NOTE, told: [UNKNOWN] },
-  'before_step_begin:2': { out: LOST_NOTE, told: [UNKNOWN] },
+  'after_answer_commit:1': { out: LOST_NOTE, told: [NOT_STARTED] },
+  'after_step_end:1': { out: LOST_NOTE, told: [NOT_STARTED] },
+  'before_step_begin:2': { out: LOST_NOTE, told: [NOT_STARTED] },
   'after_step_begin:2': { out: LOST_NOTE, told: [UNKNOWN] },
-  'after_step_end:1': { out: LOST_NOTE, told: [UNKNOWN] },
-  'before_propose_commit:1': { out: LOST_NOTE, told: [UNKNOWN] },
-  'after_answer_commit:2': { out: LOST_MAIL, told: [UNKNOWN] },
-  'after_step_end:2': { out: LOST_MAIL, told: [UNKNOWN] },
-  'before_propose_commit:2': { out: [NOTE, MAIL, MAIL_2], told: [UNKNOWN] },
+  'before_propose_commit:1': { out: LOST_NOTE, told: [BEFORE] },
+  'after_answer_commit:2': { out: LOST_MAIL, told: [NOT_STARTED] },
+  'after_step_end:2': { out: LOST_MAIL, told: [NOT_STARTED] },
+  'before_propose_commit:2': { out: [NOTE, MAIL, MAIL_2], told: [BEFORE] },
   // It was on its way and had not left. The look-up finds that out, so it is told as not done and never sent by itself.
   'after_dispatch_commit:1': { out: LOST_NOTE, others: ['failed'], told: [NOT_DONE] },
   'before_effect_call:1': { out: LOST_NOTE, others: ['failed'], told: [NOT_DONE] },
   // The same with the mail: its draft is open again, and here the owner puts it away.
-  'after_dispatch_commit:2': { out: LOST_MAIL, others: ['failed'], told: [] },
-  'before_effect_call:2': { out: LOST_MAIL, others: ['failed'], told: [] },
+  'after_dispatch_commit:2': { out: LOST_MAIL, others: ['failed'], told: [NOT_DONE] },
+  'before_effect_call:2': { out: LOST_MAIL, others: ['failed'], told: [NOT_DONE] },
 };
 
 /** Posts a note, then writes a mail, then says so; however often it is asked, it does each once as far as it knows. */
@@ -145,12 +150,12 @@ async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
   const runs = await w.rows('SELECT state FROM runs ORDER BY created_at, id');
   const others = await w.rows("SELECT state FROM actions WHERE state <> 'confirmed' ORDER BY id");
   const results = w.provider.seen.at(-1)?.blocks.filter((b) => b.type === 'tool_result') ?? [];
-  const told = results.map((b) => b.body).filter((x) => /interrupt|not done|unknown|nobody|stopped/.test(x));
+  const told = results.map((b) => (JSON.parse(b.body) as { content: unknown }).content).map(String);
   return {
     runs: runs.map((r) => String(r['state'])),
     out: w.outside.texts(),
     others: others.map((a) => String(a['state'])),
-    told: told.map((x) => [UNKNOWN, NOT_DONE].find((known) => x.includes(known)) ?? x),
+    told: told.filter((x) => !DONE.includes(x)),
   };
 }
 
@@ -169,9 +174,10 @@ for (const count of [1, 2])
           const { w, deaths } = await story(t, { fault: `${point}:${count}` });
           assert.equal(deaths, 1, 'the story does not come to this point');
           const end = ENDS[`${point}:${count}`] ?? ALL;
-          assert.deepEqual(await endOf(w), {
-            ...{ runs: ['succeeded', 'succeeded'], others: [], told: [], ...end },
-          });
+          const expected = { runs: ['succeeded', 'succeeded'], others: [], told: [], ...end };
+          const got = await endOf(w);
+          if (!isDeepStrictEqual(got, expected)) t.diagnostic(await w.tail());
+          assert.deepEqual(got, expected);
         }),
       ),
     );
