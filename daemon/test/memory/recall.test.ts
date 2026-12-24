@@ -30,19 +30,61 @@ test('recall.words: a name brings its rows, the asked predicate first, by any of
   assert.ok(!both.some((v) => v.includes('tea')), 'nothing of other people');
 });
 
+test('recall.synonyms: another word for a thing finds it, and one that only happens to be such a word does not', async (t) => {
+  const s = recallLab(t);
+  s.keep({ subject: 'Emil Storm', predicate: 'role', value: 'piano tuner' });
+  s.keep({ subject: 'depot', predicate: 'reports_to', value: 'Odile' });
+  s.keep({ subject: 'owner', predicate: 'anniversary', value: '19 October' });
+  s.keep({ subject: 'owner', predicate: 'preference/flights', value: 'the aisle seat', kind: 'preference' });
+  for (const text of [
+    'Go through the strength work for the legs',
+    'the rest days between two sessions',
+    'I want to talk about the hill sprints',
+    'I would like a plan',
+  ])
+    assert.deepEqual(values(await s.find(text)), [], text);
+  assert.deepEqual(values(await s.find('Who is the boss of the depot?')), ['Odile']);
+  assert.deepEqual(values(await s.find('Who is the line manager there?')), ['Odile']);
+  assert.deepEqual(values(await s.find('When was our wedding day?')), ['19 October']);
+});
+
 test('recall.hybrid: vectors find what no word does, a far one is not shown, and both lists join', async (t) => {
   const s = recallLab(t);
   filler(s, 20);
-  s.keep({ subject: 'cottage', predicate: 'repair', value: 'the boiler man comes on Friday' });
-  s.keep({ subject: 'cottage', predicate: 'keys', value: 'under the blue pot' });
+  s.keep({ subject: 'Elmcote', predicate: 'repair', value: 'the boiler man comes on Friday' });
+  s.keep({ subject: 'Elmcote', predicate: 'keys', value: 'under the blue pot' });
   await s.embedAll();
   const f = await s.find('the heating');
   assert.equal(f.by, 'hybrid');
   assert.deepEqual(values(f), ['the boiler man comes on Friday']);
   assert.deepEqual(values(await s.find('a long walk in quiet woods')), []);
-  const joined = await s.find('cottage heating');
+  const joined = await s.find('Elmcote heating');
   assert.equal(values(joined)[0], 'the boiler man comes on Friday', 'found by both, so it is first');
   assert.ok(values(joined).includes('under the blue pot'));
+});
+
+test('recall.common: one common word in two texts says nothing, a rare one or two together do', async (t) => {
+  const s = recallLab(t);
+  for (let i = 0; i < 12; i++) {
+    s.keep({ subject: `copy ${i}`, predicate: 'note', value: `printed on day ${i}` });
+    s.keep({ subject: `website ${i}`, predicate: 'note', value: `seen on day ${i}` });
+  }
+  s.keep({ subject: 'website copy', predicate: 'note', value: 'Zumulri signs it' });
+  s.keep({ subject: 'gravel', predicate: 'note', value: 'in the shed' });
+  assert.deepEqual(values(await s.find('Give me a copy')), []);
+  assert.deepEqual(values(await s.find('Three lines on the website copy')), ['Zumulri signs it']);
+  assert.deepEqual(values(await s.find('Is there gravel left?')), ['in the shed']);
+  s.keep({
+    ...{ subject: 'opera', predicate: 'note' },
+    value:
+      'got a parking ticket outside, sixty euros, paid at the town desk by card before the second act began',
+  });
+  const rain = 'It pours outside';
+  assert.equal(values(await s.find(rain)).length, 1, 'without its vector a word is all there is');
+  // With it, a rare word in a text about something else is not enough.
+  await s.embedAll();
+  assert.deepEqual(values(await s.find(rain)), []);
+  assert.deepEqual(values(await s.find('Is there gravel left?')), ['in the shed']);
 });
 
 test('recall.fallback: without the vector of the question the words are all, and the wait has an end', async (t) => {

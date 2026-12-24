@@ -141,18 +141,26 @@ export class ShortVectors {
       for (let i = 0; i < SHORT; i++) s += (data[at + i] as number) * (front[i] as number);
       top.add(code, s);
     }
-    const first = top.done();
-    const whole = r
+    return this.#whole(
+      r,
+      question,
+      top.done().map((h) => h.code),
+    ).slice(0, k);
+  }
+  /** Of these rows, the ones whose vector is known and further away than `floor`. */
+  far(r: Pick<Tx, 'prepare'>, question: Int8Array, codes: readonly number[], floor: number): Set<number> {
+    return new Set(this.#whole(r, question, codes).flatMap((h) => (h.score < floor ? [h.code] : [])));
+  }
+  #whole(r: Pick<Tx, 'prepare'>, question: Int8Array, codes: readonly number[]): Hit[] {
+    return r
       .prepare(
         `SELECT j.value AS code, v.v FROM json_each($codes) j JOIN vectors v ON v.model = $model AND v.item =
            CASE j.value & 1 WHEN 0 THEN (SELECT id FROM facts WHERE n = j.value >> 1)
              ELSE (SELECT id FROM chunks WHERE n = j.value >> 1) END`,
       )
-      .all({ codes: JSON.stringify(first.map((h) => h.code)), model });
-    return whole
+      .all({ codes: JSON.stringify(codes), model: this.#model })
       .map((v) => ({ code: Number(v['code']), score: cosine(question, asVector(v['v'])) }))
-      .sort((a, b) => b.score - a.score || a.code - b.code)
-      .slice(0, k);
+      .sort((a, b) => b.score - a.score || a.code - b.code);
   }
 }
 

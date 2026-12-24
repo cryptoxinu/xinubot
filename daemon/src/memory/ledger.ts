@@ -9,7 +9,6 @@ import type { Tx } from '../store/index.ts';
 import type { Row } from '../store/driver.ts';
 import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, whenWords, withIsoDays } from './dates.ts';
-import { predicateOf } from './predicates.ts';
 import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
@@ -181,7 +180,7 @@ export class Ledger {
     return { status: 'applied', id, replaced: there.id };
   }
 
-  /** The other names and words by which people ask for it, for the index alone. */
+  /** The other names of its subject and the words for its day, for the index alone. */
   #searchTerms(r: Reader, f: NewFact): string {
     const names = r
       .prepare(
@@ -192,7 +191,7 @@ export class Ledger {
       .all([f.space, f.subject])
       .map((e) => String(e['name']));
     const day = dayIn(f.validFrom, this.#p.zone(r));
-    return [...(predicateOf(f.predicate)?.words ?? []), ...new Set(names), whenWords(day)].join(' ');
+    return [...new Set(names), whenWords(day)].join(' ');
   }
 
   #insert(t: Tx, f: NewFact, validTo: number | null): string {
@@ -276,6 +275,15 @@ export class Ledger {
   audience(t: Tx, refs: readonly string[], a: Audience, cause: AudienceCause): { auditId: string } {
     const knownTo = a.to === 'all' ? null : [a.bot];
     return this.#audience(t, refs, () => knownTo, cause);
+  }
+  /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
+  narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
+    const { kind, subject, predicate, value, origin, labels, sensitive, unsure } = f;
+    this.#replace(t, f, {
+      ...{ kind, subject, predicate, value, origin, labels, sensitive, unsure },
+      ...{ scope: `space:${to.space}`, space: to.space, knownTo: [to.bot], knownBy: 'owner' },
+      ...{ validFrom: m.at, source: f.source ?? m.id },
+    });
   }
   /** Adds bots to those that know the rows. */
   widen(

@@ -1,8 +1,12 @@
+import type { MessageBlock } from '@xinu/proto';
 import type { HostProbe } from '../../engine/types.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
+import type { Row } from '../../store/driver.ts';
+import { ownWords, sentencesOf } from '../pass/own-words.ts';
 import { spoken } from '../predicates.ts';
+import { isStop, wordsOf } from '../retrieve/stems.ts';
 import type { ShortVectors } from '../retrieve/vectors.ts';
 import type { Embedder } from '../types.ts';
 
@@ -95,9 +99,9 @@ export class VectorKeeper {
   async #missing(mine: number): Promise<void> {
     const { store, embedder, clock, host } = this.#p;
     const { model } = embedder();
-    for (const from of [FACTS, CHUNKS])
+    for (const from of ['facts', 'chunks'] as const)
       for (let before = Number.MAX_SAFE_INTEGER; mine === this.#awake;) {
-        const rows = store().readTx((r) => without(r, from, 'x.n < ?', before, model));
+        const rows = store().readTx((r) => missingFrom(r, from, before, model));
         if (rows.length === 0) break;
         const busy = ((await host()?.sample())?.loadPerCore ?? 0) >= LOAD_MARK;
         const rest = busy ? BUSY_MS : Math.max(0, this.#from - clock.elapsed());
@@ -149,8 +153,9 @@ export class VectorKeeper {
   }
 }
 
-const FACTS = `SELECT x.id, x.n * 2 AS code, x.n, x.subject, x.predicate,
-  x.value || coalesce(' because ' || x.reason, '') AS text FROM facts x WHERE`;
+const FACTS = `SELECT x.id, x.n * 2 AS code, x.n, x.subject, x.predicate, x.value,
+  x.value || coalesce(' because ' || x.reason, '') AS text,
+  (SELECT m.blocks FROM messages m WHERE m.id = x.source_msg AND m.role = 'owner') AS blocks FROM facts x WHERE`;
 const CHUNKS = `SELECT x.id, x.n * 2 + 1 AS code, x.n, x.heading AS subject, NULL AS predicate, x.text FROM chunks x
   WHERE x.kind NOT IN ('document', 'pending') AND`;
 
@@ -168,14 +173,32 @@ function without(
        ORDER BY x.n DESC LIMIT ${BATCH}`,
     )
     .all([arg, model])
-    .map((x) => {
-      const [head, text] = [String(x['subject']), String(x['text'])];
-      return {
-        ...{ id: String(x['id']), code: Number(x['code']), n: Number(x['n']) },
-        text:
-          x['predicate'] === null
-            ? [head, text].filter((s) => s !== '').join('\n')
-            : `${head} ${spoken(String(x['predicate']))}: ${text}`,
-      };
-    });
+    .map((x) => ({
+      ...{ id: String(x['id']), code: Number(x['code']), n: Number(x['n']) },
+      text: x['predicate'] === null ? chunkText(x) : factText(x),
+    }));
 }
+/** A batch of facts or chunks from before that row. */
+export const missingFrom = (
+  r: Pick<Tx, 'prepare'>,
+  what: 'facts' | 'chunks',
+  before: number,
+  model: number,
+): (Item & { n: number })[] => without(r, what === 'facts' ? FACTS : CHUNKS, 'x.n < ?', before, model);
+
+const chunkText = (x: Row): string =>
+  [String(x['subject']), String(x['text'])].filter((s) => s !== '').join('\n');
+/** The row, and the sentence of the owner that it comes from: it says more than the few words that were kept. */
+function factText(x: Row): string {
+  const row = `${String(x['subject'])} ${spoken(String(x['predicate']))}: ${String(x['text'])}`;
+  if (typeof x['blocks'] !== 'string') return row;
+  const words = wordsOf(`${String(x['subject'])} ${String(x['value'])}`).filter((w) => !isStop(w));
+  const [best] = sentencesOf(ownWords(JSON.parse(x['blocks']) as MessageBlock[]))
+    .map(({ text }) => {
+      const there = new Set(wordsOf(text));
+      return { text, n: words.filter((w) => there.has(w)).length };
+    })
+    .sort((a, b) => b.n - a.n);
+  return best === undefined || best.n === 0 ? row : `${row}\n${best.text.slice(0, MOST_SENTENCE)}`;
+}
+const MOST_SENTENCE = 300;

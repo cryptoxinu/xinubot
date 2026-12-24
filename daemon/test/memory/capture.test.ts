@@ -318,3 +318,33 @@ test('capture.no_double: two things that can both be so stand side by side, and 
     ...['owner | doctor/dentist | Dr Orr', 'owner | preference/~tea | coffee'],
   ]);
 });
+
+test('capture.possessive: "Biscuit\'s vet" names Biscuit, so the next value takes the place of the first', async (t) => {
+  const s = captureLab(t);
+  s.writer = (said) => [
+    item({
+      subject: 'Biscuit',
+      predicate: 'vet',
+      value: said.includes('now') ? 'Dr Moss' : 'Harbour Clinic',
+    }),
+  ];
+  await s.say(s.chat(), "Biscuit's vet is the Harbour Clinic.");
+  assert.deepEqual(s.facts('unsure = 1'), [], 'it was no guess');
+  await s.say(s.chat(), 'Biscuit’s vet is Dr Moss now.');
+  assert.deepEqual(
+    s.facts('valid_to IS NULL').map((f) => f.value),
+    ['Dr Moss'],
+  );
+});
+
+test('capture.weekday: a day of every week is kept as the word that it is', async (t) => {
+  const s = captureLab(t);
+  s.writer = () => [item({ subject: 'overview', predicate: 'day', value: 'Friday' })];
+  await s.say(s.chat(), 'The overview belongs on Friday.');
+  s.writer = () => [item({ subject: 'invoices', predicate: 'go out', value: 'last Friday of the month' })];
+  await s.say(s.chat(), 'Invoices go out on the last Friday of the month.');
+  assert.deepEqual(
+    s.facts().map((f) => f.value),
+    ['Friday', 'last Friday of the month'],
+  );
+});

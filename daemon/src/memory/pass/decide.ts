@@ -85,7 +85,9 @@ function one(i: PassItem, t: Turn, own: string, said: string): Decision | null {
   if (byBot && i.kind !== 'promise') return null;
   const there = byBot ? said : own;
   const value = compared(i.value, t.today);
-  if (value === '' || !holds(there, value)) return null;
+  // "On Friday" is a day of the calendar to code, and may be one of every week to the owner: then the word counts.
+  const asSaid = holds(plain(byBot ? t.previous : t.words), plain(i.value));
+  if (value === '' || !(holds(there, value) || asSaid)) return null;
   const guessed = i.stance === 'guessed';
   // A row that is shown keeps its key, so that the new value takes the place of the old one.
   const target = guessed || byBot || i.stance === 'past' ? undefined : (row ?? corrected(i, t));
@@ -140,7 +142,7 @@ function subjectOf(i: PassItem, t: Turn): string {
 const isNamed = (subject: string, text: string, shown: readonly Fact[]): boolean => {
   if (subject === 'owner' || shown.some((f) => plain(f.subject) === plain(subject))) return true;
   const words = plain(subject).match(/[\p{L}\p{N}]+/gu) ?? [];
-  return words.some((w) => holds(text, w));
+  return words.some((w) => holds(text, w) || holds(text, `${w}s`));
 };
 
 /** A day that stands in the words, and no other. */

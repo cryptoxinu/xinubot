@@ -7,7 +7,7 @@ import { NONE } from '../../tools/labels.ts';
 import { dayIn } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
 import type { Stems } from '../retrieve/stems.ts';
-import type { Fact, Reader } from '../types.ts';
+import type { Audience, Fact, Reader } from '../types.ts';
 import { type Group, type Pending, REPLACE, type Result, type Said, apply, question } from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide, wordIn } from './decide.ts';
@@ -325,9 +325,11 @@ export class Capture {
     // A row kept from this message has who knows it from the start.
     if (word !== undefined && said !== undefined && results.length === 0) {
       const to = word === 'only_you' ? { to: 'bot' as const, bot: g.bot } : { to: 'all' as const };
-      const rows = find(said).filter((f) => f.scope.startsWith('space:'));
+      const rows = find(said).filter(
+        (f) => f.scope.startsWith('space:') || (f.scope === 'owner' && to.to === 'bot'),
+      );
       store().tx((t) => {
-        if (rows.length === 1) ledger.audience(t, [rows[0]?.id ?? ''], to, 'owner');
+        if (rows.length === 1) this.#told(t, rows[0]?.id ?? '', to, { space: g.space, ...last });
         else if (rows.length > 1)
           this.#which(t, g, 'Which of these do you mean?', rows, (options) => ({
             ...{ do: 'audience', options, to, messageId: last.id },
@@ -344,6 +346,13 @@ export class Capture {
           ...{ do: 'forget', options, messageId: last.id },
         })),
       );
+  }
+  #told(t: Tx, ref: string, to: Audience, m: { space: string; id: string; at: number }): void {
+    const { ledger } = this.#p;
+    const f = ledger.read(t, ref);
+    if (f?.scope === 'owner' && f.validTo === null && to.to === 'bot')
+      ledger.narrow(t, f, { bot: to.bot, space: m.space }, m);
+    else ledger.audience(t, [ref], to, 'owner');
   }
   #which(
     t: Tx,
@@ -387,7 +396,8 @@ export class Capture {
       const ref = p.options[answer];
       if (ref === undefined) return [];
       if (p.do === 'forget') return [ref];
-      ledger.audience(t, [ref], p.to, 'owner');
+      const space = t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space'];
+      this.#told(t, ref, p.to, { space: String(space), id: p.messageId, at: this.#p.clock.now() });
       return [];
     });
     if (refs.length > 0) await this.#p.forget(refs, SAID_SO, threadId);

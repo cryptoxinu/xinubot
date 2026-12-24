@@ -32,7 +32,7 @@ export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuer
   const asked = searches(questionOf(r, p.stems, { text: words, space: q.space, today }));
   const known = new Map<string, JsonObject>();
   const said = new Map<string, JsonObject>();
-  for (const match of asked) {
+  for (const { match } of asked) {
     if (known.size < PAGE)
       for (const f of facts(r, q, { match, limit: PAGE })) if (!known.has(f.id)) known.set(f.id, item(r, f));
     if (said.size < ROUNDS) for (const [id, round] of rounds(r, q, match)) said.set(id, round);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { ChildProcess } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { EmbedderChild, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
 import { LOAD_MARK, VectorKeeper } from '../../src/memory/embed/keeper.ts';
-import { profileFor } from '../../src/memory/embed/sandbox.ts';
+import { profileFor, tied } from '../../src/memory/embed/sandbox.ts';
 import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
@@ -233,4 +233,33 @@ test('vectors.swap: while the vectors are of another model, a question is answer
   const by = await x.find('when is the vet for the dog');
   assert.equal(by.items.length, 0);
   assert.equal((await x.find('what does Orla Quist do')).items.length, 1);
+});
+
+test('embedder.orphan: the program ends with the daemon, also when that is killed at once', async (t) => {
+  const code = `const { tied } = await import(${JSON.stringify(new URL('../../src/memory/embed/sandbox.ts', import.meta.url).href)});
+    console.log(tied('/bin/sleep', ['60']).pid); setInterval(() => {}, 1000);`;
+  const daemon = spawn(process.execPath, ['--input-type=module', '-e', code], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  t.after(() => daemon.kill('SIGKILL'));
+  const pid = await new Promise<number>((go) =>
+    daemon.stdout.once('data', (b: Buffer) => go(Number(b.toString()))),
+  );
+  const runs = (): boolean => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  t.after(() => runs() && process.kill(pid, 'SIGKILL'));
+  assert.ok(runs());
+  daemon.kill('SIGKILL');
+  await until(() => !runs());
+
+  // Killed on purpose it goes at once, under the number that the daemon knows.
+  const child = tied('/bin/sleep', ['60']);
+  const gone = new Promise((go) => child.once('exit', (_, signal) => go(signal)));
+  child.kill('SIGKILL');
+  assert.equal(await gone, 'SIGKILL');
 });

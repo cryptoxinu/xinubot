@@ -34,7 +34,7 @@ function made(year: number, month: number, day: number): Day | null {
 }
 
 const RELATIVE = new RegExp(
-  `\\b(?:(?<word>day after tomorrow|tomorrow|today|tonight|yesterday)|(?<which>next|this|on|by|last) (?<day>${DAYS.join('|')})|in (?<n>\\d{1,3}) (?<unit>days?|weeks?))\\b`,
+  `\\b(?:(?<word>day after tomorrow|tomorrow|today|tonight|yesterday)|(?<which>next|this|on|by|last) (?<day>${DAYS.join('|')})(?! of\\b)|in (?<n>\\d{1,3}) (?<unit>days?|weeks?))\\b`,
   'giu',
 );
 const FIXED = new RegExp(
@@ -42,7 +42,10 @@ const FIXED = new RegExp(
   'giu',
 );
 
-/** Days that hang on the day on which they are said become that day: "tomorrow" is `2027-03-02`. */
+/**
+ * Days that hang on the day on which they are said become that day: "tomorrow" is `2027-03-02`. "The last Friday of the
+ * month" is no such day.
+ */
 export function absolute(text: string, today: Day): string {
   return text.replace(RELATIVE, (...a) => {
     const g = a.at(-1) as Record<string, string | undefined>;

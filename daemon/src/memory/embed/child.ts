@@ -24,6 +24,8 @@ export interface PinnedModel {
   program: string;
   file: string;
   sha256: string;
+  /** How the numbers of the words become those of the text. */
+  pooling?: 'mean' | 'cls';
 }
 export interface ChildParts {
   clock: Clock;

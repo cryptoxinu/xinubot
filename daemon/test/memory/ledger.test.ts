@@ -136,6 +136,8 @@ test('audience.one_writer: no code but the ledger names the column', async () =>
 });
 
 test('dates: code reads the days in what people say', () => {
+  assert.equal(absolute('the last Friday of the month', '2027-01-15'), 'the last Friday of the month');
+  assert.equal(absolute('next Monday of all days', '2027-01-15'), 'next Monday of all days');
   const today = '2027-03-03'; // a Wednesday
   for (const [said, is] of [
     ['it is tomorrow', 'it is 2027-03-04'],

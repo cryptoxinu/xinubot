@@ -1,5 +1,5 @@
 import { type Day, type Range, absolute, rangeIn } from '../dates.ts';
-import { PREDICATES } from '../predicates.ts';
+import { PREDICATES, spoken } from '../predicates.ts';
 import type { Reader } from '../types.ts';
 import { type Stems, isStop, wordsOf } from './stems.ts';
 
@@ -11,6 +11,10 @@ export const PREVIOUS_CHARS = 300;
 export interface Question {
   /** Its rarest words that the index holds, the rarest first. */
   terms: string[];
+  /** Of these, the ones that few enough rows hold to say something alone. */
+  telling: string[];
+  /** Days that it names. */
+  days: string[];
   /** People and things it names, each with its other names. */
   names: { subject: string; all: string[] }[];
   /** Subjects of facts that it names, also those that are common words. */
@@ -77,8 +81,8 @@ export function namesIn(
   };
 }
 
-/** The words of a text that the index holds, the rarest first, one for each stem. */
-export function rarest(r: Reader, stems: Stems, text: string): string[] {
+/** The words of a text that the index holds, the rarest first, one for each stem, with the number of rows of each. */
+function rarest(r: Reader, stems: Stems, text: string): { word: string; rows: number }[] {
   const words = [...new Set(wordsOf(text))].filter((w) => !isStop(w)).slice(0, MOST_WORDS_READ);
   if (words.length === 0) return [];
   const counts = new Map(
@@ -92,9 +96,27 @@ export function rarest(r: Reader, stems: Stems, text: string): string[] {
     .of(words)
     .map((of, i) => ({ word: words[i] ?? '', stem: of[0] ?? '' }))
     .filter(({ stem }) => counts.has(stem) && !seen.has(stem) && seen.add(stem))
-    .sort((a, b) => (counts.get(a.stem) ?? 0) - (counts.get(b.stem) ?? 0))
-    .map(({ word }) => word);
+    .map(({ word, stem }) => ({ word, rows: counts.get(stem) ?? 0 }))
+    .sort((a, b) => a.rows - b.rows);
 }
+
+/** A word that stands in more rows than this says nothing alone: in five, or in one of `COMMON`. */
+const FEW = 5;
+const COMMON = 250;
+/** Of so many of the rarest words, any two together say something. */
+const PAIRED = 6;
+const manyRows = (r: Reader): number =>
+  Math.max(
+    FEW,
+    Number(
+      r
+        .prepare(
+          'SELECT (SELECT coalesce(max(n), 0) FROM facts) + (SELECT coalesce(max(n), 0) FROM chunks) AS n',
+        )
+        .get()?.['n'],
+    ) / COMMON,
+  );
+const ISO = /\b\d{4}-\d{2}-\d{2}\b/g;
 
 export function questionOf(
   r: Reader,
@@ -103,28 +125,45 @@ export function questionOf(
 ): Question {
   const text = absolute(q.text, q.today);
   const all = `${text} ${(q.previous ?? '').slice(-PREVIOUS_CHARS)}`;
+  const terms = rarest(r, stems, all.replace(ISO, ' '));
+  const most = manyRows(r);
   return {
-    ...{ terms: rarest(r, stems, all).slice(0, MOST_TERMS), ...namesIn(r, all, q.space) },
+    ...{ terms: terms.slice(0, MOST_TERMS).map((t) => t.word), ...namesIn(r, all, q.space) },
+    telling: terms.slice(0, MOST_TERMS).flatMap((t) => (t.rows <= most ? [t.word] : [])),
+    days: [...new Set(text.match(ISO) ?? [])],
     ...{ predicates: stems.predicates(q.text, q.more), range: rangeIn(q.text, q.today) },
   };
 }
 
+/** What the index is asked. `loose`: by words that name nobody and nothing that is known. */
+export interface Search {
+  match: string;
+  loose: boolean;
+}
+
 /**
  * The searches of one question, the narrowest first. With a known name: what holds the name and any other word or a
- * synonym of what is asked, then what holds the name. Then the words alone, where a row counts only when it holds one
- * of the two rarest: a common word in two texts says nothing.
+ * synonym of what is asked, then what holds the name. Then the words alone: a row counts when
+ * it holds a rare one, or two. One common word in two texts says nothing, "website copy" does.
  */
-export function searches(q: Question, rare = true): string[] {
+export function searches(q: Question, rare = true): Search[] {
   const own = new Set(q.names.flatMap((n) => n.all).flatMap(wordsOf));
   const names = anyOf(q.names.flatMap((n) => n.all));
-  const other = [
-    ...q.terms.filter((t) => !own.has(t)),
-    ...PREDICATES.filter((p) => q.predicates.includes(p.slug)).flatMap((p) => p.words),
+  const asked = PREDICATES.filter((p) => q.predicates.includes(p.slug));
+  // Who asks for "the boss" means what is written down under another word, and a day is looked for in what is said.
+  const others = [
+    ...(asked.length === 0 ? [] : [`head : (${anyOf(asked.map((p) => spoken(p.slug)))})`]),
+    ...(q.days.length === 0 ? [] : [`text : (${anyOf(q.days)})`]),
   ];
-  const [a = '', b = a] = q.terms;
+  const either = (words: readonly string[]): string => [...words.map(quoted), ...others].join(' OR ');
+  const near = either([...q.terms.filter((t) => !own.has(t)), ...asked.flatMap((p) => p.words)]);
+  const few = q.terms.slice(0, PAIRED).map(quoted);
+  const pairs = few.flatMap((a, i) => few.slice(i + 1).map((b) => `(${a} AND ${b})`));
+  const [two, any] = [[...q.telling.map(quoted), ...pairs, ...others].join(' OR '), either(q.terms)];
+  const alone = rare ? (two === '' ? '' : `(${two}) AND (${any})`) : any;
   return [
-    ...(names !== '' && other.length > 0 ? [`(${names}) AND (${anyOf(other)})`] : []),
-    ...(names === '' ? [] : [names]),
-    ...(a === '' ? [] : [rare ? `(${anyOf([a, b])}) AND (${anyOf(q.terms)})` : anyOf(q.terms)]),
+    ...(names !== '' && near !== '' ? [{ match: `(${names}) AND (${near})`, loose: false }] : []),
+    ...(names === '' ? [] : [{ match: names, loose: false }]),
+    ...(alone === '' ? [] : [{ match: alone, loose: true }]),
   ];
 }

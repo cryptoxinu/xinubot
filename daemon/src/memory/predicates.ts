@@ -10,7 +10,7 @@ export interface Predicate {
   slug: string;
   /** Every word by which it is asked for. */
   words: string[];
-  /** Of those, the words that mean the very same. */
+  /** Words under which it is written down and that mean the very same. */
   same: string[];
   /** Words that name one thing of this kind each. */
   one: string[];
@@ -22,14 +22,26 @@ export interface Predicate {
 interface Written extends Partial<Pick<Predicate, 'one' | 'many' | 'sensitive' | 'everywhere'>> {
   slug: string;
   synonyms: string[];
+  written?: string[];
   related?: string[];
 }
 export const PREDICATES: readonly Predicate[] = (
   parse(readFileSync(join(import.meta.dirname, 'predicates.yaml'), 'utf8')) as Written[]
-).map(({ slug, synonyms, related = [], one = [], many = false, sensitive = null, everywhere = false }) => ({
-  ...{ slug, same: synonyms, one, words: [...synonyms, ...one, ...related] },
-  ...{ many, sensitive, everywhere },
-}));
+).map(
+  ({
+    slug,
+    synonyms,
+    written = [],
+    related = [],
+    one = [],
+    many = false,
+    sensitive = null,
+    everywhere = false,
+  }) => ({
+    ...{ slug, same: [...synonyms, ...written], one, words: [...synonyms, ...one, ...related] },
+    ...{ many, sensitive, everywhere },
+  }),
+);
 const BY_SLUG = new Map(PREDICATES.map((p) => [p.slug, p]));
 
 /** The predicate of a key: `allergic_to/peanuts` is `allergic_to` with a qualifier. */

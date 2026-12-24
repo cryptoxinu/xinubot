@@ -20,6 +20,9 @@ const BY_WORDS = 60;
 const BY_VECTORS = 100;
 /** How near a row has to be that no word of the question found (`recall.floor`). */
 const FLOOR = 0.4;
+const NONE: ReadonlySet<number> = new Set();
+/** A row that only words found, and no name, has to be at least so near when its vector is there. */
+const WORD_FLOOR = 0.25;
 const RANK = 60;
 const YEAR = 365 * 86_400_000;
 /** What a row is worth by where it comes from: down to 0.92 of its score. */
@@ -58,7 +61,7 @@ interface Parts {
 export class HybridRetriever implements Retriever {
   readonly #p: Parts;
   readonly stems = new Stems();
-  /** The rule of the two rarest words (R-303); a gate measures recall without it. */
+  /** That a common word alone says nothing (R-303); a gate measures recall without that rule. */
   rareWords = true;
 
   constructor(p: Parts) {
@@ -146,8 +149,10 @@ export class HybridRetriever implements Retriever {
     const search = (over: Reach): { ranked: Candidate[]; kept: Candidate[] } => {
       const near = vector === null ? null : this.#near(r, over, vector, keepsPlaces);
       return {
-        ranked: this.#ranked(r, question, over, near?.all ?? []),
-        kept: keepsPlaces ? this.#ranked(r, question, { ...over, kinds: KEPT }, near?.kept ?? []) : [],
+        ranked: this.#ranked(r, question, over, near?.all ?? [], vector),
+        kept: keepsPlaces
+          ? this.#ranked(r, question, { ...over, kinds: KEPT }, near?.kept ?? [], vector)
+          : [],
       };
     };
     const keepsPlaces = auto && q.kinds === undefined;
@@ -172,17 +177,27 @@ export class HybridRetriever implements Retriever {
   }
 
   /** Rules 14 to 16 over the rows in reach. */
-  #ranked(r: Reader, question: Question, reach: Reach, near: readonly Hit[]): Candidate[] {
+  #ranked(
+    r: Reader,
+    question: Question,
+    reach: Reach,
+    near: readonly Hit[],
+    vector: Int8Array | null,
+  ): Candidate[] {
     const { match } = statements(reach);
     const values = valuesOf(reach);
     const words = new Set<number>();
-    for (const search of searches(question, this.rareWords)) {
+    const cosines = new Map(near.map((h) => [h.code, h.score]));
+    for (const { match: search, loose } of searches(question, this.rareWords)) {
       if (words.size >= BY_WORDS) break;
-      for (const row of r.prepare(match).all(values(match, { match: search, limit: BY_WORDS })))
-        words.add(codeOf(row));
+      const found = r
+        .prepare(match)
+        .all(values(match, { match: search, limit: BY_WORDS }))
+        .map(codeOf);
+      const far = loose && vector !== null ? this.#p.vectors.far(r, vector, found, WORD_FLOOR) : NONE;
+      for (const code of found) if (!far.has(code)) words.add(code);
     }
     const byWords = [...words].slice(0, BY_WORDS);
-    const cosines = new Map(near.map((h) => [h.code, h.score]));
     const score = new Map<number, number>();
     for (const list of [byWords, near.map((h) => h.code)])
       for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));

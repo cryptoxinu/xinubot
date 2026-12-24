@@ -92,6 +92,22 @@ test('audience.word: "only you" and "tell everyone" in the same breath, and abou
   assert.equal(s.heard.length, 2, 'what is only for this bot is told to nobody');
 });
 
+test('audience.word: "only you" holds for what every space would know', async (t) => {
+  const s = captureLab(t);
+  s.writer = (said) => (said.includes('Danish') ? [item({ predicate: 'language', value: 'Danish' })] : []);
+  const chat = s.chat();
+  await s.say(chat, 'I speak a little Danish.');
+  assert.deepEqual(
+    s.facts().map((f) => f.scope),
+    ['owner'],
+  );
+  await s.say(chat, 'Only you.');
+  assert.deepEqual(
+    s.facts('valid_to IS NULL').map((f) => [f.scope, f.value, f.knownTo, f.knownBy]),
+    [['space:work', 'Danish', ['one'], 'owner']],
+  );
+});
+
 test('audience.moves: a sensitive thing stays with the bot that was told, until the owner tells another', async (t) => {
   const s = captureLab(t);
   s.writer = () => [item({ predicate: 'allergic_to', value: 'peanuts', sensitive: true })];
