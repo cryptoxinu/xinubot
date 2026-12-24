@@ -1,4 +1,6 @@
+import type { Layer } from '../paths/folders.ts';
 import { sensitivePatterns } from '../paths/sensitive.ts';
+import type { Runtime } from './runtime.ts';
 
 /** What one job may touch. Every path is a real one. */
 export interface Reach {
@@ -8,8 +10,18 @@ export interface Reach {
   writeRoots: readonly string[];
   /** Files that came from outside: they are never started. */
   noStart: readonly string[];
-  /** Files that it may not even read. */
+  /** Files that it may not even read, nor give another name. */
   noRead: readonly string[];
+  /** The folders of the owner, as `Folders.layers` orders them, and the data folder of the daemon, which none opens. */
+  owner?: { layers: readonly Layer[]; data: string };
+}
+/** What a job has besides its files. `mark`: the name by which the keeper knows its processes (`mac-system.ts`). */
+export interface Given {
+  developer: string | null;
+  runtime?: Runtime | null;
+  mark?: string;
+  /** The port of this Mac behind which our own proxy decides where the job may go. */
+  proxy?: number;
 }
 
 const TOOLS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/lib', '/usr/share', '/System'];
@@ -23,9 +35,17 @@ const NEVER = [
 ];
 /** Settings of the system that common programs need and that name nobody. */
 const SETTINGS = [
-  ...['/private/etc/localtime', '/private/var/db/timezone', '/private/etc/shells', '/private/etc/paths'],
+  ...[
+    '/private/etc/localtime',
+    '/private/var/db/timezone',
+    '/private/etc/shells',
+    '/private/etc/paths',
+    '/private/var/select/sh',
+  ],
   ...['/private/etc/ssl/openssl.cnf', '/private/etc/ssl/cert.pem', '/private/var/db/dyld'],
 ];
+const KEPT_SIGNALS = ['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU', 'SIGCONT'];
+const KEPT_CALLS = ['setsid', 'setpgid', 'shmget', 'semget', 'msgget'];
 const DEVICES = ['/dev/null', '/dev/zero', '/dev/random', '/dev/urandom'];
 
 const quoted = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
@@ -37,22 +57,41 @@ const rule = (says: string, filters: string): string => (filters === '' ? '' : `
 /**
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
- * `proxy`: the port of this Mac behind which our own proxy decides where the job may go.
  */
-export function profile(r: Reach, developer: string | null, proxy?: number): string {
+export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Given): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
     .join('\n  ');
   const reading = [...r.readRoots, ...r.writeRoots];
+  const program = runtime === null ? [] : [runtime.program];
+  const libraries = runtime?.libraries ?? [];
+  // The last rule that fits wins, so what lies deeper comes later: a closed folder in an open one stays closed.
+  const { layers = [], data } = r.owner ?? {};
+  const owner = layers.map(({ path, folder }) =>
+    folder === null
+      ? rule('deny file-read* file-write* file-link', each('subpath', [path]))
+      : rule('allow file-read*', each('subpath', [path])),
+  );
   return [
     '(version 1)',
     '(deny default)',
     '(allow process-fork)',
     '(allow sysctl-read)',
+    // The arguments and the environment of the owner's other programs can hold keys.
+    '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
+    '(deny process-info* (target others))',
     '(allow process-info* (target self))',
-    // By this the supervisor finds and ends what the job has left, and nothing else on the Mac.
+    // The sockets and connections of all programs, and which of them uses which device.
+    '(deny sysctl-read (sysctl-name-prefix "net."))',
+    // The list of the Mac's own network interfaces, which programs ask for as they start.
+    '(allow sysctl-read (sysctl-name "net.routetable.0.0.3.0"))',
+    '(deny iokit-get-properties)',
+    // A job may end its own processes. To halt them and let them go on is the keeper's alone, which halts all first.
     '(allow signal (target same-sandbox))',
+    rule('deny signal', KEPT_SIGNALS.map((name) => `(signal-number ${name})`).join(' ')),
+    // No service has this name.
+    ...(mark === undefined ? [] : [`(allow mach-lookup (global-name ${quoted(mark)}))`]),
     '',
     rule('allow file-read*', [each('subpath', [...TOOLS, ...tools]), each('literal', ['/'])].join(' ')),
     // The whole data volume has a second name in there.
@@ -63,14 +102,24 @@ export function profile(r: Reach, developer: string | null, proxy?: number): str
     '(allow file-read* file-write-data (subpath "/dev/fd"))',
     rule(
       'allow file-read-metadata',
-      each('path-ancestors', [...reading, ...r.readFiles, ...SETTINGS, ...tools]),
+      each(
+        'path-ancestors',
+        layers.flatMap((l) => (l.folder === null ? [] : [l.path])),
+      ),
+    ),
+    ...owner,
+    data === undefined ? '' : rule('deny file-read* file-write* file-link', each('subpath', [data])),
+    '',
+    rule(
+      'allow file-read-metadata',
+      each('path-ancestors', [...reading, ...r.readFiles, ...SETTINGS, ...tools, ...program, ...libraries]),
     ),
     // The links by which the system folders are known.
     '(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var"))',
     '',
     rule(
       'allow file-read*',
-      [each('literal', r.readFiles), each('subpath', reading)].filter(Boolean).join(' '),
+      [each('literal', r.readFiles), each('subpath', [...reading, ...libraries])].filter(Boolean).join(' '),
     ),
     rule('allow file-write*', each('subpath', r.writeRoots)),
     // A file that is locked, belongs to another list of rights or is a device could not be cleared away.
@@ -79,11 +128,18 @@ export function profile(r: Reach, developer: string | null, proxy?: number): str
     rule('allow process-exec', each('subpath', [...PROGRAMS, ...tools, ...r.writeRoots])),
     rule('deny process-exec', each('literal', [...NEVER, ...r.noStart])),
     rule('deny file-read* file-link', each('literal', r.noRead)),
+    // Under another name nothing would be known of it.
+    rule(
+      'deny file-write-unlink',
+      [each('literal', r.noRead), each('path-ancestors', r.noRead)].filter(Boolean).join(' '),
+    ),
     '',
     `(deny file-read* file-write* file-link process-exec\n  ${sensitive})`,
+    // The runtime that ships lies in our own app, which is on that list. This one file is open, and nothing beside it.
+    rule('allow file-read* process-exec', each('literal', program)),
     ...(proxy === undefined ? [] : [`(allow network-outbound (remote tcp "localhost:${proxy}"))`]),
-    // A process that leaves the group of its job would be harder to find at the end.
-    '(deny syscall-unix (syscall-number SYS_setsid) (syscall-number SYS_setpgid))',
+    // The first two leave the group of the job. What the others make would be there after its end.
+    rule('deny syscall-unix', KEPT_CALLS.map((name) => `(syscall-number SYS_${name})`).join(' ')),
     '',
   ].join('\n');
 }

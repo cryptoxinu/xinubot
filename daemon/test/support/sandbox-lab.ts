@@ -7,7 +7,9 @@ import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { EgressCredential } from '../../src/web/egress/proxy.ts';
 import { developerTools, jobEnvironment } from '../../src/tools/shell/developer.ts';
+import type { KeeperParts } from '../../src/tools/shell/keeper-link.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
+import { type Runtime, ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { JOB_LIMITS, type JobResult, type Limits, MacSandbox } from '../../src/tools/shell/runner.ts';
 
 /** The tests of the real sandbox run on a Mac only. Elsewhere the shell answers `sandbox_unavailable`. */
@@ -30,7 +32,12 @@ export interface Lab {
   ): Promise<JobResult & { text: string; folder: string }>;
 }
 
-export function sandboxLab(t: TestContext): Lab {
+/** `runtime`: another one than that of the test, given its folder. */
+export function sandboxLab(
+  t: TestContext,
+  runtime?: (root: string) => Runtime,
+  keeper?: KeeperParts['keeper'],
+): Lab {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'xinu-sandbox-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const [files, tmp, outside, mount] = ['ws/files', 'ws/tmp', 'outside', 'mount'].map((p) => {
@@ -44,7 +51,13 @@ export function sandboxLab(t: TestContext): Lab {
     redactor: new PatternRedactor(),
   });
   const developer = developerTools();
-  const sandbox = new MacSandbox({ clock: systemClock, log, developer });
+  const sandbox = new MacSandbox({
+    clock: systemClock,
+    log,
+    developer,
+    runtime: runtime?.(root) ?? ownRuntime(),
+    ...(keeper === undefined ? {} : { keeper }),
+  });
   sandbox.holds(true);
   let n = 0;
   return {

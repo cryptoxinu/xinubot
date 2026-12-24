@@ -273,3 +273,41 @@ test(
     assert.ok(!r.text.includes(proxy.password));
   },
 );
+
+test(
+  'proxy.package_sources: no credential opens a source of packages, however the install is worded',
+  ON_MAC,
+  async (t) => {
+    const x = lab(t);
+    const sources = [
+      'registry.npmjs.org',
+      'pypi.org',
+      'files.pythonhosted.org',
+      'static.crates.io',
+      'NPMJS.org.',
+    ];
+    for (const client of ['child', 'runtime', 'container'] as const)
+      for (const host of sources)
+        await assert.rejects(
+          x.proxy.issue({ client, allowedHosts: ['good.example.com', host] }),
+          codeIs('policy_blocked'),
+          `${client} ${host}`,
+        );
+    assert.equal(x.proxy.listening, false);
+
+    const site = createServer((_, r) => r.end('a package\n'));
+    await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
+    t.after(() => site.close());
+    for (const name of ['good.example.com', 'registry.npmjs.org']) x.net.names.set(name, [PUBLIC.a]);
+    x.net.places.set(PUBLIC.a, (site.address() as AddressInfo).port);
+    const proxy = await x.proxy.issue({ client: 'child', allowedHosts: ['good.example.com'] });
+    // Nothing in these words says that it is an install.
+    const r = await sandboxLab(t).run(
+      `a=regi; b=stry.npm; c=js.org
+    /usr/bin/curl -s -m 5 -f "http://$a$b$c/left-pad" || echo refused
+    /usr/bin/curl -s -m 5 -f http://good.example.com/`,
+      { proxy },
+    );
+    assert.equal(r.text, 'refused\na package\n');
+  },
+);

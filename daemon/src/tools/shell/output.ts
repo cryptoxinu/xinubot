@@ -1,9 +1,8 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FileRecord, Workspace } from '../../engine/workspace.ts';
 import type { Redactor } from '../../ports.ts';
 import { headOf, tailOf } from '../cut.ts';
-import { sha256 } from '../files/hash.ts';
 
 const HEAD = 4000;
 const TAIL = 10_000;
@@ -42,8 +41,8 @@ export async function takeOutput(
   const omittedBytes = Buffer.byteLength(text) - Buffer.byteLength(head) - Buffer.byteLength(tail);
   const relPath = join('tmp', o.name);
   const data = Buffer.from(text);
-  o.workspaces.note(o.runId, { relPath, sha256: sha256(data), ...o.as });
-  writeFileSync(join(await o.workspaces.open(o.runId), relPath), data, { mode: 0o600 });
+  // The job could have put anything under this name.
+  await o.workspaces.write(o.runId, data, { relPath, ...o.as });
   return {
     text: `${head}\n[${omittedBytes} bytes are left out here]\n${tail}`,
     ...{ omittedBytes, outputPath: `../${relPath}` },

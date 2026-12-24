@@ -6,6 +6,7 @@ import type { JsonObject, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
 import { systemClock } from '../../../src/clock.ts';
+import { PLACES } from '../../../src/tools/shell/developer.ts';
 import { ALL, sampleBody } from '../../support/routes.ts';
 import { type Answer, type Forged, Refused, ScriptedDevice } from '../../support/scripted-client.ts';
 import { sizes } from './database.ts';
@@ -140,7 +141,7 @@ type Own = Exclude<SignedKind, 'approval' | 'grant'>;
 /** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
 const SIGNED: Record<Own, JsonObject> = {
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
-  folder: { folderId: 'fld_1', path: '/a', access: 'read' },
+  folder: { folderId: 'fld_1', path: '/a', access: 'read', space: 'work' },
   limit: { limit: 'day', ceilingMicro: 1 },
   proposal: { proposalId: 'prp_1', diffDigest: 'ab', confirmReplace: false },
   automation: { purpose: 'enable', items: [] },
@@ -266,18 +267,24 @@ export function openFiles(i: Installation): string[] {
   return stdout.split('\n').flatMap((l) => (l.startsWith('n') ? [l.slice(1)] : []));
 }
 
-/** Programs of Apple, the same for everybody. At its start a daemon looks whether only root can change them (SEC-017). */
-const PUBLIC_PROGRAMS = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer'];
-const isPublicProgram = (path: string, how: string): boolean =>
-  how === 'FileSystemRead' &&
-  PUBLIC_PROGRAMS.some((p) => path === '/' || `${p}/`.startsWith(`${path}/`) || path.startsWith(`${p}/`));
+/**
+ * Where the shell looks for the developer tools of Apple, and the folders above: it makes sure that only root writes
+ * there. So no installation can leave anything in them for another one. Only these paths, and only to read.
+ */
+const OF_THE_MAC = new Set(
+  PLACES.flatMap((place) => {
+    const paths = [join(place, 'usr/bin/git')];
+    for (let at = paths[0] ?? '/'; at !== dirname(at); paths.push(at)) at = dirname(at);
+    return paths;
+  }),
+);
 
 /** What either program touched beyond its own folder: noted by its runtime, or held open now. */
 export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
     ...as.outside
-      .map((o) => ({ path: o.resource, how: o.permission }))
-      .filter(({ path, how }) => !isPublicProgram(path, how)),
+      .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
+      .map((o) => ({ path: o.resource, how: o.permission })),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
       .map((path) => ({ path, how: 'holds it open' })),

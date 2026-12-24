@@ -19,6 +19,29 @@ export interface Folder {
   access: 'read' | 'write';
 }
 
+/** A folder that bears on what a run may touch. `folder` is null for one that is closed to it. */
+export interface Layer {
+  path: string;
+  label: string;
+  folder: Folder | null;
+}
+
+/**
+ * The folders of the owner, the outer ones first: the last one that holds a path decides about it. Closed are those of
+ * another space, and those for which no signature counts. The path guard and the sandbox both follow this order, so a
+ * command can never read what a file tool refuses.
+ */
+export function layered(rows: readonly { folder: Folder; counts: boolean }[], space: string): Layer[] {
+  const layers = rows.map(({ folder, counts }) => ({
+    ...{ path: folder.path, label: folder.label },
+    folder: counts && folder.space === space ? folder : null,
+  }));
+  const open = new Set(layers.flatMap((l) => (l.folder === null ? [] : [l.path])));
+  return layers
+    .filter((l) => l.folder !== null || !open.has(l.path))
+    .sort((a, b) => a.path.length - b.path.length);
+}
+
 /**
  * The folders the owner chose (rules 2 and 4). A new one waits in `/policy/pending`, which the policy engine keeps; it
  * comes here through `confirm` once the owner has signed it, and there is no other way in.
@@ -26,6 +49,8 @@ export interface Folder {
 export interface Folders {
   /** Those of one space, or of all, whose signature counts now and whose path still leads where it was signed. */
   list(space?: string): Folder[];
+  /** What is open and what is closed to the runs of this space. */
+  layers(space: string): Layer[];
   confirm(t: Tx, item: Json): void;
   revoke(t: Tx, folderId: string): void;
   /** Tells the owner, once, of each folder whose path leads elsewhere now. */
@@ -48,8 +73,16 @@ export class StoredFolders implements Folders {
   }
 
   list(space?: string): Folder[] {
-    return this.#read(signedFolders).filter(
-      (f) => (space === undefined || f.space === space) && leadsTo(f.path) === f.path,
+    return this.#read(folderRows).flatMap(({ folder: f, counts }) =>
+      counts && (space === undefined || f.space === space) && leadsTo(f.path) === f.path ? [f] : [],
+    );
+  }
+
+  layers(space: string): Layer[] {
+    const rows = this.#read(folderRows);
+    return layered(
+      rows.map(({ folder, counts }) => ({ folder, counts: counts && leadsTo(folder.path) === folder.path })),
+      space,
     );
   }
 
@@ -67,7 +100,8 @@ export class StoredFolders implements Folders {
     if (leadsTo(path) !== path) return wrong('the path is no folder, or a link; give the folder itself');
     if (path === '/' || isSensitive(path) || isIn(folded(path), folded(root)))
       throw new XinuError('policy_blocked', 'this folder is never opened to a bot');
-    const { deviceId } = parseSignedBody(authority.body, ['folder']);
+    const { deviceId, space: signed } = parseSignedBody(authority.body, ['folder']);
+    if (signed !== space) return wrong('another space was signed');
     t.prepare(
       `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at)
        VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?)`,
@@ -89,8 +123,8 @@ export class StoredFolders implements Folders {
       `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'
          AND json_extract(body, '$.code') = ? AND json_extract(body, '$.text') = ?`,
     );
-    for (const f of signedFolders(t)) {
-      if (leadsTo(f.path) === f.path) continue;
+    for (const { folder: f, counts } of folderRows(t)) {
+      if (!counts || leadsTo(f.path) === f.path) continue;
       const text = `The folder "${f.label}" is not where it was. Bots cannot use it until you choose it again.`;
       if (open.get([MOVED, text]) === undefined) putNotice(t, { code: MOVED, text });
     }
@@ -111,12 +145,12 @@ function leadsTo(path: string): string | null {
   }
 }
 
-/** The rows that the owner's signature vouches for at this moment. One that somebody wrote or changed is no folder. */
-function signedFolders(r: Reader): Folder[] {
+/** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
+function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
   const rows = r
     .prepare("SELECT * FROM folders WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id")
     .all();
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
     const f = {
       ...{ id: String(row['id']), space: String(row['space']), label: String(row['label']) },
       ...{ path: String(row['path']), access: row['access'] as Folder['access'] },
@@ -125,9 +159,10 @@ function signedFolders(r: Reader): Folder[] {
       const body = parseSignedBody(String(row['body']), ['folder']);
       const signed = { body: String(row['body']), keyId: String(row['key_id']) };
       checkSigned(r, { ...signed, signature: String(row['signature']) }, body);
-      return body.folderId === f.id && body.path === f.path && body.access === f.access ? [f] : [];
+      const same = body.folderId === f.id && body.path === f.path && body.access === f.access;
+      return { folder: f, counts: same && body.space === f.space };
     } catch {
-      return [];
+      return { folder: f, counts: false };
     }
   });
 }

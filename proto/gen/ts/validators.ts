@@ -5783,7 +5783,7 @@ return errors === 0;
 }
 
 const checkOwnerFolder = validate113;
-const schema75 = {"type":"object","additionalProperties":false,"required":["v","kind","expiresAt","epoch","deviceId","nonce","folderId","path","access"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"folder"},"expiresAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128},"folderId":{"type":"string","maxLength":128},"path":{"type":"string","maxLength":4096},"access":{"type":"string","enum":["read","write"]}}};
+const schema75 = {"type":"object","additionalProperties":false,"required":["v","kind","expiresAt","epoch","deviceId","nonce","folderId","path","access","space"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"folder"},"expiresAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128},"folderId":{"type":"string","maxLength":128},"path":{"type":"string","maxLength":4096},"access":{"type":"string","enum":["read","write"]},"space":{"type":"string","maxLength":64}}};
 
 function validate113(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -5791,7 +5791,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((data.v === undefined) && (missing0 = "v")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.epoch === undefined) && (missing0 = "epoch"))) || ((data.deviceId === undefined) && (missing0 = "deviceId"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.folderId === undefined) && (missing0 = "folderId"))) || ((data.path === undefined) && (missing0 = "path"))) || ((data.access === undefined) && (missing0 = "access"))){
+if(((((((((((data.v === undefined) && (missing0 = "v")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.epoch === undefined) && (missing0 = "epoch"))) || ((data.deviceId === undefined) && (missing0 = "deviceId"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.folderId === undefined) && (missing0 = "folderId"))) || ((data.path === undefined) && (missing0 = "path"))) || ((data.access === undefined) && (missing0 = "access"))) || ((data.space === undefined) && (missing0 = "space"))){
 validate113.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -5992,6 +5992,28 @@ var valid0 = _errs18 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.space !== undefined){
+let data9 = data.space;
+const _errs20 = errors;
+if(errors === _errs20){
+if(typeof data9 === "string"){
+if(data9.length > 64){
+validate113.errors = [{instancePath:instancePath+"/space",schemaPath:"#/properties/space/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
+return false;
+}
+}
+else {
+validate113.errors = [{instancePath:instancePath+"/space",schemaPath:"#/properties/space/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs20 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

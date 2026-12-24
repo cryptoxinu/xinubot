@@ -9,8 +9,11 @@ const RUNS = Object.values(GUARDED_PATHS).flat();
 /** The folders of our own apps go on with the rest of a bundle id. */
 const goesOn = (run: string): boolean => run.includes('dev.example.xinubot');
 
-/** The Mac's file system ignores case and the Unicode form, so what is refused is compared without both. */
-export const folded = (path: string): string => path.normalize('NFC').toLowerCase();
+/**
+ * The Mac's file system ignores case and the Unicode form, so what is refused is compared without both. By way of the
+ * upper case, because some letters, as the long s, have a plain one only there.
+ */
+export const folded = (path: string): string => path.normalize('NFC').toUpperCase().toLowerCase();
 
 /** Whether a whole path, or a folder above it, is on the list. */
 export function isSensitive(path: string): boolean {

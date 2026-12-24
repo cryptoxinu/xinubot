@@ -12,7 +12,7 @@ const files = join(run, 'files');
 for (const path of [folder, files]) mkdirSync(path, { recursive: true });
 writeFileSync(join(folder, 'command'), command);
 const log = { info: () => undefined, error: () => undefined };
-const sandbox = new MacSandbox({ clock: systemClock, log, developer: null });
+const sandbox = new MacSandbox({ clock: systemClock, log, developer: null, runtime: null });
 sandbox.holds(true);
 await sandbox.run(
   {

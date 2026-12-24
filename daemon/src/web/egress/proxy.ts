@@ -49,6 +49,15 @@ const HOP_HEADERS = new Set([
   ...['te', 'trailer', 'transfer-encoding', 'upgrade', 'host'],
 ]);
 
+/** Where packages come from, each with all names below it. */
+const PACKAGE_SOURCES = [
+  ...['npmjs.org', 'npmjs.com', 'yarnpkg.com', 'jsr.io', 'deno.land', 'pypi.org', 'pythonhosted.org'],
+  ...['crates.io', 'rubygems.org', 'proxy.golang.org', 'sum.golang.org', 'packagist.org', 'maven.org'],
+  ...['maven.apache.org', 'brew.sh', 'ghcr.io', 'docker.io'],
+];
+const isPackageSource = (host: string): boolean =>
+  PACKAGE_SOURCES.some((s) => host === s || host.endsWith(`.${s}`));
+
 const digestOf = (secret: string): Buffer => Buffer.from(sha256Hex(secret), 'hex');
 
 export interface ProxyParts {
@@ -82,10 +91,15 @@ export class Proxy implements EgressProxy {
       (s.client === 'chrome' || this.#p.localEndpoint(s.localEndpoint) === null)
     )
       throw new XinuError('policy_blocked', 'the owner has confirmed no model server of this name for it');
+    const hosts = s.client === 'chrome' ? null : new Set((s.allowedHosts ?? []).map(exactHost));
+    // An install can be worded so that nobody recognises it. This way sees no path, so it cannot hold somebody to the one
+    // package and version that the owner allowed, and it opens these to nobody (CHANGES 423).
+    if (hosts !== null && [...hosts].some(isPackageSource))
+      throw new XinuError('policy_blocked', 'a source of packages is open to no job');
     const [id, password] = [this.#p.newId(), randomBytes(32).toString('base64url')];
     const c: Issued = {
       ...{ id, digest: digestOf(password), client: s.client, open: new Set() },
-      hosts: s.client === 'chrome' ? null : new Set((s.allowedHosts ?? []).map(exactHost)),
+      hosts,
       ...(s.runId === undefined ? {} : { runId: s.runId }),
       ...(s.localEndpoint === undefined ? {} : { localEndpoint: s.localEndpoint }),
     };

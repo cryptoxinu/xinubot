@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import { XinuError } from '../../errors.ts';
-import type { Folder } from './folders.ts';
+import type { Layer } from './folders.ts';
 import { pathError } from './open.ts';
 import { folded, isSensitive } from './sensitive.ts';
 
@@ -20,6 +20,8 @@ export interface PathGuard {
   resolve(input: string, runId: string): Resolved;
   /** The zone of a path that is real already, as one that a listing of a real folder gave. */
   zoneOf(real: string, runId: string): Resolved;
+  /** Whether something closed to the run lies inside a real folder, so that no tool may take it as a whole. */
+  holdsClosed(real: string, runId: string): boolean;
 }
 
 const MAX_PATH = 4096;
@@ -33,13 +35,16 @@ export const isIn = (path: string, root: string): boolean =>
 export class FileGuard implements PathGuard {
   readonly #root: string;
   readonly #spaceOf: (runId: string) => string;
-  readonly #folders: () => Folder[];
+  readonly #layers: (space: string) => Layer[];
 
-  /** `folders`: those of every space whose signature counts. */
-  constructor(o: { dataRoot: string; spaceOf: (runId: string) => string; folders: () => Folder[] }) {
+  constructor(o: {
+    dataRoot: string;
+    spaceOf: (runId: string) => string;
+    layers: (space: string) => Layer[];
+  }) {
     this.#root = o.dataRoot;
     this.#spaceOf = o.spaceOf;
-    this.#folders = o.folders;
+    this.#layers = o.layers;
   }
 
   resolve(input: string, runId: string): Resolved {
@@ -59,13 +64,20 @@ export class FileGuard implements PathGuard {
     }
     if (isSensitive(real) || isIn(folded(real), folded(root))) return { real, zone: 'sensitive' };
 
-    const found = this.#folders()
-      .filter((f) => isIn(real, f.path))
-      .sort((a, b) => b.path.length - a.path.length)[0];
+    const found = this.#layers(this.#spaceOf(runId)).findLast((l) => isIn(real, l.path));
     if (found === undefined) return { real, zone: 'outside' };
-    if (found.space !== this.#spaceOf(runId))
-      throw new XinuError('policy_blocked', `the folder ${found.label} belongs to another space`);
-    return { real, zone: found.access === 'write' ? 'folder_write' : 'folder_read', folderId: found.id };
+    const { folder, label } = found;
+    if (folder === null)
+      throw new XinuError(
+        'policy_blocked',
+        `the folder ${label} belongs to another space, or the owner has to open it again`,
+      );
+    return { real, zone: folder.access === 'write' ? 'folder_write' : 'folder_read', folderId: folder.id };
+  }
+
+  holdsClosed(real: string, runId: string): boolean {
+    const closed = this.#layers(this.#spaceOf(runId)).filter((l) => l.folder === null);
+    return [realpathSync.native(this.#root), ...closed.map((l) => l.path)].some((path) => isIn(path, real));
   }
 }
 

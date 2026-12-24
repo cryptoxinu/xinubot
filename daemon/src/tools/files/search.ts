@@ -18,11 +18,28 @@ export interface Entry {
   kind: 'file' | 'folder' | 'link' | 'other';
 }
 
-const MOST_ENTRIES = 20_000;
+/** The number of a line, the line, and where in it the thing was found. */
+type Hit = [line: number, text: string, at: number];
+export interface Searched {
+  matches: Found[];
+  files: string[];
+  /** Files that were not looked into: too large, no text, or closed to the caller. */
+  skipped: number;
+  /** Folders that were not looked into: those of programs, and those that are closed. */
+  skippedFolders: number;
+  /** There is more than one search looks at. */
+  isCut: boolean;
+  /** There are more matches, or there may be. */
+  truncated: boolean;
+}
+
+export const MOST_ENTRIES = 20_000;
 /** A larger file is skipped, and the result counts it. */
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const REGEX_MS = 5_000;
 const MAX_TEXT = 300;
+/** Of a long line: so much of it stands before what was found. */
+const BEFORE = 100;
 /** What programs keep for themselves; a listing shows the folder and a search does not go into it. */
 const QUIET = new Set(['.git', 'node_modules', '.venv', '__pycache__']);
 
@@ -31,11 +48,18 @@ const kindOf = (e: Dirent): Entry['kind'] =>
 
 /**
  * What is in a real folder, folder by folder and by name. A link is named and never followed. `mayEnter` leaves out what
- * the caller may not see.
+ * the caller may not see. `leftOut` hears of each thing that is not looked at, and of `rest` when there are too many.
  */
 export async function* walk(
   root: string,
-  o: { depth: number; mayEnter: (real: string) => boolean; signal: AbortSignal; quiet?: ReadonlySet<string> },
+  o: {
+    depth: number;
+    mayEnter: (real: string) => boolean;
+    signal: AbortSignal;
+    quiet?: ReadonlySet<string>;
+    leftOut?: (what: Entry['kind'] | 'rest') => void;
+    most?: number;
+  },
 ): AsyncGenerator<Entry> {
   const waiting: { real: string; depth: number }[] = [{ real: root, depth: 1 }];
   for (let seen = 0, next = waiting.shift(); next !== undefined; next = waiting.shift()) {
@@ -43,16 +67,21 @@ export async function* walk(
     // One that macOS keeps from us, or that is gone meanwhile, is left out. The root itself says why.
     const entries = await readdir(real, { withFileTypes: true }).catch((e: unknown) => {
       if (real === root) throw e;
+      o.leftOut?.('folder');
       return [];
     });
     for (const e of entries.toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
       o.signal.throwIfAborted();
-      if (++seen > MOST_ENTRIES) return;
+      if (++seen > (o.most ?? MOST_ENTRIES)) return o.leftOut?.('rest');
       const path = join(real, e.name);
-      if (!o.mayEnter(path)) continue;
+      if (!o.mayEnter(path)) {
+        o.leftOut?.(kindOf(e));
+        continue;
+      }
       yield { real: path, path: relative(root, path), kind: kindOf(e) };
-      if (e.isDirectory() && depth < o.depth && o.quiet?.has(e.name) !== true)
-        waiting.push({ real: path, depth: depth + 1 });
+      if (!e.isDirectory() || depth >= o.depth) continue;
+      if (o.quiet?.has(e.name) === true) o.leftOut?.('folder');
+      else waiting.push({ real: path, depth: depth + 1 });
     }
   }
 }
@@ -60,23 +89,30 @@ export async function* walk(
 export async function search(
   root: string,
   q: { query: string; in: 'content' | 'name'; regex: boolean; glob?: string; limit: number },
-  o: { clock: Clock; mayEnter: (real: string) => boolean; signal: AbortSignal },
-): Promise<{ matches: Found[]; files: string[]; skipped: number; truncated: boolean }> {
+  o: { clock: Clock; mayEnter: (real: string) => boolean; signal: AbortSignal; most?: number },
+): Promise<Searched> {
   const matcher = q.regex ? new RegexWorker(q.query, o.clock) : null;
   const plain = q.query.toLowerCase();
-  const linesOf = async (text: string, most: number): Promise<[number, string][]> => {
+  const linesOf = async (text: string, most: number): Promise<Hit[]> => {
     if (matcher !== null) return matcher.lines(text, most);
-    const found: [number, string][] = [];
+    const found: Hit[] = [];
     if (!text.toLowerCase().includes(plain)) return found;
-    for (const [n, line] of text.split('\n').entries())
-      if (found.length < most && line.toLowerCase().includes(plain)) found.push([n + 1, line]);
+    for (const [n, line] of text.split('\n').entries()) {
+      const at = line.toLowerCase().indexOf(plain);
+      if (found.length < most && at >= 0) found.push([n + 1, line, at]);
+    }
     return found;
   };
   const matches: Found[] = [];
   const files = new Set<string>();
-  let skipped = 0;
+  let [skipped, skippedFolders, isCut] = [0, 0, false];
+  const leftOut = (what: Entry['kind'] | 'rest'): void => {
+    if (what === 'rest') isCut = true;
+    else if (what === 'folder') skippedFolders++;
+    else skipped++;
+  };
   try {
-    for await (const e of walk(root, { ...o, depth: Infinity, quiet: QUIET })) {
+    for await (const e of walk(root, { ...o, depth: Infinity, quiet: QUIET, leftOut })) {
       const name = e.path.split('/').at(-1) ?? '';
       if (q.glob !== undefined && !matchesGlob(q.glob.includes('/') ? e.path : name, q.glob)) continue;
       const left = q.limit + 1 - matches.length;
@@ -91,8 +127,8 @@ export async function search(
         skipped++;
         continue;
       }
-      for (const [line, found] of await linesOf(text, left)) {
-        matches.push({ path: e.path, line, text: found.trim().slice(0, MAX_TEXT) });
+      for (const [line, found, at] of await linesOf(text, left)) {
+        matches.push({ path: e.path, line, text: around(found, at) });
         files.add(e.real);
       }
     }
@@ -102,9 +138,17 @@ export async function search(
   return {
     matches: matches.slice(0, q.limit),
     files: [...files],
-    skipped,
-    truncated: matches.length > q.limit,
+    ...{ skipped, skippedFolders, isCut },
+    truncated: isCut || matches.length > q.limit,
   };
+}
+
+/** What the model reads of a line: its beginning, or of a long one the part with what was found. */
+function around(line: string, at: number): string {
+  const plain = line.trim();
+  const from = at - (line.length - line.trimStart().length) - BEFORE;
+  if (plain.length <= MAX_TEXT || from <= 0) return plain.slice(0, MAX_TEXT);
+  return `…${plain.slice(from, from + MAX_TEXT)}`;
 }
 
 /** Null for what is no text, is too large or cannot be opened. */
@@ -131,8 +175,10 @@ const pattern = new RegExp(workerData, 'i');
 parentPort.on('message', ({ text, most }) => {
   const found = [];
   const lines = text.split('\\n');
-  for (let n = 0; n < lines.length && found.length < most; n++)
-    if (pattern.test(lines[n].slice(0, 10000))) found.push([n + 1, lines[n]]);
+  for (let n = 0; n < lines.length && found.length < most; n++) {
+    const at = lines[n].search(pattern);
+    if (at >= 0) found.push([n + 1, lines[n], at]);
+  }
   parentPort.postMessage(found);
 });
 `;
@@ -156,9 +202,9 @@ class RegexWorker {
     this.#worker = new Worker(WORKER, { eval: true, workerData: pattern, env: {} });
   }
 
-  async lines(text: string, most: number): Promise<[number, string][]> {
+  async lines(text: string, most: number): Promise<Hit[]> {
     const began = this.#clock.now();
-    const { promise, resolve, reject } = Promise.withResolvers<[number, string][]>();
+    const { promise, resolve, reject } = Promise.withResolvers<Hit[]>();
     const late = this.#clock.setTimer(this.#left, () =>
       reject(
         new XinuError('invalid_argument', 'the pattern takes too long; use a simpler one or plain text'),

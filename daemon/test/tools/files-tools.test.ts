@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -273,6 +282,50 @@ test('safe-write: a write in a folder is the one that the owner saw', async (t) 
     assert.equal(elsewhere.wait?.needs, 'approval');
     await w.end();
   });
+});
+
+test('move: after a crash only the same bytes at the new place say that it was made', async (t) => {
+  const x = await coreTools(t);
+  const folder = join(x.owner, 'papers');
+  x.put('papers/a.txt', 'the letter');
+  x.put('papers/deep/b.txt', 'b');
+  await x.addFolder(folder, 'write');
+  const w = await x.p.atWork();
+  const tool = (await x.tools.find('files_write', {} as never)) ?? assert.fail();
+  const [from, to] = [join(folder, 'a.txt'), join(folder, 'c.txt')];
+  const waits = await x.call(w, 'files_write', { op: 'move', from, to });
+  const looked = (): unknown => tool.lookup?.('move', x.actionOf(waits));
+
+  assert.equal(await looked(), 'not_applied');
+  x.put('papers/c.txt', 'something else');
+  assert.equal(await looked(), 'unknown', 'both are there');
+  rmSync(from);
+  assert.equal(await looked(), 'unknown', 'another file came');
+  x.put('papers/c.txt', 'the letter');
+  assert.equal(await looked(), 'applied');
+  rmSync(to);
+  symlinkSync(x.put('papers/d.txt', 'the letter'), to);
+  assert.equal(await looked(), 'unknown', 'a link is not the file');
+  rmSync(to);
+  mkdirSync(to);
+  assert.equal(await looked(), 'unknown', 'nor is a folder');
+  await w.end();
+
+  // Of a folder no digest was taken, and of the Trash nobody can be asked what came into it.
+  const w2 = await x.p.atWork();
+  const whole = { from: join(folder, 'deep'), to: join(folder, 'other') };
+  const second = await x.call(w2, 'files_write', { op: 'move', ...whole });
+  mkdirSync(whole.to);
+  rmSync(whole.from, { recursive: true });
+  assert.equal(await tool.lookup?.('move', x.actionOf(second)), 'unknown');
+  await w2.end();
+  const w3 = await x.p.atWork();
+  const path = x.put('papers/e.txt', 'e');
+  const third = await x.call(w3, 'files_write', { op: 'trash', paths: [path] });
+  assert.equal(await tool.lookup?.('trash', x.actionOf(third)), 'not_applied');
+  rmSync(path);
+  assert.equal(await tool.lookup?.('trash', x.actionOf(third)), 'unknown');
+  await w3.end();
 });
 
 test('trash: many files are a signature each time, and what the Trash refuses is where it was', async (t) => {

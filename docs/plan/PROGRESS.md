@@ -51,9 +51,9 @@ Trial data only. No real account is connected.
 | L02 | Gateway and CLI | done | | | | | | | | |
 | L03 | Run engine | done | | | | | | | | |
 | L04 | Model layer | done | | | | | | | | |
-| L05 | Native agent loop | in_audit | | | | | | | | |
+| L05 | Native agent loop | done | | | | | | | | |
 | L06 | Policy engine | done | | | | | | | | |
-| L07 | Core tools | in_audit | | | | | | | | |
+| L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |

@@ -1,16 +1,18 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
-import type { Readable, Writable } from 'node:stream';
+import { constants } from 'node:os';
+import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { EgressCredential } from '../../web/egress/proxy.ts';
-import { type Proc, endExactly, processes, startOf } from './processes.ts';
+import { KeeperLink, type KeeperParts, type Order } from './keeper-link.ts';
+import { isMark } from './members.ts';
 import { type Reach, profile } from './profile.ts';
-import { SUPERVISOR } from './supervisor.ts';
+import type { Runtime } from './runtime.ts';
 
 export interface Limits {
   timeoutMs: number;
@@ -54,6 +56,8 @@ export interface SandboxRunner {
   available(): Promise<boolean>;
   /** Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. */
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
+  /** Whether something of the job in this folder may still be alive. Then no job runs any more. */
+  isAlive(folder: string): boolean;
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -61,37 +65,64 @@ const BASH = '/bin/bash';
 const LOOK_MS = 400;
 /** Between the request to end and the end. */
 const GRACE_MS = 2000;
-/** By then nothing of a job is left, or it is a fault. */
-const CLEAR_MS = 5000;
+/** The whole end of a job, whoever is silent. */
+const CLEAR_MS = 15_000;
+/** A stop of the daemon has ten seconds for everything, so all jobs together get half of them. */
+const STOP_MS = 5000;
 const READY_MS = 10_000;
-const NOTE = 'processes.json';
+const NOTE = 'job.json';
 /** `ulimit -f` of this shell counts blocks of 1,024 bytes. */
 const BLOCK = 1024;
+/**
+ * The system counts all processes of the account, and others start some too. This is only against a job that grows
+ * between two looks; the looks count its own.
+ */
+const SPARE = 256;
 
-/** What is kept on the disk of a job that runs, for the start after a crash. */
+/** The first program in the sandbox. It says that the sandbox is up and becomes the command. */
+const START = `
+command=$1
+ulimit -c 0
+ulimit -f "$2"
+ulimit -u "$3" 2>/dev/null
+echo ready >&3
+exec 3>&-
+exec /bin/bash --noprofile --norc "$command" 2>&1
+`;
+
+/** What is kept on the disk while something of a job may live: the mark by which it is found after a crash. */
 interface Note {
-  processes: Pick<Proc, 'pid' | 'started'>[];
+  mark: string;
 }
 
 export class MacSandbox implements SandboxRunner {
-  readonly #clock: Clock;
-  readonly #log: Logger;
-  readonly #developer: string | null;
-  readonly #running = new Set<{ stop: () => void; ended: Promise<unknown> }>();
   #holds = false;
+  readonly #parts: Parts;
+  readonly #running = new Set<{ stop: () => void; ended: Promise<unknown> }>();
+  readonly #alive = new Set<string>();
 
-  constructor(o: { clock: Clock; log: Logger; developer: string | null }) {
-    this.#clock = o.clock;
-    this.#log = o.log;
-    this.#developer = o.developer;
+  /** `runtime`: what a job gets as `node`. `records`: the folder of the records that Stop reads. */
+  constructor(o: Omit<Parts, 'records'> & { records?: string }) {
+    this.#parts = { ...o, records: o.records ?? null };
   }
 
   available(): Promise<boolean> {
     return Promise.resolve(this.#holds);
   }
-  /** Set by the canary alone. */
+  /** Set by the canary, and taken away when something of a job could not be ended. */
   holds(yes: boolean): void {
     this.#holds = yes;
+  }
+  isAlive(folder: string): boolean {
+    return this.#alive.has(folder);
+  }
+  /** Something may be alive for which `takeOver` was not called yet. */
+  get hasAlive(): boolean {
+    return this.#alive.size > 0;
+  }
+  /** Whoever calls this sees to what is left of the job in this folder. */
+  takeOver(folder: string): void {
+    this.#alive.delete(folder);
   }
 
   async run(job: Job, signal: AbortSignal): Promise<JobResult> {
@@ -103,22 +134,27 @@ export class MacSandbox implements SandboxRunner {
   async start(job: Job, signal: AbortSignal): Promise<JobResult> {
     if (process.platform !== 'darwin' || !existsSync(SANDBOX)) throw unavailable();
     const stop = new AbortController();
-    const parts = { clock: this.#clock, log: this.#log, developer: this.#developer };
-    const run = new RunningJob(job, parts).run(AbortSignal.any([signal, stop.signal]));
+    const running = new RunningJob(job, this.#parts);
+    const run = running.run(AbortSignal.any([signal, stop.signal]));
     const mine = { stop: () => stop.abort(), ended: run.catch(() => undefined) };
     this.#running.add(mine);
     try {
       return await run;
     } finally {
       this.#running.delete(mine);
+      if (running.isAlive) {
+        this.#holds = false;
+        this.#alive.add(job.folder);
+      }
     }
   }
 
-  /** Ends every job. */
+  /** Ends every job, within one limit for all. What is late then is ended by its keeper when the daemon is gone. */
   async stop(): Promise<void> {
     this.#holds = false;
     for (const { stop } of this.#running) stop();
-    await Promise.all([...this.#running].map((j) => j.ended));
+    const all = Promise.all([...this.#running].map((j) => j.ended));
+    await within(this.#parts.clock, STOP_MS, all);
   }
 }
 
@@ -135,10 +171,17 @@ export const unavailable = (): XinuError =>
     'commands are switched off, because the sandbox does not hold on this Mac. Nothing was run; the file tools work',
   );
 
-interface Parts {
-  clock: Clock;
+interface Parts extends KeeperParts {
   log: Logger;
   developer: string | null;
+  runtime: Runtime | null;
+}
+
+/** Null when it takes longer. */
+function within<T>(clock: Clock, ms: number, work: Promise<T>): Promise<T | null> {
+  const late = Promise.withResolvers<null>();
+  const timer = clock.setTimer(ms, () => late.resolve(null));
+  return Promise.race([work, late.promise]).finally(() => timer.cancel());
 }
 
 /** One job from its start to the proof that nothing of it is left. */
@@ -146,17 +189,16 @@ class RunningJob {
   readonly #job: Job;
   readonly #p: Parts;
   readonly #began: number;
-  #known: Proc[] = [];
+  readonly #mark = `xinu.job.${randomUUID()}`;
+  #keeper: KeeperLink | null = null;
   #child: ChildProcess | null = null;
-  #orders: Writable | null = null;
-  #answers: ((line: string | null) => void)[] = [];
   #exit: number | null = null;
   /** Settles when the last of the output is on the disk. */
   #written: Promise<void> = Promise.resolve();
-  /** The supervisor is gone, so nobody can be asked any more. */
-  #alone = false;
   readonly #ended = Promise.withResolvers<void>();
   readonly #ready = Promise.withResolvers<boolean>();
+  /** Until it is proved that nothing is left. */
+  isAlive = false;
 
   constructor(job: Job, p: Parts) {
     this.#job = job;
@@ -175,10 +217,10 @@ class RunningJob {
     try {
       await this.#launch(over.resolve);
       await this.#untilReady();
-      const watch = this.#watch(over.resolve, looking.signal);
+      this.#watch(over.resolve, looking.signal).catch(() => over.resolve('time'));
+      void this.#watchDisk(over.resolve, looking.signal);
       const why = await Promise.race([this.#ended.promise.then(() => null), over.promise]);
       looking.abort();
-      await watch;
       await this.#clear(why !== null);
       if (why === null) return this.#result(this.#exit === null ? 'killed' : 'exited');
       if (why === 'cancelled') return this.#result('cancelled');
@@ -190,7 +232,7 @@ class RunningJob {
     } finally {
       timer.cancel();
       signal.removeEventListener('abort', cancel);
-      await rm(join(this.#job.folder, NOTE), { force: true });
+      if (!this.isAlive) await rm(join(this.#job.folder, NOTE), { force: true });
     }
   }
 
@@ -206,26 +248,53 @@ class RunningJob {
   async #launch(over: (why: StoppedBy) => void): Promise<void> {
     const { folder, reach, commandFile, cwd, limits, proxy } = this.#job;
     const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy)) };
-    const [rules, supervisor] = [join(folder, 'profile.sb'), join(folder, 'supervisor.sh')];
-    const seen = { ...reach, readFiles: [...reach.readFiles, supervisor, commandFile] };
+    const [rules, start] = [join(folder, 'profile.sb'), join(folder, 'start.sh')];
+    const { developer, runtime } = this.#p;
+    // The job cannot change this folder, so the name leads where it should.
+    const node = join(folder, 'node');
+    if (runtime !== null) symlinkSync(runtime.program, node);
+    const seen = { ...reach, readFiles: [...reach.readFiles, start, commandFile, node] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
-    writeFileSync(rules, profile(seen, this.#p.developer, proxy?.port), { mode: 0o600 });
-    writeFileSync(supervisor, SUPERVISOR, { mode: 0o600 });
-    // The system counts all processes of this account, not those of the job.
-    const most = (await processes()).length + limits.processes;
+    writeFileSync(
+      rules,
+      profile(seen, { developer, runtime, mark: this.#mark, ...(proxy && { proxy: proxy.port }) }),
+      { mode: 0o600 },
+    );
+    writeFileSync(start, START, { mode: 0o600 });
+    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
+    // It must be there before the job, so that at no moment a job runs which nobody would end.
+    const kept = await KeeperLink.start(this.#mark, this.#p);
+    if (kept === null) throw unavailable();
+    this.#keeper = kept.keeper;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
-    const args = ['-f', rules, BASH, '--noprofile', '--norc', supervisor, commandFile];
-    const child = spawn(SANDBOX, [...args, String(blocks), String(most)], {
-      ...{ cwd, env, detached: true },
-      stdio: ['ignore', 'pipe', 'ignore', 'pipe', 'pipe'],
+    const most = kept.all + limits.processes + SPARE;
+    const args = [
+      '-f',
+      rules,
+      BASH,
+      '--noprofile',
+      '--norc',
+      start,
+      commandFile,
+      String(blocks),
+      String(most),
+    ];
+    const child = spawn(SANDBOX, args, {
+      ...{ cwd, detached: true },
+      env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
+      stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
     });
     this.#child = child;
-    child.on('error', () => this.#gone());
-    child.on('exit', () => this.#gone());
-    this.#orders = child.stdio[3] as Writable;
-    // It may be gone before an order reaches it; `exit` says so.
-    this.#orders.on('error', () => undefined);
-    createInterface({ input: child.stdio[4] as Readable }).on('line', (l) => this.#heard(l));
+    this.isAlive = true;
+    child.on('error', () => this.#gone(null));
+    child.on('exit', (code, name) => {
+      // One that ended by a signal has the number that a shell would give it, unless it was ended from outside.
+      this.#gone(name === null ? code : name === 'SIGKILL' ? null : 128 + constants.signals[name]);
+    });
+    const ready = child.stdio[3] as Readable;
+    ready.once('data', () => this.#ready.resolve(true));
+    ready.on('error', () => undefined);
+    ready.on('close', () => this.#ready.resolve(false));
     this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
   }
 
@@ -248,81 +317,53 @@ class RunningJob {
     return end.promise;
   }
 
+  /** The sandbox is up, and the keeper sees the job in it. Without the second nothing could end the job later. */
   async #untilReady(): Promise<void> {
-    const late = this.#p.clock.setTimer(READY_MS, () => this.#ready.resolve(false));
-    const ready = await this.#ready.promise;
-    late.cancel();
-    if (!ready) throw unavailable();
+    const { clock } = this.#p;
+    if ((await within(clock, READY_MS, this.#ready.promise)) !== true) throw unavailable();
+    const seen = await this.#keeper?.ask('look');
+    if (seen?.members.some((p) => p.pid === this.#child?.pid)) return;
+    // A short command is over before anybody can look.
+    if (
+      seen == null ||
+      (await within(
+        clock,
+        1000,
+        this.#ended.promise.then(() => true),
+      )) === null
+    )
+      throw unavailable();
   }
 
-  #heard(line: string): void {
-    const [word, rest = ''] = line.split(' ', 2);
-    if (word === 'ready') return this.#ready.resolve(true);
-    if (word === 'exit') {
-      this.#exit = Number(rest);
-      return this.#ended.resolve();
-    }
-    this.#answers.shift()?.(line);
-  }
-
-  #gone(): void {
-    this.#alone = true;
+  #gone(exit: number | null): void {
+    this.#exit = exit;
     this.#ready.resolve(false);
     this.#ended.resolve();
-    for (const answer of this.#answers.splice(0)) answer(null);
   }
-
-  /** Null when nobody is there to answer. */
-  #ask(order: string, pids: readonly number[]): Promise<string | null> {
-    if (this.#alone || this.#orders === null) return Promise.resolve(null);
-    const { promise, resolve } = Promise.withResolvers<string | null>();
-    this.#answers.push(resolve);
-    this.#orders.write(`${order} ${pids.join(' ')}\n`);
-    return promise;
-  }
-
-  /** The processes of this job, each proved by the sandbox, or by what was proved before when nobody can be asked. */
-  async #members(): Promise<Proc[]> {
-    const all = await processes();
-    const own = this.#child?.pid;
-    // Anything older than the job is none of it. The start of a process is known to the second.
-    const young = all.filter((p) => p.pid !== own && startOf(p) >= this.#began - 1000);
-    const answer = await this.#ask(
-      'probe',
-      young.map((p) => p.pid),
-    );
-    if (answer === null) {
-      const known = (p: Proc): boolean => this.#known.some((k) => k.pid === p.pid && k.started === p.started);
-      return young.filter((p) => known(p) || p.pgid === own || known({ ...p, pid: p.ppid }));
-    }
-    const pids = new Set(answer.split(' ').slice(1).map(Number));
-    return young.filter((p) => pids.has(p.pid));
-  }
-
-  #remember(members: Proc[]): void {
-    this.#known = members;
-    const own = this.#child?.pid;
-    const note: Note = { processes: members.map(({ pid, started }) => ({ pid, started })) };
-    if (own !== undefined) note.processes.push({ pid: own, started: this.#startOfOwn ?? '' });
-    const path = join(this.#job.folder, NOTE);
-    writeFileSync(`${path}.new`, JSON.stringify(note), { mode: 0o600 });
-    renameSync(`${path}.new`, path);
-  }
-  #startOfOwn: string | null = null;
 
   async #watch(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<void> {
-    const { limits, reach } = this.#job;
-    const own = this.#child?.pid;
-    this.#startOfOwn = (await processes()).find((p) => p.pid === own)?.started ?? null;
-    const before = await sizeOf(reach.writeRoots);
+    const { limits } = this.#job;
     while (!signal.aborted) {
-      const members = await this.#members();
-      this.#remember(members);
-      // One of them is the shell that waits for the command.
-      if (members.length > limits.processes + 1) over('processes');
+      const now = await this.#keeper?.ask('look');
+      // Nobody can say any more what the job does, so it has had its time.
+      if (now == null) return over('time');
+      const { members } = now;
+      if (members.length > limits.processes) over('processes');
       if (members.reduce((sum, p) => sum + p.memory, 0) > limits.memoryBytes) over('memory');
-      if ((await sizeOf(reach.writeRoots)) - before > limits.writtenBytes) over('disk');
       await this.#wait(LOOK_MS, signal);
+    }
+  }
+
+  /** Beside the other looks, for many files take long to count. It rests as long as it has worked. */
+  async #watchDisk(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<void> {
+    const { clock } = this.#p;
+    const { limits, reach } = this.#job;
+    // The job is at work already; what it has made since its start was not there before.
+    const before = await sizeOf(reach.writeRoots, signal, this.#began);
+    while (!signal.aborted) {
+      const began = clock.now();
+      if ((await sizeOf(reach.writeRoots, signal)) - before > limits.writtenBytes) over('disk');
+      await this.#wait(Math.max(LOOK_MS, clock.now() - began), signal);
     }
   }
 
@@ -338,82 +379,121 @@ class RunningJob {
     });
   }
 
-  /** Rule 24. It returns when a look finds nothing of the job, and says a fault when that never happens. */
+  /** Rule 24. Whatever is silent, it returns in time; `isAlive` says whether something may be left. */
   async #clear(stopped: boolean): Promise<void> {
-    if (this.#child?.pid === undefined) return;
     const { clock, log } = this.#p;
-    if (stopped && !this.#alone) {
-      await this.#signal('TERM', await this.#members());
-      for (const until = clock.now() + GRACE_MS; clock.now() < until; await this.#wait(100))
-        if ((await this.#members()).length === 0) break;
-    }
-    const until = clock.now() + CLEAR_MS;
-    let left = await this.#members();
-    for (; left.length > 0 && clock.now() < until; left = await this.#members()) {
-      await this.#signal('KILL', left);
-      await this.#wait(50);
-    }
-    if (left.length > 0)
-      log.error('shell.survivors', new XinuError('tool_failed', 'processes of a job could not be ended'), {
-        count: left.length,
-      });
-    // With nothing left to look after, the supervisor ends when its orders do.
-    this.#orders?.end();
-    if (!this.#alone) {
-      const gone = new Promise<void>((resolve) => this.#child?.once('exit', () => resolve()));
-      await Promise.race([gone, this.#wait(1000)]);
+    if (this.#child !== null) {
+      const ended = await within(clock, CLEAR_MS, this.#endAll(stopped));
+      this.isAlive = ended !== true;
+      if (this.isAlive)
+        log.error('shell.survivors', new XinuError('tool_failed', 'processes of a job could not be ended'));
+      // It is our own child, so its id is still its own. This reaches one that never got into its sandbox.
       if (this.#child.exitCode === null && this.#child.signalCode === null) this.#child.kill('SIGKILL');
+      // Whoever could still write is gone, so the pipe ends by itself; only a survivor could hold it open.
+      await within(clock, 1000, this.#written);
+      for (const stream of [this.#child.stdout, this.#child.stdio[3] as Readable]) stream?.destroy();
     }
-    // Whoever could still write is gone, so the pipe ends by itself; only a survivor could hold it open.
-    await Promise.race([this.#written, this.#wait(1000)]);
-    for (const stream of [this.#child.stdout, this.#child.stdio[4] as Readable]) stream?.destroy();
+    this.#keeper?.close();
   }
 
-  async #signal(name: 'TERM' | 'KILL', members: readonly Proc[]): Promise<void> {
-    if (members.length === 0) return;
-    const sent = await this.#ask(
-      name,
-      members.map((p) => p.pid),
-    );
-    if (sent !== null) return;
-    const now = await processes();
-    for (const p of members) endExactly(p, now);
+  /** True when a look has proved that nothing is left. */
+  async #endAll(stopped: boolean): Promise<boolean> {
+    const { clock } = this.#p;
+    if (stopped) {
+      let left = await this.#keeper?.ask('term');
+      for (const until = clock.now() + GRACE_MS; left?.members.length && clock.now() < until;) {
+        await this.#wait(100);
+        left = await this.#keeper?.ask('look');
+      }
+    }
+    const end = await this.#keeper?.ask('end');
+    if (end != null) return end.members.length === 0;
+    return endByMark(this.#mark, this.#p);
   }
 }
 
-/** The bytes in these folders. What cannot be looked at counts nothing. */
-async function sizeOf(folders: readonly string[]): Promise<number> {
+/** Ends what has this mark, with a keeper of its own. True when nothing is left. */
+async function endByMark(mark: string, o: KeeperParts): Promise<boolean> {
+  const left = await askNew(mark, o, 'end');
+  if (left !== null) return left === 0;
+  // Silent as well. One that only looks can still say whether anything is there; as in a sweep, two looks count.
+  return (await askNew(mark, o, 'look', 'look')) === 0;
+}
+/** How many members a new keeper has seen in all its answers. Null when it was silent. */
+async function askNew(mark: string, o: KeeperParts, ...orders: Order[]): Promise<number | null> {
+  const kept = await KeeperLink.start(mark, o);
+  let seen: number | null = kept === null ? null : 0;
+  for (const order of orders) {
+    const answer = (await kept?.keeper.ask(order)) ?? null;
+    seen = answer === null || seen === null ? null : seen + answer.members.length;
+  }
+  kept?.keeper.close();
+  return seen;
+}
+
+/** How many files are asked for their size at once. */
+const AT_ONCE = 64;
+/**
+ * The bytes in these folders, as far as it came until the signal. What cannot be looked at counts nothing.
+ * `until`: only files that were there before.
+ */
+async function sizeOf(folders: readonly string[], signal: AbortSignal, until = Infinity): Promise<number> {
   let sum = 0;
-  for (const folder of folders) {
-    const entries = await readdir(folder, { withFileTypes: true, recursive: true }).catch(() => []);
-    for (const e of entries)
-      if (e.isFile())
-        sum += await stat(join(e.parentPath, e.name)).then(
-          (s) => s.blocks * 512,
+  const left = [...folders];
+  for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
+    const files: string[] = [];
+    for (const e of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+      if (e.isDirectory()) left.push(join(folder, e.name));
+      else if (e.isFile()) files.push(join(folder, e.name));
+    }
+    for (let at = 0; at < files.length; at += AT_ONCE) {
+      if (signal.aborted) return sum;
+      const sizes = files.slice(at, at + AT_ONCE).map((file) =>
+        stat(file).then(
+          (s) => (s.birthtimeMs < until ? s.blocks * 512 : 0),
           () => 0,
-        );
+        ),
+      );
+      for (const bytes of await Promise.all(sizes)) sum += bytes;
+    }
+    if (signal.aborted) return sum;
   }
   return sum;
 }
 
-/** After a crash: ends what the jobs of the last daemon left, by id and start time together. */
-export async function endLeftovers(workspaces: string, log: Logger): Promise<number> {
-  const notes = (await readdir(workspaces, { withFileTypes: true, recursive: false }).catch(() => []))
-    .filter((e) => e.isDirectory())
-    .map((e) => join(workspaces, e.name, 'jobs'));
-  let ended = 0;
-  for (const jobs of notes)
-    for (const job of await readdir(jobs).catch(() => [])) {
-      const path = join(jobs, job, NOTE);
-      if (!existsSync(path)) continue;
+/**
+ * Ends what earlier jobs left, by the marks in their notes, and clears their folders away, for nobody has looked through
+ * them for secrets. Answers the runs of which something is still alive. `atWork`: the names of the folders of jobs that
+ * this daemon has in hand now; nothing here is about them.
+ */
+export async function endLeftovers(
+  workspaces: string,
+  o: Omit<KeeperParts, 'records'> & { log: Logger; records?: string; atWork?: ReadonlySet<string> },
+): Promise<string[]> {
+  const alive = new Set<string>();
+  const names = (path: string): Promise<string[]> => readdir(path).catch(() => []);
+  for (const run of await names(workspaces))
+    for (const job of await names(join(workspaces, run, 'jobs'))) {
+      if (o.atWork?.has(job) === true) continue;
+      const folder = join(workspaces, run, 'jobs', job);
       try {
-        const { processes: known } = JSON.parse(readFileSync(path, 'utf8')) as Note;
-        const now = await processes();
-        for (const p of known) if (endExactly(p, now)) ended += 1;
+        const mark = markIn(join(folder, NOTE));
+        if (mark !== null && !(await endByMark(mark, { ...o, records: o.records ?? null }))) {
+          alive.add(run);
+          continue;
+        }
       } catch (e) {
-        log.error('shell.leftovers', e);
+        o.log.error('shell.leftovers', e);
       }
-      await rm(join(dirname(path), NOTE), { force: true });
+      await rm(folder, { recursive: true, force: true });
     }
-  return ended;
+  return [...alive];
+}
+
+/** Null without a note. Throws for one that names anything but a mark of ours. */
+function markIn(note: string): string | null {
+  if (!existsSync(note)) return null;
+  const { mark } = JSON.parse(readFileSync(note, 'utf8')) as Partial<Note>;
+  if (!isMark(mark)) throw new XinuError('tool_failed', 'the note of a job names no mark');
+  return mark;
 }
