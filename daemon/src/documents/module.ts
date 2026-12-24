@@ -15,7 +15,9 @@ import type {} from '../tools/shell/module.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { DocumentEditor, type Formats } from './editor.ts';
 import { EditJournal } from './journal.ts';
+import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex, type FilesPlace } from './index.ts';
+import { documentLinks } from './links.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
 
@@ -151,6 +153,8 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         registerFacts(tool, '*', []);
         registerSubjectRule(tool, '*', null, folderSubjects);
         registerStoreAccess(tool, (target) => accessIn(parts())(target));
+        // An address in a document of the owner may stand in another one. It opens no page.
+        registerLinks(tool, documentLinks, { opens: false });
       }
       for (const [suffix, by] of Object.entries(READ_BY))
         registerFilePreview(suffix, () => Promise.resolve(null), by);

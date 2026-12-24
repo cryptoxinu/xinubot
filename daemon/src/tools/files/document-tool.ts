@@ -63,8 +63,12 @@ export function documentTool(o: {
       const { code, message } = got.fault;
       return { ...known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
     }
-    const { text, ...rest } = got.answer;
-    return { ...known, content: typeof text === 'string' ? facts(rest, text) : facts(got.answer) };
+    const { path: at, answer } = got;
+    const { text, ...rest } = answer;
+    return {
+      ...known,
+      content: typeof text === 'string' ? facts({ path: at, ...rest }, text) : facts({ path: at, ...answer }),
+    };
   }
 
   return {

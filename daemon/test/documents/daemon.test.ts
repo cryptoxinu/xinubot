@@ -10,7 +10,10 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { oneDisk } from '../support/mac-disk.ts';
+import { openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import { freePort, program } from '../support/program.ts';
 import { quickStore } from '../support/quick-store.ts';
@@ -47,7 +50,9 @@ async function started(t: TestContext, turns: Turn[], runner?: PlainRunner): Pro
     swap: (m, folder) =>
       m.name === 'documents'
         ? documentsModule({ folder, ...(runner === undefined ? ON_ANY : { sandbox: runner }) })
-        : m,
+        : m.name === 'core-tools'
+          ? coreToolsModule({ folder, volumes: oneDisk() })
+          : m,
   });
   watch(d.script);
   return d;
@@ -101,6 +106,38 @@ test('the daemon asks before it opens a file in no folder, and reads it after th
   assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   assert.equal(replies(d).at(-1), 'North made 2000.35 EUR.');
   assert.deepEqual(d.rows('SELECT id FROM doc_files'), [], 'what was shown once is not remembered');
+});
+
+test('daemon.addresses: an address read in a PDF or a sheet goes into a document, and one that the model wrote asks', async (t) => {
+  const folder = ownerRoot(t);
+  const [shop, hall] = ['https://shop.example/x', 'https://hall.example/hire?day=2'];
+  const sheet = join(folder, 'places.xlsx');
+  writeFileSync(
+    sheet,
+    oneSheet([
+      ['Place', 'Page', 'Cost'],
+      ['Hall', hall, 5],
+      ['Barn', 'none', 7],
+    ]),
+  );
+  // The name of a sum comes back in the answer, and is no address that was read.
+  const made = 'https://shop.example/x?q=private';
+  const sum = { table: 'Data!A1:C3', totals: 'keep', measures: [{ fn: 'sum', column: 'Cost', as: made }] };
+  const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
+  const writes = (path: string, content: string): Turn => uses('files_write', { op: 'write', path, content });
+  const d = await started(t, [
+    then((all) => calls('doc', { op: 'read', part: 'text', source: { path: pathIn(all) } })),
+    calls('sheet', { op: 'sample', source: { path: sheet }, table: 'Data!A1:C3' }),
+    writes(good, `[Shop](${shop}) [Hall](${hall})`),
+    calls('sheet', { op: 'query', source: { path: sheet }, query: sum }),
+    writes(bad, `[Shop](${made})`),
+  ]);
+  await openFolder(d, folder);
+  const pdf = makePdf([[[50, 800, `The shop is at ${shop} in town`]]]);
+  const run = await sends(d.phone, await d.thread(), 'Make a list of the places.', 'offer.pdf', pdf);
+  assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.ok(seen().includes(`"columns":["${made}"]`));
+  assert.deepEqual([existsSync(good), existsSync(bad)], [true, false]);
 });
 
 test('the daemon answers while a file is read, and a run that is stopped takes its parser along', async (t) => {

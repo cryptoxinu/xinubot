@@ -178,20 +178,18 @@ test('index.scope: a file is found where its reference may be read: in its threa
       ),
       '..',
     ),
+    'read',
+    { signs: { index: false } },
   );
   const w = await x.p.atWork();
   await describes(w, join(x.owner, 'yes/a.xlsx'));
-  // What the owner signs for a folder cannot say it yet, and a row that differs from what was signed opens nothing. So
-  // it is put there once the file has been read.
-  x.runner.after = () => {
-    x.p.tx((tx) =>
-      tx.prepare("UPDATE folders SET body = json_set(body, '$.index', json('false')) WHERE id = ?").run([no]),
-    );
-    return Promise.resolve();
-  };
   await describes(w, join(x.owner, 'no/b.xlsx'));
   const at = { space: SPACE, thread: open };
   assert.deepEqual([index.find('Eve', at).length, index.find('Gus', at).length], [1, 0]);
+  assert.ok(
+    rows().some((r) => String(r['place']).includes(no)),
+    'it was read, and the owner said no to the search',
+  );
   // A folder that was closed takes its references with it.
   x.p.tx((tx) => tx.prepare('UPDATE folders SET revoked_at = 1 WHERE id = ?').run([yes]));
   await x.p.clock.advance(11 * 60_000);

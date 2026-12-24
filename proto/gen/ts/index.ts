@@ -343,7 +343,7 @@ export interface OwnerResume {
   nonce: string;
 }
 
-/** copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. */
+/** copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may. */
 export interface OwnerFolder {
   v: 1;
   kind: "folder";
@@ -357,6 +357,7 @@ export interface OwnerFolder {
   space: string;
   copiedBy?: string;
   editsCopied?: boolean;
+  index?: boolean;
 }
 
 export interface OwnerResolve {

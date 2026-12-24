@@ -1,0 +1,29 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import { type Link, type ReadStep, addressesIn } from '../web/address-record.ts';
+
+/** What of an answer stood in the file. The rest is of code or of the model, such as the name that it gave a sum. */
+const FROM_FILE = ['sheets', 'rows', 'hits', 'outline'] as const;
+
+function* textsIn(value: Json | undefined): Generator<string> {
+  if (typeof value === 'string') yield value;
+  else if (typeof value === 'object' && value !== null)
+    for (const inner of Object.values(value)) yield* textsIn(inner);
+}
+
+/** Where a text goes on in the next answer the model chose the cut by its `offset`, so the word at the cut is none. */
+const withoutCut = (text: string): string => text.slice(0, text.search(/\s\S*$/) + 1);
+
+/**
+ * The addresses in the documents that `sheet` and `doc` have read. A file counts that the owner sent, or that lies
+ * outside the workspace; in the workspace a bot writes what it likes.
+ */
+export function documentLinks({ result }: ReadStep): Link[] {
+  const [first = '{}', text = ''] = result.content.map((b) => (b.type === 'text' ? b.text : ''));
+  const said = JSON.parse(first) as JsonObject;
+  const { path, nextOffset } = said;
+  if (result.origin !== 'owner' && !(typeof path === 'string' && path.startsWith('/'))) return [];
+  const texts = FROM_FILE.flatMap((name) => [...textsIn(said[name])]);
+  return [...texts, nextOffset === undefined ? text : withoutCut(text)]
+    .flatMap(addressesIn)
+    .map((url) => ({ url, from: 'file' }));
+}

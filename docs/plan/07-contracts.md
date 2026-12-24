@@ -589,7 +589,8 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write'; space: string;
-      copiedBy?: string; editsCopied?: boolean }  // the service found to copy it, and the owner's yes to edits all the same
+      copiedBy?: string; editsCopied?: boolean;  // the service found to copy it, and the owner's yes to edits all the same
+      index?: boolean }                          // false: nothing in it goes into the search; missing: it may
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
   | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;

@@ -5898,7 +5898,7 @@ return errors === 0;
 }
 
 const checkOwnerFolder = validate116;
-const schema78 = {"type":"object","additionalProperties":false,"required":["v","kind","expiresAt","epoch","deviceId","nonce","folderId","path","access","space"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"folder"},"expiresAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128},"folderId":{"type":"string","maxLength":128},"path":{"type":"string","maxLength":4096},"access":{"type":"string","enum":["read","write"]},"space":{"type":"string","maxLength":64},"copiedBy":{"type":"string","maxLength":64},"editsCopied":{"type":"boolean"}}};
+const schema78 = {"type":"object","additionalProperties":false,"required":["v","kind","expiresAt","epoch","deviceId","nonce","folderId","path","access","space"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"folder"},"expiresAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128},"folderId":{"type":"string","maxLength":128},"path":{"type":"string","maxLength":4096},"access":{"type":"string","enum":["read","write"]},"space":{"type":"string","maxLength":64},"copiedBy":{"type":"string","maxLength":64},"editsCopied":{"type":"boolean"},"index":{"type":"boolean"}}};
 
 function validate116(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -6161,6 +6161,19 @@ var valid0 = _errs24 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.index !== undefined){
+const _errs26 = errors;
+if(typeof data.index !== "boolean"){
+validate116.errors = [{instancePath:instancePath+"/index",schemaPath:"#/properties/index/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs26 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
