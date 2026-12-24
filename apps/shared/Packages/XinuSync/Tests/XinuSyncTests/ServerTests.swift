@@ -163,6 +163,43 @@
       await workspace.close()
     }
 
+    /// A lamp is added by its code, switched, and told as on when it has said so itself: from this client through the
+    /// real server and its program for the house to a simulated lamp, and back.
+    @Test(.timeLimit(.minutes(1))) func aTapReachesTheLampAndItsOwnWordComesBack() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let cuts = Cuts()
+      let workspace = try await App(cuts).pair(.first, try await server.code())
+      let other = try await App(Cuts()).pair(.first, try await server.code())
+      let lampCode = try await server.house()
+      var added: HousePairAnswer?
+      try await soon("the lamp is added") {
+        added = try await workspace.pair(candidate: nil, code: lampCode)
+        return added?.state == .added
+      }
+      let lamp = try #require(try await workspace.readHouse().parts.first)
+      #expect(lamp.name == "Desk lamp")
+
+      let answer = try await workspace.act(
+        lamp.id, HouseSetting(ability: .power, value: .string("on")))
+      #expect(answer.outcomes.map(\.result) == [.confirmed])
+      for workspace in [workspace, other] {
+        try await soon("both devices hear it from the lamp") {
+          let power = try await workspace.readHouse().parts.first?.state.first {
+            $0.ability == .power
+          }
+          return power?.value == .string("on") && power?.source == .told
+        }
+      }
+
+      // Coming back after a cut, it knows how the house is without asking any device.
+      cuts.closeAll()
+      try await soon("it is back") { workspace.link.isLive }
+      #expect(try await workspace.readHouse().parts.first?.name == "Desk lamp")
+      await workspace.close()
+      await other.close()
+    }
+
     /// The other devices learn of a new one, and each of them can end it.
     @Test func aNewDeviceIsToldToTheOthersAndCanBeEnded() async throws {
       let server = try Server()
@@ -288,8 +325,13 @@
       try process.run()
     }
 
-    func code() async throws -> String {
-      try input.fileHandleForWriting.write(contentsOf: Data("pair\n".utf8))
+    func code() async throws -> String { try await ask("pair") }
+
+    /// Starts a simulated house beside the server and gives the code of its desk lamp.
+    func house() async throws -> String { try await ask("house") }
+
+    private func ask(_ word: String) async throws -> String {
+      try input.fileHandleForWriting.write(contentsOf: Data("\(word)\n".utf8))
       return try #require(await lines.next())
     }
 
