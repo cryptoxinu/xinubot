@@ -83,7 +83,6 @@ private struct WaitingPage: View {
     } buttons: {
       EmptyView()
     }
-    .accessibilityIdentifier("connection.waiting")
   }
 }
 
@@ -156,7 +155,6 @@ private struct TroublePage: View {
       Help(flow: flow, act: trouble.act)
       WordButton("Not now", id: "connection.not_now") { flow.close() }
     }
-    .accessibilityIdentifier("connection.trouble")
   }
 }
 

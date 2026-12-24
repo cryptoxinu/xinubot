@@ -12,7 +12,7 @@ export const microsoftGuide: SetupGuide = {
   ownedBy: 'personal_account',
   serves: 'several_accounts',
   minutes: 10,
-  place: "Microsoft's page for app registrations",
+  place: 'Microsoft’s page for app registrations',
   steps: [
     {
       kind: 'open',

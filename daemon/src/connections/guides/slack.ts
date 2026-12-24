@@ -32,7 +32,7 @@ export const slackManifest = (scopes: readonly string[]): string =>
 /** An app of one workspace: another workspace makes its own. */
 export const slackGuide = (scopes: readonly string[]): SetupGuide => ({
   ...{ id: 'slack', name: 'Slack', ownedBy: 'organisation', serves: 'one_account' },
-  ...{ minutes: 5, place: "Slack's page for your own apps" },
+  ...{ minutes: 5, place: 'Slack’s page for your own apps' },
   steps: [
     {
       kind: 'open',

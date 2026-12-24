@@ -76,6 +76,8 @@ enum ConnectionWords {
 
   static let notFinished = "Not finished. Nothing is connected yet."
   static let tooLong = "That took too long, so Xinu Bot did not use it."
+  static let notHeard =
+    "Your bot’s computer did not answer. Xinu Bot cannot tell yet whether this worked."
   static let onYourMac = "Finish this one on your Mac."
   static func finishedOn(_ device: String) -> String { "Finished on your \(device)." }
   static func resuming(_ s: String) -> String { "Resuming lets Xinu Bot read \(s) again." }

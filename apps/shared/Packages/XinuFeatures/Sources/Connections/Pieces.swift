@@ -71,19 +71,29 @@ struct SuiteSentence: View {
   @Binding var leftOut: Set<String>
 
   var body: some View {
-    Sentence {
-      ForEach(Array("Xinu Bot will read your".split(separator: " ").enumerated()), id: \.offset) {
-        word(String($1))
+    Sentence(alignment: .center) {
+      // Each word has a place of its own, and VoiceOver says them as one.
+      ForEach(Array(Self.start.split(separator: " ").enumerated()), id: \.offset) { index, part in
+        word(String(part)).accessibilityLabel(Self.start).accessibilityHidden(index > 0)
       }
       ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
         if index > 0, index == parts.count - 1 { word("and") }
-        PartPill(
-          name: ConnectionWords.small(part.name), isOn: !leftOut.contains(part.id),
-          id: "part.\(part.id)"
-        ) { toggle(part.id) }
+        HStack(spacing: Space.hair) {
+          PartPill(
+            name: ConnectionWords.small(part.name), isOn: !leftOut.contains(part.id),
+            id: "part.\(part.id)"
+          ) { toggle(part.id) }
+          if index < parts.count - 2 {
+            word(",").accessibilityHidden(true)
+          } else if index == parts.count - 1 {
+            word(".").accessibilityHidden(true)
+          }
+        }
       }
     }
   }
+
+  private static let start = "Xinu Bot will read your"
 
   private func word(_ word: String) -> some View {
     Text(verbatim: word).font(Letters.note).foregroundStyle(Tint.ink)

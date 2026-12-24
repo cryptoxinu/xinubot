@@ -54,7 +54,6 @@ private struct GuideStepPage: View {
       WordButton("Later", id: "guide.later") { flow.close() }
     }
     .fileImporter(isPresented: $choosesFile, allowedContentTypes: [.json]) { take($0) }
-    .accessibilityIdentifier("guide.\(at.n)")
   }
 
   private var say: String {

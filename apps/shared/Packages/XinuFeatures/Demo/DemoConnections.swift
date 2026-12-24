@@ -388,7 +388,10 @@
     }
 
     private static func put(_ state: inout State, _ id: AccountId) -> SignInAnswer {
-      let (account, now) = (state.account, Int(Date().timeIntervalSince1970 * 1000))
+      let now = Int(Date().timeIntervalSince1970 * 1000)
+      // Whoever signs in again does it with the account that was there.
+      let before = state.rows.first { $0.id == id && $0.lastSync != nil }?.label
+      let account = before ?? state.account
       change(&state, id) { row in
         (row.words, row.reason, row.next, row.step) = (.working, nil, nil, nil)
         (row.label, row.lastSync, row.deadlines) = (account, now, [])
@@ -411,7 +414,7 @@
       ServiceView(
         id: "microsoft", name: "Microsoft 365", aliases: ["outlook"], group: "suite",
         route: "built_in", setup: .once, minutes: 10,
-        place: "Microsoft's page for app registrations", signInLasts: 90, available: true,
+        place: "Microsoft’s page for app registrations", signInLasts: 90, available: true,
         signIn: .oauth, redirect: .loopback, can: can(["mail", "calendar"]),
         parts: [
           ServicePart(id: "outlook-mail", name: "Mail", can: can(["mail"])),
@@ -456,7 +459,7 @@
     public static func google(_ setup: ServiceView.Setup) -> ServiceView {
       ServiceView(
         id: "google", name: "Google", aliases: ["gmail"], group: "suite", route: "built_in",
-        setup: setup, minutes: 15, place: "Google's developer console", available: true,
+        setup: setup, minutes: 15, place: "Google’s developer console", available: true,
         signIn: .oauth, redirect: .loopback, can: can(["mail", "calendar"]),
         parts: [
           ServicePart(id: "gmail", name: "Mail", can: can(["mail"])),

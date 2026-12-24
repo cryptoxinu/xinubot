@@ -3,8 +3,8 @@ import Testing
 
 @testable import XinuFeatures
 
-/// The listener alone, on the real ports of this device. They are three, so the tests stand in line.
-@Suite(.serialized) struct LoopbackTests {
+/// The listener alone, on ports of this device that nobody else has: other tests and apps may hold the real three.
+@Suite struct LoopbackTests {
   private static let home = URL(string: "xinubot://signed-in")!
 
   private final class Stays: NSObject, URLSessionTaskDelegate {
@@ -26,7 +26,7 @@ import Testing
   }
 
   @Test func itTakesOneAnswerWithTheRightState() async throws {
-    let open = try #require(await Loopback.open())
+    let open = try #require(await Loopback.open(on: [0]))
     defer { open.close() }
     open.expect("right", home: Self.home)
     #expect(try await get(open.port, "state=wrong&code=x").statusCode == 404)
@@ -45,7 +45,7 @@ import Testing
   }
 
   @Test func aRefusalKeepsWhatTheServiceSaid() async throws {
-    let open = try #require(await Loopback.open())
+    let open = try #require(await Loopback.open(on: [0]))
     defer { open.close() }
     open.expect("s", home: Self.home)
     _ = try await get(open.port, "state=s&error=access_denied&error_description=AADSTS65004%3A+no")
@@ -57,20 +57,23 @@ import Testing
   @Test func thePortsAreTakenInOrderAndComeBack() async throws {
     var open: [Loopback] = []
     defer { for one in open { one.close() } }
-    for port in Loopback.ports {
-      let next = try #require(await Loopback.open())
-      open.append(next)
-      #expect(next.port == port)
+    for _ in Loopback.ports { open.append(try #require(await Loopback.open(on: [0]))) }
+    let ports = open.map(\.port)
+    #expect(Set(ports).count == 3)
+    #expect(await Loopback.open(on: ports) == nil)
+    // Only one is free at a time, so a listener that finds the others taken goes on to it.
+    var later: [Loopback] = []
+    defer { for one in later { one.close() } }
+    for port in ports.reversed() {
+      open.removeLast().close()
+      var again: Loopback?
+      try await eventually("\(port) is free") {
+        again = await Loopback.open(on: ports)
+        return again != nil
+      }
+      #expect(again?.port == port)
+      if let again { later.append(again) }
     }
-    #expect(await Loopback.open() == nil)
-    open.removeFirst().close()
-    var again: Loopback?
-    try await eventually("the first is free") {
-      again = await Loopback.open()
-      return again != nil
-    }
-    #expect(again?.port == Loopback.ports[0])
-    again?.close()
   }
 
   @Test func onlyAnAnswerIsRead() throws {

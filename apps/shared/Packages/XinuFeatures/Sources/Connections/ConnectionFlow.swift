@@ -315,15 +315,33 @@ final class ConnectionFlow {
   private func finish(_ fields: JSONObject) async throws -> SignInAnswer {
     guard let id else { throw DaemonError.unreadable }
     do {
-      return try await host.now(.connection(id, "oauth/finish", fields)).read(SignInAnswer.self)
+      let answer = try await host.now(.connection(id, "oauth/finish", fields))
+        .read(SignInAnswer.self)
+      await model.load()
+      return answer
     } catch is TransportError {
       // The answer got lost. When the connection works, it is asked for its proof once more (rule 48).
-      await model.load()
+      try await loadOnceBack()
       guard row?.words == .working else { throw TransportError.hostSilent }
       return try await host.now(.connection(id, "reauth", ["mode": .string("check")]))
         .read(SignInAnswer.self)
     }
   }
+
+  /// Nobody knows yet whether the Mac did it, so nothing may say that it was not done.
+  private struct NotHeard: Error {}
+
+  /// The link may be a moment in coming back.
+  private func loadOnceBack() async throws {
+    for _ in 0..<Self.looks {
+      await model.load()
+      if model.problem == nil { return }
+      try await Task.sleep(for: Self.betweenLooks)
+    }
+    throw NotHeard()
+  }
+  private static let looks = 20
+  private static let betweenLooks: Duration = .milliseconds(500)
 
   private struct Looked: Decodable {
     let status: String
@@ -406,8 +424,8 @@ final class ConnectionFlow {
       await model.load()
       guard case DaemonError.refused(let body) = error, let reason = body.details?["reason"]?.text
       else {
-        return show(
-          .trouble(Trouble(sentence: Words.problem(error), act: row.map { _ in .tryAgain })))
+        let sentence = error is NotHeard ? ConnectionWords.notHeard : Words.problem(error)
+        return show(.trouble(Trouble(sentence: sentence, act: row.map { _ in .tryAgain })))
       }
       refused(reason, body.details ?? [:])
     }

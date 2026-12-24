@@ -62,7 +62,7 @@ typealias Seen = FakeDaemon.Seen
     #expect(Words.connect(to: "personal") == "Connect to Personal")
     #expect(
       Words.setup(google)
-        == "Google needs about 15 minutes of set-up once, in Google's developer console. After that, connecting is one sign-in."
+        == "Google needs about 15 minutes of set-up once, in Google’s developer console. After that, connecting is one sign-in."
     )
     #expect(Words.setup(DemoConnections.google(.done)) == nil)
     var lasting = google

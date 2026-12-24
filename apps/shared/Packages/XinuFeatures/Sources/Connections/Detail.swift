@@ -61,15 +61,22 @@ private struct PartRow: View {
   let part: ConnectionPart
   /// The last part goes with the whole connection.
   let isAlone: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
+    let names =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: Space.m))
     let trouble = PartTrouble.all(flow).first { $0.part.id == part.id }
     VStack(alignment: .leading, spacing: Space.xs) {
       Hairline()
       HStack(spacing: Space.m) {
-        Text(verbatim: part.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        Text(state).font(Letters.second).foregroundStyle(Tint.text2)
+        names {
+          Text(verbatim: part.name).exactly().font(Letters.message.medium)
+            .foregroundStyle(Tint.ink).frame(maxWidth: .infinity, alignment: .leading)
+          Text(state).font(Letters.second).foregroundStyle(Tint.text2)
+        }
         WordMenu(id: "part.menu.\(part.id)") {
           if part.paused {
             Button("Resume") { Task { await flow.resume(part.id) } }
@@ -133,22 +140,28 @@ private struct DetailActs: View {
           Pill("Resume", symbol: "faceid", .main, id: "connection.resume") {
             Task { await flow.resume() }
           }
+          .frame(maxWidth: .infinity)
         } else {
           Pill("Refresh", .pale, id: "connection.refresh") { Task { await flow.check() } }
+            .frame(maxWidth: .infinity)
           Pill("Pause", .pale, id: "connection.pause") { Task { await flow.pause() } }
+            .frame(maxWidth: .infinity)
         }
       }
       ButtonRow {
         switch flow.service?.signIn {
         case .oauth where !endsSoon && row.words != .needsYou:
           WordButton("Sign in again", id: "connection.sign_in") { Task { await flow.signIn() } }
+            .frame(maxWidth: .infinity)
         case .key where row.words != .needsYou:
           WordButton("Paste a new key", id: "connection.new_key") { flow.show(.key) }
+            .frame(maxWidth: .infinity)
         default: EmptyView()
         }
         WordButton("Remove", .danger, id: "connection.remove") {
           flow.show(.confirmRemoval(part: nil))
         }
+        .frame(maxWidth: .infinity)
       }
     }
   }
