@@ -384,6 +384,43 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "HouseNow": {
+      "description": "What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "line", "on"],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HousePartNow" }, "maxItems": 2000 },
+        "line": { "type": "string", "maxLength": 300 },
+        "on": { "type": "integer", "minimum": 0 },
+        "again": { "type": "boolean" }
+      }
+    },
+    "HousePartNow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reach", "since", "state"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "reach": { "$ref": "entities.json#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseState" }, "maxItems": 13 },
+        "asked": { "$ref": "entities.json#/$defs/HouseSetting" }
+      }
+    },
+    "HouseChanged": {
+      "description": "Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
+        "groups": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseGroupId" }, "maxItems": 500 },
+        "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
+        "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
+      }
     }
   },
   "events": {
@@ -425,9 +462,11 @@
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
+    "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
+    "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
     "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
-    "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } },
-    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } }
+    "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }
   }
 }

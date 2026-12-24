@@ -1,0 +1,255 @@
+import type { HouseKind, HouseSetting, HouseState } from '@xinu/proto';
+import type { Candidate, HouseFault } from '@xinu/proto/house';
+import { type Ability, type Value, stateOf } from './model.ts';
+import type { End } from './results.ts';
+
+// Every sentence that the house says (R-474, R-488). A name in one of them can come from a device: it is quoted text.
+
+export const NOT_HOME = 'The server is not at home.';
+export const NEVER_HOME = 'The server Mac is not at your home, so it cannot see your devices by itself.';
+export const RECONNECTING = 'Reconnecting to the house';
+export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
+export const WHICH = 'Which one?';
+export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
+  lock: 'Not built yet: I can show the lock and lock it, not unlock it.',
+  garage: 'Not built yet: I can show the garage door, not open it.',
+  gate: 'Not built yet: I can show the gate, not open it.',
+  alarm: 'Not built yet: I can show the alarm, not disarm it.',
+  any: 'Not built yet: this needs your signature, and I cannot ask for it yet.',
+};
+/** What its driver can show and not move yet. */
+export const showsOnly = (kind: HouseKind): string =>
+  kind === 'garage' || kind === 'gate'
+    ? `Not built yet: I can show the ${kind === 'garage' ? 'garage door' : 'gate'}, not close it.`
+    : 'Not built yet: I can show this, not move it.';
+export const refusal = (kind: HouseKind): string => NOT_OPENED[kind] ?? NOT_OPENED.any;
+export const TOO_MANY =
+  'That is more than 30 changes a minute for one thing, or 120 for the house. I stopped.';
+
+export const PAIRING: Readonly<Record<'wrong_code' | 'no_room' | 'no_answer' | 'failed', string>> = {
+  wrong_code: 'That code did not work. Open pairing mode again; a code lasts 15 minutes.',
+  no_room: 'This device has no room for one more controller. Remove one in its own settings.',
+  no_answer: 'The device stopped answering before it was added. Try again.',
+  failed: 'That did not work. Nothing was added.',
+};
+export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
+  why === 'wrong_code' || why === 'no_room' || why === 'no_answer' ? why : 'failed';
+export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';
+export const behind = (bridge: string): string =>
+  `This comes through ${bridge}. Remove it in the app of the bridge, or remove the whole bridge here.`;
+
+export const added = (names: readonly string[], room: string | null): string =>
+  room === null ? `Added: ${listed(names)}. No room yet.` : `Added: ${listed(names)}, in ${room}.`;
+/** After the line of an adding, while no list of the makers' roots is here that names its maker (CHANGES 437). */
+export const UNKNOWN_MAKER = 'I could not check who made it.';
+export const handedOver = (bridge: string, n: number): string =>
+  `${bridge} handed over ${n === 1 ? '1 thing' : `${n} things`}. What it does not pass on stays in its own app.`;
+
+/** "The front door" for a door, a gate or a lock, whose name is a thing; a name of the owner's for a lamp stays bare. */
+const thing = (name: string, kind: HouseKind): string =>
+  (kind === 'lock' || kind === 'garage' || kind === 'gate') && /^[A-Z][a-z]+( [a-z]+)*$/.test(name)
+    ? `The ${name[0]?.toLowerCase()}${name.slice(1)}`
+    : name;
+
+/** The same in the middle of a sentence. */
+const thingIn = (name: string, kind: HouseKind): string => thing(name, kind).replace(/^The /, 'the ');
+
+/** One thing that is asked of a part. `isSafer`: what it is then stands only on its own word (`classes.ts`). */
+export interface Wish {
+  name: string;
+  kind: HouseKind;
+  ability: Ability;
+  value: Value;
+  isSafer: boolean;
+}
+type Deed = Pick<Wish, 'kind' | 'ability' | 'value'>;
+const isArming = ({ kind, value }: Deed): boolean => kind === 'alarm' && value !== 'off';
+const isClosing = ({ kind, ability }: Deed): boolean => ability === 'cover' || kind === 'valve';
+/** While something of this kind is on its way: never that it is there. */
+const underWay = (what: string, d: Deed): string => {
+  const doing =
+    d.ability === 'lock' ? 'Locking' : isArming(d) ? 'Arming' : isClosing(d) ? 'Closing' : 'Switching off';
+  return `${doing} ${what} ...`;
+};
+export const isAsked = (w: Omit<Wish, 'isSafer'>): string => underWay(thingIn(w.name, w.kind), w);
+export const areAsked = (of: readonly { name: string; kind: HouseKind }[], d: Deed): string => {
+  const [first] = of;
+  return of.length === 1 && first !== undefined ? isAsked({ ...d, ...first }) : underWay(together(of), d);
+};
+const wouldBe = (d: Deed): string =>
+  d.ability === 'lock' ? 'locked' : isArming(d) ? 'armed' : isClosing(d) ? 'closed' : 'off';
+
+/** An act that was not done, or not yet as far as anybody knows. Null for one that was. */
+export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): string | null {
+  const { name, kind, ability, value } = w;
+  if (result === 'confirmed') return null;
+  if (result === 'replaced') return `${name}: something else was asked of it since.`;
+  if (result === 'failed')
+    return ability === 'lock' ? `${thing(name, kind)} is jammed. It did not lock.` : `${name} is stuck.`;
+  if (isQuiet) return `${name} did not take back its old ${ability === 'level' ? 'brightness' : 'colour'}.`;
+  if (result === 'refused') return `${name} did not take that.`;
+  if (w.isSafer) return `${thing(name, kind)} did not say that it is ${wouldBe(w)}.`;
+  if (ability === 'cover' && value === 0) return `${thing(name, kind)} did not close.`;
+  return noAnswer(name);
+}
+
+export const noAnswer = (what: string): string => `${what} did not answer.`;
+
+const degrees = (tenths: number): string => `${tenths / 10}°`;
+/** A value in one or two words, for a line that says what was done. */
+export function saying(ability: Ability, value: Value): string {
+  if (typeof value === 'string') return ability === 'cover' && value === 'stop' ? 'stopped' : value;
+  if (ability === 'target') return degrees(Number(value));
+  if (ability === 'white') return `${Number(value)} K`;
+  if (ability === 'cover') return value === 0 ? 'closed' : value === 100 ? 'open' : `${Number(value)}% open`;
+  if (ability === 'colour') return 'in that colour';
+  if (typeof value === 'number') return `${value}%`;
+  const volume = (value as { volume?: number } | null)?.volume;
+  return volume === undefined ? 'set' : `volume ${volume}`;
+}
+/** "Radio", "Radio and Lamp", "Radio, Lamp and Fan". */
+const listed = (names: readonly string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+/** A few by their names, and more of them by their number: "12 lights". */
+export function together(of: readonly { name: string; kind: HouseKind }[]): string {
+  if (of.length <= 3) return listed(of.map((p) => p.name));
+  const [kind, ...more] = new Set(of.map((p) => p.kind));
+  return `${of.length} ${(more.length === 0 && kind !== undefined ? MANY[kind] : undefined) ?? 'things'}`;
+}
+const MANY: Partial<Record<HouseKind, string>> = {
+  ...{ light: 'lights', plug: 'plugs', switch: 'switches', blind: 'blinds', speaker: 'speakers' },
+  ...{ fan: 'fans', lock: 'locks', thermostat: 'thermostats', vacuum: 'vacuums' },
+};
+export const done = (what: string, ability: Ability, value: Value): string =>
+  `${what}: ${saying(ability, value)}.`;
+/** Sent, and nothing has said yet that it is so. */
+export const sent = (what: string, ability: Ability, value: Value): string =>
+  `${what}: ${saying(ability, value)}, sent and not confirmed yet.`;
+/** Before anything is done: a wish as he would say it, without its end. */
+export function wouldDo(what: string, ability: Ability, value: Value): string {
+  if (ability === 'power') return `Turn ${saying(ability, value)} ${what}`;
+  if (ability === 'lock') return `${value === 'locked' ? 'Lock' : 'Unlock'} ${what}`;
+  if (ability === 'colour') return `Change the colour of ${what}`;
+  if (ability === 'cover') {
+    if (value === 'stop') return `Stop ${what}`;
+    return value === 0
+      ? `Close ${what}`
+      : value === 100
+        ? `Open ${what}`
+        : `Open ${what} to ${Number(value)}%`;
+  }
+  if (ability === 'vacuum' && value === 'docked') return `Send ${what} home`;
+  if (value === 'cleaning') return `Start ${what}`;
+  if (value === 'paused') return `Pause ${what}`;
+  if (value === 'playing') return `Play ${what}`;
+  const volume = (value as { volume?: number } | null)?.volume;
+  if (volume !== undefined) return `Set the volume of ${what} to ${volume}%`;
+  return `Set ${what} to ${saying(ability, value)}`;
+}
+export const askFor = (wishes: readonly string[]): string =>
+  wishes.length === 1 ? `${wishes[0] ?? ''}?` : `${wishes.join('. ')}. Do it?`;
+/** A sentence that was handled so late that he may have done it himself by now. */
+export const stillDo = (wishes: readonly string[], ms: number): string =>
+  `You asked for this ${ago(ms)} ago: ${wishes.join('. ')}. Still do it?`;
+export const saveLate = (name: string, ms: number): string =>
+  `You asked me ${ago(ms)} ago to save this as ${name}, and the house may be another one now. Say it again to save it.`;
+function ago(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return hours === 1 ? 'an hour' : `${hours} hours`;
+  return `${Math.round(hours / 24)} days`;
+}
+export const saved = (
+  name: string,
+  of: readonly { name: string; kind: HouseKind }[],
+  isAgain: boolean,
+): string =>
+  `${isAgain ? 'Saved anew' : 'Saved'}: ${name}, with ${together(of)} as ${of.length === 1 ? 'it is' : 'they are'} now.`;
+/** What a plug, or a lamp, runs decides whether it may be switched on with a tap (R-476). */
+export const guardedNow = (name: string): string =>
+  `Because of what it runs, ${name} goes on only with your signature from now on. I can still switch it off. If what it runs does not heat, say "It does not heat" on its page and sign that.`;
+export const called = (alias: string, name: string): string => `By "${alias}" you mean ${name}.`;
+export const noLonger = (name: string, meant: readonly string[]): string =>
+  `${name} no longer means ${meant.join(' or ')}.`;
+export const NOTHING_TO_SAVE =
+  'There is nothing here that a scene can hold: no light, plug or blind answers.';
+export const isTakenBy = (name: string, what: string): string =>
+  `${name} is already the name of ${what}. Say another name for the scene.`;
+/** The daemon was started anew in the middle of an act: what was sent may be done and may be not. */
+export const cutOff = (what: string): string =>
+  `I was restarted before I heard from ${what}. Look at it, or ask again.`;
+export const isOffNow = (what: string, n: number): string => `${what} ${n === 1 ? 'is' : 'are'} off.`;
+
+/** What "everything" did not touch, by name (rule 25). */
+export const leftOut = (names: readonly string[]): string =>
+  names.length === 0
+    ? ''
+    : names.length <= 4
+      ? ` Left as they are: ${listed(names)}.`
+      : ` Left as they are: ${names.slice(0, 3).join(', ')} and ${names.length - 3} more.`;
+
+interface Said {
+  name: string;
+  kind: HouseKind;
+  state: HouseState[];
+  reach: string;
+  asked?: HouseSetting;
+}
+/** The one sentence above the rooms: how much is on, the door, and then what is wrong, or how warm it is. */
+export function sentence(parts: readonly Said[], on: number): string {
+  const said = [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
+  const lockOf = (p: Said): Value | undefined =>
+    p.kind === 'lock' ? stateOf(p.state, 'lock')?.value : undefined;
+  const still = parts.filter((p) => p.asked === undefined);
+  const is = (what: string): Said | undefined => still.find((p) => lockOf(p) === what);
+  const asked = parts.find((p) => p.asked !== undefined);
+  const door = is('jammed') ?? asked ?? is('unlocked') ?? is('locked');
+  if (door?.asked !== undefined) said.push(isAsked({ ...door, ...door.asked }));
+  else if (door !== undefined) said.push(`${thing(door.name, door.kind)} is ${lockOf(door) as string}.`);
+  const silent = parts.filter((p) => p.reach === 'no_answer');
+  const [first] = silent;
+  if (first !== undefined)
+    said.push(
+      silent.length === 1 ? `${first.name} does not answer.` : `${silent.length} things do not answer.`,
+    );
+  else {
+    const warm = parts.flatMap((p) => {
+      const v = (stateOf(p.state, 'sensor')?.value as { temperature?: number } | undefined)?.temperature;
+      return v === undefined ? [] : [{ v, isHeating: p.kind === 'thermostat' }];
+    });
+    const inside = warm.find((w) => w.isHeating) ?? warm[0];
+    if (inside !== undefined) said.push(`${degrees(inside.v)} inside.`);
+  }
+  return said.join(' ');
+}
+export const heard = (n: number): string => `I can hear ${n === 1 ? '1 thing' : `${n} things`} at home.`;
+
+/** What is known of the signs of makers, by their name in `signs.json`. */
+const MAKERS: Readonly<Record<string, string>> = {
+  ...{
+    hue: 'A Hue bridge',
+    shelly: 'A Shelly device',
+    home_assistant: 'A Home Assistant',
+    wled: 'A WLED lamp',
+  },
+  ...{ nanoleaf: 'A Nanoleaf light', esphome: 'An ESPHome device', sonos: 'A Sonos speaker' },
+  ...{ lutron: 'A Lutron bridge', miio: 'A Xiaomi device', root_device: 'A device on your network' },
+};
+/** What a thing that was heard is, and how it can be added. Its own words stand in quotation marks at most. */
+export function says(c: Candidate): string {
+  if (c.sign === 'matter_new') return 'speaks Matter, and is ready to be added with its code';
+  if (c.sign === 'matter') return 'speaks Matter, in another home app';
+  const own = c.shown === '' ? '' : `, '${c.shown}'`;
+  if (c.sign === 'apple_home')
+    return c.isBridge === true
+      ? `A bridge in Apple Home${own}. I cannot see what is behind it.`
+      : `Something in Apple Home${own}. Share it from there when it speaks Matter.`;
+  return `${MAKERS[c.sign] ?? 'Something at home'}${own}. I can hear it and cannot add it yet.`;
+}
+
+/** A file of the house was damaged when it started. */
+export const DAMAGED = {
+  copy: 'A file of the house was damaged, and the copy before it is used. If something you added last is missing, add it again.',
+  gone: 'A file of the house was damaged. What you added before can no longer be reached from here: remove it and add it again.',
+};

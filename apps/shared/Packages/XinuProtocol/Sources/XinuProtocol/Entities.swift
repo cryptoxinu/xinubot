@@ -1500,3 +1500,602 @@ public struct AutomationHold: Codable, Sendable, Equatable {
     self.since = since
   }
 }
+
+public enum HouseAbility: OpenEnum {
+  case power
+  case level
+  case colour
+  case white
+  case target
+  case mode
+  case lock
+  case cover
+  case sensor
+  case media
+  case vacuum
+  case energy
+  case camera
+  case unknown(String)
+
+  public static let known: [Self] = [.power, .level, .colour, .white, .target, .mode, .lock, .cover, .sensor, .media, .vacuum, .energy, .camera]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "power": self = .power
+    case "level": self = .level
+    case "colour": self = .colour
+    case "white": self = .white
+    case "target": self = .target
+    case "mode": self = .mode
+    case "lock": self = .lock
+    case "cover": self = .cover
+    case "sensor": self = .sensor
+    case "media": self = .media
+    case "vacuum": self = .vacuum
+    case "energy": self = .energy
+    case "camera": self = .camera
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .power: "power"
+    case .level: "level"
+    case .colour: "colour"
+    case .white: "white"
+    case .target: "target"
+    case .mode: "mode"
+    case .lock: "lock"
+    case .cover: "cover"
+    case .sensor: "sensor"
+    case .media: "media"
+    case .vacuum: "vacuum"
+    case .energy: "energy"
+    case .camera: "camera"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum HouseKind: OpenEnum {
+  case light
+  case plug
+  case `switch`
+  case lock
+  case garage
+  case gate
+  case thermostat
+  case blind
+  case speaker
+  case fan
+  case vacuum
+  case sensor
+  case camera
+  case alarm
+  case valve
+  case cooker
+  case heater
+  case siren
+  case other
+  case unknown(String)
+
+  public static let known: [Self] = [.light, .plug, .`switch`, .lock, .garage, .gate, .thermostat, .blind, .speaker, .fan, .vacuum, .sensor, .camera, .alarm, .valve, .cooker, .heater, .siren, .other]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "light": self = .light
+    case "plug": self = .plug
+    case "switch": self = .`switch`
+    case "lock": self = .lock
+    case "garage": self = .garage
+    case "gate": self = .gate
+    case "thermostat": self = .thermostat
+    case "blind": self = .blind
+    case "speaker": self = .speaker
+    case "fan": self = .fan
+    case "vacuum": self = .vacuum
+    case "sensor": self = .sensor
+    case "camera": self = .camera
+    case "alarm": self = .alarm
+    case "valve": self = .valve
+    case "cooker": self = .cooker
+    case "heater": self = .heater
+    case "siren": self = .siren
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .light: "light"
+    case .plug: "plug"
+    case .`switch`: "switch"
+    case .lock: "lock"
+    case .garage: "garage"
+    case .gate: "gate"
+    case .thermostat: "thermostat"
+    case .blind: "blind"
+    case .speaker: "speaker"
+    case .fan: "fan"
+    case .vacuum: "vacuum"
+    case .sensor: "sensor"
+    case .camera: "camera"
+    case .alarm: "alarm"
+    case .valve: "valve"
+    case .cooker: "cooker"
+    case .heater: "heater"
+    case .siren: "siren"
+    case .other: "other"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum HouseClass: OpenEnum {
+  case open
+  case safer
+  case guarded
+  case unknown(String)
+
+  public static let known: [Self] = [.open, .safer, .guarded]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "open": self = .open
+    case "safer": self = .safer
+    case "guarded": self = .guarded
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .open: "open"
+    case .safer: "safer"
+    case .guarded: "guarded"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum HouseReach: OpenEnum {
+  case ok
+  case noAnswer
+  case sleeping
+  case away
+  case unconfirmed
+  case unknown(String)
+
+  public static let known: [Self] = [.ok, .noAnswer, .sleeping, .away, .unconfirmed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "ok": self = .ok
+    case "no_answer": self = .noAnswer
+    case "sleeping": self = .sleeping
+    case "away": self = .away
+    case "unconfirmed": self = .unconfirmed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .ok: "ok"
+    case .noAnswer: "no_answer"
+    case .sleeping: "sleeping"
+    case .away: "away"
+    case .unconfirmed: "unconfirmed"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// The form of value goes by the ability (contracts, section 7).
+public struct HouseState: Codable, Sendable, Equatable {
+  public var ability: HouseAbility
+  public var value: JSONValue
+  public var at: Millis
+  public var source: Source
+
+  public init(ability: HouseAbility, value: JSONValue, at: Millis, source: Source) {
+    self.ability = ability
+    self.value = value
+    self.at = at
+    self.source = source
+  }
+
+  public enum Source: OpenEnum {
+    case told
+    case read
+    case set
+    case assumed
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .read, .set, .assumed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "read": self = .read
+      case "set": self = .set
+      case "assumed": self = .assumed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .read: "read"
+      case .set: "set"
+      case .assumed: "assumed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet.
+public struct HouseLimits: Codable, Sendable, Equatable {
+  public var min: Int?
+  public var max: Int?
+  public var heats: Bool?
+  public var modes: [String]?
+  public var tellsOnly: [HouseAbility]?
+
+  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil, tellsOnly: [HouseAbility]? = nil) {
+    self.min = min
+    self.max = max
+    self.heats = heats
+    self.modes = modes
+    self.tellsOnly = tellsOnly
+  }
+}
+
+/// since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself.
+public struct HousePart: Codable, Sendable, Equatable {
+  public var id: PartId
+  public var device: DeviceId
+  public var name: String
+  public var nameBy: NameBy
+  public var kind: HouseKind
+  public var icon: String
+  public var abilities: [HouseAbility]
+  public var state: [HouseState]
+  public var reach: HouseReach
+  public var since: Millis
+  public var `class`: HouseClass
+  public var choice: Choice
+  public var limits: HouseLimits
+  public var leaveAlone: Bool
+  public var order: Int
+  public var room: RoomId?
+  public var link: HouseLinkId?
+  public var runs: String?
+  public var asked: HouseSetting?
+
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil) {
+    self.id = id
+    self.device = device
+    self.name = name
+    self.nameBy = nameBy
+    self.kind = kind
+    self.icon = icon
+    self.abilities = abilities
+    self.state = state
+    self.reach = reach
+    self.since = since
+    self.`class` = `class`
+    self.choice = choice
+    self.limits = limits
+    self.leaveAlone = leaveAlone
+    self.order = order
+    self.room = room
+    self.link = link
+    self.runs = runs
+    self.asked = asked
+  }
+
+  public enum NameBy: OpenEnum {
+    case device
+    case owner
+    case unknown(String)
+
+    public static let known: [Self] = [.device, .owner]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "device": self = .device
+      case "owner": self = .owner
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .device: "device"
+      case .owner: "owner"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Choice: OpenEnum {
+    case always
+    case ask
+    case never
+    case unknown(String)
+
+    public static let known: [Self] = [.always, .ask, .never]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "always": self = .always
+      case "ask": self = .ask
+      case "never": self = .never
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .always: "always"
+      case .ask: "ask"
+      case .never: "never"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct HouseRoom: Codable, Sendable, Equatable {
+  public var id: RoomId
+  public var name: String
+  public var order: Int
+
+  public init(id: RoomId, name: String, order: Int) {
+    self.id = id
+    self.name = name
+    self.order = order
+  }
+}
+
+public struct HouseGroup: Codable, Sendable, Equatable {
+  public var id: HouseGroupId
+  public var name: String
+  public var kind: Kind
+  public var members: [HouseMember]
+
+  public init(id: HouseGroupId, name: String, kind: Kind, members: [HouseMember]) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.members = members
+  }
+
+  public enum Kind: OpenEnum {
+    case group
+    case scene
+    case unknown(String)
+
+    public static let known: [Self] = [.group, .scene]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "group": self = .group
+      case "scene": self = .scene
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .group: "group"
+      case .scene: "scene"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// set, of a scene only: what the part is put to.
+public struct HouseMember: Codable, Sendable, Equatable {
+  public var part: PartId
+  public var set: [HouseSetting]?
+
+  public init(part: PartId, set: [HouseSetting]? = nil) {
+    self.part = part
+    self.set = set
+  }
+}
+
+public struct HouseSetting: Codable, Sendable, Equatable {
+  public var ability: HouseAbility
+  public var value: JSONValue
+
+  public init(ability: HouseAbility, value: JSONValue) {
+    self.ability = ability
+    self.value = value
+  }
+}
+
+public struct HouseLink: Codable, Sendable, Equatable {
+  public var id: HouseLinkId
+  public var driver: String
+  public var kind: Kind
+  public var name: String
+  public var reach: HouseReach
+  public var since: Millis
+  public var devices: Int
+
+  public init(id: HouseLinkId, driver: String, kind: Kind, name: String, reach: HouseReach, since: Millis, devices: Int) {
+    self.id = id
+    self.driver = driver
+    self.kind = kind
+    self.name = name
+    self.reach = reach
+    self.since = since
+    self.devices = devices
+  }
+
+  public enum Kind: OpenEnum {
+    case bridge
+    case hub
+    case fabric
+    case unknown(String)
+
+    public static let known: [Self] = [.bridge, .hub, .fabric]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bridge": self = .bridge
+      case "hub": self = .hub
+      case "fabric": self = .fabric
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bridge: "bridge"
+      case .hub: "hub"
+      case .fabric: "fabric"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// shown is what it says of itself, as a quotation. says is ours: what it is and how it can be added.
+public struct HouseCandidate: Codable, Sendable, Equatable {
+  public var key: String
+  public var driver: String
+  public var sign: String
+  public var shown: String
+  public var way: Way
+  public var says: String
+  public var isNew: Bool
+  public var kind: HouseKind?
+  public var maker: String?
+
+  public init(key: String, driver: String, sign: String, shown: String, way: Way, says: String, isNew: Bool, kind: HouseKind? = nil, maker: String? = nil) {
+    self.key = key
+    self.driver = driver
+    self.sign = sign
+    self.shown = shown
+    self.way = way
+    self.says = says
+    self.isNew = isNew
+    self.kind = kind
+    self.maker = maker
+  }
+
+  public enum Way: OpenEnum {
+    case code
+    case nothing
+    case none
+    case unknown(String)
+
+    public static let known: [Self] = [.code, .nothing, .none]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "code": self = .code
+      case "nothing": self = .nothing
+      case "none": self = .none
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .code: "code"
+      case .nothing: "nothing"
+      case .none: "none"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct HouseCounts: Codable, Sendable, Equatable {
+  public var on: Int
+  public var noAnswer: Int
+  public var candidates: Int
+  public var hubs: Int
+  public var speakers: Int
+
+  public init(on: Int, noAnswer: Int, candidates: Int, hubs: Int, speakers: Int) {
+    self.on = on
+    self.noAnswer = noAnswer
+    self.candidates = candidates
+    self.hubs = hubs
+    self.speakers = speakers
+  }
+}
+
+/// names: what the owner also calls a part or a group.
+public struct HouseView: Codable, Sendable, Equatable {
+  public var asOf: Millis
+  public var place: Place
+  public var line: String
+  public var rooms: [HouseRoom]
+  public var parts: [HousePart]
+  public var groups: [HouseGroup]
+  public var links: [HouseLink]
+  public var candidates: [HouseCandidate]
+  public var names: [HouseName]
+  public var counts: HouseCounts
+
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], counts: HouseCounts) {
+    self.asOf = asOf
+    self.place = place
+    self.line = line
+    self.rooms = rooms
+    self.parts = parts
+    self.groups = groups
+    self.links = links
+    self.candidates = candidates
+    self.names = names
+    self.counts = counts
+  }
+
+  public enum Place: OpenEnum {
+    case here
+    case away
+    case unknown(String)
+
+    public static let known: [Self] = [.here, .away]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "here": self = .here
+      case "away": self = .away
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .here: "here"
+      case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct HouseName: Codable, Sendable, Equatable {
+  public var alias: String
+  public var part: PartId?
+  public var group: HouseGroupId?
+
+  public init(alias: String, part: PartId? = nil, group: HouseGroupId? = nil) {
+    self.alias = alias
+    self.part = part
+    self.group = group
+  }
+}
