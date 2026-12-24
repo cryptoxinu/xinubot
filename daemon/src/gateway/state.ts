@@ -4,6 +4,7 @@ import { validateReadMark, validateRoster, validateUnsentText } from '@xinu/prot
 import { XinuError } from '../errors.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type OwnerStateRow, type Store, type Tx, stateAsStored } from '../store/index.ts';
+import { earlier } from '../vault/earlier.ts';
 import { staysOnDevice } from '../vault/short.ts';
 import { Files } from './files.ts';
 import { Visibility, hidden } from './private.ts';
@@ -50,7 +51,7 @@ export function putOwnerState(
   if (form === 'roster' && Buffer.byteLength(JSON.stringify(put.value)) > MAX_ROSTER) return wrong();
   // What belongs in the vault stays where it is typed until it is sent, and what was here of the text goes (SEC-322).
   const isLocal =
-    form === 'unsent' && isForVault(put.value as unknown as UnsentText | null, threadId ?? '', o.redactor);
+    form === 'unsent' && isForVault(put.value as unknown as UnsentText | null, threadId ?? '', o);
   const value = isLocal ? null : put.value;
   const local = isLocal ? { localOnly: true } : {};
   if (put.baseRev !== (old?.rev ?? 0)) {
@@ -71,10 +72,15 @@ export function putOwnerState(
   return { ...answer(t.putState({ key, value, deviceId })), ...local };
 }
 
-const isForVault = (unsent: UnsentText | null, thread: string, redactor: Pick<Redactor, 'isKept'>): boolean =>
+const isForVault = (
+  unsent: UnsentText | null,
+  thread: string,
+  { t, clock, redactor }: { t: Tx; clock: Clock; redactor: Pick<Redactor, 'isKept'> },
+): boolean =>
   unsent !== null &&
   staysOnDevice(
     unsent.text,
     unsent.attachments.map((a) => a.name),
     (words, at) => redactor.isKept(words, at, thread),
+    earlier(t, thread, clock.now()),
   );

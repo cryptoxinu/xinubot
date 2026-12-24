@@ -20,6 +20,8 @@ export interface Gathered {
   places: Place[];
   title: string;
   person?: string;
+  /** The item that this puts right. */
+  corrects?: string;
 }
 interface Piece extends Place {
   field: string;

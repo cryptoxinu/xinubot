@@ -41,6 +41,26 @@ test('home.put_back: Undo brings the words back, in force and on the disk, and t
   assert.match((await x.inForce('bots/primary/notes/one.md')) ?? '', /\[vault: /);
 });
 
+test('home.put_back: after ten minutes the line says what can be done with a file', async (t) => {
+  const x = await homeLab(t);
+  await x.edit(TELLS);
+  const [line] = x.lines_();
+  assert.ok(line !== undefined);
+  x.host.store.tx((t) => t.prepare('UPDATE vault_takes SET created_at = created_at - 600001').run([]));
+  await assert.rejects(x.undo(line), (e: Error) => {
+    assert.match(e.message, /Open the file, write the words there again, and tap Undo/);
+    assert.doesNotMatch(e.message, /Send the words/);
+    return true;
+  });
+  assert.equal(await x.inForce(), SEALED);
+  // It is so: the words written again make a new line, and its Undo brings them back.
+  await x.edit(TELLS);
+  const again = x.lines_().at(-1);
+  assert.ok(again !== undefined && again.id !== line.id);
+  await x.undo(again);
+  assert.equal(await x.inForce(), TELLS);
+});
+
 test('home.forget: what goes from the vault leaves its place in the file marked', async (t) => {
   const x = await homeLab(t);
   await x.edit(TELLS);
@@ -293,3 +313,25 @@ test('home.prompt: a prompt names a value and does not say it', async (t) => {
   const soul = givenParts.get('bot.soul') as (...a: string[]) => Promise<{ soul?: string }>;
   assert.ok(JSON.stringify(await soul('primary', 'personal')).includes('[vault: Wi-Fi]'));
 });
+
+const JOB = 'bots/primary/automations/homecoming/AUTOMATION.md';
+/** A program beside a word for a secret, which nobody may take for the owner's words. */
+const PROGRAM = '# Coming home\n\n```\nalarm code 200 means ok\n```\n\nThe alarm code 4040 is asked again.\n';
+for (const how of ['route', 'hand'] as const)
+  test(`home.automation: lines that the owner adds are read like a message, the rest as a program, by ${how}`, async (t) => {
+    const x = await homeLab(t);
+    const files = [{ path: JOB, text: PROGRAM }];
+    const [actor, origin] = [{ kind: 'system', job: 'copy' }, 'system'] as const;
+    await x.host.port('homeRepo').commit({ verb: 'edit', files, actor, origin });
+    const mine = 'The alarm code is 4471.';
+    const sealed = 'The alarm code is [vault: Alarm code].';
+    if (how === 'route') {
+      await x.edit(`${PROGRAM}\n${mine}\n`, JOB);
+      assert.equal(await x.inForce(JOB), `${PROGRAM}\n${sealed}\n`);
+    } else {
+      x.write(`${PROGRAM}\n${mine}\n`, JOB);
+      await x.look();
+    }
+    assert.equal(x.disk(JOB), `${PROGRAM}\n${sealed}\n`);
+    assert.deepEqual(x.values(), [{ code: '4471' }]);
+  });

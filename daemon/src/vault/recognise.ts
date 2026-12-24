@@ -2,6 +2,7 @@ import type { RedactKind } from '../ports.ts';
 import { secretsIn } from '../redact/pattern-redactor.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
 import { reading } from '../redact/remembered.ts';
+import { clauses, isRemark, undescribed } from './clauses.ts';
 import { cueOf } from './cues.ts';
 import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
@@ -13,7 +14,7 @@ import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { cells, isDocument, isTold, unmarked } from './markup.ts';
 import { phrases } from './phrases.ts';
-import { NUMBER_WORDS, bare, isNumber, isOdd, isStrong, tokens } from './text.ts';
+import { NUMBER_WORDS, bare, isAddress, isNumber, isOdd, isStrong, tokens } from './text.ts';
 import { company, names, pairs, words } from './words.ts';
 
 interface Place {
@@ -92,19 +93,38 @@ const AROUND = 60;
  * its own line, and never beside a word for a lock.
  */
 export function signInCodes(text: string): Place[] {
-  return secretsIn(text)
-    .filter((s) => {
-      if (s.kind !== 'one_time_code') return false;
-      const before =
-        text
-          .slice(Math.max(0, s.start - AROUND), s.start)
-          .split('\n')
-          .at(-1) ?? '';
-      const after = text.slice(s.end, s.end + AROUND).split('\n')[0] ?? '';
-      const around = `${before} ${after}`;
-      return SIGN_IN.test(around) && !LASTING.test(around);
-    })
-    .map(({ start, end }) => ({ start, end }));
+  const lettered = [...text.matchAll(LETTERED)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const found = secretsIn(text).filter((s) => s.kind === 'one_time_code');
+  return [
+    ...lettered.filter(
+      (s) =>
+        /cod(?:e|igo|ice)|código/i.test(text) &&
+        !BOUGHT.test(text) &&
+        (isInContext(text, s) || isSent(text, s)),
+    ),
+    ...found.filter(
+      (s) => !lettered.some((l) => l.start <= s.start && s.end <= l.end) && isInContext(text, s),
+    ),
+  ].map(({ start, end }) => ({ start, end }));
+}
+/** "G-448213": some senders put a letter before the figures. */
+const LETTERED = /(?<![\w-])[A-Z]{1,3}-\d{4,8}(?![\w-])/g;
+const BOUGHT =
+  /(?<!\p{L})(?:promo\p{L}*|voucher|coupon|gift|order|booking|parcel|ticket|flight|gutschein\p{L}*|rabatt\p{L}*|descuento|remise|sconto)(?!\p{L})/iu;
+/** "FB-55821 is your confirmation code": the form in which a sender writes it. */
+const isSent = (text: string, s: Place): boolean =>
+  /^ (?:is|ist|es|est|è|é) (?:your|dein|ihr|tu|su|votre|ton|il tuo|o seu) [^\n.]{0,40}?c[oó]d(?:e|igo|ice)(?!\p{L})/iu.test(
+    text.slice(s.end, s.end + 80),
+  ) && !LASTING.test(text.slice(s.end, s.end + AROUND).split('\n')[0] ?? '');
+function isInContext(text: string, s: Place): boolean {
+  const before =
+    text
+      .slice(Math.max(0, s.start - AROUND), s.start)
+      .split('\n')
+      .at(-1) ?? '';
+  const after = text.slice(s.end, s.end + AROUND).split('\n')[0] ?? '';
+  const around = `${before} ${after}`;
+  return SIGN_IN.test(around) && !LASTING.test(around);
 }
 
 /** What the redactor still finds in the parts that stay once `taken` is out. */
@@ -178,12 +198,28 @@ function endOfPiece(text: string, from: number): number {
   return next < 0 ? text.length : from + PIECE + next + 1;
 }
 
+/** "This email and password: pat@example.org / Zz31!kkpp": the address before the sign is the name, not the password. */
+const asUser = (text: string, f: Found): Found =>
+  f.field === 'password' &&
+  isAddress(text.slice(f.start, f.end)) &&
+  /^\s{0,3}[/|]\s{0,3}\S/.test(text.slice(f.end, f.end + 8))
+    ? { ...f, field: 'user' }
+    : f;
+
 function read(text: string, said: string, isMarked: boolean, before?: Before): Found[] {
   const list = tokens(said);
   const byForm = forms(text);
-  const byNet = net(text);
+  const byNet = net(text).map((f) => asUser(text, f));
   const cards = [...byNet, ...byForm].filter((f) => f.kind === 'card').flatMap((c) => cardParts(text, c));
-  const named = [...words(said, list), ...figures(said, list), ...phrases(said, list)];
+  const { more, exact } = clauses(said, list);
+  const wide = [...words(said, list), ...figures(said, list), ...phrases(said, list), ...more];
+  const named = [
+    ...exact,
+    ...wide
+      .filter((f) => !exact.some((e) => f.start <= e.start && e.end <= f.end))
+      .filter((f) => f.field !== 'password' || !isRemark(text.slice(f.start, f.end)))
+      .map((f) => undescribed(text, f)),
+  ];
   const byWord = isMarked ? [...named.filter((f) => isTold(said, list, f)), ...cells(text)] : named;
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))

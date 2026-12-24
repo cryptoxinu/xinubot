@@ -55,7 +55,12 @@ import {
 } from './text.ts';
 
 /** Words that say something of a password and are none. */
-const isAbout = (word: string): boolean => ABOUT_A_VALUE.has(word) || SAID_OF_IT.has(word);
+const isAbout = (word: string): boolean =>
+  ABOUT_A_VALUE.has(word) || SAID_OF_IT.has(word) || JUDGED.has(word);
+const JUDGED = wordSet(
+  'hard easy difficult tricky simple obvious impossible annoyingly case schwer einfach schwierig leicht difícil fácil',
+  'difficile facile moeilijk makkelijk',
+);
 
 /** Digits, alone or in groups: "4471", "24-08-16", "QQ 12 34 56 C". `null` when they are a size or a time. */
 function digitsAt(list: readonly Token[], i: number, cue: Cue): Token | null | undefined {
@@ -393,12 +398,46 @@ const cueAt = (list: readonly Token[], i: number): Cue | undefined =>
 
 /** "The building code is 2018": the year of a rule. */
 const isLaw = (list: readonly Token[], i: number, value: string): boolean =>
-  /^(?:codes?|código|codice)$/.test(bare(list[i]!.text)) &&
+  /^(?:(?:bau)?codes?|código|codice)$/.test(bare(list[i]!.text)) &&
   /^(?:19|20)\d\d$/.test(value) &&
   (/^(?:building|zoning|fire|electrical|plumbing|penal|civil|tax|labou?r|housing|safety)$/.test(
     bare(list[i - 1]?.text ?? ''),
   ) ||
     /^(?:from|of|since|de|del|di|von|seit)$/.test(bare(list[i + 1]?.text ?? '')));
+
+/** "Check engine, code P0301", "the dishwasher shows code 4471": what a machine says of itself. */
+const saysOne = (near: readonly Token[], form: RegExp): boolean => near.some((t) => form.test(bare(t.text)));
+const TRIP = /^(?:hotel|flight|airline|booking|reservation|restaurant|airbnb|hostel|trip|car|table)$/;
+function isOfAMachine(list: readonly Token[], i: number): boolean {
+  if (!/^(?:codes?|código|codice)$/.test(bare(list[i]!.text))) return false;
+  const [lead, after] = [list.slice(Math.max(0, i - 4), i), list.slice(i + 1, i + 9)];
+  // "The confirmation code for the hotel": of a booking, and none that a sender made for a sign-in.
+  if (/^(?:confirmation|booking|reservation)$/.test(bare(lead.at(-1)?.text ?? '')))
+    return saysOne([...lead, ...after], TRIP);
+  if (
+    /^(?:shows?|showing|displays?|displaying|flashes|flashing|throws|throwing|threw|zeigt|muestra|affiche|mostra|toont)$/.test(
+      bare(lead.at(-1)?.text ?? ''),
+    ) ||
+    /^(?:engine|fault|trouble|diagnostic|obd2?|motor|moteur|motore)$/.test(bare(lead.at(-1)?.text ?? ''))
+  )
+    return true;
+  return (
+    after.some((t) => /^[PBCU][0-3][\dA-F]{3}[.,;!?]*$/.test(t.text)) &&
+    saysOne(
+      [...lead, ...after],
+      /^(?:engine|motor|car|van|truck|auto|coche|voiture|obd2?|mechanic|garage|check|dashboard|light)$/,
+    )
+  );
+}
+/** "The number on the key safe is 209": what is painted there, and not what opens it. */
+const isOnTheBox = (list: readonly Token[], i: number): boolean =>
+  /^(?:safe|box|lockbox|keybox|keysafe|schlüssel(?:safe|box|kasten|tresor))$/.test(bare(list[i]!.text)) &&
+  /(?:number|nummer|número|numéro|numero|sticker|label) (?:\p{L}+ )?(?:on|auf|en|sur|su|op)(?: \p{L}+){0,3}$/u.test(
+    list
+      .slice(Math.max(0, i - 6), i)
+      .map((t) => bare(t.text))
+      .join(' '),
+  );
 
 /** "WHERE id = 48213": the number of a row. */
 const isInProgram = (list: readonly Token[], i: number): boolean =>
@@ -475,6 +514,7 @@ export function words(text: string, list: readonly Token[]): Found[] {
     }
     // "The error code on the alarm is 4471."
     if (cue.place === true && i - other <= 4 && !list.slice(other, i).some(endsMark)) continue;
+    if (isOfAMachine(list, i) || isOnTheBox(list, i)) continue;
     if (isInProgram(list, i) || isReference(list, i) || isOfABoard(list, i) || isOfMetal(list, i)) continue;
     const question = asks(list, i);
     const value = valueAfter(list, i, cue, dictated);

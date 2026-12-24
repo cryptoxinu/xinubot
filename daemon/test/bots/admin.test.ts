@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { sentenceOf } from '../../src/redact/kept.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -101,6 +102,31 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
       });
     assert.equal(b.proposals().length, before);
   });
+  await t.test(
+    'a line with an old value stands in no other line’s way, and the refusal names the line',
+    async () => {
+      // It came into force before the rules knew it, as after an update.
+      const old = 'Ada reads.\nThe alarm code is 447182\nAda sings.\n';
+      const at = old.indexOf('447182');
+      const again = b.port('redactor').keep(sentenceOf('bots/ada/SOUL.md', old, { start: at, end: at + 6 }));
+      await b.edit('bots/ada/SOUL.md', old);
+      again();
+      const { said } = await b.result(ada, 'read', { bot: 'ada', path: 'SOUL.md' });
+      const { text: shown } = said as { text: string };
+      assert.ok(!shown.includes('447182') && shown.includes('The alarm code is a code'), shown);
+      const { proposalId } = await ask(ada, 'ada', 'SOUL.md', `${shown}Two.\n`);
+      await assert.rejects(
+        ask(ada, 'ada', 'SOUL.md', `${shown}Two.\nThe gate code is 5582\n`),
+        (e: Error) => {
+          assert.match(e.message, /^Line 5 of this text holds a password, a code or a number for the vault/);
+          return !e.message.includes('5582');
+        },
+      );
+      await b.accept(proposalId, { plain: true });
+      assert.equal(b.text('bots/ada/SOUL.md'), `${old}Two.\n`);
+      await b.edit('bots/ada/SOUL.md', 'Ada reads less.\n');
+    },
+  );
   await t.test('nothing of another space, another bot or a right', async () => {
     const yaml = b.text('bots/ada/BOT.yaml') ?? '';
     for (const [path, text] of [

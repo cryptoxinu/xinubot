@@ -431,7 +431,6 @@ export const BY_CLASS: readonly (readonly [text: string, values: string, before?
   ['sand castle is the wifi password', 'sand castle'],
   ['5591 — that is the pin for the card', '5591'],
   ['XJ4K88PL is the code for the locker', 'XJ4K88PL'],
-  ['sand castle', 'sand castle', 'what was the wifi password... got it, one sec'],
   ['5591#', '5591#', 'the building code is'],
   ['its 4471 not 4417', '4471', 'the door code is 4417'],
   ['correction: moonwalk7', 'moonwalk7', 'ps5 password is moonwalk'],

@@ -8,12 +8,11 @@ import type { Before } from './recognise.ts';
 /** How long a message is read together with the next one. */
 const TOGETHER_MS = 5 * 60_000;
 
+/** `item`: what that message gave last. */
+export type Earlier = Before & { title: string; item?: string };
+
 /** What the owner's last message in this thread leaves open for the next one, and what the thing is called. */
-export function earlier(
-  r: Pick<SqlDriver, 'prepare'>,
-  thread: string,
-  now: number,
-): (Before & { title: string }) | undefined {
+export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Earlier | undefined {
   const last = r
     .prepare(
       `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at > ?
@@ -28,12 +27,15 @@ export function earlier(
   );
   const items = chips.flatMap((id) => {
     const item = r.prepare('SELECT kind, title FROM vault_items WHERE id = ?').get([id]);
-    return item === undefined ? [] : [{ kind: item['kind'] as Kind, title: String(item['title']) }];
+    return item === undefined ? [] : [{ id, kind: item['kind'] as Kind, title: String(item['title']) }];
   });
   const gave = items.map(({ kind }) => ({ kind, field: KINDS[kind].secret[0] ?? '' }));
   const before = contextOf(block.text, gave);
   if (before === undefined) return undefined;
-  return { ...before, title: before.gave ? (items.at(-1)?.title ?? '') : nameIn(block.text, before) };
+  const item = items.at(-1);
+  return before.gave && item !== undefined
+    ? { ...before, title: item.title, item: item.id }
+    : { ...before, title: nameIn(block.text, before) };
 }
 
 /** The name that the words give to a value that is still to come: "Cabin" in "the wifi password at the cabin is". */

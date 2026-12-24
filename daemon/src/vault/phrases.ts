@@ -91,6 +91,8 @@ function wifiPhrase(list: readonly Token[], i: number): Found[] {
   const states = /:$/.test(list[is]!.text) ? after.slice(0, 1) : after;
   // "300 Mbps", "2 bars only", "BlueHeron / trout-lake-77": a speed, and a name with its password after it.
   if (states.some((t) => STATE.has(bare(t.text)))) return [];
+  // "At the café: network Guest password …": the name of the network comes first.
+  if (NAME.test(bare(after[0]?.text ?? ''))) return [];
   if (after.some((t) => UNIT.test(bare(t.text)) || /^[/|]$/.test(t.text))) return [];
   return phraseAt(list, is + 1, 'wifi', 'password', 2);
 }
@@ -293,7 +295,7 @@ const SERVICES = wordSet(
 );
 const NO_VALUE =
   /^(?:sign|log|follow|check|set|top|add|pop|wrap|start|warm|make|back|one|two|re|pre|e|non)-/i;
-const isSite = (w: string): boolean => SERVICES.has(w) || /^[\p{L}\d-]+(?:\.[\p{L}\d-]+)+$/u.test(w);
+export const isSite = (w: string): boolean => SERVICES.has(w) || /^[\p{L}\d-]+(?:\.[\p{L}\d-]+)+$/u.test(w);
 /** "netflix marshmallow-roof", "hbo sam@example.com bluebirdlane": a name and its value with a space between. */
 function service(list: readonly Token[]): Found[] {
   const out: Found[] = [];

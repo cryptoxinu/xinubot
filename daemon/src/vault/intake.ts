@@ -14,11 +14,12 @@ import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import { sitesIn } from '../policy/named-sites.ts';
 import type { Clock, Redactor } from '../ports.ts';
-import { placeholder } from '../redact/patterns.ts';
+import { PLACEHOLDERS, placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { type TextRange, put, standIn } from './chip.ts';
-import { earlier } from './earlier.ts';
+import { type Earlier, earlier } from './earlier.ts';
 import { readingOf } from './file-text.ts';
+import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { KINDS } from './kinds.ts';
@@ -85,6 +86,40 @@ const CODE = placeholder('one_time_code');
 
 FAULT: defineFaultPoints('intake', ['intake.before_seal', 'intake.after_seal']);
 
+/** "No sorry, 9043": the next version of exactly the item that the message before it gave, and never one more. */
+function corrected(groups: Gathered[], texts: readonly string[], last: Earlier | undefined): Gathered[] {
+  if (last?.item === undefined || !texts.some(isCorrection)) return groups;
+  const [first, ...more] = withoutWrong(groups, texts);
+  if (first === undefined) return groups;
+  if (first.kind !== last.kind || !mayBeNamed(first.title, last.title)) return groups;
+  return [{ ...first, corrects: last.item }, ...more];
+}
+
+/** "9043, not 9034", "not 9034, 9043": the value that was wrong is taken out with the right one and makes no item. */
+function withoutWrong(groups: Gathered[], texts: readonly string[]): Gathered[] {
+  const [one, two, ...more] = groups;
+  const [here, there] = [one?.places.at(-1), two?.places[0]];
+  if (one === undefined || two === undefined || here === undefined || there === undefined) return groups;
+  if (one.kind !== two.kind || here.block !== there.block || two.fields.length > 1) return groups;
+  const text = texts[here.block] ?? '';
+  const [lead, between] = [text.slice(0, one.places[0]?.start), text.slice(here.end, there.start)];
+  const isFirstWrong = ENDS_IN_NOT.test(lead) || IS_WRONG.test(between);
+  if (!isFirstWrong && !ENDS_IN_NOT.test(between)) return groups;
+  const [right, wrong] = isFirstWrong ? [two, one] : [one, two];
+  const places = [...right.places, ...wrong.places].sort((a, b) => a.block - b.block || a.start - b.start);
+  return [{ ...right, places }, ...more];
+}
+const ENDS_IN_NOT =
+  /(?<!\p{L})(?:not|instead of|rather than|nicht|statt|anstatt|kein|no|en vez de|pas|au lieu de|non|invece di|não|niet)\W*$/iu;
+const IS_WRONG =
+  /^\W*(?:(?:is|was|were|ist|war|es|era|est|était|è) )?(?:wrong|not right|a typo|falsch|equivocad\p{L}|faux|sbagliat\p{L})(?!\p{L})/iu;
+
+/** "Alarm code" can be the "Shed alarm code" of a minute ago, and is not the "Garage code". */
+function mayBeNamed(a: string, b: string): boolean {
+  const [short, long] = [a, b].map((x) => x.toLowerCase().split(/\s+/)).sort((x, y) => x.length - y.length);
+  return a === '' || b === '' || (short ?? []).every((w) => long?.includes(w) === true);
+}
+
 export class Intake {
   readonly #o: IntakeOptions;
   readonly #count = { sealed: 0, failed: 0, missed: 0, codes: 0, putBack: 0, forgotten: 0 };
@@ -115,11 +150,13 @@ export class Intake {
     const codes = texts.map((text) => (file === undefined ? signInCodes(text) : []));
     const read = this.#o.recognise ?? recognise;
     const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
-    // Only a message that gives nothing by itself is read with the one before it.
-    const before =
-      file === undefined && alone.every((f) => f.length === 0)
+    // A message that gives something by itself is read with the one before it only when it puts that one right.
+    const gives = alone.some((f) => f.length > 0);
+    const last =
+      file === undefined && (!gives || texts.some(isCorrection))
         ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
         : undefined;
+    const before = gives ? undefined : last;
     const first = texts.findIndex((text) => text !== '');
     const found = texts.map((text, i) => {
       const finds = before !== undefined && i === first ? read(text, before) : (alone[i] ?? []);
@@ -127,10 +164,13 @@ export class Intake {
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
     if (net && file === undefined) this.#count.missed += 1;
-    // "No sorry, 9043" says no name: it is of the thing that the message before it named.
+    // "I meant 9043" says no name: it is of the thing that the message before it named.
     let groups = gather(texts, found).map((g) =>
-      g.title === '' && g.kind === before?.kind ? { ...g, title: before.title } : g,
+      (g.title === '' || before?.gave === true) && g.kind === before?.kind
+        ? { ...g, title: before.title }
+        : g,
     );
+    groups = corrected(groups, texts, last);
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
@@ -286,7 +326,7 @@ export class Intake {
       return helper.call('vault.put_back', { op, envelope, said });
     };
     const answer = await ask().catch((e: unknown) => {
-      if (e instanceof XinuError && e.code === 'needs_device') throw tooLate();
+      if (e instanceof XinuError && e.code === 'needs_device') throw tooLate(take.isInFile);
       this.#o.log().error('vault.put_back_failed', e);
       throw new XinuError(
         'vault_unavailable',
@@ -335,16 +375,25 @@ function onlyOnce(names: readonly string[], there: ReadonlySet<string>): string[
   });
 }
 
-/** What reads like a stand-in, in words that somebody wrote: `[vault: Netflix]`. */
-const LIKE_STAND_IN = /\[(\s*vault\s*:[^\][]*)\]/giu;
+/** What reads like a stand-in or a placeholder, in words that somebody wrote: `[vault: Netflix]`, `[removed: 4471]`. */
+const LIKE_STAND_IN = /\[(\s*(?:vault|removed)\s*:[^\][]*)\]/giu;
+/** The innermost first, until none is left: one can stand in another. A placeholder of ours holds no word of theirs. */
+function withoutStandIns(text: string, own?: ReadonlySet<string>): string {
+  for (let now = text; ;) {
+    const next = now.replace(LIKE_STAND_IN, (m: string, words: string) =>
+      own?.has(m) === true || PLACEHOLDER.test(m) ? m : `(${words})`,
+    );
+    if (next === now) return now;
+    now = next;
+  }
+}
+const PLACEHOLDER = new RegExp(`^${PLACEHOLDERS.source}$`);
 /** Only the daemon says where the vault stands in a text, and no file is named by a value. */
 function plain(b: MessageBlock, own?: ReadonlySet<string>): MessageBlock {
   if (b.type === 'attachment') return { ...b, name: fileNameInShort(b.name, LONGEST_NAME) };
   if (b.type !== 'text') return b;
   // Other brackets, as long as before: what points into the text stays right, and the words inside are read.
-  const text = b.text.replace(LIKE_STAND_IN, (m: string, words: string) =>
-    own?.has(m) === true ? m : `(${words})`,
-  );
+  const text = withoutStandIns(b.text, own);
   if (b.ranges === undefined) return { ...b, text };
   const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
   return { ...b, text, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };
@@ -420,6 +469,7 @@ function outlineOf(
   return {
     ...{ kind: g.kind, hint, plain: plainFields },
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
+    ...(g.corrects === undefined ? {} : { corrects: g.corrects }),
     ...(site === undefined ? {} : { site, isSiteSaid: sites.here.includes(site) }),
   };
 }

@@ -1,6 +1,7 @@
 import { put } from './chip.ts';
+import { mayFollow } from './followup.ts';
 import { KINDS, isSecretField } from './kinds.ts';
-import { type Found, mayHold, recognise, signInCodes } from './recognise.ts';
+import { type Before, type Found, mayHold, recognise, signInCodes } from './recognise.ts';
 import { atMost } from './text.ts';
 
 /*
@@ -55,12 +56,21 @@ const LONG_NUMBER = /(?<![+\d])\d(?:[ -]?\d){11}/;
 
 /**
  * Whether unsent text stays on the device where it is typed (SEC-322). It is read at each pause, so half a password
- * comes by before the whole one does: what only looks like the beginning of a value counts as well. The price of a
- * wrong yes is that the other device does not show the text.
+ * comes by before the whole one does: what only looks like the beginning of a value counts as well. `before`: what the
+ * owner's message before it leaves open. The price of a wrong yes is that the other device does not show the text.
  */
-export function staysOnDevice(text: string, names: readonly string[], isKept: IsKept): boolean {
+export function staysOnDevice(
+  text: string,
+  names: readonly string[],
+  isKept: IsKept,
+  before?: Before,
+): boolean {
   const holds = (words: string): boolean =>
     secretParts(words, isKept).length > 0 ||
     (!isKept(words, { start: 0, end: words.length }) && (mayHold(words) || LONG_NUMBER.test(words)));
-  return holds(text) || names.some((name) => fileNameInShort(name, name.length) !== name);
+  const follows = (): boolean =>
+    before !== undefined &&
+    !isKept(text, { start: 0, end: text.length }) &&
+    (mayFollow(text, before) || recognise(text, before).some((f) => isSecretField(f.kind, f.field)));
+  return holds(text) || follows() || names.some((name) => fileNameInShort(name, name.length) !== name);
 }

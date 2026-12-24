@@ -68,11 +68,12 @@ test('phone.vault: what the iPhone types, sends and changes keeps its values out
   const { text: line, chips = [], actions } = card?.body as unknown as NoticeCard;
   assert.deepEqual([line, actions, chips.length], ['I moved a code from SOUL.md to the vault.', ['ack'], 1]);
 
+  assert.ok(x.script.seen.length > 0, 'the model was asked');
   const all = new Map<string, Buffer | string>([
     ...filesIn(x.root),
     ['the log', x.lines.join('')],
     ['the phone', JSON.stringify([phone.applied(), phone.state(), await phone.snapshot()])],
-    ['the model', JSON.stringify(x.script)],
+    ['the model', JSON.stringify(x.script.seen)],
   ]);
   for (const value of ['marmaladejar7', '447182']) assert.deepEqual(finds(value, all), []);
 

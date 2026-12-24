@@ -21,7 +21,16 @@ function isBorder(text: string, at: number): boolean {
     : /[.!?] {1,2}$/.test(text.slice(Math.max(0, at - 3), at));
 }
 
-/** The sentence, or the sentences, that a part of a text stands in. */
+/** Where the line before this one begins that says something. */
+function lineBefore(text: string, start: number): number {
+  const lead = text.slice(0, start).trimEnd();
+  return lead === '' ? start : lead.lastIndexOf('\n') + 1;
+}
+
+/**
+ * The sentence, or the sentences, that a part of a text stands in. A part that is alone on its line belongs to the line
+ * before it: "gate code:", and below it "4471".
+ */
 export function sentenceOf(thread: string, text: string, at: Span): KeptWords {
   let start = at.start;
   while (!isBorder(text, start)) start -= 1;
@@ -29,6 +38,7 @@ export function sentenceOf(thread: string, text: string, at: Span): KeptWords {
   while (!isBorder(text, end)) end += 1;
   while (start < at.start && isGap(text[start])) start += 1;
   while (end > at.end && isGap(text[end - 1])) end -= 1;
+  if (start === at.start && /^[.,;:!?]*$/.test(text.slice(at.end, end))) start = lineBefore(text, start);
   return { thread, text: text.slice(start, end), start: at.start - start, end: at.end - start };
 }
 

@@ -177,7 +177,7 @@ export const SAID_OF_IT = wordSet(
 const TOPIC = wordSet(
   'management rotation complexity security safety hygiene fatigue reuse sharing theft leak leaks breach breaches entropy',
   'expiration expiry creation recovery storage verification confirmation validation authentication encryption awareness',
-  'guessing cracking spraying habit habits tip tips advice resets changes thing things stuff',
+  'guessing cracking spraying habit habits tip tips advice resets changes thing things stuff themed theme party event quiz game',
   'sicherheit änderung wechsel länge stärke verwaltung wiederherstellung weitergabe seguridad gestión delen beheer',
 );
 /** Whether the word after the name of a password makes it a subject. It has to go on after that word. */

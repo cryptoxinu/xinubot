@@ -41,6 +41,8 @@ export interface Outline {
   isSiteSaid?: boolean;
   hint: VaultHint;
   plain: Record<string, string>;
+  /** The item that these words put right: this is its next version, whatever else they say. */
+  corrects?: string;
 }
 /** What the transaction of a message writes for one item. It holds no value: those are in the envelope alone. */
 export interface SealedItem extends Outline {
@@ -111,6 +113,7 @@ function meant(o: Outline, there: readonly Candidate[]): Candidate | undefined {
   const { kind, hint, plain } = o;
   const title = o.title === '' ? undefined : o.title;
   const own = there.filter((c) => c.kind === kind);
+  if (o.corrects !== undefined) return own.find((c) => c.id === o.corrects);
   if (kind === 'login') {
     const place = o.isSiteSaid === true ? own.filter((c) => same(c.site, o.site)) : [];
     if (plain['user'] === undefined) return place.length === 1 ? place[0] : undefined;
@@ -154,7 +157,8 @@ export function knownFor(
   });
   const known = outlines.map((o, i) => {
     const first = named[i];
-    const others = there.filter((c) => !claimed.has(c.id) && c.isOpen && mayBe(o, c));
+    const isExact = first !== undefined && o.corrects !== undefined;
+    const others = isExact ? [] : there.filter((c) => !claimed.has(c.id) && c.isOpen && mayBe(o, c));
     const out: VaultKnown[] = [];
     let bytes = 0;
     for (const c of [...(first === undefined ? [] : [first]), ...others].slice(0, MOST_KNOWN)) {
@@ -165,7 +169,7 @@ export function knownFor(
       if (bytes > MOST_KNOWN_BYTES) break;
       out.push({
         ...{ envelope: parsed<VaultEnvelope>(v?.['envelope']), newest: c.newest },
-        named: c === first && (o.kind === 'login' || o.kind === 'wifi'),
+        named: c === first && (isExact || o.kind === 'login' || o.kind === 'wifi'),
         ...(c.isOpen ? { hostWrap: parsed<VaultWrap>(v?.['host_wrap']) } : {}),
       });
     }
@@ -310,11 +314,13 @@ export function noteTakes(
 
 const nothingThere = (): XinuError =>
   new XinuError('not_found', 'There is nothing left to undo here. It was undone or removed before.');
-/** Until L81 lets a device open an item, the words can only be typed again. */
-export const tooLate = (): XinuError =>
+/** Until L81 lets a device open an item, the words can only be typed again: in the chat, or in the file they stood in. */
+export const tooLate = (isInFile: boolean): XinuError =>
   new XinuError(
     'needs_device',
-    'The 10 minutes to undo this are over, and it stays in the vault. Send the words again and undo that.',
+    isInFile
+      ? 'The 10 minutes to undo this are over, and it stays in the vault. Open the file, write the words there again, and tap Undo on the new line within 10 minutes.'
+      : 'The 10 minutes to undo this are over, and it stays in the vault. Send the words again and undo that.',
   );
 
 /** What the helper needs to put a take back. */
@@ -322,19 +328,24 @@ export interface Take {
   item: string;
   version: number;
   said: string;
+  /** It was taken out of a file, and not out of a message or an answer. */
+  isInFile: boolean;
   envelope: VaultEnvelope;
 }
 export function readTake(r: Reader, item: string, source: Source, now: number): Take {
   const take = r
     .prepare(
-      `SELECT t.*, v.envelope FROM vault_takes t JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
+      `SELECT t.*, v.envelope,
+         EXISTS (SELECT 1 FROM vault_files f WHERE f.source = t.source AND f.item_id = t.item_id) AS in_file
+       FROM vault_takes t JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
        WHERE t.source = ? AND t.item_id = ?`,
     )
     .get([sourceId(source), item]);
   if (take === undefined) throw nothingThere();
-  if (Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate();
+  const isInFile = take['in_file'] === 1;
+  if (Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
   return {
-    ...{ item, version: Number(take['version']), said: String(take['said']) },
+    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile },
     envelope: parsed<VaultEnvelope>(take['envelope']),
   };
 }

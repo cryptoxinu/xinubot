@@ -150,7 +150,7 @@ function shopCards(list: readonly Token[]): Found[] {
 
 /** Numbers that name something and open nothing. */
 const PUBLIC =
-  /^(?:phone|telephone|mobile|cell|call|calls?|fax|whatsapp|text|po|purchase|contract|vertrag\p{L}*|contrato|contrat|contratto|batch|lot|version|build|order|tracking|booking|invoice|ticket|case|reference|ref|parcel|flight|model|part|article|item|isbn|telefon\p{L}*|handy\p{L}*|ruf\p{L}*|bestell\p{L}*|rechnungs\p{L}*|sendungs\p{L}*|auftrags\p{L}*|teléfono|móvil|pedido|factura|téléphone|portable|commande|facture|telefono|cellulare|ordine|fattura|telefone|encomenda|hotline|serial|street|house|room|page|line)$/u;
+  /^(?:phone|telephone|mobile|cell|call|calls?|fax|whatsapp|text|po|purchase|contract|confirmation|conf|hotel|reservation|bestätigungs\p{L}*|reservierungs\p{L}*|buchungs\p{L}*|confirmación|reserva|réservation|conferma|prenotazione|boekings\p{L}*|reserverings\p{L}*|vertrag\p{L}*|contrato|contrat|contratto|batch|lot|version|build|order|tracking|booking|invoice|ticket|case|reference|ref|parcel|flight|model|part|article|item|isbn|telefon\p{L}*|handy\p{L}*|ruf\p{L}*|bestell\p{L}*|rechnungs\p{L}*|sendungs\p{L}*|auftrags\p{L}*|teléfono|móvil|pedido|factura|téléphone|portable|commande|facture|telefono|cellulare|ordine|fattura|telefone|encomenda|hotline|serial|street|house|room|page|line)$/u;
 /** "My Ikea family number is 627598 0341 8820 112": a number that has a name, and is none of the public ones. */
 function namedNumbers(list: readonly Token[]): Found[] {
   const out: Found[] = [];
