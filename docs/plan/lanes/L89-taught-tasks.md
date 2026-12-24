@@ -43,7 +43,7 @@ Read on `build/next` and on the branches of the lanes in work. A builder checks 
 
 | Fact | Where | What it means here |
 |---|---|---|
-| L89a is in work: the reading of a sentence's home, the writer, the check of every name against his words, the receipt by code, the schema of `task.json` | `daemon/src/tasks/{route,schema,teach}/` on the branch of L89a | The later slices add folders beside these and change none of their shapes. An address he typed is bound today; the order of R-498 for a name is still to add (rule 7) |
+| L89a: the reading of a sentence's home, the writer, the check of every name against his words, the receipt by code, the schema of `task.json`, the inputs of a run, the list and the note | `daemon/src/tasks/{route,schema,teach,pick,inputs}/`, `XinuFeatures/Sources/Tasks/` | The later slices add folders beside these and change none of their shapes. An address he typed is bound; the rest of the order of R-498 (rule 7) comes with the port `taskPlaces`, which L89d answers |
 | Skills as folders, their index and `skill.load` | `daemon/src/skills/` (L27a, merged) | A task is one of these |
 | The capture pass and `onTeaching` | `daemon/src/memory/service.ts` on the branch of L12 | Rule 1 hangs on it |
 | Fetch, search, `robots`, the canonical address and the fixture web | `daemon/src/web/` (`robots.ts`, `address-record.ts`), `daemon/test/support/fixture-web.ts` (L16, merged) | Rules 51, 63 and the fake travel sites use them |
@@ -231,11 +231,11 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 
 | # | Rule |
 |---|---|
-| 1 | `route` runs on every owner turn, in the transaction of L12's audit row, from the items that `onTeaching` hands over and the classes `task` and `standing` of the phrase list. Each statement gets exactly one home of R-374. It reads only ranges whose `inputKind` is typed or spoken. |
-| 2 | A message whose device is `cli` or `node`, a run whose origin is not `owner`, a guest and a hosted person's message to another installation teach nothing: `route` returns no statement, and `skill.teach` answers `policy_blocked`. |
+| 1 | `route` runs on every owner turn, in the transaction of L12's audit row, from the items that `onTeaching` hands over and the classes `task` and `standing` of the phrase list. Each statement gets exactly one home of R-374. It reads only ranges whose `inputKind` is typed or spoken. To remove, rename or take back something has no home of its own: it goes to the home of the thing it touches, a task to the task, a rule to where the rule lives; where more than one could be meant, the bot asks which (`CHANGES.md`, entry 500). |
+| 2 | A message whose device is `cli` or `node`, a run whose origin is not `owner`, a guest and a hosted person's message to another installation teach nothing: `route` returns no statement, and `skill.teach` answers `policy_blocked`. In a chat that has read text from outside, `skill.teach` also needs words of the owner that say by themselves that they are to be kept: a page can talk a model into calling it (`CHANGES.md`, entry 504). |
 | 3 | In doubt between a taste and a rule the home is `memory`. A sentence that names a moment of asking ("whenever I ask", "when I say", "every time I want") never has `memory` as its only home. |
 | 4 | `bot_rule` appends one line to the bot's `corrections.md`, `all_bots_rule` one line to `owner/STANDING.md`, each as one commit of actor `owner`, in force from the next request, with the bot's "Done." and the quiet line "Rule changed · Undo". L12's `memory_file` proposal for the class `standing` is not raised once this sink is registered. Where the prefix of a running session is frozen, the new line is announced in the newest part until the next session, as L27's rule 4 does for the index. A file at its limit of characters takes no new line: the answer says that the list is full and opens it. |
-| 5 | A login, code or number in the sentence is the vault's (R-311): the writer sees the chip's title, never the value. |
+| 5 | A login, code or number in the sentence is the vault's (R-311): the writer sees the chip's title, never the value. One sentence may so have two results: the value goes into the vault, the task gets only a reference to it, and the value stands in no task file, memory row, log or prompt. "Exactly one home" of rule 1 is meant for each statement and not for the whole message (`CHANGES.md`, entry 501). |
 
 ### L89a: the writer
 
