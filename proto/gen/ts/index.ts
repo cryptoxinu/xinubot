@@ -638,6 +638,7 @@ export interface ProposalRecord {
   kind: ProposalKind;
   target: string;
   diff: string;
+  diffBlob?: Sha256;
   origin: Origin;
   source: Json;
   tainted: boolean;
@@ -666,7 +667,15 @@ export interface BotRecord {
   state: "active" | "archived" | "invalid";
   primary: boolean;
   spaces: Slug[];
-  look?: Json;
+  look?: BotLook;
+}
+
+/** By the names that the design gives them. One that a client does not know it draws as a plain shape. */
+export interface BotLook {
+  shape: string;
+  colour: string;
+  picture?: Sha256;
+  gone?: boolean;
 }
 
 /** read:<threadId>, unsent:<threadId> or roster. */
@@ -1109,6 +1118,7 @@ export interface SignInCard {
 export interface ProposalCard {
   proposalId: ProposalId;
   diff: string;
+  diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
 }
@@ -1563,6 +1573,7 @@ export interface ProposalResolveRequest {
 export interface ProposalResolveAnswer {
   proposal: ProposalRecord;
   commit?: string;
+  pendingId?: string;
 }
 
 /** All items are of one kind and count as one change (R-143). */
@@ -1576,6 +1587,7 @@ export interface PolicyPendingAnswer {
   diff: string;
   diffDigest: string;
   policyVersion: number;
+  inForce?: boolean;
   automations?: AutomationRef[];
 }
 
@@ -2620,6 +2632,73 @@ export interface BackupConfigureParams {
 export interface BackupKeepParams {
   set: string;
   keep: boolean;
+}
+
+/** A voice for messages to an audience; a channel of * is any. */
+export interface RecipeVoice {
+  space: string;
+  channel: string;
+  audience: string;
+  voice: string;
+}
+
+export interface RecipeLook {
+  shape: string;
+  colour: string;
+}
+
+export interface RecipeProfile {
+  name: string;
+  role?: string;
+  look?: RecipeLook;
+  soul: string;
+  voices?: RecipeVoice[];
+}
+
+export interface RecipeNote {
+  name: string;
+  text: string;
+}
+
+export interface RecipeMemory {
+  core: string;
+  notes: RecipeNote[];
+}
+
+export interface RecipeFile {
+  path: string;
+  text: string;
+}
+
+export interface RecipeSkill {
+  name: string;
+  files: RecipeFile[];
+}
+
+export interface RecipeAutomation {
+  slug: string;
+  automation: JsonObject;
+  files?: RecipeFile[];
+}
+
+/** Where the owner can find it. An import fetches nothing. */
+export interface RecipePlugin {
+  name: string;
+  source: string;
+  commit?: string;
+}
+
+/** A bot as one file, without a secret, an account or a permission. */
+export interface BotRecipe {
+  schemaVersion: number;
+  exportedAt?: number;
+  profile: RecipeProfile;
+  memory: RecipeMemory;
+  skills: RecipeSkill[];
+  automations: RecipeAutomation[];
+  plugins: RecipePlugin[];
+  gettingStarted: string;
+  tools?: string[];
 }
 
 export type EventFrame =

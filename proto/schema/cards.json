@@ -381,6 +381,7 @@
       "properties": {
         "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
         "diff": { "type": "string" },
+        "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "contradicts": { "type": "string" },
         "oneLine": { "type": "string" }
       }
