@@ -22,6 +22,8 @@ export function tempRoot(t: TestContext): string {
 export const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 /** A device that a test only has to name. */
 export const DEVICE = 'dev_01JZ0000000000000000000000';
+/** A card that a test only has to name. */
+export const CARD = 'crd_01JZ0000000000000000000000';
 export const typed = (text: string): MessageBlock[] => [{ type: 'text', text, inputKind: 'typed' }];
 
 export interface TempStore {

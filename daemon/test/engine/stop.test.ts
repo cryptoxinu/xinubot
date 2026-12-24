@@ -15,11 +15,11 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { race, reasonOf } from '../support/race.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { CARD, DEVICE, codeIs } from '../support/temp-store.ts';
 
 /** A pause as the owner sees it: two seconds at the most. */
 async function pause(x: EngineTest): Promise<void> {
-  const paused = x.e.pause('dev');
+  const paused = x.e.pause(DEVICE);
   await x.clock.advance(2000);
   await paused;
 }
@@ -41,7 +41,7 @@ test('race.pause_dispatch', async (t) => {
       await race(
         point,
         () => x.send(w.ctx, a.id),
-        () => pauses.push(x.e.pause('dev')),
+        () => pauses.push(x.e.pause(DEVICE)),
       );
       assert.ok(w.ctx.signal.aborted);
       await w.end();
@@ -56,7 +56,7 @@ test('race.pause_dispatch', async (t) => {
       const waiting = x.say(x.thread(), 'Are you there?');
       await rest();
       assert.equal(x.run(waiting).state, 'queued');
-      await x.e.resume('dev');
+      await x.e.resume(DEVICE);
       await x.clock.advance(60_000);
       assert.equal(x.run(waiting).state, 'succeeded');
       assert.equal(x.service.done.length, effects);
@@ -77,7 +77,7 @@ test('pause.barrier', async (t) => {
     assert.equal(x.run(w.run.id).state, 'outcome_unknown');
     await x.clock.advance(60_000);
     assert.equal(x.service.looks, looks, 'look-ups wait while paused');
-    await x.e.resume('dev');
+    await x.e.resume(DEVICE);
     await rest();
     assert.equal(x.state(a.id), 'confirmed');
     assert.equal(x.service.done.length, 1);
@@ -102,10 +102,10 @@ test('pause.barrier', async (t) => {
     x.tx((tx) => x.e.states.supersede(tx, action.id, 'undone'));
     assert.deepEqual(x.service.done, []);
     assert.deepEqual(x.events('system.paused').length, 1);
-    await x.e.pause('dev');
+    await x.e.pause(DEVICE);
     assert.deepEqual(x.events('system.paused').length, 1);
-    await x.e.resume('dev');
-    await x.e.resume('dev');
+    await x.e.resume(DEVICE);
+    await x.e.resume(DEVICE);
     assert.deepEqual(x.events('system.resumed').length, 1);
     assert.deepEqual(
       x.audit.entries.map((e) => e.kind),
@@ -116,11 +116,11 @@ test('pause.barrier', async (t) => {
 
 test('pause.one_transaction', async (t) => {
   const op = (clientOpId: string) =>
-    ({ deviceId: 'dev', clientOpId, route: 'POST /pause', bodyDigest: 'd' }) as const;
+    ({ deviceId: DEVICE, clientOpId, route: 'POST /pause', bodyDigest: 'd' }) as const;
   /** As the gateway does it: the switch and the answer of the operation in one transaction. */
   const turn = (x: EngineTest, on: boolean, id: string, fails = false): { repeated: boolean } =>
     x.store.runOp(op(id), (tx) => {
-      x.e.pauseSwitch.write(tx, on, 'dev');
+      x.e.pauseSwitch.write(tx, on, DEVICE);
       if (fails) throw new Error('on purpose');
       return { status: 200, response: { paused: on } };
     });
@@ -193,12 +193,12 @@ test('pause.one_transaction', async (t) => {
       if (events.some((e) => e.type === 'system.resumed')) seen.push(x.e.barrier);
     });
     x.tx((tx) => {
-      x.e.pauseSwitch.write(tx, false, 'dev');
+      x.e.pauseSwitch.write(tx, false, DEVICE);
       seen.push(x.e.barrier);
     });
     assert.deepEqual(seen, [true, false]);
     // It stands so already: nothing is written.
-    x.tx((tx) => x.e.pauseSwitch.write(tx, false, 'dev'));
+    x.tx((tx) => x.e.pauseSwitch.write(tx, false, DEVICE));
     assert.deepEqual(stands(x), ['0', false, 1, 1]);
   });
   await t.test('a part of a transaction that is taken back', async (t) => {
@@ -206,7 +206,7 @@ test('pause.one_transaction', async (t) => {
     x.tx((tx) => {
       assert.throws(() =>
         tx.savepoint(() => {
-          x.e.pauseSwitch.write(tx, true, 'dev');
+          x.e.pauseSwitch.write(tx, true, DEVICE);
           throw new Error('on purpose');
         }),
       );
@@ -233,7 +233,7 @@ test('pause.one_transaction', async (t) => {
     x.e.signals.decided(action.id);
     await x.clock.advance(10);
     await until('it is out', () => x.service.done.length === 1);
-    const both = Promise.all([x.e.pause('dev'), x.e.pause('dev')]);
+    const both = Promise.all([x.e.pause(DEVICE), x.e.pause(DEVICE)]);
     await x.clock.advance(2000);
     await both;
     assert.equal(x.state(action.id), 'unconfirmed');
@@ -336,7 +336,7 @@ test('stop_words.table', async (t) => {
       const w = await atWork(x);
       const until = x.clock.now() + 60_000;
       assert.equal(
-        (await w.end({ state: 'needs_owner', needs: 'question', ref: 'crd_1', until })).state,
+        (await w.end({ state: 'needs_owner', needs: 'question', ref: CARD, until })).state,
         'needs_owner',
       );
       x.say(w.run.threadId, word);
@@ -351,7 +351,7 @@ test('stop_words.table', async (t) => {
     x.tx((tx) =>
       tx.acceptOwnerMessage({
         ...{
-          deviceId: 'dev',
+          deviceId: DEVICE,
           clientOpId: 'stop',
           threadId: w.run.threadId,
           blocks: say('stop'),

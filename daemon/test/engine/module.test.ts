@@ -5,7 +5,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { rest } from '../support/engine-start.ts';
 import { fakeEngine } from '../support/fake-engine.ts';
 import { type FakeStart, fakeStart } from '../support/fake-start.ts';
-import { NO_LABELS, typed } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS, typed } from '../support/temp-store.ts';
 
 const events = (f: FakeStart): string[] =>
   (f.store?.readEvents({ after: 0, limit: 100 }) ?? []).map((e) => e.type);
@@ -24,7 +24,7 @@ test('module.reachable', async (t) => {
       `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
        VALUES (?, 'primary', 'work', 'A thread', 1, ?, '[]', 0)`,
     ).run([threadId, JSON.stringify(NO_LABELS)]);
-    return tx.acceptOwnerMessage({ deviceId: 'dev', clientOpId: 'one', threadId, blocks: typed('Hello') });
+    return tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId: 'one', threadId, blocks: typed('Hello') });
   });
   host.port('engine').notify(threadId);
   await rest();
@@ -39,14 +39,14 @@ test('fake_engine.pause', async (t) => {
   const e = fakeEngine();
   await f.start([e.module]);
   assert.equal(e.busy.size, 3);
-  const paused = e.pause('dev');
+  const paused = e.pause(DEVICE);
   await f.clock.advance(2000);
   await paused;
   assert.deepEqual([e.busy.size, e.paused], [0, true]);
   f.abandon();
   await f.start([e.module]);
   assert.deepEqual([e.busy.size, e.paused], [0, true]);
-  await e.resume('dev');
+  await e.resume(DEVICE);
   assert.deepEqual([e.busy.size, e.paused], [0, false]);
   assert.deepEqual(events(f), ['system.paused', 'system.resumed']);
 });

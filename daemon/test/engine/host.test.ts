@@ -14,7 +14,7 @@ import {
   rest,
 } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
 
 const MB = 1024 ** 2;
 const MINUTE = 60_000;
@@ -187,7 +187,7 @@ test('jobs.registry', async (t) => {
   // Missed while the daemon was down: once after the start, also while paused.
   ran.length = 0;
   x.e.queue.close();
-  const paused = x.e.pause('dev');
+  const paused = x.e.pause(DEVICE);
   await x.clock.advance(2000);
   await paused;
   x.e.wakes.close();

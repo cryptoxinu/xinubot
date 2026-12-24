@@ -19,7 +19,7 @@ import {
 } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { at } from '../support/race.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { CARD, DEVICE, NO_LABELS } from '../support/temp-store.ts';
 
 const HOUR = 60 * 60_000;
 const waitFor = (x: EngineTest, needs: string, ref: string, ms = HOUR): RunOutcome =>
@@ -109,7 +109,7 @@ test('wait.paths', async (t) => {
   await t.test('a restart, then one resume for the answer', async (t) => {
     const x = await engineStart(t);
     const w = await atWork(x);
-    await w.end(waitFor(x, 'question', 'crd_1'));
+    await w.end(waitFor(x, 'question', CARD));
     const lease = (): unknown =>
       x.store.readTx((r) =>
         r.prepare('SELECT lease_owner, lease_until FROM runs WHERE id = ?').get([w.run.id]),
@@ -146,7 +146,7 @@ test('wait.paths', async (t) => {
       }),
     );
     await w.end(waitFor(x, 'question', card));
-    x.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: 'dev' }));
+    x.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: DEVICE }));
     await rest();
     assert.deepEqual(resumedBy(x), [null, 'answer']);
     assert.equal(x.run(w.run.id).state, 'succeeded');
@@ -219,7 +219,7 @@ test('wait.paths', async (t) => {
   await t.test('the time it waits does not count', async (t) => {
     const x = await engineStart(t);
     const w = await atWork(x);
-    await w.end(waitFor(x, 'question', 'crd_1', 5 * HOUR));
+    await w.end(waitFor(x, 'question', CARD, 5 * HOUR));
     await x.clock.advance(4 * HOUR);
     const again = await atWork(x, () => x.say(w.run.threadId, 'At noon'));
     await x.clock.advance(29 * 60_000);
@@ -231,7 +231,7 @@ test('wait.paths', async (t) => {
   });
   await t.test('a worker that never reads what ended its wait', async (t) => {
     const x = await engineStart(t);
-    x.worker.usual = () => waitFor(x, 'question', 'crd_1');
+    x.worker.usual = () => waitFor(x, 'question', CARD);
     const run = x.say(x.thread(), 'Hello');
     await rest();
     assert.deepEqual([x.run(run).state, x.run(run).stateReason], ['failed', 'inputs_unread']);
@@ -279,7 +279,7 @@ test('wait.draft_review', async (t) => {
             tx.append({
               type: 'draft.changed',
               threadId: w.run.threadId,
-              payload: { draftId, cardId: 'crd', rev: 2, state, editedAt: 0 },
+              payload: { draftId, cardId: CARD, rev: 2, state, editedAt: 0 },
             });
           });
         if (moment === 'while it waits') end();
@@ -336,7 +336,7 @@ test('race.wait_answer', async (t) => {
       return [waitFor(x, 'child', child.run.id), () => void child.end()];
     },
     owner_message: (x, w) =>
-      Promise.resolve([waitFor(x, 'question', 'crd_1'), () => void x.say(w.run.threadId, 'At noon')]),
+      Promise.resolve([waitFor(x, 'question', CARD), () => void x.say(w.run.threadId, 'At noon')]),
   };
   for (const [by, make] of Object.entries(cases))
     for (const point of ['before_wait_commit', 'after_wait_commit', 'long before'])
