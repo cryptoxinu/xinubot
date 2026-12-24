@@ -1,4 +1,4 @@
-import type { Json, Labels, MessageRecord, SnapshotRun, ThreadRecord } from '@xinu/proto';
+import type { Json, Labels, MessageRecord, ProposalRecord, SnapshotRun, ThreadRecord } from '@xinu/proto';
 import type { Row } from '../store/index.ts';
 
 const maybe = <K extends string>(name: K, v: unknown): Record<K, never> | object =>
@@ -33,4 +33,14 @@ export const snapshotRun = (r: Row): SnapshotRun => ({
     ...maybe('reason', r['state_reason']),
     ...maybe('needs', r['needs']),
   },
+});
+
+export const proposalRecord = (r: Row): ProposalRecord => ({
+  ...{ id: String(r['id']), kind: r['kind'] as ProposalRecord['kind'], target: String(r['target']) },
+  ...{ diff: String(r['diff']), origin: r['origin'] as ProposalRecord['origin'] },
+  ...{ source: parsed(r['source']) as Json, tainted: r['tainted'] === 1 },
+  ...{ state: r['state'] as ProposalRecord['state'], createdAt: Number(r['created_at']) },
+  ...maybe('diffBlob', r['diff_blob']),
+  ...maybe('contradicts', r['contradicts']),
+  ...maybe('decidedBy', r['decided_by']),
 });

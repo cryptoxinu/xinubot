@@ -773,12 +773,14 @@ public struct SignInCard: Codable, Sendable, Equatable {
 public struct ProposalCard: Codable, Sendable, Equatable {
   public var proposalId: ProposalId
   public var diff: String
+  public var diffBlob: Sha256?
   public var contradicts: String?
   public var oneLine: String?
 
-  public init(proposalId: ProposalId, diff: String, contradicts: String? = nil, oneLine: String? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil) {
     self.proposalId = proposalId
     self.diff = diff
+    self.diffBlob = diffBlob
     self.contradicts = contradicts
     self.oneLine = oneLine
   }

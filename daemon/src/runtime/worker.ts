@@ -8,6 +8,7 @@ import type { IdPrefix } from '../ids.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
@@ -227,12 +228,16 @@ export class Worker implements RunWorker {
     const { id: runId, threadId, bot, space } = ctx.run;
     // The blobs of the old one can go at any time before the new one stands.
     const old = reason === 'new' ? null : await this.#before(ctx.run, before);
-    const prefix = await sessions.build(bot, space);
+    const { prefix, labels: fixed } = await sessions.build(bot, space);
     const opening = old === null ? null : await openingAfter(this.#p, { threadId, runId, ...old });
-    const carried = opening === null ? labels.read(threadId).labels : labelsOf(opening.entries);
+    const carried = unionLabels(
+      opening === null ? labels.read(threadId).labels : labelsOf(opening.entries),
+      fixed,
+    );
     let session: Session | null = null;
     ctx.commit((t) => {
       if (opening !== null) labels.startSession(t, threadId, carried);
+      labels.add(t, threadId, fixed, '');
       session = sessions.open(t, {
         ...{ threadId, reason: old?.gone === true ? 'purge' : reason, prefix, labels: carried },
         ...(opening === null ? {} : { opening }),
