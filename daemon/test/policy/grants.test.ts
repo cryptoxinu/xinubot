@@ -204,7 +204,7 @@ test('grants.renewal', async (t) => {
     const { p } = await start(t);
     grantFor(p, send(reply(p.mail)), { notAfter: p.clock.now() + DAY });
     await renew();
-    const { cardAnswers } = await import('../../src/policy/gateway-ports.ts');
+    const { cardAnswers } = await import('../../src/gateway/ports.ts');
     const id = card(p)?.id ?? '';
     p.tx((t) => {
       const answer = cardAnswers.get('grant_renewal');

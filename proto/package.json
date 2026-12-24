@@ -8,7 +8,10 @@
     ".": "./gen/ts/index.ts",
     "./received": "./gen/ts/received.ts",
     "./validators": "./gen/ts/validators.ts",
+    "./checks": "./gen/ts/checks.ts",
     "./signing": "./src/signing.ts",
+    "./keys": "./src/keys.ts",
+    "./wire": "./src/wire.ts",
     "./decode": "./src/decode.ts",
     "./stop-words": "./src/stop-words.ts",
     "./store.json": "./schema/store.json"

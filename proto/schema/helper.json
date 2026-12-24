@@ -144,12 +144,20 @@
       "required": ["deleted"],
       "properties": { "deleted": { "type": "boolean" } }
     },
+    "PairingId": {
+      "description": "Names one attempt to pair, by a code or by an offer. A device can have several.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "maxLength": 64,
+      "examples": ["0b9f6c1e-5a43-4d7b-9a55-3f6f0c1d2e4a"]
+    },
     "PairPurpose": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "request", "deviceId", "daemonPub"],
+      "required": ["kind", "pairingId", "request", "deviceId", "daemonPub"],
       "properties": {
         "kind": { "const": "pair" },
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "request": { "$ref": "routes.json#/$defs/SignedPairing" },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "daemonPub": { "type": "string", "maxLength": 128 }
@@ -848,25 +856,37 @@
     "PairingBegun": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["code", "qr", "expiresAt"],
+      "required": ["pairingId", "code", "qr", "expiresAt"],
       "properties": {
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "code": { "type": "string" },
         "qr": { "type": "string" },
         "expiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "PauseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expectedBackAt": {
+          "description": "When the Mac is expected back, where the pause comes before a planned stop.",
+          "$ref": "common.json#/$defs/Millis"
+        }
+      }
+    },
     "PairingCancelParams": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+      "required": ["pairingId"],
+      "properties": { "pairingId": { "$ref": "#/$defs/PairingId" } }
     },
     "PairingConfirmParams": {
       "description": "For an offer, no hostTag means that the owner declined.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId"],
+      "required": ["pairingId"],
       "properties": {
-        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "keyId": { "type": "string", "maxLength": 128 },
         "hostTag": { "type": "string", "maxLength": 128 }
       }
@@ -886,8 +906,9 @@
     "PairingOpened": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId", "daemonPub", "sixDigits", "expiresAt"],
+      "required": ["pairingId", "deviceId", "daemonPub", "sixDigits", "expiresAt"],
       "properties": {
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "daemonPub": { "type": "string" },
         "sixDigits": { "type": "string" },
@@ -927,7 +948,8 @@
         "port": { "type": "integer", "minimum": 0 },
         "paused": { "type": "boolean" },
         "epoch": { "type": "integer", "minimum": 0 },
-        "counts": { "$ref": "common.json#/$defs/JsonObject" }
+        "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "components": { "type": "array", "items": { "$ref": "routes.json#/$defs/HealthComponent" } }
       }
     },
     "DeviceParams": {
@@ -973,334 +995,404 @@
   "methods": {
     "system.health": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/HealthParams" },
       "result": { "$ref": "#/$defs/HealthResult" }
     },
     "system.session_state": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/SessionState" }
     },
     "system.keep_awake": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/KeepAwakeParams" },
       "result": { "$ref": "#/$defs/KeepAwakeResult" }
     },
     "system.notify": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/NotifyParams" },
       "result": { "$ref": "#/$defs/NotifyResult" }
     },
     "system.secret_get": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/SecretName" },
       "result": { "$ref": "#/$defs/SecretValue" }
     },
     "system.secret_put": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/SecretPutParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
     },
     "system.secret_store": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/SecretStoreParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
     },
     "system.secret_delete": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/SecretName" },
       "result": { "$ref": "#/$defs/DeletedResult" }
     },
     "system.local_auth": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/LocalAuthParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.pairing_cancel": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PairingCancelParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.device_revoked": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/DeviceRevokedParams" },
       "result": { "$ref": "#/$defs/DeviceRevokedResult" }
     },
     "system.key_retired": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/KeyRetiredParams" },
       "result": { "$ref": "#/$defs/KeyRetiredResult" }
     },
     "system.grant_revoked": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/GrantRevokedParams" },
       "result": { "$ref": "#/$defs/GrantRevokedResult" }
     },
     "system.device_enrol": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/DeviceEnrolParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
     },
     "cred.account_list": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/CredentialList" }
     },
     "cred.release_for_fill": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/SignedParams" },
       "result": { "$ref": "#/$defs/FillResult" }
     },
     "cred.otp_latest": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/CodeParams" },
       "result": { "$ref": "#/$defs/CodeResult" }
     },
-    "cred.vault_sync": { "from": "daemon", "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "cred.vault_sync": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
     "apple.messages.search": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/TextSearchParams" },
       "result": { "$ref": "#/$defs/TextMessages" }
     },
     "apple.messages.history": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/TextHistoryParams" },
       "result": { "$ref": "#/$defs/TextMessages" }
     },
     "apple.messages.new_since": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/TextNewParams" },
       "result": { "$ref": "#/$defs/TextNewResult" }
     },
     "apple.messages.send": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/SignedParams" },
       "result": { "$ref": "entities.json#/$defs/Receipt" }
     },
     "apple.calendar.list": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/CalendarListParams" },
       "result": { "$ref": "#/$defs/EventsResult" }
     },
     "apple.calendar.get": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/CalendarGetParams" },
       "result": { "x-json": true }
     },
     "apple.calendar.create": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/CalendarCreateParams" },
       "result": { "x-json": true }
     },
     "apple.calendar.update": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/CalendarUpdateParams" },
       "result": { "x-json": true }
     },
     "apple.calendar.delete": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/CalendarDeleteParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "apple.calendar.changes_since": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/CursorParams" },
       "result": { "$ref": "#/$defs/ChangesResult" }
     },
     "apple.reminders.list": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/ReminderListParams" },
       "result": { "$ref": "#/$defs/RemindersResult" }
     },
-    "apple.reminders.get": { "from": "daemon", "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.reminders.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
     "apple.reminders.create": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/ReminderCreateParams" },
       "result": { "x-json": true }
     },
     "apple.reminders.update": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/ReminderUpdateParams" },
       "result": { "x-json": true }
     },
     "apple.reminders.changes_since": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/CursorParams" },
       "result": { "$ref": "#/$defs/ChangesResult" }
     },
     "apple.contacts.search": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/ContactSearchParams" },
       "result": { "$ref": "#/$defs/ContactsResult" }
     },
     "apple.contacts.get": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/IdParams" },
       "result": { "$ref": "#/$defs/ContactCard" }
     },
     "apple.notes.list": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/NoteListParams" },
       "result": { "$ref": "#/$defs/NotesResult" }
     },
-    "apple.notes.get": { "from": "daemon", "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
-    "apple.notes.create": { "from": "daemon", "params": { "$ref": "#/$defs/NoteCreateParams" }, "result": { "x-json": true } },
-    "apple.notes.append": { "from": "daemon", "params": { "$ref": "#/$defs/NoteAppendParams" }, "result": { "x-json": true } },
+    "apple.notes.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.notes.create": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteCreateParams" }, "result": { "x-json": true } },
+    "apple.notes.append": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteAppendParams" }, "result": { "x-json": true } },
     "files.stat": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/FileStatParams" },
       "result": { "$ref": "#/$defs/FileStat" }
     },
     "files.list": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/FileListParams" },
       "result": { "$ref": "#/$defs/FileListResult" }
     },
     "files.read": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/FileReadParams" },
       "result": { "$ref": "#/$defs/FileReadResult" }
     },
     "files.write": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/FileWriteParams" },
       "result": { "$ref": "#/$defs/FileWriteResult" }
     },
     "files.move": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/FileMoveParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "files.trash": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/FileStatParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "desktop.observe": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/DesktopObserveParams" },
       "result": { "x-json": true }
     },
-    "desktop.act": { "from": "daemon", "params": { "$ref": "#/$defs/DesktopActParams" }, "result": { "x-json": true } },
-    "desktop.apps": { "from": "daemon", "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "desktop.act": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/DesktopActParams" }, "result": { "x-json": true } },
+    "desktop.apps": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
     "desktop.windows": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/DesktopWindowsParams" },
       "result": { "x-json": true }
     },
     "desktop.cursor": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/DesktopCursorParams" },
       "result": { "$ref": "#/$defs/DesktopCursorResult" }
     },
     "desktop.takeover_state": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/LeaseParams" },
       "result": { "$ref": "#/$defs/TakeoverState" }
     },
     "desktop.stop": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/DesktopStopParams" },
       "result": { "$ref": "#/$defs/DesktopStopResult" }
     },
     "backup.stat": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/BackupStat" }
     },
     "backup.list": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/BackupListParams" },
       "result": { "$ref": "#/$defs/BackupFiles" }
     },
     "backup.put": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/BackupName" },
       "result": { "$ref": "#/$defs/BackupStored" }
     },
     "backup.get": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/BackupName" },
       "result": { "$ref": "#/$defs/BackupStored" }
     },
     "backup.remove": {
       "from": "daemon",
+      "changes": true,
       "params": { "$ref": "#/$defs/BackupName" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "node.hello": {
       "from": "node",
+      "changes": true,
       "params": { "$ref": "#/$defs/NodeHelloParams" },
       "result": { "$ref": "#/$defs/NodeHelloResult" }
     },
     "node.capabilities": {
       "from": "daemon",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/NodeCapabilities" }
     },
     "daemon.status": {
       "from": "helper",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/DaemonStatus" }
     },
     "daemon.pairing_begin": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/PairingBegun" }
     },
     "daemon.pairing_cancel": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/PairingCancelParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.pairing_confirm": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/PairingConfirmParams" },
       "result": { "$ref": "#/$defs/PairingConfirmed" }
     },
     "daemon.pairing_offer": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/PairingOfferParams" },
       "result": { "$ref": "#/$defs/PairingOpened" }
     },
     "daemon.oauth_start": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/HostOAuthStartParams" },
       "result": { "$ref": "routes.json#/$defs/OAuthStart" }
     },
     "daemon.oauth_finish": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/HostOAuthFinishParams" },
       "result": { "$ref": "routes.json#/$defs/SignInAnswer" }
     },
-    "daemon.pause": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
-    "daemon.resume": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.pause": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/PauseParams" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.resume": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
     "daemon.device_list": {
       "from": "helper",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "routes.json#/$defs/DevicesAnswer" }
     },
     "daemon.device_revoke": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/DeviceParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.loss_list": {
       "from": "helper",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/LossList" }
     },
     "daemon.backup_configure": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/BackupConfigureParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.backup_status": {
       "from": "helper",
+      "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "routes.json#/$defs/BackupStatus" }
     },
     "daemon.backup_keep": {
       "from": "helper",
+      "changes": true,
       "params": { "$ref": "#/$defs/BackupKeepParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
-    "daemon.restore_status": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
-    "daemon.shutdown": { "from": "helper", "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
+    "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "daemon.shutdown": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
   }
 }

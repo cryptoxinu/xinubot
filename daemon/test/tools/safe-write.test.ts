@@ -190,6 +190,7 @@ test('search.endless_pattern', async (t) => {
   // Its clock is ahead, so that nobody waits the 5 seconds.
   const clock = {
     now: () => systemClock.now(),
+    elapsed: () => systemClock.elapsed(),
     setTimer: (ms: number, fn: () => void) => systemClock.setTimer(ms / 20, fn),
   };
   const o = { clock, mayEnter: () => true, signal: NEVER };

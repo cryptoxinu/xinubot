@@ -40,6 +40,7 @@ Agree on these before the first host step.
 | Q7 | Can one tab be watched and controlled from the phone? | `live_view` |
 | Q8 | How does a page open in an empty context beside a space's profile, with none of its cookies? | `empty_context` |
 | Q9 | Can the identity a site shows be read before anything else on it? | `identity` |
+| Q11 | Do pages render, and can they be driven and captured, in the bot's own standard account while another account is at the screen, then locked, then after a restart and its login? A visible Chrome included. Unknown: reports conflict and Apple's pages do not settle it | `drive` in those states |
 | Q10 | Does a five-second check catch a Chrome update that breaks the control? | `update_check` |
 | Q11 | Does all of this hold when Chrome runs in the installation's own standard account (R-260), signed in behind the lock, while another account is at the screen? Four parts: the pages render and can be driven; a screenshot and a live-view frame are not blank; the profile and the Chrome program are reached by that account alone; the same after a restart and that account's sign-in | `other_session` |
 
@@ -111,7 +112,8 @@ and facts for L17. Raw readings of the host (load, disk, memory series, timings)
 8. Fixture pages: text and links, a long list, a form, a canvas, an animation with a frame counter, timers, a video, a
    page that opens pop-ups, a mock challenge.
 9. **State matrix.** Unlocked with the lid open; locked with the lid open; locked with the lid closed; locked for over
-   60 minutes; locked while other jobs load the machine. In each, the drive test opens every fixture and three ordinary
+   60 minutes; locked while other jobs load the machine; the bot's account behind another one at the screen, and that one
+   locked. In each, the drive test opens every fixture and three ordinary
    public pages, takes a snapshot, clicks, types, scrolls, submits the fixture form and takes a screenshot.
 10. **Snapshots.** Use `page.ariaSnapshot({ mode: 'ai' })` and `page.getByRef()`. Act on a current reference, then on
     one from an older snapshot after the page changed. The second must fail cleanly and touch nothing.

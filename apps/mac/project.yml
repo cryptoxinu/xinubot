@@ -4,29 +4,73 @@ options:
   bundleIdPrefix: dev.example.xinubot
   deploymentTarget:
     macOS: '27.0'
+configFiles:
+  Debug: Config/Identity.xcconfig
+  Release: Config/Identity.xcconfig
 settings:
   base:
     SWIFT_VERSION: '6.0'
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: 0.0.0
+    CURRENT_PROJECT_VERSION: 1
+packages:
+  XinuProtocol:
+    path: ../shared/Packages/XinuProtocol
+  HelperCore:
+    path: Packages/HelperCore
+  DaemonHost:
+    path: Packages/DaemonHost
 targets:
   XinuHost:
     type: application
     platform: macOS
-    sources: [Sources]
+    sources: [App]
+    dependencies:
+      - package: HelperCore
+      - package: DaemonHost
+      - package: XinuProtocol
+      - target: XinuStop
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.host
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_HOST_ID)
         PRODUCT_NAME: Xinu Host
         PRODUCT_MODULE_NAME: XinuHost
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_FILE: Config/Info.plist
+        ENABLE_HARDENED_RUNTIME: YES
+    postBuildScripts:
+      # The job of launchd carries the names of this build. tools/src/host-app.ts signs a build for use.
+      - name: Write the login item
+        script: |
+          sed -e "s/@XINU_AGENT_LABEL@/$XINU_AGENT_LABEL/" -e "s/@XINU_HOST_ID@/$XINU_HOST_ID/" \
+            -e "s/@XINU_OFFER_SERVICE@/$XINU_OFFER_SERVICE/" "$SCRIPT_INPUT_FILE_0" > "$SCRIPT_OUTPUT_FILE_0"
+        inputFiles: [$(SRCROOT)/LaunchAgents/agent.plist.in]
+        outputFiles: ['$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/agent.plist']
+  XinuStop:
+    type: tool
+    platform: macOS
+    sources: [StopTool]
+    dependencies:
+      - package: HelperCore
+      - package: DaemonHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).stop
+        PRODUCT_NAME: xinu-stop
+        PRODUCT_MODULE_NAME: XinuStop
         ENABLE_HARDENED_RUNTIME: YES
   XinuHostTests:
     type: bundle.unit-test
     platform: macOS
     sources: [Tests]
-    dependencies: [target: XinuHost]
+    dependencies:
+      - target: XinuHost
+      - package: HelperCore
+        product: HelperTestSupport
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.host.tests
@@ -39,4 +83,8 @@ schemes:
       targets:
         XinuHost: all
     test:
-      targets: [XinuHostTests]
+      targets:
+        - XinuHostTests
+        - package: HelperCore/HelperCoreTests
+        - package: DaemonHost/DaemonHostTests
+        - package: XinuProtocol/XinuProtocolTests

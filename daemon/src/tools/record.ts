@@ -1,15 +1,19 @@
 import type { Json, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import type { RunContext } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
 import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused } from './outcome.ts';
 import { type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Called, LabelStore, Operation, ToolWait } from './types.ts';
+
+FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
 
 /** A call on its way, with its step. */
 export interface At {
@@ -50,14 +54,9 @@ export class StepRecords {
   }
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
-  pend(at: At, wait?: ToolWait): void {
-    const value = {
-      ...this.of(at),
-      ...(wait === undefined ? {} : { wait }),
-      ...(at.late === undefined ? {} : { late: at.late }),
-    };
+  pend(at: At): void {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
-    at.ctx.commit((t) => this.replace(t, at, value, labels));
+    at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
   }
   replace(t: Tx, at: At, value: StoredCall, labels: Labels): void {
     const blob = jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels });
@@ -68,15 +67,25 @@ export class StepRecords {
     at.blob = blob.sha256;
   }
 
-  /** An action that waits is known by its step, which was noted before it was proposed. */
-  park(at: At, out: Outcome, wait: ToolWait): Called {
-    if (out.ours !== true) this.pend(at, wait);
-    return { ...out, wait, stepId: at.stepId };
+  /** Keeps what a tool waits for, with the labels of what it has brought. A second time changes nothing. */
+  park(at: At, op: Operation | null, given: Outcome, wait: ToolWait): Called {
+    // An action that waits is known by its step, which was noted before it was proposed.
+    if (given.ours === true) return { ...given, wait, stepId: at.stepId };
+    const { out, flags } = this.#cleaned(at, op, given);
+    const { labels } = this.#p.labels.read(at.ctx.run.threadId);
+    const value = { ...this.of(at), wait, ...lateOf(at) };
+    FAULT: fault('before_park_commit');
+    at.ctx.commit((t) => {
+      this.replace(t, at, value, unionLabels(labels, flags));
+      this.#mark(t, at, flags);
+    });
+    FAULT: fault('after_park_commit');
+    return { ...called(at.stepId, { ...out, isError: out.isError === true, labels: flags }), wait };
   }
 
-  /** Takes the secrets out, cuts what is long, and keeps it with its labels before the model sees it (rules 21 to 23). */
-  close(at: At, op: Operation | null, given: Outcome): Called {
-    const { blobs, labels, log, redactor } = this.#p;
+  /** Without secrets, and with the labels that it has (rules 21 to 23). */
+  #cleaned(at: At, op: Operation | null, given: Outcome): { out: Outcome; flags: Labels } {
+    const { log, redactor } = this.#p;
     let out = given;
     try {
       const { value } = redactor().redactJson(out.content, 'store');
@@ -85,7 +94,18 @@ export class StepRecords {
       log().error('tools.redact', e, { step: at.stepId });
       out = refused('tool_failed', 'the result could not be checked for secrets, so it was dropped');
     }
-    const flags = out.ours === true || op === null ? NONE : resultLabels(op, out, at.name);
+    return { out, flags: out.ours === true || op === null ? NONE : resultLabels(op, out, at.name) };
+  }
+
+  #mark(t: Tx, at: At, flags: Labels): void {
+    t.prepare('UPDATE steps SET labels = ? WHERE id = ?').run([JSON.stringify(flags), at.stepId]);
+    this.#p.labels.add(t, at.ctx.run.threadId, flags, at.stepId);
+  }
+
+  /** Cuts what is long, and keeps the result with its labels before the model sees it (rules 21 to 23). */
+  close(at: At, op: Operation | null, given: Outcome): Called {
+    const { blobs } = this.#p;
+    const { out, flags } = this.#cleaned(at, op, given);
     const origin = (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin;
     const long =
       textLength(out.content) > MAX_RESULT_CHARS ? new TextEncoder().encode(wholeText(out.content)) : null;
@@ -97,7 +117,7 @@ export class StepRecords {
       ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
       ...(full === undefined ? {} : { full }),
     };
-    const value: StoredCall = { ...this.of(at), result, ...(at.late === undefined ? {} : { late: at.late }) };
+    const value: StoredCall = { ...this.of(at), result, ...lateOf(at) };
     const blob = jsonBlob(blobs(), value, { origin, labels: flags });
     const keep = (t: Tx): void => {
       if (long !== null && full !== undefined) {
@@ -108,8 +128,7 @@ export class StepRecords {
         blob.put(t);
         if (at.blob !== null) blobs().dropRef(t, at.blob);
       }
-      t.prepare('UPDATE steps SET labels = ? WHERE id = ?').run([JSON.stringify(flags), at.stepId]);
-      labels.add(t, at.ctx.run.threadId, flags, at.stepId);
+      this.#mark(t, at, flags);
     };
     const status = out.code === undefined ? 'done' : 'failed';
     if (at.old)
@@ -124,3 +143,5 @@ export class StepRecords {
     return called(at.stepId, result);
   }
 }
+
+const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });

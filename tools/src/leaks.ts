@@ -24,6 +24,7 @@ export const ALLOWED_TRAILERS: readonly string[] = [
   'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>',
   'Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>',
   'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>',
+  'Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>',
 ];
 
 /** Findings in a text, one for each rule and line. Never holds the text itself. */

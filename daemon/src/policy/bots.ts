@@ -1,7 +1,7 @@
 import type { BotRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
-import type { BotList } from './gateway-ports.ts';
+import type { BotList } from '../gateway/ports.ts';
 
 /** The bot that every installation begins with. It stands for the list until L11 keeps one. */
 const FIRST_BOT: BotRecord = {

@@ -154,9 +154,9 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var options: [String]?
   public var allowFreeText: Bool
   public var missing: [MissingThing]?
-  public var answer: QuestionAnswer?
+  public var answer: String?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: QuestionAnswer? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
@@ -215,17 +215,6 @@ public struct MissingThing: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
-  }
-}
-
-/// One of the options, a text, or both. On the card once the owner has answered.
-public struct QuestionAnswer: Codable, Sendable, Equatable {
-  public var option: String?
-  public var text: String?
-
-  public init(option: String? = nil, text: String? = nil) {
-    self.option = option
-    self.text = text
   }
 }
 

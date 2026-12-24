@@ -258,7 +258,7 @@ test('registry.closed', async (t) => {
   const { onPolicyConfirm, registerGrantLimit, registerHelperGated, registerRepliedTo } =
     await import('../../src/policy/registries.ts');
   const { registerSubjectRule, setUnattendedGate } = await import('../../src/policy/registries.ts');
-  const { cardAnswers } = await import('../../src/policy/gateway-ports.ts');
+  const { cardAnswers } = await import('../../src/gateway/ports.ts');
   const late: Record<string, () => void> = {
     floor: () => registerFloor('x', 'y', null, () => null),
     subject: () => registerSubjectRule('x', 'y', null, () => []),

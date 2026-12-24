@@ -2,7 +2,7 @@ import type { Logger } from '../log.ts';
 import type { ContentBlock } from '../models/types.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store } from '../store/index.ts';
-import { type Entry, type Part, part, withoutState } from './history.ts';
+import { type Entry, type Part, type PartKind, part, withoutState } from './history.ts';
 
 /** What stands in the place of a picture once a model has seen it. L48's `Pictures` has more. */
 export interface PictureNotes {
@@ -63,10 +63,14 @@ const holds = (p: Part): boolean =>
   isPicture(p.block) || (p.block.type === 'tool_result' && p.block.content.some(isPicture));
 export const hasPicture = (e: Entry): boolean => e.parts.some(holds);
 
-/** Changes the blocks of the user's side and those inside each result. What a block becomes keeps its labels. */
+/**
+ * Changes the blocks of the user's side and those inside each result. What a block becomes keeps its labels, and it is
+ * of the kind `as` when somebody else wrote it than what stood there.
+ */
 function inside(
   e: Entry,
   fn: (b: ContentBlock, next?: ContentBlock, before?: ContentBlock) => ContentBlock[],
+  as?: PartKind,
 ): Entry {
   const parts = e.parts.flatMap((p, i): Part[] => {
     if (p.block.type === 'tool_result') {
@@ -75,7 +79,7 @@ function inside(
       return [part(p.kind, { ...p.block, content: now }, p.labels, p.strange)];
     }
     const now = fn(p.block, e.parts[i + 1]?.block, e.parts[i - 1]?.block);
-    return now.map((b) => (b === p.block ? p : part(p.kind, b, p.labels)));
+    return now.map((b) => (b === p.block ? p : part(as ?? p.kind, b, p.labels)));
   });
   return { ...e, parts };
 }
@@ -100,12 +104,16 @@ export function withLines(entries: readonly Entry[], store: () => Store): Entry[
 /** An entry whose pictures have been seen: the note of each stands there, else the line that names it. */
 export const asText = (e: Entry, noteOf: NoteOf): Entry =>
   hasPicture(e)
-    ? inside(e, (b, next) => {
-        if (isPicture(b)) return [];
-        if (next === undefined || !isPicture(next) || !isLineOf(b, next.blob)) return [b];
-        const note = noteOf(next.blob);
-        return [note === undefined ? b : { type: 'text', text: note }];
-      })
+    ? inside(
+        e,
+        (b, next) => {
+          if (isPicture(b)) return [];
+          if (next === undefined || !isPicture(next) || !isLineOf(b, next.blob)) return [b];
+          const note = noteOf(next.blob);
+          return [note === undefined ? b : { type: 'text', text: note }];
+        },
+        'described',
+      )
     : e;
 
 /**

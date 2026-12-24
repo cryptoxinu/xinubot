@@ -196,7 +196,7 @@ test('executor.wait: a call that waits is parked whatever its effect, and nothin
   for (const effect of ['read', 'internal_write', 'external_effect'] as const) {
     const wait = { needs: 'child', expiresAt: 9e12 } as const;
     const desk = fakeTool('desk', {
-      ask: { effect, does: () => words('a helper works on it', { wait }) },
+      ask: { effect, waits: true, does: () => words('a helper works on it', { wait }) },
       read: {},
       keep: { effect: 'internal_write' },
     });

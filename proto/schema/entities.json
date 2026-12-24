@@ -359,6 +359,7 @@
         "name": { "type": "string" },
         "kind": { "$ref": "common.json#/$defs/DeviceKind" },
         "state": { "type": "string", "enum": ["enrolled", "revoked"] },
+        "revokedAt": { "$ref": "common.json#/$defs/Millis" },
         "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
         "canApprove": { "type": "boolean" },
         "approvalKeyId": { "type": "string" },

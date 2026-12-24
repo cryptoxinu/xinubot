@@ -2,9 +2,8 @@ import { onArchive, registerSystemJob } from '../engine/module.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
 import type { DaemonModule } from '../host.ts';
-import { cardAnswers } from '../policy/gateway-ports.ts';
 import { onPolicyConfirm, registerFacts, registerSubjectRule } from '../policy/index.ts';
-import { askOwnerTool, closeQuestions, takeAnswer } from './cards/ask-owner.ts';
+import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import { filesWriteTool, folderSubjects } from './files/files-write.ts';
 import { filesTool } from './files/files.ts';
@@ -65,7 +64,6 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
-      cardAnswers.add('question', (t, card, answer) => takeAnswer(t, card, answer));
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>
         workspaces.sweep((id) => isKept(read, h.clock.now(), id)),

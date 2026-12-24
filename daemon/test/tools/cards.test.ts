@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { DigestCard, Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
+import type { DigestCard, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
 import { jobs } from '../../src/engine/registry.ts';
-import { cardAnswers } from '../../src/policy/gateway-ports.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { coreToolsModule, registerDigestGaps, registerFilePreview } from '../../src/tools/core-tools.ts';
@@ -18,13 +17,12 @@ import { DEVICE, NO_LABELS, typed } from '../support/temp-store.ts';
 
 const HOUR = 60 * 60_000;
 
-/** The owner answers, as the gateway passes it on: the check and the card change in one transaction. */
-function answerCard(t: Tx, id: string, answer: Json): void {
-  const row = t.prepare('SELECT id, kind, body, state FROM cards WHERE id = ?').get([id]);
+/** The owner has answered: what the gateway makes of the card. Its route is tried in `test/runtime/daemon.test.ts`. */
+function answerCard(t: Tx, id: string, answer: string): void {
+  const row = t.prepare('SELECT body, state FROM cards WHERE id = ?').get([id]);
   assert.equal(row?.['state'], 'open');
-  const card = { ...row, body: JSON.parse(String(row?.['body'])) as unknown } as never;
-  assert.equal(cardAnswers.get('question')?.(t, card, answer, {} as never), 'final');
-  t.updateCard(id, { state: 'resolved', resolvedBy: DEVICE });
+  const body = { ...(JSON.parse(String(row['body'])) as QuestionCard), answer };
+  t.updateCard(id, { body, state: 'resolved', resolvedBy: DEVICE });
 }
 
 /** The real loop and policy, a scripted model, and the tools of this lane without the shell. */
@@ -67,24 +65,13 @@ test('question-restart: a question waits through a restart, and its answer is wh
   await x.crash();
   assert.deepEqual([question().state, x.run(id).state], ['open', 'needs_owner']);
 
-  await t.test('what is no answer to it is refused, and the card stays', () => {
-    for (const [answer, why] of [
-      [{ option: 'Sunday' }, /none of the options/],
-      [{}, /empty/],
-      [{ text: '  ' }, /1 to 4000/],
-      [{ text: 'yes', approve: true }, /an option, a text or both/],
-      ['Friday', /no answer/],
-    ] as const)
-      assert.throws(() => x.tx((tx) => answerCard(tx, question().id, answer)), why);
-    assert.equal(question().state, 'open');
-  });
   x.script.add(says('Booked for Friday'));
-  x.tx((tx) => answerCard(tx, question().id, { option: 'Friday', text: 'after lunch' }));
+  x.tx((tx) => answerCard(tx, question().id, 'Friday'));
   await rest();
   await x.settled(id);
   assert.equal(x.run(id).state, 'succeeded');
-  assert.match(lastResult(), /"status":"answered","option":"Friday","text":"after lunch"/);
-  assert.deepEqual(question().body.answer, { option: 'Friday', text: 'after lunch' });
+  assert.match(lastResult(), /"status":"answered","option":"Friday"/);
+  assert.equal(question().body.answer, 'Friday');
   const approvals = x.store.readTx((r) => r.prepare('SELECT 1 FROM approvals').all());
   assert.deepEqual(approvals, [], 'an answer approves nothing');
 });
@@ -345,7 +332,7 @@ test('module-off: a canary that hangs takes only commands away', ON_MAC, async (
   assert.equal(below(await x.call(w, 'files', { op: 'read', path: 'a.txt' })), 'works');
   const asked = await x.call(w, 'ask_owner', { op: 'ask', prompt: 'Go on?' });
   assert.equal(asked.wait?.needs, 'question');
-  x.p.tx((tx) => answerCard(tx, x.p.cards('question')[0]?.id ?? '', { text: 'yes' }));
+  x.p.tx((tx) => answerCard(tx, x.p.cards('question')[0]?.id ?? '', 'yes'));
   const [ended] = await x.executor.resume({ ...w.ctx, resumed: { ref: asked.stepId, by: 'answer' } });
   assert.match(words(ended?.result ?? { content: [] }), /"status":"answered","text":"yes"/);
 

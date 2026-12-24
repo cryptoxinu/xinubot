@@ -1,4 +1,4 @@
-import type { CardRecord, Json, QuestionAnswer, QuestionCard } from '@xinu/proto';
+import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -11,7 +11,6 @@ interface AskArgs {
   missing?: NonNullable<QuestionCard['missing']>;
 }
 const ANSWER_MS = 24 * 60 * 60_000;
-const MAX_ANSWER = 4000;
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
@@ -84,15 +83,15 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
         if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
         return {
           ...{ id: String(row['id']), state: open ? 'open' : String(row['state']) },
-          answer: (JSON.parse(String(row['body'])) as QuestionCard).answer,
+          body: JSON.parse(String(row['body'])) as QuestionCard,
         };
       });
       const cardId = card?.id ?? null;
-      if (card?.state === 'resolved')
-        return Promise.resolve({
-          origin: 'owner',
-          content: facts({ cardId, status: 'answered', ...card.answer }),
-        });
+      if (card?.state === 'resolved') {
+        const { answer = '', options = [] } = card.body;
+        const said = options.includes(answer) ? { option: answer } : { text: answer };
+        return Promise.resolve({ origin: 'owner', content: facts({ cardId, status: 'answered', ...said }) });
+      }
       if (by === 'expired')
         return Promise.resolve({ origin: 'system', content: facts({ cardId, status: 'expired' }) });
       const note = by === 'owner_message' ? 'The owner wrote a message instead; it follows.' : undefined;
@@ -104,30 +103,6 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: () => 'Asking you a question',
   };
-}
-
-/** Takes the owner's answer in the transaction of the gateway, which then resolves the card. */
-export function takeAnswer(t: Tx, card: CardRecord, given: Json): 'final' {
-  if (card.kind !== 'question') throw new XinuError('invalid_argument', 'this card asks nothing');
-  const { options = [], allowFreeText } = card.body;
-  const wrong = (why: string): never => {
-    throw new XinuError('invalid_argument', why);
-  };
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) return wrong('this is no answer');
-  const { option, text, ...rest } = given;
-  if (Object.keys(rest).length > 0) return wrong('an answer has an option, a text or both');
-  if (option !== undefined && (typeof option !== 'string' || !options.includes(option)))
-    return wrong('this is none of the options');
-  if (text !== undefined && (typeof text !== 'string' || text.trim() === '' || text.length > MAX_ANSWER))
-    return wrong(`a text has 1 to ${MAX_ANSWER} characters`);
-  if (text !== undefined && !allowFreeText) return wrong('this question takes one of its options');
-  if (option === undefined && text === undefined) return wrong('the answer is empty');
-  const answer: QuestionAnswer = {
-    ...(option === undefined ? {} : { option }),
-    ...(text === undefined ? {} : { text }),
-  };
-  t.updateCard(card.id, { body: { ...card.body, answer } });
-  return 'final';
 }
 
 /** Closes the questions of runs that are over: nobody would read an answer. */

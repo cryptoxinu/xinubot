@@ -1,0 +1,12 @@
+// Who signs this build and what its parts are called. The repository holds placeholders. A builder puts the real values
+// into Identity.local.xcconfig beside this file, which git ignores.
+XINU_TEAM =
+XINU_PREFIX = dev.example.xinubot
+#include? "Identity.local.xcconfig"
+
+XINU_HOST_ID = $(XINU_PREFIX).host
+XINU_DAEMON_ID = $(XINU_PREFIX).daemon
+XINU_CLIENT_ID = $(XINU_PREFIX).client
+XINU_AGENT_LABEL = $(XINU_PREFIX).host.agent
+XINU_GROUP = $(XINU_TEAM).$(XINU_PREFIX)
+XINU_OFFER_SERVICE = $(XINU_GROUP).offer

@@ -39,3 +39,6 @@ xcuserdata/
 *.log
 *.pem
 *.key
+
+# Who signs the Mac app: names of the builder, never published
+apps/*/Config/*.local.xcconfig

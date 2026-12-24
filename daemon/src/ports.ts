@@ -2,7 +2,10 @@ import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody } from '@xin
 import type { Tx } from './store/index.ts';
 
 export interface Clock {
+  /** The time of day in milliseconds. It can be set, also backwards. */
   now(): number;
+  /** Milliseconds since a moment of this process. For how long something takes: it only goes forward. */
+  elapsed(): number;
   setTimer(ms: number, fn: () => void): { cancel(): void };
 }
 

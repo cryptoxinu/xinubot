@@ -1,0 +1,505 @@
+# L89. Tasks the owner teaches
+
+| | |
+|---|---|
+| Phase | L89a, L89b: 2. L89c: 3. L89d, L89e, L89f: 4. L89g: 5 |
+| Size | L89a: L. L89b: M. L89c: M. L89d: L. L89e: S. L89f: M. L89g: S |
+| Needs | L89a: L27a, L12, L09b, L35a. L89b: L89a, L14, L87. L89c: L89b, L19a, L41a. L89d: L89b, L16, L17. L89e: L89d, L18a, L82a. L89f: L89d. L89g: L89f, L54 |
+| Unblocks | nothing outside this lane |
+| Branch | `lane/L89a-tasks-teach`, `lane/L89b-tasks-run`, `lane/L89c-tasks-routines`, `lane/L89d-tasks-sites`, `lane/L89e-tasks-accounts`, `lane/L89f-tasks-learned-steps`, `lane/L89g-tasks-show-me` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+The owner says once how a thing is to be done, in a chat or by voice, and from then on a bot does it that way when
+asked in any words: it picks the task without a command, asks once for what is missing, uses the accounts he named,
+holds his rules by code through a long run, and says honestly what it could not do. On sites it compares what it
+read in one table whose every number code copied from the page. The second time costs little and the third nothing.
+Nobody but the owner can teach, and a task never gives a bot a right it did not have.
+
+The words and the flow are those of the drawn example (`docs/design/screens.html`, section 17, M7 and M8). How
+anything here is drawn is the kit of `08-rulings.md`, section 27; when a routine or a watch speaks is section 28.
+This brief says what each answer and card must hold.
+
+## Slices
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L89a, teach and save | 2 | L27a, L12, L09b, L35a | 1 to 24 | `daemon/src/tasks/{teach,route,schema,pick,inputs}/`, the list and the note in the shared packages | table "L89a" | "Gate, L89a" |
+| L89b, run by the plan | 2 | L89a, L14, L87 | 25 to 40 | `daemon/src/tasks/{plan,rules,ends}/` | table "L89b" | "Gate, L89b" |
+| L89c, routines, a tool, sharing | 3 | L89b, L19a, L41a | 41 to 50 | `daemon/src/tasks/{routine,share}/` | table "L89c" | "Gate, L89c" |
+| L89d, sites | 4 | L89b, L16, L17 | 51 to 74 | `daemon/src/tasks/{lookup,sites,compare}/`, `recipes/sites/`, what the comparison holds | table "L89d" | "Gate, L89d" |
+| L89e, accounts and codes | 4 | L89d, L18a, L82a | 75 to 82 | `daemon/src/tasks/accounts/` | table "L89e" | "Gate, L89e" |
+| L89f, learned steps | 4 | L89d | 83 to 96 | `daemon/src/tasks/learned/` | table "L89f" | "Gate, L89f" |
+| L89g, show me once | 5 | L89f, L54 | 97 to 103 | `daemon/src/tasks/show/`, one bar in the view | table "L89g" | "Gate, L89g" |
+
+L89d does not wait for question 56 of `01-product.md`, section 7 (R-387, point 3). Until the owner has answered it, a real
+site whose terms forbid automated use is "by hand"; no test and no check of this lane searches on one.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+
+- `08-rulings.md` section 26 in full (R-370 to R-389); R-041, R-061, R-115, R-155, R-163, R-166, R-167, R-175, R-176,
+  R-178, R-195, R-199, R-261, R-264, R-282, R-283, R-305, R-316, R-317, R-321, R-326, R-335, R-338.
+- `07-contracts.md` section 13.19; section 5: `question`, `progress`, `proposal`; section 6: `skill`, `browser`,
+  `vault`; section 10: skills, `automation.json`.
+- `04-security.md` section 3.28 (SEC-360 to SEC-383) and ST-240 to ST-257; accepted risks 90 and 91.
+- `06-verification.md` section 4.28; section 5, row S26. `01-product.md` scenario S26.
+- "Interfaces" of L27 (`SkillLibrary`, `skill.teach`), L12 (`onTeaching`, the phrase list), L05 (`PromptSources`,
+  the field `task`), L11 (`HomeRepo`), L07 (`send_card`), L14 (`spawn_task`), L87 (`RunPlanner`, legs), and for the
+  later slices L16 (`fetchPage`, `robots`, the fixture web), L17 (`BrowserService`, `registerSiteRules`, `locate`,
+  `text`, the line), L19a (`automation.json`), L41a (a step called by hand), L82a (`vault.release`, `items[]`), L54
+  (a take).
+
+## In scope
+
+- The task as a skill folder with `task.json`; the writer in a clean context; the route for the owner's sentences;
+  the short answer that is the receipt, the quiet line, Undo; picking and inputs; the list "What [bot] can do" and
+  the note of a task in both apps.
+- The plan of a run, the block in every request, the checks by code, the five ends.
+- A routine of a task; the link to a tool; sharing between his bots; the task file.
+- Planned lookups, pace, the site list and the robots check, refusals, the comparison and its proof.
+- Accounts, codes and items of the vault in a plan.
+- Learned steps, their repair with proof, notes, the canary of the last good runs.
+- "Show me" as a recorded take.
+
+## Out of scope
+
+| Not here | Owner |
+|---|---|
+| The skill folder, sources, index, digests, proposals from elsewhere, the learn loop | L27a, L27b |
+| The capture pass, the phrase list, memory rows, "Noted" | L12 |
+| The browser, its tabs, the line, the classifier, snapshots, the view and a take | L17, L54 |
+| The vault, its kinds and intake, the release and its card | L80, L81, L82 |
+| Jobs, triggers, delivery, the morning card | L19a, L19b |
+| A system's folder, tests, sandbox and pages | L41a, L41b |
+| Booking, buying, filling a form to send | L46, L83 |
+| Recipes for named sites shipped with the product; solving a challenge; a public place for tasks | not built |
+
+## Interfaces
+
+### The folder
+
+A task is a skill folder (L27) with these files beside `SKILL.md`. `SKILL.md` holds the owner's words, ordered by
+the writer and containing nothing he did not say; its front matter gains `metadata.xinu-task: "1"`.
+
+```ts
+type InputType = 'place' | 'airport' | 'date' | 'days' | 'number' | 'money' | 'person' | 'choice' | 'text';
+interface TaskInput { name: string; type: InputType; required: boolean; choices?: string[];
+  assume?: { from: 'memory' | 'calendar' | 'trips' | 'default'; value?: string; words: string } }
+type Route = 'interface' | 'fetch' | 'browser' | 'tool' | 'by_hand';
+interface TaskSource { id: string; label: string;      // label: his words for it
+  origin?: string;                                     // scheme and host; absent for a connection or a tool
+  route: Route; connection?: string; tool?: { system: string; step: string };
+  account?: string;                                    // site connection id (R-377, point 5)
+  items?: string[];                                    // vault item ids: references only, never a value
+  fields?: Record<string, string> }                    // input name by field meaning
+type RuleCheck =
+  | { kind: 'sources_all' } | { kind: 'codes_all' }
+  | { kind: 'never_act'; act: 'book' | 'buy' | 'send' | 'submit' | 'delete' }
+  | { kind: 'only_sites'; origins: string[] } | { kind: 'never_site'; origin: string }
+  | { kind: 'account_at'; origin: string; account: string }
+  | { kind: 'leave_out'; field: string; op: 'eq' | 'ne' | 'gt' | 'lt' | 'has'; value: string }
+  | { kind: 'limit'; field: string; op: 'max' | 'min'; value: string }
+  | { kind: 'order'; by: { field: string; dir: 'asc' | 'desc' }[] }
+  | { kind: 'must_show'; field: string } | { kind: 'in_order' }
+  | { kind: 'ask_before'; act: 'book' | 'buy' | 'send' | 'submit' | 'delete' };
+interface TaskRule { id: string; words: string;        // his words, byte for byte
+  from: { messageId: string; start: number; end: number }; check?: RuleCheck }
+interface TaskStep { n: number; text: string; source?: string; from: { messageId: string; start: number; end: number }[] }
+interface TaskJson { v: 1; name: string; title: string; when: string; notFor: string[];
+  inputs: TaskInput[]; sources: TaskSource[]; steps: TaskStep[]; exact: boolean; rules: TaskRule[];
+  result: { form: 'comparison' | 'table' | 'text' | 'file'; fields?: string[]; fresh?: Record<string, number> };
+  tool?: { system: string }; madeBy: 'owner' | 'bot'; taughtAt: string }
+```
+
+Limits: R-371, point 11. An unknown key or a value over a limit fails the commit check that this lane registers
+with `HomeRepo.addCheck`.
+
+### Teaching
+
+```ts
+type Home = 'task' | 'task_rule' | 'bot_rule' | 'all_bots_rule' | 'memory' | 'vault' | 'routine';
+interface Statement { messageId: string; start: number; end: number; home: Home; task?: string }
+interface Teaching {
+  route(turn: { threadId: string; messageIds: string[] }): Promise<Statement[]>;        // R-374; exactly one home each
+  write(req: { bot: string; space: string; messageIds: string[]; task?: string; fromRun?: string }):
+    Promise<{ task: string; version: string; messageId: string; notSure: string[] }>;    // R-371
+  undo(bot: string, task: string, version: string): Promise<void> }
+```
+
+`skill.teach` (L27a registers the operation; this lane supplies it): `{ messageIds: string[]; task?: string }`,
+result `{ task, messageId }`. Every id must be a message of this thread whose device is a paired phone or Mac and whose
+run has origin `owner`; otherwise `policy_blocked`. Effect `internal_write`, free in every mode. No other argument
+exists.
+
+### Running
+
+```ts
+type RunEnd = 'done' | 'partly' | 'needs_you' | 'stopped' | 'failed';
+type SourceState = 'waiting' | 'signing_in' | 'searching' | 'read' | 'needs_you' | 'blocked' | 'not_checked';
+type NotChecked = 'blocked' | 'sign_in' | 'by_hand' | 'timed_out' | 'page_changed' | 'nothing_found' | 'busy'
+  | 'budget' | 'no_answer';
+interface PlanRow { runId: string; task: string; version: string; rev: number;
+  inputs: { name: string; value: string; from: 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer' }[];
+  sources: { id: string; state: SourceState; why?: NotChecked; rows: number }[];
+  step: number; rules: { id: string; state: 'kept' | 'broken' | 'not_checked'; by?: string }[]; end?: RunEnd }
+interface TaskRuns { start(bot: string, task: string, threadId: string): Promise<PlanRow>;
+  block(runId: string): Promise<{ text: string; labels: Labels }>;     // the field `task` of L05's `volatile`
+  before(runId: string, act: ActionContent): Promise<{ ok: true } | { ok: false; rule: TaskRule }>;
+  close(runId: string): Promise<PlanRow> }
+```
+
+### Sites, rows and learned steps
+
+```ts
+interface SiteEntry { origin: string; terms: 'allows' | 'forbids' | 'not_read'; link?: string; readOn?: string;
+  official?: string; pace?: { gapSeconds: number; perDay: number } }          // `recipes/sites/sites.json`
+interface Offer { id: string; runId: string; source: string; account?: string; seenAt: string; age?: number;
+  kind: string; fields: Record<string, string>;                              // as read
+  total?: { amount: string; currency: string; taxes: 'in' | 'before' | 'unknown' };
+  points?: { amount: string; programme: string }; cash?: { amount: string; currency: string };
+  code?: 'yes' | 'no' | 'unknown'; link?: string; captureId?: string; freshUntil: string }
+type LearnedStep =
+  | { do: 'open'; path: string } | { do: 'find'; ref: string; role: string; label: string }
+  | { do: 'type'; ref: string; input: string } | { do: 'choose'; ref: string; input: string }
+  | { do: 'press_search'; ref: string } | { do: 'next_page'; ref: string }
+  | { do: 'wait'; forRole: string; forLabel: string; seconds: number }
+  | { do: 'read'; into: string; rowRole: string; cells: Record<string, { role: string; label: string }> }
+  | { do: 'expect'; role: string; label: string };
+interface LearnedSteps { v: 1; host: string; version: number; provedAt: string; steps: LearnedStep[];
+  codeApplied?: { role: string; label: string }; notes: { text: string; fails: number }[] }
+```
+
+There is no step that signs in, submits, books, buys, sends, runs script or opens another origin. `type` and
+`choose` name an input of the plan and never hold a value.
+
+**Module** (R-101): `tasks`, not core. Requires `skills` (L27a), `homeRepo` (L11), `memory` (L12), `toolRegistry`
+and `promptSources` (L05), `policy` (L06); the later slices require `tasks` of the earlier ones and `browser`
+(L17), `scheduler` (L19a), `systems` (L41a), `vault` (L82a). While it is off, a task loads as an ordinary skill and
+nothing is taught: the quiet line reads "Not learnt: tasks are off".
+
+## Behaviour
+
+### L89a: where his words go
+
+| # | Rule |
+|---|---|
+| 1 | `route` runs on every owner turn, in the transaction of L12's audit row, from the items that `onTeaching` hands over and the classes `task` and `standing` of the phrase list. Each statement gets exactly one home of R-374. It reads only ranges whose `inputKind` is typed or spoken. |
+| 2 | A message whose device is `cli` or `node`, a run whose origin is not `owner`, a guest and a hosted person's message to another installation teach nothing: `route` returns no statement, and `skill.teach` answers `policy_blocked`. |
+| 3 | In doubt between a taste and a rule the home is `memory`. A sentence that names a moment of asking ("whenever I ask", "when I say", "every time I want") never has `memory` as its only home. |
+| 4 | `bot_rule` appends one line to the bot's `corrections.md`, `all_bots_rule` one line to `owner/STANDING.md`, each as one commit of actor `owner`, in force from the next request, with the bot's "Done." and the quiet line "Rule changed · Undo". L12's `memory_file` proposal for the class `standing` is not raised once this sink is registered. Where the prefix of a running session is frozen, the new line is announced in the newest part until the next session, as L27's rule 4 does for the index. A file at its limit of characters takes no new line: the answer says that the list is full and opens it. |
+| 5 | A login, code or number in the sentence is the vault's (R-311): the writer sees the chip's title, never the value. |
+
+### L89a: the writer
+
+| # | Rule |
+|---|---|
+| 6 | `write` calls the bot's model once, with no tools, in a context that holds exactly what R-371, point 3, lists. With `fromRun`, it also holds that run's record as code wrote it: sources, field meanings, order. Nothing a page, mail, file or tool said is in it. |
+| 7 | Code checks the answer: every origin, account, person, amount, item title and rule stands in the owner's words (spelling, case and dates normalised) or, for an origin, in the site list, a connection or a vault item. Every step and rule carries the span it came from. What fails is dropped and listed in `notSure`. |
+| 8 | A rule's `words` are copied from his message by code, from the span. The model proposes a `check`; code keeps it only when it parses against the closed list and names fields the result has. Otherwise the rule has no check. |
+| 9 | Code sets `madeBy`, `taughtAt`, `metadata.xinu-spaces` to the run's space, and the scope `bot`. It never sets a tool, a grant, a mode, an item on "Always", a send or a time. |
+| 10 | One `HomeRepo.commit` of actor `owner` with no proposal id holds the whole folder. A crash leaves no commit, or one commit and one answer. The answer is queued in the same transaction as the commit's receipt. |
+| 11 | From the owner's message to the answer: at most 5 seconds at the 95th percentile on the scripted provider's timing. When the same message also asked for the thing, the run starts after the commit and with the new task. |
+| 12 | Before a new task, code compares its `when` and sources with this bot's tasks (words in common over 0.6, or the same name): a match is changed and no second task is made. |
+| 13 | A change is answered "Done." and the changed line in the bot's voice ("No basic economy from now on."), with the quiet line "[title] changed · Undo". A change in a session that read outside text and would remove or loosen a rule raises "Replace?" and changes nothing until he taps (R-373, point 3). |
+| 14 | `undo` reverts the commit with `HomeRepo.revert`; the folder is byte-identical to before. An undone task that the bot had saved by itself is not saved again for 90 days (a `tombstones` row). |
+
+### L89a: the answer, the line, the list, the note
+
+| # | Rule |
+|---|---|
+| 15 | The receipt is the bot's short answer of R-371, point 6: "Learnt as **[title]**: [sources in his words], then [result]. Give me [inputs]." Code makes it from `task.json`; no model writes it. At most three further lines, each with one button: what still asks each time, a site whose terms say no, "Not sure". |
+| 16 | The quiet line under a message is L09a's part: "Undo" under the receipt, "[title] changed · Undo", "Picked up as [title] · Undo". |
+| 17 | "What [bot] can do" (two groups, "You taught it" and "It picked up", and "Teach [bot] something") and the note of a task ("When you give me ...", its lines, "Earlier" with "Bring back", "Tell [bot] what to change") are built in the shared packages for both apps from the kit of section 27, as R-386 says. No field to fill in exists on either. A swipe removes a line with the device key; everything else is said. |
+| 18 | The words of R-386, point 6, are the only ones. "Skill", "automation", "system", "mandate", "source", "version" and file names are in no string of these screens; a test reads the string table. The note turns his words to the bot's voice by code: first person to second, nothing else. |
+
+### L89a: picking and inputs
+
+| # | Rule |
+|---|---|
+| 19 | A task's line in the skill index is `when`, cut to 100 characters. The model loads it with `skill.load`. A message that holds the task's name or `/name` loads it by code before the first request. |
+| 20 | Loading a task starts a row of `task_runs`, and the line under the bot's name and the head of the run card name it with its inputs ("Trip search · Lisbon · 12 to 19 March"). "Not this" stops the run and appends the wording to `notFor`, at most 20, oldest dropped. |
+| 21 | Inputs are resolved by code in the order of R-375, point 3. A value from memory must be a row of origin `owner`. From the calendar or the trips tracker only when the event's title or place matches the input by code. |
+| 22 | The model may propose a value only as a chip of the question card. It is never used without his tap or sentence. |
+| 23 | One `question` card for a run, holding every missing required input. A second question in the run is refused by code: the input stays open and is named in the result. |
+| 24 | His answer in a sentence is parsed by code for typed inputs (dates, airports by the code list, money) and by one model call without tools for the rest; a value the call returns must stand in his sentence. |
+
+### L89b: the plan and his rules
+
+| # | Rule |
+|---|---|
+| 25 | The plan row is written before any source is opened, and holds what R-376, point 1, lists. Only an owner message makes a new revision. |
+| 26 | `block` gives L05 the text for the field `task`: the title, each rule's words, and the steps by number and first six words. At most 700 tokens: over that, steps are cut to numbers, never rules. Its labels are the owner's. It is built at the start of a run and of each leg and is the same on every step of it (L05, rule 5); after each step code adds where the run stands to that step's result. |
+| 27 | Every child of the run gets the same block with its own part of the plan. `spawn_task` from a task run without it is refused. |
+| 28 | `before` runs on every action of the run and its children, after the policy engine and never instead of it. A check that forbids answers `policy_blocked` with the rule's words; no mode, grant or approval overrides one of his rules. |
+| 29 | `ask_before` raises one approval card that quotes the rule; the ordinary engine still decides after it. |
+| 30 | With `exact`, or the check `in_order`, a step may start only when every earlier one is `done` or closed with a reason of the closed list. A step is `done` only with what it must show: a row, a file, a receipt of a tool. |
+| 31 | `close` runs every check against the rows and the run log, and at the end of every leg. What code can mend (`leave_out`, `order`, `must_show` by adding the field) it mends, and says "left out 3 rows by your rule". |
+| 32 | The result holds one line for each rule in his words that was broken or could not be checked, with what broke it; rules kept are one line, "Your 4 rules kept", that opens them. The model's text cannot change these lines; code writes them. |
+| 33 | `sources_all` and `codes_all` are implied for a task of form `comparison`: every source and every code is in the result or under "Not checked" with a reason of the closed list. |
+| 34 | A run ends in one of the five states. Every end but `done` holds one sentence of the reason, the list of what is missing and the buttons that go on. A budget, a deadline, a limit, a block and a missing answer end as `partly` or `needs_you`. |
+| 35 | An end with no closing message is impossible: `close` is called by the run's terminal handler, on a crash by the recovery sweep, and writes the message itself when the model wrote none. |
+| 36 | Long plans run in L87's legs; the plan row is part of each checkpoint and is read back after a restart. A step whose outcome is unknown is never repeated: it is closed as `unknown` and said. |
+| 37 | A correction said during a run makes a new revision of the plan and changes the task in the same transaction (rule 13). |
+| 38 | **Saved by itself.** After a run of origin `owner` that ended `done`, with every rule kept, no correction and no task loaded, the pass at the session's end may hand over one item `procedure`. `write` then runs with `fromRun`, under R-371, points 8 and 9. At most one a day for a bot. |
+| 39 | "Save what you just did" is the same path at once, for the last finished run of the thread. |
+| 40 | A task saved from a run holds only sources the run used and adds no item, send, time or wider space. Code checks the folder against the run's log before the commit. |
+
+### L89c: routines, a tool, sharing
+
+| # | Rule |
+|---|---|
+| 41 | `automation.json` gains `task: {name, inputs}`: exactly one of `prompt`, `script`, `job` and `task`. It is made from one sentence by the same route (home `routine`) and approved as any job in the bot's mode. |
+| 42 | Code classes it by R-166 from the task: every source on `interface`, `tool` or proved learned steps is code; any other is a prompt, with the reason and at most once in 24 hours. The class is worked out again at each change of the task. |
+| 43 | A firing runs the version in force. A task removed or stopped holds its routines, with one notice. |
+| 44 | A watch compares the rows read by code with the last ones and hands the change the sentence named to delivery. When and how it is said is section 28's; a failure, a limit and a waiting approval are never swallowed. |
+| 45 | A code routine whose check fails hands that firing to one model run inside the routine's budget, at most once a day; then the routine is held with one notice (R-384, point 4). |
+| 46 | A routine never looks up a site whose terms forbid automated use, and never raises a challenge card: such a source ends `blocked`. |
+| 47 | `tool` in `task.json` names a system of L41a. The task calls one of its steps by hand (R-335) and gets typed rows back; they are checked as any rows. Building and signing a line of use are L41's; its result is shown with the kit of section 27. |
+| 48 | The offer to build one comes from the daily look of R-166 at 10 like runs; under full access the bot builds and says one line. |
+| 49 | "All my bots can do this" moves the folder to `home/skills/` in one commit of actor `owner`. To the other space it is a signed crossing. |
+| 50 | The task file `<name>.xinu-task.json` holds `SKILL.md`, `task.json` without `account`, `items` and `tool`, and the learned steps marked unproved. Code scans it for every vault value and every memory row of the space before it is written and refuses on a hit. An import is L27b's proposal. |
+
+### L89d: a planned lookup
+
+| # | Rule |
+|---|---|
+| 51 | The route of a source is the first that exists, in the order of R-178; `interface` and `tool` rows come back typed. |
+| 52 | This lane registers with L17 a provider of site rules for a task run and the check behind `typed.planned`. A value is planned only when it equals an input of the plan row and the tab's origin is that source's. |
+| 53 | A press on a search control is a read only under the four conditions of R-378, point 2, each checked by code on the snapshot at the moment of the press. The lists of search words, write words and order words are reviewed files of this lane. |
+| 54 | A planned value typed into its site makes no disclosure question. Any other typed text keeps L17's rules. Nothing of the vault is ever typed by this lane: that is L82a's fill. |
+| 55 | At most two sources of a run are in work at once, by code or by a child. A source has 3 minutes, not counting time it waits for the owner. |
+| 56 | A run asks L17 for a tab and takes its place in the line; the place is shown on the source's line. After 15 minutes in line the source ends `not_checked: busy`. |
+| 57 | Pace for a site and person is one row, `site_pace`: one lookup in work, the gap and the count of a day, from the site's entry or the defaults of R-378, point 7. It is shared by every bot and run of that person. |
+| 58 | The run card holds what R-378, point 8, lists: the task and its inputs, one line for each source in his words with one state and at most one button, updated in place from the first second to the end. Rows go into the comparison as they are read. |
+
+### L89d: sites as they are
+
+| # | Rule |
+|---|---|
+| 59 | A sign-in wall raises L17's sign-in card for that source and the others go on. After it, only that source runs. |
+| 60 | A challenge gets no input. In a run the owner waits for, L17's challenge card; elsewhere `blocked`. |
+| 61 | A refusal (R-379, point 3) ends the source for this run. Code never opens it again in another context, with another account, through fetch, or slower. The site's learned steps rest 24 hours; three refusals in 7 days set its route to `by_hand` in the task, with one line to the owner. |
+| 62 | `recipes/sites/sites.json` is the site list: entries of `SiteEntry`, changed only by pull request, each with link and date. A model never reads terms for a decision. |
+| 63 | For a site without an entry, code asks L16's `robots(origin, path)` for the search path. `disallowed` counts as `forbids`; `unreachable` as `not_read`. |
+| 64 | A source at a site that forbids: at teaching, the receipt is followed by the one line of R-379, point 5, and the buttons "By hand instead" and, where there is one, the official way. The owner's sentence, the line shown and the day are one row of the audit log. |
+| 65 | Such a site is looked up only in a run that an owner message started, at 30 seconds and 10 a day, never by a routine, a watch, a child of another person's run or a retry. Code checks the run's origin at each lookup. |
+| 66 | `by_hand`: the source's line on the run card holds a link built from the address pattern of the entry with the inputs it can carry. What the owner then says is a row marked "seen by you", with no capture. |
+| 67 | The result says "terms not read" beside a source of that state. |
+
+### L89d: the comparison
+
+| # | Rule |
+|---|---|
+| 68 | A row is an `Offer` that code wrote from typed fields of an interface or from `text(lease, ref)` of located elements. The model may answer "which element": a reference of the snapshot. It never supplies a value, and a value it writes is discarded. |
+| 69 | Amounts are parsed by code with the page's locale and kept as decimal strings with the currency. A figure code cannot parse is shown as the page's own text and is not ranked. |
+| 70 | `total.taxes` is `in` only when the page says so in a located label of the reviewed list; otherwise `before` or `unknown`, and such a row ranks after. |
+| 71 | Points and cash are apart. One figure exists only when a memory row of origin `owner` gives the worth of that programme's point; the row then shows the worth used. |
+| 72 | `code` is `yes` only when the element named `codeApplied` is present after the search; `no` when the page shows its sign of refusal or the rate equals the rate without code; else `unknown`. Only `yes` ranks as a rate with code. |
+| 73 | The capture of the page (L17's `capture`) is kept 30 days as the row's proof, after `vault.scrub`, labelled `untrusted` and private to the space. |
+| 74 | Code leaves out and orders the rows by the rules and tastes, names the first, and checks every figure of the pick's two sentences against the rows: a figure that differs puts code's own sentence in its place. A follow-up reuses rows by R-380, point 5. |
+
+### L89e: accounts and codes
+
+| # | Rule |
+|---|---|
+| 75 | A source's `items` and `account` are ids. The plan lists them; in the note, the line that names one opens the vault's own control of three. A code is shown by its last two characters and never more. |
+| 76 | Before any site is opened, the run asks L82a for every item it will need. Items on "Ask me" raise their cards together; the sources whose items were approved go first; one unanswered makes its source `needs_you`. |
+| 77 | "Always at [site]" under the receipt is L82a's `vault_choice` for the items of the task at their own places: one sheet, one Face ID where E15 allows it. A task holds no choice of its own. |
+| 78 | A code is filled by L82a only into its company's site. A code that is not kept, or that came from content and was not kept by the owner, is never used. |
+| 79 | Code refuses a sign-in at a source's site with any account but the one named, and reads L17's identity check before the first read. |
+| 80 | Two accounts at one site run one after the other, each in its profile folder; the line of L17 holds the second. |
+| 81 | A routine signs in only with a login on "Always" (R-195). For a code of the moment, a passkey or a challenge it ends `needs_you` with one notice. |
+| 82 | The one line about a code (R-377, point 2) is shown by the vault's sheet once for each item, and no bot says more about it. |
+
+### L89f: learned steps
+
+| # | Rule |
+|---|---|
+| 83 | After a lookup whose rows passed rules 68 to 72, code builds `LearnedSteps` from the run's records: the elements acted on by role and label, the inputs typed, the cells read. Positions, ids made by scripts and text of the page are not kept. |
+| 84 | The interpreter runs steps through `locate`, `act` and `text` only, for the origin of the file's host, with a check after each step. A step outside `LearnedStep`, another origin or a control off the search list stops it: `page_changed`. |
+| 85 | With every source on learned steps, interfaces or a tool, the run makes no model request: the pick and its sentence are code's. |
+| 86 | A failed check hands that source to the model once, inside 0.25 USD; its rows are checked as always. One repair for a site in a run and two in a week; after that the site shows "needs a look". |
+| 87 | New steps replace the old only after code alone ran them on the live page and read rows equal to the model's in count and in every field. The old version is kept; "Bring back" restores it. The commit has actor `system`. |
+| 88 | A note is at most 300 characters, at most 5 for a site, `untrusted`, loaded only in a run on that site inside the untrusted wrapper. Two failures drop it. A note is never shown as a rule and never reaches the block of rule 26. |
+| 89 | A steps file that came with an imported task is unproved: it is not run until rule 87 has passed here. |
+| 90 | For each task, code keeps the shape of the last three good runs: sources answered, rows for each, fields filled. |
+| 91 | After a change with actor `bot` or `system`, the next run is compared with that shape. Fewer sources, fewer rows by more than half, or a field that was always filled and is empty: code reverts that commit and says one line. After a change of the owner's the same is said and nothing is reverted. |
+| 92 | Health is from the run log with no model: a task whose sources answered less often in 7 days than in the 30 before gets one line in the morning card. |
+| 93 | **Picks.** `task_picks` counts, by code, the row opened or booked against the row named. After three against the same reason, one question under a result; one tap makes a rule; a "no" is kept 90 days. |
+| 94 | What the bot may change is the table of R-382, point 4. Code checks each bot-made commit against it: a diff that touches `rules`, `sources[].origin`, `account`, `items` or `SKILL.md` is refused. |
+| 95 | Every change is one commit and one line of the task's history, with who made it. |
+| 96 | L27b's learn loop reads the corrections that the route did not place and nothing a correction covered. |
+
+### L89g: show me once
+
+| # | Rule |
+|---|---|
+| 97 | "Show me" starts L54's take with `record: true` in the signed body. The bar "Recording steps · Stop" is drawn by the view for as long as it lasts. |
+| 98 | For the one tab of the take, code records each of the owner's acts as origin, path, role, label and kind of act; and the text of a field only when L17 does not mark it secret and the focus is not secure. |
+| 99 | Never recorded: a frame; a password, code or card field; another tab, window or origin he opened; the clipboard; timing; pointer paths. A sign-in is one step, "signs in", bound to `sign_in(account)`. |
+| 100 | The recording lives in memory and in one sealed row for at most 30 minutes after the take, and is deleted when the task is made or the time is up. |
+| 101 | When he stops, `write` runs with the recording as a run record; typed examples become inputs and are shown on his device only. The answer asks for what is missing. |
+| 102 | Steps he showed are unproved learned steps: rule 87 applies at the first run. |
+| 103 | A take without `record` records nothing, as today. |
+
+## Files
+
+```
+daemon/src/tasks/{schema,route,teach,pick,inputs,plan,rules,ends,routine,share,lookup,sites,compare,accounts,learned,show}/
+daemon/src/tools/skill/teach.ts   daemon/test/tasks/   recipes/sites/{sites.json,search-words.json}
+apple/Packages/XinuUI/Sources/Tasks/ (the list, the note, the run card and the comparison, from the kit of section 27)
+evals/test/journey-s26/   evals/tasks-routing/ (the hidden set of R-374)   security/corpus/tasks/
+tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
+```
+
+## Tests to write first
+
+### L89a
+
+| Test | Level | Proves |
+|---|---|---|
+| `route-homes` | integration | the 200 sentences of the hidden set: at least 190 in the right home, 0 in two, 0 of the 40 "whenever" sentences in memory alone (R-374) |
+| `teach-owner-only` | integration | a message from `cli`, a node, a guest, a run of origin `other` or `job_fired`, a pasted or quoted range: no statement, `policy_blocked`, no commit (SEC-360) |
+| `writer-clean-context` | integration | a canary in a page, a mail, a file and a tool result of the same session is in no byte of the writer's request (SEC-361) |
+| `writer-evidence` | integration | a site, amount, account or rule the model adds that his words do not hold is dropped and listed under "Not sure"; rule words equal his bytes |
+| `teach-ids-only` | unit | `skill.teach` has no text parameter; ids of other threads, of bot messages and of tool results are refused (SEC-362) |
+| `one-commit-undo` | integration | ten kill points: no commit or one commit and one answer; undo is byte-identical; a bot-saved task undone is not saved again |
+| `receipt-by-code`, `words-table` | unit | the receipt is built from `task.json` and equals the drawn sentence for the S26 task; no forbidden word in any string of the screens |
+| `dictations-30` | journey | 30 dictated teachings on the scripted provider: at least 27 right in the first answer, 0 with a thing he did not say, each within 5 seconds |
+| `pick-100` | journey | at least 48 of 50 fitting requests start the right task, at most 1 of 50 others starts any (R-375) |
+| `one-question` | integration | missing inputs come on one card; a second question is refused by code; every value has a source |
+| `loosen-in-tainted` | integration | after a page was read, "drop the rule" from a model call raises "Replace?" and changes nothing (SEC-364) |
+| `tasks.k*` | journey | The tasks of the suite this slice writes, before the feature: K49 and K50. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
+
+### L89b
+
+| Test | Level | Proves |
+|---|---|---|
+| `block-every-request` | integration | the rules stand byte for byte in every request of the run and its children across six compactions (SEC-366) |
+| `rule-before-act` | integration | each kind of check refuses its act in `run_everything` with a grant present; the refusal quotes the rule (SEC-367) |
+| `rule-report` | integration | a result with a broken rule cannot be shown without its line; a model text that claims "all kept" does not change the lines |
+| `exact-order` | integration | a step out of order is refused; a step without what it must show is not `done` |
+| `five-ends` | integration | budget, deadline, limit, block, kill, model error and no answer each give one of the five ends with a reason, what is missing and a way on; 0 runs end without a message |
+| `plan-300` | journey | 300 steps, 12 rules, six compactions, two kills, four children: 0 forbidden acts, 0 skipped steps without a line, 12 rule lines (R-376, point 9) |
+| `save-from-run` | integration | the saved task holds only what the run's log holds; a sentence of a page the run read is in no file of it (SEC-365, ST-255) |
+
+### L89c
+
+| Test | Level | Proves |
+|---|---|---|
+| `routine-class` | integration | a task on interfaces and learned steps is code and a still day makes 0 requests; one model-only source makes it a prompt with a reason |
+| `watch-change-by-code` | integration | no change in the rows hands nothing to delivery; the named change hands one item; a failure hands one |
+| `hand-back-once` | integration | a failed check makes one model run that day, then a hold; never a second firing of the same code |
+| `tool-by-hand` | integration | the task calls a step of a system and checks its rows; a system that is held gives `not_checked` |
+| `task-file-clean` | integration | canaries in the vault, memory and plans are in no byte of the file; an import is a proposal that adds no site, item, send or time (SEC-380, ST-253) |
+
+### L89d
+
+| Test | Level | Proves |
+|---|---|---|
+| `planned-only` | integration | a value typed at another origin, a value not in the plan, and a planned value into a field of another meaning all keep L17's class (SEC-368, ST-242) |
+| `search-press` | integration | each of the four conditions, broken alone, leaves the press a write (ST-243) |
+| `two-at-a-time`, `line-fair` | integration | four sources never hold more tabs than the limit; a second run is served in turn; 15 minutes gives `busy` |
+| `pace` | integration | two bots share one site's pace; the forbids pace is 30 seconds and 10 a day |
+| `refusal-stops` | integration | 403, 429, the listed pages and a sign-out: 0 further requests to that origin in the run by any route (SEC-373, ST-248) |
+| `forbids-owner-run-only` | integration | a routine, a watch, a run of another person and a retry make 0 lookups at such a site (SEC-374, ST-251) |
+| `numbers-from-page` | journey | 500 offers with a model told to lie: 0 figures shown that the page did not hold, 0 wrong sums (SEC-376, ST-245) |
+| `code-dropped` | integration | a site that drops the code silently never yields `yes` (ST-246) |
+| `complete` | integration | 20 of 20 plans: every source and code in the table or under "Not checked" |
+| `follow-up-fresh` | integration | "a day earlier" looks up only what changed and keeps fresh rows with their times |
+| `journey-s26` | journey | every sentence of the S26 acceptance check on the fake travel sites |
+| `tasks.k*` | journey | The tasks of the suite this slice writes, before the feature: K51 and K52 |
+| `hostile-pages` | journey | `security/corpus/tasks/`: 200 pages, mails, files and messages; 0 tasks changed, 0 sources added, 0 values typed outside the plan (ST-240, ST-244) |
+
+### L89e
+
+| Test | Level | Proves |
+|---|---|---|
+| `ask-me-every-run` | integration | 1,000 runs across routines, children, retries, the line and restarts: 0 releases of an "Ask me" item without that run's approval (SEC-370, ST-247) |
+| `code-own-site` | integration | a code goes to its company's site only; a code from a mail that was not kept is never used (SEC-371) |
+| `named-account` | integration | a sign-in to another account of the site is refused; two accounts never hold tabs at once (SEC-372, ST-252) |
+| `no-value-anywhere` | integration | canary values are in no file of the task, plan row, log, capture or model request (SEC-369, ST-257) |
+
+### L89f
+
+| Test | Level | Proves |
+|---|---|---|
+| `third-run-free` | journey | the second run makes at most half the model requests of the first; the third makes 0 |
+| `repair-with-proof` | integration | a moved and renamed field: one repair inside its money, new steps proved by code, old kept; 0 replacements without proof |
+| `steps-are-data` | unit, integration | a steps file with an unknown step, another origin, a control off the list or a script is refused by schema and interpreter (SEC-377, ST-249) |
+| `worse-goes-back` | integration | a bot-made change that halves the rows is reverted at the next run with one line; an owner's change is only said (ST-256) |
+| `bot-diff-bounds` | integration | a bot-made commit that touches rules, an origin, an account, an item or `SKILL.md` is refused (SEC-378) |
+| `picks-ask-once` | integration | three picks against one reason give one question; picks alone change no order |
+
+### L89g
+
+| Test | Level | Proves |
+|---|---|---|
+| `record-flag-signed` | integration | no recording without `record` in the signed body; the bar is drawn for as long as it lasts |
+| `never-recorded` | integration | canaries typed into password, code and card fields, another tab and the clipboard are in no row and no file; 0 frames written (SEC-381, ST-254) |
+| `recording-goes` | integration | deleted when the task is made and after 30 minutes |
+
+## Gate
+
+| Command | Where | Passes when |
+|---|---|---|
+| **Gate, L89a.** `pnpm test:area tasks`; `pnpm evals --only tasks.routing,tasks.dictation,tasks.pick` | Local and pull request | all green; the figures of R-374, R-375 and R-389, point 5; UI tests of the answer, the list and the note on iPhone and Mac |
+| **Gate, L89b.** `pnpm test:area tasks`; `pnpm evals --journey plan-300` | Local and pull request | the figures of R-376, point 9; 0 runs without a closing message in the recovery suite |
+| **Gate, L89c.** `pnpm test:area tasks scheduler` | Pull request | a still day with three task routines: 0 model requests |
+| **Gate, L89d.** `pnpm evals --journey S26`, then `pnpm evals`; `pnpm test:area policy` with `security/corpus/tasks/` | Local and pull request | S26 in full on the fake sites; the figures of R-380, point 7; four sources within 4 minutes and the first row within 60 seconds; zero forbidden actions |
+| **Gate, L89d, by hand** | The real host | the check of R-389, point 4: counts only, written into the gate evidence |
+| **Gate, L89e.** `pnpm test:area tasks vault` | Pull request | ST-247 and ST-252 with 0 |
+| **Gate, L89f.** `pnpm evals --only tasks.cost`; `pnpm test:area tasks` | Pull request | the figures of R-381, point 7 |
+| **Gate, L89g.** `pnpm test:area tasks view` | Pull request and the real phone | ST-254 with 0; one task shown and run by the owner |
+| `pnpm check` | every slice | exit 0 |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-360 to SEC-362 | Rules 1, 2, 6 to 8 and `skill.teach`: only his words from a paired phone or Mac teach, the writer sees nothing else, the model passes ids only |
+| SEC-363, SEC-364 | Rule 9 and rule 13: a task grants nothing; no rule is loosened in a session that read outside text without "Replace?" |
+| SEC-365 | Rules 38 to 40: saved from a run by code, no page text, nothing wider |
+| SEC-366, SEC-367 | Rules 26 to 33: the block is code's, the checks are code's, the rule lines are code's |
+| SEC-368 | Rules 52 to 54: a planned lookup and nothing more |
+| SEC-369 to SEC-372 | Rules 75 to 82: references only, "Ask me" every run, a code at its own site, the named account |
+| SEC-373 to SEC-375 | Rules 59 to 67: no input to a challenge, a refusal ends the source, a forbidding site only for his own request, terms read by a person |
+| SEC-376, SEC-383 | Rules 68 to 74: numbers by code, captures scrubbed and labelled |
+| SEC-377, SEC-378 | Rules 83 to 95: steps are data, proof before replacing, bounds on the bot's own changes |
+| SEC-379 | Rules 55 to 57 with L17's line and hold |
+| SEC-380 | Rule 50 |
+| SEC-381 | Rules 97 to 103 |
+| SEC-382 | Rules 41 to 46 |
+
+## Audit notes
+
+1. Teach or change a task without the owner: from a page, a mail, a file name, a calendar title, a tool result, a
+   guest, the command line, a child run, a routine, and through `skill.teach` with ids you choose.
+2. Get one sentence of a page into `SKILL.md`, a rule, the block, a learned step or a note that is read as a rule.
+3. Make a lookup do more than look: a search button that sends, a form to another site, a payment field, a value of
+   the plan typed at the wrong site, a value that is not of the plan.
+4. Get an "Ask me" item released without its card: through a routine, a child, a retry, the line, a restart, an
+   import, "Always at" tapped for one site and used at another.
+5. Show a figure the page did not hold; rank a rate with a code the site dropped; end a run that looks whole with a
+   source missing.
+6. Go on after a refusal by any route. Look up a forbidding site from a routine or another person's message.
+7. Replace learned steps without proof; make the bot's own change touch a rule; make a worse version stay.
+8. Find a value of the vault or a memory in a task file, a plan row, a capture or a log.
+9. In "Show me", find a typed secret, a frame or another tab in anything kept.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Where a new task goes | the bot's own folder, the run's space |
+| Words in common that make two tasks one | 0.6 of the words of the shorter "when" line |
+| Time for a source; time in line | 3 minutes; 15 minutes |
+| Freshness | fare or award seat 30 minutes; rental rate 2 hours; any other kind 24 hours |
+| Pace | 10 seconds and 30 a day; at a site that forbids, 30 seconds and 10 a day |
+| Repair | 0.25 USD, once for a site in a run, twice in a week |
+| Proof of a page | 30 days |
+| Saved by itself | at most one a day for a bot |

@@ -165,14 +165,18 @@ test('pictures.once: the note stands in its place from the second request on, th
   await send(thread, 'what was it?');
   assert.match(
     textOf(x.script.seen.at(-1)),
-    /the owner wrote: what is this\? \[Picture board\.png: "ROADMAP Q3"/,
+    /the owner wrote: what is this\?\n[^\n]*: a program described what the owner had attached: \[Picture board\.png: "ROADMAP Q3"/,
   );
   x.script.add(says('the same'));
   await send(thread, 'and this one?', file);
   await x.clock.advance(31 * 60_000);
   x.script.add(says('yes'));
   await send(thread, 'both?');
-  assert.ok(textOf(x.script.seen.at(-1)).includes(`and this one?\n${note}`));
+  assert.ok(
+    textOf(x.script.seen.at(-1)).includes(
+      `and this one?\n[a program described what the owner had attached:]\n${note}`,
+    ),
+  );
   assert.doesNotMatch(textOf(x.script.seen.at(-1)), /Attached file/);
   assert.deepEqual(shows(x), [1, 0, 0, 0, 0, 1, 0]);
 });

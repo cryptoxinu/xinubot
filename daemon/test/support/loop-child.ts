@@ -40,11 +40,18 @@ endWithParent();
 const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
 /** Its clock runs faster than time, so that nobody waits for a look-up. It goes on over a restart. */
 const SPEED = 100;
-/** The points of the loop itself: around the commit of a request, and around that of its answer. */
-const RUNTIME = ['before_ask_commit', 'after_ask_commit', 'before_answer_commit', 'after_answer_commit'];
+/**
+ * The points of the loop itself: around the commit of a request, of its answer, of what a call waits for, and of the
+ * receipt that stands between the last two.
+ */
+const RUNTIME = ['ask', 'answer', 'park', 'receipt'].flatMap((p) => [
+  `before_${p}_commit`,
+  `after_${p}_commit`,
+]);
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
   now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
+  elapsed: () => performance.now() * SPEED,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };
@@ -68,7 +75,7 @@ const read = <T>(fn: (r: Pick<Tx, 'prepare'>) => T): T => store.readTx(fn);
 
 // -- The owner's messages, and what the model does about each: answers in turn, each with its calls
 
-type Call = [op: 'read' | 'note' | 'send' | 'ask' | 'strict', text: string];
+type Call = [op: 'read' | 'note' | 'send' | 'ask' | 'strict' | 'wait', text: string];
 const PLANS: Record<string, Call[][]> = {
   one: [
     [
@@ -94,10 +101,13 @@ const PLANS: Record<string, Call[][]> = {
       ['ask', 'three-a'],
       ['send', 'three-b'],
     ],
+    [['wait', 'three-d']],
   ],
 };
 const THREADS: Record<string, string> = { one: 'one', more: 'one', two: 'two', three: 'three' };
 const MESSAGES = Object.keys(PLANS);
+/** The call that is sent and then waits. */
+const WAITS = 'three-d';
 
 /** What a call is about; every call of the plans has one. */
 const subject = (args: Json): string => (args as { text: string }).text;
@@ -120,6 +130,8 @@ function over(call: WireCall): Set<string> {
       const result = results.get(b.id) ?? 'not started';
       if (!AGAIN.test(result)) done.add(text);
       if (result.includes('result unknown')) say(`unknown ${text}`);
+      // Once its own receipt is there, so is the wait. A look-up after a kill before that knows only that it was sent.
+      if (text === WAITS && /done: (?!read_back)/.test(result)) say(`bad end of a wait: ${result}`);
     }
   return done;
 }
@@ -179,7 +191,7 @@ const gate = new FakeGate(() => store);
 // The policy turned stricter between the approval and the dispatch.
 gate.second = (a) => decision(a.operation === 'strict' ? 'ask' : 'allow');
 const policy = new FakePolicy(() => gate);
-policy.allow('desk.read', 'desk.note', 'desk.send', 'desk.strict');
+policy.allow('desk.read', 'desk.note', 'desk.send', 'desk.strict', 'desk.wait');
 
 const outside = {
   effect: 'external_effect',
@@ -199,6 +211,14 @@ const desk = fakeTool(
       },
     },
     ...{ send: outside, ask: outside, strict: outside },
+    wait: {
+      ...outside,
+      does: async (args, ctx) => ({
+        ...(await outside.does(args, ctx)),
+        // There is room under every limit, so it ends as soon as the run waits.
+        wait: { needs: 'limit', expiresAt: clock.now() + 1e9 },
+      }),
+    },
   },
   {
     facts: (_, args) =>
@@ -209,6 +229,7 @@ const desk = fakeTool(
         }),
       ),
     lookup: (_, a) => service.look(a.id),
+    resume: (_op, _args, _ctx, { by }) => Promise.resolve(words(`it was sent and went on after ${by}`)),
   },
 );
 

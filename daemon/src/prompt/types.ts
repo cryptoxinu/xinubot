@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
-import type { CanonicalMessage, ModelRef, SystemBlock, ToolSchema } from '../models/types.ts';
+import type { ModelRef, SystemBlock, ToolSchema } from '../models/types.ts';
+import type { Entry } from '../runtime/history.ts';
 import type { Tool } from '../tools/types.ts';
 
 /** The models of a bot, by role. */
@@ -19,8 +20,10 @@ export interface PromptSources {
   indexes(bot: string, space: string): Promise<{ skills: string; connectors: string }>;
   volatile(i: {
     runId: string;
-    input: CanonicalMessage[];
-  }): Promise<{ recall: string; openLoops: string; labels: Labels }>;
+    /** Each part says whose words it holds: `saidIn` tells them apart. */
+    input: readonly Entry[];
+    /** `task`: the owner's rules for this job, at most `TASK_TOKENS`. A run does not begin without what its owner has. */
+  }): Promise<{ task: string; recall: string; openLoops: string; labels: Labels }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */
   opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;
   /** What must stand first in all notes of a thread: its open rows (decisions, promises, preferences, identifiers). */

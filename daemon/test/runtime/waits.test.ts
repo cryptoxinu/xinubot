@@ -4,7 +4,7 @@ import { until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { type LoopTest, calls, loopLab, says } from '../support/loop-lab.ts';
 import type { Seen } from '../support/scripted-provider/script.ts';
-import { type FakeTool, fakeTool } from '../support/tool-start.ts';
+import { type FakeTool, fakeTool, words } from '../support/tool-start.ts';
 
 const HOUR = 60 * 60_000;
 const OPS = ['read', 'keep', 'send'] as const;
@@ -226,4 +226,21 @@ test('limit.park_or_stop: a run of the owner waits for a higher limit and goes o
   assert.equal(x.run(alone).state, 'out_of_budget', String(reasonOf(x, alone)));
   // Only its task was written down.
   assert.equal(x.messages(thread).length, before + 1);
+});
+
+test('limit.park_or_stop: a tool that waits for room under a limit is told of it, and the run goes on once', async (t) => {
+  for (const own of [true, false]) {
+    const wait = { needs: 'limit', expiresAt: 9e12 } as const;
+    const tool = fakeTool('desk', { keep: { effect: 'internal_write', does: () => words('', { wait }) } });
+    if (own) tool.resume = (_op, _args, _ctx, end) => Promise.resolve(words(`kept after ${end.by}`));
+    const x = await loopLab(t, [calls({ name: 'desk', args: { op: 'keep' } }), says('done')], {
+      tools: [tool],
+    });
+    x.policy.allow('desk.keep');
+    const run = await x.ask(x.thread(), 'keep it');
+    await until('it ends', () => !['needs_owner', 'running', 'queued'].includes(x.run(run).state));
+    assert.equal(x.run(run).state, 'succeeded', String(reasonOf(x, run)));
+    assert.match(results(x.script.seen[1])[0] ?? '', own ? /kept after limit/ : /the wait has ended: limit/);
+    assert.equal(tool.ran.length, 1);
+  }
 });

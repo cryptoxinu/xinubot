@@ -8,7 +8,7 @@ import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { offerOf } from './approvals.ts';
-import type { DecidedAction, DecisionPort } from './gateway-ports.ts';
+import type { DecidedAction, DecisionPort } from '../gateway/ports.ts';
 import { checkSigned } from './keys.ts';
 import { assertNewNonce, checkMinted, putGrant } from './minting.ts';
 import { exactTarget } from './steps.ts';

@@ -25,12 +25,14 @@ export interface SessionHandle {
 
 export interface TurnInput {
   runId: string;
-  /** Stands before the input, in the same message. Null when the run goes on. */
-  volatile: Part | null;
+  /** Stand before the input, in the same message. None when the run goes on and the conversation still holds them. */
+  volatile: readonly Part[];
   input: Entry[];
   attended: boolean;
   /** The engine's hold on this run: its steps, its budget and its signal. */
   run: RunContext;
+  /** Gives by `steer` what has come by now. Call it before a request is measured, so that nothing joins it unmeasured. */
+  look(): void;
   /**
    * Marks as read what `input` and `steer` have brought. Call it inside the transaction that keeps them, so that a
    * crash neither loses a message of the owner nor shows it twice. More that came meanwhile arrives by `steer` first.

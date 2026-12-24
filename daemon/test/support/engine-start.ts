@@ -1,3 +1,4 @@
+import { createHook } from 'node:async_hooks';
 import { stat } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import type { ActionState, Json, JsonObject, TextTarget } from '@xinu/proto';
@@ -98,11 +99,23 @@ export async function until(what: string, fn: () => boolean): Promise<void> {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
-/** Lets everything end that needs no timer, the reading of files too. */
+/** The requests to the file system that have no answer yet. Node has two kinds, and `node:fs/promises` uses both. */
+const reading = new Set<number>();
+createHook({
+  trackPromises: false,
+  init: (id, type) => void (type.startsWith('FSREQ') && reading.add(id)),
+  after: (id) => void reading.delete(id),
+  destroy: (id) => void reading.delete(id),
+}).enable();
+
+/** Lets everything end that needs no timer, the reading of files too: however long a slow disk takes for one. */
 export async function rest(turns = 12): Promise<void> {
-  for (let i = 0; i < turns; i++) {
+  const began = performance.now();
+  for (let quiet = 0; quiet < turns;) {
     await stat('/');
     await new Promise((resolve) => setImmediate(resolve));
+    quiet = reading.size > 0 ? 0 : quiet + 1;
+    if (performance.now() - began > 10_000) throw new Error('a file was read for ten seconds');
   }
 }
 
@@ -319,6 +332,7 @@ function hostWith(h: Host, provide: Host['provide']): Host {
     extend: (k, fn) => h.extend(k, fn),
     settled: (m) => h.settled(m),
     need: (m) => h.need(m),
+    ready: (m) => h.ready(m),
     health: () => h.health(),
     moduleOf: (w, k) => h.moduleOf(w, k),
   };
