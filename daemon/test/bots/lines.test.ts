@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { diffOf, hunksOf, linesOf, merged } from '../../src/bots/git/lines.ts';
+import { gitIn } from '../support/real-git.ts';
+import { randomFrom, tempRoot } from '../support/temp-store.ts';
+
+const patched = (a: string, b: string): string => {
+  const [old, out] = [linesOf(a), [] as string[]];
+  let at = 0;
+  for (const h of hunksOf(old, linesOf(b))) {
+    out.push(...old.slice(at, h.from), ...h.lines);
+    at = h.to;
+  }
+  return [...out, ...old.slice(at)].join('');
+};
+const some = (random: (n: number) => number, most: number): string =>
+  Array.from({ length: random(most) }, () => `${'abcde'[random(5)] ?? ''}\n`).join('');
+
+test('home.lines_differ', () => {
+  const random = randomFrom(3);
+  for (let i = 0; i < 2000; i++) {
+    const [a, b] = [some(random, 14), some(random, 14)];
+    assert.equal(patched(a, b), b, JSON.stringify([a, b]));
+  }
+  const long = Array.from({ length: 9000 }, (_, i) => `${i}\n`).join('');
+  assert.equal(patched(long, long.replaceAll('1', 'x')), long.replaceAll('1', 'x'));
+  assert.deepEqual(hunksOf(['a\n', 'b\n', 'c\n'], ['a\n', 'c\n']), [{ from: 1, to: 2, lines: [] }]);
+});
+
+test('home.lines_merge', () => {
+  const base = 'a\nb\nc\nd\ne\nf\n';
+  assert.equal(merged(base, 'A\nb\nc\nd\ne\nf\n', 'a\nb\nc\nd\ne\nF\n'), 'A\nb\nc\nd\ne\nF\n');
+  assert.equal(merged(base, 'a\nb\nX\nd\ne\nf\n', 'a\nb\nY\nd\ne\nf\n'), null);
+  assert.equal(merged(base, 'a\nb\nX\nd\ne\nf\n', 'a\nb\nX\nd\ne\nf\n'), 'a\nb\nX\nd\ne\nf\n');
+  assert.equal(merged(base, `${base}g\n`, base), `${base}g\n`);
+});
+
+test('home.diff_applies_with_git', (t) => {
+  const dir = tempRoot(t);
+  mkdirSync(dir, { recursive: true });
+  const random = randomFrom(11);
+  for (let i = 0; i < 12; i++) {
+    const [a, b] = [`x\n${some(random, 30)}`, `x\n${some(random, 30)}`];
+    if (a === b) continue;
+    writeFileSync(join(dir, 'f'), a);
+    writeFileSync(join(dir, 'p'), diffOf('f', a, b));
+    gitIn(dir, 'apply', '-p0', 'p');
+    assert.equal(
+      gitIn(dir, 'hash-object', 'f'),
+      (writeFileSync(join(dir, 'g'), b), gitIn(dir, 'hash-object', 'g')),
+    );
+  }
+  assert.match(diffOf('f', null, 'a\n'), /^--- \/dev\/null\n\+\+\+ f\n@@ -0,0 \+1,1 @@\n\+a\n$/);
+});
