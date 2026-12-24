@@ -18,11 +18,11 @@ const store: OpenedStore = openStore({ dir, clock: systemClock, redactor, log })
 const blobs = new FileBlobStore({ dir: dir.blobs, store: () => store, clock: systemClock });
 const kept: KeptFiles = keeperOf({ store: () => store, blobs, clock: systemClock, log });
 if (what === 'undo') {
-  store.tx((t) => kept.undo(t, cardId));
+  store.tx((t) => kept.undo(t, cardId, true));
   await kept.resume();
 } else {
   const now = await present(path);
   const old = now === null ? null : { data: now.data, sha256: sha256(now.data) };
-  await kept.replace({ runId, space: 'work', folderId: FOLDER, path, old, next: Buffer.from('new') });
+  await kept.replace({ runId, folderId: FOLDER, path, old, next: Buffer.from('new') });
 }
 store.close();

@@ -3,8 +3,14 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { FREE_OPERATIONS } from '../../src/policy/free-list.ts';
 import { listFacts, storeAccessRule } from '../../src/policy/registries.ts';
-import { setUnattendedGate } from '../../src/policy/index.ts';
+import {
+  registerFacts,
+  registerStoreAccess,
+  registerSubjectRule,
+  setUnattendedGate,
+} from '../../src/policy/index.ts';
 import type { ProposedAction, StoreAccess } from '../../src/policy/types.ts';
+import { folderSubjects } from '../../src/tools/files/files-write.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { mcp } from '../fakes/fixture-tools.ts';
@@ -240,6 +246,32 @@ test('free.claims', async (t) => {
     const c = await act(x, await x.p.atWork(), 'notes', 'create');
     assert.equal(c.wait?.needs, 'approval');
     assert.equal(x.actionOf(c).facts.store?.access, 'shared');
+  });
+  await t.test('a change of a file that is not kept, is in no folder or carries a risk', async (t) => {
+    const { judge } = await table(t, {
+      wire() {
+        registerFacts('files_write', '*', []);
+        registerSubjectRule('files_write', '*', null, folderSubjects);
+        registerStoreAccess('files_write', () =>
+          Promise.resolve({ ref: 'mine', access: 'only_owner', version: '1' }),
+        );
+      },
+    });
+    const folderId = 'fld_01JZ0000000000000000000000';
+    const file: Partial<ProposedAction> = {
+      ...{ ...own, tool: 'files_write', effect: 'external_effect' },
+      ...{ target: { folderId }, subject: { kind: 'folder', folderId } },
+    };
+    const nowhere = { ...file, target: {}, subject: null };
+    for (const operation of ['write', 'edit']) {
+      assert.deepEqual(ruleIds(await judge(other({ ...file, operation }))), ['free.file']);
+      for (const more of [{ ...file, keepsEarlier: false }, nowhere]) {
+        const d = await judge(other({ ...more, operation }));
+        assert.deepEqual([d.answer, ruleIds(d).includes('free.file')], ['ask', false]);
+      }
+      const risky = await judge(other({ ...file, operation, risks: ['bulk_trash'] }));
+      assert.deepEqual([risky.answer, ruleIds(risky).includes('free.file')], ['ask', false]);
+    }
   });
   await t.test('one that says it is about money is blocked, whoever says it', async (t) => {
     const { judge } = await table(t);

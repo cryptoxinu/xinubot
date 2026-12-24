@@ -31,7 +31,11 @@ export type FolderItem = {
   path: string;
   access: 'read' | 'write';
   space: string;
+  /** What was found when it was asked for. The sheet shows it, and `copiedBy` is signed. */
+  place?: 'own' | 'copied' | 'shared' | 'unknown';
+  copiedBy?: string;
 } & JsonObject;
+export type FoundPlace = Pick<FolderItem, 'place' | 'copiedBy'>;
 const SPACE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export interface GrantItem {
   kind: 'grant';
@@ -120,7 +124,7 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
     throw new XinuError('unsupported', 'no part of this version reads this item');
 }
 
-export function folderItem(given: readonly Json[], newId: () => string): FolderItem {
+export function folderItem(given: readonly Json[], newId: () => string, found?: FoundPlace): FolderItem {
   const [v] = given;
   if (given.length !== 1 || !isObject(v)) return wrong('one folder is one change');
   if (applierOf('folder', '') === undefined)
@@ -130,7 +134,9 @@ export function folderItem(given: readonly Json[], newId: () => string): FolderI
   if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096)
     return wrong('a folder has a path');
   if (access !== 'read' && access !== 'write') return wrong('a folder is for reading or writing');
-  return { ...v, kind: 'folder', folderId: newId(), path, access, space };
+  if (Object.hasOwn(v, 'place') || Object.hasOwn(v, 'copiedBy'))
+    return wrong('who else has a folder is found out here');
+  return { ...v, kind: 'folder', folderId: newId(), path, access, space, ...found };
 }
 
 const GRANT_FIELDS = new Set([
@@ -210,7 +216,14 @@ function takenBack(r: Reader, id: string): string {
 export function folderDiff(f: FolderItem): string {
   const space = f.space.slice(0, 1).toUpperCase() + f.space.slice(1);
   const how = f.access === 'read' ? 'to read' : 'to read and to write';
-  return textOf([[`${space} may use the folder ${f.path}, ${how}`]]);
+  return textOf([[`${space} may use the folder ${f.path}, ${how}`, ...placeText(f)]]);
+}
+function placeText({ access, place, copiedBy }: FolderItem): string[] {
+  if (access === 'read') return [];
+  if (place === 'copied')
+    return [`${copiedBy ?? 'A service'} copies it, so bots ask before each change unless you allow it here.`];
+  if (place === 'shared') return ['Others can read it, so bots ask before each change.'];
+  return place === 'unknown' ? ['Nobody could tell who else can read it.'] : [];
 }
 
 const doing = (b: GrantBody): string =>

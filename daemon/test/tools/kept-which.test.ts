@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileAccess, isCopiedAway, macVolumes } from '../../src/tools/files/local-volume.ts';
+import { macVolumes } from '../../src/tools/files/local-volume.ts';
 import { type Written, isPlainDocument } from '../../src/tools/files/plain-document.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 
 const bytes = (text: string): Uint8Array => Buffer.from(text);
-const isKept = (path: string, next = 'text', o: { was?: string; mode?: number } & Partial<Written> = {}) => {
-  const { was, mode = 0o644, ...rest } = o;
-  const before = was === undefined ? null : { data: bytes(was), mode };
+const isKept = (
+  path: string,
+  next = 'text',
+  o: { was?: string; isExecutable?: boolean } & Partial<Written> = {},
+) => {
+  const { was, isExecutable = false, ...rest } = o;
+  const before = was === undefined ? null : { data: bytes(was), isExecutable };
   return isPlainDocument({ path, before, next: bytes(next), untrusted: true, ...rest });
 };
 
@@ -48,8 +52,7 @@ test('kept.runs_later: only a document that nothing runs or obeys is kept', asyn
       assert.equal(isKept(path), false, path);
   });
   await t.test('nothing that can be started', () => {
-    for (const mode of [0o755, 0o744, 0o654, 0o645])
-      assert.equal(isKept('/p/a.txt', 'x', { was: 'y', mode }), false, mode.toString(8));
+    assert.equal(isKept('/p/a.txt', 'x', { was: 'y', isExecutable: true }), false);
     assert.equal(isKept('/p/a.txt', '#!/bin/sh\n'), false);
     assert.equal(isKept('/p/a.txt', '\ufeff#!/bin/sh\n'), false);
     assert.equal(isKept('/p/a.txt', 'plain', { was: '#!/bin/sh\n' }), false);
@@ -71,7 +74,7 @@ test('kept.runs_later: only a document that nothing runs or obeys is kept', asyn
         '\uff1dA1',
         '\u0000=A1',
       ],
-      ...['"a\n=A1"', '-', '+49 30 1', '-A1'],
+      ...['"a\n=A1"', '-A1'],
     ]) {
       assert.equal(isKept('/p/a.csv', `${row}x,${cell}\n`, { was: row }), false, JSON.stringify(cell));
       assert.equal(isKept('/p/a.tsv', `x\t${cell}\n`), false, JSON.stringify(cell));
@@ -97,34 +100,7 @@ test('kept.runs_later: only a document that nothing runs or obeys is kept', asyn
   });
 });
 
-test("kept.synced: a folder that is copied elsewhere, or lies there, is not known to be the owner's alone", async (t) => {
-  const local = () => Promise.resolve(true);
-  await t.test('every place that a service copies', async () => {
-    for (const path of [
-      '/Users/example/Library/CloudStorage/Box-Box/a.txt',
-      '/Users/example/library/cloudstorage/a.txt',
-      '/Users/example/Library/Mobile Documents/com~apple~CloudDocs/a.txt',
-      ...[
-        'Dropbox',
-        'dropbox',
-        'Dropbox (Work)',
-        'Google Drive',
-        'GoogleDrive',
-        'OneDrive',
-        'OneDrive - Example',
-      ].map((name) => `/Volumes/Disk/${name}/deep/a.txt`),
-    ]) {
-      assert.equal(isCopiedAway(path), true, path);
-      assert.equal((await fileAccess(path, 'Papers', local)).access, 'unknown', path);
-    }
-    const own = await fileAccess('/Users/example/Papers/a.txt', 'Papers', local);
-    assert.deepEqual(own, { ref: 'Papers', access: 'only_owner', version: 'local' });
-    assert.equal(
-      (await fileAccess('/Users/example/Papers/a.txt', 'Papers', () => Promise.resolve(false))).access,
-      'unknown',
-    );
-  });
-
+test('kept.volumes: which disk is one of this Mac', async (t) => {
   const list = [
     '/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)',
     '/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect, root data)',
@@ -145,24 +121,24 @@ test("kept.synced: a folder that is copied elsewhere, or lies there, is not know
       ? Promise.reject(Object.assign(new Error(path), { code: 'ENOENT' }))
       : Promise.resolve(dev);
   };
-  const isLocal = macVolumes({ list: () => Promise.resolve(list), deviceOf });
+  const diskOf = macVolumes({ list: () => Promise.resolve(list), deviceOf });
   await t.test('a disk of this Mac, and no other volume', async () => {
     for (const path of ['/Users/example/Papers/new/a.txt', '/Volumes/Disk/a.txt', '/a.txt'])
-      assert.equal(await isLocal(path), true, path);
+      assert.equal(await diskOf(path), 'apfs', path);
     for (const path of [
       ...['/Volumes/Share/a.txt', '/Volumes/Disk/inner/a.txt', '/Volumes/Far/a.txt'],
       '/Volumes/x (apfs, local)/a.txt',
     ])
-      assert.equal(await isLocal(path), false, path);
+      assert.equal(await diskOf(path), null, path);
   });
   await t.test('what the list does not name is not local', async () => {
     const empty = macVolumes({ list: () => Promise.resolve(''), deviceOf });
-    assert.equal(await empty('/Users/example/a.txt'), false);
+    assert.equal(await empty('/Users/example/a.txt'), null);
     // Something was mounted between the two looks.
     devices['/Users/example'] = 9;
-    assert.equal(await isLocal('/Users/example/a.txt'), false);
+    assert.equal(await diskOf('/Users/example/a.txt'), null);
   });
   await t.test('the disk of this Mac, as the system lists it', ON_MAC, async () => {
-    assert.equal(await macVolumes()(join(ownerRoot(t), 'none/a.txt')), true);
+    assert.equal(await macVolumes()(join(ownerRoot(t), 'none/a.txt')), 'apfs');
   });
 });

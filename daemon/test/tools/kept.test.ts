@@ -4,7 +4,6 @@ import { once } from 'node:events';
 import {
   chmodSync,
   existsSync,
-  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -13,17 +12,13 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
-import { noticeActs } from '../../src/gateway/ports.ts';
-import { cardRecord } from '../../src/store/index.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
-import type { IsLocal } from '../../src/tools/files/local-volume.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import type { Called } from '../../src/tools/types.ts';
-import { type CoreTools, coreTools, words } from '../support/core-tools.ts';
-import type { AtWork } from '../support/engine-start.ts';
+import { words } from '../support/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { keeperOf } from '../support/kept-lab.ts';
+import { hostOfFiles, oneDisk } from '../support/mac-disk.ts';
+import { type Papers, isFree, papers } from '../support/papers.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { tempStore } from '../support/temp-store.ts';
 
@@ -31,45 +26,6 @@ const DAY = 24 * 60 * 60_000;
 const digest = (text: string): string => sha256(Buffer.from(text));
 const textOf = (path: string): string => readFileSync(path, 'utf8');
 
-interface Papers extends CoreTools {
-  folderId: string;
-  path: (name: string) => string;
-  /** Writes the whole of a file as a bot does that has read it. */
-  write: (w: AtWork, name: string, content: string) => Promise<Called>;
-  notices: (code: string) => { id: string; state: string; body: JsonObject }[];
-  rows: () => Record<string, unknown>[];
-  /** The owner presses Undo on the newest notice, and it is done. */
-  undo: () => Promise<void>;
-}
-/** One folder that the owner opened for writing. */
-async function papers(t: TestContext, o: { isLocal?: IsLocal } = {}): Promise<Papers> {
-  const x = await coreTools(t, o);
-  mkdirSync(join(x.owner, 'papers'));
-  const folderId = await x.addFolder(join(x.owner, 'papers'), 'write');
-  const path = (name: string): string => join(x.owner, 'papers', name);
-  const notices = (code: string) => x.p.cards('notice').filter((c) => c.body['code'] === code);
-  return Object.assign(x, {
-    ...{ folderId, path, notices },
-    write: (w: AtWork, name: string, content: string) =>
-      x.call(w, 'files_write', {
-        ...{ op: 'write', path: path(name), content },
-        ...(existsSync(path(name)) ? { expectedSha256: sha256(readFileSync(path(name))) } : {}),
-      }),
-    rows: () => x.p.read((r) => r.prepare('SELECT * FROM kept_files ORDER BY id').all()),
-    undo: async () => {
-      const id = notices('files_changed').at(-1)?.id ?? assert.fail('no notice');
-      x.p.tx((tx) => {
-        const card = cardRecord(tx.prepare('SELECT * FROM cards WHERE id = ?').get([id]) ?? assert.fail());
-        (noticeActs.get('files_changed') ?? assert.fail())(tx, card, 'undo', x.p.context());
-        tx.updateCard(id, { state: 'resolved', resolvedBy: x.p.phone.deviceId });
-      });
-      await x.p.port('fileParts').kept.resume();
-    },
-  });
-}
-const isFree = (c: Called): void => {
-  assert.deepEqual([c.isError, c.wait], [false, undefined], words(c));
-};
 const refs = (x: Papers, sha: string): unknown =>
   x.p.read((r) => r.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha]))?.['refs'];
 
@@ -123,7 +79,7 @@ test('free.kept_version', async (t) => {
 });
 
 test('kept.synced: where others may have a copy, the owner is asked and told why', async (t) => {
-  const x = await papers(t, { isLocal: () => Promise.resolve(false) });
+  const x = await papers(t, { volumes: oneDisk('smbfs', 'nodev') });
   const w = await x.p.atWork({ mode: 'run_everything', attended: 0 });
   const c = await x.write(w, 'a.txt', 'x');
   assert.equal(c.wait?.needs, 'approval');
@@ -143,10 +99,12 @@ test('kept.runs_later: what holds when it is judged must hold when it is written
     let meanwhile = (): void => undefined;
     let looks = 0;
     const x = await papers(t, {
-      isLocal: () => {
-        if (++looks === 2) meanwhile();
-        return Promise.resolve(true);
-      },
+      helper: hostOfFiles({
+        'system.file_place': () => {
+          if (++looks === 2) meanwhile();
+          return { shared: false, othersRead: false };
+        },
+      }),
     });
     const w = await x.p.atWork();
     const { id } = w.ctx.beginStep({ kind: 'tool', tool: 'mail', operation: 'read' });
@@ -167,10 +125,12 @@ test('kept.runs_later: what holds when it is judged must hold when it is written
   await t.test('it became a program in between', async (t) => {
     let looks = 0;
     const x = await papers(t, {
-      isLocal: () => {
-        if (++looks === 2) chmodSync(x.path('a.txt'), 0o755);
-        return Promise.resolve(true);
-      },
+      helper: hostOfFiles({
+        'system.file_place': () => {
+          if (++looks === 2) chmodSync(x.path('a.txt'), 0o755);
+          return { shared: false, othersRead: false };
+        },
+      }),
     });
     x.put('papers/a.txt', 'old');
     const c = await x.write(await x.p.atWork(), 'a.txt', 'new');
@@ -212,7 +172,7 @@ test('kept.undo', async (t) => {
     assert.deepEqual(notice?.body['actions'], ['undo', 'ack']);
     assert.equal(
       notice.body['text'],
-      'Changed Papers/a.txt, Papers/deep/b.md. Made Papers/made.csv. Undo puts back what was there before. It is kept for 30 days.',
+      'Changed Papers/a.txt, Papers/deep/b.md. Made Papers/made.csv. Undo puts back what was there before. This works for 30 days, or for at least 7 when many versions are kept.',
     );
     await x.undo();
     assert.deepEqual([textOf(x.path('a.txt')), textOf(x.path('deep/b.md'))], ['one', 'b']);
@@ -253,7 +213,7 @@ test('kept.undo', async (t) => {
     );
     assert.equal(
       x.notices('files_put_back')[0]?.body['text'],
-      'As before: Papers/b.txt. Left as it is: Papers/a.txt, Papers/c.txt. It was changed since, or its folder is not open for writing now.',
+      'As before: Papers/b.txt. Left as it is: Papers/a.txt, Papers/c.txt. It was changed since.',
     );
   });
 
@@ -264,7 +224,13 @@ test('kept.undo', async (t) => {
     x.p.tx((tx) => x.p.port('folders').revoke(tx, x.folderId));
     await x.undo();
     assert.equal(textOf(x.path('a.txt')), 'two');
-    assert.match(textAt(x.notices('files_put_back')[0]?.body ?? {}, 'text'), /^Left as it is: .*a\.txt\./);
+    assert.match(
+      textAt(x.notices('files_put_back')[0]?.body ?? {}, 'text'),
+      /^Not back yet: .*a\.txt\. Its folder is not open for writing now\./,
+    );
+    await x.addFolder(x.path(''), 'write');
+    await x.p.port('fileParts').kept.resume();
+    assert.equal(textOf(x.path('a.txt')), 'one', 'and once it is open again the file is put back');
   });
 
   await t.test('a link that was put in the way leads nowhere else', async (t) => {
@@ -371,7 +337,7 @@ test('kept.killed', async (t) => {
         );
         if (!isWritten) return;
         const cardId = String(rows()[0]?.['card_id']);
-        s.store.tx((tx) => kept.undo(tx, cardId));
+        s.store.tx((tx) => kept.undo(tx, cardId, false));
         await kept.resume();
         assert.equal(now(), was);
       }),

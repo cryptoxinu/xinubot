@@ -8,6 +8,7 @@ import type { Folders } from '../paths/folders.ts';
 import type { PathGuard, Resolved } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
+import type { DiskOf } from './local-volume.ts';
 import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
@@ -22,6 +23,7 @@ export interface FileParts {
   room: () => void;
   toTrash: ToTrash;
   kept: KeptFiles;
+  diskOf: DiskOf;
 }
 /** The run that a call belongs to. */
 export type InRun = Pick<ToolContext, 'runId' | 'threadId'>;

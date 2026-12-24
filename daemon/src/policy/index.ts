@@ -19,6 +19,7 @@ export {
   onPolicyConfirm,
   registerFacts,
   registerFloor,
+  registerFolderPlace,
   registerGrantLimit,
   registerHelperGated,
   registerRepliedTo,

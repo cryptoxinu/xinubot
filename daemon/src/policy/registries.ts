@@ -12,6 +12,11 @@ import type { AccountKind, NeededFact, ProposedAction } from './types.ts';
 export type FloorRule = (a: ProposedAction) => readonly Ask[];
 /** Reads who has access to the place that a target names. */
 export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
+/** What is found out of a folder before the owner is shown its sheet: who else may have it. */
+export type FolderPlace = (path: string) => Promise<{
+  place: 'own' | 'copied' | 'shared' | 'unknown';
+  copiedBy?: string;
+}>;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
@@ -55,6 +60,7 @@ export interface Applier {
 
 const floors = new Registry<string, Rule<FloorRule>>('floor');
 const stores = new Registry<string, StoreAccessRule>('reader of who has access');
+const places = new Registry<'folder', FolderPlace>('reader of the place of a folder');
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
@@ -190,6 +196,11 @@ export function registerGrantLimit(tool: string, operation: string, fn: GrantLim
   limits.add(placeKey(rule), rule);
 }
 export const grantLimits = (w: Where): GrantLimit[] => matching(limits, w).map((x) => x.fn);
+
+export const registerFolderPlace = (fn: FolderPlace): void => {
+  places.add('folder', fn);
+};
+export const folderPlace = (): FolderPlace | undefined => places.get('folder');
 
 /**
  * Carries out a confirmed change in the transaction that puts it in force. `thing_setting` takes only fixed keys.

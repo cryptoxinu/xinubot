@@ -16,7 +16,7 @@ import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { signed } from './engine-start.ts';
-import { FakeHelper } from './fake-helper.ts';
+import { FakeHelper, type FixtureMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
@@ -105,10 +105,12 @@ export async function wholeDaemon(
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
-    swap?: (m: DaemonModule) => DaemonModule;
+    swap?: (m: DaemonModule, root: string) => DaemonModule;
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** What Xinu Host answers. */
+    fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The module of this name is not there. */
@@ -130,7 +132,7 @@ export async function wholeDaemon(
     ...{ script, clock: o.modelClock ?? clock, provider: { anthropic: 'fake' } },
   });
   const mac = new FakeHelper({
-    fixtures: {},
+    fixtures: o.fixtures ?? {},
     secrets: { [KEY]: 'a-key-of-the-test', ...o.secrets },
   });
   let link!: HelperLink;
@@ -159,7 +161,7 @@ export async function wholeDaemon(
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
         .filter((e) => e.module.name !== o.without)
-        .map((e) => ({ ...e, module: o.swap?.(e.module) ?? e.module }))
+        .map((e) => ({ ...e, module: o.swap?.(e.module, root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],
@@ -261,7 +263,7 @@ export async function wholeDaemon(
       await stop();
       const d = await startDaemon(t, {
         ...{ data: root, port, env },
-        helper: { fixtures: {}, secrets: Object.fromEntries(mac.secrets) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
       });
       // Its gateway listens before any module begins to work.
       await d.logged('module.ready');

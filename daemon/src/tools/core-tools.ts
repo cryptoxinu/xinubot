@@ -1,18 +1,28 @@
+import { join } from 'node:path';
+import type { FilePlace } from '@xinu/proto';
 import { onArchive, registerSystemJob } from '../engine/module.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
 import type { DaemonModule } from '../host.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
-import { onPolicyConfirm, registerFacts, registerStoreAccess, registerSubjectRule } from '../policy/index.ts';
+import {
+  onPolicyConfirm,
+  registerFacts,
+  registerFolderPlace,
+  registerStoreAccess,
+  registerSubjectRule,
+} from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import { filesWriteTool, folderSubjects } from './files/files-write.ts';
 import { filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
-import { type IsLocal, fileAccess, macVolumes } from './files/local-volume.ts';
+import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
 import { type FileParts, textAt } from './files/parts.ts';
+import { accessAt, placeFinder } from './files/place.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
@@ -37,8 +47,9 @@ const AGE_MS = 7 * 24 * 60 * 60_000;
 export function coreToolsModule(o: {
   folder: string;
   toTrash?: ToTrash;
-  /** For tests: whether a file lies on a disk of this Mac. */
-  isLocal?: IsLocal;
+  /** For tests, which mount nothing and have no Xinu Host. */
+  volumes?: VolumeReader;
+  helper?: Pick<Helper, 'call'>;
 }): DaemonModule {
   let kept: KeptFiles | null = null;
   return {
@@ -56,13 +67,29 @@ export function coreToolsModule(o: {
         spaceOf: (runId) => read((r) => readRun(r, runId).space),
       });
       const toTrash = o.toTrash ?? macTrash();
+      const diskOf = macVolumes(o.volumes);
+      const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
       const keeper = new KeptFiles({
         ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
         ...{ folders, guard, toTrash },
+        async publish(p) {
+          try {
+            await host().call('system.file_publish', { ...p });
+          } catch (e) {
+            // Xinu Host of another version says the same as a disk that has no such step.
+            if (
+              e instanceof XinuError &&
+              e.code === 'unsupported' &&
+              !WITHOUT_MODES.has((await diskOf(p.path)) ?? '')
+            )
+              throw new XinuError('tool_failed', `${e.message}. Nothing was changed`);
+            throw e;
+          }
+        },
       });
       kept = keeper;
       const parts: FileParts = {
-        ...{ guard, folders, workspaces, toTrash, kept: keeper, store: () => h.store },
+        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         room: () => h.port('quotas').assertRoom('files'),
       };
@@ -81,16 +108,26 @@ export function coreToolsModule(o: {
       for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
-      const isLocal = o.isLocal ?? macVolumes();
-      registerStoreAccess('files_write', (target) => {
+      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
+      const placeOf = placeFinder({ diskOf, ask });
+      registerStoreAccess('files_write', async (target) => {
         const folder = folders.list().find((f) => f.id === textAt(target, 'folderId'));
         if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
-        return fileAccess(textAt(target, 'path'), folder.label, isLocal);
+        return accessAt(await placeOf(textAt(target, 'path')), folder);
       });
-      onNoticeAction(CHANGED, (t, card, action) => {
-        if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-        keeper.undo(t, card.id);
+      registerFolderPlace(async (path) => {
+        // The folder itself counts, too: what it is called, and what a service left in it.
+        const place = await placeOf(join(path, 'a file'));
+        return { place: place.state, ...(place.state === 'copied' ? { copiedBy: place.by } : {}) };
       });
+      onNoticeAction(
+        CHANGED,
+        (t, card, action) => {
+          if (action === 'raise') throw new XinuError('unsupported', 'this notice has no such button');
+          return keeper.undo(t, card.id, action === 'undo_all');
+        },
+        { alsoSettled: true },
+      );
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>

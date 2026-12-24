@@ -374,6 +374,7 @@
       }
     },
     "OwnerFolder": {
+      "description": "copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.",
       "type": "object",
       "additionalProperties": false,
       "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"],
@@ -387,7 +388,9 @@
         "folderId": { "type": "string", "maxLength": 128 },
         "path": { "type": "string", "maxLength": 4096 },
         "access": { "type": "string", "enum": ["read", "write"] },
-        "space": { "type": "string", "maxLength": 64 }
+        "space": { "type": "string", "maxLength": 64 },
+        "copiedBy": { "type": "string", "maxLength": 64 },
+        "editsCopied": { "type": "boolean" }
       }
     },
     "OwnerResolve": {
