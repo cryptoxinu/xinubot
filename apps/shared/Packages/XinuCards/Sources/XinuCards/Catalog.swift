@@ -177,13 +177,16 @@ public final class Catalog {
       ]
     }
     guard let loaded = load(card), !status.isWaiting,
-      status.state == .open || status.state == .expired
+      [.open, .expired, .resolved].contains(status.state)
     else { return [] }
     let all =
       loaded.actions(status)
       + parts.filter { $0.kind.rawValue == card.kind }.flatMap { $0.actions(card, status) }
-    return status.state == .open
-      ? all.filter { !$0.afterExpiry || status.draft == .expired } : all.filter(\.afterExpiry)
+    return switch status.state {
+    case .open: all.filter { !$0.afterExpiry || status.draft == .expired }
+    case .resolved: all.filter(\.afterAnswer)
+    default: all.filter(\.afterExpiry)
+    }
   }
 
   public func hasSurface(_ id: String) -> Bool { surfaces[id] != nil }
