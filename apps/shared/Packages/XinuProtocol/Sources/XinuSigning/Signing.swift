@@ -141,6 +141,10 @@ public enum SignedBody: Sendable, Equatable {
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
   case release, device
+  case vaultSetup = "vault_setup"
+  case vaultChoice = "vault_choice"
+  case vaultDevice = "vault_device"
+  case vaultRekey = "vault_rekey"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.
@@ -171,4 +175,12 @@ public func parseCanonical<T: Codable>(_ body: String, as type: T.Type, whole: B
     throw SigningError.notCanonical
   }
   return value
+}
+
+/// The id of a key: base64url of the SHA-256 of its public bytes. Nil when they are not a key's.
+public func keyId(of publicKey: String) -> String? {
+  guard let point = bytes(ofBase64url: publicKey), point.count == 65,
+    (try? P256.Signing.PublicKey(x963Representation: point)) != nil
+  else { return nil }
+  return base64url(Data(SHA256.hash(data: point)))
 }

@@ -51,6 +51,9 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
 
+  /// The owner's choices for items of the vault, by the item.
+  public var vaultChosen: [String: VaultChosen]?
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

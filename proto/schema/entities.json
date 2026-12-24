@@ -53,6 +53,79 @@
         "hint": { "$ref": "#/$defs/VaultHint" }
       }
     },
+    "VaultChoice": { "type": "string", "enum": ["always", "ask", "never"] },
+    "VaultUseEnd": {
+      "description": "`not_paid`: a purchase that was asked about and not made.",
+      "type": "string",
+      "enum": ["done", "pending", "not_paid", "failed"]
+    },
+    "VaultUse": {
+      "description": "One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "bot", "place", "end"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "bot": { "type": "string", "maxLength": 64 },
+        "place": { "type": "string", "maxLength": 2048 },
+        "end": { "$ref": "#/$defs/VaultUseEnd" },
+        "amount": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "maxLength": 3 }
+      }
+    },
+    "VaultFieldShown": {
+      "description": "A field of an item. `value` stands only in a plain one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "secret"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "secret": { "type": "boolean" },
+        "value": { "type": "string" }
+      }
+    },
+    "VaultItem": {
+      "description": "An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "space",
+        "kind",
+        "title",
+        "hint",
+        "fields",
+        "places",
+        "everyBot",
+        "bots",
+        "version",
+        "choice",
+        "isProvisional",
+        "uses",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ItemId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "kind": { "$ref": "#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "person": { "type": "string", "maxLength": 200 },
+        "hint": { "$ref": "#/$defs/VaultHint" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultFieldShown" } },
+        "places": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 } },
+        "version": { "type": "integer", "minimum": 1 },
+        "choice": { "$ref": "#/$defs/VaultChoice" },
+        "limit": { "$ref": "signing.json#/$defs/CardLimit" },
+        "isProvisional": { "type": "boolean" },
+        "uses": { "type": "integer", "minimum": 0 },
+        "lastUse": { "$ref": "#/$defs/VaultUse" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" },
+        "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "TextBlock": {
       "description": "Markdown.",
       "type": "object",

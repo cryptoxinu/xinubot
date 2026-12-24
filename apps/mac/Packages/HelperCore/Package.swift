@@ -15,6 +15,7 @@ let package = Package(
       dependencies: [
         .product(name: "XinuProtocol", package: "XinuProtocol"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
+        .product(name: "XinuVaultBox", package: "XinuProtocol"),
       ],
       path: "Sources"
     ),

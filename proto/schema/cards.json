@@ -19,7 +19,8 @@
         "proposal",
         "grant_renewal",
         "notice",
-        "model_picker"
+        "model_picker",
+        "secret_form"
       ]
     },
     "CardState": {
@@ -429,6 +430,20 @@
         }
       }
     },
+    "SecretFormCard": {
+      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemKind", "fields", "why"],
+      "properties": {
+        "itemKind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultFieldShown" }, "maxItems": 40 },
+        "why": { "type": "string" },
+        "bot": { "type": "string" },
+        "outside": { "type": "boolean" },
+        "saved": { "$ref": "entities.json#/$defs/VaultChip" }
+      }
+    },
     "ModelRef": {
       "type": "object",
       "additionalProperties": false,
@@ -497,6 +512,7 @@
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
     "notice": { "$ref": "#/$defs/NoticeCard" },
-    "model_picker": { "$ref": "#/$defs/ModelPickerCard" }
+    "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
+    "secret_form": { "$ref": "#/$defs/SecretFormCard" }
   }
 }

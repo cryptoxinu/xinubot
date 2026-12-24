@@ -1424,6 +1424,112 @@
         "runId": { "$ref": "common.json#/$defs/RunId" }
       }
     },
+    "VaultItemsAnswer": {
+      "description": "`setUp`: the owner's key is there. `opens`: this device can open an item, so it holds a wrap of that key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "setUp", "opens"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultItem" } },
+        "setUp": { "type": "boolean" },
+        "opens": { "type": "boolean" }
+      }
+    },
+    "VaultItemAnswer": {
+      "description": "`log`: the newest uses first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "log"],
+      "properties": {
+        "item": { "$ref": "entities.json#/$defs/VaultItem" },
+        "log": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultUse" } }
+      }
+    },
+    "VaultEnvelopeAnswer": {
+      "description": "`ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["envelope", "ownerPub", "ownerWrap"],
+      "properties": {
+        "envelope": { "$ref": "helper.json#/$defs/VaultEnvelope" },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "ownerWrap": { "type": "string", "maxLength": 512 },
+        "hostPub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "VaultChoiceRequest": {
+      "description": "With `authority` the choice is the signed `vault_choice`, and the other fields are left out. Without it only what is narrower is taken; `places`, `everyBot`, `bots` and `limit` that are left out stay.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["choice", "authority"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "choice": { "$ref": "entities.json#/$defs/VaultChoice" },
+        "places": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" }, "maxItems": 100 },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 100 },
+        "limit": { "$ref": "signing.json#/$defs/CardLimit" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
+      }
+    },
+    "VaultGivenField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "value": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    "VaultGivenItem": {
+      "description": "Typed fields. `cardId`: the `secret_form` that asked; the item then goes to the space of its chat, and else to `space`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "fields"],
+      "x-exactlyOne": ["cardId", "space"],
+      "properties": {
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "site": { "type": "string", "maxLength": 2048 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultGivenField" }, "maxItems": 40 },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "space": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
+    "VaultGivenWords": {
+      "description": "What was typed under the lock, with the words around it. They become one message, in which the stand-in stands.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "before", "secret", "after"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "before": { "type": "string", "maxLength": 100000 },
+        "secret": { "type": "string", "maxLength": 65536 },
+        "after": { "type": "string", "maxLength": 100000 }
+      }
+    },
+    "VaultAddRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["item", "words"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "item": { "$ref": "#/$defs/VaultGivenItem" },
+        "words": { "$ref": "#/$defs/VaultGivenWords" }
+      }
+    },
+    "VaultAddAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",
       "type": "object",
@@ -2011,6 +2117,49 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/VaultSaveRequest" },
       "response": { "$ref": "#/$defs/VaultSaveAnswer" }
+    },
+    "GET /vault/items": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/VaultItemsAnswer" }
+    },
+    "GET /vault/items/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/VaultItemAnswer" }
+    },
+    "GET /vault/items/{id}/envelope": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/VaultEnvelopeAnswer" }
+    },
+    "POST /vault/items/{id}/choice": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["vault_choice"],
+      "approvalKeyWhen": "it lets a bot do more than before: `always`, `ask` after `never`, or a wider place, bot or limit",
+      "request": { "$ref": "#/$defs/VaultChoiceRequest" },
+      "response": { "$ref": "#/$defs/VaultItemAnswer" }
+    },
+    "POST /vault/setup": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["vault_setup"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /vault/device": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["vault_device"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /secrets/vault": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultAddRequest" },
+      "response": { "$ref": "#/$defs/VaultAddAnswer" }
     },
     "POST /secrets/{name}": {
       "auth": "device",

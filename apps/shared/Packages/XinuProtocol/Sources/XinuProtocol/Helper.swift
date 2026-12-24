@@ -1727,6 +1727,69 @@ public struct VaultSettleItem: Codable, Sendable, Equatable {
   }
 }
 
+public struct VaultSetupParams: Codable, Sendable, Equatable {
+  public var owner: OwnerSigned
+
+  public init(owner: OwnerSigned) {
+    self.owner = owner
+  }
+}
+
+/// The public halves that this Mac holds. Without `ownerPub` the vault is not set up.
+public struct VaultKeysResult: Codable, Sendable, Equatable {
+  public var hostPub: String
+  public var ownerPub: String?
+
+  public init(hostPub: String, ownerPub: String? = nil) {
+    self.hostPub = hostPub
+    self.ownerPub = ownerPub
+  }
+}
+
+/// For what a choice holds, as in `vault_choice`.
+public struct VaultScope: Codable, Sendable, Equatable {
+  public var places: [VaultPlace]
+  public var everyBot: Bool
+  public var bots: [String]
+  public var limit: CardLimit?
+
+  public init(places: [VaultPlace], everyBot: Bool, bots: [String], limit: CardLimit? = nil) {
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+    self.limit = limit
+  }
+}
+
+/// With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends.
+public struct VaultChooseParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var choice: VaultChoice
+  public var scope: VaultScope
+  public var owner: OwnerSigned?
+  public var envelope: VaultEnvelope?
+  public var open: [VaultSettleItem]
+
+  public init(item: ItemId, choice: VaultChoice, scope: VaultScope, owner: OwnerSigned? = nil, envelope: VaultEnvelope? = nil, open: [VaultSettleItem]) {
+    self.item = item
+    self.choice = choice
+    self.scope = scope
+    self.owner = owner
+    self.envelope = envelope
+    self.open = open
+  }
+}
+
+public struct VaultChooseResult: Codable, Sendable, Equatable {
+  public var hostWrap: VaultWrap?
+  public var items: [VaultSettled]
+
+  public init(hostWrap: VaultWrap? = nil, items: [VaultSettled]) {
+    self.hostWrap = hostWrap
+    self.items = items
+  }
+}
+
 /// Provisional versions, sealed again under new keys for the owner alone.
 public struct VaultSettleParams: Codable, Sendable, Equatable {
   public var items: [VaultSettleItem]
@@ -1987,6 +2050,9 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vaultSeal = "vault.seal"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
+  case vaultKeys = "vault.keys"
+  case vaultSetup = "vault.setup"
+  case vaultChoose = "vault.choose"
   case vaultSettle = "vault.settle"
   case credAccountList = "cred.account_list"
   case credReleaseForFill = "cred.release_for_fill"

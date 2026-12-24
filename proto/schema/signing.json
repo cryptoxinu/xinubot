@@ -457,6 +457,147 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "SitePlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "origin"],
+      "properties": {
+        "kind": { "const": "site" },
+        "origin": { "type": "string", "maxLength": 2048 },
+        "loginUrl": { "type": "string", "maxLength": 2048 }
+      }
+    },
+    "PersonPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "handle"],
+      "properties": {
+        "kind": { "const": "person" },
+        "account": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 320 }
+      }
+    },
+    "ServicePlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "origin", "field"],
+      "properties": {
+        "kind": { "const": "service" },
+        "origin": { "type": "string", "maxLength": 2048 },
+        "field": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "CommandPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "prefix"],
+      "properties": {
+        "kind": { "const": "command" },
+        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 }
+      }
+    },
+    "VaultPlace": {
+      "description": "Where an item of the vault may go (R-317).",
+      "oneOf": [
+        { "$ref": "#/$defs/SitePlace" },
+        { "$ref": "#/$defs/PersonPlace" },
+        { "$ref": "#/$defs/ServicePlace" },
+        { "$ref": "#/$defs/CommandPlace" }
+      ]
+    },
+    "CardLimit": {
+      "description": "Up to how much \"Always\" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency"],
+      "properties": {
+        "perPurchase": { "type": "integer", "minimum": 0 },
+        "perMonth": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "maxLength": 3 },
+        "shops": { "type": "array", "items": { "type": "string", "maxLength": 2048 }, "maxItems": 100 }
+      }
+    },
+    "OwnerKeyWrap": {
+      "description": "The private half of the owner's key for the vault key of one device: `<encapsulated>.<sealed>`, both base64url.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "vaultPub", "wrap"],
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "wrap": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "OwnerVaultSetup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_setup" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 }
+      }
+    },
+    "OwnerVaultChoice": {
+      "description": "`everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "item", "version", "choice", "places", "everyBot", "bots"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_choice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "choice": { "type": "string", "enum": ["always", "ask", "never"] },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/VaultPlace" }, "maxItems": 100 },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 100 },
+        "limit": { "$ref": "#/$defs/CardLimit" },
+        "hostWrap": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "OwnerVaultDevice": {
+      "description": "A further device that may open the vault. `forDevice` is that device; `deviceId` is the one that signs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "forDevice", "vaultPub", "wrap"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_device" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "forDevice": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "wrap": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "OwnerVaultRekey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps", "items"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_rekey" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 },
+        "items": { "type": "integer", "minimum": 0 }
+      }
+    },
     "OwnerBody": {
       "oneOf": [
         { "$ref": "#/$defs/OwnerPolicy" },
@@ -468,7 +609,11 @@
         { "$ref": "#/$defs/OwnerFolder" },
         { "$ref": "#/$defs/OwnerResolve" },
         { "$ref": "#/$defs/OwnerRelease" },
-        { "$ref": "#/$defs/OwnerDevice" }
+        { "$ref": "#/$defs/OwnerDevice" },
+        { "$ref": "#/$defs/OwnerVaultSetup" },
+        { "$ref": "#/$defs/OwnerVaultChoice" },
+        { "$ref": "#/$defs/OwnerVaultDevice" },
+        { "$ref": "#/$defs/OwnerVaultRekey" }
       ]
     },
     "PairingOffer": {

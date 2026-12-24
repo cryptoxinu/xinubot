@@ -1257,6 +1257,19 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },
+    "vault_keys": {
+      "columns": {
+        "recipient": { "type": "text", "mark": "metadata" },
+        "key_id": { "type": "text", "mark": "metadata" },
+        "wrap": { "type": "text", "mark": "content" },
+        "owner_pub": { "type": "text", "mark": "metadata" },
+        "generation": { "type": "integer", "mark": "metadata" },
+        "state": { "type": "text", "values": ["waiting", "in_force", "revoked"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["recipient", "owner_pub"]
+    },
     "vault_files": {
       "columns": {
         "source": { "type": "text", "mark": "metadata" },

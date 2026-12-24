@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import XinuProtocol
 import XinuSigning
+import XinuVaultBox
 
 /// The namespace `vault`: it seals what the owner gave, and gives back only what it sealed in the last 10 minutes. It
 /// writes nothing of a value anywhere, and its errors name none.
@@ -13,20 +14,34 @@ public final class VaultSealer: NamespaceHandling {
   static let shortestWithEnding = 8
   static let endingLength = 4
 
-  private let host: any VaultHostKey
-  private let vault: any SecretVault
+  let host: any VaultHostKey
+  let vault: any SecretVault
+  let state: StateBox
+  let clock: any HostClock
   let undo: VaultUndo
   let guesses: VaultGuesses
   private let installation = Mutex<String?>(nil)
 
-  public init(host: any VaultHostKey, vault: any SecretVault, clock: any HostClock) {
+  public init(
+    host: any VaultHostKey, vault: any SecretVault, state: StateBox, clock: any HostClock
+  ) {
     self.host = host
     self.vault = vault
+    self.state = state
+    self.clock = clock
     undo = VaultUndo(clock: clock)
     guesses = VaultGuesses(clock: clock, vault: vault)
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+    do {
+      return try answer(method, params)
+    } catch is VaultBroken {
+      throw HelperFailure(.vaultUnavailable, "an item of the vault cannot be opened")
+    }
+  }
+
+  private func answer(_ method: HelperMethod, _ params: JSONValue) throws -> JSONValue {
     let p = params.fields
     switch method {
     case .vaultSeal: return try jsonValue(try seal(p))
@@ -37,17 +52,21 @@ public final class VaultSealer: NamespaceHandling {
       return .object(["said": .array(try words.map { .string(try $0.text()) })])
     case .vaultForget:
       undo.forget(p["item"]?.text ?? "")
+      try forgetChoice(p["item"]?.text ?? "")
       return .object(["ok": .bool(true)])
     case .vaultSettle: return try jsonValue(try settle(fromJSON(VaultSettleParams.self, params)))
+    case .vaultKeys: return try jsonValue(try keys())
+    case .vaultSetup: return try jsonValue(try setUp(fromJSON(VaultSetupParams.self, params)))
+    case .vaultChoose: return try jsonValue(try choose(fromJSON(VaultChooseParams.self, params)))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }
 
-  /// The owner's key, once the vault is set up (L81 writes it).
-  private func ownerKey() throws -> P256.KeyAgreement.PublicKey? {
+  /// The owner's key, once the vault is set up.
+  func ownerKey() throws -> P256.KeyAgreement.PublicKey? {
     guard let data = try vault.read(Self.ownerName) else { return nil }
     guard let key = try? P256.KeyAgreement.PublicKey(x963Representation: data) else {
-      throw VaultBox.broken
+      throw VaultBroken()
     }
     return key
   }
@@ -59,7 +78,7 @@ public final class VaultSealer: NamespaceHandling {
       let name: String
       if let data = try vault.read(Self.installationName) {
         guard let text = String(data: data, encoding: .utf8), bytes(ofBase64url: text)?.count == 16
-        else { throw VaultBox.broken }
+        else { throw VaultBroken() }
         name = text
       } else {
         name = base64url(SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) })
@@ -134,7 +153,7 @@ public final class VaultSealer: NamespaceHandling {
       do {
         let key = try VaultBox.unwrap(wrap, with: host, VaultBox.header(known.envelope))
         opened.append((known, key, try VaultBox.open(known.envelope, key)))
-      } catch let failure as HelperFailure where failure == VaultBox.broken {
+      } catch is VaultBroken {
         // A damaged item must not keep the owner from saving another one.
         continue
       }
@@ -176,7 +195,7 @@ public final class VaultSealer: NamespaceHandling {
     let fields =
       old.map { named[$0.name] ?? $0 }
       + given.fields.filter { one in !old.contains { $0.name == one.name } }
-    let isAlways = known.envelope.owner != nil && known.hostWrap != nil
+    let isAlways = state.now.chosen(known.envelope.item).choice == .always
     return try write(
       given, item: known.envelope.item, version: known.newest + 1, space: known.envelope.space,
       fields, how: .version, owner: owner, forHost: owner == nil || isAlways)
@@ -212,22 +231,31 @@ public final class VaultSealer: NamespaceHandling {
     guard let owner = try ownerKey() else {
       throw HelperFailure(.needsDevice, "the vault has no key of the owner yet")
     }
+    // The daemon asks this of an item only when it is not on "Always" there, so it is so no more here.
+    for item in Set(p.items.map(\.envelope.item)) where state.now.chosen(item).choice == .always {
+      try forgetChoice(item)
+    }
+    return VaultSettleResult(items: try settle(p.items, for: owner))
+  }
+
+  func settle(_ items: [VaultSettleItem], for owner: P256.KeyAgreement.PublicKey) throws
+    -> [VaultSettled]
+  {
     let installation = try ownInstallation()
-    return VaultSettleResult(
-      items: try p.items.map { one in
-        do {
-          return try settle(one, for: owner, in: installation)
-        } catch let failure as HelperFailure where failure == VaultBox.broken {
-          return VaultSettled(item: one.envelope.item, version: one.envelope.version)
-        }
-      })
+    return try items.map { one in
+      do {
+        return try settle(one, for: owner, in: installation)
+      } catch is VaultBroken {
+        return VaultSettled(item: one.envelope.item, version: one.envelope.version)
+      }
+    }
   }
 
   private func settle(
     _ one: VaultSettleItem, for owner: P256.KeyAgreement.PublicKey, in installation: String
   ) throws -> VaultSettled {
     let e = one.envelope
-    guard e.installation == installation else { throw VaultBox.broken }
+    guard e.installation == installation else { throw VaultBroken() }
     let header = VaultBox.header(e)
     let old = try VaultBox.unwrap(one.hostWrap, with: host, header)
     let key = SymmetricKey(size: .bits256)

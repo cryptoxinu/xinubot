@@ -1004,6 +1004,57 @@
         "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 1000 }
       }
     },
+    "VaultSetupParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner"],
+      "properties": { "owner": { "$ref": "signing.json#/$defs/OwnerSigned" } }
+    },
+    "VaultKeysResult": {
+      "description": "The public halves that this Mac holds. Without `ownerPub` the vault is not set up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostPub"],
+      "properties": {
+        "hostPub": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "VaultScope": {
+      "description": "For what a choice holds, as in `vault_choice`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["places", "everyBot", "bots"],
+      "properties": {
+        "places": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" }, "maxItems": 100 },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 100 },
+        "limit": { "$ref": "signing.json#/$defs/CardLimit" }
+      }
+    },
+    "VaultChooseParams": {
+      "description": "With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "choice", "scope", "open"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "choice": { "$ref": "entities.json#/$defs/VaultChoice" },
+        "scope": { "$ref": "#/$defs/VaultScope" },
+        "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "open": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 }
+      }
+    },
+    "VaultChooseResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettled" } }
+      }
+    },
     "VaultSettleParams": {
       "description": "Provisional versions, sealed again under new keys for the owner alone.",
       "type": "object",
@@ -1259,6 +1310,24 @@
       "changes": true,
       "params": { "$ref": "#/$defs/VaultForgetParams" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "vault.keys": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/VaultKeysResult" }
+    },
+    "vault.setup": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VaultSetupParams" },
+      "result": { "$ref": "#/$defs/VaultKeysResult" }
+    },
+    "vault.choose": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VaultChooseParams" },
+      "result": { "$ref": "#/$defs/VaultChooseResult" }
     },
     "vault.settle": {
       "from": "daemon",

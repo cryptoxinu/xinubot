@@ -4,13 +4,13 @@ import Security
 import Synchronization
 import XinuProtocol
 import XinuSigning
+import XinuVaultBox
 
 /// The key of this Mac, which opens provisional items and those on "Always" (R-314). It never leaves this Mac, so who
 /// has one can only ask it to open something. A Mac whose Enclave cannot do this gets another implementation here, and
 /// nothing else changes.
-public protocol VaultHostKey: Sendable {
+public protocol VaultHostKey: VaultKeyHolder, Sendable {
   func publicKey() throws -> P256.KeyAgreement.PublicKey
-  func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient
 }
 
 /// Made in the Secure Enclave at the first use: this device only, after the first unlock, without the owner there.
@@ -38,7 +38,7 @@ public final class EnclaveHostKey: VaultHostKey {
       if let handle = try vault.read(Self.name) {
         // Never replaced: a new key would open nothing that the old one holds. The error of CryptoKit is not passed on.
         guard let old = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: handle)
-        else { throw VaultBox.broken }
+        else { throw VaultBroken() }
         key = old
       } else {
         key = try Self.make()

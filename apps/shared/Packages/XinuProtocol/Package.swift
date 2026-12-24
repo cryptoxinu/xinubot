@@ -7,10 +7,14 @@ let package = Package(
   products: [
     .library(name: "XinuProtocol", targets: ["XinuProtocol"]),
     .library(name: "XinuSigning", targets: ["XinuSigning"]),
+    .library(name: "XinuVaultBox", targets: ["XinuVaultBox"]),
   ],
   targets: [
     .target(name: "XinuProtocol"),
     .target(name: "XinuSigning", dependencies: ["XinuProtocol"]),
+    .target(name: "XinuVaultBox", dependencies: ["XinuProtocol", "XinuSigning"]),
     .testTarget(name: "XinuProtocolTests", dependencies: ["XinuProtocol", "XinuSigning"]),
+    .testTarget(
+      name: "XinuVaultBoxTests", dependencies: ["XinuProtocol", "XinuSigning", "XinuVaultBox"]),
   ]
 )

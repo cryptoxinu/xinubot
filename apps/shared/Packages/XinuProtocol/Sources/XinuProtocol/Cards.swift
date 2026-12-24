@@ -17,9 +17,10 @@ public enum CardKind: OpenEnum {
   case grantRenewal
   case notice
   case modelPicker
+  case secretForm
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .secretForm]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -38,6 +39,7 @@ public enum CardKind: OpenEnum {
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
     case "model_picker": self = .modelPicker
+    case "secret_form": self = .secretForm
     default: self = .unknown(rawValue)
     }
   }
@@ -59,6 +61,7 @@ public enum CardKind: OpenEnum {
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
     case .modelPicker: "model_picker"
+    case .secretForm: "secret_form"
     case .unknown(let value): value
     }
   }
@@ -859,6 +862,25 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
+/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.
+public struct SecretFormCard: Codable, Sendable, Equatable {
+  public var itemKind: VaultKind
+  public var fields: [VaultFieldShown]
+  public var why: String
+  public var bot: String?
+  public var outside: Bool?
+  public var saved: VaultChip?
+
+  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil) {
+    self.itemKind = itemKind
+    self.fields = fields
+    self.why = why
+    self.bot = bot
+    self.outside = outside
+    self.saved = saved
+  }
+}
+
 public struct ModelRef: Codable, Sendable, Equatable {
   public var provider: String
   public var model: String
@@ -1036,6 +1058,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
     case modelPicker(ModelPickerCard)
+    case secretForm(SecretFormCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1055,6 +1078,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
       case .modelPicker: "model_picker"
+      case .secretForm: "secret_form"
       case .unknown(let tag, _): tag
       }
     }
@@ -1103,6 +1127,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
+    case "secret_form": self.body = .secretForm(try values.decode(SecretFormCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1134,6 +1159,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
     case .modelPicker(let value): try values.encode(value, forKey: .body)
+    case .secretForm(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

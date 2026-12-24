@@ -393,7 +393,102 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
+export interface SitePlace {
+  kind: "site";
+  origin: string;
+  loginUrl?: string;
+}
+
+export interface PersonPlace {
+  kind: "person";
+  account: string;
+  handle: string;
+}
+
+export interface ServicePlace {
+  kind: "service";
+  origin: string;
+  field: string;
+}
+
+export interface CommandPlace {
+  kind: "command";
+  prefix: string[];
+}
+
+/** Where an item of the vault may go (R-317). */
+export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace;
+
+/** Up to how much "Always" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit. */
+export interface CardLimit {
+  perPurchase?: number;
+  perMonth?: number;
+  currency: string;
+  shops?: string[];
+}
+
+/** The private half of the owner's key for the vault key of one device: `<encapsulated>.<sealed>`, both base64url. */
+export interface OwnerKeyWrap {
+  deviceId: string;
+  vaultPub: string;
+  wrap: string;
+}
+
+export interface OwnerVaultSetup {
+  v: 1;
+  kind: "vault_setup";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  wraps: OwnerKeyWrap[];
+}
+
+/** `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac. */
+export interface OwnerVaultChoice {
+  v: 1;
+  kind: "vault_choice";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  item: string;
+  version: number;
+  choice: "always" | "ask" | "never";
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  limit?: CardLimit;
+  hostWrap?: string;
+}
+
+/** A further device that may open the vault. `forDevice` is that device; `deviceId` is the one that signs. */
+export interface OwnerVaultDevice {
+  v: 1;
+  kind: "vault_device";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  forDevice: string;
+  vaultPub: string;
+  wrap: string;
+}
+
+export interface OwnerVaultRekey {
+  v: 1;
+  kind: "vault_rekey";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  wraps: OwnerKeyWrap[];
+  items: number;
+}
+
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
 
 export interface PairingOffer {
   v: 1;
@@ -479,6 +574,50 @@ export interface VaultChip {
   kind: VaultKind;
   title: string;
   hint: VaultHint;
+}
+
+export type VaultChoice = "always" | "ask" | "never";
+
+/** `not_paid`: a purchase that was asked about and not made. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+
+/** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
+export interface VaultUse {
+  at: Millis;
+  bot: string;
+  place: string;
+  end: VaultUseEnd;
+  amount?: number;
+  currency?: string;
+}
+
+/** A field of an item. `value` stands only in a plain one. */
+export interface VaultFieldShown {
+  name: string;
+  secret: boolean;
+  value?: string;
+}
+
+/** An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. */
+export interface VaultItem {
+  id: ItemId;
+  space: Slug;
+  kind: VaultKind;
+  title: string;
+  person?: string;
+  hint: VaultHint;
+  fields: VaultFieldShown[];
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  version: number;
+  choice: VaultChoice;
+  limit?: CardLimit;
+  isProvisional: boolean;
+  uses: number;
+  lastUse?: VaultUse;
+  createdAt: Millis;
+  updatedAt: Millis;
 }
 
 /** Markdown. */
@@ -954,7 +1093,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "secret_form";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1188,6 +1327,16 @@ export interface NoticeCard {
   text: string;
   actions: NoticeAction[];
   chips?: VaultChip[];
+}
+
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
+export interface SecretFormCard {
+  itemKind: VaultKind;
+  fields: VaultFieldShown[];
+  why: string;
+  bot?: string;
+  outside?: boolean;
+  saved?: VaultChip;
 }
 
 export interface ModelRef {
@@ -2139,6 +2288,73 @@ export interface VaultSaveAnswer {
   runId?: RunId;
 }
 
+/** `setUp`: the owner's key is there. `opens`: this device can open an item, so it holds a wrap of that key. */
+export interface VaultItemsAnswer {
+  items: VaultItem[];
+  setUp: boolean;
+  opens: boolean;
+}
+
+/** `log`: the newest uses first. */
+export interface VaultItemAnswer {
+  item: VaultItem;
+  log: VaultUse[];
+}
+
+/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. */
+export interface VaultEnvelopeAnswer {
+  envelope: VaultEnvelope;
+  ownerPub: string;
+  ownerWrap: string;
+  hostPub?: string;
+}
+
+/** With `authority` the choice is the signed `vault_choice`, and the other fields are left out. Without it only what is narrower is taken; `places`, `everyBot`, `bots` and `limit` that are left out stay. */
+export interface VaultChoiceRequest {
+  clientOpId: ClientOpId;
+  choice?: VaultChoice;
+  places?: VaultPlace[];
+  everyBot?: boolean;
+  bots?: string[];
+  limit?: CardLimit;
+  authority?: OwnerSigned;
+}
+
+export interface VaultGivenField {
+  name: string;
+  value: string;
+}
+
+/** Typed fields. `cardId`: the `secret_form` that asked; the item then goes to the space of its chat, and else to `space`. */
+export interface VaultGivenItem {
+  kind: VaultKind;
+  title?: string;
+  site?: string;
+  fields: VaultGivenField[];
+  cardId?: CardId;
+  space?: Slug;
+}
+
+/** What was typed under the lock, with the words around it. They become one message, in which the stand-in stands. */
+export interface VaultGivenWords {
+  threadId: ThreadId;
+  before: string;
+  secret: string;
+  after: string;
+}
+
+export interface VaultAddRequest {
+  clientOpId: ClientOpId;
+  item?: VaultGivenItem;
+  words?: VaultGivenWords;
+}
+
+export interface VaultAddAnswer {
+  chip: VaultChip;
+  messageId?: MessageId;
+  runId?: RunId;
+}
+
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
   clientOpId: ClientOpId;
@@ -2813,6 +3029,39 @@ export interface VaultSettleItem {
   said: string[];
 }
 
+export interface VaultSetupParams {
+  owner: OwnerSigned;
+}
+
+/** The public halves that this Mac holds. Without `ownerPub` the vault is not set up. */
+export interface VaultKeysResult {
+  hostPub: string;
+  ownerPub?: string;
+}
+
+/** For what a choice holds, as in `vault_choice`. */
+export interface VaultScope {
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  limit?: CardLimit;
+}
+
+/** With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends. */
+export interface VaultChooseParams {
+  item: ItemId;
+  choice: VaultChoice;
+  scope: VaultScope;
+  owner?: OwnerSigned;
+  envelope?: VaultEnvelope;
+  open: VaultSettleItem[];
+}
+
+export interface VaultChooseResult {
+  hostWrap?: VaultWrap;
+  items: VaultSettled[];
+}
+
 /** Provisional versions, sealed again under new keys for the owner alone. */
 export interface VaultSettleParams {
   items: VaultSettleItem[];
@@ -3037,7 +3286,8 @@ export type CardRecord =
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
-  | (CardFields & { kind: "model_picker"; body: ModelPickerCard });
+  | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "secret_form"; body: SecretFormCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -3212,6 +3462,13 @@ export const ROUTES = {
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /vault/items": {"method":"GET","path":"/vault/items","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/items/{id}": {"method":"GET","path":"/vault/items/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/items/{id}/envelope": {"method":"GET","path":"/vault/items/{id}/envelope","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/items/{id}/choice": {"method":"POST","path":"/vault/items/{id}/choice","auth":"device","approvalKey":["vault_choice"],"approvalKeyWhen":"it lets a bot do more than before: `always`, `ask` after `never`, or a wider place, bot or limit","mutation":true,"transient":false},
+  "POST /vault/setup": {"method":"POST","path":"/vault/setup","auth":"device","approvalKey":["vault_setup"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -3238,6 +3495,9 @@ export interface HelperParams {
   "vault.seal": VaultSealParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
+  "vault.keys": Nothing;
+  "vault.setup": VaultSetupParams;
+  "vault.choose": VaultChooseParams;
   "vault.settle": VaultSettleParams;
   "cred.account_list": Nothing;
   "cred.release_for_fill": SignedParams;
@@ -3321,6 +3581,9 @@ export interface HelperResults {
   "vault.seal": VaultSealResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
+  "vault.keys": VaultKeysResult;
+  "vault.setup": VaultKeysResult;
+  "vault.choose": VaultChooseResult;
   "vault.settle": VaultSettleResult;
   "cred.account_list": CredentialList;
   "cred.release_for_fill": FillResult;

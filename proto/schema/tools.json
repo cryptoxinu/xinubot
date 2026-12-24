@@ -6,6 +6,12 @@
       "labels": [],
       "operations": { "ask": { "effect": "internal_write" } }
     },
+    "ask_secret": {
+      "load": "deferred",
+      "lane": "L81a",
+      "labels": [],
+      "operations": { "ask": { "effect": "internal_write" } }
+    },
     "send_card": {
       "load": "always",
       "lane": "L07",

@@ -2773,6 +2773,177 @@ public struct VaultSaveAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// `setUp`: the owner's key is there. `opens`: this device can open an item, so it holds a wrap of that key.
+public struct VaultItemsAnswer: Codable, Sendable, Equatable {
+  public var items: [VaultItem]
+  public var setUp: Bool
+  public var opens: Bool
+
+  public init(items: [VaultItem], setUp: Bool, opens: Bool) {
+    self.items = items
+    self.setUp = setUp
+    self.opens = opens
+  }
+}
+
+/// `log`: the newest uses first.
+public struct VaultItemAnswer: Codable, Sendable, Equatable {
+  public var item: VaultItem
+  public var log: [VaultUse]
+
+  public init(item: VaultItem, log: [VaultUse]) {
+    self.item = item
+    self.log = log
+  }
+}
+
+/// `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.
+public struct VaultEnvelopeAnswer: Codable, Sendable, Equatable {
+  public var envelope: VaultEnvelope
+  public var ownerPub: String
+  public var ownerWrap: String
+  public var hostPub: String?
+
+  public init(envelope: VaultEnvelope, ownerPub: String, ownerWrap: String, hostPub: String? = nil) {
+    self.envelope = envelope
+    self.ownerPub = ownerPub
+    self.ownerWrap = ownerWrap
+    self.hostPub = hostPub
+  }
+}
+
+/// With `authority` the choice is the signed `vault_choice`, and the other fields are left out. Without it only what is narrower is taken; `places`, `everyBot`, `bots` and `limit` that are left out stay.
+public struct VaultChoiceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var choice: VaultChoice?
+  public var places: [VaultPlace]?
+  public var everyBot: Bool?
+  public var bots: [String]?
+  public var limit: CardLimit?
+  public var authority: OwnerSigned?
+
+  public init(clientOpId: ClientOpId, choice: VaultChoice? = nil, places: [VaultPlace]? = nil, everyBot: Bool? = nil, bots: [String]? = nil, limit: CardLimit? = nil, authority: OwnerSigned? = nil) {
+    self.clientOpId = clientOpId
+    self.choice = choice
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+    self.limit = limit
+    self.authority = authority
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, choice, places, everyBot, bots, limit, authority
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.choice = try values.decodeIfPresent(VaultChoice.self, forKey: .choice)
+    self.places = try values.decodeIfPresent([VaultPlace].self, forKey: .places)
+    self.everyBot = try values.decodeIfPresent(Bool.self, forKey: .everyBot)
+    self.bots = try values.decodeIfPresent([String].self, forKey: .bots)
+    self.limit = try values.decodeIfPresent(CardLimit.self, forKey: .limit)
+    self.authority = try values.decodeIfPresent(OwnerSigned.self, forKey: .authority)
+    try decoder.require([self.choice != nil, self.authority != nil].count { $0 } == 1, "not exactly one of choice, authority")
+  }
+}
+
+public struct VaultGivenField: Codable, Sendable, Equatable {
+  public var name: String
+  public var value: String
+
+  public init(name: String, value: String) {
+    self.name = name
+    self.value = value
+  }
+}
+
+/// Typed fields. `cardId`: the `secret_form` that asked; the item then goes to the space of its chat, and else to `space`.
+public struct VaultGivenItem: Codable, Sendable, Equatable {
+  public var kind: VaultKind
+  public var title: String?
+  public var site: String?
+  public var fields: [VaultGivenField]
+  public var cardId: CardId?
+  public var space: Slug?
+
+  public init(kind: VaultKind, title: String? = nil, site: String? = nil, fields: [VaultGivenField], cardId: CardId? = nil, space: Slug? = nil) {
+    self.kind = kind
+    self.title = title
+    self.site = site
+    self.fields = fields
+    self.cardId = cardId
+    self.space = space
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, title, site, fields, cardId, space
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(VaultKind.self, forKey: .kind)
+    self.title = try values.decodeIfPresent(String.self, forKey: .title)
+    self.site = try values.decodeIfPresent(String.self, forKey: .site)
+    self.fields = try values.decode([VaultGivenField].self, forKey: .fields)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.space = try values.decodeIfPresent(Slug.self, forKey: .space)
+    try decoder.require([self.cardId != nil, self.space != nil].count { $0 } == 1, "not exactly one of cardId, space")
+  }
+}
+
+/// What was typed under the lock, with the words around it. They become one message, in which the stand-in stands.
+public struct VaultGivenWords: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var before: String
+  public var secret: String
+  public var after: String
+
+  public init(threadId: ThreadId, before: String, secret: String, after: String) {
+    self.threadId = threadId
+    self.before = before
+    self.secret = secret
+    self.after = after
+  }
+}
+
+public struct VaultAddRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var item: VaultGivenItem?
+  public var words: VaultGivenWords?
+
+  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil) {
+    self.clientOpId = clientOpId
+    self.item = item
+    self.words = words
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, item, words
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.item = try values.decodeIfPresent(VaultGivenItem.self, forKey: .item)
+    self.words = try values.decodeIfPresent(VaultGivenWords.self, forKey: .words)
+    try decoder.require([self.item != nil, self.words != nil].count { $0 } == 1, "not exactly one of item, words")
+  }
+}
+
+public struct VaultAddAnswer: Codable, Sendable, Equatable {
+  public var chip: VaultChip
+  public var messageId: MessageId?
+  public var runId: RunId?
+
+  public init(chip: VaultChip, messageId: MessageId? = nil, runId: RunId? = nil) {
+    self.chip = chip
+    self.messageId = messageId
+    self.runId = runId
+  }
+}
+
 /// entry names one value inside a bundle.
 public struct SecretRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -2945,6 +3116,13 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/vault/items", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/vault/items/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/vault/items/{id}/envelope", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/choice", auth: .device, approvalKey: ["vault_choice"], mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/setup", auth: .device, approvalKey: ["vault_setup"], mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/device", auth: .device, approvalKey: ["vault_device"], mutation: true, transient: false),
+    Route(method: "POST", path: "/secrets/vault", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
