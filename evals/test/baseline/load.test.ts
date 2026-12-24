@@ -50,6 +50,8 @@ test('baseline.use: memory, disk and processor time of ten turns with a tool', a
   const used = await w.daemon.stats();
   sayMetric(t, 'ci.rss_used', most, TURNS);
   sayMetric(t, 'ci.turn_cpu_ms', (used.cpuMs - cold.cpuMs) / TURNS, TURNS);
+  // What it still holds then is the same on every computer, and grows only when something is kept that should not be.
+  sayMetric(t, 'ci.held_used', (await w.daemon.stats('whole')).heldMb, TURNS);
   // After an orderly end nothing of the write-ahead log is counted twice.
   await w.stop();
   sayMetric(t, 'ci.disk_turn', Math.max(0, megabytes(w) - disk) / TURNS, TURNS);

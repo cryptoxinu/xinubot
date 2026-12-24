@@ -71,6 +71,7 @@ export const BUDGETS: readonly Budget[] = [
   swinging(row('ci.startup_hung_ms', 'ms', null, 'ci')),
   swinging(row('ci.rss_cold', 'MB', null, 'ci')),
   swinging(row('ci.rss_used', 'MB', null, 'ci')),
+  row('ci.held_used', 'MB', null, 'ci'),
   swinging(row('ci.turn_cpu_ms', 'ms', null, 'ci')),
   row('ci.disk_new', 'MB', null, 'ci'),
   row('ci.disk_turn', 'MB', null, 'ci'),

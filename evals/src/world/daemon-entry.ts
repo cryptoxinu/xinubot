@@ -4,6 +4,8 @@
  * channel that Node gives a child, for what no owner can do: move the time, and start a run that no message began.
  */
 import { strays } from '../../../daemon/test/support/no-network.ts';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { runProgram } from '../../../daemon/src/program.ts';
 import { idMaker } from '../../../daemon/src/ids.ts';
@@ -33,7 +35,7 @@ export type Asked =
   /** From now on `XINU_FAULT` and `XINU_FAULT_FAIL` say this, so that pairing is over before a point can be met. */
   | { n: number; arm: { fault?: string; fails?: string } }
   /** What the program itself knows of what it uses, and the names of its tools. */
-  | { n: number; stats: true }
+  | { n: number; stats: 'quick' | 'whole' }
   /** Starts a run that no message of the owner began, as an automation does. Nothing that ships can do this. */
   | { n: number; unattended: { threadId: string; text: string } }
   | { n: number; sql: string; params: (string | number)[] };
@@ -41,6 +43,8 @@ export interface Stats {
   /** The processor time since it started, its own and the kernel's for it. */
   cpuMs: number;
   rssMb: number;
+  /** What the program holds. Only `whole` first collects all that it no longer uses, which costs it time. */
+  heldMb: number;
   tools: string[];
 }
 export type Told =
@@ -82,13 +86,18 @@ function startUnattended(h: Host, o: { threadId: string; text: string }): string
   h.port('engine').notify(o.threadId);
   return runId;
 }
-function statsOf(h: Host): Stats {
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
+function statsOf(h: Host, all: boolean): Stats {
   const { user, system } = process.cpuUsage();
   const tools = h
     .port('toolRegistry')
     .all()
     .map((t) => t.name);
-  return { cpuMs: (user + system) / 1000, rssMb: process.memoryUsage.rss() / 2 ** 20, tools };
+  const rssMb = process.memoryUsage.rss() / 2 ** 20;
+  if (all) collect();
+  const { heapUsed, external } = process.memoryUsage();
+  return { cpuMs: (user + system) / 1000, rssMb, heldMb: (heapUsed + external) / 2 ** 20, tools };
 }
 const answer = (m: Asked): Told => {
   if ('move' in m) {
@@ -101,7 +110,7 @@ const answer = (m: Asked): Told => {
     return { n: m.n };
   }
   if (host === null) return { n: m.n, error: 'the daemon has no store yet' };
-  if ('stats' in m) return { n: m.n, stats: statsOf(host) };
+  if ('stats' in m) return { n: m.n, stats: statsOf(host, m.stats === 'whole') };
   if ('unattended' in m) return { n: m.n, made: startUnattended(host, m.unattended) };
   const rows = host.store.readTx((r) => r.prepare(m.sql).all(m.params)) as Row[];
   return { n: m.n, rows };

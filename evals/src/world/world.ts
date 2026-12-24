@@ -120,8 +120,8 @@ export class DaemonRun {
   async move(ms: number): Promise<void> {
     await this.#ask({ move: ms });
   }
-  async stats(): Promise<Stats> {
-    const stats = (await this.#ask({ stats: true }))?.stats;
+  async stats(how: 'quick' | 'whole' = 'quick'): Promise<Stats> {
+    const stats = (await this.#ask({ stats: how }))?.stats;
     if (stats === undefined) throw new Error('the daemon says nothing of itself');
     return stats;
   }
