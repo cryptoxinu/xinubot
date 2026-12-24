@@ -1,0 +1,44 @@
+import Foundation
+import XinuProtocol
+
+/// A view as plain words, for "Copy".
+enum KitCopy {
+  @MainActor static func words(of model: KitModel, block id: BlockId?) -> String {
+    let clock = Clock(now: .now, locale: .current, calendar: .current, timeZone: .current)
+    let blocks = model.view.blocks.filter { (id == nil || $0.id == id) && model.stands($0) }
+    return ([id == nil ? model.view.title : nil] + blocks.map { words($0, clock) }).compactMap(
+      \.self
+    )
+    .filter { !$0.isEmpty }.joined(separator: "\n\n")
+  }
+
+  private static func words(_ block: Block, _ clock: Clock) -> String? {
+    switch block {
+    case .text(let block): [block.strong, block.text].compactMap(\.self).joined(separator: " ")
+    case .stat(let block): StatWords(block, clock).spoken
+    case .chart(let block): ChartWords(block, clock).spoken
+    case .list(let block):
+      lines(
+        block.title,
+        block.rows.map { row in
+          [row.title, row.detail, row.end?.amount(unit: block.unit, clock)]
+            .compactMap(\.self).joined(separator: "\t")
+        })
+    case .table(let block):
+      lines(
+        block.columns.map(\.title).joined(separator: "\t"),
+        block.rows.map { row in
+          let words = TableWords(block, clock)
+          return block.columns.map { words.cell(row, $0, withUnit: true) ?? "" }
+            .joined(separator: "\t")
+        })
+    case .timeline(let block):
+      lines(block.title, EventWords.all(block.events, current: block.current, clock).map(\.spoken))
+    default: nil
+    }
+  }
+
+  private static func lines(_ title: String?, _ rows: [String]) -> String {
+    ([title].compactMap(\.self) + rows).joined(separator: "\n")
+  }
+}

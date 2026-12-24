@@ -95,20 +95,49 @@ public struct NamePill: View {
   }
 }
 
-/// The title of a page that is no chat.
+/// The title of a page that is no chat. A page that a bot made has the face of the bot beside it, and on the Mac a
+/// quiet note, such as when it was read.
 public struct TitlePill: View {
-  private let title: LocalizedStringKey
+  private let bot: BotLook?
+  private let title: Text
+  private let note: String?
   @Environment(\.dynamicTypeSize) private var textSize
 
-  public init(_ title: LocalizedStringKey) { self.title = title }
+  public init(_ title: LocalizedStringKey) {
+    self.title = Text(title)
+    (bot, note) = (nil, nil)
+  }
+
+  public init(_ bot: BotLook, title: String, note: String? = nil) {
+    self.bot = bot
+    self.title = Text(verbatim: title)
+    self.note = Compat.isPhone ? nil : note
+  }
 
   public var body: some View {
-    Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink).lineLimit(1)
-      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.horizontal, Corner.menu)
-      .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
-      .floating(.pill)
-      .accessibilityAddTraits(.isHeader)
+    HStack(spacing: Space.s) {
+      if let bot { Avatar(bot, size: Size.Avatar.header, isHead: true) }
+      title.font(Letters.message.medium).foregroundStyle(Tint.ink)
+      if let note {
+        Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize()
+      }
+    }
+    .lineLimit(1)
+    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    .padding(.leading, bot == nil ? Corner.menu : Space.s)
+    .padding(.trailing, bot == nil ? Corner.menu : Space.l)
+    .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
+    .floating(.pill)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      [title, bot.map { Text(verbatim: $0.name) }, note.map { Text(verbatim: $0) }]
+        .compactMap(\.self).reduce(nil) { whole, part in
+          whole.map { Text("\($0), \(part)") } ?? part
+        }
+        ?? title
+    )
+    .accessibilityAddTraits(.isHeader)
   }
 }
 

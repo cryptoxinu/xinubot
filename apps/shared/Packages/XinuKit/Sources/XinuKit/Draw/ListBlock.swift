@@ -1,0 +1,468 @@
+import Look
+import SwiftUI
+import XinuProtocol
+
+/// Things in rows, in groups where the rows name one.
+struct ListView: View {
+  let block: ListBlock
+  @Environment(KitModel.self) private var model
+  @Environment(\.kitForm) private var form
+
+  var body: some View {
+    WithClock { clock in
+      KitGroup(
+        title: block.title, aside: aside(clock), action: model.action(block.action)
+      ) {
+        VStack(alignment: .leading, spacing: 0) {
+          let parts = model.parts(of: .list(block), in: form, clock)
+          ForEach(Array(parts.enumerated()), id: \.offset) { place, part in
+            if let name = part.name {
+              Heading(title: name, aside: "\(part.count)")
+                .padding(.top, place == 0 ? 0 : KitSpace.card).padding(.bottom, KitSpace.heading)
+            }
+            let rows = part.rows.map { words(block.rows[$0.index], $0.number, clock) }
+            let ends = rows.contains { $0.spark != nil } ? ListRowWords.Ends(rows) : nil
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+              RowView(row: row, ends: ends)
+            }
+            if let more = part.more ?? (place == parts.count - 1 ? block.more : nil) {
+              MoreLine(words: more, indent: moreIndent)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// What the bot counted, else how many there are.
+  private func aside(_ clock: Clock) -> String? {
+    if let aside = block.aside { return aside.amount(clock) }
+    return block.title == nil || block.rows.count < 2 ? nil : "\(block.rows.count)"
+  }
+
+  private func words(_ row: ListRow, _ number: Int, _ clock: Clock) -> ListRowWords {
+    var words = ListRowWords(row, in: block, number: number, clock)
+    words.isWaiting = row.id.map(model.waiting.contains) ?? false
+    return words
+  }
+
+  /// Under the titles of the rows above it.
+  private var moreIndent: CGFloat {
+    switch block.lead {
+    case .letters, .emoji, .picture: KitSize.rowLead + KitSpace.row
+    case .time: KitSize.rowTime + KitSpace.row
+    case .number: KitSize.rowNumber + KitSpace.row
+    case .tick, .state, .avatar: KitSize.rowMark + KitSpace.row
+    case .unknown, nil: 0
+    }
+  }
+}
+
+/// A row as it is drawn, whether it came from a list, a table or a payload of an older card.
+struct ListRowWords {
+  enum Lead {
+    case none
+    case tick(Bool)
+    case number(Int)
+    case state(RowState)
+    case time(String)
+    case emoji(String)
+    case letters(String, isRound: Bool)
+    case picture(Sha256)
+    case avatar
+    case warning
+  }
+
+  /// The longest ends of a list, so that what stands before them is in one line down the rows.
+  struct Ends {
+    let end: String
+    let note: String
+
+    init(_ rows: [ListRowWords]) {
+      end = rows.compactMap(\.end).max { $0.count < $1.count } ?? ""
+      note = rows.compactMap(\.endNote).max { $0.count < $1.count } ?? ""
+    }
+  }
+
+  var id: RowId?
+  var title: String
+  var detail: String?
+  /// What the detail is made of, where whole parts of it can be left out of a card.
+  var facts: [String] = []
+  /// The detail is said in ink: a date that has passed, a person who is needed.
+  var isUrgent = false
+  var end: String?
+  var endNote: String?
+  var spark: [Double]?
+  var score: Double?
+  var lead: Lead
+  var tag: String?
+  var isDone = false
+  /// What failed or was not checked: as many lines as it takes.
+  var isWarning = false
+  var isWaiting = false
+  /// Work stands still until the owner acts: the one black pill in a row.
+  var needsOwner = false
+  var action: ViewActionId?
+
+  init(title: String, lead: Lead = .none) {
+    self.title = title
+    self.lead = lead
+  }
+
+  init(_ row: ListRow, in block: ListBlock, number: Int, _ clock: Clock) {
+    id = row.id
+    title = row.title
+    action = row.action
+    tag = row.tag
+    spark = row.spark
+    isDone = row.done == true
+    isWarning = row.keep == true || row.state == .problem || row.state == .notChecked
+    end = row.end?.amount(unit: block.unit, clock)
+    endNote = row.endNote?.amount(clock)
+    // "6 games": a word of the bot stands under the number, the short sign of a unit beside it.
+    if endNote == nil, let unit = block.unit, let number = row.end?.number, Self.isWord(unit) {
+      (end, endNote) = (Said.number(number), unit)
+    }
+    let at = row.at.map(clock.stamp)
+    lead =
+      switch block.lead {
+      case .tick: .tick(row.done == true)
+      case .number: .number(number)
+      case .state: .state(row.state ?? .next)
+      case .time: .time(at.map(clock.short) ?? "")
+      case .emoji: row.emoji.map { .emoji($0) } ?? .none
+      case .letters:
+        .letters(row.letters ?? String(row.title.prefix(1)), isRound: row.letters == nil)
+      case .picture: row.picture.map { .picture($0) } ?? .none
+      case .avatar: .avatar
+      case .unknown, nil:
+        isWarning ? .warning : row.done.map { .tick($0) } ?? .none
+      }
+    detail = row.detail
+    if case .tick = lead, !isDone, let at, let date = at.date {
+      let day = clock.calendar.startOfDay(for: clock.now)
+      isUrgent = at.minute == nil ? date < day : date < clock.now
+      if detail == nil {
+        detail = isUrgent ? clock.wasDue(at) : clock.near(at)
+      }
+    }
+    if row.state == .need { (isUrgent, needsOwner) = (true, true) }
+  }
+
+  /// "May": a word at the end of a row is a remark. A figure, or the letter of a class, is what the row says.
+  var endsInWord: Bool {
+    guard endNote == nil, let end else { return false }
+    return end.count > 2 && !end.contains(where: \.isNumber)
+  }
+
+  private static func isWord(_ unit: String) -> Bool {
+    unit.count > 3 && unit.allSatisfy(\.isLowercase)
+  }
+
+  /// State before title, and never by colour alone.
+  func spoken(_ clock: Clock) -> String {
+    var parts: [String] = []
+    switch lead {
+    case .tick(let isOn): if isOn { parts.append(KitWords.state(.done)) }
+    case .state(let state): parts.append(KitWords.state(state))
+    case .number(let number): parts.append("\(number)")
+    case .time(let time): parts.append(time)
+    default: break
+    }
+    parts += [title, tag, detail, end, endNote].compactMap(\.self).filter { !$0.isEmpty }
+    if let score { parts.append(Said.number(score)) }
+    if isWaiting { parts.append(KitWords.waitingToSend) }
+    return parts.joined(separator: ". ")
+  }
+}
+
+struct RowView: View {
+  let row: ListRowWords
+  var ends: ListRowWords.Ends?
+  @Environment(KitModel.self) private var model
+  @Environment(\.kitTap) private var tap
+  @Environment(\.kitForm) private var form
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    let action = model.action(row.action)
+    let isTick = if case .tick = row.lead { true } else { false }
+    WithClock { clock in
+      if let action, isTick || action.role == nil && !hasPill {
+        Button {
+          tap(action, row: row.id)
+        } label: {
+          line(nil)
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityLabel(Text(verbatim: row.spoken(clock)))
+        .accessibilityAddTraits(isTick && row.isDone ? .isSelected : [])
+      } else {
+        line(action).accessibilityElement(children: action == nil ? .ignore : .contain)
+          .accessibilityLabel(Text(verbatim: row.spoken(clock)))
+      }
+    }
+  }
+
+  private var hasPill: Bool { row.isWarning || row.isUrgent }
+
+  private func line(_ action: Action?) -> some View {
+    let isLargest = size.isAccessibilitySize
+    return HStack(alignment: isLargest ? .top : .center, spacing: KitSpace.row) {
+      if !(isLargest && isTime) { RowLead(lead: row.lead) }
+      if isLargest {
+        VStack(alignment: .leading, spacing: Space.xs) {
+          if isTime { RowLead(lead: row.lead) }
+          words
+          if hasEnding { ending(.leading) }
+          if let action { button(action) }
+        }
+        Spacer(minLength: 0)
+      } else {
+        words.frame(maxWidth: .infinity, alignment: .leading)
+        if hasEnding { ending(.trailing) }
+        if let action { button(action) }
+      }
+    }
+    .padding(.vertical, isTall ? KitSpace.rowEdge : KitSpace.rowEdgeSmall)
+    .frame(minHeight: isTall ? KitSize.row : KitSize.rowSmall)
+    .contentShape(.rect)
+  }
+
+  private var hasEnding: Bool {
+    row.end != nil || row.endNote != nil || row.score != nil
+      || (row.spark?.count ?? 0) > 1 && form != .card && !size.isAccessibilitySize
+  }
+
+  /// A time is as wide as a word, and stands over the title in the largest letters.
+  private var isTime: Bool { if case .time = row.lead { true } else { false } }
+
+  private var isTall: Bool {
+    if case .tick = row.lead { return true }
+    return row.score != nil && form != .card
+  }
+
+  private var words: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Sides(gap: KitSpace.tag) {
+        title
+      } note: {
+        if let tag = row.tag { Tag(tag) }
+      }
+      if row.isWaiting {
+        HStack(spacing: KitSpace.sign) {
+          Image(systemName: "wifi.slash").font(KitSymbol.small).accessibilityHidden(true)
+          Text(verbatim: KitWords.waitingHere).letters(.small)
+        }
+        .foregroundStyle(Tint.text2)
+      } else if row.facts.count > 1, !size.isAccessibilitySize {
+        FactLine(facts: row.facts, isCut: form == .card)
+      } else if let detail = row.detail, row.isUrgent {
+        Text(verbatim: detail).letters(.small).fontWeight(.semibold).foregroundStyle(Tint.ink)
+          .wraps()
+      } else if let detail = row.detail {
+        Text(verbatim: detail).letters(.small).foregroundStyle(Tint.text2).cut()
+      }
+    }
+  }
+
+  @ViewBuilder private var title: some View {
+    let words = Text(verbatim: row.title).letters(isQuiet ? .rowTitleDone : .rowTitle)
+      .foregroundStyle(isQuiet ? Tint.text2 : Tint.ink)
+    if row.isWarning { words.wraps() } else { words.cut() }
+  }
+
+  private var isQuiet: Bool {
+    if case .state(.next) = row.lead { return true }
+    return row.isDone
+  }
+
+  @ViewBuilder private func button(_ action: Action) -> some View {
+    if action.role == .quiet {
+      KitWord(action: action, row: row.id)
+    } else {
+      KitPill(action: action, row: row.id, size: .small, isMain: row.needsOwner)
+    }
+  }
+
+  private func ending(_ side: HorizontalAlignment) -> some View {
+    HStack(spacing: KitSpace.row) {
+      if let spark = row.spark, spark.count > 1, form != .card, !size.isAccessibilitySize {
+        Spark(values: spark)
+      }
+      if let score = row.score { Score(value: score) }
+      if row.end != nil || row.endNote != nil {
+        VStack(alignment: side, spacing: 0) {
+          if let end = row.end {
+            Text(verbatim: end).letters(row.endsInWord ? .rowEndNote : .rowEnd)
+              .foregroundStyle(row.endsInWord ? Tint.text2 : Tint.ink)
+          }
+          if let note = row.endNote {
+            Text(verbatim: note).letters(.rowEndNote).foregroundStyle(Tint.text2)
+          }
+          if let ends {
+            Text(verbatim: ends.end).letters(.rowEnd).hidden().frame(height: 0)
+            Text(verbatim: ends.note).letters(.rowEndNote).hidden().frame(height: 0)
+          }
+        }
+        .lineLimit(size.isAccessibilitySize ? nil : 1).whole()
+      }
+    }
+    .layoutPriority(1)
+  }
+}
+
+/// Facts behind each other. None is ever cut in two: a card shows as many as it can hold, a page takes a second line.
+private struct FactLine: View {
+  let facts: [String]
+  let isCut: Bool
+
+  var body: some View {
+    Group {
+      if isCut {
+        ViewThatFits(in: .horizontal) {
+          ForEach((1...facts.count).reversed(), id: \.self) { count in
+            Text(verbatim: facts.prefix(count).joined(separator: " · ")).lineLimit(1)
+          }
+        }
+      } else {
+        let whole = facts.map { $0.replacing(" ", with: "\u{A0}") }
+        Text(verbatim: whole.joined(separator: "\u{A0}· ")).wraps()
+      }
+    }
+    .letters(.small).foregroundStyle(Tint.text2)
+  }
+}
+
+/// A score of 100 with its meter. The meter gives way first; the number never does.
+struct Score: View {
+  let value: Double
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: Space.s) {
+        Meter(share: value / 100).frame(width: KitSize.meterSmall)
+        number
+      }
+      number
+    }
+  }
+
+  private var number: some View {
+    Text(verbatim: value.formatted(.number.precision(.fractionLength(0)))).letters(.rowEnd)
+      .foregroundStyle(Tint.ink).fixedSize()
+      .frame(minWidth: KitSize.score, alignment: .trailing)
+  }
+}
+
+struct Tag: View {
+  let words: String
+  init(_ words: String) { self.words = words }
+
+  var body: some View {
+    Text(verbatim: words).letters(.tag).foregroundStyle(Tint.onInk).lineLimit(1).fixedSize()
+      .padding(.horizontal, KitSpace.tag)
+      .frame(minHeight: KitSize.tag).background(Tint.ink, in: .capsule)
+  }
+}
+
+/// What stands at the front of a row.
+struct RowLead: View {
+  let lead: ListRowWords.Lead
+  @Environment(\.kitBot) private var bot
+  @Environment(\.dynamicTypeSize) private var size
+  @ScaledMetric(relativeTo: .footnote) private var letter: CGFloat = 1
+
+  /// The mark grows once, with the first of the largest letters.
+  private var side: CGFloat { size.isAccessibilitySize ? KitSize.rowLeadLargest : KitSize.rowLead }
+
+  var body: some View {
+    drawn.accessibilityHidden(true)
+  }
+
+  @ViewBuilder private var drawn: some View {
+    switch lead {
+    case .none: EmptyView()
+    case .tick(let isOn): TickMark(isOn: isOn)
+    case .number(let number):
+      Text(verbatim: "\(number)").letters(.rowTime).foregroundStyle(Tint.text2)
+        .frame(minWidth: KitSize.rowNumber, alignment: .leading)
+    case .state(let state): StateMark(state: state)
+    case .time(let time):
+      Text(verbatim: time).letters(.rowTime).foregroundStyle(Tint.text2).lineLimit(1).fixedSize()
+        .frame(minWidth: KitSize.rowTime * max(letter, 1), alignment: .leading)
+    case .emoji(let emoji):
+      Text(verbatim: emoji).font(KitSymbol.emoji).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(width: side, height: side)
+    case .letters(let letters, let isRound):
+      Text(verbatim: letters).letters(isRound ? .letter : .letters).foregroundStyle(Tint.ink)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge).lineLimit(1).minimumScaleFactor(0.6)
+        .frame(width: side, height: side)
+        .background(
+          Tint.fillSoft, in: .kit(isRound ? side / 2 : KitCorner.letters))
+    case .picture(let blob):
+      BlobPicture(blob: blob).frame(width: side, height: side)
+        .clipShape(.kit(KitCorner.letters))
+    case .avatar: Avatar(bot, size: KitSize.rowMark)
+    case .warning:
+      Image(systemName: "exclamationmark.triangle").font(KitSymbol.warning)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Tint.danger)
+        .frame(width: Size.tileSmall, height: Size.tileSmall)
+        .background(Tint.fillSoft, in: .kit(Corner.tileSmall))
+    }
+  }
+}
+
+struct TickMark: View {
+  let isOn: Bool
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    let side = size.isAccessibilitySize ? KitSize.tickLargest : KitSize.tick
+    ZStack {
+      if isOn {
+        Circle().fill(Tint.ink)
+        Image(systemName: "checkmark").font(KitSymbol.check).foregroundStyle(Tint.onInk)
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      } else {
+        Circle().strokeBorder(Tint.faint, lineWidth: KitSize.ring)
+      }
+    }
+    .frame(width: side, height: side)
+  }
+}
+
+/// Where a row stands: a check, the bot at work, a person who is needed, a warning, or a hollow dot.
+struct StateMark: View {
+  let state: RowState
+  @Environment(\.kitBot) private var bot
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    let tint = BotTint(bot.colour)
+    let side = size.isAccessibilitySize ? KitSize.tickLargest : KitSize.rowMark
+    ZStack {
+      switch state {
+      case .done:
+        Circle().fill(tint.full)
+        sign("checkmark", KitSymbol.checkSmall, tint.onFull)
+      case .now: Avatar(bot, state: .working, size: side)
+      case .need:
+        Circle().fill(Tint.ink)
+        sign("person", KitSymbol.small, Tint.onInk)
+      case .problem, .notChecked:
+        sign("exclamationmark.triangle", KitSymbol.warning, Tint.danger)
+      case .next, .unknown:
+        Circle().strokeBorder(Tint.faint, lineWidth: KitSize.ring)
+          .frame(width: KitSize.hollow, height: KitSize.hollow)
+      }
+    }
+    .frame(width: side, height: side)
+  }
+
+  private func sign(_ name: String, _ font: Font, _ colour: Color) -> some View {
+    Image(systemName: name).font(font).foregroundStyle(colour)
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+  }
+}

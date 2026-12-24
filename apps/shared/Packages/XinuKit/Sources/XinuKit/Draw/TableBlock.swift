@@ -1,0 +1,179 @@
+import Look
+import SwiftUI
+import XinuProtocol
+
+/// Things compared by the same few facts: a table where there is room for one, rows everywhere else.
+struct TableView: View {
+  let block: TableBlock
+  @Environment(KitModel.self) private var model
+  @Environment(\.kitForm) private var form
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    WithClock { clock in
+      let words = TableWords(block, clock, model.parts(of: .table(block), in: form, clock))
+      let isTable = Size.target == Size.pointer && form != .card && !size.isAccessibilitySize
+      KitGroup(
+        title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
+      ) {
+        VStack(alignment: .leading, spacing: isTable ? KitSpace.macPage : 0) {
+          if isTable, words.width <= KitSize.twoColumns {
+            TableGrid(words: words)
+          } else if isTable {
+            // Columns that do not fit side by side become facts of rows. None is cut.
+            ViewThatFits(in: .horizontal) {
+              TableGrid(words: words, isMeasured: true)
+              rows(words)
+            }
+          } else {
+            rows(words)
+          }
+          if !words.notes.isEmpty {
+            VStack(spacing: 0) {
+              ForEach(Array(words.notes.enumerated()), id: \.offset) {
+                RowView(row: words.note($1))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func rows(_ words: TableWords) -> some View {
+    VStack(alignment: .leading, spacing: form == .card ? KitSpace.card : KitSpace.page) {
+      ForEach(Array(words.groups.enumerated()), id: \.offset) { place, group in
+        KitGroup(title: group.name, aside: group.name == nil ? nil : "\(group.count)") {
+          VStack(alignment: .leading, spacing: 0) {
+            rows(group, words, isLast: place == words.groups.count - 1)
+          }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func rows(_ group: TableWords.Group, _ words: TableWords, isLast: Bool)
+    -> some View
+  {
+    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
+      RowView(
+        row: words.row(
+          row.row, number: words.hasScore ? row.number : nil, isNarrow: form == .card))
+    }
+    if let more = group.more ?? (isLast ? block.more : nil) {
+      MoreLine(words: more, indent: words.hasScore ? KitSize.rowNumber + KitSpace.row : 0)
+    }
+  }
+}
+
+/// The table of the Mac: hairlines between rows, numbers under each other, the total in bold.
+private struct TableGrid: View {
+  let words: TableWords
+  /// Asked whether it fits, it names the room that a name needs, and not the whole length of the longest.
+  var isMeasured = false
+  @Environment(KitModel.self) private var model
+  @Environment(\.kitTap) private var tap
+  @Environment(\.kitForm) private var form
+
+  /// With many rows, or beside the talk, the facts stand on the line of the name.
+  private var isTight: Bool { form == .panel || words.block.rows.count > 8 }
+
+  var body: some View {
+    let columns = words.numbers
+    Grid(alignment: .topTrailing, horizontalSpacing: KitSpace.row, verticalSpacing: 0) {
+      GridRow {
+        Color.clear.frame(width: 0, height: 0).gridColumnAlignment(.leading)
+        ForEach(columns, id: \.key) { column in
+          Text(verbatim: words.head(column)).letters(.columnTitle).foregroundStyle(Tint.text2)
+            .lineLimit(1).fixedSize().padding(.bottom, Space.tight)
+        }
+      }
+      ForEach(Array(words.groups.enumerated()), id: \.offset) { place, group in
+        if let name = group.name {
+          heading(name, group.count)
+            .padding(.top, place == 0 ? KitSpace.firstGroup : Space.l).padding(.bottom, Space.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .gridCellColumns(columns.count + 1).gridCellAnchor(.leading)
+            .accessibilityAddTraits(.isHeader)
+        }
+        ForEach(Array(group.rows.enumerated()), id: \.offset) { index, row in
+          if index > 0 || group.name == nil { line(columns.count + 1) }
+          drawn(row.row, columns)
+        }
+      }
+      if columns.contains(where: { words.sum($0) != nil }) {
+        line(columns.count + 1)
+        GridRow {
+          Text(verbatim: KitWords.total).letters(.cellTitle).foregroundStyle(Tint.ink)
+            .gridColumnAlignment(.leading)
+          ForEach(columns, id: \.key) { column in
+            Text(verbatim: words.sum(column) ?? "").letters(.cellTotal).foregroundStyle(Tint.ink)
+          }
+        }
+        .padding(.vertical, edge)
+      }
+    }
+  }
+
+  private func heading(_ name: String, _ count: Int) -> some View {
+    let count = Text(verbatim: "· \(count)").fontWeight(.regular).foregroundStyle(Tint.text2)
+    return Text("\(Text(verbatim: name)) \(count)").letters(.groupTitle).foregroundStyle(Tint.ink)
+  }
+
+  private var edge: CGFloat { isTight ? Space.tight : Space.m }
+
+  private func line(_ columns: Int) -> some View {
+    Rectangle().fill(Tint.hairline).frame(height: Size.line).gridCellColumns(columns)
+      .gridCellUnsizedAxes(.horizontal)
+  }
+
+  private func drawn(_ row: TableRow, _ columns: [Column]) -> some View {
+    GridRow {
+      name(row).padding(.leading, Space.m)
+        .frame(
+          idealWidth: isMeasured ? KitSize.tableName : nil, maxWidth: .infinity,
+          alignment: .leading)
+      ForEach(columns, id: \.key) { column in
+        let isTotal = column == words.total
+        Text(verbatim: words.cell(row, column, withUnit: false) ?? "\u{2013}")
+          .letters(isTotal ? .cellTotal : .cellNumber).foregroundStyle(Tint.ink)
+          .lineLimit(1).fixedSize()
+      }
+    }
+    .padding(.vertical, edge)
+    .contentShape(.rect)
+    .onTapGesture { if let action = model.action(row.action) { tap(action, row: row.id) } }
+  }
+
+  @ViewBuilder private func name(_ row: TableRow) -> some View {
+    let facts = words.facts.compactMap { words.fact(row, $0) }.joined(separator: " · ")
+    let below = VStack(alignment: .leading, spacing: 0) {
+      titled(row)
+      if !facts.isEmpty {
+        Text(verbatim: facts.begun).letters(.cellNote).foregroundStyle(Tint.text2).wraps()
+      }
+    }
+    if isTight, !facts.isEmpty {
+      // Beside the name where the line holds both whole, else under it.
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: KitSpace.sign) {
+          // Whole, or a stack would offer each of the two only half of the line.
+          titled(row).fixedSize()
+          // It goes on from the name: "Larkwing, on points via Porto".
+          Text(verbatim: facts).letters(.cellNumber).foregroundStyle(Tint.text2).fixedSize()
+        }
+        .lineLimit(1)
+        below
+      }
+    } else {
+      below
+    }
+  }
+
+  private func titled(_ row: TableRow) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: KitSpace.tag) {
+      Text(verbatim: words.title(row)).letters(.cellTitle).foregroundStyle(Tint.ink).wraps()
+      if let tag = row.tag ?? (words.isPick(row) ? KitWords.pick : nil) { Tag(tag) }
+    }
+  }
+}

@@ -1,0 +1,248 @@
+import Foundation
+import Look
+import XinuProtocol
+
+/// A table as words: which column names a row, which decides, and what stands in the small print. The phone, the
+/// card and the Mac draw the same words in two ways.
+struct TableWords {
+  let block: TableBlock
+  let clock: Clock
+  let groups: [Group]
+  /// What was not checked or failed, below the others.
+  let notes: [TableRow]
+
+  struct Group {
+    let name: String?
+    let rows: [(row: TableRow, number: Int)]
+    let count: Int
+    let more: String?
+  }
+
+  init(_ block: TableBlock, _ clock: Clock, _ parts: [KitPart] = []) {
+    self.block = block
+    self.clock = clock
+    let facts = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
+    let isNote = { (row: TableRow) in
+      (row.keep == true || row.state == .notChecked || row.state == .problem)
+        && facts.allSatisfy { row.cells[$0.key]?.double == nil }
+    }
+    notes = parts.flatMap(\.rows).map { block.rows[$0.index] }.filter(isNote)
+    groups = parts.compactMap { part in
+      let rows = part.rows.map { (row: block.rows[$0.index], number: $0.number) }
+        .filter { !isNote($0.row) }
+      guard !rows.isEmpty else { return nil }
+      return Group(
+        name: part.name, rows: rows, count: part.count - part.rows.count + rows.count,
+        more: part.more)
+    }
+  }
+
+  var name: Column? { block.columns.first }
+
+  /// The column that the row is judged by: a score, a sum, or the last one with numbers.
+  var total: Column? {
+    block.columns.dropFirst().first { $0.kind == .score }
+      ?? block.columns.dropFirst().last { $0.kind == .sum }
+      ?? block.columns.dropFirst().last { Self.isNumber($0) }
+  }
+
+  /// The best of a table with a score is its pick, and it moves when the owner weighs anew.
+  func isPick(_ row: TableRow) -> Bool {
+    if row.pick == true { return true }
+    guard hasScore, let key = total?.key, !block.rows.contains(where: { $0.pick == true }),
+      let score = row.cells[key]?.double
+    else { return false }
+    return score == block.rows.compactMap { $0.cells[key]?.double }.max()
+      && block.rows.count { $0.cells[key]?.double == score } == 1
+  }
+
+  /// A second price, or a number of years, does not say what it is of: "610 EUR a year", "7 years cover".
+  private func needsName(_ column: Column) -> Bool {
+    if column.kind == .time { return false }
+    let unit = column.unit ?? ""
+    let isTime = ["min", "h", "day", "days", "week", "weeks", "month", "months", "year", "years"]
+      .contains(unit)
+    let same = block.columns.first { ($0.unit ?? "") == unit && Self.isNumber($0) }
+    return Self.isNumber(column) && column.kind != .score && (isTime || same?.key != column.key)
+  }
+
+  var hasScore: Bool { total?.kind == .score }
+
+  /// The column that a small place shows and never cuts.
+  var deciding: Column? {
+    let key = Rules.valueColumn(block)
+    return block.columns.first { $0.key == key } ?? total
+  }
+
+  /// Facts in words stand with the name of the row and have no column of their own.
+  var facts: [Column] { block.columns.dropFirst().filter { $0.kind == nil || $0.kind == .text } }
+  /// What gets a column of its own on the Mac.
+  var numbers: [Column] {
+    let rest = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
+    guard let total else { return Array(rest) }
+    return rest.filter { $0 != total } + [total]
+  }
+
+  static func isNumber(_ column: Column) -> Bool {
+    switch column.kind {
+    case .number, .money, .duration, .percent, .change, .share, .sum, .score: true
+    case .text, .time, .date, .unknown, nil: false
+    }
+  }
+
+  func title(_ row: TableRow) -> String {
+    name.flatMap { cell(row, $0, withUnit: true) } ?? ""
+  }
+
+  /// A cell in words, or nil where nothing stands.
+  func cell(_ row: TableRow, _ column: Column, withUnit: Bool) -> String? {
+    guard let value = row.cells[column.key] else { return nil }
+    guard let number = value.double else {
+      guard let text = value.said, !text.isEmpty else { return nil }
+      let stamp = clock.stamp(text)
+      return stamp.date == nil && stamp.minute == nil ? text : clock.short(stamp)
+    }
+    let unit =
+      switch column.kind {
+      case .percent, .share, .change: column.unit ?? "%"
+      default: column.unit
+      }
+    let isBare = !withUnit && Said.isMoney(unit)
+    let said =
+      column.kind == .duration && (unit == nil || unit == "min")
+      ? Rules.saySpan(number)
+      : isBare
+        ? Said.number(number, unit: unit, decimals: column.decimals)
+        : Said.amount(number, unit: unit, decimals: column.decimals)
+    return column.kind == .change && number > 0 ? "+" + said : said
+  }
+
+  /// A cell where no head of a column stands over it: with its name, where it does not speak for itself.
+  func fact(_ row: TableRow, _ column: Column) -> String? {
+    guard let said = cell(row, column, withUnit: true) else { return nil }
+    let name = column.title.lowercased(with: clock.locale)
+    if column.kind == .time { return "\(name) \(said)" }
+    if needsName(column) { return "\(said) \(name)" }
+    return [KitWords.yes, KitWords.no].contains(said)
+      ? "\(name): \(said.lowercased(with: clock.locale))" : said
+  }
+
+  /// The head of a column. The one that decides says the money its numbers are in.
+  func head(_ column: Column) -> String {
+    let first = numbers.first { Said.isMoney($0.unit) }
+    let says = numbers.last { Said.isMoney($0.unit) && $0 == total } ?? first
+    guard column == says, let unit = column.unit, Said.isMoney(unit), !column.title.contains(unit)
+    else { return column.title }
+    return "\(column.title), \(unit)"
+  }
+
+  /// About how wide the table is with its numbers under each other, from the letters of its longest cells. To measure it
+  /// by laying it out twice takes longer than a large table may take.
+  var width: CGFloat {
+    numbers.reduce(KitSize.tableName) { width, column in
+      let cells = block.rows.compactMap { cell($0, column, withUnit: false)?.count }
+      return width + KitSpace.row
+        + CGFloat(max(head(column).count, cells.max() ?? 0)) * KitSize.digit
+    }
+  }
+
+  /// The added-up foot of a column, where the bot asked for one.
+  func sum(_ column: Column) -> String? {
+    guard block.total?.contains(column.key) == true else { return nil }
+    let known = block.rows.compactMap { $0.cells[column.key]?.double }
+    guard !known.isEmpty else { return nil }
+    let sum = known.reduce(0, +)
+    return Said.number(sum, unit: column.unit, decimals: column.decimals)
+  }
+
+  func note(_ row: TableRow) -> ListRowWords {
+    var words = ListRowWords(title: title(row), lead: .warning)
+    words.id = row.id
+    words.isWarning = true
+    let facts = facts.compactMap { fact(row, $0) }.joined(separator: " · ")
+    words.detail = facts.isEmpty ? nil : facts
+    words.action = row.action
+    return words
+  }
+
+  /// A row of the table as a row of a list, for the phone, a card and the largest text.
+  func row(_ row: TableRow, number: Int?, isNarrow: Bool) -> ListRowWords {
+    var words = ListRowWords(title: title(row), lead: number.map { .number($0) } ?? .none)
+    words.id = row.id
+    words.tag = row.tag ?? (isPick(row) ? KitWords.pick : nil)
+    words.action = row.action
+    if let state = row.state { words.lead = .state(state) }
+    var used = Set([name?.key].compactMap(\.self))
+    if let end = isNarrow ? deciding : total {
+      used.insert(end.key)
+      if end.kind == .score {
+        words.score = row.cells[end.key]?.double
+      } else {
+        words.end = cell(row, end, withUnit: true)
+        if let two = inTwo(row, end) {
+          (words.end, words.endNote) = two
+        } else if let of = parts(of: row, end) {
+          words.endNote = parts(row, of)
+          used.formUnion(of)
+        } else if hasScore {
+          words.endNote = end.title.lowercased(with: clock.locale)
+        }
+      }
+      if isNarrow, let total { used.insert(total.key) }
+    }
+    let last = isNarrow ? deciding : total
+    let rest = block.columns.filter { column in
+      !used.contains(column.key) && !(last.map { isSaid(row, column, by: $0) } ?? false)
+    }.compactMap { column in
+      fact(row, column)
+    }
+    words.facts = rest.enumerated().map { $0 == 0 ? $1.begun : $1 }
+    words.detail = rest.isEmpty ? nil : words.facts.joined(separator: " · ")
+    return words
+  }
+
+  /// "42,000 pts + 96" is too long for the end of a row: "42,000 pts", and under it "and 96 EUR".
+  private func inTwo(_ row: TableRow, _ total: Column) -> (String, String)? {
+    guard let said = row.cells[total.key]?.said else { return nil }
+    let parts = said.components(separatedBy: " + ")
+    guard parts.count == 2 else { return nil }
+    return (
+      parts[0], KitWords.and([parts[1], total.unit].compactMap(\.self).joined(separator: " "))
+    )
+  }
+
+  /// A price without fees is the total, and "42,000 pts + 96" has said both of its parts.
+  private func isSaid(_ row: TableRow, _ column: Column, by total: Column) -> Bool {
+    guard column.kind == .money, total.kind == .money, column.key != total.key else { return false }
+    let own = row.cells[column.key]?.double
+    if let sum = row.cells[total.key]?.double { return own == 0 || own == sum }
+    guard let said = row.cells[total.key]?.said, let bare = cell(row, column, withUnit: false)
+    else { return false }
+    return said.components(separatedBy: " + ").contains(bare)
+  }
+
+  /// What a total is made of: what the bot named, else the two amounts that add up to it.
+  private func parts(of row: TableRow, _ total: Column) -> [String]? {
+    if total.kind == .sum, let of = total.of { return of }
+    guard total.kind == .money, let sum = row.cells[total.key]?.double else { return nil }
+    let others = block.columns.filter {
+      $0.kind == .money && $0.unit == total.unit && $0.key != total.key
+        && (row.cells[$0.key]?.double ?? 0) > 0
+    }
+    let known = others.compactMap { row.cells[$0.key]?.double }
+    guard others.count == 2, abs(known.reduce(0, +) - sum) < 0.005 else { return nil }
+    return others.map(\.key)
+  }
+
+  /// "198 + 14 fees", and nothing where all is in one price.
+  private func parts(_ row: TableRow, _ of: [String]) -> String? {
+    let columns = of.compactMap { key in block.columns.first { $0.key == key } }
+    let known = columns.filter { row.cells[$0.key]?.double != nil }
+    guard known.count > 1 else { return nil }
+    return known.enumerated().compactMap { place, column in
+      cell(row, column, withUnit: false).map {
+        place == 0 ? $0 : "\($0) \(column.title.lowercased(with: clock.locale))"
+      }
+    }.joined(separator: " + ")
+  }
+}

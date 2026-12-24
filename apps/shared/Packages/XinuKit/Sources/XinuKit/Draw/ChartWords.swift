@@ -1,0 +1,107 @@
+import Foundation
+import XinuProtocol
+
+/// The numbers of a chart after the range was chosen, and every word that stands around them.
+struct ChartWords {
+  struct Line {
+    let name: String
+    let values: [Double?]
+    let isQuiet: Bool
+  }
+
+  let block: ChartBlock
+  let clock: Clock
+  let points: [Stamp]
+  let lines: [Line]
+  let isBars: Bool
+  /// The places that stand out, and nothing where all are alike.
+  let picked: Set<Int>
+  let steps: AxisSteps
+
+  /// `from` is the first point that the chosen span shows.
+  init(_ block: ChartBlock, from first: Int = 0, _ clock: Clock) {
+    self.block = block
+    self.clock = clock
+    isBars = block.kind == .bars
+    let names = block.x ?? []
+    points = names.dropFirst(first).map(clock.stamp)
+    lines = block.series.map { series in
+      Line(
+        name: series.name, values: (series.values ?? []).dropFirst(first).map(\.value),
+        isQuiet: series.quiet == true)
+    }
+    let wanted = Set(block.pick ?? [])
+    picked = Set(
+      names.indices.filter { $0 >= first && wanted.contains(names[$0]) }.map { $0 - first })
+    let known = lines.flatMap { $0.values.compactMap(\.self) } + (block.goal.map { [$0] } ?? [])
+    steps = AxisSteps(known, fromZero: isBars, hours: block.unit == "h")
+  }
+
+  var count: Int { points.count }
+  var main: Line? { lines.first }
+
+  var names: [AxisName] { AxisNames(clock: clock).names(points, isBars: isBars) }
+
+  /// A step of the axis, as short as it can be said.
+  func step(_ value: Double) -> String {
+    let unit = block.unit.flatMap { $0.count <= 2 ? $0 : nil }
+    if value == 0, unit != nil, isBars { return "" }
+    let gap = steps.ticks.count > 1 ? abs(steps.ticks[1] - steps.ticks[0]) : 1
+    if steps.high >= 10_000 {
+      let decimals = gap < 1000 ? 1 : 0
+      return Said.number(value / 1000, decimals: decimals) + "k"
+    }
+    let decimals = gap >= 1 && gap.rounded() == gap ? 0 : gap >= 0.1 ? 1 : 2
+    return Said.amount(value, unit: unit, decimals: decimals)
+  }
+
+  func said(_ value: Double) -> String {
+    let isFine = Said.isMoney(block.unit) && steps.high >= 100
+    return Said.amount(value, unit: block.unit, decimals: isFine ? 2 : nil)
+  }
+
+  /// The words over a point that is read: "9 February", "12:00 · peak".
+  func title(_ index: Int) -> String {
+    let name = clock.long(points[index])
+    guard !isBars, picked.contains(index), let means = block.means else { return name }
+    return "\(name) · \(means)"
+  }
+
+  /// How far a line came from its first to its last point. Only money is compared this way.
+  func change(_ line: Line) -> String? {
+    guard !isBars, lines.count > 1, Said.isMoney(block.unit),
+      let first = line.values.compactMap(\.self).first, first > 0,
+      let last = line.values.compactMap(\.self).last
+    else { return nil }
+    return Said.change(last / first - 1)
+  }
+
+  /// "14 nights" beside the heading makes "Other nights" of the rest.
+  var others: String {
+    let words = (block.aside?.amount(clock) ?? "").split(separator: " ", maxSplits: 1)
+    guard words.count == 2, words[0].allSatisfy(\.isNumber) else { return KitWords.others }
+    return KitWords.others(String(words[1]))
+  }
+
+  /// "Line chart. Your five, from 10,000 on 1 December to 10,412 today."
+  var spoken: String {
+    var parts = [KitWords.chart(block.kind)]
+    if let title = block.title { parts.insert(title, at: 0) }
+    for line in lines {
+      let known = line.values.enumerated().compactMap { at in at.element.map { (at.offset, $0) } }
+      guard let first = known.first, let last = known.last else { continue }
+      parts.append(
+        KitWords.course(
+          line.name, from: said(first.1), clock.long(points[first.0]), to: said(last.1),
+          clock.long(points[last.0])))
+    }
+    if let goal = block.goal { parts.append("\(KitWords.goal) \(said(goal))") }
+    if isBars, !picked.isEmpty {
+      let names = picked.sorted().map { clock.long(points[$0]) }
+      parts.append(
+        [block.means, ListFormatter.localizedString(byJoining: names)].compactMap(\.self)
+          .joined(separator: ": "))
+    }
+    return parts.joined(separator: ". ")
+  }
+}

@@ -1,0 +1,194 @@
+import Look
+import SwiftUI
+import XinuProtocol
+
+/// One number that matters, large where it leads.
+struct StatView: View {
+  let block: StatBlock
+  @Environment(\.kitLeads) private var leads
+  @Environment(\.kitForm) private var form
+  @Environment(\.kitBeside) private var isBeside
+  @ScaledMetric(relativeTo: .body) private var letter: CGFloat = 1
+
+  var body: some View {
+    WithClock { clock in
+      let said = StatWords(block, clock)
+      if said.isProgress { progress(said) } else { stat(said) }
+    }
+  }
+
+  /// How far a piece of work is: what it is, and its bar. The head of the card counts it in words.
+  private func progress(_ said: StatWords) -> some View {
+    VStack(alignment: .leading, spacing: KitSpace.stats) {
+      if block.label != nil || form != .card {
+        Sides {
+          Text(verbatim: block.label ?? "").letters(.text).foregroundStyle(Tint.text2).wraps()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } note: {
+          if form != .card {
+            Text(verbatim: said.sum).letters(.smallNumbers).foregroundStyle(Tint.text2).whole()
+          }
+        }
+      }
+      if let share = said.share { Meter(share: share) }
+    }
+    .padding(.top, form == .card && block.label != nil ? KitSpace.workLift : 0)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: said.spoken))
+  }
+
+  private func stat(_ said: StatWords) -> some View {
+    Group {
+      VStack(alignment: .leading, spacing: 0) {
+        if let label = block.label {
+          Text(verbatim: label).letters(.small).foregroundStyle(Tint.text2).cut()
+        }
+        number(said).padding(.top, leads ? said.lift : 0)
+        if said.change != nil || said.note != nil {
+          below(said).padding(.top, leads ? said.noteGap : 0)
+        }
+        if let share = said.share {
+          Meter(share: share).padding(.top, leads ? KitSpace.stats : Space.tight)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(verbatim: said.spoken))
+    }
+  }
+
+  private func number(_ said: StatWords) -> some View {
+    let value = Text(verbatim: said.value)
+      .font((leads ? said.isCount ? KitLetters.count : .lead : .value).face)
+    let unit = said.unit.map {
+      Text(verbatim: "\u{2004}\($0)").font((leads ? KitLetters.leadUnit : .small).face)
+        .tracking(0).foregroundStyle(Tint.text2)
+    }
+    return Text("\(value)\(unit ?? Text(verbatim: ""))")
+      .letters(leads ? said.isCount ? .count : .lead : .value).foregroundStyle(Tint.ink)
+      // A figure is never broken in two.
+      .fixedSize(horizontal: isBeside && said.isFigure, vertical: true)
+  }
+
+  private func below(_ said: StatWords) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: KitSpace.sign) {
+      if let change = said.change {
+        Triangle(isDown: change.isDown)
+          .fill(change.isDown ? Tint.danger : Tint.good)
+          .frame(width: KitSize.triangle.width * letter, height: KitSize.triangle.height * letter)
+      }
+      Text(verbatim: [said.change?.words, said.note].compactMap(\.self).joined(separator: " "))
+        .letters(leads ? said.isCount ? .countNote : .leadNote : .smallNumbers).foregroundStyle(
+          Tint.text2
+        ).wraps()
+    }
+  }
+}
+
+/// What a stat says, worked out once for the eye and for VoiceOver.
+struct StatWords {
+  let label: String?
+  let value: String
+  let unit: String?
+  let change: (words: String, isDown: Bool)?
+  let note: String?
+  /// How much of the goal is reached.
+  let share: Double?
+  /// Steps done of all steps.
+  let isProgress: Bool
+  /// A whole number with no label: the number is the view.
+  let isCount: Bool
+  /// A number with a short unit.
+  let isFigure: Bool
+  let noteGap: CGFloat
+  let lift: CGFloat
+
+  init(_ block: StatBlock, _ clock: Clock) {
+    label = block.label
+    let number = block.value.number
+    let own = block.value.ownUnit ?? block.unit
+    let isSpan = number.map { Said.isSpan($0, own) } ?? false
+    // "26%" is one word: such a unit is as large as its number.
+    let isWhole = isSpan || number != nil && own.map(Said.standsClose) == true
+    value =
+      (isWhole ? block.value.amount(unit: own, clock) : block.value.words(unit: own, clock))
+      ?? "\u{2013}"
+    note = block.note.flatMap { Self.sentence($0) ?? $0.amount(clock) }
+    isProgress =
+      if case .worked(let worked) = block.value { worked.rule == .progress } else { false }
+    let goal = block.goal?.amount(unit: block.unit, clock)
+    unit = goal.map { KitWords.of($0) } ?? (isWhole ? nil : own)
+    share = zip(number, block.goal?.number).flatMap { $1 > 0 ? min(max($0 / $1, 0), 1) : nil }
+    change = block.change.flatMap { change in
+      change.amount(clock).map { words in
+        let isDown = change.goesDown
+        let bare = words.drop { "+-\u{2212}".contains($0) }
+        return (String(bare), isDown)
+      }
+    }
+    isCount =
+      block.label == nil && goal == nil
+      && number.map { $0 == $0.rounded() && abs($0) < 1000 } == true
+    isFigure = number != nil && (value.count + (unit?.count ?? 0)) <= Self.figure
+    lift = isCount ? KitSpace.countLift : block.label == nil ? 0 : KitSpace.leadLift
+    noteGap = isCount ? KitSpace.countNote : number == nil ? KitSpace.nameNote : KitSpace.leadNote
+  }
+
+  private static let figure = 14
+
+  /// "Three came after a night under 6 hours.": a small count that begins a sentence is a word.
+  private static func sentence(_ note: Value) -> String? {
+    guard case .worked(let worked) = note, worked.rule == .count, let number = note.number,
+      let rest = worked.unit, rest.split(separator: " ").count > 2, (0...10).contains(number)
+    else { return nil }
+    let count = NumberFormatter()
+    count.numberStyle = .spellOut
+    // The words of the bot are English until a view says otherwise.
+    count.locale = Locale(identifier: "en")
+    guard let word = count.string(from: number as NSNumber) else { return nil }
+    return "\(word.prefix(1).uppercased())\(word.dropFirst()) \(rest)."
+  }
+
+  /// "2 of 5 done"
+  var sum: String { [value, unit].compactMap(\.self).joined(separator: " ") }
+
+  var spoken: String {
+    let way = change.map { KitWords.change($0.words, isDown: $0.isDown) }
+    return [label, sum, way, note].compactMap(\.self).joined(separator: ". ")
+  }
+}
+
+func zip<A, B>(_ first: A?, _ second: B?) -> (A, B)? {
+  guard let first, let second else { return nil }
+  return (first, second)
+}
+
+struct Triangle: Shape {
+  let isDown: Bool
+
+  func path(in rect: CGRect) -> Path {
+    Path { path in
+      path.move(to: CGPoint(x: rect.midX, y: isDown ? rect.maxY : rect.minY))
+      path.addLine(to: CGPoint(x: rect.maxX, y: isDown ? rect.minY : rect.maxY))
+      path.addLine(to: CGPoint(x: rect.minX, y: isDown ? rect.minY : rect.maxY))
+      path.closeSubpath()
+    }
+  }
+}
+
+/// A bar that fills up to its goal, in the colour of the bot.
+struct Meter: View {
+  let share: Double
+  @Environment(\.kitBot) private var bot
+
+  var body: some View {
+    Capsule().fill(Tint.fill).frame(height: KitSize.meter)
+      .overlay {
+        GeometryReader { place in
+          Capsule().fill(BotTint(bot.colour).full)
+            .frame(width: place.size.width * min(max(share, 0), 1))
+        }
+      }
+      .clipShape(.capsule)
+  }
+}

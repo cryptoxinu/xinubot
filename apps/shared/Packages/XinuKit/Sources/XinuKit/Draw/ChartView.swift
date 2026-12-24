@@ -1,0 +1,443 @@
+import Look
+import SwiftUI
+import XinuProtocol
+
+/// Lines, an area or bars with an axis that the kit works out, and one point that a finger reads.
+struct ChartView: View {
+  let block: ChartBlock
+  @Environment(KitModel.self) private var model
+
+  var body: some View {
+    WithClock { clock in
+      ChartBody(
+        words: ChartWords(block, from: Rules.first(of: block, state: model.standing), clock),
+        reading: Binding(
+          get: { model.reading[block.id] }, set: { model.reading[block.id] = $0 }))
+    }
+  }
+}
+
+struct ChartBody: View {
+  let words: ChartWords
+  @Binding var reading: Int?
+  @Environment(\.kitForm) private var form
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: KitSpace.keyLift) {
+      // An axis has room for a few letters. What it says is said in words too, and as sound.
+      ChartPicture(words: words, reading: $reading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      if form != .card || words.isBars, !key.isEmpty { ChartKey(items: key) }
+    }
+  }
+
+  private var key: [ChartKey.Item] {
+    if words.isBars, !words.picked.isEmpty {
+      return [
+        .init(name: words.block.means ?? words.lines.first?.name ?? "", tone: .full),
+        .init(name: words.others, tone: .weak),
+      ]
+    }
+    guard words.lines.count > 1 else { return [] }
+    return words.lines.enumerated().map { place, line in
+      let name = [line.name, words.change(line)].compactMap(\.self).joined(separator: " ")
+      return .init(name: name, tone: place == 0 && !line.isQuiet ? .full : .quiet)
+    }
+  }
+}
+
+private struct ChartPicture: View {
+  let words: ChartWords
+  @Binding var reading: Int?
+  @Environment(\.kitForm) private var form
+  @Environment(\.kitIsGrouped) private var isGrouped
+  @Environment(\.kitBot) private var bot
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @ScaledMetric(relativeTo: .caption) private var letter: CGFloat = 1
+  @State private var width: CGFloat = 0
+
+  var body: some View {
+    Canvas { context, place in draw(&context, plan(place)) }
+      .frame(height: height)
+      .overlay(alignment: .topLeading) {
+        GeometryReader { place in
+          if let shown { ReadOut(words: words, plan: plan(place.size), index: shown, y: readTop) }
+        }
+      }
+      .contentShape(.rect)
+      .simultaneousGesture(read, including: form == .card ? .none : .all)
+      .onContinuousHover { hover($0) }
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.width
+      } action: {
+        width = $0
+      }
+      .animation(Motion.unless(reduceMotion), value: words.count)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(verbatim: words.spoken))
+      .accessibilityAddTraits(.isImage)
+      .accessibilityChartDescriptor(ChartSound(words: words))
+  }
+
+  // MARK: Sizes
+
+  private var height: CGFloat {
+    let own =
+      form == .card
+      ? KitSize.chartInCard : isGrouped || form == .panel ? KitSize.chart : KitSize.chartLead
+    return own + (standing == nil ? 0 : KitSize.chartHead * letter) + (letter - 1)
+      * KitSize.axisBelow
+  }
+
+  /// A point of a line that stands out is always read.
+  private var standing: Int? { words.isBars || form == .card ? nil : words.picked.min() }
+  private var shown: Int? {
+    // A card is a picture of the chart; it is read on the page.
+    form == .card
+      ? nil
+      : (reading ?? standing).flatMap {
+        $0 < words.count && !words.isBars || reading != nil ? $0 : nil
+      }
+  }
+  private var readTop: CGFloat { standing == nil ? Space.xs : 0 }
+
+  private func plan(_ place: CGSize) -> ChartPlan {
+    let widest = words.steps.ticks.map { words.step($0).count }.max() ?? 0
+    let side = max(KitSize.axis, CGFloat(widest) * KitSize.digit * letter + Space.tight)
+    let top = standing == nil ? KitSize.axisAbove * letter : KitSize.chartHead * letter
+    let below = KitSize.axisBelow * letter
+    return ChartPlan(
+      steps: words.steps, count: words.count,
+      plot: CGRect(
+        x: 0, y: top, width: max(place.width - side, 1), height: max(place.height - top - below, 1)),
+      isBars: words.isBars)
+  }
+
+  // MARK: Reading
+
+  /// A tap reads one point until the next tap; a finger that moves sideways reads along the line. One that moves up or
+  /// down scrolls the page.
+  private var read: some Gesture {
+    SpatialTapGesture().onEnded { tap in
+      if reading == nil { move(tap.location.x) } else { reading = nil }
+    }
+    .exclusively(
+      before: DragGesture(minimumDistance: Space.ten)
+        .onChanged { drag in
+          if abs(drag.translation.width) > abs(drag.translation.height) || reading != nil {
+            move(drag.location.x)
+          }
+        }
+        .onEnded { _ in reading = nil })
+  }
+
+  private func move(_ x: CGFloat) {
+    let next = plan(CGSize(width: width, height: height)).index(at: x)
+    if next != reading { reading = next }
+  }
+
+  private func hover(_ phase: HoverPhase) {
+    guard form != .card else { return }
+    switch phase {
+    case .active(let place): move(place.x)
+    case .ended: reading = nil
+    }
+  }
+
+  // MARK: Drawing
+
+  private func draw(_ context: inout GraphicsContext, _ plan: ChartPlan) {
+    let tint = BotTint(bot.colour)
+    let plot = plan.plot
+    let ticks = words.steps.ticks
+    let rise = ticks.count > 1 ? abs(plan.y(ticks[0]) - plan.y(ticks[1])) : .infinity
+    let every = max(1, Int((size(of: "0", context).height * KitSize.labelLine / rise).rounded(.up)))
+    for (place, value) in ticks.enumerated() {
+      let y = plan.y(value)
+      context.stroke(
+        Path { path in
+          path.move(to: CGPoint(x: 0, y: y))
+          path.addLine(to: CGPoint(x: plot.maxX, y: y))
+        }, with: .color(Tint.hairline), lineWidth: Size.line)
+      guard place.isMultiple(of: every) else { continue }
+      context.draw(
+        label(words.step(value)), at: CGPoint(x: context.clipBoundingRect.maxX, y: y),
+        anchor: .trailing)
+    }
+    for name in placed(context, plan) {
+      context.draw(
+        label(name.words), at: CGPoint(x: name.from, y: context.clipBoundingRect.maxY),
+        anchor: .bottomLeading)
+    }
+    if words.isBars { bars(context, plan, tint) } else { lines(context, plan, tint) }
+    if let goal = words.block.goal {
+      let y = plan.y(goal)
+      context.stroke(
+        Path { path in
+          path.move(to: CGPoint(x: 0, y: y))
+          path.addLine(to: CGPoint(x: plot.maxX, y: y))
+        }, with: .color(Tint.ink),
+        style: StrokeStyle(lineWidth: KitSize.goalLine, lineCap: .round, dash: KitSize.goalDash))
+    }
+  }
+
+  private func label(_ words: String) -> Text {
+    Text(verbatim: words).font(KitLetters.axis.face).foregroundStyle(Tint.text2)
+  }
+
+  private func bars(_ context: GraphicsContext, _ plan: ChartPlan, _ tint: BotTint) {
+    let shown = words.lines.filter { !$0.values.isEmpty }
+    let slot = plan.plot.width / CGFloat(max(plan.count, 1))
+    let wide = min(KitSize.bar * CGFloat(shown.count), slot * KitSize.barShare)
+    let bar = wide / CGFloat(max(shown.count, 1))
+    let zero = plan.y(max(0, words.steps.low))
+    for (line, series) in shown.enumerated() {
+      for (index, value) in series.values.enumerated() {
+        guard let value else { continue }
+        let y = plan.y(value)
+        let corner = min(KitSize.barCorner, bar / 2, abs(zero - y) / 2)
+        let place = CGRect(
+          x: plan.x(index) - wide / 2 + CGFloat(line) * bar, y: min(y, zero), width: bar,
+          height: abs(zero - y))
+        let isUp = value >= 0
+        let path = UnevenRoundedRectangle(
+          topLeadingRadius: isUp ? corner : 0, bottomLeadingRadius: isUp ? 0 : corner,
+          bottomTrailingRadius: isUp ? 0 : corner, topTrailingRadius: isUp ? corner : 0
+        ).path(in: place)
+        let isLoud = words.picked.isEmpty ? !series.isQuiet : words.picked.contains(index)
+        let isRead = reading == index
+        let colour = series.isQuiet && words.picked.isEmpty ? Tint.faint : tint.full
+        context.fill(
+          path,
+          with: .color(
+            isLoud || isRead || words.picked.isEmpty ? colour : colour.opacity(KitFade.quietBar)))
+      }
+    }
+  }
+
+  private func lines(_ context: GraphicsContext, _ plan: ChartPlan, _ tint: BotTint) {
+    for (place, series) in words.lines.enumerated().reversed() {
+      let isQuiet = series.isQuiet || place > 0
+      let colour = isQuiet ? Tint.faint : tint.full
+      let runs = Self.runs(series.values)
+      for run in runs {
+        let path = Path { path in
+          for (at, point) in run.enumerated() {
+            let to = CGPoint(x: plan.x(point.index), y: plan.y(point.value))
+            if at == 0 { path.move(to: to) } else { path.addLine(to: to) }
+          }
+        }
+        if words.block.kind == .area, place == 0, let first = run.first, let last = run.last {
+          var ground = path
+          ground.addLine(to: CGPoint(x: plan.x(last.index), y: plan.plot.maxY))
+          ground.addLine(to: CGPoint(x: plan.x(first.index), y: plan.plot.maxY))
+          ground.closeSubpath()
+          let top = run.map { plan.y($0.value) }.min() ?? plan.plot.minY
+          context.fill(
+            ground,
+            with: .linearGradient(
+              Gradient(colors: [colour.opacity(KitFade.area), colour.opacity(0)]),
+              startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: plan.plot.maxY)))
+        }
+        context.stroke(
+          path, with: .color(colour),
+          style: StrokeStyle(
+            lineWidth: isQuiet ? KitSize.lineQuiet : KitSize.line, lineCap: .round, lineJoin: .round
+          ))
+      }
+      if !isQuiet, standing == nil, let last = runs.last?.last {
+        let side = KitSize.endDot
+        context.fill(
+          Path(
+            ellipseIn: CGRect(
+              x: plan.x(last.index) - side / 2, y: plan.y(last.value) - side / 2, width: side,
+              height: side)), with: .color(colour))
+      }
+    }
+  }
+
+  private func size(of words: String, _ context: GraphicsContext) -> CGSize {
+    context.resolve(label(words)).measure(in: context.clipBoundingRect.size)
+  }
+
+  private struct AxisName {
+    let words: String
+    let from: CGFloat
+    let to: CGFloat
+  }
+
+  /// The names under the axis that have room: all, or every second, third or fourth one, and always the last.
+  private func placed(_ context: GraphicsContext, _ plan: ChartPlan) -> [AxisName] {
+    let all = words.names.map { name in
+      let (x, wide) = (plan.x(name.index), size(of: name.words, context).width)
+      let from =
+        switch name.side {
+        case .start: x
+        case .end: min(x, plan.plot.maxX) - wide
+        case .middle: x - wide / 2
+        }
+      return AxisName(words: name.words, from: max(from, 0), to: max(from, 0) + wide)
+    }
+    guard let last = all.last else { return [] }
+    for every in 1...max(all.count, 1) {
+      let some = all.dropLast().enumerated().filter {
+        $0.offset.isMultiple(of: every) && $0.element.to + KitSpace.axisNames <= last.from
+      }.map(\.element)
+      if zip(some, some.dropFirst()).allSatisfy({ $0.to + KitSpace.axisNames <= $1.from }) {
+        return some + [last]
+      }
+    }
+    return [last]
+  }
+
+  /// Where nothing was measured the line breaks.
+  private static func runs(_ values: [Double?]) -> [[(index: Int, value: Double)]] {
+    var runs: [[(index: Int, value: Double)]] = [[]]
+    var before = -1
+    let gaps = values.indices.filter { values[$0] == nil }
+    for index in Rules.thinned(values, max: 400) {
+      guard let value = values[index] else { continue }
+      let point = (index: index, value: value)
+      if gaps.contains(where: { $0 > before && $0 < point.index }), !runs[runs.count - 1].isEmpty {
+        runs.append([])
+      }
+      runs[runs.count - 1].append(point)
+      before = point.index
+    }
+    return runs.filter { !$0.isEmpty }
+  }
+}
+
+/// What each tone of a chart means.
+struct ChartKey: View {
+  enum Tone { case full, weak, quiet }
+  struct Item {
+    let name: String
+    let tone: Tone
+  }
+
+  let items: [Item]
+  @Environment(\.kitBot) private var bot
+
+  var body: some View {
+    Sentence(gap: KitSpace.key, line: 0) {
+      ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+        HStack(spacing: Space.tight) {
+          Circle().fill(colour(item.tone)).frame(width: KitSize.keyDot, height: KitSize.keyDot)
+          Text(verbatim: item.name).letters(.smallNumbers).foregroundStyle(Tint.text2)
+        }
+      }
+    }
+    .accessibilityHidden(true)
+  }
+
+  private func colour(_ tone: Tone) -> Color {
+    let full = BotTint(bot.colour).full
+    return switch tone {
+    case .full: full
+    case .weak: full.opacity(KitFade.quietBar)
+    case .quiet: Tint.faint
+    }
+  }
+}
+
+/// The point under the finger, with its day and its value on a small raised label.
+private struct ReadOut: View {
+  let words: ChartWords
+  let plan: ChartPlan
+  let index: Int
+  let y: CGFloat
+  @Environment(\.kitBot) private var bot
+
+  var body: some View {
+    let x = plan.x(index)
+    let value = words.main?.values.indices.contains(index) == true ? words.main?.values[index] : nil
+    ZStack(alignment: .topLeading) {
+      // The label covers the head of the line.
+      Rectangle().fill(Tint.faint)
+        .frame(width: KitSize.outline, height: max(plan.plot.maxY - y - KitSize.read / 2, 0))
+        .offset(x: x - 0.5, y: y + KitSize.read / 2)
+      if let value, !words.isBars {
+        Circle().fill(BotTint(bot.colour).full)
+          .stroke(Tint.raised, lineWidth: KitSize.line)
+          .frame(width: KitSize.readDot, height: KitSize.readDot)
+          .offset(x: x - KitSize.readDot / 2, y: plan.y(value) - KitSize.readDot / 2)
+      }
+      VStack(alignment: .leading, spacing: 0) {
+        Text(verbatim: words.title(index)).letters(.axis).foregroundStyle(Tint.text2)
+        Text(verbatim: value.map(words.said) ?? "\u{2013}").letters(.readValue)
+          .foregroundStyle(Tint.ink)
+      }
+      .fixedSize()
+      .padding(.horizontal, Space.ten).padding(.vertical, KitSpace.read)
+      .frame(minHeight: KitSize.read)
+      .lifted(.card, in: .kit(KitCorner.read))
+      .alignmentGuide(.top) { _ in -y }
+      .alignmentGuide(.leading) { label in
+        -min(max(x - label.width / 2, 0), max(plan.plot.maxX - label.width, 0))
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
+
+/// The points of a chart as sound.
+struct ChartSound: AXChartDescriptorRepresentable {
+  let words: ChartWords
+
+  func makeChartDescriptor() -> AXChartDescriptor {
+    let names = words.points.map(words.clock.long)
+    let across = AXCategoricalDataAxisDescriptor(title: "", categoryOrder: names)
+    let up = AXNumericDataAxisDescriptor(
+      title: words.block.unit ?? "", range: words.steps.low...words.steps.high,
+      gridlinePositions: []
+    ) { words.said($0) }
+    return AXChartDescriptor(
+      title: words.block.title, summary: words.spoken, xAxis: across, yAxis: up,
+      additionalAxes: [],
+      series: words.lines.map { line in
+        AXDataSeriesDescriptor(
+          name: line.name, isContinuous: !words.isBars,
+          dataPoints: Rules.thinned(line.values).filter { $0 < names.count }.compactMap { index in
+            line.values[index].map { AXDataPoint(x: names[index], y: $0) }
+          })
+      })
+  }
+}
+
+/// A line as small as a word, with no axis.
+struct Spark: View {
+  let values: [Double]
+  @Environment(\.kitBot) private var bot
+
+  var body: some View {
+    let (low, high) = (values.min() ?? 0, values.max() ?? 1)
+    let falls = (values.last ?? 0) < (values.first ?? 0)
+    SparkLine(values: values, low: low, high: max(high, low + .ulpOfOne))
+      .stroke(
+        falls ? Tint.danger : BotTint(bot.colour).full,
+        style: StrokeStyle(lineWidth: KitSize.sparkLine, lineCap: .round, lineJoin: .round)
+      )
+      .frame(width: KitSize.spark.width, height: KitSize.spark.height)
+      .accessibilityHidden(true)
+  }
+}
+
+private struct SparkLine: Shape {
+  let values: [Double]
+  let low: Double
+  let high: Double
+
+  func path(in rect: CGRect) -> Path {
+    let inner = rect.insetBy(dx: 0, dy: Space.hair)
+    return Path { path in
+      guard values.count > 1 else { return }
+      for (index, value) in values.enumerated() {
+        let point = CGPoint(
+          x: inner.minX + CGFloat(index) * inner.width / CGFloat(values.count - 1),
+          y: inner.maxY - CGFloat((value - low) / (high - low)) * inner.height)
+        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+      }
+    }
+  }
+}

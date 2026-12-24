@@ -76,18 +76,33 @@ public struct InlinePill<Items: View>: View {
     Menu {
       items
     } label: {
-      HStack(spacing: Space.xs) {
-        if let bot { Avatar(bot, size: Size.Avatar.sentence) }
-        Text(verbatim: title).font(Letters.note.medium)
-        Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
-      }
-      .foregroundStyle(Tint.ink)
-      .padding(.leading, bot == nil ? Space.m : Space.tight).padding(.trailing, Space.ten)
-      .frame(minHeight: Self.height)
-      .background(Tint.fill, in: .capsule)
-      .target(drawn: Self.height)
+      InlineWords(title: title, bot: bot)
     }
     .buttonStyle(.plain).accessibilityIdentifier(id)
+  }
+}
+
+/// How the part of a sentence that can be changed is drawn.
+public struct InlineWords: View {
+  private let title: String
+  private let bot: BotLook?
+
+  public init(title: String, bot: BotLook? = nil) {
+    self.title = title
+    self.bot = bot
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.xs) {
+      if let bot { Avatar(bot, size: Size.Avatar.sentence) }
+      Text(verbatim: title).font(Letters.note.medium)
+      Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
+    }
+    .foregroundStyle(Tint.ink)
+    .padding(.leading, bot == nil ? Space.m : Space.tight).padding(.trailing, Space.ten)
+    .frame(minHeight: Self.height)
+    .background(Tint.fill, in: .capsule)
+    .target(drawn: Self.height)
   }
 
   private static var height: CGFloat { 34 }
