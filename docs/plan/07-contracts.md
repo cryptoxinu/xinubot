@@ -1797,6 +1797,27 @@ before its slice is merged.
 | `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`, `source`. No other operation of the tool changes |
 | `SourceKind` `conversation`; `imported_chats` | L15b | Text files of old conversations, and the content table they are stored in; entries of L12's `indexer`, never returned for `purpose: 'auto'` |
 
+### 13.25 Names the next briefs bring (round B, R-519)
+
+Each is added to the schema by its lane, not before.
+
+| Name | Lane | What |
+|---|---|---|
+| `PairingOffer.link` | L35a, L88a | The new Mac's link key and where it can be dialled, inside what `proof` signs (R-519). Enrolment may answer `unreachable` |
+| `notYet` rows `changes` and `imap_labels` of `mail` | L20a, L20b | `label` and `archive` before L20b; labels on an IMAP account |
+| `contacts.same_person` | L21 | internal_write. `a`, `b`. Waits on one `question` card; only the owner's "Yes" joins the two rows |
+| `People.narrow` | L21 | A name with several matches, narrowed by code: the thread, the channel, the last 90 days |
+| The hold `site_rules`; the key `hook.<hook>` made by code | L19b | A watched page that its site closes to programs; a hook's key that nobody types |
+| `file_job.start` and `.status` hold their answer | L50a | Up to 50 seconds, so no request is spent on waiting; `notYet` rows for a kind of L50b, a row that is off, a locked host |
+| `looked[].state` `not_allowed_yet` | L47b | A paired Mac whose switch is off, named once on the card of a search that found too little |
+| `daemon/src/compose/default-style/` | L51a | The look that ships, with no font file |
+| `config.backend: 'dav'`; the descriptor `dav` | L21b | CalDAV and CardDAV with an app-specific password, `signIn: 'key'` (R-520) |
+| `apple.calendar.*`, `apple.contacts.*`; the account kinds `apple_calendar`, `apple_contacts` | L21 | Taken out of the schema and of the tables above in L21's first commit: the Mac's own store is not built (R-520) |
+| `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
+| The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
+| Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |
+| `NoticeCard.service?`, `NoticeCard.space?`, filled only with the code `connect_offer` | L36d | What the action `open` of that notice opens: the sheet of the service in Connections with the space chosen |
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or

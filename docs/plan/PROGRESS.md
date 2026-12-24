@@ -81,6 +81,7 @@ Trial data only. No real account is connected.
 | L14 | Bots working together | todo | | | | | | | | |
 | L34 | Backup, restore and the revocation ledger | todo | | | | | | | | Its gate holds one full restore on a clean account before any real data |
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
+| L36d | Connections: from a sentence | todo | | | | | | | | After L36a. A sentence offers a service on a card (R-521) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a. Needs the owner's folder or zip of the earlier assistant; the adapter also one export. No form, one list to tick (R-514) |
 | L15b | Importer: old conversations as history | todo | | | | | | | | After L15. The field names are written from the owner's real folder (R-518) |
@@ -121,7 +122,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice and is offered, not hidden (R-513) |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
-| L21 | Calendar and contacts | todo | | | | | | | | |
+| L21 | Calendar and contacts | todo | | | | | | | | The Mac's own store is not built; its eight helper methods leave the schema in the first commit (R-520) |
+| L21b | Calendars and address books over DAV | todo | | | | | | | | After L21 and E5's question Q18. His iCloud calendar and people (R-520) |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers: rows | todo | | | | | | | | First in the phase, after L12 and L45a (R-508). L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |

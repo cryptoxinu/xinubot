@@ -6633,3 +6633,76 @@ Leaving them out is worse for him: what he once worked out there could not be fo
    prefix and no wiki source. A bot finds them only by a search when he asks about the past, the result names
    where it is from and its day, and reading it taints the context.
 6. One message, one conversation or all of them are forgotten or purged through memory's own routes.
+
+## 31. More briefs, read against what is built (round B)
+
+A ruling stands here only where two briefs, or a brief and the code or an earlier ruling, disagreed. What a brief
+alone had wrong is corrected in the brief and listed in `CHANGES.md`.
+
+**R-519. A further Mac finds the host without an address.** L35's rule 2 let the Mac app "ask for the host's
+address". R-352 took the address out of every code: a device dials the host's link key and nothing else. No brief
+said how a Mac, which shows a code and scans none, learns that key. Asking the owner to type it is a question code
+can answer.
+
+1. The Mac's `PairingOffer` gains `link`: the Mac's own link key and where it can be dialled, inside what `proof`
+   signs. The app asks for no address, in no field and on no sheet.
+2. A device that can approve scans the offer and posts it with the enrolment, as before. While the offer is open
+   the host lists the Mac's link key for the pairing routes only, as it lists the temporary key of R-352, point 3,
+   and `xinu-link` dials the Mac once.
+3. On that connection the Mac asks `GET /pair/status`. It pins the daemon's key and the host's `link: { id, relays }`
+   only when the daemon's signature holds and `hostTag` matches its secret. From then on it dials the host as every
+   device does, and its entry for pairing is gone.
+4. With "Our relay only" the host dials on the local network and through our relay, never through the free one. If
+   it cannot reach the Mac, the enrolment answers `unreachable` and the approving device says the one thing to do:
+   bring the Mac onto the host's network once, or choose "Automatic".
+5. With Xinu Host on the same Mac, the hand-over of L35's rule 4 gives the host's `link` directly and no relay is
+   used.
+6. A key from an offer that no approving device signed is never dialled. Nothing from a link or the clipboard
+   counts, as before.
+
+L35a builds the offer and the Mac's side; L88a the listing and the dialling (its rule 23); the route is L02's and
+changes only by the field. Tests: `OfferNoAddress` (L35a), `link.offered_mac` (L88a).
+
+**R-520. Apple's own data is reached where it lives.** Three briefs disagreed. L21 and L23 read the Mac's calendar,
+address book, Reminders and Notes through the helper on the host. R-260 gave the installation an account of its own
+that is signed in to no iCloud, so those stores hold nothing of his. L23's rule S2 then sent "Apple-only calendars,
+contacts and notes" to a node, and L30 never offers Apple data on a node. R-449 had settled Reminders alone. Settled
+for all four:
+
+1. **Calendars and address books in iCloud are a connection like any other.** A back end `dav` (CalDAV and
+   CardDAV) reads and writes them from the host, signed in with an app-specific password he makes at Apple, as an
+   IMAP account is (L36's `key`). It serves any other server that speaks the two protocols. It is slice **L21b**
+   (M; needs L21 and E5's new question Q18). Attendees and answers to invitations are not offered on it.
+2. **The Mac's own calendar and address book are not built.** The back ends `apple_calendar` and `apple_contacts`,
+   the helper's `apple.calendar.*` and `apple.contacts.*`, their permission rows and their live gate rows leave L21.
+   The eight methods leave the schema in L21's first commit.
+3. **Reminders stay as R-449 says:** through his own devices, by the apps. The tool `reminders` is L91b's, with that
+   road behind it. The helper's `apple.reminders.*` and the account `apple_reminders` leave L23.
+4. **Apple's Notes cannot be reached, and the bot says so.** They live in his iCloud account and Apple gives other
+   programs no way in. The tool `notes` answers every operation with one `notYet` row of kind `no_route` that says
+   this and what he can have: the bot keeps the note itself, or hands him the text, which the system's share sheet
+   saves in Notes with one tap. The helper's `apple.notes.*` leave the schema in L23's first commit.
+5. **Texts** are as L23's rule S2 says, and folders he gave stay with the helper.
+6. If E5 finds that iCloud lets no program in with a password he made (Q18), L21b is built for other servers
+   only, and his iCloud calendar and people come through his devices as reminders do; that is then a change request.
+
+No Apple data is offered on a node (L30, as before). Tests: `dav.*` and `daemon.dav` (L21b), `notes.says_why` (L23).
+
+**R-521. A connection can be started by a sentence, and the taps stay his.** Two sets of briefs disagreed. L20, L21,
+L22, L23 and L37 say that the owner says "connect my mail" to a bot. L36 began every connection on the screen
+Connections, and no tool could offer one: the built tool `sign_in` and the built card `sign_in` both name an account
+that exists already. Settled:
+
+1. A new slice, L36d (S, needs L36a, Phase 2), adds the deferred tool `connections`. `offer { service }` raises one
+   `notice` with the code `connect_offer` and the action `open`, which opens the sheet of that service with the
+   space of the bot chosen. `state { service? }` answers from the rows of the bot's own space.
+2. The offer creates nothing. The row, the guards and the start of the sign-in come with his tap on "Connect to
+   Work" or "Connect to Personal", as L36 rule 3 has them. An offer that nobody taps expires after 24 hours and
+   leaves nothing.
+3. A name is matched by code against the descriptors and the directory of the build. An address is refused: a server
+   by address stays L28a's two signatures and is never started from a conversation.
+4. Only a run that a message of the owner started may offer. After untrusted content was read, the card names where
+   the wish came from and is not pushed.
+5. No tool creates, pauses, resumes or removes a connection. ST-10 and L36 rule 25 stand as they are.
+
+Tests: `offer.*`, `state.own_space` and `daemon.connect_by_sentence` (L36d).

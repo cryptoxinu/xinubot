@@ -21,7 +21,7 @@ hands the file to the owner and the bot goes on from what they saved.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L50a, the job frame and a checked new PDF | 3 | E10, L08, L45b | 1 to 20 | all but those below | first table | "Gate, L50a" |
+| L50a, the job frame and a checked new PDF | 3 | E10, L08, L45b | 1 to 20, 33, 34 | all but those below | first table | "Gate, L50a" |
 | L50b, blacking out, drafts and the hand-off | 3 | L50a | 21 to 32 | `kinds/{redact,to-word,to-workbook}.ts`, `handoff.ts`, `Docs/Rebuild.swift`, their fixtures | second table | "Gate, L50b" |
 
 ## Read first
@@ -37,6 +37,27 @@ Only these. Do not load the rest of the plan.
 - "Interfaces" of L03 (`Effects.dispatch`), L05 (`Tool`), L07 (`Workspace`, `Folders`, zones), L08 (helper channel,
   the worker without network), L45 (`doc.pdf`, `doc.read`, the PDF reader it pins, `doc_files`)
 - `spike-results/E10.md`
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of file jobs is built. E10 is open and has no result file; L45a and L45b are not merged (E20 is done) | `PROGRESS.md`, `spike-results/` | L50a opens when E10 is `done` and L45b is merged. The tool `file_job`, the table `file_jobs` and the helper's `docs.*` are added to the schema by this lane |
+| A tool call lasts 60 seconds unless its operation says otherwise, and a tool writes the progress line itself | `daemon/src/tools/registry.ts` (`TOOL_MS`), `types.ts` (`Operation.timeoutMs`, `ToolContext.progress`) | Rule 33: `start` and `status` hold their answer in code, so no model request is spent on asking whether a job has ended |
+| What cannot be done says so by itself, with the lane that brings it or the one thing the owner has to do | `daemon/src/tools/types.ts` (`ToolResult.notYet`, `Unsupported`) | Rule 34: a kind of L50b, a row that is off and a row that needs the host unlocked are rows of `notYet`. Rule 1 chooses the row; it writes no text |
+| The `file` card and the way a blob becomes an attachment of the answer | `proto/schema/cards.json` (`FileCard`), `daemon/src/tools/files/attachments.ts` | The result of a job is shown with what is built. `redact_review` and `file_handoff` are the two cards L50b adds |
+| The ports `workspace`, `folders` and `pathGuard`, and a write judged by its place | `daemon/src/tools/core-tools.ts` | `saveTo` goes through them; this lane resolves no path |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| L50a: nothing. The files are fixtures, and a job is a sentence with a file | | |
+| L50b: "These are all" or "One is missing" on the review of a blacking out | Each time, before anything is made | Nothing is made |
+| L50b: one file made for the test, blacked out with him at the gate | Once | The gate stays open |
+| Nothing else. No kind, route, page size or tool is chosen by him | | |
 
 ## In scope
 
@@ -62,8 +83,8 @@ Only these. Do not load the rest of the plan.
 
 | Operation | Parameters | Result | Effect |
 |---|---|---|---|
-| `start` | `JobArgs` | `{ jobId }` at once | internal_write while the result stays a blob; by zone with `saveTo` |
-| `status` | `{ jobId }` | `JobResult` | read |
+| `start` | `JobArgs` | `JobResult` when the job ended within 50 seconds, else `{ jobId, state }` (rule 33) | internal_write while the result stays a blob; by zone with `saveTo` |
+| `status` | `{ jobId }` | `JobResult`, held as rule 33 says | read |
 | `cancel` | `{ jobId }`, a job of this run | `JobResult` | internal_write |
 
 ```ts
@@ -143,6 +164,16 @@ left as `unknown` and removes their folders.
 13. With no job queued or running: no worker, no timer, no poll.
 14. Audit entries hold job id, kind, route, state and the names of failed checks, and no file name or text.
 
+33. **No request is spent on waiting.** `start` holds its answer until the job has ended or 50 seconds have passed,
+    so a job of the usual size is one tool call and its result. `status` of a job that still runs holds the same
+    way. A job of 180 seconds therefore costs at most four tool calls, and one of 900 at most nineteen. While it
+    holds, code writes the progress line from the helper's count ("page 12 of 40"). Rule 13 stands: with no job
+    there is nothing that waits.
+34. **What cannot be done here says why** (R-339). A kind of L50b asked for in L50a answers the `notYet` row
+    `not_built` with lane `L50b`; a row that is off answers `not_allowed` with its `why`; a row that needs the host
+    unlocked, asked while it is locked, answers `needs_you` with that one thing. None of them starts a job, makes a
+    row in `file_jobs` or reaches the helper.
+
 ### L50a: the first kinds
 15. **`pdf.pages`** takes pages of one or more files in the order given, through L45's page code. Checks: the page
     count; for each page, its picture equals the picture of its source page, and its text equals that page's text;
@@ -213,7 +244,8 @@ evals/fixtures/file-jobs/    evals/live/file-jobs/
 | `untrusted.library_only` | integration | An `untrusted` input reaches only library rows; the owner route opens nothing (ST-133) |
 | `idle.zero` | integration | With no job: no worker process, timer or poll for one hour |
 | `ocr.unchanged` | integration | Page pictures equal; text that was there is unchanged; a page left without text fails |
-| `daemon.file_jobs` | integration | The built daemon does one `pdf.pages` job against the helper fake; with the module off the tool answers `tool_failed` |
+| `job.no_polling`, `job.says_why` | integration | Rule 33: a job of 20 seconds is one tool call; one of 120 seconds at most three; the progress line moves without a model request; the count of model requests of the run is the same as with a job that ends at once, plus two at most. Rule 34: each of the three rows, no job row and no helper call |
+| `daemon.file_jobs` | whole daemon | The daemon as `modules.ts` starts it, with this module and the helper fake. He attaches two files and writes "take pages 3 to 9 of both, in one file": one `file` card with the new file, whose pages equal the sources'. The same with a fake that drops a page: the plain statement, the failed check by name, and no file, card or attachment. With the module off the tool answers `tool_failed` |
 
 **L50b**
 
