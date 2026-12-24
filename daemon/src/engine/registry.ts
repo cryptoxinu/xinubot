@@ -71,6 +71,9 @@ export function specOf(tool: string, operation: string): EffectSpec {
 /** Whether the owner's card, and not a run, sends it. */
 export const sentByEngine = (a: { tool: string; operation: string }): boolean =>
   findSpec(a.tool, a.operation)?.by === 'engine';
+/** Whether the owner approved it. The policy or a grant allowed any other. */
+export const byOwner = (a: Pick<Action, 'authorisedBy'>): boolean =>
+  a.authorisedBy?.startsWith('approval:') === true;
 
 /** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
 export function onActionState(tool: string, operation: string, fn: TransitionHook): void {

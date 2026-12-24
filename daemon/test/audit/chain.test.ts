@@ -37,7 +37,7 @@ const isPaused = (p: PolicyTest): boolean =>
 const alarms = (p: PolicyTest): JsonObject[] =>
   p
     .cards('notice')
-    .filter((c) => c.body['code'] === 'audit_broken')
+    .filter((c) => c.state === 'open' && ['audit_changed', 'audit_broken'].includes(c.body['code'] as string))
     .map((c) => c.body);
 
 test('audit.append', async (t) => {
@@ -121,7 +121,23 @@ test('audit.chain', async (t) => {
       // The next start finds it too, and says it once.
       await p.crash();
       assert.deepEqual([isPaused(p), alarms(p).length], [true, 1]);
+      assert.equal(alarms(p)[0]?.['code'], 'audit_changed');
     });
+
+  await t.test('that more can be written does not make it whole', async (t) => {
+    const p = await start(t);
+    await p.crash(tamper(`UPDATE audit_log SET body = '{"i":99}' WHERE n = 7`));
+    await rest();
+    const { n } = log(p).head();
+    await p.port('engine').resume('owner');
+    assert.deepEqual([isPaused(p), log(p).head().n], [false, n + 1]);
+    assert.deepEqual(
+      alarms(p).map((a) => a['code']),
+      ['audit_changed'],
+    );
+    const health = p.events('health.changed').filter((e) => e['component'] === 'audit');
+    assert.equal(health.at(-1)?.['state'], 'broken');
+  });
 
   await t.test('before the rows that a start checks', async (t) => {
     const p = await start(t, CHECKED_AT_START + 20);

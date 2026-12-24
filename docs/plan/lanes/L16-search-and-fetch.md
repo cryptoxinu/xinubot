@@ -224,8 +224,8 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"This Mac only" (R-266, SEC-294).** For a run of a space with `local_only.<space>` in force, `web_search` and a fetch through a page-reading provider answer `policy_blocked` with the sentence that the space is local only, before any request is built. A direct fetch follows rule 26. |
-| S2 | **The facts of rule 25 changed shape.** `AddressFacts` keeps `siteGiven` and carries `composedLength`, `ownerNamed` and `learnedFrom` in place of `queryLength`. L06 reads them; the changes are CHANGES 102 and 55. |
-| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `web_fetch` needs `address`; a search states its `sink`. L06 judges the address as it was written, so the dialer checks every address a name resolves to and every redirect hop with `isPrivateHost` and `isControlSite` of `policy/hard-blocks.ts`. `composedLength` counts characters as they would be sent. L06 finds for itself whether the owner named a site; `ownerNamed` is for the log. It counts by `learnedFrom` as this lane states it (CHANGES 55), so a test proves that no page can make its links count as `search`. The query leaves without a card in every context, so the cut of R-268 is the only guard. Its tests hold numbers in every usual form (spaces, dots, dashes, brackets, `+` and `00`) and also words that are none: two years ("2025 2026"), a version, a price. A telephone number has a group of at least three digits, and no group of it is a year. |
+| S2 | **The facts of rule 25 changed shape.** `AddressFacts` keeps `siteGiven` and carries `composedLength`, `ownerNamed` and `learnedFrom` in place of `queryLength`. L06 reads them; the changes are CHANGES 102 and 59. |
+| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `web_fetch` needs `address`; a search states its `sink`. L06 judges the address as it was written, so the dialer checks every address a name resolves to and every redirect hop with `isPrivateHost` and `isControlSite` of `policy/hard-blocks.ts`. `composedLength` counts characters as they would be sent. L06 finds for itself whether the owner named a site; `ownerNamed` is for the log. It counts by `learnedFrom` as this lane states it, so a test proves that no page can make its links count as `search`. The query leaves without a card in every context, so the cut of R-268 is the only guard. Its tests hold numbers in every usual form (spaces, dots, dashes, brackets, `+` and `00`) and also words that are none: two years ("2025 2026"), a version, a price. A telephone number has a group of at least three digits, and no group of it is a year. |
 
 ## Files
 
@@ -254,6 +254,7 @@ daemon/test/web/   daemon/test/support/{fixture-web,fake-search}.ts   security/c
 | `corpus.pages`, `egress.canary`; `journey.S6_phase3` | integration; journey | ST-18, ST-21 and the ST-22 channels without a browser, with the obedient model. Cache, first provider 429, second provider, X search, four fetches, the fifth page listed as not read, a partial cited answer |
 | `daemon.web` | integration | The built daemon starts, and both tools answer through the scripted client from the fixture web; with the module made to throw they answer `tool_failed` and the daemon serves |
 | `local_only.web` | integration | ST-182 for search and reader: with the item in force no request reaches a provider and the model gets the sentence; without it the same call runs |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K25, K26 and K27. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 

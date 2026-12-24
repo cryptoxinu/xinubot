@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, rmSync } from 'node:fs';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../host.ts';
 import { type IdPrefix, idMaker } from '../ids.ts';
@@ -8,6 +9,7 @@ import type { DispatchGate } from '../policy/types.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../store/index.ts';
 import { StoredActionStates } from './action-states.ts';
 import { Admission } from './admission.ts';
+import { AuditTrail } from './audit-trail.ts';
 import { Budgets } from './budget.ts';
 import { cancelRun } from './cancel.ts';
 import { HostRoom } from './disk.ts';
@@ -43,6 +45,7 @@ export class Engine implements EngineControl {
   readonly newId: (p: IdPrefix) => string;
   readonly wakes: Wakes;
   readonly health = new HealthReports();
+  readonly trail: AuditTrail;
   readonly fence: Fence;
   readonly states: StoredActionStates;
   readonly effects: StoredEffects;
@@ -61,17 +64,20 @@ export class Engine implements EngineControl {
   readonly jobs: SystemJobs;
   readonly pauseSwitch: PauseSwitch;
   readonly #ownProbe: HostProbe;
+  readonly #pausedMark: string;
   /** Set before a pause is written, so that not even a dispatch that has just committed goes out. */
   paused = false;
   stopping = false;
 
-  constructor(h: Host, probe: HostProbe) {
+  constructor(h: Host, probe: HostProbe, pausedMark: string) {
     this.h = h;
+    this.#pausedMark = pausedMark;
     this.clock = h.clock;
     this.log = h.log;
     this.#ownProbe = probe;
     this.newId = idMaker(h.clock);
-    this.wakes = new Wakes(h.clock);
+    this.wakes = new Wakes(h.clock, h.log);
+    this.trail = new AuditTrail(this);
     this.fence = new Fence(this);
     this.states = new StoredActionStates(this);
     this.effects = new StoredEffects(this);
@@ -160,16 +166,29 @@ export class Engine implements EngineControl {
 
   /** Step `reconcile` of a start: local rows only. */
   reconcile(): void {
+    const marked = existsSync(this.#pausedMark);
     const { runs, unconfirmed } = this.store.tx((t) => {
+      // In one transaction with the recovery, so that no run goes on and nothing is sent in between.
+      if (marked) this.pauseSwitch.write(t, true, 'host');
       const found = recover(this, t);
       this.leases.endAll(t);
       return found;
     });
+    if (marked) this.#forgetMark();
     this.paused = this.store.readTx(isPaused);
     for (const run of runs) this.queue.recovered(run);
     this.jobs.reconcile();
     this.store.onCommit((events) => this.#saw(events));
     if (runs.length + unconfirmed > 0) this.log.info('engine.recovered', { runs: runs.length, unconfirmed });
+  }
+
+  /** The pause is in the store now. A mark that cannot be taken away pauses the next start too, which is safe. */
+  #forgetMark(): void {
+    try {
+      rmSync(this.#pausedMark);
+    } catch (error) {
+      this.log.error('engine.paused_mark', error);
+    }
   }
 
   /** A commit of anybody can make something due. */
@@ -189,10 +208,11 @@ export class Engine implements EngineControl {
     this.leases.begin();
   }
 
-  /** Starts nothing more and waits for what is under way. Whatever is left is recovery's. */
+  /** Starts nothing more, tells what is under way and waits for its receipts. Whatever is left is recovery's. */
   async stop(): Promise<void> {
     this.stopping = true;
     this.queue.close();
+    this.workers.abortAll();
     await this.effects.waitForAll();
     this.wakes.close();
   }

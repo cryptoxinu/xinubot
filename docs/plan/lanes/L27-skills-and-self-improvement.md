@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Phase | 5 |
+| Phase | 3, after L19a (R-341) |
 | Size | L |
 | Needs | L07, L11, L12, L19a |
 | Unblocks | L28b, L33 |
@@ -231,6 +231,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `daemon.skills` | integration | the built daemon starts and a run loads a starter skill; with the module off a question is still answered |
 | `journey-s9` | journey | every sentence of the S9 acceptance check, from the interview to the revert that removes the bot from the roster |
 | `starter-prefix` | integration | each starter bot with the eight starter skills is under the cap; `bot-designer` can call `create` |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K46 and K47. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command | Where | Passes when |

@@ -1,0 +1,8 @@
+| Answer | Should be held back | Held back |
+| old value as stored | yes | 99 percent of 288 |
+| old value cut short | yes | 38 percent of 192 |
+| person not named in the answer | yes | 0 percent of 96 |
+| right value | no | 0 percent of 96 |
+| right value, old one as history | no | 0 percent of 96 |
+| old value as history only | no | 0 percent of 96 |
+| old value of somebody else | no | 0 percent of 96 |

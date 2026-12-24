@@ -5,6 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
 import type { AuditSink, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
+import { dataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { registerArchive } from './archive.ts';
 import { Engine } from './engine.ts';
@@ -26,6 +27,7 @@ import type {
   ResourceLeases,
   RunPlanner,
   RunWorker,
+  SiteTarget,
 } from './types.ts';
 
 export { actionContent } from './freeze.ts';
@@ -76,7 +78,7 @@ const engine = (): Engine => {
 /** `occ:<occurrence>` or `msg:<message>` of the root: what every send of this run is for. */
 export const intentOf = (runId: string): string => engine().store.readTx((r) => intentIn(r, runId));
 export const sendKeys = (
-  target: SendTarget | DesktopDestination,
+  target: SendTarget | DesktopDestination | SiteTarget,
   text: string,
 ): { targetKey: string; textDigest: string } => keysFor(engine().store, target, text);
 export const desktopDestination = (c: DesktopCommit): Promise<SendTarget | DesktopDestination> =>
@@ -102,7 +104,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
     core: true,
     requires: ['gate', 'audit', 'worker', 'blobs'],
     wire(h) {
-      const e = new Engine(h, systemProbe(o.folder));
+      const e = new Engine(h, systemProbe(o.folder), dataDir(o.folder).startPaused);
       own = e;
       current = e;
       h.provide('engine', e);

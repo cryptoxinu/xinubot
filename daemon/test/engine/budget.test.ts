@@ -14,6 +14,7 @@ import {
   type EngineTest,
   atWork,
   engineStart,
+  phone,
   queueRun,
   rest,
 } from '../support/engine-start.ts';
@@ -72,17 +73,6 @@ function automation(x: EngineTest, slug: string, priority: string): void {
       )
       .run([slug, priority]),
   );
-}
-function phone(x: EngineTest, zone: string): void {
-  x.tx((t) => {
-    // The device that signed the limits stays, or they would not count.
-    t.prepare("DELETE FROM devices WHERE kind = 'phone'").run();
-    t.prepare(
-      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
-         last_seen_at, time_zone, created_at) VALUES ('dev_00000000000000000000000001', 'p', 'phone', 0, 'enrolled', 'p', 'k',
-         '[]', '[]', 1, ?, 1)`,
-    ).run([zone]);
-  });
 }
 
 const textOf = (card?: { body: JsonObject }): string => JSON.stringify(card?.body['text']);

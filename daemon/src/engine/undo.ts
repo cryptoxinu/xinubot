@@ -1,6 +1,6 @@
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
-import { sentByEngine } from './registry.ts';
+import { byOwner, sentByEngine } from './registry.ts';
 import { isPaused, readAction } from './rows.ts';
 
 /** "Send now" on a held send: the approval stands, so no new signature is needed. */
@@ -11,8 +11,7 @@ export function sendNow(e: Engine, actionId: string): void {
       throw new XinuError('approval_expired', 'the approval has expired');
     if (e.barrier || isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
     const held = a.state === 'approved' && sentByEngine(a) && a.undoUntil === undefined;
-    if (!held || a.authorisedBy?.startsWith('approval:') !== true)
-      throw new XinuError('conflict', 'this is not a send that waits for you');
+    if (!held || !byOwner(a)) throw new XinuError('conflict', 'this is not a send that waits for you');
     e.states.release(t, actionId);
   });
   e.queue.pulse();

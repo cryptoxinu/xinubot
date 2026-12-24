@@ -1,6 +1,8 @@
+import { withDeadline } from '../clock.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
+import type { HostProbe } from './types.ts';
 
 const GB = 1024 ** 3;
 const FLOOR = 5 * GB;
@@ -8,16 +10,22 @@ const FLOOR = 5 * GB;
 const LAST = 500 * 1024 ** 2;
 const SPARE = GB;
 const EVERY_MS = 60_000;
+/** The owner's question does not wait longer than this for what the host has free. */
+const ANSWER_MS = 2000;
 const MAX_LOAD = 1.5;
 
 /** `low`: only the owner's own questions are answered. `none`: nothing new starts. */
 export type Room = 'enough' | 'low' | 'none';
+
+class Late extends Error {}
+type HostSample = Awaited<ReturnType<HostProbe['sample']>>;
 
 /** What the host has free: read before each run and every minute, without a query. */
 export class HostRoom {
   readonly #e: Engine;
   #room: Room = 'enough';
   #load = 0;
+  #late = false;
 
   constructor(e: Engine) {
     this.#e = e;
@@ -30,22 +38,33 @@ export class HostRoom {
     return this.#load >= MAX_LOAD;
   }
 
-  /** Reads now and then once a minute. A probe that fails changes nothing. */
+  /** Before a run. While the last answer is late, what is known stands and no run waits for another. */
   async read(): Promise<void> {
+    if (!this.#late) await this.#ask();
+  }
+
+  /** Asks now, and again in a minute. A probe that fails changes nothing. */
+  async #ask(): Promise<void> {
     const e = this.#e;
     try {
-      const { loadPerCore, freeDiskBytes } = await e.probe.sample();
-      this.#load = loadPerCore;
-      const before = this.#room;
-      const floor = before === 'enough' ? FLOOR : FLOOR + SPARE;
-      this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
-      if (this.#room !== before) this.#tell(before);
+      const sample = (async () => e.probe.sample())();
+      this.#take(await withDeadline(e.clock, ANSWER_MS, sample, () => new Late()));
+      this.#late = false;
     } catch (error) {
+      this.#late = error instanceof Late;
       e.log.error('engine.host_probe', error);
     }
     e.wakes.set('host', e.clock.now() + EVERY_MS, () => {
-      void this.read().then(() => e.queue.roomChecked());
+      void this.#ask().then(() => e.queue.roomChecked());
     });
+  }
+
+  #take({ loadPerCore, freeDiskBytes }: HostSample): void {
+    this.#load = loadPerCore;
+    const before = this.#room;
+    const floor = before === 'enough' ? FLOOR : FLOOR + SPARE;
+    this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
+    if (this.#room !== before) this.#tell(before);
   }
 
   #tell(before: Room): void {

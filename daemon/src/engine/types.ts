@@ -105,7 +105,10 @@ export interface NewAction {
   /** `accounts.binding` and `meta.epoch` as read BEFORE the target and the facts were; 0 without an account. */
   binding: number;
   epoch: number;
-  /** Required for a send. */
+  /**
+   * Required for a send: `occ:<occurrence>` or `msg:<message>` from `intentOf`, or, for a release of an errand,
+   * `errand:<id>:<n>` and `errand:<id>:final`. The engine compares it whole and reads nothing in it.
+   */
   intentId?: string;
 }
 /** Kept in memory only, so that a prepare that loses leaves no copy on the disk (R-140). */
@@ -126,7 +129,7 @@ export interface EffectSpec {
   timeoutMs: number;
   /** `engine`: a send of the owner, whose draft card is where it is approved, undone and held. */
   by: 'run' | 'engine';
-  /** The target is a SendTarget. It has an intent and send keys, and is never tried twice. */
+  /** The target is a SendTarget or a SiteTarget. It has an intent and send keys, and is never tried twice. */
   send?: true;
   /** Reads the live target again. Throws `approval_mismatch`, `host_locked` and the like. */
   precheck?(a: Action): Promise<void>;
@@ -170,8 +173,8 @@ export interface Effects {
   reconcile(actionId: string): Promise<Action>;
 }
 
-/** The lease behind a transition, if any. */
-export type Gen = { run: number } | { actionLease: string } | null;
+/** The lease behind a transition, if any. With `runId` it is good for the actions of that run alone. */
+export type Gen = { run: number; runId?: string } | { actionLease: string } | null;
 
 /** The only writer of `actions.state`. Any other transition throws `conflict`. */
 export interface ActionStates {
@@ -210,6 +213,11 @@ export interface EngineSignals {
   bindingChanged(t: Tx, account: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
+  /**
+   * In the transaction in which the owner gives a computer back. Nothing else ends the wait `owner_takeover` of that run,
+   * except a cancel or a stop. It may come before the run waits.
+   */
+  handedBack(t: Tx, runId: string): void;
 }
 
 export interface RunPlan {
@@ -232,7 +240,8 @@ export type InputEvent =
 export type RunOutcome =
   | { state: 'succeeded' | 'nothing_to_do' }
   | { state: 'failed'; reason: string }
-  | { state: 'needs_owner'; needs: Needs; ref: string; until: number }
+  /** `until: null`: no time ends the wait. That is always so for `owner_takeover`. */
+  | { state: 'needs_owner'; needs: Needs; ref: string; until: number | null }
   | { state: 'out_of_budget'; limit: LimitName };
 
 export type ResumedBy =
@@ -360,8 +369,11 @@ export interface PauseSwitch {
    * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
    */
   write(t: Tx, on: boolean, by: string): void;
-  /** After the commit, also of a repeated operation: ends what runs, within two seconds of `begin`. */
-  after(on: boolean): Promise<void>;
+  /**
+   * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed: when
+   * it is on, what runs has ended within two seconds of `begin`.
+   */
+  after(): Promise<void>;
 }
 
 export type LeaseKind = LeaseRecord['kind'];
@@ -403,6 +415,12 @@ export interface DesktopDestination {
   app: string;
   account?: string;
   recipients: string[];
+}
+/** A form on a web page that sends when a control is pressed (L46a). No connected account is behind it. */
+export interface SiteTarget {
+  kind: 'site';
+  origin: string;
+  formKey: string;
 }
 /** The columns of `accounts` that say which service a desktop account belongs to. */
 export interface AccountRef {

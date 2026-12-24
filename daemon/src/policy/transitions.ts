@@ -11,8 +11,10 @@ export function followActions(o: { clock: Clock; audit: AuditSink }): void {
   onActionState('*', '*', (t, a, from) => {
     if (from === null || from === a.state) return;
     // The time at which the duplicate check and the count of one text begin.
-    if (a.state === 'dispatched') stamp(t, a, 'dispatched_at', o.clock.now());
-    if (a.state === 'confirmed') stamp(t, a, 'confirmed_at', o.clock.now());
+    if (a.state === 'dispatched')
+      t.prepare('UPDATE actions SET dispatched_at = ? WHERE id = ?').run([o.clock.now(), a.id]);
+    if (a.state === 'confirmed')
+      t.prepare('UPDATE actions SET confirmed_at = ? WHERE id = ?').run([o.clock.now(), a.id]);
     if (from === 'proposed') recount(t, a.runId);
     if (a.state === 'expired' || a.state === 'superseded') {
       closeCards(t, a, a.state);
@@ -28,10 +30,6 @@ export function followActions(o: { clock: Clock; audit: AuditSink }): void {
       });
     }
   });
-}
-
-function stamp(t: Tx, a: Action, column: 'dispatched_at' | 'confirmed_at', at: number): void {
-  t.prepare(`UPDATE actions SET ${column} = ? WHERE id = ?`).run([at, a.id]);
 }
 
 /** The card of an action that has ended is no longer open: nothing could come of an answer. */

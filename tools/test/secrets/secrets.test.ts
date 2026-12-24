@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
-import { scanPieces, scanSecretsInCommits, scanSecretsInTags, scanSecretsInTree } from '../../src/secrets.ts';
+import {
+  type Harmless,
+  scanPieces,
+  scanSecretsInCommits,
+  scanSecretsInTags,
+  scanSecretsInTree,
+} from '../../src/secrets.ts';
 import { fakeKey, runTool, scratchRepo } from '../helpers.ts';
 
 test('secrets.finds_planted_key: the scan fails and does not show the key', (t) => {
@@ -61,6 +67,28 @@ test('secrets.finds_key_in_history: a key that a later commit deletes still fail
   assert.deepEqual(
     found.map((f) => f.commit),
     [bad],
+  );
+});
+
+test('secrets.harmless: an entry lifts one rule in one content of the history and nothing else', (t) => {
+  const repo = scratchRepo(t);
+  const value = filler(64, '0123456789abcdef');
+  repo.write('a.json', `{"apiKey": "${value}", "x": "${fakeKey()}"}\n`);
+  repo.commit('feat: add');
+  const blob = repo.git('rev-parse', 'HEAD:a.json').trim();
+  const rules = (harmless: Harmless[]) =>
+    scanSecretsInCommits(repo.dir, ['HEAD'], harmless).map((f) => f.rule);
+  const entry = { blob, rule: 'generic-api-key', reason: 'made up here' };
+  assert.deepEqual(rules([]).sort(), ['generic-api-key', 'github-pat']);
+  assert.deepEqual(rules([entry]), ['github-pat']);
+  assert.deepEqual(rules([{ ...entry, blob: blob.slice(0, 12) }]).length, 2);
+  // The same value in another version, and in the file as it is, is found.
+  repo.write('a.json', `{"apiKey": "${value}"}\n`);
+  repo.commit('fix: remove one');
+  assert.deepEqual(rules([entry]).sort(), ['generic-api-key', 'github-pat']);
+  assert.deepEqual(
+    scanSecretsInTree(repo.dir).map((f) => f.rule),
+    ['generic-api-key'],
   );
 });
 
@@ -135,6 +163,18 @@ test('secrets.own_rules: the keys of the services in the plan, five values each,
     scanPieces(FORMS.map(({ miss }, i) => ({ content: `see ${miss} here\n`, ...at(`${i}`) }))),
     [],
   );
+});
+
+test('secrets.swift_key_types: the name of a CryptoKit key type is no key, a value beside it is', () => {
+  const scan = (content: string) => scanPieces([{ content, at: { file: 'a.swift' } }]).map((f) => f.line);
+  const types = [
+    'P256.Signing.PrivateKey',
+    'P256.KeyAgreement.PublicKey',
+    'SecureEnclave.P256.Signing.PrivateKey',
+  ];
+  assert.deepEqual(scan(types.map((type) => `    private let key: ${type}\n`).join('')), []);
+  assert.deepEqual(scan(`    let key: ${types[0]}\n    let apiKey = "${filler(32)}"\n`), [2]);
+  assert.deepEqual(scan(`    let apiKey = "P256.Signing.${filler(24)}"\n`), [1]);
 });
 
 test('secrets.everywhere: in a message, an author name, a file name, a tag, a lock file and a picture', (t) => {

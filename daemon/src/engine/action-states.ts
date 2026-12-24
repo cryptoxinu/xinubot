@@ -4,8 +4,8 @@ import { undoSeconds } from '../policy/signed-items.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
-import { dropUnknown } from './health.ts';
-import { hooksOf, sentByEngine } from './registry.ts';
+import { dropUnknown, noteUnknown } from './health.ts';
+import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Gen, Receipt } from './types.ts';
@@ -51,8 +51,8 @@ export class StoredActionStates implements ActionStates {
     this.#move(t, id, ['proposed'], 'refused', { reason, gen });
   }
 
-  expire(t: Tx, id: string): void {
-    this.#move(t, id, ['proposed', 'approved'], 'expired', {});
+  expire(t: Tx, id: string, reason?: string): void {
+    this.#move(t, id, ['proposed', 'approved'], 'expired', reason === undefined ? {} : { reason });
   }
 
   supersede(t: Tx, id: string, reason: string): void {
@@ -74,6 +74,8 @@ export class StoredActionStates implements ActionStates {
 
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void {
     this.#move(t, id, ['dispatched'], 'unconfirmed', { reason, gen });
+    const a = readAction(t, id);
+    if ((this.#e.paused || isPaused(t)) && !isBlanked(a)) noteUnknown(t, a, 'outcome_unchecked');
   }
 
   fail(t: Tx, id: string, reason: string, gen: Gen): void {
@@ -167,7 +169,7 @@ export class StoredActionStates implements ActionStates {
   }
 
   #isAnswer(a: Action): boolean {
-    if (a.state === 'approved') return a.authorisedBy?.startsWith('approval:') === true;
+    if (a.state === 'approved') return byOwner(a);
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
 }

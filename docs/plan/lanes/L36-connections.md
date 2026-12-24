@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Phase | L36a: 2. L36b: 3 |
-| Size | L36a: L. L36b: S |
-| Needs | L36a: E5, L09b, L11, L35a. L36b: L28a, L36a |
+| Phase | L36a: 2. L36b and L36c: 3 |
+| Size | L36a: L. L36b: S. L36c: S |
+| Needs | L36a: E5, L09b, L11, L35a. L36b: L28a, L36a. L36c: L07, L36a |
 | Unblocks | L36a: L20a, L36b, L37, and every connector lane of Phase 3. L36b: L33 |
-| Branch | `lane/L36a-connections`, `lane/L36b-directory` |
+| Branch | `lane/L36a-connections`, `lane/L36b-directory`, `lane/L36c-cloud-files` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -22,6 +22,7 @@ official MCP servers that were checked to work, so a service is found by name an
 |---|---|---|---|---|---|---|
 | L36a, connections | 2 | E5, L09b, L11, L35a | 1 to 30, 41 to 51 | group A | table A | list A |
 | L36b, directory | 3 | L28a, L36a | 31 to 40 | group B | table B | list B |
+| L36c, cloud files: read | 3 | L07, L36a | 52 to 56 | group C | table C | list C |
 
 ## Read first
 - `08-rulings.md` rules R-005, R-018, R-020 to R-029, R-061, R-065, R-095 to R-101, R-105, R-110, R-114, R-115, R-118,
@@ -48,6 +49,8 @@ official MCP servers that were checked to work, so a service is found by name an
   revoke; the one "needs you" card; the row `accounts` of "Set up"; descriptors for model providers (key); the fake
   authorisation server.
 - **L36b.** `directory.json` with its tools and probe, search by name, one-tap connect, the client metadata document.
+- **L36c.** The part "Files" of both suites, read only: search, facts, who can open a file, download. L45c adds
+  writing to sheets, and L47a searches through it.
 
 ## Out of scope
 | Not here | Owner |
@@ -258,6 +261,27 @@ is asked. No code, address, scope name or file name appears in any of them.
 | 39 | **Connected entries.** The probe runs weekly on the host for each connected entry. Three failures in a row give `server_unreachable`. A changed issuer gives `issuer_changed` and pauses the connection. A connection keeps its own pinned origin and issuer; a new build's directory never changes a connection that exists. |
 | 40 | **Search.** The field filters `services` by `name` and `aliases`, case and accents ignored, in the app. No query leaves the device. No match shows "Not in the list" and "Add by address", which opens L28a's flow. |
 
+**L36c**
+
+```ts
+interface CloudFiles {                                    // one for each suite, behind descriptors of the group `files`
+  search(a: Account, q: { words: string[]; kinds?: string[]; from?: string; to?: string; who?: string },
+    limit: number): Promise<{ hits: CloudFile[]; truncated: boolean }>;       // the service's own search, one request
+  meta(a: Account, fileId: string): Promise<CloudFile>;
+  access(a: Account, fileId: string): Promise<'only_owner' | 'shared' | 'unknown'>;   // read again at each use
+  download(a: Account, fileId: string, o: { maxBytes: number }): Promise<FileRecord> }   // into the workspace
+interface CloudFile { fileId: string; name: string; mediaType: string; size: number; version: string;
+  dates: { made: number; changed: number }; owner: string; sharedBy?: string; nativeSheet: boolean }
+```
+
+| Rule | |
+|---|---|
+| 52 | **Read scopes only.** Google: `drive.readonly`. Microsoft: `Files.Read`. Write scopes are asked by L45c, when the owner switches "Edit sheets" on. If Google's review of the restricted scope is not passed, the descriptor asks for `drive.file` and the file picker, and search covers only files the owner picked; the Connections screen says so. |
+| 53 | **Search is the service's.** One request for a query, at most 20 hits, facts only: no content is fetched, no listing of a folder tree, nothing while idle. |
+| 54 | **Who can open it** comes from the service's own permission list. A link that anyone can open, a shared drive and an answer the service refuses are `shared` or `unknown`, never `only_owner`. |
+| 55 | **Download** is at most 50 MB, lands through `Workspace.place` with the account's labels, `private` and `untrusted` when another person can edit the file, and is quarantined as any download. A native Google sheet is not converted by a download: it is read through the sheets interface by L45. An uploaded Excel file is never converted to a native sheet. |
+| 56 | **A sign-in that ended** is `needs_sign_in` and the one "needs you" card. Requests share the account's queue of 60 a minute. |
+
 ## Files
 ```
 A  daemon/src/connections/{registry,oauth,flow,choice,bundle,identity,guides,renewal,health,remove,views,module}.ts
@@ -301,6 +325,7 @@ rule, token lifetime, rotation, scope answer and refusals. All data is synthetic
 | `directory.connect`, `directory.drift`, `directory.age`, `directory.pending` | integration, UI | Rules 34 and 35: three own taps through L28a's sheet; a changed description or a new tool is `block` in the signed set; an entry of exactly 180 days, or dated in the future, gets two signatures (ST-58). Before the signature the fake saw only discovery, consent, identity and the tool list; declined, or after an hour, the fake sees the revocation and no row or bundle is left (ST-66) |
 | `directory.dead`, `directory.moved`, `client_metadata.equal`, `client_metadata.changed` | integration | Rules 38 and 39: nothing is created; a redirect or a new issuer is never followed. Rule 37: the document names its own address; a changed published copy is not used and the fallback works |
 | `directory.search`, `directory.closed` | UI | Rule 40 offline; a closed entry explains itself |
+| `files.search`, `files.access`, `files.download` (table C) | integration, both fakes | One request a query and no content read; a public link and a refused answer are not `only_owner`; 51 MB is refused; a file another person can edit lands `untrusted`; no conversion |
 
 ## Gate
 **List A, slice L36a**
@@ -317,6 +342,13 @@ rule, token lifetime, rotation, scope answer and refusals. All data is synthetic
 |---|---|
 | `pnpm test:area connections-directory`, `mcp`; `pnpm check`; `pnpm directory:probe` | All green; ST-58 and ST-66 for directory entries; every entry passes the probe of its kind or is removed before the release |
 | The owner's live check of Phase 3 | One directory service connected by name in at most three own taps, then removed |
+
+**List C, slice L36c**
+
+| Command | Passing result |
+|---|---|
+| `pnpm test:area connections -- files`; `pnpm check` | Green on both fakes; 0 requests while idle over a day of the fake clock |
+| The owner's live check of Phase 3 | One file found and downloaded at each connected service |
 
 ## Security requirements
 | Id | How |

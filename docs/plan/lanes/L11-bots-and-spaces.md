@@ -91,6 +91,7 @@ they apply `Xinu-Run`, `Xinu-Proposal`, `Xinu-Reverts`. Author and committer are
 | `tools.pinned[]` | deferred tool names, at most 2; a tool of a server added by address is refused (R-115) | permission | `[]` |
 | `voice.conversation`; `voices[]` | voice slug; overrides `{ space, channel, audience, voice }` | plain | `owner-chat`; `[]` |
 | `peers_readable[]` | bots whose notes this bot may read, in a space both work in | permission | `[]` |
+| `role` | one line of at most 100 characters on what this bot is for, written by the owner; it stands beside the slug in the space index of every bot of the space, so that a bot knows whom to ask (R-294) | owner text | empty |
 
 A **permission** field is in force from `policy_items` (kind `bot_permission`, key `<bot>.<field>`); the file is a
 readable copy, committed after the applier this lane registers with L06's `onPolicyConfirm`. A **plain** field is in
@@ -228,7 +229,8 @@ differ.
 | S1 | **Provider entries by space (R-262, SEC-110).** An entry whose `trains` is not a signed `no` may list the class `public` alone; `providerAllowed` answers false for it with `personal` or `work`, whatever the flags of the context. An entry carries `checkedAt`; one older than 12 months is a date in health and stays in use. |
 | S2 | **"This Mac only" (R-266).** The space screen has one switch. On: the policy item `local_only.<space>` is in force without a signature, and `providerAllowed` answers true only for a local model of that space. Off again: a signed policy change. |
 | S3 | **Signed settings (R-265, SEC-293).** A bot's mode and the spaces it has joined are stored with the signed body that widened them. This lane writes the body with the row; L06 checks it at every use. |
-| S4 | **What L06 waits for (CHANGES 59).** The port `botList`, which lists every bot with its state and its spaces: L06 takes a grant only for an active bot of that space, and until this port exists only for the first bot. In the commit that removes a bot, `grants.endBot(t, bot)`: it revokes the bot's grants and puts away every change that waits for it. The bot's signed settings stay in force until this lane ends them there. |
+| S4 | **What the memory design asks of this lane (R-291 to R-294).** `spaces/<space>/sharing.yaml` is a home file like any other: the owner's own, under git, changed by an accepted `home_edit` proposal or an owner edit, and absent means that a sensitive thing stays with the bot that was told. The space index carries each bot's `role` line beside its slug, inside its 100 tokens. `SpaceContext` gives L12 the bot of the run and, for a run another bot started, that bot too. Removing a bot with `keepKnowledge` calls L12's `share`, which now only widens who knows the rows that bot alone knew, the sensitive ones excepted. Tests: `space.sharing_file`, `space.index_roles`. |
+| S5 | **What L06 waits for (CHANGES 59).** The port `botList`, which lists every bot with its state and its spaces: L06 takes a grant only for an active bot of that space, and until this port exists only for the first bot. In the commit that removes a bot, `grants.endBot(t, bot)`: it revokes the bot's grants and puts away every change that waits for it. The bot's signed settings stay in force until this lane ends them there. |
 
 ## Files
 ```
@@ -260,6 +262,7 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 | `recipe.export_filter` | integration | Canaries in a grant, thread, fact, account, sensitive note, untrusted note and the other space are all absent (ST-41) |
 | `recipe.hostile_import` | integration | Permissions, `../` paths, enabled automations and "run this first" text have no effect; a rejected one is not queued twice |
 | `provider.space_not_flag`, `space.local_only` | integration | Text of the Personal space without the `private` flag is refused for an unsigned and an `unknown` entry and allowed for a signed `no`; an entry 13 months old is allowed and listed in health. With the switch on only the local model is allowed; switching it off without a signature changes nothing |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K10. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 ## Gate
 | Command | Passes when |
 |---|---|

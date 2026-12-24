@@ -82,7 +82,7 @@ calls the network. No screen adds a route, a table or a signed body, and the lan
 | Trackers | b | `GET /trackers/{space}/{slug}`, `GET /records/{id}/history` | `record.changed` | `POST /trackers/{space}/{slug}/records`, `POST /records/{id}/undo` |
 | Automations | b | `GET /automations` | `automation.changed` | `PUT /automations/{bot}/{slug}`, `/state` (pause, disable), `/run`; `POST /automations/enable` (signed) |
 | Task board | b | `GET /tasks` | `task.changed`, `run.state` | `POST /tasks/{id}/cancel` |
-| Live view | b | `WS /live/{leaseId}` | `lease.changed` | frames of L17's protocol |
+| Live view | b | `WS /computer/{id}` | `lease.changed` | the view of L54 |
 
 ### Swift types
 ```swift

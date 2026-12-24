@@ -13,6 +13,7 @@ import {
   registerEffect,
 } from '../../src/engine/module.ts';
 import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
+import type { HostProbe } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
@@ -23,7 +24,7 @@ import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newSigner, putItem, signItem, signLimit } from './signer.ts';
-import { NO_LABELS, typed } from './temp-store.ts';
+import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 export const GB = 1024 ** 3;
 const decoder = new TextDecoder();
@@ -59,6 +60,8 @@ export interface EngineTest {
   worker: ScriptedWorker;
   service: Counting;
   host: { loadPerCore: number; freeDiskBytes: number };
+  /** Answers what the host has free: `host`, unless the test says otherwise. */
+  sample: HostProbe['sample'];
   cost: number;
   precheck: ((a: Action) => Promise<void>) | null;
   /** The account that the sends go through. */
@@ -129,6 +132,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     ...{
       service: new Counting(),
       host: { loadPerCore: 0, freeDiskBytes: 100 * GB },
+      sample: () => Promise.resolve({ ...x.host }),
       cost: 0,
       precheck: null,
     },
@@ -153,7 +157,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
       });
       h.provide('audit', x.audit);
       h.provide('worker', x.worker);
-      h.provide('hostProbe', { sample: () => Promise.resolve({ ...x.host }) });
+      h.provide('hostProbe', { sample: () => x.sample() });
       const o2 = { cost: () => x.cost, precheck: (a: Action) => x.precheck?.(a) ?? Promise.resolve() };
       for (const spec of fixtureEffects(x.service, () => f.clock.now(), o2)) registerEffect(spec);
       o.wire?.(h);
@@ -208,7 +212,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     const stops = x.e.stopsRun(threadId, blocks);
     const { runId } = x.tx((tx) =>
       tx.acceptOwnerMessage({
-        ...{ deviceId: 'dev', clientOpId: `op${++n}-${f.clock.now()}`, threadId, blocks },
+        ...{ deviceId: DEVICE, clientOpId: `op${++n}-${f.clock.now()}`, threadId, blocks },
         ...(stops === null ? {} : { stops }),
       }),
     );
@@ -248,7 +252,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     x.tx((tx) => {
       tx.prepare(
         `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at)
-         VALUES (?, ?, 'once', 'dev', '{}', 'k', 's', ?, ?)`,
+         VALUES (?, ?, 'once', '${DEVICE}', '{}', 'k', 's', ?, ?)`,
       ).run([approval, id, f.clock.now() + 60 * 60_000, f.clock.now()]);
       x.e.states.approve(tx, id, `approval:${approval}`, null);
     });
@@ -378,7 +382,7 @@ export async function draftSend(
         `INSERT INTO drafts (id, card_id, thread_id, run_id, intent_id, bot, space, channel, account_id, target, text_blob,
            with_signature, language, claims, voice, voice_version, voice_reason, exemplar_ids, model, model_revision,
            lint_version, lint, state, action_id, edited_at, rev, created_at)
-         VALUES (?, 'crd', ?, ?, ?, 'primary', 'work', 'text', ?, '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm', '1', 1,
+         VALUES (?, '${CARD}', ?, ?, ?, 'primary', 'work', 'text', ?, '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm', '1', 1,
            '[]', 'open', ?, 0, 1, 0)`,
       )
       .run([draftId, ctx.run.threadId, ctx.run.id, action.intentId ?? '', x.account, action.id]),
@@ -399,6 +403,18 @@ export function ownerOf(t: Tx): Signer {
   const there = t.prepare('SELECT 1 AS n FROM approval_keys WHERE key_id = ?').get([owner.keyId]);
   if (there === undefined) enrol(t, owner, { at: 0 });
   return owner;
+}
+
+/** The owner's phone, whose time zone days and months follow. The device that signed the limits stays. */
+export function phone(x: EngineTest, zone: string): void {
+  x.tx((t) => {
+    t.prepare("DELETE FROM devices WHERE kind = 'phone'").run();
+    t.prepare(
+      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+         last_seen_at, time_zone, created_at) VALUES ('dev_00000000000000000000000001', 'p', 'phone', 0, 'enrolled', 'p', 'k',
+         '[]', '[]', 1, ?, 1)`,
+    ).run([zone]);
+  });
 }
 
 interface NewRun {

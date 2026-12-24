@@ -6,7 +6,7 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
-import { findRun, readRun } from './rows.ts';
+import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
 import {
@@ -36,6 +36,8 @@ export interface Limit {
   scope: string;
   money: Scope;
   ceiling: number;
+  /** Of a limit of one run: what is told of it stays with those who may see that thread (R-127). */
+  threadId?: string;
 }
 
 /** The limits of the whole system, as far as the owner has set them. */
@@ -68,15 +70,14 @@ export class Budgets implements Budget {
     this.#e = e;
   }
 
-  #now(r: Reader): { zone: string; day: Period; month: Period } {
+  #periods(r: Reader, at: number): { day: Period; month: Period } {
     const zone = ownerZone(r);
-    const at = this.#e.clock.now();
-    return { zone, day: dayOf(at, zone), month: monthOf(at, zone) };
+    return { day: dayOf(at, zone), month: monthOf(at, zone) };
   }
 
-  /** Every limit that a request of this run counts under, the narrowest first. */
-  #limits(r: Reader, run: Run): Limit[] {
-    const { day, month } = this.#now(r);
+  /** Every limit that a request of this run at that time counts under, the narrowest first. */
+  #limits(r: Reader, run: Run, at: number): Limit[] {
+    const { day, month } = this.#periods(r, at);
     const found: Limit[] = [];
     for (
       let up: Run | null = run;
@@ -86,7 +87,7 @@ export class Budgets implements Budget {
       const raised = ceilingOf(r, `run:${up.id}`);
       found.push({
         ...{ name: 'run', scope: `run:${up.id}`, money: ofTree(up.id) },
-        ceiling: Math.max(up.budgetMicro, raised ?? 0),
+        ...{ ceiling: Math.max(up.budgetMicro, raised ?? 0), threadId: up.threadId },
       });
     }
     const root = readRun(r, run.rootId);
@@ -117,16 +118,19 @@ export class Budgets implements Budget {
     return priority === 'low' || priority === 'normal' ? PRIORITY_MARK[priority] : 100;
   }
 
-  /** Why a request of this size may not go out now; null when it may. */
-  #refusal(r: Reader, run: Run, amount: number): (Refusal & { scope: string }) | null {
+  /** Why a request of this size may not go out at that time; null when it may. */
+  #refusal(r: Reader, run: Run, amount: number, at: number): Refused | null {
     if (amount === 0) return null;
     // Until the owner has set both, nothing that costs money goes out.
     for (const name of ['day', 'month'] as const)
       if (ceilingOf(r, name) === null) return { ok: false, limit: name, scope: name, spent: 0, ceiling: 0 };
     const mark = this.#mark(r, run);
-    for (const l of this.#limits(r, run)) {
+    for (const l of this.#limits(r, run, at)) {
       const now = spent(r, l.money);
-      const refused = { ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling };
+      const refused = {
+        ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
+        ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
+      };
       if (now + amount > l.ceiling) return refused;
       if (mark !== 100 && now * 100 >= l.ceiling * mark) return { ...refused, mark };
     }
@@ -134,7 +138,7 @@ export class Budgets implements Budget {
   }
 
   hasRoom(r: Reader, runId: string, amount: number): boolean {
-    return this.#refusal(r, readRun(r, runId), amount) === null;
+    return this.#refusal(r, readRun(r, runId), amount, this.#e.clock.now()) === null;
   }
 
   /** As a run's `state_reason`: only a refusal after a request has gone out counts as reaching a budget (L19a). */
@@ -162,8 +166,11 @@ export class Budgets implements Budget {
     };
   }
 
+  /** Nobody is left to settle what is held for a run that has ended. */
   reserve(q: Reservation): { ok: true; id: string } | Refusal {
-    return this.#reserve(q, () => undefined);
+    return this.#reserve(q, (t) => {
+      if (!isActive(readRun(t, q.runId).state)) throw new XinuError('conflict', 'the run has ended');
+    });
   }
 
   #reserve(q: Reservation, check: (t: Tx) => void): { ok: true; id: string } | Refusal {
@@ -176,12 +183,16 @@ export class Budgets implements Budget {
     return answer;
   }
 
-  /** In the caller's transaction. A refusal writes its notice and is no error. */
+  /**
+   * In the caller's transaction. A refusal writes its notice and is no error. It has one moment, so that it is checked,
+   * named and counted in the same day also when midnight passes meanwhile.
+   */
   reserveIn(t: Tx, q: Reservation): { ok: true; id: string } | Refusal {
-    if (!Number.isSafeInteger(q.amountMicro) || q.amountMicro < 0 || !Number.isInteger(q.priceVersion))
+    if (!isAmount(q.amountMicro) || !Number.isInteger(q.priceVersion))
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
-    const no = this.#refusal(t, run, q.amountMicro);
+    const now = this.#e.clock.now();
+    const no = this.#refusal(t, run, q.amountMicro, now);
     if (no !== null) {
       this.#reached(t, run, no);
       if (run.attended) {
@@ -192,8 +203,8 @@ export class Budgets implements Budget {
         );
         pushInput(t, run, { kind: 'limit', limit: no.limit, amountMicro: q.amountMicro });
       }
-      const { ok, limit, spent: now, ceiling, mark } = no;
-      return { ok, limit, spent: now, ceiling, ...(mark === undefined ? {} : { mark }) };
+      const { ok, limit, spent: gone, ceiling, mark } = no;
+      return { ok, limit, spent: gone, ceiling, ...(mark === undefined ? {} : { mark }) };
     }
     const id = `rsv_${randomUUID()}`;
     t.prepare(
@@ -201,9 +212,9 @@ export class Budgets implements Budget {
          profile, request_bytes, state, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
     ).run([
-      ...[id, q.runId, q.stepId, q.attempt, JSON.stringify(this.#limits(t, run).map((l) => l.scope))],
+      ...[id, q.runId, q.stepId, q.attempt, JSON.stringify(this.#limits(t, run, now).map((l) => l.scope))],
       ...[q.amountMicro, q.priceVersion, q.provider ?? null, q.model ?? null, q.profile ?? null],
-      ...[q.requestBytes ?? null, this.#e.clock.now()],
+      ...[q.requestBytes ?? null, now],
     ]);
     return { ok: true, id };
   }
@@ -223,6 +234,9 @@ export class Budgets implements Budget {
 
   /** Closes a reservation, once: a late or repeated result finds it closed and changes nothing. */
   settleIn(t: Tx, id: string, usage: NewUsage | null): void {
+    // A bill below zero would make room under every limit.
+    if (usage !== null && ![usage.costMicro, usage.assumedFreeMicro ?? 0].every(isAmount))
+      throw new XinuError('invalid_argument', 'a cost is a whole number and not below zero');
     const row = t.prepare("SELECT * FROM reservations WHERE id = ? AND state = 'held'").get([id]);
     if (row === undefined) {
       if (usage === null && this.#left.has(id)) return this.#takeBack(t, id);
@@ -276,7 +290,7 @@ export class Budgets implements Budget {
   }
 
   #recorded(t: Tx, run: Run, costMicro: number): void {
-    const { day, month } = this.#now(t);
+    const { day, month } = this.#periods(t, this.#e.clock.now());
     t.append({
       ...{ type: 'usage.recorded', threadId: run.threadId },
       payload: {
@@ -325,14 +339,14 @@ export class Budgets implements Budget {
   }
 
   #warn(t: Tx, run: Run): void {
-    for (const l of this.#limits(t, run)) {
+    for (const l of this.#limits(t, run, this.#e.clock.now())) {
       const now = spent(t, l.money);
       if (l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }
   }
 
-  #reached(t: Tx, run: Run, no: Refusal & { scope: string }): void {
+  #reached(t: Tx, run: Run, no: Refused): void {
     if (!this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
     const actions: NoticeAction[] = ['raise', 'ack'];
@@ -351,7 +365,7 @@ export class Budgets implements Budget {
   #tell(
     t: Tx,
     type: 'budget.warning' | 'budget.reached',
-    l: { limit: string; scope: string; spent: number; ceiling: number },
+    l: { limit: string; scope: string; spent: number; ceiling: number; threadId?: string },
   ): boolean {
     const told = t
       .prepare(
@@ -360,7 +374,10 @@ export class Budgets implements Budget {
       )
       .get([l.scope, l.ceiling]);
     if (told !== undefined) return false;
-    t.append({ type, payload: { limit: l.limit, scope: l.scope, spent: l.spent, ceiling: l.ceiling } });
+    t.append({
+      ...{ type, payload: { limit: l.limit, scope: l.scope, spent: l.spent, ceiling: l.ceiling } },
+      ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
+    });
     return true;
   }
 
@@ -400,6 +417,8 @@ export function credit(
   };
 }
 
+type Refused = Refusal & Pick<Limit, 'scope' | 'threadId'>;
+const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
 const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
 const WORDS: Readonly<Record<LimitName, string>> = {

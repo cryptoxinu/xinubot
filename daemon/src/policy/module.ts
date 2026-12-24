@@ -210,19 +210,22 @@ function build(h: Host, dir: DataDir) {
 
   function tellBroken(brokenAt: number): void {
     store().tx((t) => {
-      const there = t
-        .prepare(
-          `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'
-             AND json_extract(body, '$.code') = 'audit_broken'`,
-        )
-        .get();
-      if (there !== undefined) return;
+      const open = (code: string): string[] =>
+        t
+          .prepare(
+            "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+          )
+          .all([code])
+          .map((c) => String(c['id']));
+      // Where the end is gone the engine cannot write either, and has said so. This says why.
+      for (const id of open('audit_broken')) t.updateCard(id, { state: 'superseded' });
       t.append({
         type: 'health.changed',
         payload: { component: 'audit', state: 'broken', detail: 'the audit log is not whole' },
       });
+      if (open('audit_changed').length > 0) return;
       putNotice(t, {
-        code: 'audit_broken',
+        code: 'audit_changed',
         text: `The record of what Xinu Bot did was changed from row ${brokenAt} on. Everything is paused.`,
       });
     });

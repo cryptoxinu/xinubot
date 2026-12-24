@@ -12,7 +12,7 @@ import {
   setPolicy,
 } from '../support/engine-start.ts';
 import { race, reasonOf, settled } from '../support/race.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
 
 /** What the card's "Undo" does (L13b). */
 const undo = (x: EngineTest, id: string): void => x.tx((t) => x.e.states.supersede(t, id, 'undone'));
@@ -124,13 +124,13 @@ test('undo.crash_and_pause', async (t) => {
         } else await x.clock.advance(after);
         if (what === 'kill') await x.crash();
         else {
-          const paused = x.e.pause('dev');
+          const paused = x.e.pause(DEVICE);
           await x.clock.advance(2000);
           await paused;
           assert.equal(x.state(a.id), 'approved');
           assert.throws(() => x.e.signals.sendNow(a.id), codeIs('paused'));
           await x.crash();
-          await x.e.resume('dev');
+          await x.e.resume(DEVICE);
         }
         await held(x, a.id);
 
@@ -159,11 +159,11 @@ test('undo.crash_and_pause', async (t) => {
   });
   await t.test('approved while paused', async (t) => {
     const { x, a } = await waiting(t);
-    const paused = x.e.pause('dev');
+    const paused = x.e.pause(DEVICE);
     await x.clock.advance(2000);
     await paused;
     x.approve(a.id);
-    await x.e.resume('dev');
+    await x.e.resume(DEVICE);
     await held(x, a.id);
   });
 });
@@ -193,10 +193,10 @@ test('race.send_now', async (t) => {
           x.e.signals.sendNow(a.id);
           await rest();
         },
-        () => x.e.pause('dev'),
+        () => x.e.pause(DEVICE),
       );
       await x.clock.advance(2000);
-      await x.e.resume('dev');
+      await x.e.resume(DEVICE);
       await x.clock.advance(60_000);
       await rest();
       assert.equal(x.service.done.length, sent);
@@ -211,7 +211,7 @@ test('race.send_now', async (t) => {
   await t.test('a pause first', async (t) => {
     const { x, a } = await waiting(t);
     x.approve(a.id);
-    const paused = x.e.pause('dev');
+    const paused = x.e.pause(DEVICE);
     assert.throws(() => x.e.signals.sendNow(a.id), codeIs('paused'));
     await x.clock.advance(2000);
     await paused;

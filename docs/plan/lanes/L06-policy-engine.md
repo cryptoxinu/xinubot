@@ -146,7 +146,7 @@ interface TrustFeed {                                  // rule 29: what the help
 | Rule ids, in `Decision.rules` and `policy_log` | `hard.<name>`, `denial.<id>`, `setting.block`, `mode.read_only`, `bot_permission`, `parent_tools`, `account.paused`, `silence_limit`, `floor.<reason>`, `dup.unresolved`, `dup.other_text`, `dup.recent`, `dup.other_target`, `setting.local_only`, `other_space`, `mode.<mode>`, `mode.computer`, `cli_cap`, `unattended_cap`, `grant.<id>`, `grant.limit`, `tight.untrusted`, `tight.address`, `tight.use_search`, `tight.learned_source`, `tight.learned_run`, `tight.typed`, `tight.typed_refused`, `tight.disclosure`, `tight.control` |
 | Private sources | An entry of `Labels.privateSources` is an opaque string set by the tool that read: L20a's `sourceRef`, `memory:<space>`, `memory:<space>:sensitive`, `folder:<folderId>`. This lane compares entries for equality only, and knows the two `memory:` forms. Private labels without a source get the entry "a source that nobody named", which equals no destination |
 | Audit rows | `kind` is one of `decision`, `approval`, `grant`, `revoke`, `dispatch`, `receipt`, `resolve`, `undo`, `policy`, `limit`, `pairing`, `sign_in`, `extension`, `pause`, `resume`, `update`, `purge`, `restore`, `send.reported`, `search`, `redaction`. A body holds ids, digests, sizes, targets and rule ids, and never a message body, prompt, secret or page text. `salt` is 16 random bytes |
-| Cards | `approval`: the body of 07 section 5, built only here, `createdBy: engine`. `grant_renewal`: `{ grants: { replaces: string; body: GrantBody }[], dueAt }`, at most 50 grants. `notice` codes of this lane: `approval_flood`, `grant_limit`, `audit_broken`, `rules_file_unreadable` |
+| Cards | `approval`: the body of 07 section 5, built only here, `createdBy: engine`. `grant_renewal`: `{ grants: { replaces: string; body: GrantBody }[], dueAt }`, at most 50 grants. `notice` codes of this lane: `approval_flood`, `grant_limit`, `audit_changed` (the log is not whole; `audit_broken` is L03's and says that it cannot be written), `rules_file_unreadable` |
 | Module (R-101) | `policy`, core. Provides `gate`, `policy`, `audit`, `decision`, `hostApproval`, `ownerAuthority`, `grants`, `contactsSent` and `trust`; requires `actionStates`, `signals` and `labels` (L05); optional: L11's port `automationDigests` (L19a). It stands after L34's `restore` and before its `ledger`, L12's purge and the engine. `reconcile`: the chain check of rule 22. `work`: attaches the helper, checks the whole chain, runs the renewal job when it was missed |
 
 ## Behaviour
@@ -194,7 +194,7 @@ daemon/src/policy/{module,types,engine,steps,hard-blocks.data,floor,tighteners,d
 daemon/src/policy/{grants,minting,renewal,approvals,decision,verify,flood,owner-authority,contacts-sent}.ts
 daemon/src/policy/{registries,trust-feed,card-answers,routes}.ts        daemon/src/audit/{log,chain,purge}.ts
 daemon/src/policy/{composed,named-sites,labels,odd-characters,card-words,signed-items,trace}.ts
-daemon/src/policy/{changes,staging,waiting,rules-files,file-state,bots}.ts
+daemon/src/policy/{changes,staging,waiting,rules-files,rules-text,file-state,bots}.ts
 daemon/test/{policy,audit}/   security/corpus/   daemon/test/fakes/{fixture-tools,obedient-model,fake-helper-verifier}.ts
 ```
 Fixture tools `fixture_read`, `fixture_send` (a `SendTarget` on L03's `counting-service`), `fixture_card_send` (the same

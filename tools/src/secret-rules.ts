@@ -50,6 +50,12 @@ const RULES: readonly SecretRule[] = [
   },
 ];
 
+/**
+ * The scanner's rule for any value named "key" takes `let key: P256.Signing.PrivateKey` for one. The whole value has to
+ * be the name of a CryptoKit type.
+ */
+const SWIFT_KEY_TYPES = String.raw`^(?:SecureEnclave\.)?(?:P256|P384|P521|Curve25519)\.(?:Signing|KeyAgreement)\.(?:Private|Public)Key$`;
+
 const quote = (s: string): string => `'''${s}'''`;
 
 /** The configuration the scanner gets, so that none in a scanned tree or on this machine counts. */
@@ -64,5 +70,6 @@ export function scannerConfig(): string {
       ...(r.spared === undefined ? [] : ['[[rules.allowlists]]', `regexes = [${quote(r.spared)}]`]),
     ].join('\n'),
   );
-  return ['[extend]\nuseDefault = true', ...rules].join('\n\n') + '\n';
+  const spared = `[[rules]]\nid = 'generic-api-key'\n[[rules.allowlists]]\nregexes = [${quote(SWIFT_KEY_TYPES)}]`;
+  return ['[extend]\nuseDefault = true', spared, ...rules].join('\n\n') + '\n';
 }

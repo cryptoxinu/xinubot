@@ -5,9 +5,10 @@ import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { stepLimit } from './limits.ts';
 import { automationGate } from './registry.ts';
-import { actionsWhere, isPaused, readRun, runsWhere } from './rows.ts';
+import { tryLater } from './retry.ts';
+import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
-import { type StoredInput, moveRun, storedInputs, writeInputs } from './run-states.ts';
+import { forWorker, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
   type Action,
   type InputEvent,
@@ -136,7 +137,7 @@ export class Workers {
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
-        until: waiting.waitUntil ?? 0,
+        until: waiting.waitUntil ?? null,
       };
       const by = waitEnd(e, t, waiting, wait);
       if (by === null) return null;
@@ -234,6 +235,8 @@ export class Workers {
     }
     // An effect that the worker did not wait for still gets its receipt.
     while (h.effects.size > 0) await Promise.allSettled(h.effects);
+    // Stopped with the daemon and not by anybody's wish: the next start goes on with it.
+    if (this.#e.stopping && h.verdict === undefined) return;
     if (this.#held.get(h.run.id) !== h) return;
     this.#finish(h, outcome, 0);
   }
@@ -251,8 +254,7 @@ export class Workers {
     } catch (e) {
       if (e instanceof LeaseLost) return this.#lost(h);
       this.#e.log.error('engine.finish', e, { run: h.run.id });
-      const wait = [1000, 10_000, 60_000][Math.min(tries, 2)] ?? 0;
-      this.#e.wakes.set(`finish:${h.run.id}`, this.#e.clock.now() + wait, () => {
+      tryLater(this.#e, `finish:${h.run.id}`, tries, () => {
         if (this.#held.get(h.run.id) === h) this.#finish(h, outcome, tries + 1);
       });
       return;
@@ -286,7 +288,7 @@ export class Workers {
     // An attended run never ends for a limit before the owner had the time to raise it (rule 22).
     const wait =
       outcome.state === 'needs_owner'
-        ? outcome
+        ? { ...outcome, until: outcome.needs === 'owner_takeover' ? null : outcome.until }
         : { needs: 'limit' as const, ref: '', until: e.clock.now() + LIMIT_WAIT_MS };
     const ended = waitEnd(e, t, run, wait);
     if (ended !== null) {
@@ -366,10 +368,15 @@ export class Workers {
     return this.#held.get(runId)?.abort.signal;
   }
 
+  /** At a stop of the daemon: each worker and each of its effects hears of it at once. No run ends by this. */
+  abortAll(): void {
+    for (const h of this.#held.values()) h.abort.abort(new LeaseLost());
+  }
+
   /** The run cannot know what its own effect did, so it ends (rule 15). */
   unknownEffect(runId: string): void {
     const h = this.#held.get(runId);
-    if (h === undefined) return;
+    if (h === undefined || this.#e.stopping) return;
     h.unknown = true;
     h.abort.abort(new LeaseLost());
     this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
@@ -442,8 +449,6 @@ const headOf = (t: Pick<Tx, 'prepare'>): number =>
 const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
   Number(t.prepare('SELECT ifnull(max(n), 0) + 1 AS n FROM steps WHERE run_id = ?').get([runId])?.['n']);
 
-const forWorker = (i: StoredInput): i is Exclude<StoredInput, { kind: 'limit' }> => i.kind !== 'limit';
-
 /** What the run has not read yet, oldest first, and marks it read. */
 function takeInputs(t: Tx, runId: string): InputEvent[] {
   const run = readRun(t, runId);
@@ -458,10 +463,4 @@ function takeInputs(t: Tx, runId: string): InputEvent[] {
   writeInputs(t, runId, []);
   t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
-}
-
-/** The runs below this one that have not ended, the deepest first. */
-export function activeBelow(t: Pick<Tx, 'prepare'>, run: Run): Run[] {
-  const below = runsWhere(t, "parent_id = ? AND state IN ('queued', 'running', 'needs_owner')", [run.id]);
-  return below.flatMap((child) => [...activeBelow(t, child), child]);
 }

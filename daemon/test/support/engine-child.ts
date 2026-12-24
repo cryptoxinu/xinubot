@@ -32,7 +32,7 @@ import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
 import { putItem, signLimit } from './signer.ts';
-import { NO_LABELS, typed } from './temp-store.ts';
+import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 // What a killed process has written stays with the system, so waiting for the disk itself would test nothing here.
 fs.fsyncSync = () => undefined;
@@ -199,7 +199,7 @@ async function draft(ctx: RunContext, what: string): Promise<RunOutcome | null> 
       `INSERT INTO drafts (id, card_id, thread_id, run_id, intent_id, bot, space, channel, account_id, target, text_blob,
          with_signature, language, claims, voice, voice_version, voice_reason, exemplar_ids, model, model_revision,
          lint_version, lint, state, action_id, edited_at, rev, created_at)
-       VALUES (?, 'crd', ?, ?, ?, 'primary', 'work', 'text', ?, '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm', '1', 1,
+       VALUES (?, '${CARD}', ?, ?, ?, 'primary', 'work', 'text', ?, '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm', '1', 1,
          '[]', 'open', ?, 0, 1, 0)`,
     ).run([id, ctx.run.threadId, ctx.run.id, a.intentId ?? '', ACCOUNT, a.id]);
   });
@@ -263,7 +263,7 @@ const fakes = fakeModule('fakes', {
     mount<{ text: string }, { runId: string }>('POST /threads/{id}/messages', {
       handle(t, { text }) {
         const { runId } = t.acceptOwnerMessage({
-          ...{ deviceId: 'dev', clientOpId: text, threadId: threadId(text), blocks: typed(text) },
+          ...{ deviceId: DEVICE, clientOpId: text, threadId: threadId(text), blocks: typed(text) },
         });
         return { status: 202, response: { runId } };
       },
@@ -275,12 +275,12 @@ const fakes = fakeModule('fakes', {
 const MESSAGES = ['one', 'two', 'three', 'four'];
 async function write(m: Mutations, text: string): Promise<void> {
   const op = {
-    deviceId: 'dev',
+    deviceId: DEVICE,
     clientOpId: text,
     route: 'POST /threads/{id}/messages',
     bodyDigest: 'd',
   } as const;
-  const answer = await m.answer(op, { text }, { deviceId: 'dev', kind: 'phone', epoch: 1 });
+  const answer = await m.answer(op, { text }, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
   say(`accepted ${text} ${(answer.response as { runId: string }).runId}`);
   host.port('engine').notify(threadId(text));
 }
@@ -297,7 +297,7 @@ async function decide(): Promise<void> {
     store.tx((t) => {
       t.prepare(
         `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at)
-         VALUES (?, ?, 'once', 'dev', '{}', 'k', 's', ?, ?)`,
+         VALUES (?, ?, 'once', '${DEVICE}', '{}', 'k', 's', ?, ?)`,
       ).run([id, a.id, a.expiresAt, clock.now()]);
       host.port('actionStates').approve(t, a.id, `approval:${id}`, null);
     });

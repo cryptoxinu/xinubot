@@ -6,7 +6,7 @@ import type { Engine } from './engine.ts';
 import { specOf } from './registry.ts';
 import { epochOf, meta, readAction, readRun } from './rows.ts';
 import { destinationOf, keysFor } from './send-keys.ts';
-import type { Action, DesktopCommit, Frozen, NewAction } from './types.ts';
+import type { Action, DesktopCommit, Frozen, NewAction, SiteTarget } from './types.ts';
 
 const LONGEST_MS = 24 * 60 * 60_000;
 
@@ -37,7 +37,7 @@ export async function freeze(e: Engine, given: NewAction): Promise<Frozen> {
     : null;
   const destination =
     spec.send === true
-      ? (action.target as unknown as SendTarget)
+      ? (action.target as unknown as SendTarget | SiteTarget)
       : commit !== null && commit.recipients.length > 0
         ? await destinationOf(e.store, commit)
         : null;

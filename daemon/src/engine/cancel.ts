@@ -2,12 +2,10 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { markCancelled } from './fence.ts';
-import { activeBelow } from './lease.ts';
-import { actionsWhere, findRun, isActive, runsWhere } from './rows.ts';
-import { type End, byPolicy, endRun } from './run-end.ts';
-import { sentByEngine } from './registry.ts';
+import { findRun, isActive, runsWhere } from './rows.ts';
+import { type End, endRun, endWork } from './run-end.ts';
+import { stopMessage } from './stop-words.ts';
 import type { Run } from './types.ts';
-import { wasToldToStop } from './stop-words.ts';
 
 /**
  * Cancels a run with everything below it (rule 17). What does not work at this moment ends at once; a run at work is
@@ -18,36 +16,17 @@ export function cancelRun(e: Engine, runId: string, by: string): { ended: Promis
   const stopped = e.store.tx((t) => {
     const run = findRun(t, runId);
     if (run === null) throw new XinuError('not_found', 'no such run');
-    if (!isActive(run.state)) return [];
-    const readAll = wasToldToStop(t, run.id, run.threadId);
-    // "Stop" means the next one in this thread too, when it is the owner's.
-    const next = readAll
-      ? runsWhere(t, "thread_id = ? AND state = 'queued' AND source = 'owner'", [run.threadId])
-      : [];
-    return [
-      ...next
-        .filter((r) => r.id !== run.id)
-        .map((r) => cancelOne(e, t, r, { state: 'cancelled', reason: by })),
-      ...activeBelow(t, run).map((child) => cancelOne(e, t, child, { state: 'cancelled', reason: 'parent' })),
-      cancelOne(e, t, run, {
-        state: 'cancelled',
-        reason: by,
-        ...(readAll ? { readAll: true as const } : {}),
-      }),
-    ];
+    return isActive(run.state) ? cancelTree(e, t, run, by) : [];
   });
   return { ended: finishStops(e, stopped) };
 }
 
-/** Every run at work or waiting, as a pause does. Queued ones stay where they are. */
+/** Every run at work or waiting with what is below it, as a pause does. Any other queued one stays where it is. */
 export async function cancelActive(e: Engine, by: string): Promise<void> {
-  const stopped = e.store.tx((t) =>
-    e
-      .activeRuns(t)
-      .filter((r) => r.state !== 'queued')
-      .map((run) => cancelOne(e, t, run, { state: 'cancelled', reason: by })),
+  await finishStops(
+    e,
+    e.store.tx((t) => cancelAll(e, t, by)),
   );
-  await finishStops(e, stopped);
 }
 
 interface Stopped {
@@ -56,18 +35,52 @@ interface Stopped {
   working: boolean;
 }
 
+/**
+ * One run and all below it, in the caller's transaction. When the owner said "stop", it means the next one of the owner's
+ * in this thread too, and what was written up to that word counts as read. What came after it starts the next run.
+ */
+export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
+  const stop = stopMessage(t, run.id, run.threadId);
+  const end: End = { state: 'cancelled', reason: by, ...(stop === null ? {} : { readTo: stop }) };
+  const next =
+    stop === null
+      ? []
+      : runsWhere(t, "thread_id = ? AND state = 'queued' AND source = 'owner' AND id <> ?", [
+          ...[run.threadId, run.id],
+        ]);
+  return [
+    ...next.map((r) => cancelOne(e, t, r, end)),
+    ...activeBelow(t, run).map((child) => cancelOne(e, t, child, { state: 'cancelled', reason: 'parent' })),
+    cancelOne(e, t, run, end),
+  ];
+}
+
+/** As `cancelActive`, in the caller's transaction. */
+export function cancelAll(e: Engine, t: Tx, by: string): Stopped[] {
+  const begun = e.activeRuns(t).filter((r) => r.state !== 'queued');
+  const all = new Map(begun.flatMap((run) => [...activeBelow(t, run), run]).map((r) => [r.id, r]));
+  return [...all.values()].map((run) => cancelOne(e, t, run, { state: 'cancelled', reason: by }));
+}
+
 function cancelOne(e: Engine, t: Tx, run: Run, end: End): Stopped {
   e.queue.forget(run.id);
   const working = e.workers.has(run.id);
   if (!working) endRun(e, t, run, end);
   else {
     markCancelled(t, run.id, end.reason ?? 'owner');
-    for (const a of actionsWhere(t, "run_id = ? AND state IN ('proposed', 'approved')", [run.id]))
-      if (!sentByEngine(a) || byPolicy(a)) e.states.supersede(t, a.id, 'run_ended');
+    endWork(e, t, run, 'winds_down');
   }
   return { runId: run.id, end, working };
 }
 
 async function finishStops(e: Engine, stopped: readonly Stopped[]): Promise<void> {
   await Promise.all(stopped.filter((s) => s.working).map((s) => e.workers.stop(s.runId, s.end)));
+}
+
+/** The runs below this one that have not ended, the deepest first; also those below one that has. */
+function activeBelow(t: Pick<Tx, 'prepare'>, run: Run): Run[] {
+  return runsWhere(t, 'parent_id = ?', [run.id]).flatMap((child) => [
+    ...activeBelow(t, child),
+    ...(isActive(child.state) ? [child] : []),
+  ]);
 }

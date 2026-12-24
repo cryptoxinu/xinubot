@@ -64,9 +64,14 @@ export function moveRun(
   return readRun(t, run.id);
 }
 
-/** What waits to be read beside the owner's messages. `limit` is for the engine alone: the request that was refused. */
+/**
+ * What waits to be read beside the owner's messages. Two are for the engine alone: `limit`, the request that was refused,
+ * and `handed_back`, when the owner has given a computer back.
+ */
 export type StoredInput =
-  Exclude<InputEvent, { kind: 'owner_message' }> | { kind: 'limit'; limit: string; amountMicro: number };
+  ForWorker | { kind: 'limit'; limit: string; amountMicro: number } | { kind: 'handed_back' };
+type ForWorker = Exclude<InputEvent, { kind: 'owner_message' }>;
+export const forWorker = (i: StoredInput): i is ForWorker => i.kind !== 'limit' && i.kind !== 'handed_back';
 
 export function storedInputs(t: Pick<Tx, 'prepare'>, runId: string): StoredInput[] {
   const row = t.prepare('SELECT inputs FROM runs WHERE id = ?').get([runId]);

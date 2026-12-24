@@ -8,8 +8,9 @@ import { failPart, faultAt } from './fault.ts';
 import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
-import { sentByEngine, specOf } from './registry.ts';
-import { epochOf, isBlanked, isPaused, readAction } from './rows.ts';
+import { byOwner, sentByEngine, specOf } from './registry.ts';
+import { tryLater } from './retry.ts';
+import { epochOf, findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import {
   type Action,
   type EffectCall,
@@ -17,13 +18,10 @@ import {
   type EffectSpec,
   type Effects,
   type Frozen,
-  type Gen,
   LeaseLost,
   type NewAction,
   type Refusal,
 } from './types.ts';
-
-const RECEIPT_RETRY_MS = [1000, 10_000, 60_000];
 
 /** A part of the dispatch transaction that could not be written. Nothing went out. */
 class PartFailed extends Error {
@@ -51,7 +49,8 @@ const SUPERSEDES = new Set([
 const NEVER_CALLED = new Set(['paused_before_call', 'stopped_before_call']);
 
 type Result = { receipt: Receipt } | { notApplied: string } | { unknown: string };
-type Holder = NonNullable<Gen>;
+/** Who sends it: the worker of a run, for the actions of that run, or the engine under a lease on this action. */
+type Holder = { run: number; runId: string } | { actionLease: string };
 
 /**
  * The only path to the outside (R-013). One transaction allows an effect, moves its action to `dispatched` and leaves
@@ -106,15 +105,14 @@ export class StoredEffects implements Effects {
         return this.insert(t, f);
       },
       propose: (a) => this.#propose(a, fenced),
-      dispatch: (id, fn) => this.#e.workers.track(runId, this.dispatchAs(id, { run: gen }, fn)),
+      dispatch: (id, fn) => this.#e.workers.track(runId, this.dispatchAs(id, { runId, run: gen }, fn)),
       reconcile: (id) => this.reconcile(id),
     };
   }
 
   dispatch(actionId: string, fn: EffectCall): Promise<Action> {
     const { runId } = this.#e.store.readTx((r) => readAction(r, actionId));
-    const run = this.#e.workers.generation(runId);
-    return this.#e.workers.track(runId, this.dispatchAs(actionId, { run }, fn));
+    return this.forRun(runId, this.#e.workers.generation(runId)).dispatch(actionId, fn);
   }
 
   reconcile(actionId: string): Promise<Action> {
@@ -144,6 +142,12 @@ export class StoredEffects implements Effects {
     if (a.state !== 'approved' || isBlanked(a))
       throw new XinuError('conflict', `an action that is ${a.state} is not dispatched`, { state: a.state });
     const spec = specOf(a.tool, a.operation);
+    try {
+      // Whoever may not send it has no say in what becomes of it either.
+      e.store.readTx((r) => this.#mayDispatch(r, a, holder, spec));
+    } catch (error) {
+      throw error instanceof NotDue ? notDue() : error;
+    }
     let payload: Uint8Array;
     try {
       payload = await payloadOf(e, a);
@@ -181,6 +185,19 @@ export class StoredEffects implements Effects {
     return this.#record(a.id, result, reservation);
   }
 
+  /**
+   * The one check of who may send this now, for the port, the context of a run and the engine itself (rule 8). What the
+   * owner approved on a card is the engine's to send, and only when its undo time is over: a run never sends it, neither
+   * inside that time nor while it is held for "Send now".
+   */
+  #mayDispatch(t: Pick<Tx, 'prepare'>, a: Action, holder: Holder, spec: EffectSpec): void {
+    this.#e.fence.check(t, a, holder);
+    if (spec.by !== 'engine') return;
+    if ('run' in holder && !byOwner(a)) return;
+    const due = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();
+    if ('run' in holder || !due) throw new NotDue();
+  }
+
   /** The dispatch transaction, in the order of rule 10. Any throw takes all of it back. Answers the reservation. */
   #allow(t: Tx, id: string, holder: Holder, spec: EffectSpec): string | null {
     const e = this.#e;
@@ -188,14 +205,11 @@ export class StoredEffects implements Effects {
     if (e.barrier || isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
     FAULT: failPart('lease');
     const a = readAction(t, id);
-    e.fence.check(t, a, holder);
+    this.#mayDispatch(t, a, holder, spec);
     if (a.state !== 'approved')
       throw new XinuError('conflict', `an action that is ${a.state} is not dispatched`, { state: a.state });
-    const now = e.clock.now();
-    if (a.expiresAt <= now) throw new XinuError('approval_expired', 'the approval has expired');
+    if (a.expiresAt <= e.clock.now()) throw new XinuError('approval_expired', 'the approval has expired');
     if (a.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'the data was restored since');
-    if ('actionLease' in holder && spec.by === 'engine' && (a.undoUntil === undefined || a.undoUntil > now))
-      throw new NotDue();
     FAULT: failPart('gate');
     e.gate.verifyAndConsume(t, id);
     FAULT: failPart('reserve');
@@ -212,7 +226,7 @@ export class StoredEffects implements Effects {
   #auditDispatch(t: Tx, a: Action): void {
     try {
       FAULT: failPart('audit');
-      this.#e.audit.append(t, {
+      this.#e.trail.write(t, {
         kind: 'dispatch',
         body: {
           ...{ actionId: a.id, runId: a.runId, tool: a.tool, operation: a.operation, digest: a.digest },
@@ -239,7 +253,7 @@ export class StoredEffects implements Effects {
   async #notCommitted(a: Action, payload: Uint8Array, holder: Holder, error: unknown): Promise<never> {
     const e = this.#e;
     if (error instanceof LeaseLost) throw error;
-    if (error instanceof NotDue) throw new XinuError('conflict', 'the action waits for the owner');
+    if (error instanceof NotDue) throw notDue();
     if (error instanceof StricterAnswer)
       return askAgain(e, a, payload, holder, {
         ...{ decision: error.decision, trace: error.trace, reason: 'stricter' },
@@ -268,7 +282,7 @@ export class StoredEffects implements Effects {
       throw new XinuError('out_of_budget', error.message, { ...withoutOk(error.refusal) });
     if (error instanceof PartFailed) {
       e.log.error('engine.dispatch', error.cause, { action: a.id, part: error.part });
-      if (error.part === 'audit') this.auditFailed();
+      if (error.part === 'audit') e.trail.failed();
       throw new XinuError('tool_failed', 'this could not be written down, so it was not done');
     }
     throw error;
@@ -297,25 +311,20 @@ export class StoredEffects implements Effects {
     }
   }
 
-  /** Nothing sends it by itself any more: a draft's card offers "Send now", any other "Ask again" (rule 32). */
+  /**
+   * Nothing sends it by itself any more (rule 32). A draft's card offers "Send now". Any other expires, and since the owner
+   * had said yes, a card says that it was not done.
+   */
   holdBack(t: Tx, a: Action): void {
-    if (!sentByEngine(a)) this.#e.states.expire(t, a.id);
-    else if (a.undoUntil !== undefined) this.#e.states.hold(t, a.id);
-  }
-
-  auditFailed(): void {
-    try {
-      this.#e.store.tx((t) => {
-        if (!this.#e.health.isOk('audit')) return;
-        this.#e.health.report(t, 'audit', 'critical', 'the record of what was done cannot be written');
-        putNotice(t, {
-          code: 'audit_broken',
-          text: 'Xinu Bot cannot write its record of what it does, so it sends and changes nothing outside.',
-        });
+    if (!sentByEngine(a)) {
+      this.#e.states.expire(t, a.id, 'held');
+      const run = findRun(t, a.runId);
+      putNotice(t, {
+        ...{ code: 'approval_lapsed', actionId: a.id, runId: a.runId, actions: ['open', 'ack'] },
+        text: 'You approved this, but Xinu Bot could not do it then. It was not done, and it will not happen by itself.',
+        ...(run === null ? {} : { threadId: run.threadId }),
       });
-    } catch (error) {
-      this.#e.log.error('engine.audit', error);
-    }
+    } else if (a.undoUntil !== undefined) this.#e.states.hold(t, a.id);
   }
 
   async #call(
@@ -376,8 +385,7 @@ export class StoredEffects implements Effects {
         return after;
       } catch (error) {
         e.log.error('engine.receipt', error, { action: id });
-        const wait = RECEIPT_RETRY_MS[Math.min(tries, RECEIPT_RETRY_MS.length - 1)] ?? 0;
-        await e.sleep(`receipt:${id}`, wait);
+        await new Promise<void>((resolve) => tryLater(e, `receipt:${id}`, tries, resolve));
       }
     }
   }
@@ -385,6 +393,8 @@ export class StoredEffects implements Effects {
   #receipt(t: Tx, id: string, result: Result, reservation: string | null): Action {
     const e = this.#e;
     const a = readAction(t, id);
+    // Whatever has become of the action meanwhile, its money is accounted for here and nowhere else.
+    if (reservation !== null) this.#settle(t, a, reservation, result);
     if (a.state === 'unconfirmed' && 'notApplied' in result && NEVER_CALLED.has(result.notApplied)) {
       // It was given up while it waited to be called, and then never was.
       e.states.resolve(t, id, 'failed', 'lookup');
@@ -397,28 +407,19 @@ export class StoredEffects implements Effects {
     if ('receipt' in result) e.states.confirm(t, id, result.receipt, null);
     else if ('notApplied' in result) e.states.fail(t, id, result.notApplied, null);
     else e.states.unconfirm(t, id, result.unknown, null);
-    this.auditReceipt(t, id);
-    if (reservation !== null) this.#settle(t, a, reservation, result);
+    this.noteReceipt(t, id);
     return readAction(t, id);
   }
 
-  /** The receipt itself must not be lost with its audit row, so that row can fail alone. */
-  auditReceipt(t: Tx, id: string): void {
+  noteReceipt(t: Tx, id: string): void {
     const a = readAction(t, id);
-    try {
-      t.savepoint(() =>
-        this.#e.audit.append(t, {
-          kind: 'receipt',
-          body: {
-            ...{ actionId: id, state: a.state },
-            ...(a.receiptLevel === undefined ? {} : { level: a.receiptLevel }),
-          },
-        }),
-      );
-    } catch (error) {
-      this.#e.log.error('engine.audit', error, { action: id });
-      this.#e.health.report(t, 'audit', 'critical', 'the record of what was done cannot be written');
-    }
+    this.#e.trail.note(t, {
+      kind: 'receipt',
+      body: {
+        ...{ actionId: id, state: a.state },
+        ...(a.receiptLevel === undefined ? {} : { level: a.receiptLevel }),
+      },
+    });
   }
 
   #settle(t: Tx, a: Action, reservation: string, result: Result): void {
@@ -436,6 +437,7 @@ export class StoredEffects implements Effects {
   }
 }
 
+const notDue = (): XinuError => new XinuError('conflict', 'the action waits for the owner');
 const late = (what: string): XinuError => new XinuError('timeout', `${what} took too long`);
 const withoutOk = ({ limit, spent, ceiling, mark }: Refusal): Record<string, string | number> => ({
   ...{ limit, spent, ceiling },
