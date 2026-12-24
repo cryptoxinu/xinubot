@@ -53,18 +53,20 @@ struct MacShell: View {
       desk.isSigning = id != nil
       if id == nil, desk.isInTalk { desk.write() }
     }
-    .onChange(of: roster.isLoaded, initial: true) { openFirst() }
+    .onChange(of: firstWithTalk?.id, initial: true) { openFirst() }
     .onExitCommand { leave() }
   }
 
-  /// The window opens on the talk that is on top of the list.
+  private var firstWithTalk: RosterModel.Entry? {
+    (roster.pinned + roster.others).first { $0.toOpen != nil }
+  }
+
+  /// The window opens on the talk that is on top of the list. On a new device the bots come after an empty first load.
   private func openFirst() {
-    guard roster.isLoaded, desk.spot == nil else { return }
+    guard desk.spot == nil, let first = firstWithTalk else { return }
     desk.stage = stage
     desk.roster = roster
-    if let first = (roster.pinned + roster.others).first(where: { $0.toOpen != nil }) {
-      desk.open(first)
-    }
+    desk.open(first)
   }
 
   /// Escape: one thing at a time, the topmost first.
