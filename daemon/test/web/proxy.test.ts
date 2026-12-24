@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { type Server, createServer } from 'node:http';
+import { type AddressInfo, type Socket, connect } from 'node:net';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { Dialer } from '../../src/web/egress/dialer.ts';
+import { EgressLog } from '../../src/web/egress/log.ts';
+import { type EgressCredential, Proxy } from '../../src/web/egress/proxy.ts';
+import { until } from '../support/engine-start.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+function lab(t: TestContext) {
+  const path = join(scratch(t), 'egress.jsonl');
+  const [net, clock] = [new FakeNetwork(), new FakeClock()];
+  const s = { paused: false, endpoint: null as { host: string; port: number } | null };
+  const log = new EgressLog({ path, clock, room: () => undefined });
+  const dialer = new Dialer({ net, clock, log, paused: () => s.paused });
+  let n = 0;
+  const proxy = new Proxy({
+    ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused },
+    localEndpoint: (entry) => (entry === 'work/local' ? s.endpoint : null),
+  });
+  t.after(() => {
+    proxy.stop();
+    dialer.closeAll();
+    log.close();
+  });
+  const text = (): string => readFileSync(path, 'utf8');
+  const last = (): Record<string, unknown> =>
+    JSON.parse(text().trimEnd().split('\n').at(-1) ?? '{}') as Record<string, unknown>;
+  return { net, clock, dialer, proxy, s, text, last };
+}
+
+const basic = (user: string, password: string): string =>
+  `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
+const loginOf = (c: EgressCredential): string => basic(c.username, c.password);
+
+/** Sends one head to the proxy and gives the status, with the socket that is left. */
+async function said(
+  t: TestContext,
+  port: number,
+  head: string,
+): Promise<{ status: number; s: Socket; all: string }> {
+  const s = connect({ host: '127.0.0.1', port });
+  t.after(() => s.destroy());
+  s.on('error', () => undefined);
+  s.write(head);
+  const [first] = (await once(s, 'data')) as [Buffer];
+  const all = first.toString('latin1');
+  return { status: Number(all.split(' ')[1]), s, all };
+}
+const tunnel = (t: TestContext, c: EgressCredential, to: string, login: string | null = loginOf(c)) =>
+  said(
+    t,
+    c.port,
+    `CONNECT ${to} HTTP/1.1\r\nHost: ${to}\r\n${login === null ? '' : `Proxy-Authorization: ${login}\r\n`}\r\n`,
+  );
+
+async function web(
+  t: TestContext,
+): Promise<{ server: Server; port: number; heads: Record<string, unknown>[] }> {
+  const heads: Record<string, unknown>[] = [];
+  const server = createServer((req, res) => {
+    heads.push({ url: req.url, method: req.method, ...req.headers });
+    res.writeHead(200, { 'x-site': 'yes', 'keep-alive': 'timeout=5' }).end('a page');
+  });
+  await new Promise<void>((resolve) => server.listen({ host: '127.0.0.1', port: 0 }, resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { server, port: (server.address() as AddressInfo).port, heads };
+}
+
+test('proxy.auth', async (t) => {
+  const x = lab(t);
+  const site = await listener(t);
+  x.net.places.set(PUBLIC.a, site.port);
+  x.net.names.set('site.example', [PUBLIC.a]);
+  assert.equal(x.proxy.listening, false);
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  const child = await x.proxy.issue({ client: 'child', runId: 'run_1', allowedHosts: ['site.example'] });
+  assert.equal(chrome.port, child.port);
+  assert.ok(Buffer.from(chrome.password, 'base64url').length >= 32);
+
+  const wrong = [
+    ...[
+      null,
+      '',
+      'Basic',
+      'Basic !!',
+      basic(chrome.username, ''),
+      basic(chrome.username, `${chrome.password}x`),
+    ],
+    // The secret of another client.
+    ...[basic(chrome.username, child.password), basic('', chrome.password), `Bearer ${chrome.password}`],
+  ];
+  for (const login of wrong) {
+    const r = await tunnel(t, chrome, 'site.example:443', login);
+    assert.equal(r.status, 407, String(login));
+    // Nothing else is said: not what the address is worth, and not who we are.
+    assert.match(
+      r.all,
+      /^HTTP\/1\.1 407 [^\r]+\r\nProxy-Authenticate: Basic realm="xinu"\r\nContent-Length: 0\r\n/,
+    );
+    const plain = await said(
+      t,
+      chrome.port,
+      `GET http://site.example/ HTTP/1.1\r\nHost: site.example\r\n\r\n`,
+    );
+    assert.equal(plain.status, 407);
+  }
+  assert.deepEqual([site.got(), x.net.asked], [0, []]);
+
+  const good = await tunnel(t, chrome, 'site.example:443');
+  assert.equal(good.status, 200);
+  good.s.write('ping');
+  assert.equal(String((await once(good.s, 'data'))[0]), 'ping');
+  // Taking the credential back ends what it has open, and nobody else's.
+  const other = await tunnel(t, child, 'site.example:443');
+  assert.equal(other.status, 200);
+  const cut = once(good.s, 'close');
+  x.proxy.revoke(chrome.id);
+  await cut;
+  assert.equal((await tunnel(t, chrome, 'site.example:443')).status, 407);
+  other.s.write('still');
+  assert.equal(String((await once(other.s, 'data'))[0]), 'still');
+  // With the last one the port closes.
+  x.proxy.revoke(child.id);
+  assert.equal(x.proxy.listening, false);
+  await once(other.s, 'close');
+  await assert.rejects(tunnel(t, child, 'site.example:443'));
+  assert.ok(!x.text().includes(chrome.password) && !x.text().includes(child.password));
+});
+
+test('proxy.allowed_hosts', async (t) => {
+  const x = lab(t);
+  const site = await listener(t);
+  for (const name of ['site.example', 'sub.site.example', 'other.example']) x.net.names.set(name, [PUBLIC.a]);
+  x.net.places.set(PUBLIC.a, site.port);
+  const child = await x.proxy.issue({ client: 'child', allowedHosts: ['Site.example.'] });
+  const none = await x.proxy.issue({ client: 'container' });
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  const status = async (c: EgressCredential, to: string): Promise<number> => (await tunnel(t, c, to)).status;
+  assert.equal(await status(child, 'site.example:443'), 200);
+  assert.equal(await status(child, 'SITE.example:80'), 200);
+  for (const to of ['sub.site.example:443', 'other.example:443', `${PUBLIC.a}:443`, 'site.example:22'])
+    assert.equal(await status(child, to), 403, to);
+  assert.deepEqual([x.last()['reason'], x.last()['host']], ['port', 'site.example']);
+  assert.equal(await status(none, 'site.example:443'), 403);
+  // Chrome goes to any port of a public address, and to no other address.
+  assert.equal(await status(chrome, 'other.example:8443'), 200);
+  for (const to of ['127.0.0.1:443', 'localhost:80', '[::1]:443', '0x7f.1:443', '169.254.169.254:80'])
+    assert.equal(await status(chrome, to), 403, to);
+  for (const to of ['site.example', 'site.example:99999999', ':443', 'https://site.example/'])
+    assert.equal(await status(chrome, to), 400, to);
+  await assert.rejects(x.proxy.issue({ client: 'child', allowedHosts: ['a/b'] }), codeIs('invalid_argument'));
+});
+
+test('proxy.plain_http', async (t) => {
+  const x = lab(t);
+  const site = await web(t);
+  x.net.places.set(PUBLIC.a, site.port);
+  x.net.names.set('site.example', [PUBLIC.a]);
+  const c = await x.proxy.issue({ client: 'child', allowedHosts: ['site.example'] });
+  const get = (url: string, more = '') =>
+    said(
+      t,
+      c.port,
+      `GET ${url} HTTP/1.1\r\nHost: lie.example\r\nProxy-Authorization: ${loginOf(c)}\r\n${more}\r\n`,
+    );
+  const r = await get(
+    'http://site.example/a?q=secret',
+    'Connection: X-Hop\r\nX-Hop: 1\r\nAccept: text/plain\r\n',
+  );
+  assert.equal(r.status, 200);
+  assert.match(r.all, /x-site: yes/i);
+  assert.doesNotMatch(r.all, /timeout=5/);
+  // The site sees the request, and neither our secret nor what was meant for the proxy.
+  const { url, host, accept, ...rest } = site.heads[0] ?? {};
+  assert.deepEqual([url, host, accept], ['/a?q=secret', 'site.example', 'text/plain']);
+  assert.deepEqual(Object.keys(rest).sort(), ['connection', 'method']);
+  // The log says where, and never what.
+  await until('the line ends', () => Number(x.last()['bytesIn']) > 0);
+  assert.ok(!x.text().includes('secret') && !x.text().includes('/a'));
+  for (const url of ['/a', 'https://site.example/', 'http://u:p@site.example/', 'ftp://site.example/'])
+    assert.equal((await get(url)).status, 400, url);
+  assert.equal((await get('http://127.0.0.1/')).status, 403);
+  assert.equal(site.heads.length, 1);
+});
+
+test('proxy.local_endpoint', async (t) => {
+  const x = lab(t);
+  const model = await listener(t);
+  x.net.places.set('127.0.0.1:11434', model.port).set('127.0.0.1:9000', model.port);
+  const ask = { client: 'runtime', localEndpoint: 'work/local' } as const;
+  // Nobody has confirmed it yet.
+  await assert.rejects(x.proxy.issue(ask), codeIs('policy_blocked'));
+  x.s.endpoint = { host: '127.0.0.1', port: 11_434 };
+  await assert.rejects(x.proxy.issue({ ...ask, client: 'chrome' }), codeIs('policy_blocked'));
+  await assert.rejects(x.proxy.issue({ ...ask, localEndpoint: 'work/other' }), codeIs('policy_blocked'));
+  const runtime = await x.proxy.issue(ask);
+  assert.equal((await tunnel(t, runtime, '127.0.0.1:11434')).status, 200);
+  assert.equal((await tunnel(t, runtime, '127.0.0.1:9000')).status, 403);
+  assert.equal((await tunnel(t, runtime, 'localhost:11434')).status, 403);
+  // One that does not name it gets nothing on this Mac, and neither does this one once the entry is gone.
+  const plain = await x.proxy.issue({ client: 'child', allowedHosts: ['127.0.0.1'] });
+  assert.equal((await tunnel(t, plain, '127.0.0.1:11434')).status, 403);
+  x.s.endpoint = null;
+  assert.equal((await tunnel(t, runtime, '127.0.0.1:11434')).status, 403);
+  assert.equal(model.got(), 1);
+});
+
+test('proxy.pause', async (t) => {
+  const x = lab(t);
+  const site = await listener(t);
+  x.net.places.set(PUBLIC.a, site.port);
+  x.net.names.set('site.example', [PUBLIC.a]);
+  const c = await x.proxy.issue({ client: 'chrome' });
+  const { s } = await tunnel(t, c, 'site.example:443');
+  const closed = once(s, 'close');
+  x.s.paused = true;
+  x.proxy.cutAll();
+  x.dialer.closeAll();
+  await closed;
+  assert.equal((await tunnel(t, c, 'site.example:443')).status, 503);
+  await assert.rejects(x.proxy.issue({ client: 'chrome' }), codeIs('paused'));
+  x.s.paused = false;
+  assert.equal((await tunnel(t, c, 'site.example:443')).status, 200);
+  x.proxy.stop();
+  await assert.rejects(x.proxy.issue({ client: 'chrome' }), codeIs('tool_failed'));
+});
