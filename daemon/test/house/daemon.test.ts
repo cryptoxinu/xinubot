@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { HouseActAnswer, HouseCard, JsonObject } from '@xinu/proto';
+import { PLACE } from '../../src/house/simulated-host.ts';
+import { until } from '../support/model-lab.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
+
+/** Every byte of the data folder and of the log. */
+const everything = (d: WholeDaemon): string =>
+  readdirSync(d.root, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => readFileSync(join(f.parentPath, f.name), 'latin1'))
+    .concat(d.lines)
+    .join('\n');
+
+test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its code, switches it from the phone and in a chat, and hears its switch', async (t) => {
+  const { d, home } = await withHouse(t);
+  const lamp = await home.lamp('Desk lamp');
+  const thread = await d.thread();
+  const { code } = lamp;
+  const line = 'Added: Desk lamp. No room yet. I could not check who made it.';
+  assert.deepEqual(await pair(d, code), { state: 'added', words: line });
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+
+  const tap = await act<HouseActAnswer>(d, {
+    part: part.id,
+    ability: 'power',
+    value: 'on',
+    tTap: Date.now(),
+  });
+  assert.deepEqual([tap.code, tap.outcomes[0]?.result], [undefined, 'confirmed']);
+  assert.equal(lamp.is('onOff')['onOff'], true);
+  const [row] = d.rows("SELECT * FROM house_log WHERE cause LIKE 'you:%'");
+  assert.ok(['t_tap', 't_in', 't_out', 't_ack'].every((c) => Number(row?.[c]) > 0));
+
+  // The plain sentence costs no request to a model.
+  const { runId } = await d.phone.send(thread, 'turn off the desk lamp');
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  await until('the lamp is off', () => lamp.is('onOff')['onOff'] === false);
+  const lines = (): (string | undefined)[] =>
+    d
+      .rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id")
+      .map((c) => (JSON.parse(String(c['body'])) as HouseCard).line);
+  await until('the card says it', () => lines().at(-1) === 'Desk lamp: off.');
+  assert.equal(lines()[0], line);
+  assert.equal(d.server.calls().length, 0);
+
+  await lamp.set('onOff', { onOff: true });
+  await until('the tile is on', () => now(d).parts[0]?.state[0]?.value === 'on');
+  const [told] = d.rows("SELECT * FROM house_log WHERE cause = 'switch' ORDER BY id DESC");
+  assert.equal(told?.['value_to'], '"on"');
+
+  // The code is nowhere: not in the database, not in the log, not in a file (ST-305).
+  const all = everything(d);
+  for (const secret of [code, lamp.square]) assert.equal(all.includes(secret), false);
+});
+
+test('house.daemon: a new room is in home/, and "Remove the house" leaves no key, no row, no file and no process', async (t) => {
+  const { d, home, leaves } = await withHouse(t);
+  const lamp = await home.lamp('Desk lamp');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  await d.phone.change('PATCH', `/house/parts/${part?.id ?? ''}`, { newRoom: 'Study' });
+  const file = join(d.root, 'home/house/rooms.json');
+  await d.host.need('bots');
+  await until('the file is there', () => readFileSync(file, 'utf8').includes('Study'));
+
+  const house = d.host.port('house');
+  const secrets = (): string => readFileSync(join(d.root, 'house/simulated-secrets.json'), 'utf8');
+  assert.match(secrets(), /"house\.fabric":".{100}/);
+  // Only his signature does it, and one that is for something else is none.
+  const remove = (authority?: JsonObject) =>
+    d.phone.change('POST', '/house/remove', authority === undefined ? {} : { authority });
+  await assert.rejects(remove(), /invalid_argument|approval|signature/);
+  await assert.rejects(remove(d.phone.own({ kind: 'resume' }) as unknown as JsonObject), /approval_mismatch/);
+  assert.equal(lamp.controllers, 1);
+  assert.deepEqual(await remove(d.phone.own({ kind: 'house_remove' }) as unknown as JsonObject), {
+    unanswered: 0,
+  });
+  assert.equal(lamp.controllers, 0);
+  assert.equal(secrets(), '{"house.fabric":""}');
+  for (const table of ['house', 'house_links', 'house_devices', 'house_parts', 'house_rooms', 'house_log'])
+    assert.equal(d.rows(`SELECT count(*) AS n FROM ${table}`)[0]?.['n'], 0, table);
+  // What the simulated house itself wrote: the place it is at, and its store of keys, empty by now.
+  const left = readdirSync(join(d.root, 'house')).filter(
+    (f) => f !== PLACE && f !== 'simulated-secrets.json',
+  );
+  assert.deepEqual(left, [], 'no file of the house');
+  assert.throws(() => readFileSync(file), /ENOENT/);
+  assert.throws(() => house.keeper.client, /home|running/);
+  leaves();
+});

@@ -1,0 +1,227 @@
+import type { CardRecord, HouseAsk, HouseAskStep, HouseCard, Json, PartId } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
+import { modeOf } from '../policy/settings.ts';
+import type { CallContext, Clock } from '../ports.ts';
+import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { Cause, Started, Target } from './acts.ts';
+import { type CardParts, houseCard } from './cards.ts';
+import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
+import { Doings, type Group, setBack, spaceOf } from './doing.ts';
+import type { House } from './house.ts';
+import { type PartRow, readGroups, readPart } from './rows.ts';
+import { WHICH, askFor, leftOut, saveLate, stillDo, together, wouldDo } from './words.ts';
+
+/** More parts than this are listed first, with "Do it" (R-475, point 4). */
+export const MOST_AT_ONCE = 8;
+/** A sentence that waited longer than this, behind a restart or a sleep of the Mac, is asked about first. */
+const FRESH_MS = 2 * 60_000;
+
+export interface TalkParts {
+  house: House;
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+}
+type Place = { threadId: string; runId?: string };
+/** What a bot asks for by itself. `taintSource`: what its run had read from outside. */
+interface Asked extends Place {
+  taintSource?: string;
+}
+
+/** The house in a chat: what the owner asks for in words that code reads, the card that says what came of it, and its buttons. */
+export class HouseTalk {
+  readonly #p: TalkParts;
+  readonly #doings: Doings;
+
+  constructor(p: TalkParts) {
+    this.#p = p;
+    this.#doings = new Doings(p);
+  }
+
+  // The words of the owner.
+
+  /** Order 20 of the turn handlers: a sentence that is read in full is carried out with no model (rule 26). */
+  handle(m: FirstMessage, ctx: HandlerContext): HandlerAnswer {
+    const { house, clock } = this.#p;
+    const found = ctx.read((r) => {
+      const view = house.view(r);
+      const command = view.parts.length === 0 ? null : houseCommands.read(m.words, view, 'en');
+      if (command === null) return null;
+      const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
+      return {
+        command,
+        cause: `you:${String(row?.['device_id'])}` as const,
+        age: clock.now() - Number(row?.['created_at'] ?? 0),
+        isFree: modeOf(r, m.bot) === 'run_everything',
+      };
+    });
+    if (found === null) return 'pass';
+    const at = { threadId: m.threadId, runId: m.runId };
+    return { handled: (t) => void this.#carryOut(t, found.command, at, found) };
+  }
+
+  #carryOut(
+    t: Tx,
+    c: Command,
+    at: Place,
+    { cause, age, isFree }: { cause: Cause; age: number; isFree: boolean },
+  ): void {
+    if (c.do === 'ask') {
+      const { ability, value, words } = c;
+      const ask = { kind: 'which' as const, parts: ids(c.parts), set: [{ ability, value }], words };
+      this.#put(t, at, { line: WHICH, parts: ask.parts, ask });
+      return;
+    }
+    const isLate = age > FRESH_MS;
+    if (c.do === 'save') {
+      const line = isLate ? saveLate(c.name, age) : this.#p.house.edits.saveScene(t, c.name).words;
+      this.#put(t, at, { line, parts: [] });
+      return;
+    }
+    const wishes = c.do === 'several' ? c.steps : [c];
+    const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
+    const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
+    // On a card that asks stands all that would be asked. Only what is to change makes them too many to do at once.
+    const steps = wishes.map((w) => this.#stepOf(t, w)).filter((s) => s.parts.length > 0);
+    const parts = new Set(wishes.flatMap((w) => (w.do === 'act' ? w.parts : [])));
+    if (steps.length === 0) this.#put(t, at, { line: `Nothing to do.${also}`, parts: [] });
+    else if (isLate) this.#askFirst(t, at, steps, { also, age });
+    else if (parts.size > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
+    else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w)), cause, also });
+  }
+
+  #stepOf(r: Reader, w: Act | RunScene): HouseAskStep {
+    if (w.do === 'act')
+      return { parts: ids([...w.parts, ...w.same]), set: [{ ability: w.ability, value: w.value }] };
+    const members = readGroups(r).find((g) => g.id === w.group)?.members ?? [];
+    return { scene: w.group, parts: members.map((m) => m.part), set: [] };
+  }
+  /** Those that seem to be so already are asked beside the others, and named only when they are silent. */
+  #groupsFor(r: Reader, w: Act | RunScene): Group[] {
+    if (w.do === 'scene' || w.parts.length === 0 || w.same.length === 0)
+      return this.#groupsOf(r, [this.#stepOf(r, w)]);
+    const { ability, value } = w;
+    const targets = (parts: readonly string[]): Target[] => parts.map((part) => ({ part, ability, value }));
+    return [{ targets: targets(w.parts) }, { targets: targets(w.same), isBeside: true }];
+  }
+  #groupsOf(r: Reader, steps: readonly HouseAskStep[]): Group[] {
+    return steps.map(({ scene, parts, set }) => {
+      if (scene === undefined)
+        return { targets: parts.flatMap((part) => set.map((s) => ({ part: String(part), ...s }))) };
+      const name = readGroups(r).find((g) => g.id === scene)?.name ?? '';
+      const says = { sent: `${name}: sent and not confirmed yet.`, done: `${name}: done.` };
+      return { targets: this.#p.house.targetsOf(r, scene), says };
+    });
+  }
+
+  /** The card that lists the parts before anything is done. */
+  #askFirst(
+    t: Tx,
+    at: Asked,
+    steps: readonly HouseAskStep[],
+    { also = '', age }: { also?: string; age?: number } = {},
+  ): void {
+    const wishes = steps.flatMap(({ scene, parts, set }) => {
+      if (scene !== undefined) return [`Set ${readGroups(t).find((g) => g.id === scene)?.name ?? ''}`];
+      const rows = parts.flatMap((id): PartRow[] => [readPart(t, id)].filter((p) => p !== null));
+      return set.map((s) => wouldDo(together(rows), s.ability, s.value));
+    });
+    const line = `${age === undefined ? askFor(wishes) : stillDo(wishes, age)}${also}`;
+    const parts = [...new Set(steps.flatMap((s) => s.parts))];
+    const [first] = steps;
+    const isOne = steps.length === 1 && first?.scene === undefined;
+    const ask: HouseAsk = {
+      ...{ kind: 'do', parts, set: isOne ? (first?.set ?? []) : [] },
+      ...(isOne ? {} : { steps: [...steps] }),
+    };
+    this.#put(t, at, { line, parts, ask, ...taint(at) });
+  }
+  /** What a bot would do to parts that he did not name. */
+  askFirst(t: Tx, at: Asked, targets: readonly Target[]): void {
+    const [first] = targets;
+    if (first === undefined) throw new XinuError('invalid_argument', 'there is nothing to ask for');
+    const { ability, value } = first;
+    this.#askFirst(t, at, [{ parts: ids(targets.map((x) => x.part)), set: [{ ability, value }] }]);
+  }
+  /** What a bot does. */
+  do(t: Tx, at: Asked, targets: readonly Target[], cause: Cause): Started {
+    return this.#do(t, at, { groups: [{ targets }], cause, ...taint(at) });
+  }
+
+  #do(t: Tx, at: Place, d: Parameters<Doings['begin']>[1]): Started {
+    return this.#doings.begin(t, d, (c) => this.#put(t, at, c)).started;
+  }
+  #put(t: Tx, { threadId, runId }: Place, c: CardParts): string {
+    const space = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);
+    const card = houseCard(t, { ...c, space });
+    const at = { threadId, ...(runId === undefined ? {} : { runId }) };
+    return t.putCard({ kind: 'house', createdBy: 'engine', ...at, ...card });
+  }
+
+  // Its buttons.
+
+  answer(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'stays' | { final: HouseCard } {
+    if (card.kind !== 'house') throw new XinuError('invalid_argument', 'this is no card of the house');
+    const { body } = card;
+    const said = typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? answer : {};
+    const cause = `you:${c.deviceId}` as const;
+    const action = typeof said['action'] === 'string' ? said['action'] : '';
+    const { ask } = body;
+    switch (action) {
+      case 'undo':
+        return { final: this.#undo(t, card.id, body, cause) };
+      case 'no':
+        if (ask === undefined) break;
+        return { final: { line: 'Nothing was done.', parts: [] } };
+      case 'do':
+        if (ask?.kind !== 'do') break;
+        this.#goOn(t, card.id, body, ask.steps ?? [{ parts: ask.parts, set: ask.set }], cause);
+        return 'stays';
+      case 'pick': {
+        const part = ask?.parts.find((p) => p === said['part']);
+        if (ask?.kind !== 'which' || part === undefined) break;
+        // The same words never ask again (R-470, point 4).
+        if (ask.words !== undefined) this.#p.house.edits.alias(t, ask.words, part);
+        this.#goOn(t, card.id, body, [{ parts: [part], set: ask.set }], cause);
+        return 'stays';
+      }
+      default:
+    }
+    throw new XinuError('invalid_argument', 'the answer does not fit the card');
+  }
+
+  #goOn(t: Tx, cardId: string, body: HouseCard, steps: readonly HouseAskStep[], cause: Cause): void {
+    // A thing that was taken out of the house since the card was made is no longer meant.
+    const there = steps
+      .map((s) => ({ ...s, parts: s.parts.filter((p) => readPart(t, p) !== null) }))
+      .filter((s) =>
+        s.scene === undefined ? s.parts.length > 0 : readGroups(t).some((g) => g.id === s.scene),
+      );
+    this.#doings.begin(t, { groups: this.#groupsOf(t, there), cause, ...taint(body) }, (c) => {
+      t.updateCard(cardId, houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }));
+      return cardId;
+    });
+  }
+
+  /** Sets back what could be seen before the act, as one act. */
+  #undo(t: Tx, cardId: string, { undo }: HouseCard, cause: Cause): HouseCard {
+    if (undo === undefined) throw new XinuError('invalid_argument', 'there is nothing to take back');
+    if (undo.until <= this.#p.clock.now())
+      throw new XinuError('conflict', 'the time to take it back is over');
+    const says = { sent: 'Setting it back.', done: 'Set back as it was.' };
+    const groups = [{ targets: setBack(t, undo.before), says }];
+    let final: HouseCard | null = null;
+    this.#doings.begin(t, { groups, cause, isUndo: true }, (c) => {
+      final = houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }).body;
+      return cardId;
+    });
+    return final ?? { line: says.sent, parts: [] };
+  }
+}
+
+const ids = (parts: readonly string[]): PartId[] => [...parts];
+const taint = ({ taintSource }: { taintSource?: string }): { taintSource?: string } =>
+  taintSource === undefined ? {} : { taintSource };
