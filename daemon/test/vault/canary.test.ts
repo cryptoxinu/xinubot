@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import type { JsonObject, VaultEnvelope, VaultWrap } from '@xinu/proto';
+import type { JsonObject, SecretFormCard, VaultEnvelope, VaultWrap } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { ScriptedClients, until } from '../support/scripted-client.ts';
@@ -75,6 +75,27 @@ function canaries(): Canary[] {
   });
 }
 
+/** What the owner puts into the vault by hand, by each way: under the lock, on a bot's form, and with "Add". */
+const TYPED = (['lock', 'form', 'add'] as const).flatMap((way, i) =>
+  [
+    { kind: 'login', field: 'password', value: `Tern!Mast${i}42z` },
+    {
+      kind: 'card',
+      field: 'number',
+      value: ['6011 0009 9013 9424', '4222 2222 2222 2', '5019 7170 1010 3742'][i] ?? '',
+    },
+    { kind: 'wifi', field: 'password', value: `ternMast${i}9egret` },
+    { kind: 'code', field: 'code', value: `61729${i}35` },
+    { kind: 'key', field: 'key', value: `tern-${i}-4410-kestrel-9${i}` },
+    // Words that nothing but the owner's hand marks as a secret.
+    {
+      kind: 'note',
+      field: 'text',
+      value: `under the ${['fourth', 'fifth', 'sixth'][i] ?? ''} blue rowing boat`,
+    },
+  ].map((x) => ({ ...x, way, values: [x.value] })),
+);
+
 const CONTROL = 'a plain word about herons';
 
 test('canary: the search finds a value in every spelling, packed files included', () => {
@@ -88,8 +109,8 @@ test('canary: the search finds a value in every spelling, packed files included'
 });
 
 test('canary.everywhere: a value of each kind, given in each way, lies in the vault and nowhere else', async (t) => {
-  const all = canaries();
-  const turns = Array.from({ length: all.length + 10 }, () => ({
+  const all: { way: string; kind: string; text: string; values: string[] }[] = canaries();
+  const turns = Array.from({ length: all.length + TYPED.length + 10 }, () => ({
     events: [{ text: 'Noted.' }, { stop: 'end' as const }],
   }));
   const d = await wholeDaemon(t, turns);
@@ -159,6 +180,31 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
       await d.ask(threadId, CONTROL);
     }),
   );
+  // What is typed into a masked field has no words of its own for the code to go by.
+  const typing = await d.thread();
+  await d.ask(typing, CONTROL);
+  for (const { way, kind, field, value } of TYPED) {
+    if (way === 'lock') {
+      const words = { threadId: typing, before: `the ${kind} is `, secret: value, after: ' for now' };
+      const { runId } = await phone.change('POST', '/secrets/vault', { words });
+      assert.equal(await d.settled(runId as string), 'succeeded');
+      continue;
+    }
+    const item: JsonObject = { kind, fields: [{ name: field, value }] };
+    if (way === 'add') item['space'] = 'personal';
+    else {
+      const body = { itemKind: kind, fields: [{ name: field, secret: true }], why: 'To go on.' } as const;
+      item['cardId'] = store.tx((tx) =>
+        tx.putCard({
+          ...{ threadId: typing, createdBy: 'bot', labels: NO_LABELS, kind: 'secret_form' },
+          body: body as SecretFormCard,
+        }),
+      );
+    }
+    await phone.change('POST', '/secrets/vault', { item });
+  }
+  await d.ask(typing, CONTROL);
+  all.push(...TYPED.map((x) => ({ ...x, text: '' })));
   // A value alone, which only the message before it names.
   const twice = await d.thread();
   await d.ask(twice, 'the gate code is 55019944');
