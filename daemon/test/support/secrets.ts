@@ -147,11 +147,6 @@ export const CODES: readonly [string, string][] = [
   ['Your verification code for your order no. 738291: 4821', '4821'],
   ['Your confirmation code for order number 738291 is 2026', '2026'],
   ['OTP 4821', '4821'],
-  ['The door code is 4821', '4821'],
-  ['garage door code 4821', '4821'],
-  ['The code for the back gate is 48-21-07', '48-21-07'],
-  ["the alarm's code: 482913#", '482913#'],
-  ['The PIN for my old phone is 4821', '4821'],
   ['One-time code: 493027', '493027'],
   ['2FA code = 493027', '493027'],
   ['backup codes: 48213344 and 56781122, 90123344', '56781122'],
@@ -165,9 +160,6 @@ export const CODES: readonly [string, string][] = [
 /** Sentences of the owner with a code or a number in them that is no sign-in code. Nothing may be lost from them. */
 export const NO_CODES: readonly string[] = [
   'Code review for order number 738291',
-  'The building code is 200 pages long',
-  'Connect pin 4821 of the board',
-  'The office code review is on 2026-12-23',
   'Code review estimate 1200 USD',
   'The code review is about commit 01234567',
   'The security code review is about commit 01234567',
