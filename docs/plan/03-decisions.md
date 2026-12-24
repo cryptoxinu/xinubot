@@ -62,6 +62,10 @@ no automatic login and other workloads under another account. Where an entry say
 | D45 | Freedom inside a balance: full access, the mandate and a short list that nothing covers | owner's instruction |
 | D46 | Real money through a connected account, on paper first, inside a signed money balance | owner's instruction |
 | D47 | A system a bot builds is sandboxed code with a supplied Python, as jobs that sleep | owner's instruction |
+| D50 | Own the contract of what an edit preserves, not a writer; a spike picks the writer | owner's instruction |
+| D51 | A form is finished under one signed record; code types, the model plans | owner's instruction |
+| D52 | A file is found by the system's own search, and only the owner picks | owner's instruction |
+| D53 | A model sees a picture once, in the request that answers | owner's instruction |
 
 ---
 
@@ -1110,6 +1114,114 @@ little free memory, so nothing of a system may stay resident, and a step waits f
 
 **Revisit when.** A system the owner asks for fails twice to build on the native loop: then the runtime lane (L32) is
 opened for building. Or a system needs a package with no wheel: then the container builds it.
+
+## D50. Own the contract of what an edit preserves, not a writer
+
+**Decision.** The plan states what an edit of an existing workbook may change, as a manifest of byte spans, and a
+verifier that shares no code with the writer proves it for every edit (R-170). What writes the bytes is chosen by
+spike E20 before any edit lane starts: a library that patches in place is tried first, the smallest patch of literal
+values second, on fixed files and a fixed pass list. The file itself changes only by an atomic exchange of two paths
+followed by a check of the displaced bytes; everywhere else the edit is a copy (R-171). Reading waits for no spike.
+
+**Why.** The owner asked for a bot that edits the file they have, and a workbook that comes back without its chart,
+its macro or its formats is worse than a refusal. A promise about bytes can be tested on every edit; a promise about
+a whole writer cannot. Facts on the first candidate, read and not yet run: two open licences, one maintainer, first
+released weeks before this was written, about 15 MB of compiled code with no install script, a mode that keeps
+untouched parts byte for byte, and a full recalculation it insists on. The spike has to show that these hold and that
+the last one does no harm.
+
+**Rejected.**
+
+- **A parser, a writer and a formula engine of our own:** years of work to reach what the spike may find in a week,
+  and a second truth about what a formula means.
+- **A library that reads a workbook and writes it out again:** it drops what it does not model, silently.
+- **Asking the office app on the owner's Mac to make every edit:** it needs an unlocked session, and a file of
+  unknown origin would run in the owner's own app.
+- **Always a copy:** safe, and not what was asked. The exchange closes the window in which another save could be
+  lost, and where it cannot (another volume, a cloud folder, a file an app holds open) a copy is what happens.
+- **Writing over the file after comparing a date or a size:** the time between the check and the write is the bug.
+- **A promise that another person's typing in a shared sheet cannot be lost:** the services give one batch and no
+  condition on a cell, so the proposal says what can happen and names the version history.
+
+**Revisit when.** E20 finds no candidate that passes: then local edits stay copies made by the office app on the
+bot's own computer, when that exists. Or a service offers a condition on a cell: then a shared sheet needs no
+proposal.
+
+## D51. A form is finished under one signed record
+
+**Decision.** A form on a site is an errand (R-174 to R-176, lane L46). The owner's instruction is recorded before
+any page is read. The model plans which approved answer goes to which field; code checks each source, fills, reads
+back and presses. The owner signs one record once: every line with its source, the files, the consents, the pages,
+and, if they tick it, the final press. That signature is one term of the balance design, bound to the record's
+digest. A puzzle stays the owner's (D15).
+
+**Why.** An application is hours of copying, and the owner wants it done with few questions. The two ways it goes
+wrong are a value in the wrong box and a form sent twice or not at all. A record that shows each answer beside the
+page's own label lets the owner catch the first; a ledger of releases and an outcome read from the site, not from
+the bot, catch the second. One signature is honest only for what the record names, so a page that appears later and
+asks something new asks once more, for that alone.
+
+**Rejected.**
+
+- **Letting the model type:** text of the page could then steer what reaches the site.
+- **Approval of every page or every field:** the owner would stop using it.
+- **A standing permission for "forms on this site":** it names no values, so it cannot say what was agreed.
+- **Reading "apply" in a message as leave to submit:** the word starts the errand; only the ticked box sends.
+- **Guessing what a field means from a number that fits:** revenue fits a valuation box.
+- **A second press to find out whether the first arrived:** two applications. It is looked up, or the owner says.
+- **Text the bot writes for a field without the owner reading it, and a store of applications of its own:** later
+  work; the first is a guess at the owner's words, the second a second truth beside the errands.
+- **Solving, avoiding or outsourcing a challenge:** D15 stands.
+
+**Revisit when.** Signed pairings cover most later pages in real use: then the first card can say so and the count
+of waits for long forms falls by itself.
+
+## D52. A file is found by the system's own search, and only the owner picks
+
+**Decision.** "Find the contract from last spring" becomes one typed query that code sends to every source of the
+space: Spotlight in chosen folders, each connected service's own search, what passed through a chat, and the owner's
+own Mac through its app (R-180, R-181, lane L47). Code ranks by fixed weights and shows two or three. A file moves
+only under a pick the owner made with one tap.
+
+**Why.** The system and the services already keep an index, kept current at no cost to this host, which also carries
+heavy builds. A search that returns names and facts needs no file opened, so nothing private is read to find
+something. A pick bound to the device, the file's version and the place it goes cannot be reused for another file
+or another draft.
+
+**Rejected.**
+
+- **An index of our own over the owner's folders:** a crawl, a second copy of private text and a load on a busy
+  host, for what Spotlight does.
+- **Embeddings of every file:** every file would go to a model before anyone asked for it.
+- **Letting the model choose the file and attach it:** a similar name would send the wrong contract.
+- **Thumbnails on the card:** making one opens the file.
+- **Reaching into the owner's Mac from the host:** only that Mac's own app searches, in folders chosen there.
+- **A file socket and transfers over 50 MB:** a larger file is opened where it lies.
+
+**Revisit when.** Spike E21 shows that a sandboxed app cannot run the query: then the owner's Mac is searched by
+name only in chosen folders, or not at all, and nothing else waits for it.
+
+## D53. A model sees a picture once, in the request that answers
+
+**Decision.** A picture rides on one model request: the one that answers the owner. That reply also gives the note
+about the picture, and the note stands in the history from then on (R-183, lane L48). The apps send up to 30 items
+in one Send through an outbox that owns the bytes (R-182).
+
+**Why.** A picture is the most expensive thing in a turn. Sent again on every tool step and every later turn it
+multiplies the cost and breaks the cached prefix; described by a second request it is paid for twice. With the note
+in the history any model can go on, also one that cannot see. An outbox that owns its files is the only way a
+message survives the owner leaving the chat.
+
+**Rejected.**
+
+- **A separate request that describes every picture on arrival:** two requests with pixels for one question.
+- **Keeping pixels in the history:** every later request pays for them again.
+- **Sending the original:** larger, slower, and it carries the place the photo was taken.
+- **A link to the photo library in place of a copy:** the photo can be gone before the upload runs.
+- **Making pictures with a model, in the first release:** a bot can send a picture it has or draws with code.
+
+**Revisit when.** A provider prices a cached picture near nothing: then pixels may stay for the turns of one
+session.
 
 ## D90. An account and an encrypted volume of its own for each installation
 

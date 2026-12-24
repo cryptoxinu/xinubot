@@ -788,6 +788,12 @@ browser, then desktop control, then the owner. For a service with an account the
 connector where triggers, sending rules or catch-up matter, then the service's own official MCP server from a directory
 shipped in the signed build, then a plug-in the owner adds, then the browser.
 
+**One way of work (R-178).** Whatever the task, the bot settles first what it will read at the end to know the task
+is done, takes the most direct route, uses code in the workspace for anything with data, files or arithmetic, reads
+the result back by another operation than the one that wrote it, asks once for everything that is missing, and stops
+plainly when no route works. This is text of the harness and the answers of the tools. Forty-eight tasks measure it
+(`06-verification.md`, section 4.19).
+
 **The search ladder.** For one question the bot climbs these rungs in order:
 
 | Rung | Used when |
@@ -833,6 +839,29 @@ failed without them. Code the bot writes itself runs in the workspace. So does a
 first use asks, naming the package, version and source. **Untrusted code**, which is code from a file labelled untrusted
 or a third-party build the owner has not approved, runs only in the container and is refused as `unsupported` until that
 tier exists.
+
+**Documents (R-170, R-171).** A workbook, a Word file, a deck or a PDF is parsed in one child process with no network,
+under limits the daemon enforces from outside, one file at a time. Code finds the tables and does the arithmetic; the
+model sees a map and results, never the whole file. An edit sets values and is checked against a change manifest by
+code that shares nothing with the writer. The file itself changes only where two paths can be exchanged in one step
+and the displaced bytes prove that nobody saved in between; elsewhere the edit is a copy. Spike E20 picks what writes
+the bytes. Online sheets are written through their service, a shared one after one proposal.
+
+**Errands (R-174 to R-176).** A form on a site is finished as an errand, a module on top of the browser service. The
+owner's instruction is recorded before any page is read. Code maps the form, checks a source for every line and shows
+one card with the gaps and the record. The owner's one signature is a term of the balance design that names the
+record by its digest. Then code fills, reads back, writes each release down before it happens and presses the final
+control once; the model plans and never types. A puzzle is the owner's, in a live view cut to it, as the last step.
+
+**Finding a file (R-180, R-181).** One typed query goes to every source of the space at once: Spotlight in chosen
+folders through the helper, each service's own search, what passed through a chat, and the owner's own Mac through
+its app when that is on. Nothing is indexed, crawled or opened for it. The owner picks among two or three candidates,
+and only that pick moves a file.
+
+**Files and pictures (R-182, R-183).** Both apps take up to 30 items in one Send from every source the system offers,
+through an outbox that owns the bytes from Send on. The helper makes the copy a model gets and reads the text of a
+picture on the host. A model sees a picture in one request, which also gives the note that stands in the history from
+then on.
 
 ## 11. Proactivity
 

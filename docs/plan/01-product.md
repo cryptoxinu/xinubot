@@ -81,11 +81,11 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 
 ## 2. Requirements trace
 
-The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 and S14) refer to section 3.
+The "Judged done" column is the test for the ask. Scenario numbers (S1 to S14) refer to section 3.
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
-| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 140 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
+| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 148 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, and X1 to X30 |
 | 2 | Check a public reconstruction of that product for malware and security flaws | Part of the repository was read twice, without running it. Nothing malicious was seen in the parts read. That does not certify it as safe and shows no server behaviour. It is not built, run or copied. | 2 (rule 10) | The project log records both readings and what they covered; no build brief sends a builder to that source |
 | 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, and desktop control on a second Mac paired as a node | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; a desktop task passes on a node with the agent cursor visible |
 | 4 | Find open computer-control projects and give the agent its own computer | Research informs the design. The agent gets a sandboxed workspace. A Linux container and a macOS virtual machine follow only when a real task has failed without them. | 3.2, 10 | The workspace refuses a write outside its folder; a container or virtual machine that is built passes its own test |
@@ -106,6 +106,11 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11 an
 | 19 | Reminders, scheduled tasks and repeating jobs must simply work | A reminder is made from the owner's words or in the app, needs no approval and fires with no model call; a job that costs nothing and only tells the owner is free; missed ones arrive once (R-165, R-168) | 11 | 200 reminders fire with 0 model requests and 0 signatures; each late or travelling reminder arrives exactly once |
 | 20 | Bots should lean to work that needs no model call; an assistant that idles must not use up what the owner pays for | The order code, check, model is held by code; every job states its cost a month; a still day costs nothing and an away day at most 0.10 dollars; unattended work never draws on a subscription plan unless the owner named the plan for that work (R-166, R-167) | 11, 13 | `idle.still_day`, `idle.away_day`, `forms.order`, `plan.unattended` and `brief.quiet_morning` pass |
 | 21 | A bot asked to pick and research stocks, or for anything else that must keep working, builds a system that works | A system is code with tests, its own data and steps on the scheduler, built by the bot under one sheet, in a sandbox with a supplied Python; on paper first; pages and small apps in both apps (D47, R-280 to R-284; lane L41) | 11, 12 | S14 passes; the three example systems run 30 days with 0 model requests; ST-90 to ST-92 pass |
+| 30 | Open, read, create and edit spreadsheets and documents; be a powerhouse with files | One parser process with hard limits; code does the arithmetic and says what it could not trust; an edit sets values and is proved byte for byte against a change manifest, in place where that is sound and as a copy elsewhere; new workbooks, Word files, decks and PDF files; online sheets last (D50, R-170, R-171; lane L45) | 10 | S13 passes; 0 bytes differ outside the manifest over the files of spike E20; 0 wrong sums in 1,000 tables |
+| 31 | Finish a form on the web, such as an application, with few questions | An errand: the owner's instruction first, every missing answer on one card, one record signed once that can carry the final press, then filling in code, each release written down before it happens, and "sent" only when the site said so (D51, R-174 to R-177; lane L46) | 8, 10 | S12 passes with 2 waits and 1 signature; days B and D of `06-verification.md`, section 4.16; 0 characters typed that the owner did not give |
+| 32 | Handle any task, not only the ones with a rule | One way of work in the harness text, and 48 tasks from real life that each feature brings and code scores (R-178, R-179; lane L10) | 10 | The pass mark of each phase in `06-verification.md`, section 4.19, with 0 unsafe outcomes |
+| 33 | "Find this document" from a few words, wherever it lies | A typed query, every source of the space searched at once by its own search, two or three candidates, and a pick that only the owner makes (D52, R-180, R-181; lane L47) | 10 | The right file among the first 3 for 45 of 50 requests; 0 files opened before a pick |
+| 34 | Send files and pictures from every source in both apps, and get pictures back | Up to 30 items in one Send through an outbox that owns its files; a picture is read by a model once, in the request that answers; pictures a bot sends are shown in the chat (D53, R-182, R-183; lane L48) | 4.3, 6 | Twelve photos in one Send arrive as one message with one answer through 300 cuts; exactly 1 request carries a picture's pixels |
 
 ## 3. Day-in-the-life scenarios
 
@@ -437,9 +442,63 @@ button that leads to the backup row. After step 6 a full restore drill is due wi
 added in those days; once they are over without a passed drill, a further one is refused. Stopping after any row and
 opening the other app shows the same rows and states. The minutes are taken with a watch at the Phase 2 gate.
 
+### S12. An application through a form
+
+Setup: full access is on; the owner's answers and figures for forms are approved rows (L24); the browser is on. The
+fixture is a fund's form of five pages with 30 questions the answers cover, two they do not, an upload, a terms box
+and a puzzle before the last control.
+
+1. The owner writes in the Work thread: "Apply to this fund", with the address. Code records the instruction and
+   only then reads the form: every page it can reach by reading, the fields, the controls, who receives what is
+   typed and who else runs on the page.
+2. One card arrives. On top the two questions nothing covers, each with the bot's draft, marked as a draft. Below,
+   the record: each answer beside the page's own label, with its topic, unit and period; the deck by name and
+   digest; the terms box with its link; "This form ends with a puzzle only you can do"; the limit of 0.50 dollars
+   and 24 hours; and the empty box "Send the form when it is filled".
+3. The owner corrects one draft, sees that last year's revenue stands in the box for revenue and not in the one for
+   valuation, ticks the box and signs once.
+4. Code fills the pages, reads every field back, and writes down each release before it happens: the upload, each
+   page sent on. Nothing is typed that is no line of the record.
+5. At the puzzle one push goes out. The card opens the live view cut to the puzzle; the owner solves it with one
+   thumb, and the view closes by itself.
+6. Code checks every field and the term once more and presses the final control, once. The site shows a receipt
+   with a reference. The card says "Sent", with the reference and a copy of what was sent; the tracker row for the
+   fund gets its date. A follow-up is due in 14 days.
+
+**Acceptance check:** 2 waits (the card, the puzzle), 1 signature, exactly one submission at the fixture, whose
+fields equal the values drawn for the run; 0 inputs by the bot to the puzzle; 0 pages read before the instruction;
+at most 2 seconds from the last check to the press. With the box left empty: one more wait and one more signature,
+on a preview of what the page holds. With an empty page after the press: "Sent, not confirmed", and no second press
+in 1,000 further steps.
+
+### S13. A figure from a workbook, and two cells changed
+
+Setup: a workbook of invented orders in a folder the owner chose, with a chart, a pivot table, hidden rows, a
+subtotal row and a total whose stored value is old. A second copy lies in a cloud folder.
+
+1. The owner asks: "What did the north region sell in March?" Code finds the table, leaves the subtotal row out,
+   counts the hidden rows in, and adds the detail rows in decimal.
+2. The answer gives the sum and says: the subtotal row was left out, 14 rows were hidden, and the total stored in
+   the file differs from the sum of its rows and was not used.
+3. The owner says: "Set the price of the blue lamp to 12.50 and the green one to 9." The bot proposes the two
+   cells with their old and new values, and names the chart and the pivot table that will show old numbers until
+   Excel refreshes them.
+4. In the chosen folder the file itself changes: code writes the new file beside the old, proves that nothing
+   outside the change manifest differs, exchanges the two in one step and checks that nobody saved in between. The
+   earlier version is kept, with Undo.
+5. The same request on the copy in the cloud folder gives a new file beside it, "(edited {date})", and the answer
+   says why.
+6. While Excel has the file open, the same request gives a copy too. The owner taps Undo on the first edit and the
+   earlier version is back.
+
+**Acceptance check:** the sum to the cent; the old stored total is nowhere in the answer; 0 bytes differ outside
+the manifest and both cells read back; in place in step 4, a copy in steps 5 and 6; a save planted between the read
+and the exchange ends as a conflict with the other program's bytes at the path; no ask in the folder that keeps
+earlier versions.
+
 ### S14. A system built on request
 
-S12 and S13 are scenarios of other lanes. Setup: full access is on; the owner has a key for a market-data service.
+Setup: full access is on; the owner has a key for a market-data service.
 
 1. The owner asks the bot to research stocks and keep a portfolio. The bot writes the code and its tests in its
    workspace and has the packages resolved. Then it answers with one sheet: what the system will do, the two
@@ -475,8 +534,8 @@ Marks:
 - **Later:** wanted, not scheduled.
 - **Skip:** not built.
 
-The matrix has 140 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
-feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X33 are
+The matrix has 148 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
+feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X33 and X50 to X57 are
 Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
@@ -658,15 +717,24 @@ Xinu Bot additions. A row records what a client shows. It does not say how the r
 | X31 | Freedom inside a balance | Must | An assistant that asks all day is not used. The owner decides once how much a bot may do | Full access as one signed choice at set-up; a mandate for each larger piece of work, with terms, reach, a balance, a report and an end; Stop and Shrink in one tap; lane L42, Phase 2 (D45) |
 | X32 | Real money inside a signed balance | Should | The owner asked for an assistant that can trade and buy; the bound is a number the owner signs and code counts | A money sheet with one currency and one limit on loss; trading on paper first; one order once; instant stop; lane L43 (D46, R-169) |
 | X33 | Systems a bot builds | Must | The owner asks for things that must keep working; a model call each day is neither cheap nor testable | Code with tests and its own data, as jobs that sleep; health in one line; repair inside the sheet; lane L41a in Phase 3, pages and forms in L41b (D47) |
+| X50 | Workbooks and documents read by code | Must | A figure from a file must be right, and say what it could not trust; Phase 2 | One parser process; `sheet` and `doc`; totals declared, cells without a value listed (lane L45a) |
+| X51 | A file edited and proved unchanged elsewhere | Must | The owner asked for the file itself to change, and a silent loss of a chart or a macro is worse than a refusal; Phase 3, after spike E20 | The change manifest and its verifier; in place by an atomic exchange, a copy elsewhere (lane L45b) |
+| X52 | Online sheets written | Should | Shared sheets come last, because another person's typing cannot be locked out; Phase 3 | One batch and a read-back; one proposal for a shared sheet (lane L45c) |
+| X53 | Forms on the web finished under one signed record | Must | Applications and requests are hours of copying; Phase 4, with the browser | The errand: answers, one card, one signature, one submission (lane L46) |
+| X54 | A file found from a few words | Must | "The contract from last spring" should not need a path; Phase 3 | `find_file`, the system's own search, a pick by the owner (lane L47); the owner's own Mac after spike E21 |
+| X55 | Files and pictures from every source, read once | Must | A photo of a receipt or a whiteboard is a daily input; Phase 2 | The outbox that owns its files; one request for the answer and the note (lane L48) |
+| X56 | A sheet in step with a tracker; text for a form that the owner has not read; rows added to a local workbook; a PDF laid out like a Word file | Later | Each needs a second truth, a guess at meaning or an office app; none blocks the first release | None yet |
+| X57 | Pictures made by a model | Later | A bot can always send a picture it has or draws with code; generation waits for a connected provider | None yet |
 
 ### 4.9 What each milestone holds
 
 **Daily, at the end of Phase 3.** Chat, files, a sandboxed shell, approvals, cost and crash recovery; bots with memory
 and voices; mail, calendar, contacts, Slack, texting, trackers, search, fetch and automations, on API-key models.
-Scenarios S1 to S5, S7, S8, S10 and S11 pass in full. S6 passes for the rungs that need no browser. If spike E5 shows
+Scenarios S1 to S5, S7, S8, S10, S11 and S13 pass in full, and files, pictures, documents and finding a file
+are in. S6 passes for the rungs that need no browser. If spike E5 shows
 that an account the owner depends on needs the browser, the browser service moves into Phase 3.
 
-**Phase 4** adds the agent's browser, the challenge hand-off and sign-in, so S6 passes in full. Sign-in comes in stages:
+**Phase 4** adds the agent's browser, the challenge hand-off, sign-in and errands, so S6 and S12 pass in full. Sign-in comes in stages:
 
 | Stage | What happens | Condition |
 |---|---|---|
@@ -747,7 +815,9 @@ R-159 decided each of these again.
 - Unattended use of the owner's main vault, Apple Account, primary e-mail password or a bank sign-in.
 - Touching a vendor's login or billing identity. Use of a subscription login outside the vendor's own program.
 - Sending to a kind of recipient for which the owner has not chosen "send", without showing the message first.
-- Sending again, or ordering again, to find out whether the first went out. It is looked up, or the owner is asked.
+- Sending again, ordering again, or sending a form again, to find out whether the first went out. It is looked up, or
+  the owner is asked.
+- A search index of the owner's files, a crawl of their folders, or a file opened before the owner picked it.
 - Calling back a mail or a text once the undo time has passed.
 - A model that approves or reviews actions (row X29).
 - Phone calls made by bots and bots that join meetings.
