@@ -19,9 +19,10 @@ public enum CardKind: OpenEnum {
   case modelPicker
   case mandate
   case view
+  case reminder
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .view]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .view, .reminder]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -42,6 +43,7 @@ public enum CardKind: OpenEnum {
     case "model_picker": self = .modelPicker
     case "mandate": self = .mandate
     case "view": self = .view
+    case "reminder": self = .reminder
     default: self = .unknown(rawValue)
     }
   }
@@ -65,6 +67,7 @@ public enum CardKind: OpenEnum {
     case .modelPicker: "model_picker"
     case .mandate: "mandate"
     case .view: "view"
+    case .reminder: "reminder"
     case .unknown(let value): value
     }
   }
@@ -1146,6 +1149,29 @@ public struct ViewCard: Codable, Sendable, Equatable {
   }
 }
 
+/// A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId.
+public struct ReminderCard: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var firingId: String
+  public var text: String
+  public var dueAt: Millis
+  public var late: Bool?
+  public var every: String?
+  public var source: String?
+
+  public init(bot: Slug, slug: Slug, firingId: String, text: String, dueAt: Millis, late: Bool? = nil, every: String? = nil, source: String? = nil) {
+    self.bot = bot
+    self.slug = slug
+    self.firingId = firingId
+    self.text = text
+    self.dueAt = dueAt
+    self.late = late
+    self.every = every
+    self.source = source
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1178,6 +1204,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case modelPicker(ModelPickerCard)
     case mandate(MandateCard)
     case view(ViewCard)
+    case reminder(ReminderCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1199,6 +1226,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .modelPicker: "model_picker"
       case .mandate: "mandate"
       case .view: "view"
+      case .reminder: "reminder"
       case .unknown(let tag, _): tag
       }
     }
@@ -1249,6 +1277,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
     case "mandate": self.body = .mandate(try values.decode(MandateCard.self, forKey: .body))
     case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
+    case "reminder": self.body = .reminder(try values.decode(ReminderCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1282,6 +1311,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .modelPicker(let value): try values.encode(value, forKey: .body)
     case .mandate(let value): try values.encode(value, forKey: .body)
     case .view(let value): try values.encode(value, forKey: .body)
+    case .reminder(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

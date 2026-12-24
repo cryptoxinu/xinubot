@@ -340,6 +340,15 @@
       .notice(NoticeCard(code: code, text: text, actions: actions))
     }
 
+    public static func reminder(
+      _ text: String, late: Bool? = nil, every: String? = nil, source: String? = nil
+    ) -> CardRecord.Body {
+      .reminder(
+        ReminderCard(
+          bot: "sage", slug: "remind-1", firingId: "sage/remind-1:t:1", text: text,
+          dueAt: 1_800_000_000_000, late: late, every: every, source: source))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -401,6 +410,13 @@
               steps: (0..<20).map { ProgressStep(label: "\($0) \(word)", state: .failed) })),
           .progress(ProgressCard(title: "", steps: [])),
           .progress(ProgressCard(title: trick, steps: [ProgressStep(label: trick, state: .doing)])),
+        ]
+      case .reminder:
+        return [
+          Self.reminder("Call the dentist"),
+          Self.reminder(long, late: true, every: "every weekday"),
+          Self.reminder("", source: ""), Self.reminder(trick, source: trick),
+          Self.reminder(Self.lookAlike, source: word), Self.reminder(word),
         ]
       case .table:
         return [

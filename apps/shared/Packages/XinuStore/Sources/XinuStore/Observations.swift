@@ -264,7 +264,8 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
     db,
     sql: """
       SELECT count(*) FROM cards WHERE thread_id = ? AND state = 'open'
-        AND kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal', 'mandate')
+        AND kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal', 'mandate',
+            'reminder')
       """, arguments: [thread.id])
   return ThreadSummary(
     thread: thread, last: last, run: try run(thread.id, db),

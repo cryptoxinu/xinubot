@@ -1053,7 +1053,7 @@ export interface Roster {
   hidden: Slug[];
 }
 
-/** cause: owner, budget, restore, unread, failures or account:<id>. */
+/** cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named. */
 export interface AutomationHold {
   cause: string;
   since: Millis;
@@ -1287,7 +1287,7 @@ export interface MandateChanged {
   notAfter: Millis;
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "view" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "view" | "reminder" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -1602,6 +1602,18 @@ export interface ViewCard {
   viewId: ViewId;
   rev: number;
   page?: boolean;
+}
+
+/** A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId. */
+export interface ReminderCard {
+  bot: Slug;
+  slug: Slug;
+  firingId: string;
+  text: string;
+  dueAt: Millis;
+  late?: boolean;
+  every?: string;
+  source?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -2270,6 +2282,139 @@ export interface AutomationPutRequest {
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable" | "unknown";
+}
+
+/** What an automation costs, worked out by code (R-166). */
+export interface CostLine {
+  form: "code" | "check" | "model" | "unknown";
+  runsPerMonth: number;
+  modelRunsPerMonthMax: number;
+  monthMicroMax: number;
+  words: string;
+}
+
+/** One version with everything that a signature on it allows. */
+export interface AutomationSheet {
+  ref: AutomationRef;
+  automation: JsonObject;
+  cost: CostLine;
+  when: string;
+  next: Millis[];
+  addresses: string[];
+  text: string;
+}
+
+export interface AutomationLast {
+  at: Millis;
+  state: string;
+  reason?: string;
+  runId?: RunId;
+  standIns?: string[];
+}
+
+export interface AutomationView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  space: Slug;
+  version: number;
+  approvedVersion?: number;
+  enabled: boolean;
+  holds: AutomationHold[];
+  holdWords?: string[];
+  provenance: string;
+  priority: string;
+  notify: string;
+  form: "code" | "check" | "model" | "unknown";
+  cost: CostLine;
+  when: string;
+  next: Millis[];
+  unread: number;
+  why?: string;
+  waitsFor?: string;
+  threadId?: ThreadId;
+  last?: AutomationLast;
+  waiting?: AutomationSheet;
+  again?: AutomationSheet;
+}
+
+export interface AutomationsAnswer {
+  automations: AutomationView[];
+}
+
+/** free: it runs. Without it a version waits, and ref is what to sign. */
+export interface AutomationPutAnswer {
+  free: boolean;
+  ref: AutomationRef;
+  proposalId?: string;
+}
+
+/** at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule. */
+export interface ReminderRequest {
+  clientOpId: ClientOpId;
+  bot: Slug;
+  space?: Slug;
+  text: string;
+  at?: string;
+  every?: string;
+  tz?: string;
+  until?: string;
+  unless?: Json;
+  nag?: Json;
+  doneWhen?: Json;
+  last?: Json;
+}
+
+export interface ReminderAnswer {
+  bot: Slug;
+  slug: Slug;
+  line: string;
+  nextAt?: Millis;
+}
+
+/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. */
+export interface ReminderStateRequest {
+  clientOpId: ClientOpId;
+  state: "done" | "snooze" | "edit" | "remove" | "undo" | "unknown";
+  firingId?: string;
+  until?: string;
+  text?: string;
+  at?: string;
+  every?: string;
+  tz?: string;
+}
+
+export interface UpcomingQuery {
+  limit?: number;
+  days?: number;
+}
+
+/** A firing that a device may hold. rev changes with the text and the time. */
+export interface UpcomingFiring {
+  firingId: string;
+  rev: string;
+  bot: Slug;
+  slug: Slug;
+  at: Millis;
+  local: string;
+  zone: string;
+  text: string;
+  actions: string[];
+}
+
+export interface UpcomingAnswer {
+  firings: UpcomingFiring[];
+}
+
+export interface HeldFiring {
+  firingId: string;
+  rev: string;
+}
+
+export interface HeldRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  held: HeldFiring[];
 }
 
 export interface AccountsQuery {
@@ -3573,6 +3718,7 @@ export type CardRecord =
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
   | (CardFields & { kind: "mandate"; body: MandateCard })
   | (CardFields & { kind: "view"; body: ViewCard })
+  | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -3865,6 +4011,7 @@ export interface ReceivedTypes {
   "MandateOffer": MandateOffer;
   "MandateCard": MandateCard;
   "ViewCard": ViewCard;
+  "ReminderCard": ReminderCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "SignedPairing": SignedPairing;
@@ -3976,6 +4123,20 @@ export interface ReceivedTypes {
   "RecordHistoryQuery": RecordHistoryQuery;
   "AutomationPutRequest": AutomationPutRequest;
   "AutomationStateRequest": AutomationStateRequest;
+  "CostLine": CostLine;
+  "AutomationSheet": AutomationSheet;
+  "AutomationLast": AutomationLast;
+  "AutomationView": AutomationView;
+  "AutomationsAnswer": AutomationsAnswer;
+  "AutomationPutAnswer": AutomationPutAnswer;
+  "ReminderRequest": ReminderRequest;
+  "ReminderAnswer": ReminderAnswer;
+  "ReminderStateRequest": ReminderStateRequest;
+  "UpcomingQuery": UpcomingQuery;
+  "UpcomingFiring": UpcomingFiring;
+  "UpcomingAnswer": UpcomingAnswer;
+  "HeldFiring": HeldFiring;
+  "HeldRequest": HeldRequest;
   "AccountsQuery": AccountsQuery;
   "ConnectionStep": ConnectionStep;
   "ConnectionDeadline": ConnectionDeadline;

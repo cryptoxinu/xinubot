@@ -21,7 +21,8 @@
         "notice",
         "model_picker",
         "mandate",
-        "view"
+        "view",
+        "reminder"
       ]
     },
     "CardState": {
@@ -556,6 +557,26 @@
         "rev": { "type": "integer", "minimum": 1 },
         "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
       }
+    },
+    "ReminderCard": {
+      "description": "A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "firingId", "text", "dueAt"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "firingId": { "description": "rem:<bot>/<slug>:<trigger key>", "type": "string", "maxLength": 300 },
+        "text": { "type": "string", "maxLength": 500 },
+        "dueAt": { "$ref": "common.json#/$defs/Millis" },
+        "late": { "description": "It comes later than it was due.", "type": "boolean" },
+        "every": { "description": "How often it comes, in words.", "type": "string", "maxLength": 200 },
+        "source": {
+          "description": "What was being read when a bot made it.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   },
   "cards": {
@@ -575,6 +596,7 @@
     "notice": { "$ref": "#/$defs/NoticeCard" },
     "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
     "mandate": { "$ref": "#/$defs/MandateCard" },
-    "view": { "$ref": "#/$defs/ViewCard" }
+    "view": { "$ref": "#/$defs/ViewCard" },
+    "reminder": { "$ref": "#/$defs/ReminderCard" }
   }
 }

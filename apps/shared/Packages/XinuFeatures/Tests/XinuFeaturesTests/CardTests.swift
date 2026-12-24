@@ -31,6 +31,7 @@ import XinuSync
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
+  @Test func reminder() { #expect(check(ReminderModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
     let card = samples.card(.unknown("hologram", .object(["title": .string("Approve")])))
@@ -46,6 +47,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
+      .reminder,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -131,5 +133,26 @@ import XinuSync
       LocalTime.range(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
         .contains(":25"))
     #expect(LocalTime.range(.string("soon"), .null).isEmpty)
+  }
+}
+
+@MainActor @Suite struct Reminders {
+  private let samples = Samples()
+
+  @Test func everyAnswerNamesItsFiring() throws {
+    let model = try ReminderModule.model(samples.card(Samples.reminder("Call")))
+    let actions = ReminderModule.actions(model, CardStatus())
+    #expect(
+      actions.map(\.id) == ["done", "snooze_10m", "snooze_1h", "snooze_tomorrow", "edit"])
+    for action in actions.dropLast() {
+      guard case .queue(let mutation) = action.effect else { return #expect(Bool(false)) }
+      #expect(mutation.route == "POST /reminders/sage/remind-1/state")
+      #expect(mutation.body["firingId"] == .string("sage/remind-1:t:1"))
+    }
+  }
+
+  @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
+    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }

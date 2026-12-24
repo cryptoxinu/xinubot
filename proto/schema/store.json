@@ -147,6 +147,7 @@
             "notice",
             "model_picker",
             "mandate",
+            "reminder",
             "view"
           ],
           "mark": "metadata"
@@ -1110,7 +1111,7 @@
         "priority": { "type": "text", "values": ["low", "normal", "high"], "mark": "metadata" },
         "provenance": {
           "type": "text",
-          "values": ["user", "bot", "template", "imported"],
+          "values": ["user", "bot", "template", "imported", "system"],
           "mark": "metadata"
         },
         "unread_count": { "type": "integer", "mark": "metadata" },
@@ -1118,7 +1119,20 @@
         "budget_hits": { "type": "integer", "mark": "metadata" },
         "holds": { "type": "json", "mark": "metadata" },
         "next_due_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "next_key": { "type": "text", "optional": true, "mark": "metadata" },
+        "zone": { "type": "text", "optional": true, "mark": "metadata" },
         "mandate_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "authority": { "type": "json", "optional": true, "mark": "metadata" },
+        "addresses": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "origin_thread": { "type": "text", "optional": true, "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "per_run_micro": { "type": "integer", "mark": "metadata" },
+        "per_day_micro": { "type": "integer", "mark": "metadata" },
+        "results": { "type": "integer", "mark": "metadata" },
+        "told_digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "offer_after": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },
@@ -1146,7 +1160,11 @@
         "folded_into": { "type": "text", "optional": true, "mark": "metadata" },
         "run_id": { "type": "text", "optional": true, "mark": "metadata" },
         "event_blob": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "labels": { "type": "json", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
@@ -1161,6 +1179,21 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "unique": [["dedupe_key"]]
+    },
+    "attention_log": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "optional": true, "mark": "metadata" },
+        "space": { "type": "text", "optional": true, "mark": "metadata" },
+        "kind": { "type": "text", "mark": "metadata" },
+        "asked": { "type": "text", "values": ["row", "card", "notify", "urgent"], "mark": "metadata" },
+        "channel": { "type": "text", "values": ["row", "card", "notify", "urgent"], "mark": "metadata" },
+        "until": { "type": "integer", "optional": true, "mark": "metadata" },
+        "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     },
     "system_jobs": {
       "columns": {

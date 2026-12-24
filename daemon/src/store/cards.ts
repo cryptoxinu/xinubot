@@ -38,6 +38,7 @@ const ENGINE_ONLY: readonly CardKind[] = [
   'grant_renewal',
   'notice',
   'mandate',
+  'reminder',
 ];
 
 interface Check {
@@ -61,6 +62,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   notice: valid.validateNoticeCard,
   model_picker: valid.validateModelPickerCard,
   mandate: valid.validateMandateCard,
+  reminder: valid.validateReminderCard,
   view: valid.validateViewCard,
 };
 

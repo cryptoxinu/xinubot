@@ -1407,7 +1407,7 @@ public struct Roster: Codable, Sendable, Equatable {
   }
 }
 
-/// cause: owner, budget, restore, unread, failures or account:<id>.
+/// cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named.
 public struct AutomationHold: Codable, Sendable, Equatable {
   public var cause: String
   public var since: Millis

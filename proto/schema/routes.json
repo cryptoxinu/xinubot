@@ -1072,6 +1072,219 @@
         "state": { "type": "string", "enum": ["pause", "disable"] }
       }
     },
+    "CostLine": {
+      "description": "What an automation costs, worked out by code (R-166).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "runsPerMonth", "modelRunsPerMonthMax", "monthMicroMax", "words"],
+      "properties": {
+        "form": { "type": "string", "enum": ["code", "check", "model"] },
+        "runsPerMonth": { "type": "integer", "minimum": 0 },
+        "modelRunsPerMonthMax": { "type": "integer", "minimum": 0 },
+        "monthMicroMax": { "type": "integer", "minimum": 0 },
+        "words": { "type": "string" }
+      }
+    },
+    "AutomationSheet": {
+      "description": "One version with everything that a signature on it allows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "automation", "cost", "when", "next", "addresses", "text"],
+      "properties": {
+        "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
+        "automation": { "description": "The automation.json.", "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 },
+        "cost": { "$ref": "#/$defs/CostLine" },
+        "when": { "description": "When it runs, in words.", "type": "string" },
+        "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
+        "addresses": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
+        "text": { "description": "All of it in words, as the owner reads it before signing.", "type": "string" }
+      }
+    },
+    "AutomationLast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "state"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "type": "string" },
+        "reason": { "type": "string" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "standIns": {
+          "description": "Who worked in the place of the chosen model, and why.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "AutomationView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bot",
+        "slug",
+        "name",
+        "space",
+        "version",
+        "enabled",
+        "holds",
+        "provenance",
+        "priority",
+        "notify",
+        "form",
+        "cost",
+        "when",
+        "next",
+        "unread"
+      ],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "approvedVersion": { "type": "integer", "minimum": 0 },
+        "enabled": { "type": "boolean" },
+        "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } },
+        "holdWords": { "description": "Why it stands still, one line for each hold.", "type": "array", "items": { "type": "string" } },
+        "provenance": { "type": "string" },
+        "priority": { "type": "string" },
+        "notify": { "type": "string" },
+        "form": { "type": "string", "enum": ["code", "check", "model"] },
+        "cost": { "$ref": "#/$defs/CostLine" },
+        "when": { "type": "string" },
+        "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
+        "unread": { "type": "integer", "minimum": 0 },
+        "why": {
+          "description": "Why it may run: free, full_access, mandate or signed.",
+          "type": "string"
+        },
+        "waitsFor": { "description": "The limit that a firing waits for, in words.", "type": "string" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "last": { "$ref": "#/$defs/AutomationLast" },
+        "waiting": { "description": "A version that waits for a signature.", "$ref": "#/$defs/AutomationSheet" },
+        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" }
+      }
+    },
+    "AutomationsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["automations"],
+      "properties": {
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/AutomationView" }, "maxItems": 2000 }
+      }
+    },
+    "AutomationPutAnswer": {
+      "description": "free: it runs. Without it a version waits, and ref is what to sign.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["free", "ref"],
+      "properties": {
+        "free": { "type": "boolean" },
+        "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
+        "proposalId": { "type": "string" }
+      }
+    },
+    "ReminderRequest": {
+      "description": "at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "bot", "text"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "text": { "type": "string", "maxLength": 500 },
+        "at": { "type": "string", "maxLength": 40 },
+        "every": { "type": "string", "maxLength": 300 },
+        "tz": { "type": "string", "maxLength": 64 },
+        "until": { "type": "string", "maxLength": 40 },
+        "unless": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 },
+        "nag": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 },
+        "doneWhen": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 },
+        "last": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 }
+      }
+    },
+    "ReminderAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "line"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "line": { "description": "The day, the time and the zone in words.", "type": "string" },
+        "nextAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ReminderStateRequest": {
+      "description": "until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": { "type": "string", "enum": ["done", "snooze", "edit", "remove", "undo"] },
+        "firingId": { "type": "string", "maxLength": 300 },
+        "until": { "type": "string", "maxLength": 40 },
+        "text": { "type": "string", "maxLength": 500 },
+        "at": { "type": "string", "maxLength": 40 },
+        "every": { "type": "string", "maxLength": 300 },
+        "tz": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "UpcomingQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "days": { "type": "integer", "minimum": 1, "maximum": 60 }
+      }
+    },
+    "UpcomingFiring": {
+      "description": "A firing that a device may hold. rev changes with the text and the time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firingId", "rev", "bot", "slug", "at", "local", "zone", "text", "actions"],
+      "properties": {
+        "firingId": { "type": "string", "maxLength": 300 },
+        "rev": { "type": "string", "maxLength": 64 },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "local": { "description": "What a clock shows then, as 2027-03-14T09:00.", "type": "string", "maxLength": 16 },
+        "zone": { "description": "The rule: owner, or the name of a zone.", "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 500 },
+        "actions": { "type": "array", "items": { "type": "string" }, "maxItems": 4 }
+      }
+    },
+    "UpcomingAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firings"],
+      "properties": { "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 } }
+    },
+    "HeldFiring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firingId", "rev"],
+      "properties": {
+        "firingId": { "type": "string", "maxLength": 300 },
+        "rev": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "HeldRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "deviceId", "held"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "held": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/HeldFiring" }
+        }
+      }
+    },
     "AccountsQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -2128,12 +2341,16 @@
       "query": { "$ref": "#/$defs/RecordHistoryQuery" },
       "response": { "x-json": true }
     },
-    "GET /automations": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /automations": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/AutomationsAnswer" }
+    },
     "PUT /automations/{bot}/{slug}": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/AutomationPutRequest" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/AutomationPutAnswer" }
     },
     "POST /automations/{bot}/{slug}/state": {
       "auth": "device",
@@ -2152,6 +2369,30 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /reminders": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ReminderRequest" },
+      "response": { "$ref": "#/$defs/ReminderAnswer" }
+    },
+    "POST /reminders/{bot}/{slug}/state": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ReminderStateRequest" },
+      "response": { "$ref": "#/$defs/ReminderAnswer" }
+    },
+    "GET /reminders/upcoming": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/UpcomingQuery" },
+      "response": { "$ref": "#/$defs/UpcomingAnswer" }
+    },
+    "POST /reminders/held": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
     },
     "GET /accounts": {

@@ -180,12 +180,14 @@
       "labels": [],
       "operations": {
         "list": { "effect": "read" },
+        "guide": { "effect": "read" },
         "test_gate": { "effect": "read", "labels": ["untrusted"] },
+        "remind": { "effect": "internal_write" },
         "disable": { "effect": "internal_write" },
         "run_now": { "effect": "internal_write" },
-        "create": { "effect": "external_effect", "floor": "always" },
-        "update": { "effect": "external_effect", "floor": "always" },
-        "enable": { "effect": "external_effect", "floor": "always" }
+        "create": { "effect": "external_effect", "floor": "unless the automation is free" },
+        "update": { "effect": "external_effect", "floor": "unless the automation is free" },
+        "enable": { "effect": "external_effect", "floor": "unless the automation is free" }
       }
     },
     "mandate": {

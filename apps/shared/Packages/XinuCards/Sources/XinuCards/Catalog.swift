@@ -161,6 +161,7 @@ public final class Catalog {
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
       [.engine]
     case .mandate: [.engine]
+    case .reminder: [.engine]
     case .view: [.bot, .engine]
     case .unknown: []
     }

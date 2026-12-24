@@ -121,9 +121,10 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
 | `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
 | `tasks` | `id`, `space`, `title`, `body`, `state` (open, claimed, done, cancelled), `origin`, `labels` (json), `spaces` (json: every space that contributed), `mode` (the strictest mode of the senders), `root_run_id?`, `from_bot?`, `to_bot?`, `claimed_by?`, `lease_until?`, `thread_id?` |
-| `automations` | `bot`, `slug`, `file_sha`, `version`, `approved_version?`, `approved_digest?`, `enabled`, `priority`, `provenance` (user, bot, template, imported), `unread_count`, `failure_count`, `budget_hits`, `holds` (json: `{cause, since}`, with the causes `owner`, `account:<id>`, `budget`, `restore`, `unread`, `failures`), `next_due_at?`, `mandate_id?`. It fires only when the present digest equals `approved_digest`, `enabled` is set, `holds` is empty and its bot is not archived (R-120) |
-| `occurrences` | `id`, `bot`, `automation`, `trigger_key`, `due_at`, `state` (due, gated_out, running, done, nothing_to_do, failed, skipped, coalesced), `folded_into?` (set when `coalesced`), `run_id?`, `event_blob?` (what the trigger carried, with its labels); unique (`bot`, `automation`, `trigger_key`) |
+| `automations` | `bot`, `slug`, `file_sha`, `version`, `approved_version?`, `approved_digest?`, `enabled`, `priority`, `provenance` (user, bot, template, imported, system), `unread_count`, `failure_count`, `budget_hits`, `holds` (json: `{cause, since}`, with the causes `owner`, `account:<id>`, `budget`, `restore`, `unread`, `failures`, `mandate`, `check_failed`, `model`; the list is open), `next_due_at?`, `next_key?` (the key of that firing), `zone?` (in which it was worked out), `mandate_id?`, `authority?` (json: why the version may run), `addresses` (json: each fixed address with the source that gave it), `labels` (json, of the run that proposed it), `thread_id?` (where its runs are), `origin_thread?` (where it was asked for), `space`, `per_run_micro`, `per_day_micro`, `results` (delivered, for `stopAfterResults`), `told_digest?`, `offer_after?`. It fires only when the present digest equals `approved_digest`, `enabled` is set, `holds` is empty and its bot is not archived (R-120) |
+| `occurrences` | `id`, `bot`, `automation`, `trigger_key`, `due_at`, `state` (due, gated_out, running, done, nothing_to_do, failed, skipped, coalesced), `folded_into?` (set when `coalesced`), `run_id?`, `event_blob?` (what the trigger carried, with its labels), `reason?` (a code), `started_at?`, `ended_at?`, `labels?` (json); unique (`bot`, `automation`, `trigger_key`) |
 | `deliveries` | `occurrence_id`, `card_id`, `dedupe_key` (unique), `delivered_at?`, `seen_at?` |
+| `attention_log` | `id`, `item_id`, `bot?`, `space?`, `kind`, `asked` (row, card, notify, urgent), `channel` (the same), `until?`, `reason?`. One row for each decision of `Attention.offer`: ids and codes, no text, kept 30 days |
 | `system_jobs` | `name`, `schedule`, `next_due_at`, `last_run_at?`, `last_result?`, `failure_count` |
 | `collections` | `space`, `slug`, `schema` (json: fields, `key[]`, `protected[]`, writers), `views` (json) |
 | `records` | `id`, `space`, `collection`, `data` (json), `rev`, `origin`, `labels` (json), `updated_by_run?`, `deleted_at?` |
@@ -220,7 +221,7 @@ revoked, since its signature no longer checks.
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `.hint`, `.plain`, `vault_takes.said`, `vault_files.stand_in`, `.kept` |
 | Model choices | `model_changes.steps` |
-| Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| Work | `automations.addresses`, `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |
 
 ## 3. Events
@@ -352,11 +353,15 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /wiki/{space}/pages` | Start a page by its `name` alone; code decides the kind (R-512, section 13.23). A title or alias in use answers `conflict`. The switch is the policy item `wiki.<space>`, a line or a page is forgotten with `/memory/forget`, and those or a source purged with `/memory/purge` |
 | `POST /wiki/{space}/sources`, `PUT /wiki/{space}/pages/{id}/lines/{line}` | From L38b. The owner adds a text file (by blob) or an address, which L16 fetches once, and names its pages, or puts an added source on more pages by its id; the first route also lists the added sources that are on no page, and the source route gives the whole stored text; the owner corrects a line, with the page's `rev`, and an old one answers `conflict` |
 | `POST /records/{id}/undo`, `GET /records/{id}/history` | Restore the previous revision; the list of a record's changes (R-125) |
-| `GET /automations` | List automations with their last results |
-| `PUT /automations/{bot}/{slug}` | Write a new version. It does not run until it is approved |
+| `GET /automations` | List automations with their sheet, form, cost line, holds, next times and last results |
+| `PUT /automations/{bot}/{slug}` | Write a new version. A free one is in force at once; any other waits as a proposal and does not run until it is approved |
 | `POST /automations/{bot}/{slug}/state` | `pause` (adds the hold `owner`) or `disable`; an ordinary device request |
 | `POST /automations/enable` **K** | Approve and enable one or more automations with one signature that names each version and digest: a new version, a recipe's automations, or ones to start again. With `purpose: 'enable'` it ends the holds `owner`, `budget`, `failures` and `restore`; with `purpose: 'restore'`, from the sheet after a restore, it ends `restore` alone and changes nothing else (R-132). `account:<id>` ends when that connection works again, and `unread` when the owner opens the automation's thread or card, both without a signature (R-120) |
 | `POST /automations/{bot}/{slug}/run` | Run the approved version now, under the same check as a firing: approved digest, no hold |
+| `POST /reminders` | `{bot, text, at?, every?, tz?, until?, space?}`. A reminder in the owner's own words, with no model call. Needs only the device |
+| `POST /reminders/{bot}/{slug}/state` | `done`, `snooze` (`until`: 10m, 1h, tomorrow, or a time), `edit`, `remove` or `undo`. Needs only the device |
+| `GET /reminders/upcoming` | The firings a device may hold for the time the host cannot be reached: `firingId`, `rev`, the instant, the text |
+| `POST /reminders/held` | What a device holds now. The daemon sends no push for a firing that a device speaks itself |
 | `GET /accounts`, `POST /accounts`, `DELETE /accounts/{id}` | List connections as `ConnectionView` (section 7) and the services that can be connected (`choices=<account id>` adds what the owner may list for one account); add one (`service`, space, label; for a suite its `parts`, or `suite` to add one part; for a server added by address or by a plug-in its `definition`), which starts as `needs_sign_in`; remove one: access is ended at the service where it allows, then the stored secret is deleted; removing one part of a suite keeps the suite's secret (R-098) |
 | `POST /accounts/{id}/oauth/start`, `/oauth/finish`, `/reauth` **T** | Sign in to an account. The consent screen runs in the system browser session of either app; the daemon keeps the PKCE verifier and exchanges the code (R-065). The app reserves its loopback port or link first and names it in `start` as `redirect`: `{kind: 'app_scheme'}` or `{kind: 'loopback', port}`. For a sign-in by code, `start` answers the code to show. `finish` takes `{state, code, iss?}`, `{state, error}` or `{choiceId, choice}` and answers `connected`, or `pending_identity` with a fresh `choiceId`, `why` (`space`, `other_account`) and the choices `move`, `keep` and `cancel` (R-110). `state` is spent by the first `finish`; `choiceId` works once, for a choice only. `/reauth` takes `mode` (`check`, `sign_in`); a guide's check goes the same way |
 | `POST /accounts/{id}/pause` | Pause a connection or one part of a suite. An ordinary device request, also from a `cli` device; no signature; takes effect at once: the connector is stopped before the answer and running calls are cancelled. A mail or Slack send cut off without an answer is `unconfirmed`; a text already in the helper keeps its result. Resume is a signed policy change for that row alone, never sends again, and is the only thing that clears the flag (R-110) |
@@ -447,6 +452,7 @@ frame, without actions; that is never an error (entry 347).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `mandate` | `offers` (`MandateOffer[]`: the sheet to sign, its terms, `baseRevision`, what changes and what bounds it, all written by code), `dueAt?`. It takes the place of `grant_renewal` | engine | sign (every sheet once), edit, not now |
 | `grant_renewal` | no new ones since `mandate`. The new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
+| `reminder` | `bot`, `slug`, `firingId`, `text`, `dueAt`, `late?` (it came after its time), `every?` (the rule in words), `source?` (what a bot was reading when it made it) | engine | done, snooze, edit, through `POST /reminders/{bot}/{slug}/state` |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `undo_all`, `keep`, `raise`, `open` | engine | those listed; `ack` always. The notice `files_changed` keeps `undo` and `undo_all` after its "OK", for as long as the versions are kept, and it counts in no badge (L42a) |
 | `model_picker` | `role` (talk, write_out, background, vision), `scope` (the place that is chosen for), `title`, `current` (which model answers now, and why), `options[]` (`{ref, label}`, only what the space may use), `actions[]` from `set` and `change_for_everyone`, `wish?` (the one of the options that the owner has named, marked), `change?` (a change for everyone that waits for a yes: `id`, `digest`, `lines[]`, one for each bot) | engine; for a bot through `send_card.model`, which gives only the wish and no text of the card | `{action: 'set', ref}`; `{action: 'change_for_everyone', ref}`, which shows the change on the same card; `{action: 'change_for_everyone'}` on a card with `change`, the yes. The owner can also say it in the talk (L40, R-148) |
 | `view` | `viewId`, `rev`, `page?` (there is more behind the card). The view is read with `GET /views/{id}`. The `fallback` of the card is the title and the lead in words | bot, engine | the view's own through `POST /views/{id}/act`; `undo_change` with `rev`: the body before the bot's last change is the next revision; `keep` (L90b) |
@@ -494,7 +500,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
-| `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
+| `schedule` | deferred | read: `list`, `guide`, `test_gate`. internal_write: `remind`, `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor unless the automation is free: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mandate` | deferred | read: `status`. internal_write: `propose`, which only stages a sheet for the owner to sign | none | L42 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
@@ -964,7 +970,7 @@ and the owner makes the click (R-105).
 | `bots/<bot>/corrections.md` | Markdown, one line each | how the owner wants this bot to work, newest last; each line names its space and source |
 | `bots/<bot>/notes/*.md`, `journal/YYYY-MM-DD.md` | Markdown | a note names its `space` in front matter and is indexed; the journal is the dated observation log, each line marked with its space |
 | `bots/<bot>/skills/<name>/SKILL.md` | Agent Skills | `name`, `description`; Xinu settings under `metadata` with an `xinu-` prefix |
-| `bots/<bot>/automations/<slug>/automation.json` | JSON | `name`, `slug`, `prompt` or `script`, `trigger`, `gate?`, `delivery` (includes the space; `notify` is one of the values of the L19 brief, `brief` among them, which hands the result to the morning card), `brief?` (true: this automation is the morning card), `tools`, `budget`, `model`, `missed` (run_once, skip), `priority` (low, normal, high), `stopAfterResults?` (a count), `expiresAt?`, `provenance`. Its digest covers the file, its script, the bot's tools and mode, and the `binding` of each account it names. The lane L19 brief gives the full shapes. The readable run log is kept outside git under `logs/automations/` |
+| `bots/<bot>/automations/<slug>/automation.json` | JSON | `name`, `slug`, exactly one of `prompt`, `script`, `job` (`runner`, `params`) and `task`, `why?` (a prompt with no gate says why a model each time), `script.reads?` (whole addresses that the daemon fetches), `trigger`, `gate?`, `delivery` (includes the space; `notify` is one of the values of the L19 brief, `brief` among them, which hands the result to the morning card), `brief?` (true: this automation is the morning card), `tools`, `budget`, `model`, `missed` (run_once, skip), `priority` (low, normal, high), `stopAfterResults?` (a count), `expiresAt?`, `provenance`. Its digest covers the file, its script, the bot's tools and mode, and the `binding` of each account it names. The lane L19 brief gives the full shapes. The readable run log is kept outside git under `logs/automations/` |
 | `rules/rules.yaml`, `rules/grants.yaml` | YAML | a readable copy of policy; edits become pending changes |
 
 An edit made on disk outside the app is a proposal of kind `home_edit` and takes effect when the owner accepts it
@@ -1177,14 +1183,12 @@ grant made in Settings through `/policy/pending` is gone; the page there adds a 
 
 ### 13.2 L19a, reminders and code first (R-165 to R-168)
 
+L19a is merged: the card `reminder`, the routes `/reminders`, the operations of `schedule` and the columns stand in sections
+2 to 7 and 10. What is left here:
+
 | Kind | Name | Holds |
 |---|---|---|
-| card | `reminder` | text, `dueAt`, `late?`, `every?`, `source?`; created by `engine`; owner actions done, snooze, edit |
-| routes | `/reminders` | `POST /reminders` `{bot, text, at?, every?, tz?, until?}`; `POST /reminders/{bot}/{slug}/state` with `done`, `snooze`, `edit`, `remove`, `undo`. Device only |
-| tool | `schedule` | read: `guide`. internal_write: `remind`. `create`, `update` and `enable` are internal writes for an automation that is free |
-| file | `automation.json` | exactly one of `prompt`, `script` and `job` (`runner`, `params`); `why?`; `script.reads?`, whole addresses the daemon fetches; `provenance` gains `system` |
 | policy item | `reminders.store` | `xinu` or `apple` |
-| route | `GET /automations` | each row gains its form (`code`, `check`, `model`) and its cost line |
 
 ### 13.3 Defaults that change with them
 

@@ -529,7 +529,7 @@
       }
     },
     "AutomationHold": {
-      "description": "cause: owner, budget, restore, unread, failures or account:<id>.",
+      "description": "cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named.",
       "type": "object",
       "additionalProperties": false,
       "required": ["cause", "since"],

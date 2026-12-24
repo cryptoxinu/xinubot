@@ -1556,7 +1556,7 @@ export interface Roster {
   hidden: Slug[];
 }
 
-/** cause: owner, budget, restore, unread, failures or account:<id>. */
+/** cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named. */
 export interface AutomationHold {
   cause: string;
   since: Millis;
@@ -1790,7 +1790,7 @@ export interface MandateChanged {
   notAfter: Millis;
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "view";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "view" | "reminder";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2105,6 +2105,18 @@ export interface ViewCard {
   viewId: ViewId;
   rev: number;
   page?: boolean;
+}
+
+/** A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId. */
+export interface ReminderCard {
+  bot: Slug;
+  slug: Slug;
+  firingId: string;
+  text: string;
+  dueAt: Millis;
+  late?: boolean;
+  every?: string;
+  source?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -2773,6 +2785,139 @@ export interface AutomationPutRequest {
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable";
+}
+
+/** What an automation costs, worked out by code (R-166). */
+export interface CostLine {
+  form: "code" | "check" | "model";
+  runsPerMonth: number;
+  modelRunsPerMonthMax: number;
+  monthMicroMax: number;
+  words: string;
+}
+
+/** One version with everything that a signature on it allows. */
+export interface AutomationSheet {
+  ref: AutomationRef;
+  automation: JsonObject;
+  cost: CostLine;
+  when: string;
+  next: Millis[];
+  addresses: string[];
+  text: string;
+}
+
+export interface AutomationLast {
+  at: Millis;
+  state: string;
+  reason?: string;
+  runId?: RunId;
+  standIns?: string[];
+}
+
+export interface AutomationView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  space: Slug;
+  version: number;
+  approvedVersion?: number;
+  enabled: boolean;
+  holds: AutomationHold[];
+  holdWords?: string[];
+  provenance: string;
+  priority: string;
+  notify: string;
+  form: "code" | "check" | "model";
+  cost: CostLine;
+  when: string;
+  next: Millis[];
+  unread: number;
+  why?: string;
+  waitsFor?: string;
+  threadId?: ThreadId;
+  last?: AutomationLast;
+  waiting?: AutomationSheet;
+  again?: AutomationSheet;
+}
+
+export interface AutomationsAnswer {
+  automations: AutomationView[];
+}
+
+/** free: it runs. Without it a version waits, and ref is what to sign. */
+export interface AutomationPutAnswer {
+  free: boolean;
+  ref: AutomationRef;
+  proposalId?: string;
+}
+
+/** at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule. */
+export interface ReminderRequest {
+  clientOpId: ClientOpId;
+  bot: Slug;
+  space?: Slug;
+  text: string;
+  at?: string;
+  every?: string;
+  tz?: string;
+  until?: string;
+  unless?: Json;
+  nag?: Json;
+  doneWhen?: Json;
+  last?: Json;
+}
+
+export interface ReminderAnswer {
+  bot: Slug;
+  slug: Slug;
+  line: string;
+  nextAt?: Millis;
+}
+
+/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. */
+export interface ReminderStateRequest {
+  clientOpId: ClientOpId;
+  state: "done" | "snooze" | "edit" | "remove" | "undo";
+  firingId?: string;
+  until?: string;
+  text?: string;
+  at?: string;
+  every?: string;
+  tz?: string;
+}
+
+export interface UpcomingQuery {
+  limit?: number;
+  days?: number;
+}
+
+/** A firing that a device may hold. rev changes with the text and the time. */
+export interface UpcomingFiring {
+  firingId: string;
+  rev: string;
+  bot: Slug;
+  slug: Slug;
+  at: Millis;
+  local: string;
+  zone: string;
+  text: string;
+  actions: string[];
+}
+
+export interface UpcomingAnswer {
+  firings: UpcomingFiring[];
+}
+
+export interface HeldFiring {
+  firingId: string;
+  rev: string;
+}
+
+export interface HeldRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  held: HeldFiring[];
 }
 
 export interface AccountsQuery {
@@ -4073,7 +4218,8 @@ export type CardRecord =
   | (CardFields & { kind: "notice"; body: NoticeCard })
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
   | (CardFields & { kind: "mandate"; body: MandateCard })
-  | (CardFields & { kind: "view"; body: ViewCard });
+  | (CardFields & { kind: "view"; body: ViewCard })
+  | (CardFields & { kind: "reminder"; body: ReminderCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -4230,6 +4376,10 @@ export const ROUTES = {
   "POST /automations/{bot}/{slug}/state": {"method":"POST","path":"/automations/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/enable": {"method":"POST","path":"/automations/enable","auth":"device","approvalKey":["automation"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /automations/{bot}/{slug}/run": {"method":"POST","path":"/automations/{bot}/{slug}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /reminders": {"method":"POST","path":"/reminders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
