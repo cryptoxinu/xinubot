@@ -145,10 +145,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["after", "epoch"],
-      "properties": {
-        "after": { "type": "integer", "minimum": 0 },
-        "epoch": { "type": "integer", "minimum": 0 }
-      }
+      "properties": { "after": { "type": "integer", "minimum": 0 }, "epoch": { "type": "integer", "minimum": 0 } }
     },
     "SyncPage": {
       "type": "object",
@@ -167,11 +164,7 @@
       "additionalProperties": false,
       "required": ["entries"],
       "properties": {
-        "entries": {
-          "type": "array",
-          "items": { "$ref": "signing.json#/$defs/ClientEntry" },
-          "maxItems": 10000
-        }
+        "entries": { "type": "array", "items": { "$ref": "signing.json#/$defs/ClientEntry" }, "maxItems": 10000 }
       }
     },
     "LedgerAnswer": {
@@ -203,10 +196,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["baseRev", "value"],
-      "properties": {
-        "baseRev": { "type": "integer", "minimum": 0 },
-        "value": { "x-json": true, "x-maxSize": 500000 }
-      }
+      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true, "x-maxSize": 500000 } }
     },
     "StatePutAnswer": {
       "type": "object",
@@ -338,11 +328,7 @@
       "required": ["clientOpId", "blocks"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "blocks": {
-          "type": "array",
-          "items": { "$ref": "entities.json#/$defs/MessageBlock" },
-          "maxItems": 100
-        },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 },
         "composerRev": { "type": "integer", "minimum": 0 }
       }
     },
@@ -439,11 +425,7 @@
       "required": ["clientOpId", "blocks"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "blocks": {
-          "type": "array",
-          "items": { "$ref": "entities.json#/$defs/MessageBlock" },
-          "maxItems": 100
-        }
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
       }
     },
     "CardAnswerRequest": {
@@ -451,10 +433,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "answer"],
-      "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "answer": { "x-json": true, "x-maxSize": 200000 }
-      }
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true, "x-maxSize": 200000 } }
     },
     "DeviceTime": {
       "type": "object",
@@ -536,10 +515,7 @@
     "AuditQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {
-        "after": { "type": "integer", "minimum": 0 },
-        "q": { "type": "string", "maxLength": 300 }
-      }
+      "properties": { "after": { "type": "integer", "minimum": 0 }, "q": { "type": "string", "maxLength": 300 } }
     },
     "AuditEntry": {
       "type": "object",
@@ -656,10 +632,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "archived"],
-      "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "archived": { "type": "boolean" }
-      }
+      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "archived": { "type": "boolean" } }
     },
     "ArchiveAnswer": {
       "type": "object",
@@ -697,11 +670,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["path", "text", "commit"],
-      "properties": {
-        "path": { "type": "string" },
-        "text": { "type": "string" },
-        "commit": { "type": "string" }
-      }
+      "properties": { "path": { "type": "string" }, "text": { "type": "string" }, "commit": { "type": "string" } }
     },
     "HomeHistoryQuery": {
       "type": "object",
@@ -852,11 +821,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "grants": {
-          "type": "array",
-          "items": { "$ref": "signing.json#/$defs/SignedAuthority" },
-          "maxItems": 50
-        }
+        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 50 }
       }
     },
     "MemorySearchQuery": {
@@ -945,10 +910,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["space"],
-      "properties": {
-        "space": { "$ref": "common.json#/$defs/Slug" },
-        "q": { "type": "string", "maxLength": 300 }
-      }
+      "properties": { "space": { "$ref": "common.json#/$defs/Slug" }, "q": { "type": "string", "maxLength": 300 } }
     },
     "EntityMergeRequest": {
       "type": "object",
@@ -980,10 +942,7 @@
     "TrackerQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {
-        "view": { "type": "string", "maxLength": 64 },
-        "after": { "type": "string", "maxLength": 128 }
-      }
+      "properties": { "view": { "type": "string", "maxLength": 64 }, "after": { "type": "string", "maxLength": 128 } }
     },
     "RecordUpsert": {
       "type": "object",
@@ -1024,10 +983,7 @@
     "WikiQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {
-        "kind": { "type": "string", "maxLength": 32 },
-        "q": { "type": "string", "maxLength": 300 }
-      }
+      "properties": { "kind": { "type": "string", "maxLength": 32 }, "q": { "type": "string", "maxLength": 300 } }
     },
     "WikiPageRequest": {
       "oneOf": [
@@ -1251,11 +1207,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "kind"],
-      "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "kind": { "type": "string" }
-      }
+      "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" } }
     },
     "AccountsAnswer": {
       "type": "object",
@@ -1297,14 +1249,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "port"],
-      "properties": {
-        "kind": { "const": "loopback" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
-      }
+      "properties": { "kind": { "const": "loopback" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
     },
-    "Redirect": {
-      "oneOf": [{ "$ref": "#/$defs/AppSchemeRedirect" }, { "$ref": "#/$defs/LoopbackRedirect" }]
-    },
+    "Redirect": { "oneOf": [{ "$ref": "#/$defs/AppSchemeRedirect" }, { "$ref": "#/$defs/LoopbackRedirect" }] },
     "OAuthStartRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -1507,10 +1454,7 @@
       "required": ["component", "state"],
       "properties": {
         "component": { "type": "string" },
-        "title": {
-          "type": "string",
-          "description": "Its name for the owner, for a component that the app may not know."
-        },
+        "title": { "type": "string", "description": "Its name for the owner, for a component that the app may not know." },
         "state": { "type": "string" },
         "detail": { "type": "string", "description": "One sentence for the owner." }
       }
@@ -1528,10 +1472,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["sha256", "size"],
-      "properties": {
-        "sha256": { "$ref": "common.json#/$defs/Sha256" },
-        "size": { "type": "integer", "minimum": 0 }
-      }
+      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
     },
     "PushRequest": {
       "type": "object",
@@ -1589,11 +1530,7 @@
       "required": ["threadId", "blocks"],
       "properties": {
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
-        "blocks": {
-          "type": "array",
-          "items": { "$ref": "entities.json#/$defs/MessageBlock" },
-          "maxItems": 100
-        }
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
       }
     },
     "VaultSaveAnswer": {
@@ -1621,9 +1558,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["devices"],
-      "properties": {
-        "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } }
-      }
+      "properties": { "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } } }
     },
     "EnrolRequest": {
       "type": "object",
@@ -1674,10 +1609,7 @@
       "required": ["part", "result", "at"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
-        "result": {
-          "type": "string",
-          "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced", "failed"]
-        },
+        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced", "failed"] },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "words": { "type": "string", "maxLength": 300 }
       }
@@ -1791,11 +1723,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "name": { "type": "string", "maxLength": 64 },
-        "members": {
-          "type": "array",
-          "items": { "$ref": "entities.json#/$defs/HouseMember" },
-          "maxItems": 500
-        }
+        "members": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseMember" }, "maxItems": 500 }
       }
     },
     "HouseSceneRequest": {
@@ -2096,16 +2024,8 @@
       "request": { "$ref": "#/$defs/ImportRequest" },
       "response": { "$ref": "#/$defs/ImportStarted" }
     },
-    "GET /imports/{id}": {
-      "auth": "device",
-      "mutation": false,
-      "response": { "$ref": "#/$defs/ImportAnswer" }
-    },
-    "GET /extensions": {
-      "auth": "device",
-      "mutation": false,
-      "response": { "$ref": "#/$defs/ExtensionsAnswer" }
-    },
+    "GET /imports/{id}": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/ImportAnswer" } },
+    "GET /extensions": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/ExtensionsAnswer" } },
     "DELETE /extensions/{id}": {
       "auth": "device",
       "mutation": true,
