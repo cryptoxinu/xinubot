@@ -6,6 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
+import type { KeptSignature } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { Repository } from './git/branch.ts';
 import { history, readCommit, writeCommit } from './git/commits.ts';
@@ -65,6 +66,8 @@ export interface HomeChange {
   proposalId?: string;
   /** A change id. */
   reverts?: string;
+  /** The owner has signed the text of the proposal, and these files are what it showed. */
+  signed?: KeptSignature;
 }
 export type Checked = { ok: true } | { ok: false; reason: string };
 export type Check = (path: string, text: string) => Checked;
@@ -74,6 +77,8 @@ export interface HomeView {
   read(path: string): string | null;
   /** The files below a folder, in order. */
   list(folder: string): string[];
+  /** The same with the id of what each holds, so that a reader knows without reading what has changed. */
+  files(folder: string): ReadonlyMap<string, string>;
 }
 export interface Rewritten {
   map: { oldCommit: string; newCommit: string }[];
@@ -205,6 +210,7 @@ export class Home implements HomeRepo {
         return blob === null ? null : objects.body(blob, 'blob').toString('utf8');
       },
       list: (folder) => [...filesUnder(objects, tree, folder.replace(/\/$/, '')).keys()].sort(),
+      files: (folder) => filesUnder(objects, tree, folder.replace(/\/$/, '')),
     };
   }
   read(path: string): Promise<string | null> {

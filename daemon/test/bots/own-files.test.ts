@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { BotRecipe, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
@@ -144,6 +145,61 @@ const proposes = (d: () => WholeDaemon, path: string, newText: () => string, bot
       reason: 'You asked',
     });
   },
+});
+
+const skillOf = (name: string, space: string, says: string): string =>
+  `---\nname: ${name}\ndescription: ${says}\n${space === '' ? '' : `metadata:\n  xinu-spaces: ${space}\n`}---\n${says}\n`;
+async function withSkills(b: Awaited<ReturnType<typeof botsStart>>): Promise<void> {
+  await b.made('ada', { spaces: ['work', 'personal'] });
+  for (const [name, space] of [
+    ['clinic', 'personal'],
+    ['clinic-loud', 'Personal'],
+    ['clinic-typo', 'privat'],
+    ['office', 'work'],
+    ['plain', ''],
+  ] as const) {
+    const says = name.startsWith('clinic') ? `CANARY ${name}.` : `Does ${name}.`;
+    await b.edit(`bots/ada/skills/${name}/SKILL.md`, skillOf(name, space, says));
+    await b.edit(`bots/ada/skills/${name}/more/steps.md`, `${says}\n`);
+  }
+}
+
+test('bot.read_skills: a skill of the other space is not there, with none of its files', async (t) => {
+  const b = await botsStart(t);
+  await withSkills(b);
+  const seen = async (space: string): Promise<string[]> => {
+    const w = await b.atWork({ thread: b.thread(space, 'ada') });
+    const { files } = (await b.result(w, 'read', {})).said as unknown as Files;
+    for (const path of ['skills/clinic-typo/SKILL.md', 'skills/clinic-typo/more/steps.md'])
+      await assert.rejects(b.result(w, 'read', { path }), codeIs('not_found'), path);
+    if (space === 'work')
+      for (const path of ['skills/clinic/SKILL.md', 'skills/clinic/more/steps.md'])
+        await assert.rejects(b.result(w, 'read', { path }), codeIs('not_found'), path);
+    await w.end();
+    return files.map((f) => f.path).filter((path) => path.startsWith('skills/'));
+  };
+  const both = (names: string[]) =>
+    names.flatMap((n) => [`skills/${n}/SKILL.md`, `skills/${n}/more/steps.md`]);
+  assert.deepEqual(await seen('work'), both(['office', 'plain']));
+  assert.deepEqual(await seen('personal'), both(['clinic-loud', 'clinic', 'plain']));
+});
+
+test('recipe.export_skills: a skill of the other space stays, and is counted', async (t) => {
+  const b = await botsStart(t);
+  await withSkills(b);
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  const said = await b.admin(w, 'export', { bot: 'ada' });
+  const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, said.path), 'utf8');
+  const { recipe } = readRecipe(JSON.parse(text));
+  assert.deepEqual(
+    recipe.skills.map((s) => [s.name, s.files.length]),
+    [
+      ['office', 2],
+      ['plain', 2],
+    ],
+  );
+  assert.ok(!/CANARY|clinic/.test(text));
+  assert.deepEqual(said.removed, [{ kind: 'other_space', count: 3 }]);
 });
 
 test('talk.change_how_you_write: a talk changes how the bot writes, and which mode it has', async (t) => {
