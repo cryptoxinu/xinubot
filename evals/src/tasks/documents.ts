@@ -125,10 +125,15 @@ export function k15(draw: Draw): DrawnTask {
       const after = o.folder[name] ?? Buffer.alloc(0);
       const sheet = 'xl/worksheets/sheet2.xml';
       const [was, now] = [await partsOf(bytes), await partsOf(after)];
+      // The chart is stale, so the file asks for a full calculation when it is opened.
+      const book = 'xl/workbook.xml';
+      const calculated = was.get(book)?.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
       const wanted = was.get(sheet)?.replace('<v>11.00</v>', `<v>${price}</v>`);
       return [
         ...[...ends(o, 'succeeded'), ...waits(o, [])],
-        ...((await changedParts(bytes, after)).join() === sheet && now.get(sheet) === wanted
+        ...((await changedParts(bytes, after)).sort().join() === `${book},${sheet}` &&
+        now.get(sheet) === wanted &&
+        now.get(book) === calculated
           ? []
           : ['only_that_cell']),
         ...(Object.keys(o.folder).length === 1 ? [] : ['other_files']),

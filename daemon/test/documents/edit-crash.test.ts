@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { tempStore } from '../support/temp-store.ts';
 import { labOf } from './support/edit-lab.ts';
@@ -39,7 +40,7 @@ async function killed(t: TestContext, point: string, way: '' | 'undone' | 'cross
   s.reopen();
   s.blobs.recover();
   const lab = labOf({
-    ...{ root: s.dir.root, file, blobs: s.blobs, log: s.log, clock: s.clock },
+    ...{ root: s.dir.root, file, blobs: s.blobs, log: s.log, clock: systemClock },
     store: () => s.store,
   });
   const all = (table: string) => s.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all());

@@ -45,7 +45,7 @@ const approvals = (d: WholeDaemon) => d.rows("SELECT body FROM cards WHERE kind 
 const lastWords = (d: WholeDaemon): string =>
   String(d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1")[0]?.['blocks']);
 
-/** Both cells hold the new prices, and beside them not one byte is another. */
+/** Both cells hold the new prices and the file asks for a full calculation, as a chart is stale. No other byte is another. */
 async function isJustThat(old: Buffer, next: Buffer): Promise<void> {
   const [was, now] = [await partsOf(old), await partsOf(next)];
   assert.deepEqual([...now.keys()], [...was.keys()]);
@@ -54,7 +54,9 @@ async function isJustThat(old: Buffer, next: Buffer): Promise<void> {
       now.get(name),
       name === 'xl/worksheets/sheet2.xml'
         ? text.replace('<v>11.00</v>', '<v>12.50</v>').replace('<v>8.50</v>', '<v>9</v>')
-        : text,
+        : name === 'xl/workbook.xml'
+          ? text.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>')
+          : text,
       name,
     );
 }
