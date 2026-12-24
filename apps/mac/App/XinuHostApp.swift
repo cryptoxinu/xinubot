@@ -77,6 +77,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     let model = assembly.model
     model.tell = { [weak self] in self?.show($0) }
     let center = NSWorkspace.shared.notificationCenter
+    async let _: Void = assembly.builds.judge()
     async let _: Void = {
       for await _ in center.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
         await model.look()

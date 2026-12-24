@@ -1,12 +1,16 @@
+import AppKit
 import DaemonHost
 import Foundation
 import HelperCore
+import Placer
 
 /// Puts the app together from its real parts. A lane that owns a namespace adds its handler here.
 struct Assembly {
   let model: HostModel
   /// Held for as long as the app runs.
   let offers: OfferService?
+  /// Changes the build, and judges one that was just put in place.
+  let builds: BuildSwitch
   let config: HostConfig
 
   /// What lies outside the app: the Keychain, the data folder and the Mac.
@@ -18,6 +22,9 @@ struct Assembly {
     var launchd: any Launchd = SystemLaunchd()
     /// Nil for a service without a name.
     var offerService: String?
+    var placer: any Placing = NoPlacer()
+    /// Ends this app, whose build is about to be another one.
+    var leave: @Sendable () async -> Void = {}
 
     init(vault: any SecretVault, storage: any StateStorage) {
       self.vault = vault
@@ -28,6 +35,11 @@ struct Assembly {
         vault: KeychainVault(service: config.hostId),
         storage: KeychainVault(service: "\(config.hostId).state"))
       offerService = config.offerService
+      placer =
+        PlacerClient(
+          service: config.placeService, requirement: config.place.requirement, clock: SystemClock())
+        ?? NoPlacer()
+      leave = { await MainActor.run { NSApp.terminate(nil) } }
     }
   }
 
@@ -56,12 +68,18 @@ struct Assembly {
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [:]
+    let desk = UpdateDesk(
+      .init(
+        state: state, placer: outside.placer, clock: clock, version: config.version,
+        bundleId: config.hostId, repository: config.repository,
+        staging: data.appending(path: "update/staging")))
     let service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),
         notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
         appVersion: config.version, posture: { monitor.postureRows() },
-        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers))
+        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
+        updates: desk))
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let plan = { @Sendable in
       LaunchPlan(
@@ -76,6 +94,11 @@ struct Assembly {
           StartGate.isDaemonOurs(
             path: path(bundle.bundleURL), files: files, config: config, code: code)
         }, notices: notices, labels: [config.agentLabel]))
+    builds = BuildSwitch(
+      core: core, placer: outside.placer, clock: clock, version: config.version,
+      leave: outside.leave)
+    let builds = builds
+    desk.changes { change in Task { await builds.make(change) } }
     model = HostModel(core: core, available: Set(handlers.keys))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,

@@ -40,6 +40,10 @@
 	<string>$(XINU_GROUP)</string>
 	<key>XinuOfferService</key>
 	<string>$(XINU_OFFER_SERVICE)</string>
+	<key>XinuPlaceId</key>
+	<string>$(XINU_PLACE_ID)</string>
+	<key>XinuRepository</key>
+	<string>$(XINU_REPOSITORY)</string>
 	<key>XinuTeam</key>
 	<string>$(XINU_TEAM)</string>
 </dict>
