@@ -24,6 +24,7 @@ import {
   refName,
   stateOf,
   textOf,
+  omit,
 } from './rows.ts';
 
 /** What the numbers of a view are worked out from by code (R-405). `Rules/Derive.swift` in XinuKit does the same. */
@@ -195,9 +196,6 @@ function time(rule: 'booked' | 'free_from' | 'nights' | 'days', rows: Row[]): Ou
   return { result: booked, unit: 'min', ...lacking(missing) };
 }
 
-const omit = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>
-  Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;
-
 const half = (n: number): number => Math.floor(n + 0.5);
 
 /** The columns that code fills: a share of a column, a sum of columns, a score by weights. */
@@ -273,6 +271,9 @@ function fillTable(t: TableBlock, blocks: readonly Block[], state: State): Table
 
 /** The dots and the tints of a calendar, and the points of a chart that is drawn from rows. */
 function fillFromRows(view: View, b: Block, state: State): Block {
+  const own = b.type === 'calendar' || b.type === 'chart' ? b.rows : undefined;
+  // What was drawn before its rows were left out still stands.
+  if (view.blocks.some((x) => x.id === own && x.type === 'left_out')) return b;
   if (b.type === 'calendar') {
     const rows = blockRows(view, b, state) ?? [];
     const dated = rows
@@ -315,6 +316,8 @@ function fillValue(
   const asked = omit(v, 'result', 'total', 'missing');
   const id = refName(v.of);
   const block = view.blocks.find((b) => b.id === id);
+  // What was worked out before its rows were left out still stands.
+  if (block?.type === 'left_out') return v;
   // A date range has its nights and days without a row.
   const range =
     block?.type === 'calendar' && (v.rule === 'nights' || v.rule === 'days') && block.from !== undefined;

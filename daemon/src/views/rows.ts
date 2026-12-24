@@ -154,3 +154,7 @@ export const keptRows = (rows: Row[], where: Filter | undefined, state: State): 
   where === undefined ? rows : rows.filter((r) => matches(r, where, state));
 
 export const refName = (of: RowsRef): string => of.block ?? of.source ?? '';
+
+/** The same object without some of its fields. */
+export const omit = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>
+  Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;

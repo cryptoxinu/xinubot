@@ -216,6 +216,41 @@ const DERIVED: { name: string; view: View; state?: State }[] = [
     state: { w_price: 0, w_quiet: 0, w_run: 0 },
   },
   ...fixtures.map((f) => ({ name: f.file, view: bareView(f.view) })),
+  {
+    name: 'what stood on rows that were left out',
+    view: viewOf([
+      {
+        type: 'left_out',
+        id: 'shops',
+        was: 'board',
+        why: 'not_yet',
+        text: 'The shops can’t be shown here yet.',
+      },
+      {
+        type: 'stat',
+        id: 'sum',
+        value: { rule: 'sum', of: { block: 'shops', field: 'cost' }, result: 12.5, unit: 'EUR' },
+      },
+      {
+        type: 'chart',
+        id: 'line',
+        kind: 'bars',
+        rows: 'shops',
+        by: 'shop',
+        x: ['A'],
+        series: [{ name: 'Cost', field: 'cost', values: [12.5] }],
+      },
+      {
+        type: 'calendar',
+        id: 'days',
+        kind: 'week',
+        from: '2027-03-08',
+        to: '2027-03-14',
+        rows: 'shops',
+        marks: ['2027-03-09'],
+      },
+    ]),
+  },
 ];
 
 const SORTS: { rows: JsonObject[]; by: string }[] = [

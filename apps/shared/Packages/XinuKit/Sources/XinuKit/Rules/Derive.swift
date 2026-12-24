@@ -300,6 +300,14 @@ extension Rules {
 
   /// The dots and the tints of a calendar, and the points of a chart that is drawn from rows.
   private static func fillFromRows(_ view: KitView, _ block: Block, _ state: KitState) -> Block {
+    let own: BlockId? =
+      switch block {
+      case .calendar(let b): b.rows
+      case .chart(let b): b.rows
+      default: nil
+      }
+    // What was drawn before its rows were left out still stands.
+    if case .leftOut = view.block(own) { return block }
     if case .calendar(var b) = block {
       let dated = (view.rows(of: block, state: state) ?? []).compactMap { row in
         row.day.map { (row: row, day: $0) }
@@ -337,9 +345,11 @@ extension Rules {
     guard case .worked(var w) = value, w.rule != nil, let of = w.of, of.source == nil else {
       return value
     }
+    let block = view.block(of.block)
+    // What was worked out before its rows were left out still stands.
+    if case .leftOut = block { return value }
     let asked = w.unit
     (w.result, w.total, w.missing) = (nil, nil, nil)
-    let block = view.block(of.block)
     var rows = block.flatMap { view.rows(of: $0, state: state) }
     // A date range has its nights and days without a row.
     if case .calendar(let b) = block, w.rule == .nights || w.rule == .days, let from = b.from {
