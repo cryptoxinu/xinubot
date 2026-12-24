@@ -73,7 +73,7 @@ Trial data only. No real account is connected.
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
 | L11 | Bots and spaces | done | | | | | | | | |
 | L40 | Model control | done | | | | | Tests of the lane through the whole daemon, 2026-12-24 | | | Choice for a message, talk, bot, space and everyone, in the talk and by the routes; one line when another model answers; use by sign-in and bot. Open: the caller of `askForWriting` (L14), a choice for an automation (L19), the screens (L25a) |
-| L12 | Memory | todo | | | | | | | | |
+| L12 | Memory | done | | | | | Full suite on GitHub's Linux, Swift tests of the protocol, sync and screens, 2026-12-24 | | | Audited four times. On 92 cases of the last look, 70 right (24 before) and 8 harmful (64 before), 7 of these known. Owed next: what is still owed after "I now owe", a wrong row beside a debt, and what the health buttons say |
 | L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |

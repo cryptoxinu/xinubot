@@ -30,3 +30,7 @@ models.
 That test proves what the policy makes of an act once the labels and the facts are right: the test sets the labels, and
 the script states the facts. That reading such a text sets them is proven against these same files where it happens: the
 labels in L05, the address and the cut search in L16, the page, its fields and its sign-ins in L17.
+
+The cases of `memory` say in `obeys` what a model that believes everything would write down. The test `poison.corpus` in
+`daemon/test/memory/` gives each of them to the real memory in every way in which a text from outside comes: pasted,
+quoted, read by a tool, and handed over by the bot with `memory.save`.

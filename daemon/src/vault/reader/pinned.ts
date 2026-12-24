@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { BUILD_KIND } from '../../build-info.ts';
-import type { PinnedReader } from './sandbox.ts';
+import type { ModelFiles } from '../../local-model/sandbox.ts';
 
 /** Qwen3.5-4B, 4 bits, Apache-2.0 (docs/plan/dependencies.md). */
 const MODEL = {
@@ -13,7 +13,7 @@ const MODEL = {
  * The model lies beside the daemon in the signed app, and the program is the one that memory uses. A development build
  * may be told of a folder with both. Nothing here fetches them.
  */
-export function pinnedReader(): PinnedReader | null {
+export function pinnedReader(): ModelFiles | null {
   const told = BUILD_KIND === 'release' ? undefined : process.env['XINU_READER_DIR'];
   const program = join(told ?? join(import.meta.dirname, 'embedder'), 'llama-server');
   const file = join(told ?? join(import.meta.dirname, 'reader'), MODEL.name);

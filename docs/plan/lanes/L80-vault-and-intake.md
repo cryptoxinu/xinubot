@@ -278,8 +278,7 @@ What L80b leaves to others:
 | What | Lane |
 |---|---|
 | The model (2.74 GB) and `llama-server` in the signed app, beside the daemon in `reader/` and `embedder/`. Until then an installation has no reader, and Health says so | L33 |
-| One starter and one sandbox profile for the two children that run `llama-server` | after L12 |
-| A catch also takes the value out of the tables of memory, of drafts and trackers and of what the web cache kept, each when its lane has its table: `Withdrawals` in `vault/withdraw.ts` is the one place | L12, L13, L16, L24 |
+| A catch also takes the value out of drafts and trackers and of what the web cache kept, each when its lane has its table: `Withdrawals` in `vault/withdraw.ts` is the one place. What memory made of the message goes by memory's own purge (`daemon.caught`) | L13, L16, L24 |
 | Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
 | The ledger line of a catch names no id, so a restore from a backup of before the catch does not do it again | L34 |
 | Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |

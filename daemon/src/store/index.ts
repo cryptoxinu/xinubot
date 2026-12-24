@@ -9,6 +9,7 @@ import { type DataDir, touchPrivate } from './datadir.ts';
 import type { SqlDriver, Statement } from './driver.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
+import { compact } from './fts.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
 import {
@@ -46,6 +47,7 @@ export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts
 export type { NewEvent } from './events.ts';
 export type { InboxCounts } from './inbox.ts';
 export type { NewMessage, OwnerMessage, ViewTap } from './messages.ts';
+export type { OwnTable } from './purge.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
 
@@ -88,6 +90,8 @@ export interface Store {
   readEvents(q: EventQuery): EventRow[];
   head(): { epoch: number; seq: number };
   snapshotInto(path: string): Promise<void>;
+  /** Writes the file anew, without what was deleted from it. For a purge. */
+  compact(): void;
   bumpEpoch(reason: 'restore', atLeast: number): number;
   onCommit(fn: (events: EventRow[]) => void): () => void;
   ownerState(q: StateQuery): OwnerStateRow[];
@@ -386,6 +390,11 @@ class SqliteStore implements OpenedStore {
       rmSync(path, { force: true });
       throw e;
     }
+  }
+
+  compact(): void {
+    if (this.#open !== null || this.#reads > 0) fail('conflict', 'the database is in use');
+    compact(this.#db);
   }
 
   bumpEpoch(reason: 'restore', atLeast: number): number {

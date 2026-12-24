@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { REST_MS, ReaderChild, type ReaderParts } from '../../src/vault/reader/child.ts';
-import { profileFor } from '../../src/vault/reader/sandbox.ts';
+import { profileFor } from '../../src/local-model/sandbox.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import { killOnEnd } from '../support/on-end.ts';
@@ -97,7 +97,7 @@ test('reader.child: another file than the pinned one is asked nothing', async (t
   assert.ok(!JSON.stringify(x.said()).includes(SECRET));
   assert.equal(x.reader.pid, undefined);
   await assert.rejects(x.reader.read({ text: SECRET }));
-  assert.equal(x.starts(), 1, 'waiting does not make it the right one');
+  assert.equal(x.starts(), 0, 'the program never sees it, and waiting does not make it the right one');
 });
 
 test('reader.child: without the program, or with too little memory, nothing is read and it says why', async (t) => {
@@ -108,7 +108,7 @@ test('reader.child: without the program, or with too little memory, nothing is r
   let level = 4;
   const tight = lab(t, { pressure: () => Promise.resolve(level) });
   await assert.rejects(tight.soon(tight.reader.read({ text: SECRET })));
-  assert.equal(tight.reader.why, 'memory');
+  assert.deepEqual([tight.reader.why, tight.starts()], ['memory', 0]);
   assert.ok(!JSON.stringify(tight.said()).includes(SECRET));
   level = 1;
   await tight.soon(tight.reader.read({ text: 'now there is room' }));
