@@ -3076,7 +3076,13 @@ the vault without a word from them and without a question, in every way it can a
    read like a message; of the rest only what proves itself by its form or its assignment counts, without the usual
    examples. **Amended after the second audit:** the owner's own work in the git folder of `home/` is never deleted: with
    any branch, tag, stash, worktree or staged text beside `main` and ours the history is not written anew, and one line
-   names what still holds a value. Where it is written anew, settings, hooks and the owner's own messages and names stay,
+   names what still holds a value. A commit made by hand, and a staged text that stands in no commit when the index is
+   made anew, keep a name of ours for good, also when nobody is asked about them any more, and go along into every new
+   history without the value that was sealed; a merge goes along with both of its sides. A value in them that no vault
+   holds stays, as it would else be lost. A commit that cannot be copied, because git has lost a part of it, stops the
+   new history, and one line says which it is. While git is in the middle of a merge, a rebase or the like, nobody moves
+   its branch or index.
+   Where it is written anew, settings, hooks and the owner's own messages and names stay,
    and the old folder goes only after the new one was read back. An edit by hand that has waited 15 minutes for the vault
    says so once. A bot is refused only for lines that are new; the refusal names the line and says what to do: the
    stand-in of the item, or a question to the owner.
@@ -3105,7 +3111,9 @@ the vault without a word from them and without a question, in every way it can a
    with the marks of Markdown the cells of a table, names in the type of a program and "X / Y" are no pairs.
    **The message before** (2026-12-24): a message that gives nothing by itself is read with the owner's one before it,
    in the same thread and within five minutes, when that one gave an item or left one open ("no sorry, 9043"). After a
-   question or a remark about a secret only a number without a unit or a made-up value counts, never plain words. After a
+   question or a remark about a secret only a number without a unit or a made-up value counts, never plain words, and
+   never what only says where or which something is: a link, an address, a file, a handle, the number of a flight, a
+   parcel or a model. A link that carries a value, as one to sign in, is found by what it holds. After a
    value one plain word counts when the message says that it corrects, and it is no day, time, person or place. Plain
    words count after a message that ends where the value belongs ("the wifi password is"). In doubt the message goes to
    the bot: a request that disappears is worse than a value that the reader finds later.
