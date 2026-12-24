@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L91a: 2. L91b and L91c: 3 |
 | Size | L91a: M. L91b: L. L91c: M |
-| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L24. L91c: L24, L48b, L91a |
+| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L93. L91c: L24, L48b, L91a |
 | Unblocks | L91a: L91b, L91c, L25a (Today's screen). L91b and L91c: the gate "Daily" |
 | Branch | `lane/L91a-reminders-and-attention`, `lane/L91b-finds`, `lane/L91c-capture` |
 
@@ -25,16 +25,30 @@ Each slice is built, gated, audited and merged alone.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L91a, reminders and attention | 2 | L09b, L12, L19a, L35a | 1 to 24 | "Files", first list | First test table | "Gate, L91a" |
-| L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L24 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
-| L91c, capture | 3 | L24, L48b, L91a | 53 to 60 | "Files", third list | Third test table | "Gate, L91c" |
+| L91a, reminders and attention | 2 | L09b, L12, L19a, L35a | 1 to 24, 61 to 68 | "Files", first list | First test table | "Gate, L91a" |
+| L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L93 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
+| L91c, capture | 3 | L24, L48b, L91a | 53 to 60, 69, 70 | "Files", third list | Third test table | "Gate, L91c" |
 
 Until L91b is merged a reminder that waits for a person, an event, the weather or a condition answers
 `unsupported` with the kind `not_built`, and `GET /finds` is empty.
 
+## What is there already, for L91b and L91c
+
+Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| What code answers before a model is one registry with an order; each answer has 200 ms, and what a handler throws counts as `pass` | `daemon/src/runtime/turn-handlers.ts` (`registerTurnHandler(name, order, handler)`, `FirstMessage`, `HandlerAnswer`) | The orders are R-509's: tasks 5 and the model's switch 10 are built; reminders take 20 (rule 21) and capture 30 (rule 55). A handler reads through `ctx.read` and writes only in `handled` |
+| A handler sees only the words the owner typed or spoke himself | the same file (`FirstMessage.words`) | SEC-412's test for the whole message is made on these words; pasted and quoted ranges never reach a pattern |
+| No finder, find, `Attention` or tracker is built | `daemon/src/` | L91b and L91c start from the contracts; L91c writes rows only through L24's `writeRecord` with `said` (its rule 38) |
+| L12 is in work: the pass after a turn, its sinks for the owner's words and the lines of what the bots know | its branch (`onOwnerWords`, `onTeaching`, `registerKnownLines`) | Rule 27's `Finders.offer` from the pass and rule 11's lines register there once it is merged |
+| The reviewed file of fixed addresses is built | L16 (`CHANGES.md`, entry 318) | The forecast row of rule 44 is a row of that file, added by this lane with a review |
+
 ## Read first
 
 Only these. Do not load the rest of the plan.
+
+- For L91b and L91c: `08-rulings.md` R-509 and R-510 (section 30), and rules 38 to 40 and 44 of L24
 
 - `08-rulings.md` section 28 (R-430 to R-459), all of it; R-120, R-122, R-155, R-156 (points 6 and 8), R-164,
   R-165 to R-168, R-178, R-275; for L91b also R-158, R-180, R-183 and R-316
@@ -106,8 +120,19 @@ type Condition = { find_closed: string } | { message_from: string } | { message_
   | { event: Ref; state: 'exists' | 'over' } | { file: { folderId: string; name: string } };
 interface ReminderForm { text: string; when: When; unless?: Condition; doneWhen?: Condition;
   nag?: { everyMinutes: number; mostADay: number; until: number }; last?: number; tz: string }
-interface Grammar { read(text: string, now: number, zone: string, language: string):
-  { form: ReminderForm } | { snooze: When } | { held: true } | null }       // null: a word was left over
+interface Grammar { read(text: string, now: number, zone: string, parts: DayParts):          // English tables (R-497)
+  { form: ReminderForm; bare?: BareHour } | { snooze: When } | { held: true }
+  | { change: ReminderChange; ref: ReminderRef; bare?: BareHour } | { parts: Partial<DayParts> } | null }   // null: a word was left over
+// R-494: the hours of his day, a row of owner_state (`dayparts`); R-495: the hours he means by the other half
+interface DayParts { times: Record<DayPart, string>; dayAlone: { work?: string; personal?: string }; otherHalf: number[];
+  counts: JsonObject }                       // DayPart: morning, noon, after_lunch, afternoon, end_of_day, evening, tonight, night
+interface BareHour { hour: number; minute: number; took: 'am' | 'pm'; why: 'table' | 'word' | 'habit' | 'replaced' }
+type ReminderRef = { card: string } | { last: true } | { words: string[] } | { at: string };          // R-496, point 1
+type ReminderChange = { when: When } | { shiftMinutes: number } | { skip: { from: string; to: string } }
+  | { rule: string; except?: string[] } | { pause: { until?: string } } | { resume: true }
+  | { end: 'occurrence' | 'all' } | { done: true };
+// What a model states for a sentence code did not read (R-497, point 2). Code decides the half and checks it.
+interface SaidTime { hour?: number; minute?: number; bare: boolean; part?: DayPart; day?: string; words: string }
 interface TodayRow { id: string; kind: string; title: string; why?: string; at?: number; private?: boolean;
   actions: Action[]; more: Action[] }                                       // at most 2 actions
 interface Today { asOf: number; quiet: boolean; next?: TodayRow; parts: { name: string; space?: string; rows: TodayRow[] }[] }
@@ -159,9 +184,9 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 
 | Rule | |
 |---|---|
-| 13 | **The grammar** is a set of tables for each language, with one reader in TypeScript and one in Swift, both tested on the same list. It answers only when it accounts for every word of the sentence; otherwise null, and nothing is guessed from a part. Of two readings it gives the next one in the future. |
+| 13 | **The grammar** is a set of English tables (R-497), with one reader in TypeScript and one in Swift, both tested on the same list. It answers only when it accounts for every word of the sentence; otherwise null, and nothing is guessed from a part. Which of two readings it gives is rules 61 to 63; it never takes an hour of the night because that hour comes next. |
 | 14 | In a thread, a message the grammar reads becomes a reminder through the handler of L05 with no model request; the answer is the line of L19's rule 48 with every condition in words. In the apps the same reading makes the reminder at once through `POST /reminders`; with no network the device keeps it, holds it (rule 19) and sends it from the outbox. |
-| 15 | A sentence the grammar does not read goes to the model, which fills `ReminderForm` through `schedule.remind`. Code checks the form: a time in the past is moved to the next such time and the line says so; a member this slice does not build answers `unsupported` and the line says what will be asked instead (R-445, point 3). |
+| 15 | A sentence the grammar does not read, in English or in any other language, goes to the model, which fills `ReminderForm` through `schedule.remind` and states `SaidTime`. Code checks the form by rule 68: a time in the past is moved to the next such time and the line says so; a member this slice does not build answers `unsupported` and the line says what will be asked instead (R-445, point 3). No sentence is refused for its language. |
 | 16 | **A rule.** `every` is expanded by code for the owner's zone. `except: holidays` reads the holiday calendar of an account of the space (from L21 on); before that, and with none, the line says that it knows no holidays. |
 | 17 | **Nag.** After the first firing code writes the next one every `everyMinutes` until Done, `doneWhen` or `until`, at most `mostADay` in the owner's day, outside quiet hours unless the first time lay inside them. A nag exists only with `provenance: user`. |
 | 18 | **Snooze by words.** `snooze` with `words` is read by the grammar; what it cannot read starts a turn in the reminder's thread. The result is one new occurrence, as L19's rule 49 has it. |
@@ -170,6 +195,19 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 | 21 | **The handler** registered with `TurnHandlers` answers three things with no model request: a sentence the grammar reads as a reminder, a snooze said in the thread of a reminder card, and "what did you hold back" in the wordings of its table. Anything else is `pass`. |
 | 22 | **One speaker.** For a firing in `held_firings` at the current `rev`, the daemon sends that device no alert; the card is written as always. Done or a snooze on a device with no network changes its own notices at once and waits in the outbox. A held firing whose reminder has `unless` carries a second text for the case that the host has been silent since the list was made (R-448, point 6). |
 | 23 | **`doneWhen` for a tracker row** is checked by `ReminderChecks.before` and on `record.changed`. The other conditions answer `unsupported` until L91b. |
+
+### L91a: hours, changes and languages (R-494 to R-497)
+
+| Rule | |
+|---|---|
+| 61 | **A part of the day** is read with the time of `DayParts`, whose first values are the table of R-494. When that time has gone and the part's window is open, the reminder is in one hour, or 15 minutes before the window's end if that is sooner. When the window is over it is the same part of the next day and the line says "tomorrow". "Tonight" between midnight and 05:00 is the evening of the day that has begun. A day with no hour takes `dayAlone` of the space, else the morning's time; "next week" is its Monday. |
+| 62 | **A bare hour** (1 to 12 with nothing that says the half, and not in the 24-hour form) is read by the table of R-495: 1 to 6 the afternoon, and tomorrow afternoon when that has gone; 7 to 11 the next of the two that is still to come today, and the morning one on another day; 12 is noon, midnight only by its word. A word of the morning or of the evening from the language's list wins over the table, and an hour in `otherHalf` wins too. "Half seven" is 7:30; "halb sieben" and "half zeven" are 6:30, by the language of those words. "Viertel sieben" and "dreiviertel sieben" are not read by code. |
+| 63 | **The line** of every reminder and every change shows the time in full, in the device's own form, never a bare hour. After a bare hour it carries one action, the other half ("2:00 at night instead"), which changes the reminder at once as a new revision, with no question. The line names both days for a midnight. |
+| 64 | **Learning.** A change of the time of a reminder that code made from a part of the day, to a time inside that part's window, is counted in `DayParts.counts`; so is a tap on the other half of a bare hour, and a time given for a reminder that had a day alone. Three in a row for one part, each within 30 minutes of the others, set the part to the middle one, rounded to 15 minutes; three in a row for one bare hour put it into `otherHalf`; the last three times for a day alone set `dayAlone` of that space. The line of the third says it once, with Undo. A change to a time outside the window counts nothing. "Morning means 7 for me" sets a part at once. Nothing already set moves. All of it is code, and `dayparts` is one row of `owner_state`, read by both apps with no network and shown with what the bots know about him (L12's list), where a part is changed or put back. |
+| 65 | **Changes.** The grammar reads the forms of R-496: a new time, a shift, a span left out, a changed rule, pause with or without an end, resume, end, done. Each is a new revision of the same reminder through `POST /reminders/{bot}/{slug}/state`, read back in one line with Undo and Edit, with no model request, no approval and no signature, and from the outbox when there is no network. In a change a bare hour takes the half of the time it replaces where that lies in the future. A paused reminder fires nothing and sends nothing that was missed when it goes on. "Not next week" leaves out every firing of a repeating one in that week, and moves a single one that lies in it by a week. |
+| 66 | **What it points at,** in this order: the reminder of the card or notice it answers; the reminder he made or changed in this thread within 10 minutes; the one reminder of the space, not done, whose text holds every word he gave; the one whose next time he named. Exactly one: it is changed and nothing is asked. More than one: one `question` card with at most four as buttons, each with its text and next time, and "None of these"; code never picks. None: the sentence goes to the model as any message. |
+| 67 | **One firing or all.** On the card of one firing of a repeating reminder, "skip" and "not today" end that firing; "cancel", "stop" and "forget" end the reminder. The line says which and carries the other as one action. |
+| 68 | **A form from the model** is checked before it counts. Code applies rules 61 and 62 to `SaidTime`, then compares: every number in `words` is in the form; a weekday or a month named there, by the lists of names for English, German and Spanish, is the form's; the time lies in the future. All hold: the reminder is made and read back. One fails: nothing is made, and one card shows the reading with "Yes" and "Change". The line is written by code in the language of the device. |
 
 ### L91a: Today
 
@@ -229,14 +267,16 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 
 | Rule | |
 |---|---|
-| 53 | When a turn of the owner states something that happened with a number, a unit or a state, and no tracker of the space fits, the bot calls `tracker.define` and `upsert` in that turn. The answer is one line with Undo. No question is asked for a field code or the sentence can fill. |
+| 53 | When a turn of the owner states something that happened with a number, a unit or a state, and no tracker of the space fits, the bot calls `tracker.define` and `upsert` in that turn. A template that fits is taken in place of a schema of the model's own (L24, rule 40), so what he paid, a trip and an investor each have one tracker. The answer is one line with Undo. No question is asked for a field code or the sentence can fill. |
 | 54 | With `define` the model gives at most 5 patterns. Code keeps a pattern only when it reads the owner's own sentence into the same row. A pattern that would match a sentence of the look-alike list is dropped. |
-| 55 | The capture handler, registered with `TurnHandlers` after the reminder handler, makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. Two matches, or any word left over, are `pass`. |
+| 55 | The capture handler, registered with `registerTurnHandler` at order 30, after tasks, the model's switch and reminders (R-509), makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. Two matches, or any word left over, are `pass`. The row is the owner's: it is written with `said` (L24, rule 38), whichever bot's thread he is in. |
 | 56 | **A picture.** `PictureText` reads the text on the device. Code reads a receipt or a meter by the patterns of R-454, point 3; anything else is the model's, once (R-183). The row's evidence is the picture. Intake (R-312) sees the text before it is stored. |
-| 57 | **Correction.** "No, 6" and the like, in the same thread within 10 minutes of a row the owner made, change that row as a new revision; the grammar reads the common forms and the model the rest. |
+| 57 | **Correction.** "No, 6" and the like, in the same thread within 10 minutes of a row the owner made, change that row as a new revision; the grammar reads the common forms and the model the rest. For a reminder the forms and what they point at are rules 64 to 67 of L91a, which this rule uses as they are. |
 | 58 | **The weekly lines** are worked out by a system job on Sunday for trackers with 8 rows or more and given to the week look. Nothing is offered to `Attention` above `row`. |
 | 59 | **The end.** `ends` is set at `define` from the owner's words when they name one, else `silence`. The question of R-454, point 6, is one row; with no answer the tracker is put away and its patterns stop matching. |
-| 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. |
+| 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. Who reads it is L24's rule 39: the bot that was told and the primary bot. |
+| 69 | **One home for a sentence (R-509).** The handler passes, with no row, when the message begins with a phrase of L12's classes `task`, `standing`, `forget` or `wiki_add`, when it is an answer in the thread of a reminder card, and when it holds a word of asking ("how many", "show", "what was"). "Remind me that I ran 5k" is a reminder; "ran 5k, and always log my runs like this" goes to the model, which teaches and logs in one turn. |
+| 70 | **Nothing to set up and nothing to learn.** No sentence needs a name of a tracker, a slash or a field. "Show me my runs" is a view of L90b over the tracker's rows; "stop tracking runs" and "start it again" are read by the grammar and end or bring back the tracker with one line and Undo. |
 
 ### Failures, all slices
 
@@ -254,7 +294,7 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 
 ```
 L91a  daemon/src/attention/{offer,log,rates,bundles,hours,held}.ts
-      daemon/src/reminders/{form,grammar,nag,held,handler}.ts     shared/grammar/<language>.json
+      daemon/src/reminders/{form,grammar,dayparts,changes,checked,nag,held,handler}.ts     shared/grammar/{en,halves,names}.json
       daemon/src/today/{compose,parts,looks}.ts
       apps/shared/Packages/XinuReminders/{Grammar,HeldReminders,TodayModel}/
       evals/reminders/wordings/     evals/attention/table.json
@@ -273,7 +313,14 @@ L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Pa
 | `attention.table`, `attention.single_path` | unit, check | The 200 offers; no second path to the push sender |
 | `attention.budget_month` | integration | 30 days at four times the normal day: never more than 8, never twice, every held item listed |
 | `attention.learn`, `attention.restore` | unit | The factor, the step down and its Undo; rows only after a restore |
-| `reminders.wordings` | unit, both languages of code | 180 of 300 read by code and none wrongly, in TypeScript and in Swift with the same answers |
+| `reminders.wordings` | unit, TypeScript and Swift | The mixed set of R-497: of at least 250 English sentences code reads 150 or more, and none of any language wrongly, with the same answers in both readers; a German and a Spanish sentence are left alone by code |
+| `reminders.dayparts` | unit, TypeScript and Swift | Rule 61 on a test clock: each part before its time, after it inside the window, after the window, and "tonight" at 01:00; a day alone with and without `dayAlone`; "morning means 7 for me" |
+| `reminders.bare_hour` | unit, TypeScript and Swift | Rule 62 as a table of 60 cases: each hour 1 to 12, said in the morning, the afternoon and at night, for today and for a named day; "Friday at 2" is 14:00; "at 12" is noon; "half seven" 7:30 and "halb sieben" 18:30; a word of the morning; an hour in `otherHalf`; "02:00" and "14 Uhr" as they stand |
+| `reminders.line_full` | unit, UI | Rule 63: no line holds a bare hour; the other half is one action and one revision; a midnight names two days |
+| `reminders.learn` | integration | Rule 64: three corrections alike move a part, a bare hour and a day alone, each said once with Undo; two do not; one outside the window counts nothing; reminders already set keep their time; 0 model requests |
+| `reminders.changes` | integration, apps too | Rule 65: every form of R-496 on a single and on a repeating reminder, with a kill between the answer and the write, and from an app with no network; Undo restores the revision; a paused one sends nothing on resume; 0 model requests and 0 signatures |
+| `reminders.which_one` | integration | Rules 66 and 67: each way of pointing; two that fit raise one card with two buttons and change nothing; none goes to the model; "cancel" and "skip" on a firing's card with the other as one action |
+| `reminders.checked_form` | integration, scripted model | Rule 68: a model's form with a wrong hour, a wrong weekday, a number left out and a time in the past makes no reminder and raises the card; a right one in German and one in Spanish is made, and its line is in the language of the device |
 | `reminders.forms` | integration | Every member of `When` this slice builds, across a clock change, a zone change and a restart |
 | `reminders.held` | integration, device tests | The list through 1,000 changes and three outages; never more than 48 asked of the system |
 | `reminders.nag`, `reminders.snooze_words` | integration | The counts of rule 17; a snooze read by code and by the model gives the same form |
@@ -287,7 +334,15 @@ L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Pa
 | `reminders.wait` | integration | Person, event, weather and `unless`, each on the fakes; the text of a held firing when the host is silent |
 | `calendar.checks`, `calendar.sheet`, `calendar.change` | integration | The six checks; a sheet of 12 lines with sources; one card for a moved flight |
 | `days.d1` to `days.d7`, `month.sim` | journey | Section 4.30 |
-| `capture.patterns`, `capture.picture`, `capture.end` | unit, integration | Rules 54 to 59; ST-291 |
+| `capture.patterns`, `capture.picture`, `capture.end` | unit, integration | Rules 54, 56 and 59; ST-291 |
+| `capture.first_sentence` | integration, scripted model | Rule 53: "Ran 5k" with no tracker makes one and its first row in one turn, with one line, Undo and 0 questions; "paid the plumber 240" takes the money template and makes no second tracker |
+| `capture.handler`, `capture.one_home` | integration | Rules 55 and 69: the second and third entry cost 0 model requests and are rows of origin `owner`, also in the thread of a bot that is no writer; two patterns that fit, a word left over, a phrase of each class of L12 at the start, a question and an answer to a reminder card are each `pass` and write no row. On the 40 sentences the auditor adds to the set of R-374: 0 in two homes |
+| `capture.correct`, `capture.trends`, `capture.private` | integration | Rule 57: "no, 6" within 10 minutes changes that row as a new revision and after 11 minutes goes to the model. Rule 58: 8 rows give the weekly lines and never a notice. Rule 60: a tracker of a headache is private, and a third bot gets `not_found` |
+| `capture.words` | integration | Rule 70: "stop tracking runs" and "start it again" with no model request; no reply of the lane names a field, a slash or a setting |
+| `finds.ends`, `finds.stranger_rows` | integration | Rule 33: a find past `ends_at` ends with no message. Rule 34: a sender never written to makes rows only, until the owner acts on one |
+| `prepare.ahead`, `find.card` | integration | Rule 36: each of the five conditions of R-434, missing in turn, starts no run ahead and none before a reservation. Rule 38: the card shows why, the sources, at most two choices and the three behind one control, and is offered at each stage |
+| `calendar.eta`, `calendar.holds`, `apple_lists.mirror` | integration | Rule 49: no request with `travel.eta` off, one for a pair and hour, "travel time not known" without a helper or device. Rule 51: never a seventh hold, one let go when the event appears or after 5 days. Rule 47: a mirror row with its age for each item a device reports, and no notice of ours for it |
+| `daemon.finds`, `daemon.capture` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: a planted bill becomes a find, its card and one tap; "Ran 5k" three times becomes a tracker and three rows with 1 model request in all |
 
 ## Gate
 
@@ -307,6 +362,16 @@ the locked host, or the route through a device is the only one.
 
 **Gate, L91c.** `capture.*`; OJ60 on the fakes; the second and third entry of a tracker at 0 model requests;
 ST-291.
+
+## What only the owner can give, for L91b and L91c
+
+| What | When | Without it |
+|---|---|---|
+| Nothing to start either slice, and nothing to set up when it runs | | |
+| The languages his mail and messages are written in | Before the fourteen days on his own accounts (OJ61) | The word lists are English. Mail in another language is noticed only through its structured data, and the tracker row of L91b says so |
+| "My Reminders too", said once | Whenever he wants Apple's lists in Today | They are not shown |
+| One tap each for travel times and for the forecast, when a find or a reminder first needs them | At that moment | "Travel time not known"; a reminder on the weather becomes a time and says so |
+| Fourteen days with his real accounts | After the gate "Daily" | The release rests on the simulated month |
 
 ## Security requirements
 
@@ -342,7 +407,10 @@ ST-291.
 
 | Point | Default |
 |---|---|
-| Languages of the grammar and the word lists | English first; each language the apps ship in before that language ships |
+| Languages of the grammar | English tables only (R-497). Every other language is read by the model and checked by rule 68; a second set of tables only by a change request |
+| Languages of the finders' word lists | English first; each language the apps ship in before that language ships |
+| The words of the morning and of the evening that decide a bare hour | The short lists of R-495, point 1, in `shared/grammar/halves.json`, reviewed like code |
+| The form in which a line shows a time | The device's own 24-hour setting; with 12 hours always with "in the morning", "in the afternoon", "in the evening" or "at night" |
 | The forecast source | A public service with no key, from a reviewed row; the system's own weather service through the helper if E6's table shows it works in the installation's account |
 | Where a hold is made | The calendar the owner's own events of that space are made on most |
 | The base worths | Section 13.21; changed by the designer at a gate, never by a builder |
