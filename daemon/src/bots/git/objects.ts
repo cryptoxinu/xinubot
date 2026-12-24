@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeSync,
@@ -15,7 +16,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { XinuError, diskError } from '../../errors.ts';
 import { Packs } from './packs.ts';
 
-export type ObjectType = 'blob' | 'tree' | 'commit';
+export type ObjectType = 'blob' | 'tree' | 'commit' | 'tag';
 export interface GitObject {
   type: ObjectType;
   body: Buffer;
@@ -138,6 +139,13 @@ export class Objects {
     return found.body;
   }
 
+  /** The names of those that lie here each as a file of its own. */
+  *loose(): Generator<string> {
+    for (const folder of readdirSync(this.#dir).filter((n) => /^[0-9a-f]{2}$/.test(n)))
+      for (const name of readdirSync(join(this.#dir, folder)))
+        if (OID.test(folder + name)) yield folder + name;
+  }
+
   #loose(oid: string): GitObject | null {
     const path = this.#path(oid);
     if (!existsSync(path)) return null;
@@ -148,7 +156,7 @@ export class Objects {
       throw damaged(`the object ${oid}`);
     }
     const end = all.indexOf(0);
-    const type = /^(blob|tree|commit) \d+$/.exec(all.toString('latin1', 0, Math.max(end, 0)))?.[1];
+    const type = /^(blob|tree|commit|tag) \d+$/.exec(all.toString('latin1', 0, Math.max(end, 0)))?.[1];
     if (type === undefined) throw damaged(`the object ${oid}`);
     return { type: type as ObjectType, body: all.subarray(end + 1) };
   }

@@ -68,7 +68,8 @@ export function mountReads(p: Parts): void {
   mount<RouteInput<StatePut>, unknown>('PUT /state/{key}', {
     handle: (t, q, c) => {
       const { store, clock } = h();
-      return ok(putOwnerState({ store, clock, t, deviceId: c.deviceId }, q.params['key'] ?? '', q.body));
+      const parts = { store, clock, redactor: h().port('redactor'), t, deviceId: c.deviceId };
+      return ok(putOwnerState(parts, q.params['key'] ?? '', q.body));
     },
   });
 
@@ -128,7 +129,18 @@ export function mountReads(p: Parts): void {
           ...{ component: module, state },
           ...(reason === undefined ? {} : { detail: reason }),
         }));
-      return ok({ components: [...modules, ...(parts?.components() ?? [])], dates: parts?.dates() ?? [] });
+      // The numbers since the start: how often each was done, and nothing of what (rule 24 of the vault).
+      const intake = {
+        component: 'vault.intake',
+        state: 'ok',
+        detail: Object.entries(p.intake.counts)
+          .map(([name, n]) => `${name} ${n}`)
+          .join(', '),
+      };
+      return ok({
+        components: [...modules, intake, ...(parts?.components() ?? [])],
+        dates: parts?.dates() ?? [],
+      });
     },
   });
 

@@ -47,7 +47,7 @@ const ROWS: Readonly<Record<string, string>> = {
 
 const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
-  sign_in: 'Using a saved sign-in you set to "Ask me" or "Never"',
+  vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   connect: 'Installing something new, or connecting an account',
   delete_for_good: 'Deleting anything for good',
   other_space: 'Taking something from one space to another',

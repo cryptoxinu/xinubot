@@ -104,7 +104,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   const risk = (r: string): Partial<Call> => ({ risks: [r] as unknown as Call['risks'] });
   const cases: Record<string, (x: Full) => Promise<string>> = {
     money: ({ answer, call }) => answer(call(risk('purchase'))),
-    sign_in: ({ answer, call }) => answer(call(risk('credential_release'))),
+    vault: ({ answer, call }) => answer(call(risk('credential_release'))),
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),

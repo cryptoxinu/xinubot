@@ -51,7 +51,8 @@ const ON: OnRow[] = [
 
 const NEVER: NeverRow[] = [
   { what: 'money', rule: 'R-154' },
-  { what: 'sign_in', rule: 'R-195' },
+  // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
+  { what: 'vault', rule: 'R-195' },
   { what: 'connect', rule: 'R-154' },
   { what: 'delete_for_good', rule: 'R-154' },
   { what: 'other_space', rule: 'R-154' },

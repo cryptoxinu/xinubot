@@ -1,4 +1,5 @@
 import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
+import type { KeptWords } from './redact/kept.ts';
 import type { Tx } from './store/index.ts';
 
 export interface Clock {
@@ -24,6 +25,10 @@ export interface RedactEdit {
 export interface Redactor {
   redact(text: string, place: RedactPlace): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
   redactJson(v: Json, place: RedactPlace): { value: Json; hits: RedactHit[] };
+  /** Leaves these words alone in this sentence, since the owner has put them back. The answer takes that back. */
+  keep(words: KeptWords): () => void;
+  /** Whether this part of a text is such a place. With `thread`, only a sentence of that thread counts. */
+  isKept(text: string, at: { start: number; end: number }, thread?: string): boolean;
 }
 
 /** Writes an audit row in the caller's transaction. Throws when it cannot, so that the caller's work fails too. */
