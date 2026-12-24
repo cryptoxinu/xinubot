@@ -83,6 +83,7 @@ function candidates(r: Reader, space: string, kinds: readonly Kind[]): Candidate
          (SELECT max(version) FROM vault_versions WHERE item_id = i.id) AS newest
        FROM vault_items i JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
        WHERE i.space = ? AND i.state <> 'removed' AND i.kind IN (SELECT value FROM json_each(?))
+         AND json_extract(v.envelope, '$.held') IS NULL
        ORDER BY i.updated_at DESC, i.id DESC`,
     )
     .all([space, JSON.stringify(kinds)])
@@ -143,9 +144,18 @@ export function knownFor(
   r: Reader,
   space: string,
   outlines: readonly Outline[],
+  /** Messages and cards that name an item once: what they gave already is not compared. */
+  apart: readonly string[] = [],
 ): { known: VaultKnown[][]; stamp: string } {
   if (outlines.length === 0) return { known: [], stamp: '' };
-  const there = candidates(r, space, [...new Set(outlines.map((o) => o.kind))]);
+  const all = candidates(r, space, [...new Set(outlines.map((o) => o.kind))]);
+  const own = new Set(
+    r
+      .prepare('SELECT item_id FROM vault_takes WHERE source IN (SELECT value FROM json_each(?))')
+      .all([JSON.stringify(apart)])
+      .map((x) => String(x['item_id'])),
+  );
+  const there = all.filter((c) => !own.has(c.id));
   const claimed = new Set<string>();
   const named = outlines.map((o) => {
     const c = meant(
@@ -175,12 +185,12 @@ export function knownFor(
     }
     return out;
   });
-  return { known, stamp: stamp(there) };
+  return { known, stamp: stamp(all) };
 }
 
 /** The item changed between the seal and the commit, so what was sealed belongs to no version any more. */
 export const MOVED = 'vault_moved';
-const moved = (): never => {
+export const moved = (): never => {
   throw new XinuError('conflict', 'The vault changed at the same moment. Try again.', { reason: MOVED });
 };
 export const isMoved = (e: unknown): boolean =>
@@ -331,10 +341,18 @@ export function askedSince(r: Reader, threads: readonly string[], since: number)
 /** Notes it at the item, whose page says it once. A value that was there already keeps what is known of it. */
 export function noteSeen(t: Tx, items: readonly SealedItem[], seen: readonly SeenBy[]): void {
   if (seen.length === 0) return;
-  for (const s of items)
+  for (const s of items) {
+    const known = parsed<SeenBy[]>(row(t, s.item)?.['seen_by'] ?? '[]');
     t.prepare('UPDATE vault_items SET seen_by = ?, origin = iif(?, ?, origin) WHERE id = ?').run([
-      ...[JSON.stringify(seen), s.how === 'new' ? 1 : 0, 'caught', s.item],
+      ...[JSON.stringify(joined(known, seen)), s.how === 'new' ? 1 : 0, 'caught', s.item],
     ]);
+  }
+}
+/** Each provider once, with the first time. */
+function joined(...lists: readonly (readonly SeenBy[])[]): SeenBy[] {
+  const first = new Map<string, number>();
+  for (const { provider, at } of lists.flat()) first.set(provider, Math.min(at, first.get(provider) ?? at));
+  return [...first].map(([provider, at]) => ({ provider, at })).sort((a, b) => a.at - b.at);
 }
 
 const nothingThere = (): XinuError =>
@@ -356,11 +374,13 @@ export interface Take {
   /** It was taken out of a file, and not out of a message or an answer. */
   isInFile: boolean;
   envelope: VaultEnvelope;
+  /** With words that were only held back: the Mac opens them at any time. */
+  hostWrap?: VaultWrap;
 }
 export function readTake(r: Reader, item: string, source: Source, now: number): Take {
   const take = r
     .prepare(
-      `SELECT t.*, v.envelope,
+      `SELECT t.*, v.envelope, v.host_wrap,
          EXISTS (SELECT 1 FROM vault_files f WHERE f.source = t.source AND f.item_id = t.item_id) AS in_file
        FROM vault_takes t JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
        WHERE t.source = ? AND t.item_id = ?`,
@@ -368,12 +388,36 @@ export function readTake(r: Reader, item: string, source: Source, now: number): 
     .get([sourceId(source), item]);
   if (take === undefined) throw nothingThere();
   const isInFile = take['in_file'] === 1;
-  if (Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
+  const envelope = parsed<VaultEnvelope>(take['envelope']);
+  const isHeld = envelope.held === true && take['host_wrap'] !== null;
+  // Nobody has read what was held back, so it is no secret of which the ten minutes speak.
+  if (!isHeld && Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
   return {
-    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile },
-    envelope: parsed<VaultEnvelope>(take['envelope']),
+    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile, envelope },
+    ...(isHeld ? { hostWrap: parsed<VaultWrap>(take['host_wrap']) } : {}),
   };
 }
+
+/** The items of a message or a card that hold only what nobody has read. */
+export const heldIn = (r: Reader, source: Source): string[] =>
+  r
+    .prepare(
+      `SELECT t.item_id FROM vault_takes t JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
+       WHERE t.source = ? AND json_extract(v.envelope, '$.held') = 1`,
+    )
+    .all([sourceId(source)])
+    .map((x) => String(x['item_id']));
+/** Every message and card that has such an item. */
+export const allHeld = (r: Reader): Source[] =>
+  r
+    .prepare(
+      `SELECT DISTINCT t.source, m.id IS NOT NULL AS said FROM vault_takes t
+       JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
+       LEFT JOIN messages m ON m.id = t.source LEFT JOIN cards c ON c.id = t.source
+       WHERE json_extract(v.envelope, '$.held') = 1 AND (m.id IS NOT NULL OR c.id IS NOT NULL) ORDER BY t.source`,
+    )
+    .all()
+    .map((x) => (x['said'] === 1 ? { messageId: String(x['source']) } : { cardId: String(x['source']) }));
 
 /**
  * The owner said that what stood there is no secret (rule 13). Its version goes, and the item with its last one; a value

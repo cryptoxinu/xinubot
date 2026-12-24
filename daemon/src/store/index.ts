@@ -63,14 +63,21 @@ export interface Tx {
   putMessage(m: NewMessage): void;
   /** Changes what a stored message says, with an event for each block that is another one. */
   rewriteMessage(id: string, blocks: readonly MessageBlock[]): void;
-  /** Gives a message of the owner to a run once more, and says which. Null: its thread is archived. */
-  readAgain(id: string): string | null;
-  /** Takes content out of the stored events that hold this text, and gives their numbers. `threads`: of these alone. */
-  rewriteEvents(holding: string, change: (payload: Json) => Json, threads?: readonly string[]): number[];
-  /** Changes what the owner has typed and not sent in these threads, where it holds this text. */
-  rewriteUnsent(threads: readonly string[], holding: string, change: (value: Json) => Json): void;
-  /** Keeps no digest of the request that brought this message: a value was found in it after all. */
-  forgetBody(messageId: string): void;
+  /**
+   * Gives a message of the owner to a run once more, and says which. Null: its thread is archived. `starts: false`: the
+   * next run reads it, and none begins now.
+   */
+  readAgain(id: string, o?: { starts: boolean }): string | null;
+  /** Takes content out of the stored events that hold this text, or of all, and gives their numbers. `threads`: of these alone. */
+  rewriteEvents(
+    holding: string | null,
+    change: (payload: Json, event: Pick<EventRow, 'type' | 'at'>) => Json,
+    threads?: readonly string[],
+  ): number[];
+  /** Changes what the owner has typed and not sent in these threads. */
+  rewriteUnsent(threads: readonly string[], change: (value: Json) => Json): void;
+  /** Keeps no digest of the request that brought this message or this answer on a card: a value was found in it after all. */
+  forgetBody(id: string): void;
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;

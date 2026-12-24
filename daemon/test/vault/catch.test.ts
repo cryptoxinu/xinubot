@@ -1,41 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
-import { filesIn, finds, withTables } from '../support/spellings.ts';
+import { finds } from '../support/spellings.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+import { calls, catches, everywhere, items, requests, says } from './catch-lab.ts';
 
 const VALUE = 'marigoldfield';
 const SAID = `i always say ${VALUE} when they call me back`;
-const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
-/** What the model that answers does with a secret that it sees after all. */
-const catches = (quote: string, more: JsonObject = {}): Turn => ({
-  events: [
-    {
-      tool_call: {
-        name: 'tool_call',
-        args: { op: 'call', name: 'vault_catch', operation: 'catch', args: { quote, ...more } },
-      },
-    },
-    { stop: 'tool_calls' },
-  ],
-});
-
-/** Everything that the daemon keeps, and what it gives an app that starts anew. */
-async function everywhere(d: WholeDaemon): Promise<Map<string, Buffer | string>> {
-  return new Map<string, Buffer | string>([
-    ...filesIn(d.root),
-    ...withTables(d.root, ({ tables }) => tables),
-    ['the log', d.lines.join('')],
-    ['a snapshot', JSON.stringify(await d.phone.snapshot())],
-    ['the calls to Xinu Host as they are noted', JSON.stringify(d.mac.calls)],
-  ]);
-}
-const items = (d: WholeDaemon): Record<string, unknown>[] => d.rows('SELECT * FROM vault_items ORDER BY id');
-const requests = (d: WholeDaemon, from: number): string => JSON.stringify(d.server.calls().slice(from));
-
 test('catch.quote, catch.seen_once: what a model saw goes into the vault and out of all that was made of it', async (t) => {
   const d = await wholeDaemon(t, [
     says(`Good, ${VALUE} it is.`),
@@ -113,9 +85,6 @@ test('catch.purge: a question, an action that the owner allowed and a long resul
   );
   const long = `${'A line of a long list.\n'.repeat(20_000)}${VALUE}\n`;
   const notes = fakeTool('notes', { read: { does: () => words(long) } });
-  const calls = (name: string, args: JsonObject): Turn => ({
-    events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
-  });
   const d = await wholeDaemon(
     t,
     [

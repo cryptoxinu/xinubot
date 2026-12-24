@@ -1,4 +1,5 @@
-import { LINK, UNIT, cueOf } from '../cues.ts';
+import { ABOUT_A_VALUE } from '../../redact/patterns.ts';
+import { LINK, SAID_OF_IT, STILL, UNIT, cueOf } from '../cues.ts';
 import { isClockOrSize } from '../locks.ts';
 import { isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
@@ -35,9 +36,15 @@ function isOpen(text: string, list: readonly Token[], i: number): boolean {
     /^[~<>]?[$€£]/.test(t.text) ||
     (hasDigit(t.text) && UNIT.test(next)) ||
     (/\p{L}/u.test(said) && isPlainThing(said)) ||
+    isPriceOrTown(said, list, i) ||
     isReference(list.slice(0, i))
   );
 }
+
+/** "17,99", "28012 Madrid", "10115 Berlin": what a thing costs, and where somebody lives. */
+const isPriceOrTown = (said: string, list: readonly Token[], i: number): boolean =>
+  /^\d{1,4}[.,]\d\d$/.test(said) ||
+  (/^\d{5}$/.test(said) && /^\p{Lu}\p{Ll}{2,}/u.test(list[i + 1]?.text ?? '') && !endsClause(list[i]!));
 
 /** From the start of a sentence to its end, as places in the list. */
 function* sentences(text: string, list: readonly Token[]): Generator<{ from: number; to: number }> {
@@ -50,22 +57,61 @@ function* sentences(text: string, list: readonly Token[]): Generator<{ from: num
   }
 }
 
+/** What is said of a password, and no password: "the hulu one is wrong again". */
+const isRemark = (list: readonly Token[], i: number): boolean => {
+  const w = bare(list[i]?.text ?? '');
+  return ABOUT_A_VALUE.has(w) || SAID_OF_IT.has(w) || WHERE.test(w) || /ing$/.test(w);
+};
+/** Who has it, or where it is kept. */
+const WHERE =
+  /^(?:with|by|for|from|inside|somewhere|nowhere|behind|there|mit|bei|von|für|hinter|dort|con|de|para|por|detrás|allí|avec|chez|pour|derrière|per|dietro|met|bij|voor)$/;
+/** Where a new thought begins in a sentence. */
+const BREAKS = /^(?:and|but|or|so|then|und|aber|oder|y|pero|et|mais|e|ma|en|maar)$/;
+/** "Just say magnolia at the desk", "sag einfach Magnolie". */
+const TOLD = /^(?:say|says|sag|sagt|sagen|decir|decid|dis|dites|dire|dica|zeg)$/;
+/** What leads on to the value behind either: "is still", "lautet immer noch", "sag einfach". */
+const isOnTheWay = (word: string): boolean =>
+  !WHERE.test(word) && [LINK, TOLD, STILL, JUST].some((r) => r.test(word));
+const JUST = /^(?:just|simply|einfach|nur|bloß|simplement|juste|solo|gewoon)$/;
+
 /**
- * "My hulu one is marigold and lunch was great": the words behind the first "is" of a sentence that names a secret, when
- * nothing in them looks like a value. Too much of it comes back with the answer; too little would have been read.
+ * "My hulu one is marigold and lunch was great": the words behind an "is" that a sentence has for the name of a secret,
+ * when nothing in them looks like a value. `late`: behind each of them, as the words come back with the answer. Else
+ * behind the last, "netflix is still on dads mail, the word is pumpernickel", and no remark.
  */
-function behindName(list: readonly Token[], from: number, to: number): Token | undefined {
-  if (list[to]!.text.endsWith('?')) return undefined;
-  const link = list.findIndex((t, i) => i > from && i < to && LINK.test(bare(t.text)));
-  const cue = list.findLastIndex((t, i) => i >= from && i <= to && cueOf(bare(t.text)) !== undefined);
-  const first = (link < 0 ? cue : link) + 1;
-  if (first <= from || first > to) return undefined;
-  return span(list, first, Math.min(to, first + MOST_WORDS - 1));
+function behindName(
+  text: string,
+  list: readonly Token[],
+  { from, to }: { from: number; to: number },
+  how: 'late' | 'unread',
+): Token[] {
+  if (list[to]!.text.endsWith('?')) return [];
+  const starts: number[] = [];
+  let begin = from;
+  for (let i = from; i < to; i++) {
+    const word = bare(list[i]!.text);
+    const said = text.slice(list[begin]!.start, list[i]!.end);
+    const isLink = i > from && LINK.test(word) && isNamed(said);
+    if (isLink || (TOLD.test(word) && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
+      let next = i + 1;
+      while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
+      starts.push(next);
+      begin = next;
+      i = next - 1;
+    } else if (BREAKS.test(word) || /[,;]$/.test(list[i]!.text)) begin = i + 1 <= to ? i + 1 : begin;
+  }
+  // "Hulu marigold": nothing links the two.
+  const cue = list.findLastIndex((t, i) => i >= from && i < to && cueOf(bare(t.text)) !== undefined);
+  if (starts.length === 0 && cue >= 0 && how === 'late') starts.push(cue + 1);
+  const open = starts.filter((i) => !isOpen(text, list, i));
+  const last = how === 'late' ? open : open.filter((i) => !isRemark(list, i)).slice(-1);
+  return last.map((i) => span(list, i, Math.min(to, i + MOST_WORDS - 1)));
 }
 
 /**
  * The places to hold back. `late`: the reader will still answer, so whatever could be a value waits for it. `unread`:
- * nobody will, so only what stands in one sentence with the name of a secret stays back, and the owner may undo it.
+ * nobody will, so only what stands in one sentence with the name of a secret stays back, and the owner may undo it at any
+ * time.
  */
 export function held(text: string, taken: readonly Place[], how: 'late' | 'unread'): Place[] {
   const said = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
@@ -95,9 +141,8 @@ export function held(text: string, taken: readonly Place[], how: 'late' | 'unrea
       const start = list[from]!.start + single.index;
       out.push({ start, end: start + single[0].length });
     }
-    if (how === 'unread' || !names || out.length > before) continue;
-    const words = behindName(list, from, to);
-    if (words !== undefined && isFree(words)) out.push(words);
+    if (!names || out.length > before) continue;
+    out.push(...behindName(blank, list, { from, to }, how).filter(isFree));
   }
   return together(blank, out.filter(isFree));
 }

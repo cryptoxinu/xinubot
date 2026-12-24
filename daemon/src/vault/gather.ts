@@ -20,14 +20,32 @@ export interface Gathered {
   places: Place[];
   title: string;
   person?: string;
-  /** The item that this puts right. */
+  /** The item that this puts right, or a piece of which it is. */
   corrects?: string;
+  /** What could be a value and waits for somebody who reads it. It is no thing, and compared with none. */
+  isHeld?: true;
 }
 interface Piece extends Place {
   field: string;
   kind: Kind;
   by: FoundBy;
 }
+
+/** The name of what waits for the reader, or was never read. */
+const HELD_BACK = 'Held back';
+export const heldBack = (places: readonly Place[]): Gathered => ({
+  ...{ kind: 'note', by: 'reader', title: HELD_BACK, isHeld: true },
+  fields: places.map((p) => ({ ...p, name: 'text', secret: true })),
+  places: [...places],
+});
+
+/** The fields for pieces of a value that came after it: `more`, `more 2`. Which one goes where, only its owner knows. */
+const MORE = /^more(?: \d+)?$/;
+export const isMore = (name: string): boolean => MORE.test(name);
+export const moreAfter = (names: readonly string[]): string => {
+  const n = names.filter(isMore).length;
+  return n === 0 ? 'more' : `more ${n + 1}`;
+};
 
 /** A value as it is kept: spoken digits as figures, and a card or an account without the gaps of its print. */
 export function valueOf(kind: Kind, field: string, said: string): string {

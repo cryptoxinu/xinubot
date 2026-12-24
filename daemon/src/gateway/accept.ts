@@ -92,7 +92,7 @@ export class OwnerWords {
   /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
   note(t: Tx, source: Source, threadId: string, taken: Taken): void {
     noteTakes(t, { source, threadId, items: taken.items, clock: this.#h().clock });
-    this.#late.follow(t, source, taken);
+    this.#late.follow(source, taken);
   }
 }
 

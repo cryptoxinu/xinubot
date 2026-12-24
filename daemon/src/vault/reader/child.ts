@@ -4,22 +4,32 @@ import { type ModelFault, ModelRunner } from '../../local-model/runner.ts';
 import { type ModelFiles, memoryPressure, sandboxed } from '../../local-model/sandbox.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
-import { HOW, type Said, question } from './ask.ts';
+import { HOW, HOW_TO_CHECK, type Said, checkOf, question } from './ask.ts';
 
 /** It ends so long after its last use (R-312, step 4). */
 export const REST_MS = 10 * 60_000;
-const START_MS = 30_000;
-const ANSWER_MS = 20_000;
+/** Its file has gigabytes, and a busy Mac reads them slowly. No message waits for a start longer than `WAIT_MS`. */
+const START_MS = 90_000;
+const ANSWER_MS = 15_000;
+/** All questions about one message, once the program is up. What is behind them in the line is a message as well. */
+const MESSAGE_MS = 20_000;
 const MOST_KB = 4 * 1024 * 1024;
 const NORMAL = 1;
 const MOST_TOKENS = 300;
 
+/** What the small model is asked about one message. Its answers are text of a stranger: only `look` makes use of them. */
+export interface Asks {
+  /** The secret values in a part of the message, one in a line. */
+  find(said: Said): Promise<string>;
+  /** How sure it is, from 0 to 1, that these words of the message are a secret value. */
+  check(said: Said, piece: string): Promise<number>;
+}
 /** Who reads what code could not decide. */
 export interface VaultReader {
   /** The owner begins to type or speak, so a message may come. */
   wake(): void;
-  /** What the small model answers. It is text of a stranger: only `marks` may make something of it. */
-  read(said: Said): Promise<string>;
+  /** Everything about one message, which has the program for itself and one limit for all of it. */
+  read<T>(work: (asks: Asks) => Promise<T>): Promise<T>;
   /** Why there is no answer to be had now, for the owner; null while one can come. */
   readonly why: ReaderFault | null;
 }
@@ -37,11 +47,15 @@ export interface ReaderParts {
   pressure?: () => Promise<number>;
 }
 
-/** Two threads (R-168), on the graphics part, one message at a time and no thinking. */
+/**
+ * Two threads (R-168), on the graphics part, and no thinking. Two places, one for each question: the words of a question
+ * are read once and stay in its place, and a program with one place would read them anew at every change.
+ */
 const FLAGS = [
-  ...['-ngl', '99', '-c', '4096', '-np', '1', '-t', '2'],
+  ...['-ngl', '99', '-c', '8192', '-np', '2', '-t', '2'],
   ...['--jinja', '--reasoning-budget', '0', '--no-slots'],
 ];
+const [FIND, CHECK] = [0, 1];
 const readerIn = (p: ModelFiles, socket: string): ChildProcess => sandboxed(p, socket, FLAGS, true);
 
 /** The reader: a program of its own that ends ten minutes after its last use (`ModelRunner`). */
@@ -74,15 +88,17 @@ export class ReaderChild implements VaultReader {
     void this.#start();
   }
 
-  async read(said: Said): Promise<string> {
+  async read<T>(work: (asks: Asks) => Promise<T>): Promise<T> {
     const up = this.#start();
     if (up === null) throw failed('there is no reader');
     const answer = this.#line.then(async () => {
       await up;
-      this.#runner.touch();
-      const out = await this.#ask(said);
-      this.#runner.touch();
-      return out;
+      return this.#runner.within(MESSAGE_MS, async (late) => {
+        this.#runner.touch();
+        const out = await work(this.#asks(late));
+        this.#runner.touch();
+        return out;
+      });
     });
     this.#line = answer.catch(() => undefined);
     return answer;
@@ -97,27 +113,63 @@ export class ReaderChild implements VaultReader {
     const up = this.#runner.start();
     if (up === null || up === this.#told) return up;
     this.#told = up;
-    // The words of the question are the same each time, so they are read before the first message comes.
-    this.#line = this.#line.then(() => up.then(() => this.#ask({ text: '.' }))).catch(() => undefined);
+    // The words of the questions are the same each time, so they are read before the first message comes.
+    const begin = async (): Promise<void> => {
+      await up;
+      const asks = this.#asks();
+      await Promise.all([asks.find({ text: '.' }), asks.check({ text: '.' }, '.')]);
+    };
+    this.#line = this.#line.then(begin).catch(() => undefined);
     return up;
   }
 
-  async #ask(said: Said): Promise<string> {
-    const body = {
-      messages: [
-        { role: 'system', content: HOW },
-        { role: 'user', content: question(said) },
-      ],
-      ...{ temperature: 0, max_tokens: MOST_TOKENS, cache_prompt: true },
-      chat_template_kwargs: { enable_thinking: false },
+  #asks(late?: AbortSignal): Asks {
+    const ask = async (slot: number, how: string, user: string, more: object): Promise<Choice> => {
+      const body = {
+        messages: [
+          { role: 'system', content: how },
+          { role: 'user', content: user },
+        ],
+        ...{ id_slot: slot, temperature: 0, cache_prompt: true, ...more },
+        chat_template_kwargs: { enable_thinking: false },
+      };
+      const got = (await this.#runner.answer('/v1/chat/completions', body, ANSWER_MS, late)) as {
+        choices?: Choice[];
+      };
+      return got.choices?.[0] ?? {};
     };
-    const answer = (await this.#runner.within(ANSWER_MS, (signal) =>
-      this.#runner.ask('/v1/chat/completions', body, signal),
-    )) as { choices?: { message?: { content?: unknown } }[] };
-    const words = answer.choices?.[0]?.message?.content;
-    if (typeof words !== 'string') throw failed('the reader gave no text');
-    return words;
+    return {
+      async find(said) {
+        const { message } = await ask(FIND, HOW, question(said), { max_tokens: MOST_TOKENS });
+        if (typeof message?.content !== 'string') throw failed('the reader gave no text');
+        return message.content;
+      },
+      async check(said, piece) {
+        const { logprobs } = await ask(CHECK, HOW_TO_CHECK, checkOf(said, piece), {
+          ...{ max_tokens: 1, logprobs: true, top_logprobs: 10 },
+        });
+        return sureOf(logprobs?.content?.[0]?.top_logprobs ?? []);
+      },
+    };
   }
+}
+
+interface Choice {
+  message?: { content?: unknown };
+  logprobs?: { content?: { top_logprobs?: Likely[] }[] };
+}
+interface Likely {
+  token?: unknown;
+  logprob?: unknown;
+}
+/** How likely "yes" is as the first word of the answer, beside "no". */
+function sureOf(list: readonly Likely[]): number {
+  const of = (word: string): number =>
+    list
+      .filter(({ token }) => typeof token === 'string' && token.trim().toLowerCase() === word)
+      .reduce((sum, { logprob }) => sum + (typeof logprob === 'number' ? Math.exp(logprob) : 0), 0);
+  const [yes, no] = [of('yes'), of('no')];
+  return yes + no === 0 ? 0.5 : yes / (yes + no);
 }
 
 const failed = (what: string): XinuError => new XinuError('tool_failed', what);

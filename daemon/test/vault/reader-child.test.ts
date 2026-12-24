@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
-import { REST_MS, ReaderChild, type ReaderParts } from '../../src/vault/reader/child.ts';
+import { REST_MS, ReaderChild, type ReaderParts, type VaultReader } from '../../src/vault/reader/child.ts';
 import { profileFor } from '../../src/local-model/sandbox.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
@@ -18,6 +18,10 @@ import { ON_MAC } from '../support/sandbox-lab.ts';
 const PROGRAM = join(import.meta.dirname, '..', 'support', 'reader-program.ts');
 const MODEL = 'the weights';
 const SECRET = 'marigoldfield';
+
+/** One message, and the first question about it. */
+const ask = (reader: VaultReader, text: string, before?: string): Promise<string> =>
+  reader.read((q) => q.find({ text, ...(before === undefined ? {} : { before: [{ text: before }] }) }));
 
 /** The reader with a program of the test in the place of the real one. Its clock stands still but for its looks. */
 function lab(t: TestContext, o: { how?: string; model?: string } & Partial<ReaderParts> = {}) {
@@ -50,13 +54,22 @@ function lab(t: TestContext, o: { how?: string; model?: string } & Partial<Reade
     readFileSync(notes, 'utf8')
       .split('\n')
       .filter((l) => l !== '')
-      .map((l) => JSON.parse(l) as { started?: number; asked?: string; args?: string[]; env?: string[] });
+      .map(
+        (l) =>
+          JSON.parse(l) as {
+            started?: number;
+            asked?: string;
+            slot?: number;
+            args?: string[];
+            env?: string[];
+          },
+      );
   /** What needs time gets it, in steps that are short beside every limit but the looks for the socket. */
-  const soon = async <T>(work: Promise<T>): Promise<T> => {
+  const soon = async <T>(work: Promise<T>, step = 1): Promise<T> => {
     let isDone = false;
     const end = work.finally(() => (isDone = true));
     end.catch(() => undefined);
-    while (!isDone) await clock.advance(1);
+    while (!isDone) await clock.advance(step);
     return end;
   };
   return { reader, clock, lines, said, soon, starts: () => starts, socket };
@@ -65,11 +78,11 @@ function lab(t: TestContext, o: { how?: string; model?: string } & Partial<Reade
 test('reader.child: it starts for the first message, answers, and ends ten minutes after the last', async (t) => {
   const x = lab(t);
   assert.equal(x.reader.pid, undefined, 'nothing runs before it is needed');
-  const answer = await x.soon(x.reader.read({ text: SECRET, before: 'what is it?' }));
+  const answer = await x.soon(ask(x.reader, SECRET, 'what is it?'));
   assert.ok(answer.startsWith('the answer to '));
   const { pid } = x.reader;
   assert.ok(pid !== undefined);
-  await x.soon(x.reader.read({ text: 'one more' }));
+  await x.soon(ask(x.reader, 'one more'));
   assert.equal(x.reader.pid, pid);
 
   // The words go over the socket: no argument, no environment and no line of the log holds them.
@@ -80,71 +93,105 @@ test('reader.child: it starts for the first message, answers, and ends ten minut
 
   await x.clock.advance(REST_MS - 60_000);
   assert.equal(x.reader.pid, pid);
-  await x.soon(x.reader.read({ text: 'and another' }));
+  await x.soon(ask(x.reader, 'and another'));
   await x.clock.advance(REST_MS - 1_000);
   assert.equal(x.reader.pid, pid, 'each message begins the ten minutes anew');
   await x.clock.advance(2_000);
   assert.equal(x.reader.pid, undefined);
   assert.equal(existsSync(x.socket), false);
-  await x.soon(x.reader.read({ text: 'after the rest' }));
+  await x.soon(ask(x.reader, 'after the rest'));
   assert.equal(x.starts(), 2);
 });
 
 test('reader.child: another file than the pinned one is asked nothing', async (t) => {
   const x = lab(t, { model: 'other weights' });
-  await assert.rejects(x.soon(x.reader.read({ text: SECRET })));
+  await assert.rejects(x.soon(ask(x.reader, SECRET)));
   assert.equal(x.reader.why, 'changed');
   assert.ok(!JSON.stringify(x.said()).includes(SECRET));
   assert.equal(x.reader.pid, undefined);
-  await assert.rejects(x.reader.read({ text: SECRET }));
+  await assert.rejects(ask(x.reader, SECRET));
   assert.equal(x.starts(), 0, 'the program never sees it, and waiting does not make it the right one');
 });
 
 test('reader.child: without the program, or with too little memory, nothing is read and it says why', async (t) => {
   const none = lab(t, { pinned: null });
-  await assert.rejects(none.reader.read({ text: SECRET }));
+  await assert.rejects(ask(none.reader, SECRET));
   assert.deepEqual([none.reader.why, none.starts()], ['missing', 0]);
 
   let level = 4;
   const tight = lab(t, { pressure: () => Promise.resolve(level) });
-  await assert.rejects(tight.soon(tight.reader.read({ text: SECRET })));
+  await assert.rejects(tight.soon(ask(tight.reader, SECRET)));
   assert.deepEqual([tight.reader.why, tight.starts()], ['memory', 0]);
   assert.ok(!JSON.stringify(tight.said()).includes(SECRET));
   level = 1;
-  await tight.soon(tight.reader.read({ text: 'now there is room' }));
+  await tight.soon(ask(tight.reader, 'now there is room'));
   assert.equal(tight.reader.why, null);
 });
 
 test('reader.child: a program that ends is started three times in ten minutes and no more', async (t) => {
   const x = lab(t, { how: 'ends' });
-  for (let n = 0; n < 5; n++) await assert.rejects(x.soon(x.reader.read({ text: SECRET })));
+  for (let n = 0; n < 5; n++) await assert.rejects(x.soon(ask(x.reader, SECRET)));
   assert.deepEqual([x.starts(), x.reader.why], [3, 'fails']);
   await x.clock.advance(11 * 60_000);
   assert.equal(x.reader.why, null, 'it may run later');
-  await assert.rejects(x.soon(x.reader.read({ text: SECRET })));
+  await assert.rejects(x.soon(ask(x.reader, SECRET)));
   assert.equal(x.starts(), 4);
 });
 
 test('reader.child: an error of the program names none of the words it was asked about', async (t) => {
   const x = lab(t, { how: 'fails' });
-  await assert.rejects(x.soon(x.reader.read({ text: SECRET })), (e: Error) => !String(e).includes(SECRET));
+  await assert.rejects(x.soon(ask(x.reader, SECRET)), (e: Error) => !String(e).includes(SECRET));
   assert.ok(JSON.stringify(x.said()).includes(SECRET), 'it was asked');
   assert.ok(!x.lines.join('').includes(SECRET));
+});
+
+test('reader.child: how sure it is comes from the first word alone, and each question keeps its place', async (t) => {
+  const x = lab(t);
+  const sure = await x.soon(
+    x.reader.read(async (q) => {
+      await q.find({ text: 'the gate' });
+      return q.check({ text: 'the gate' }, 'gate');
+    }),
+  );
+  // Three parts of four that are yes or no.
+  assert.equal(sure.toFixed(2), '0.75');
+  const slots = (words: string) => x.said().flatMap((l) => (l.asked?.startsWith(words) ? [l.slot] : []));
+  assert.deepEqual(slots('Message: the gate'), [0, 1]);
+  assert.deepEqual(slots('Message: .').sort(), [0, 1], 'both are warm before the first message');
+});
+
+test('reader.child: a program that runs and answers nothing is ended, and after three it says why (LC-8)', async (t) => {
+  for (const how of ['fails', 'hangs']) {
+    const x = lab(t, { how });
+    let from = 0;
+    for (let n = 1; n <= 3; n++) {
+      from = x.clock.elapsed();
+      await assert.rejects(x.soon(ask(x.reader, SECRET), how === 'hangs' ? 20 : 1));
+      assert.equal(x.reader.pid, undefined, `${how}: a program that does not answer is ended`);
+    }
+    assert.ok(x.clock.elapsed() - from <= 60_000, how);
+    assert.equal(x.reader.why, 'fails', how);
+    const { length } = x.said();
+    await assert.rejects(ask(x.reader, SECRET));
+    assert.equal(x.said().length, length, `${how}: nobody waits for it any more`);
+    await x.clock.advance(11 * 60_000);
+    assert.equal(x.reader.why, null);
+  }
 });
 
 test('reader.child: a program that takes too much memory is ended, and stop ends it at once', async (t) => {
   let kb = 1024;
   const x = lab(t, { memory: () => Promise.resolve(kb) });
-  await x.soon(x.reader.read({ text: 'hello' }));
+  await x.soon(ask(x.reader, 'hello'));
   await x.clock.advance(31_000);
   assert.ok(x.reader.pid !== undefined);
   kb = 5 * 1024 * 1024;
   await x.clock.advance(31_000);
   await until('it has ended', () => x.reader.pid === undefined);
-  await x.soon(x.reader.read({ text: 'again' }));
+  await x.soon(ask(x.reader, 'again'));
   x.reader.stop();
   assert.equal(x.reader.pid, undefined);
-  await assert.rejects(x.reader.read({ text: 'too late' }));
+  await assert.rejects(ask(x.reader, 'too late'));
 });
 
 test(

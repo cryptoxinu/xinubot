@@ -50,12 +50,13 @@ interface Open {
   sources: string[];
   call: VaultSettleItem;
 }
-/** The next versions after this one that only the host opens and nobody chose "Always" for. */
+/** The next versions after this one that only the host opens and nobody chose "Always" for. What is held back stays so. */
 function provisional(r: Pick<SqlDriver, 'prepare'>, after: Pick<Open, 'item' | 'version'>): Open[] {
   return r
     .prepare(
       `SELECT item_id, version, envelope, host_wrap FROM vault_versions
        WHERE host_wrap IS NOT NULL AND json_extract(envelope, '$.owner') IS NULL
+         AND json_extract(envelope, '$.held') IS NULL
          AND (item_id, version) > (?, ?) ORDER BY item_id, version LIMIT ?`,
     )
     .all([after.item, after.version, AT_ONCE])
@@ -75,6 +76,17 @@ function provisional(r: Pick<SqlDriver, 'prepare'>, after: Pick<Open, 'item' | '
       };
     });
 }
+
+/** How often the run has used the tool before this step. What was refused has taken nothing. */
+const catchesOf = (r: Pick<SqlDriver, 'prepare'>, runId: string, stepId: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT count(*) AS n FROM steps WHERE run_id = ?1 AND tool = ?2 AND status IN ('done', 'started')
+           AND n < (SELECT n FROM steps WHERE id = ?3)`,
+      )
+      .get([runId, CATCH_TOOL, stepId])?.['n'],
+  );
 
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
@@ -99,9 +111,9 @@ export function vaultModule(o: VaultOptions = {}): DaemonModule {
     get why() {
       return r.why;
     },
-    async read(said) {
+    async read(work) {
       try {
-        const answer = await r.read(said);
+        const answer = await r.read(work);
         told(null);
         return answer;
       } catch (e) {
@@ -175,7 +187,15 @@ export function vaultModule(o: VaultOptions = {}): DaemonModule {
       });
       child = o.reader?.(h) ?? null;
       if (child !== null) h.provide('vaultReader', watched(child));
-      h.extend('toolRegistry', (r) => r.register(catchTool({ late: () => h.port('lateWords') })));
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          catchTool({
+            late: () => h.port('lateWords'),
+            isUntrusted: (threadId) => h.port('labels').read(threadId).labels.untrusted,
+            before: ({ runId, stepId }) => h.store.readTx((r) => catchesOf(r, runId, stepId)),
+          }),
+        ),
+      );
       registerFacts(CATCH_TOOL, '*', []);
     },
     /** What the owner has said is no secret stays none (rule 14). */

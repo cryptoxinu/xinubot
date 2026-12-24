@@ -12,6 +12,8 @@ export interface Found {
   kind: Kind;
   field: string;
   by: FoundBy;
+  /** Only a piece of a value: its ending, or a sign that was missing. */
+  isPart?: true;
 }
 
 interface KindRow {

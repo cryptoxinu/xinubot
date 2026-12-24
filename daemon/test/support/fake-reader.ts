@@ -1,5 +1,5 @@
 import type { Said } from '../../src/vault/reader/ask.ts';
-import type { ReaderFault, VaultReader } from '../../src/vault/reader/child.ts';
+import type { Asks, ReaderFault, VaultReader } from '../../src/vault/reader/child.ts';
 
 /** The reader of messages as a test plays it: it notes what it is asked, and answers when the test says so. */
 export class FakeReader implements VaultReader {
@@ -9,6 +9,9 @@ export class FakeReader implements VaultReader {
   why: ReaderFault | null = null;
   /** What it says of a message. `null`: it gives no answer, and says why. */
   answer: (said: Said) => string | null | Promise<string | null>;
+
+  /** How sure it is of one part of a message, when it is asked once more. */
+  sure: (said: Said, piece: string) => number = () => 1;
 
   constructor(answer: FakeReader['answer'] = () => 'NONE') {
     this.answer = answer;
@@ -20,11 +23,16 @@ export class FakeReader implements VaultReader {
   stop(): void {
     this.stops += 1;
   }
-  async read(said: Said): Promise<string> {
-    this.asked.push(said);
-    const answer = await this.answer(said);
-    if (answer === null) throw new Error('the reader gave no answer');
-    return answer;
+  read<T>(work: (asks: Asks) => Promise<T>): Promise<T> {
+    return work({
+      find: async (said) => {
+        this.asked.push(said);
+        const answer = await this.answer(said);
+        if (answer === null) throw new Error('the reader gave no answer');
+        return answer;
+      },
+      check: (said, piece) => Promise.resolve(this.sure(said, piece)),
+    });
   }
 
   /** From now on it answers nothing until the function that this gives is called with the answer. */

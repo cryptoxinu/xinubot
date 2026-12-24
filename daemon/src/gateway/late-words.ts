@@ -1,31 +1,28 @@
-import type { MessageBlock, QuestionCard } from '@xinu/proto';
+import { randomUUID } from 'node:crypto';
+import type { MessageBlock } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
-import { idMaker } from '../ids.ts';
 import type { EventRow, SqlDriver, Tx } from '../store/index.ts';
-import type { Intake, Settled, Taken } from '../vault/intake.ts';
+import type { Intake, Taken } from '../vault/intake.ts';
 import {
   type Source,
+  allHeld,
   askedSince,
   isMoved,
+  moved,
   noteSeen,
   noteTakes,
   putBack,
   sourceId,
   writeItems,
 } from '../vault/items.ts';
+import type { Pending, Settled } from '../vault/late.ts';
+import { readSaid, textsOf, writeSaid } from '../vault/source.ts';
 import { Withdrawals } from '../vault/withdraw.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
-/** What was said, where it stands now. */
-interface Said {
-  threadId: string;
-  space: string;
-  at: number;
-  blocks: MessageBlock[];
-}
 export interface Caught {
   /** The names that stand in the message now. */
   standIns: string[];
@@ -38,7 +35,9 @@ export interface CatchInput {
   op: string;
 }
 
-const TRIES = 3;
+const TRIES = 5;
+/** After this time no run begins with a message by itself: the owner has gone on. The next one reads it as it is now. */
+const GOES_ON_MS = 10 * 60_000;
 /** So many messages of the owner are looked through for a quote that names none. */
 const MESSAGES_BACK = 50;
 
@@ -68,6 +67,7 @@ export class LateWords {
       blobs: () => o.host().port('blobs'),
       actions: () => o.host().port('actionPurge'),
       redactor: () => o.host().port('redactor'),
+      clock: () => o.host().clock,
     });
   }
 
@@ -79,26 +79,35 @@ export class LateWords {
   }
 
   /** In the transaction that stores what was taken: waits for the reader and puts right what it says. */
-  follow(t: Tx, source: Source, taken: Taken): void {
-    const { late } = taken;
+  follow(source: Source, { late }: Taken): void {
     if (late === undefined) return;
-    const stored = JSON.stringify(read(t, source)?.blocks);
-    this.#settle(source, stored, late).catch((e: unknown) => {
-      // What is held back stays in the vault, and the owner can put it back.
+    this.#settle(source, late).catch((e: unknown) => {
+      // What is held back stays in the vault, and the owner can put it back at any time.
       this.#h().log.error('vault.late', e, { source: sourceId(source) });
     });
   }
+  /** What the last daemon left held back, as it ended before the reader had answered, or as nobody could read. */
+  async resume(): Promise<void> {
+    for (const source of this.#h().store.readTx(allHeld)) {
+      try {
+        await this.#settle(source);
+      } catch (e) {
+        this.#h().log.error('vault.late', e, { source: sourceId(source) });
+      }
+    }
+  }
 
-  async #settle(source: Source, stored: string, late: NonNullable<Taken['late']>): Promise<void> {
+  async #settle(source: Source, late?: Pending): Promise<void> {
+    const op = randomUUID();
     for (let n = 1; ; n++) {
-      const done = await late.settle();
+      const done = await this.#intake.late.settled(op, source, late);
       if (done === null) return;
       try {
-        await this.#put(source, stored, done, { held: late.held });
-        return;
+        // The owner has put something back meanwhile, or a purge was here: then it is worked out again on what stands there.
+        if (await this.#put(done, 'reader')) return;
+        if (n >= TRIES) throw changed();
       } catch (e) {
-        await this.#intake.undo(done.taken);
-        if (!isMoved(e) || n === TRIES) throw e;
+        if (!isMoved(e) || n >= TRIES) throw e;
       }
     }
   }
@@ -117,83 +126,90 @@ export class LateWords {
   async #catch({ threadId, messageId, quote, op }: CatchInput): Promise<Caught> {
     const { store } = this.#h();
     for (let n = 1; ; n++) {
-      const source = store.readTx((r) => ownersWith(r, threadId, messageId, quote));
-      const said = store.readTx((r) => read(r, source));
-      if (said === null) throw notThere();
-      const { blocks, space } = said;
-      const done = await this.#intake.caught({ blocks, space, thread: threadId, op }, quote);
+      const said = store.readTx((r) => readSaid(r, ownersWith(r, threadId, messageId, quote)));
+      const done = said === null ? null : await this.#intake.late.caught(op, said, quote);
       if (done === null) throw notThere();
       try {
-        if (!(await this.#put(source, JSON.stringify(blocks), done, { isCaught: true }))) throw changed();
+        if (!(await this.#put(done, 'model'))) throw changed();
         return { standIns: [...new Set(done.open.map((o) => o.standIn))] };
       } catch (e) {
-        await this.#intake.undo(done.taken);
         if (!isMoved(e) || n === TRIES) throw e;
       }
     }
   }
 
   /** False: what was said is another text by now, and nothing was done. */
-  async #put(
-    source: Source,
-    stored: string,
-    { taken, open, isMore }: Settled,
-    o: { held?: string | null; isCaught?: true },
-  ): Promise<boolean> {
+  async #put(s: Settled, by: 'reader' | 'model'): Promise<boolean> {
     const { store, clock } = this.#h();
     const audit = this.#h().port('audit');
-    const held = o.held ?? null;
-    const said = store.readTx((r) => read(r, source));
-    if (said === null) return this.#dropped(taken);
+    const { source } = s;
+    const said = store.readTx((r) => readSaid(r, source));
+    if (said === null) return this.#dropped(s);
     const { threadId, space, at } = said;
     const first = (t: Tx): { runId: string | null } | null => {
-      // The owner has put something back, or a purge was here.
-      if (JSON.stringify(read(t, source)?.blocks) !== stored) return null;
-      writeItems(t, { space, items: taken.items, stamp: taken.stamp, clock, audit });
-      if (held !== null) putBack(t, held, source, { audit, clock, by: 'reader' });
-      write(t, source, taken.blocks);
-      noteTakes(t, { source, threadId, items: taken.items, clock });
-      if (open.length > 0 && 'messageId' in source) t.forgetBody(source.messageId);
-      const goesAgain = isMore && 'messageId' in source;
-      return { runId: goesAgain ? t.readAgain(source.messageId) : null };
+      if (JSON.stringify(readSaid(t, source)?.blocks) !== s.stored) return null;
+      if (!s.isStill(t)) moved();
+      writeItems(t, { space, items: s.items, stamp: s.stamp, clock, audit });
+      for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
+      for (const { source, blocks, items } of [s, ...s.others]) {
+        writeSaid(t, source, blocks);
+        noteTakes(t, { source, threadId, items, clock });
+        if (s.open.length > 0) t.forgetBody(sourceId(source));
+      }
+      return { runId: s.isMore && 'messageId' in source ? this.#again(t, source.messageId, at) : null };
     };
-    const last = (t: Tx, _: unknown, seqs: number[], threads: readonly string[]): void => {
-      const found = new Set(open.map((x) => x.item));
-      const items = taken.items.filter((s) => found.has(s.item));
-      noteSeen(t, items, askedSince(t, threads, at));
-      const tombstoneId = idMaker(clock)('tmb');
+    const last: Parameters<Withdrawals['run']>[2] = (t, _, { seqs, threads, from, tombstone }): void => {
+      const items = [...new Set(s.open.map((x) => x.item))];
+      noteSeen(
+        t,
+        s.items.filter((x) => items.includes(x.item)),
+        askedSince(t, threads, from),
+      );
       t.prepare(
         `INSERT INTO tombstones (id, kind, match, reason, mode, created_at)
          VALUES (?, 'vault_value', ?, ?, 'purge', ?)`,
       ).run([
-        ...[tombstoneId, JSON.stringify({ source: sourceId(source), items: [...found] })],
-        ...[o.isCaught === true ? 'caught' : 'reader', clock.now()],
+        ...[tombstone, JSON.stringify({ source: sourceId(source), items })],
+        ...[by === 'model' ? 'caught' : 'reader', clock.now()],
       ]);
       // It names no id: an app drops the whole of what a purge names, and here a few words of it went.
-      const line = this.#h().optional('ledgerPort')?.purged(t, tombstoneId, []) ?? { n: 0 };
-      t.append({ type: 'purge.applied', payload: { ...line, tombstoneId, refs: [], seqs } });
+      const line = this.#h().optional('ledgerPort')?.purged(t, tombstone, []) ?? { n: 0 };
+      t.append({ type: 'purge.applied', payload: { ...line, tombstoneId: tombstone, refs: [], seqs } });
       audit.append(t, {
         kind: 'purge',
-        body: {
-          ...{ source: sourceId(source), items: [...found], tombstoneId },
-          by: o.isCaught === true ? 'model' : 'reader',
-        },
+        body: { source: sourceId(source), items, tombstoneId: tombstone, by },
       });
       FAULT: fault('catch.before_commit');
     };
-    const done =
-      open.length === 0
-        ? store.tx(first)
-        : await this.#withdrawals.run({ threadId, since: at, swaps: open }, first, last);
+    let done: { runId: string | null } | null;
+    try {
+      const words = { threadId, source, since: at, swaps: s.open, was: s.was };
+      done =
+        s.open.length === 0
+          ? store.tx(first)
+          : await this.#withdrawals.run({ ...words, others: s.others.map((o) => o.source) }, first, last);
+    } catch (e) {
+      await this.#intake.late.undo(s);
+      throw e;
+    }
     FAULT: fault('catch.after_commit');
-    if (done === null) return this.#dropped(taken);
-    if (held !== null) await this.#intake.forget(held);
+    if (done === null) return this.#dropped(s);
+    await this.#intake.late.forget(s.gone);
     if (done.runId !== null) this.#h().port('engine').notify(threadId);
     return true;
   }
 
-  async #dropped(taken: Pick<Taken, 'items'>): Promise<false> {
-    await this.#intake.undo(taken);
+  /** The words that came back into a message are read by a run, unless that would begin what the owner ended or forgot. */
+  #again(t: Tx, messageId: string, at: number): string | null {
+    const run = t
+      .prepare('SELECT r.state FROM messages m JOIN runs r ON r.id = m.run_id WHERE m.id = ?')
+      .get([messageId]);
+    if (this.#h().clock.now() - at > GOES_ON_MS) return null;
+    return t.readAgain(messageId, { starts: run?.['state'] !== 'cancelled' });
+  }
+
+  async #dropped(s: Settled): Promise<false> {
+    await this.#intake.late.undo(s);
     return false;
   }
 }
@@ -220,51 +236,8 @@ function ownersWith(
     )
     .all([threadId, messageId ?? null, MESSAGES_BACK]);
   const found = rows.find((m) =>
-    (JSON.parse(String(m['blocks'])) as MessageBlock[]).some(
-      (b) => b.type === 'text' && b.text.includes(quote),
-    ),
+    textsOf(JSON.parse(String(m['blocks'])) as MessageBlock[]).some((text) => text.includes(quote)),
   );
   if (found === undefined) throw notThere();
   return { messageId: String(found['id']) };
-}
-
-function read(r: Reader, source: Source): Said | null {
-  const [table, column, id] =
-    'messageId' in source
-      ? (['messages', 'blocks', source.messageId] as const)
-      : (['cards', 'body', source.cardId] as const);
-  const row = r
-    .prepare(
-      `SELECT x.thread_id, x.${column} AS said, x.created_at, th.space FROM ${table} x
-       JOIN threads th ON th.id = x.thread_id WHERE x.id = ?`,
-    )
-    .get([id]);
-  if (row === undefined) return null;
-  const said = JSON.parse(String(row['said'])) as unknown;
-  return {
-    ...{ threadId: String(row['thread_id']), space: String(row['space']), at: Number(row['created_at']) },
-    blocks: 'messageId' in source ? (said as MessageBlock[]) : [answerOf(said as Answered)],
-  };
-}
-type TextBlock = Extract<MessageBlock, { type: 'text' }>;
-interface Answered {
-  answer?: string;
-  answerRanges?: NonNullable<TextBlock['ranges']>;
-}
-/** The answer to a question as the block that it was taken as. */
-const answerOf = ({ answer = '', answerRanges }: Answered): TextBlock => ({
-  ...{ type: 'text', text: answer, inputKind: 'typed' },
-  ...(answerRanges === undefined ? {} : { ranges: answerRanges }),
-});
-
-function write(t: Tx, source: Source, blocks: readonly MessageBlock[]): void {
-  if ('messageId' in source) return t.rewriteMessage(source.messageId, blocks);
-  const row = t.prepare('SELECT body FROM cards WHERE id = ?').get([source.cardId]);
-  const [said] = blocks;
-  if (row === undefined || said?.type !== 'text') return;
-  const body = JSON.parse(String(row['body'])) as QuestionCard;
-  delete body.answerRanges;
-  t.updateCard(source.cardId, {
-    body: { ...body, answer: said.text, ...(said.ranges === undefined ? {} : { answerRanges: said.ranges }) },
-  });
 }

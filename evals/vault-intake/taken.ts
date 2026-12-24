@@ -37,6 +37,7 @@ import { CHECK_CASES } from './corpus-check.ts';
 import { HARD_CASES } from './corpus-hard.ts';
 import { LAST_CASES } from './corpus-last.ts';
 import { READER_CASES } from './corpus-reader.ts';
+import { ROUND_CASES } from './corpus-round.ts';
 import { CASES } from './corpus.ts';
 
 type MessageBlock = Taken['blocks'][number];
@@ -78,7 +79,7 @@ interface Line {
 
 const usage = (why: string): never => {
   process.stderr.write(
-    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code]\nSets: dev kept hard hard-kept last old-dev old-held check\n`,
+    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code]\nSets: dev kept hard hard-kept last round round-kept old-dev old-held check\n`,
   );
   process.exit(2);
 };
@@ -92,6 +93,7 @@ function messagesOf(name: string): Message[] {
       ...READER_CASES.map(({ before, ...c }) => ({ ...c, before: before === undefined ? [] : [before] })),
       ...HARD_CASES,
       ...LAST_CASES,
+      ...ROUND_CASES,
       ...CASES.map((c) => ({ ...c, before: [], set: `old-${c.set}` })),
       ...CHECK_CASES.map((c) => ({ ...c, before: [], set: 'check' })),
     ].filter((c) => name.slice(4).split(',').includes(c.set));

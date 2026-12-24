@@ -21,6 +21,11 @@ const STANDS_FOR_ANOTHER = /\[(?:vault|removed): [^\][\n]{0,400}\]/g;
 const holds = (list: readonly Place[], p: Place): boolean =>
   list.some((x) => x.start < p.end && p.start < x.end);
 
+/** The places that a value of the answer names, whoever has taken them. */
+export const placesNamed = (text: string, value: string): Place[] => {
+  const it = named(text, value);
+  return it === undefined ? [] : placesOf(text, it);
+};
 /** What a line of the answer names, word for word as it stands in the message. */
 function named(text: string, line: string): string | undefined {
   const whole = line.trim();
@@ -122,10 +127,15 @@ const JOINED =
 
 /**
  * The parts of the message that the answer names and that code has not taken. A line that does not stand in the message
- * is dropped, and so is what code knows to be no secret; nothing that code found is made smaller. `before`: what was
- * said just before, which can say that a number is a time.
+ * is dropped, and so is what code knows to be no secret. `before`: what was said just before, which can say that a
+ * number is a time.
  */
-export function marks(text: string, answer: string, found: readonly Found[], before = ''): Found[] {
+export function marks(
+  text: string,
+  answer: readonly string[],
+  found: readonly Found[],
+  before = '',
+): Found[] {
   const list = tokens(text);
   const closed = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
     start: m.index,
@@ -134,8 +144,7 @@ export function marks(text: string, answer: string, found: readonly Found[], bef
   const taken: Place[] = [...found, ...closed];
   const last = before.split('\n').at(-1) ?? '';
   const own: Place[] = [];
-  const lines = answer.split('\n').slice(0, MOST_LINES);
-  const values = [...new Set(lines.flatMap((l) => (/^\s*none\W*$/i.test(l) ? [] : (named(text, l) ?? []))))];
+  const values = [...new Set(answer.slice(0, MOST_LINES).flatMap((l) => named(text, l) ?? []))];
   // The longest first: a value that is a part of another one is that one.
   for (const value of values.sort((a, b) => b.length - a.length)) {
     if (isAddress(value) || EXAMPLE.test(value) || /^https?:\/\/[^@]*$/.test(value)) continue;

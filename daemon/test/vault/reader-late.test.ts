@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { FakeReader } from '../support/fake-reader.ts';
+import { until } from '../support/model-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
+
+/** A message that the reader is slow with: stored after two seconds, with the answer still to come. */
+async function late(x: VaultLab, reader: FakeReader, thread: string, text: string) {
+  const answer = reader.waits();
+  const n = reader.asked.length;
+  let isStored = false;
+  const sent = x.say(thread, text).then((m) => {
+    isStored = true;
+    return m;
+  });
+  await until('the reader is asked', () => reader.asked.length > n);
+  await x.g.clock.advance(1_999);
+  assert.equal(isStored, false, 'it waits two seconds');
+  await x.g.clock.advance(1);
+  const { messageId, runId } = await sent;
+  return { messageId, runId, answer };
+}
+/** The items that are there; one that went away leaves an empty row. */
+const kept = (x: VaultLab) => x.items().filter((i) => i.state !== 'removed');
+const HULU = 'my hulu one is marigold and lunch was great';
+
+test('reader.late: a message waits two seconds and no longer, and what is open stays back until it is read', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const m = await late(x, reader, thread, HULU);
+  // What could be the value is no word that a model may read before somebody has looked.
+  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Held back]');
+  assert.deepEqual(
+    kept(x).map((i) => i.title),
+    ['Held back'],
+  );
+  assert.ok(!x.database().includes('marigold'));
+
+  // Three seconds later the answer comes, and the message is what it had been in time.
+  await x.g.clock.advance(3_000);
+  m.answer('marigold');
+  await until('it is put right', () => x.text(m.messageId).includes('lunch'));
+  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
+  await until('the item that was held is gone', () => kept(x)[0]?.title === 'Hulu');
+  assert.deepEqual(
+    kept(x).map((i) => [i.title, i.fields()]),
+    [['Hulu', { password: 'marigold' }]],
+  );
+  assert.ok(!x.database().includes('marigold'));
+  assert.ok(x.database().includes('lunch was great'));
+});
+
+test('reader.late: words that were no secret come back, and a run reads the message once more', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const m = await late(x, reader, thread, HULU);
+  m.answer('NONE');
+  await until('it is put right', () => x.text(m.messageId) === HULU);
+  assert.deepEqual(kept(x), []);
+  const [run] = x.g.rows('SELECT state FROM runs WHERE thread_id = ?', thread);
+  assert.equal(run?.['state'], 'queued');
+});
+
+test('reader.late: without an answer the part stays in the vault, and one tap puts it back', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const m = await late(x, reader, x.g.thread(), HULU);
+  m.answer(null);
+  await x.g.clock.advance(10_000);
+  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Held back]');
+  const [item] = x.items();
+  await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { messageId: m.messageId });
+  assert.equal(x.text(m.messageId), HULU);
+});
+
+test('reader.late: what the owner put back meanwhile stays as they want it', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const m = await late(x, reader, x.g.thread(), HULU);
+  const [item] = x.items();
+  await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { messageId: m.messageId });
+  m.answer('marigold');
+  await x.g.clock.advance(1_000);
+  assert.equal(x.text(m.messageId), HULU);
+  assert.deepEqual(kept(x), []);
+});
+
+test('reader.late: the answer to a question on a card goes on at once, with less of it held back', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const threadId = x.g.thread();
+  const ask = (prompt: string): string =>
+    x.g.host.store.tx((tx) =>
+      tx.putCard({
+        ...{ threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'question' },
+        body: { prompt, allowFreeText: true },
+      }),
+    );
+  const card = ask('What is the code of the shed?');
+  const answer = reader.waits();
+  const sent = x.phone.answer(card, { text: 'heron lamp seven' });
+  await until('the reader is asked', () => reader.asked.length === 1);
+  assert.deepEqual(reader.asked[0]?.before, [{ isBot: true, text: 'What is the code of the shed?' }]);
+  await x.g.clock.advance(2_000);
+  await sent;
+  const body = (): JsonObject =>
+    JSON.parse(String(x.g.rows('SELECT body FROM cards WHERE id = ?', card)[0]?.['body'])) as JsonObject;
+  assert.equal(body()['answer'], 'heron lamp seven');
+  answer('heron lamp seven');
+  await until('it is taken out', () => JSON.stringify(body()['answer']).startsWith('"[vault: '));
+  assert.ok(!x.database().includes('heron lamp'));
+});
+
+/** The owner taps "Undo" on the chip with this name. */
+async function undo(x: VaultLab, title: string, messageId: string): Promise<void> {
+  const item = kept(x).find((i) => i.title === title);
+  await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { messageId });
+}
+/** Nobody would name it as a secret, and until it is read, nobody knows. */
+const BRICKS = 'is my netflix still on? i left 3300 on the desk for you';
+
+test('reader.late: without an answer only what is named as a secret stays held, and Undo has no limit (LC-4)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const n = await late(x, reader, thread, BRICKS);
+  assert.match(x.text(n.messageId), /Held back/);
+  n.answer(null);
+  await until('what is not named comes back', () => x.text(n.messageId) === BRICKS);
+
+  const h = await late(x, reader, thread, HULU);
+  h.answer(null);
+  await x.g.clock.advance(3 * 60 * 60_000);
+  assert.equal(x.text(h.messageId), 'my hulu one is [vault: Held back]');
+  await undo(x, 'Held back', h.messageId);
+  assert.equal(x.text(h.messageId), HULU);
+  assert.deepEqual(kept(x), []);
+});
+
+test('reader.late: the owner taps Undo on another chip first, and the answer still counts (LC-4)', async (t) => {
+  for (const [answer, now] of [
+    ['NONE', 'my hulu one is marigold, and the gate code is 4471'],
+    ['marigold', 'my hulu one is [vault: Hulu], and the gate code is 4471'],
+  ] as const) {
+    const reader = new FakeReader();
+    const x = await vaultLab(t, { reader });
+    const m = await late(x, reader, x.g.thread(), 'the gate code is 4471. my hulu one is marigold');
+    assert.equal(
+      x.text(m.messageId),
+      'the gate code is [vault: Gate code]. my hulu one is [vault: Held back]',
+    );
+    await undo(x, 'Gate code', m.messageId);
+    // It is asked once more, about the text as it is now.
+    m.answer(answer);
+    const want = now.replace(/^(.*), and (the gate code is 4471)$/, '$2. $1');
+    await until('it is put right', () => x.text(m.messageId) === want);
+  }
+});
+
+test('reader.late: a daemon that ended meanwhile reads again what is held, or puts it back (LC-4)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const secret = await late(x, reader, thread, HULU);
+  const none = await late(x, reader, thread, BRICKS);
+  await x.g.stop();
+  reader.answer = ({ text }) => (text.includes('hulu') ? 'marigold' : 'NONE');
+  await x.g.restart();
+  await until('both are put right', () => !x.database().includes('Held back"'));
+  assert.equal(x.text(secret.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
+  assert.equal(x.text(none.messageId), BRICKS);
+  assert.ok(!x.database().includes('marigold'));
+});
+
+test('reader.late: the owner has stopped the run, and no other one begins (LC-7)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const m = await late(x, reader, thread, HULU);
+  await x.phone.change('POST', `/runs/${m.runId}/cancel`, {});
+  m.answer('NONE');
+  await until('it is put right', () => x.text(m.messageId) === HULU);
+  assert.deepEqual(
+    x.g.rows('SELECT state FROM runs WHERE thread_id = ?', thread).map((r) => r['state']),
+    ['cancelled'],
+  );
+});
+
+test('reader.late: an ordinary word leaves its own message alone, and no older one (LC-1)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const older = await x.say(thread, 'we fly to Crete in summer with the kids');
+  const m = await late(x, reader, thread, 'my hulu one is summer and lunch was great');
+  m.answer('summer');
+  await until('it is put right', () => x.text(m.messageId).includes('Hulu'));
+  assert.equal(x.text(older.messageId), 'we fly to Crete in summer with the kids');
+});

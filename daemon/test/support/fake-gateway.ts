@@ -78,6 +78,10 @@ export class FakeEngine implements EngineControl {
     this.#h().store.tx((t) => {
       const row = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
       t.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([runId]);
+      // What the run was to read is its own, as the real engine has it.
+      t.prepare(
+        "UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL",
+      ).run([runId, String(row?.['thread_id'])]);
       const payload = { runId, state: 'cancelled' } as const;
       t.append({ type: 'run.state', threadId: String(row?.['thread_id']), payload });
     });

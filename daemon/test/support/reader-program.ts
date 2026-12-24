@@ -1,6 +1,8 @@
 /**
  * The program of the reader as a test plays it: it answers on the socket in its first argument as llama-server does. It
- * writes to the file in its second argument how it was started and what it was asked, one line of JSON each.
+ * writes to the file in its second argument how it was started and what it was asked, one line of JSON each. The third
+ * says what is wrong with it: it `ends`, or once it is warm it `fails` or `hangs` at each
+ * question.
  */
 import { appendFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -18,10 +20,29 @@ createServer((q, a) => {
   q.setEncoding('utf8').on('data', (part: string) => (body += part));
   q.on('end', () => {
     if (q.url === '/health') return void a.end('{}');
-    const { messages } = JSON.parse(body) as { messages: { role: string; content: string }[] };
+    const { messages, logprobs, id_slot } = JSON.parse(body) as {
+      messages: { role: string; content: string }[];
+      logprobs?: boolean;
+      id_slot: number;
+    };
     const asked = messages.at(-1)?.content ?? '';
-    note({ asked });
-    if (how === 'fails') return void a.writeHead(500).end(asked);
-    a.end(JSON.stringify({ choices: [{ message: { content: `the answer to ${asked}` } }] }));
+    note({ asked, slot: id_slot });
+    const isWarm = !asked.startsWith('Message: .');
+    if (how === 'fails' && isWarm) return void a.writeHead(500).end(asked);
+    if (how === 'hangs' && isWarm) return;
+    const top_logprobs = [
+      { token: 'yes', logprob: Math.log(0.3) },
+      { token: ' No', logprob: Math.log(0.1) },
+      { token: 'maybe', logprob: Math.log(0.5) },
+    ];
+    a.end(
+      JSON.stringify({
+        choices: [
+          logprobs === true
+            ? { message: { content: 'yes' }, logprobs: { content: [{ top_logprobs }] } }
+            : { message: { content: `the answer to ${asked}` } },
+        ],
+      }),
+    );
   });
 }).listen(socket);
