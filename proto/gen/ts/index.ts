@@ -2030,8 +2030,12 @@ export interface DeletedResult {
   deleted: boolean;
 }
 
+/** Names one attempt to pair, by a code or by an offer. A device can have several. */
+export type PairingId = string;
+
 export interface PairPurpose {
   kind: "pair";
+  pairingId: PairingId;
   request: SignedPairing;
   deviceId: DeviceId;
   daemonPub: string;
@@ -2483,21 +2487,20 @@ export interface NodeCapabilities {
   namespaces: NodeNamespace[];
 }
 
-/** deviceId names the pairing: the device that claims the code gets it, and pairing_cancel takes it. */
 export interface PairingBegun {
-  deviceId: DeviceId;
+  pairingId: PairingId;
   code: string;
   qr: string;
   expiresAt: Millis;
 }
 
 export interface PairingCancelParams {
-  deviceId: DeviceId;
+  pairingId: PairingId;
 }
 
 /** For an offer, no hostTag means that the owner declined. */
 export interface PairingConfirmParams {
-  deviceId: DeviceId;
+  pairingId: PairingId;
   keyId?: string;
   hostTag?: string;
 }
@@ -2511,6 +2514,7 @@ export interface PairingOfferParams {
 }
 
 export interface PairingOpened {
+  pairingId: PairingId;
   deviceId: DeviceId;
   daemonPub: string;
   sixDigits: string;
@@ -2780,7 +2784,7 @@ export const ROUTES = {
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "WS /live/{leaseId}": {"method":"WS","path":"/live/{leaseId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},

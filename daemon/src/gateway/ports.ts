@@ -32,6 +32,7 @@ export interface IdentityKey {
 /** Built in L08. `confirm` is true once its key is active. */
 export interface PairingHost {
   confirm(p: {
+    pairingId: string;
     request: SignedPairing;
     deviceId: string;
     daemonPub: string;
@@ -44,15 +45,22 @@ export interface PairingHost {
 }
 
 export interface PairingService {
-  /** `deviceId` names the pairing from here on: the device that claims the code gets it. */
-  begin(): { deviceId: string; code: string; qr: string; expiresAt: number };
-  /** Ends the pairing with this id, begun or claimed or from an offer. Any other id changes nothing. */
-  cancel(deviceId: string): void;
-  openOffer(o: PairingOffer): { deviceId: string; daemonPub: string; sixDigits: string; expiresAt: number };
+  /** `pairingId` names this one attempt, before and after its claim. */
+  begin(): { pairingId: string; code: string; qr: string; expiresAt: number };
+  /** Ends the attempt with this id, begun or claimed or from an offer. Any other id changes nothing. */
+  cancel(pairingId: string): void;
+  /** A Mac that is known keeps its `deviceId`; each of its offers is an attempt of its own. */
+  openOffer(o: PairingOffer): {
+    pairingId: string;
+    deviceId: string;
+    daemonPub: string;
+    sixDigits: string;
+    expiresAt: number;
+  };
   /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
-  hostSaidYes(deviceId: string, keyId?: string): Promise<'active' | 'declined'>;
+  hostSaidYes(pairingId: string, keyId?: string): Promise<'active' | 'declined'>;
   /** Null: the owner declined. */
-  confirmOffer(deviceId: string, hostTag: string | null): Promise<'active' | 'declined'>;
+  confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
 
 /** L06; runs in the transaction of `Store.runOp`. */
@@ -132,7 +140,10 @@ export interface Presence {
 }
 /** L09b. */
 export interface NotifyPort {
-  /** Called again with the same `deliveryId` after a crash or a failure: what went out under it goes out once. */
+  /**
+   * What goes out under one `deliveryId` goes out once. A repeat, at any later time, gets the devices and the times of
+   * the first: `at` is when it was sent, not when it was asked for again.
+   */
   cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]>;
 }
 /** L03: `GET /usage`. It leaves out the lines of a thread that is private to another device (R-127). */
@@ -175,7 +186,7 @@ export interface NodeSocket {
 export interface SocketHandler {
   open(s: NodeSocket, c: CallContext): void;
 }
-export type SocketRoute = '/node' | '/live/{leaseId}';
+export type SocketRoute = '/node' | '/computer/{id}';
 
 /** What `client_ops` keeps of an answer that hands content back. */
 export type AnswerRef = { ref: string; id: string };

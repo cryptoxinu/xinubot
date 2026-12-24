@@ -323,7 +323,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
-| `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
+| `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
 | `GET /devices` | Paired and revoked devices with kind, state, `revokedAt?`, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |

@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type {
   PairCompleteAnswer,
   PairStatus,
@@ -33,6 +33,8 @@ type Outcome = 'active' | 'declined';
 
 /** A device that waits for both answers. In memory only: a restart leaves nothing. */
 interface Waiting {
+  /** This attempt alone; a Mac that is known keeps its device id over several. */
+  pairingId: string;
   deviceId: string;
   name: string;
   signPub: string;
@@ -61,8 +63,8 @@ export class Pairing implements PairingService {
   readonly #newId: () => string;
   readonly #address: () => string;
   readonly #release: boolean;
-  /** The open code. Its device id is the one that the device which claims it will have. */
-  #window: { deviceId: string; code: Buffer; timer: { cancel(): void } } | null = null;
+  /** The open code. Who claims it goes on under its id. */
+  #window: { pairingId: string; code: Buffer; timer: { cancel(): void } } | null = null;
   readonly #waiting = new Map<string, Waiting>();
   readonly #ended = new Map<string, number>();
   #wrong: number[] = [];
@@ -96,19 +98,23 @@ export class Pairing implements PairingService {
     for (const w of [...this.#waiting.values()]) if (w.request !== undefined) this.#end(w, 'declined');
     const code = randomBytes(16);
     const { clock } = this.#h();
-    const deviceId = this.#newId();
-    this.#window = { deviceId, code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
+    const pairingId = randomUUID();
+    this.#window = { pairingId, code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
     const text = code.toString('base64url');
     const hash = daemonKeyHash(this.#h().port('identity'));
     const qr = JSON.stringify({ v: 1, host: this.#address(), daemonKeyHash: hash, code: text });
-    return { deviceId, code: text, qr, expiresAt: clock.now() + CODE_MS };
+    return { pairingId, code: text, qr, expiresAt: clock.now() + CODE_MS };
   }
 
   /** An id that is unknown, or whose pairing is over, changes nothing. */
-  cancel(deviceId: string): void {
-    if (this.#window?.deviceId === deviceId) this.#closeWindow();
-    const w = this.#waiting.get(deviceId);
+  cancel(pairingId: string): void {
+    if (this.#window?.pairingId === pairingId) this.#closeWindow();
+    const w = this.#attempt(pairingId);
     if (w !== undefined) this.#end(w, 'declined');
+  }
+
+  #attempt(pairingId: string): Waiting | undefined {
+    return [...this.#waiting.values()].find((w) => w.pairingId === pairingId);
   }
 
   close(): void {
@@ -140,7 +146,7 @@ export class Pairing implements PairingService {
   #claim(signed: SignedPairing, b: PairingBody): PairCompleteAnswer {
     if (this.#window === null) throw new XinuError('not_found', 'no pairing is in progress');
     const given = Buffer.from(b.code, 'base64url');
-    const { code, deviceId } = this.#window;
+    const { code, pairingId } = this.#window;
     if (given.length !== code.length || !timingSafeEqual(given, code)) this.#wrongCode();
     const identity = this.#h().port('identity');
     if (b.daemonKeyHash !== daemonKeyHash(identity)) {
@@ -149,7 +155,7 @@ export class Pairing implements PairingService {
     if (!isPublicKey(b.signPub) || !verifySignature(signed.body, signed.signature, b.signPub)) {
       throw new XinuError('bad_signature', 'the body is not signed by its own key');
     }
-    const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b, deviceId));
+    const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b, pairingId));
     this.#closeWindow();
     this.#ended.delete(w.signKeyId);
     this.#waiting.set(w.deviceId, w);
@@ -163,7 +169,7 @@ export class Pairing implements PairingService {
     r: Parameters<Devices['find']>[0],
     signed: SignedPairing,
     b: PairingBody,
-    deviceId: string,
+    pairingId: string,
   ): Waiting {
     if (b.deviceKind === 'mac') {
       throw new XinuError('policy_blocked', 'a Mac pairs by its own offer, not by a code');
@@ -187,7 +193,8 @@ export class Pairing implements PairingService {
       throw new XinuError('device_revoked', 'this device was revoked. It pairs again with new keys');
     }
     const w: Waiting = {
-      ...{ deviceId, name: b.name, signPub: b.signPub, signKeyId, existed: false, own: null, host: null },
+      ...{ pairingId, deviceId: this.#newId(), name: b.name, signPub: b.signPub, signKeyId },
+      ...{ existed: false, own: null, host: null },
       request: { signed, body: b },
       timer: this.#h().clock.setTimer(MATCH_MS, () => this.#end(w, 'declined')),
       ended: Promise.withResolvers<Outcome>(),
@@ -249,12 +256,15 @@ export class Pairing implements PairingService {
 
   async #askHost(w: Waiting, request: SignedPairing, digits: string): Promise<void> {
     const h = this.#h();
-    const { deviceId } = w;
+    const { pairingId, deviceId } = w;
     let stored = false;
     try {
       const daemonPub = h.port('identity').publicKey();
       const host = await this.#owners.port('pairingHost');
-      stored = (await host?.confirm({ request, deviceId, daemonPub, sixDigits: digits })) === true;
+      // It can have been cancelled while the module started: then nobody at the Mac is asked.
+      if (this.#waiting.get(deviceId) !== w) return;
+      const asked = host?.confirm({ pairingId, request, deviceId, daemonPub, sixDigits: digits });
+      stored = (await asked) === true;
     } catch (e) {
       h.log.error('pairing.host', e);
     }
@@ -360,8 +370,8 @@ export class Pairing implements PairingService {
     w.ended.resolve('active');
   }
 
-  hostSaidYes(deviceId: string, keyId?: string): Promise<Outcome> {
-    const w = this.#waiting.get(deviceId);
+  hostSaidYes(pairingId: string, keyId?: string): Promise<Outcome> {
+    const w = this.#attempt(pairingId);
     if (w === undefined || w.request === undefined) return Promise.resolve('declined');
     if (w.host === null) {
       // The helper names the key it has stored: another one than the claimed is no yes.
@@ -371,7 +381,7 @@ export class Pairing implements PairingService {
     return w.ended.promise;
   }
 
-  openOffer(o: PairingOffer): { deviceId: string; daemonPub: string; sixDigits: string; expiresAt: number } {
+  openOffer(o: PairingOffer): ReturnType<PairingService['openOffer']> {
     const h = this.#h();
     if (o.approvePub !== undefined) {
       throw new XinuError('policy_blocked', 'an approval key comes only through a device that can approve');
@@ -385,7 +395,13 @@ export class Pairing implements PairingService {
       return c;
     });
     const w: Waiting = {
-      ...{ deviceId: checked.deviceId, name: o.name, signPub: o.signPub, signKeyId: checked.signKeyId },
+      ...{
+        pairingId: randomUUID(),
+        deviceId: checked.deviceId,
+        name: o.name,
+        signPub: o.signPub,
+        signKeyId: checked.signKeyId,
+      },
       ...{ offer: o, existed: checked.existed, own: null, host: null },
       timer: h.clock.setTimer(o.expiresAt - h.clock.now(), () => this.#end(w, 'declined')),
       ended: Promise.withResolvers<Outcome>(),
@@ -396,11 +412,12 @@ export class Pairing implements PairingService {
     this.#waiting.set(w.deviceId, w);
     const daemonPub = h.port('identity').publicKey();
     const digits = sixDigits(daemonPub, o.signPub);
-    return { deviceId: w.deviceId, daemonPub, sixDigits: digits, expiresAt: o.expiresAt };
+    const { pairingId, deviceId } = w;
+    return { pairingId, deviceId, daemonPub, sixDigits: digits, expiresAt: o.expiresAt };
   }
 
-  confirmOffer(deviceId: string, hostTag: string | null): Promise<Outcome> {
-    const w = this.#waiting.get(deviceId);
+  confirmOffer(pairingId: string, hostTag: string | null): Promise<Outcome> {
+    const w = this.#attempt(pairingId);
     if (w === undefined || w.offer === undefined) return Promise.resolve('declined');
     if (w.host === null) {
       w.host = hostTag !== null;

@@ -142,7 +142,7 @@ export class FakePairingHost implements PairingHost {
     const keyId = approvePub === undefined ? undefined : keyIdOf(approvePub);
     const said = await this.#h()
       .port('pairing')
-      .hostSaidYes(p.deviceId, ...(keyId === undefined ? [] : [keyId]));
+      .hostSaidYes(p.pairingId, ...(keyId === undefined ? [] : [keyId]));
     if (said === 'active' && keyId !== undefined) this.keys.set(keyId, 'active');
     return said === 'active';
   }
@@ -323,11 +323,11 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
       steps: { serve: (host) => host.port('gateway').listen() },
     });
     // The address of the code is the one a client is given.
-    const { deviceId, qr } = without.includes('pairingHost')
-      ? { deviceId: '', qr: '{"host":":0"}' }
+    const { pairingId, qr } = without.includes('pairingHost')
+      ? { pairingId: '', qr: '{"host":":0"}' }
       : g.host.port('pairing').begin();
     g.port = Number((JSON.parse(qr) as { host: string }).host.split(':')[1]);
-    if (!without.includes('pairingHost')) g.host.port('pairing').cancel(deviceId);
+    if (!without.includes('pairingHost')) g.host.port('pairing').cancel(pairingId);
   };
   g.stop = async () => {
     const stopped = g.running.stop();

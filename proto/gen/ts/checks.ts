@@ -105,7 +105,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /blobs": { body: null, query: null, whole: [] },
   "GET /blobs/{sha}": { body: null, query: null, whole: [] },
   "POST /push/register": { body: validatePushRequest, query: null, whole: [] },
-  "WS /live/{leaseId}": { body: null, query: null, whole: [] },
+  "WS /computer/{id}": { body: null, query: null, whole: [] },
   "POST /secrets/{name}": { body: validateSecretRequest, query: null, whole: [] },
   "GET /devices": { body: null, query: null, whole: [] },
   "POST /devices/enrol": { body: validateEnrolRequest, query: null, whole: [] },

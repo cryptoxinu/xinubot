@@ -2564,7 +2564,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "WS", path: "/live/{leaseId}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),

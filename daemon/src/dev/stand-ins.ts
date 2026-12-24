@@ -100,7 +100,7 @@ class SelfConfirmingHost implements PairingHost {
     return (
       (await this.#h()
         .port('pairing')
-        .hostSaidYes(p.deviceId, ...keyId)) === 'active'
+        .hostSaidYes(p.pairingId, ...keyId)) === 'active'
     );
   }
 

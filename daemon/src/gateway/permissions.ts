@@ -103,7 +103,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /blobs': 'read',
   'GET /blobs/{sha}': 'read',
   'POST /push/register': 'write',
-  'WS /live/{leaseId}': 'write',
+  'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',

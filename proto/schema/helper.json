@@ -144,12 +144,20 @@
       "required": ["deleted"],
       "properties": { "deleted": { "type": "boolean" } }
     },
+    "PairingId": {
+      "description": "Names one attempt to pair, by a code or by an offer. A device can have several.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "maxLength": 64,
+      "examples": ["0b9f6c1e-5a43-4d7b-9a55-3f6f0c1d2e4a"]
+    },
     "PairPurpose": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "request", "deviceId", "daemonPub"],
+      "required": ["kind", "pairingId", "request", "deviceId", "daemonPub"],
       "properties": {
         "kind": { "const": "pair" },
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "request": { "$ref": "routes.json#/$defs/SignedPairing" },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "daemonPub": { "type": "string", "maxLength": 128 }
@@ -846,12 +854,11 @@
       "properties": { "namespaces": { "type": "array", "items": { "$ref": "#/$defs/NodeNamespace" } } }
     },
     "PairingBegun": {
-      "description": "deviceId names the pairing: the device that claims the code gets it, and pairing_cancel takes it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId", "code", "qr", "expiresAt"],
+      "required": ["pairingId", "code", "qr", "expiresAt"],
       "properties": {
-        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "code": { "type": "string" },
         "qr": { "type": "string" },
         "expiresAt": { "$ref": "common.json#/$defs/Millis" }
@@ -860,16 +867,16 @@
     "PairingCancelParams": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId"],
-      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+      "required": ["pairingId"],
+      "properties": { "pairingId": { "$ref": "#/$defs/PairingId" } }
     },
     "PairingConfirmParams": {
       "description": "For an offer, no hostTag means that the owner declined.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId"],
+      "required": ["pairingId"],
       "properties": {
-        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "keyId": { "type": "string", "maxLength": 128 },
         "hostTag": { "type": "string", "maxLength": 128 }
       }
@@ -889,8 +896,9 @@
     "PairingOpened": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId", "daemonPub", "sixDigits", "expiresAt"],
+      "required": ["pairingId", "deviceId", "daemonPub", "sixDigits", "expiresAt"],
       "properties": {
+        "pairingId": { "$ref": "#/$defs/PairingId" },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "daemonPub": { "type": "string" },
         "sixDigits": { "type": "string" },

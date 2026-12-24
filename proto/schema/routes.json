@@ -1776,7 +1776,7 @@
       "request": { "$ref": "#/$defs/PushRequest" },
       "response": { "x-json": true }
     },
-    "WS /live/{leaseId}": { "auth": "device", "mutation": false },
+    "WS /computer/{id}": { "auth": "device", "mutation": false },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,

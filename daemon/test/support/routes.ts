@@ -4,7 +4,7 @@ import { type JsonObject, ROUTES, type RouteId, type RouteInfo } from '@xinu/pro
 
 const PLACES: Record<string, string> = {
   ...{ sha: 'ab'.repeat(32), key: 'roster', name: 'a-key', hook: 'a-hook' },
-  ...{ bot: 'primary', space: 'work', slug: 'a-slug', leaseId: 'lse_1' },
+  ...{ bot: 'primary', space: 'work', slug: 'a-slug' },
 };
 const QUERIES: Partial<Record<RouteId, string>> = {
   'GET /sync': '?after=0&epoch=1',

@@ -337,6 +337,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "SecretStoreParams": SecretStoreParams.self,
   "StoredResult": StoredResult.self,
   "DeletedResult": DeletedResult.self,
+  "PairingId": PairingId.self,
   "PairPurpose": PairPurpose.self,
   "ResumePurpose": ResumePurpose.self,
   "StartPurpose": StartPurpose.self,

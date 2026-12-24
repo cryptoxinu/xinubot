@@ -45,7 +45,7 @@ Only these. Do not load the rest of the plan.
 | What a new session is; prices; issuing and checking a `SignedAuthority`, policy, limits, grants, the audit chain | L05; L04; L06. Each mounts its own routes |
 | Push delivery, the push hold; the forms and screens of the apps; the policy item `mac_approval_on_host` | L09b; L35a; L06 |
 | The ledger file, `/sync/ledger`, everything a restore does | L34, behind `LedgerPort` |
-| Webhooks; `WS /node`; `WS /live`; publishing the port on the private network | L19b; L30; L17. Reserved here, answering `unsupported`; the owner's setup in L08 |
+| Webhooks; `WS /node`; `WS /computer`; publishing the port on the private network | L19b; L30; L17. Reserved here, answering `unsupported`; the owner's setup in L08 |
 
 ## Interfaces
 **Keys.** ECDSA P-256 with SHA-256 for all, because the Secure Enclave supports it, in the encodings of L01. A key id
@@ -118,7 +118,7 @@ interface NextDelivery { at(): number | null }   interface HostApproval { allowe
 interface Presence { active(): { deviceId: string; canApprove: boolean; since: number }[] }   // L09b reads it
 interface NotifyPort { cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> }   // L09b
 interface SocketHandler { open(s: NodeSocket, c: CallContext): void }   // after the signed challenge; L30, L17
-function mountSocket(route: '/node' | '/live/{leaseId}', h: SocketHandler): void;
+function mountSocket(route: '/node' | '/computer/{id}', h: SocketHandler): void;
 function checkOwnerSigned<K extends OwnerBody['kind']>(t: Tx, s: OwnerSigned, kinds: K[], callerId?: string):
   Extract<OwnerBody, { kind: K }>;                         // the one check; also for a body that came on no route (L06)
 // 'final' resolves the card (or that item of a digest); 'stays' leaves it open. fn throws conflict for a stale rev or id.

@@ -167,8 +167,8 @@ test('offers.times_and_spent: 120 seconds, never from the future, once, a restar
   const lone = await fakeGateway(t);
   const third = new ScriptedClients(t, lone).device('mac');
   const shown = third.offer();
-  const { deviceId } = lone.host.port('pairing').openOffer(shown);
-  assert.equal(await lone.host.port('pairing').confirmOffer(deviceId, null), 'declined');
+  const { pairingId } = lone.host.port('pairing').openOffer(shown);
+  assert.equal(await lone.host.port('pairing').confirmOffer(pairingId, null), 'declined');
   await lone.restart();
   assert.throws(() => lone.host.port('pairing').openOffer(shown), { code: 'conflict' });
 });
@@ -187,7 +187,7 @@ test('enrol.at_host: both answers, no approval key, and only while nobody can ap
     const opened = pairing.openOffer(offer);
     assert.match(opened.sixDigits, /^\d{6}$/);
     assert.equal(opened.expiresAt, offer.expiresAt);
-    const said = pairing.confirmOffer(opened.deviceId, end === 'host' ? null : 'tag');
+    const said = pairing.confirmOffer(opened.pairingId, end === 'host' ? null : 'tag');
     if (end === 'mac') {
       await mac.raw('POST', '/pair/complete', mac.answerPairing(opened.deviceId, false), { unsigned: true });
     }
@@ -198,7 +198,7 @@ test('enrol.at_host: both answers, no approval key, and only while nobody can ap
   }
 
   const opened = pairing.openOffer(mac.offer());
-  const said = pairing.confirmOffer(opened.deviceId, 'tag');
+  const said = pairing.confirmOffer(opened.pairingId, 'tag');
   const answer = await mac.raw('POST', '/pair/complete', mac.answerPairing(opened.deviceId, true), {
     unsigned: true,
   });

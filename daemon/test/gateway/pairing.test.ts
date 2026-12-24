@@ -8,6 +8,7 @@ import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { type FakeGateway, type GatewayOptions, fakeGateway } from '../support/fake-gateway.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
 import { ALL } from '../support/routes.ts';
 import { type Answer, ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
@@ -71,7 +72,7 @@ test('pairing.states: from the code to enrolled, by the documented answers alone
   assert.equal(code(await phone.status()), 'pairing_pending');
   nothingLeft(g);
 
-  const said = g.host.port('pairing').hostSaidYes(deviceId, phone.approve?.keyId);
+  const said = g.host.port('pairing').hostSaidYes(asked?.pairingId ?? '', phone.approve?.keyId);
   assert.equal(await said, 'active');
 });
 
@@ -99,13 +100,16 @@ test('pairing.states: the rows, the event and the audit entry come together', as
 });
 
 test('pairing.both_answers: a no, a silence, a cancel or a restart leaves no row and no key', async (t) => {
-  const ends: [string, (g: FakeGateway, p: ScriptedDevice, id: string) => Promise<void>][] = [
+  const ends: [
+    string,
+    (g: FakeGateway, p: ScriptedDevice, id: string, pairingId: string) => Promise<void>,
+  ][] = [
     ['no on the phone', async (_g, p, id) => void (await complete(p, p.answerPairing(id, false)))],
     [
       'no at the Mac',
-      async (g, p, id) => {
+      async (g, p, id, pairingId) => {
         await complete(p, p.answerPairing(id, true));
-        g.host.port('pairing').cancel(id);
+        g.host.port('pairing').cancel(pairingId);
       },
     ],
     ['silence of the phone', (g) => g.clock.advance(300_001)],
@@ -120,13 +124,14 @@ test('pairing.both_answers: a no, a silence, a cancel or a restart leaves no row
   for (const [name, end] of ends) {
     const { g, phone } = await unpaired(t);
     g.mac.owner = 'silent';
-    const claimed = await complete(phone, phone.claim(g.host.port('pairing').begin().qr));
+    const { pairingId, qr } = g.host.port('pairing').begin();
+    const claimed = await complete(phone, phone.claim(qr));
     const id = claimed.body['deviceId'] as string;
-    await end(g, phone, id);
+    await end(g, phone, id, pairingId);
     await settle();
     assert.equal(code(await phone.status()), 'not_found', name);
     nothingLeft(g);
-    const late = g.host.port('pairing').hostSaidYes(id, phone.approve?.keyId);
+    const late = g.host.port('pairing').hostSaidYes(pairingId, phone.approve?.keyId);
     assert.equal(await late, 'declined', name);
     assert.equal(code(await complete(phone, phone.answerPairing(id, true))), 'not_found', name);
     const [failure] = g.rows("SELECT payload FROM events WHERE type = 'health.changed'");
@@ -135,38 +140,81 @@ test('pairing.both_answers: a no, a silence, a cancel or a restart leaves no row
   }
 });
 
-test('pairing.cancel_by_id: a cancel ends the pairing it names and no other', async (t) => {
+test('pairing.cancel_by_id: a cancel ends the attempt it names and no other', async (t) => {
   const { g, phone } = await unpaired(t);
   g.mac.owner = 'silent';
   const pairing = g.host.port('pairing');
   const offered = pairing.openOffer(new ScriptedClients(t, g).device('mac').offer({ hostInstalled: true }));
   const old = pairing.begin();
   const now = pairing.begin();
-  assert.notEqual(now.deviceId, old.deviceId);
+  assert.notEqual(now.pairingId, old.pairingId);
   // Neither one that is over nor one that never was ends the code on the screen.
-  pairing.cancel(old.deviceId);
-  pairing.cancel('dev_00000000000000000000000000');
-  const claimed = await complete(phone, phone.claim(now.qr));
-  assert.equal(claimed.body['deviceId'], now.deviceId, 'the code and its claim have one id');
-  pairing.cancel(old.deviceId);
+  pairing.cancel(old.pairingId);
+  pairing.cancel('never-was');
+  await complete(phone, phone.claim(now.qr));
+  assert.equal(g.mac.asked[0]?.pairingId, now.pairingId, 'the code and its claim are one attempt');
+  pairing.cancel(old.pairingId);
   assert.equal(code(await phone.status()), 'pairing_pending');
   const failures = (): number => g.rows("SELECT 1 FROM events WHERE type = 'health.changed'").length;
   assert.equal(failures(), 0);
 
-  pairing.cancel(now.deviceId);
+  pairing.cancel(now.pairingId);
   assert.equal(code(await phone.status()), 'not_found');
   assert.equal(failures(), 1);
-  pairing.cancel(now.deviceId);
+  pairing.cancel(now.pairingId);
   assert.equal(failures(), 1, 'a repeat changes nothing');
 
   // The offer of the Mac was open all the time.
   let ended = false;
-  const answer = pairing.confirmOffer(offered.deviceId, 'tag').then((a) => ((ended = true), a));
+  const answer = pairing.confirmOffer(offered.pairingId, 'tag').then((a) => ((ended = true), a));
   await settle();
   assert.equal(ended, false);
-  pairing.cancel(offered.deviceId);
+  pairing.cancel(offered.pairingId);
   assert.equal(await answer, 'declined');
   nothingLeft(g);
+});
+
+test('pairing.attempts: a cancel or an answer for an earlier offer of the same Mac leaves the new one alone', async (t) => {
+  const { g } = await unpaired(t);
+  const pairing = g.host.port('pairing');
+  const mac = new ScriptedClients(t, g).device('mac');
+  mac.daemonPub = g.identity.publicKey;
+  const first = pairing.openOffer(mac.offer({ hostInstalled: true }));
+  const paired = pairing.confirmOffer(first.pairingId, 'tag');
+  assert.equal((await complete(mac, mac.answerPairing(first.deviceId, true))).status, 200);
+  assert.equal(await paired, 'active');
+  const again = pairing.openOffer(mac.offer({ hostInstalled: true }));
+  assert.equal(again.deviceId, first.deviceId, 'the Mac keeps its id');
+  assert.notEqual(again.pairingId, first.pairingId);
+  pairing.cancel(first.pairingId);
+  assert.equal(await pairing.confirmOffer(first.pairingId, null), 'declined');
+  const answer = pairing.confirmOffer(again.pairingId, 'tag');
+  assert.equal((await complete(mac, mac.answerPairing(again.deviceId, true))).status, 200);
+  assert.equal(await answer, 'active');
+});
+
+test('pairing.cancel_by_id: nobody is asked at the Mac for an attempt that ended before', async (t) => {
+  let ready = (): void => undefined;
+  const asked: unknown[] = [];
+  const host = fakeModule('helper', {
+    work: () => new Promise((resolve) => (ready = resolve)),
+    wire: (h) =>
+      h.provide('pairingHost', {
+        confirm: (p) => (asked.push(p), Promise.resolve(false)),
+        enrol: () => Promise.resolve(false),
+        forget: () => Promise.resolve(),
+        retire: () => Promise.resolve(),
+      }),
+  });
+  const g = await fakeGateway(t, { without: ['pairingHost'], modules: [host] });
+  const { pairingId, qr } = g.host.port('pairing').begin();
+  g.port = Number((JSON.parse(qr) as { host: string }).host.split(':')[1]);
+  const phone = new ScriptedClients(t, g).device('phone');
+  assert.equal((await complete(phone, phone.claim(qr))).status, 200);
+  g.host.port('pairing').cancel(pairingId);
+  ready();
+  await settle();
+  assert.deepEqual(asked, []);
 });
 
 test('pairing.both_answers: the Mac says no, or names another key', async (t) => {
@@ -175,21 +223,23 @@ test('pairing.both_answers: the Mac says no, or names another key', async (t) =>
   await assert.rejects(phone.pair(g.host.port('pairing').begin().qr), { code: 'not_found' });
   nothingLeft(g);
   g.mac.owner = 'silent';
-  const claimed = await complete(phone, phone.claim(g.host.port('pairing').begin().qr));
+  const { pairingId, qr } = g.host.port('pairing').begin();
+  const claimed = await complete(phone, phone.claim(qr));
   const id = claimed.body['deviceId'] as string;
   await complete(phone, phone.answerPairing(id, true));
-  assert.equal(await g.host.port('pairing').hostSaidYes(id, newKey().keyId), 'declined');
+  assert.equal(await g.host.port('pairing').hostSaidYes(pairingId, newKey().keyId), 'declined');
   nothingLeft(g);
 });
 
 test('pairing.both_answers: a restart while it waits, and a crash after both answers, leave nothing', async (t) => {
   const { g, phone } = await unpaired(t);
   g.mac.owner = 'silent';
-  const claimed = await complete(phone, phone.claim(g.host.port('pairing').begin().qr));
+  const { pairingId, qr } = g.host.port('pairing').begin();
+  const claimed = await complete(phone, phone.claim(qr));
   const id = claimed.body['deviceId'] as string;
   await complete(phone, phone.answerPairing(id, true));
   // The helper is told `active` and stores the key, but the daemon ends before it writes its rows.
-  assert.equal(await g.host.port('pairing').hostSaidYes(id, phone.approve?.keyId), 'active');
+  assert.equal(await g.host.port('pairing').hostSaidYes(pairingId, phone.approve?.keyId), 'active');
   g.mac.keys.set(phone.approve?.keyId ?? '', 'active');
   await g.restart();
   await until(() => g.mac.forgotten.includes(id));
@@ -215,7 +265,7 @@ test('pairing.attacks: reuse, time, a restart, a cancel, other keys and other cl
   await g.restart();
   assert.equal(code(await complete(phone, phone.claim(lost))), 'not_found');
   const cancelled = pairing().begin();
-  pairing().cancel(cancelled.deviceId);
+  pairing().cancel(cancelled.pairingId);
   assert.equal(code(await complete(phone, phone.claim(cancelled.qr))), 'not_found');
   const first = pairing().begin().qr;
   const { qr } = pairing().begin();
