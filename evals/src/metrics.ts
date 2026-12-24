@@ -47,7 +47,9 @@ const owed = (b: Budget, missing: string): Budget => ({ ...b, missing });
 export const BUDGETS: readonly Budget[] = [
   row('prefix.tokens', 'tokens', atMost(7000), 'ci'),
   row('prefix.tools', 'count', atMost(20), 'ci'),
-  row('prefix.whole_daemon', 'tokens', atMost(7000), 'ci'),
+  // The product may have 7,000 (section 3). This is 15 % above what it was on 2026-12-24, 3,753 tokens, so that a
+  // prompt that grows turns red long before. It is raised on purpose alone, in a commit that says what the words are for.
+  row('prefix.whole_daemon', 'tokens', atMost(4316), 'ci'),
   row('prefix.changes', 'count', none, 'ci'),
   row('cache.read_share', 'ratio', atLeast(0.7), 'ci'),
   row('cost.gap_ratio', 'ratio', atMost(1.5), 'ci'),
