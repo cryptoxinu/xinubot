@@ -1115,8 +1115,8 @@ lanes are codes that exist.
 | L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
 | L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K** | Secure entry into a stage, never stored. One signed fill; with "Keep it" the stage is handed to the vault |
 | L18a | signed body | `site_fill` | As in the brief of L18, with its case in the signing vectors |
-| L18b | fact | `runs.origin` | `owner`, `job_fired` or `other`, written when the run starts from the event that started it and inherited by its child runs. Under "Always" a run of the origin `owner` is released a login without asking; one of `job_fired`, a job of the owner's that another person's message fired, only for the items of that job's `logins[]` |
-| L18b | field | `logins[]` of a job | The kept logins a job names as the owner set it up; "Always in this job" on a card adds one. Never written from a message that fired the job |
+| L18b | fact | `runs.origin` | `owner`, `job_fired` or `other`, written when the run starts from the event that started it and inherited by its child runs. Under "Always" a run of the origin `owner` is released a login without asking; one of `job_fired`, a job of the owner's that another person's message fired, only for the items of that job's `items[]` |
+| L18b | field | `items[]` of a job | The vault items a job names as the owner set it up, of any kind: a login, a card, a paper. "Always in this job" on a card adds one. Never written from a message that fired the job |
 | L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me'"; the default of 4 uses a day goes, since "Always" has no count that refuses |
 | L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
 | L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
@@ -1233,14 +1233,14 @@ Defaults that come with them:
 | L82a | types | `Place`; `Subject` gains `{ kind: 'item'; item: string }` | `{ kind: 'site'; origin; loginUrl? }`, `{ kind: 'person'; account; handle }`, `{ kind: 'service'; origin; field }`, `{ kind: 'command'; prefix: string[] }` |
 | L82a | helper | `vault.offer`, `vault.release`, `vault.run_end` | Signed operations in the sense of section 8: the helper recomputes both hashes and checks choice, place, bot and origin itself |
 | L82a | table | `vault_uses` | `item_id`, `version`, `at`, `bot`, `run_id`, `origin` (of the run), `place` (json), `under` (always, approval id, job), `outcome` (released, refused with its reason, expired). No value |
-| L82a | field | `items[]` of a job | Replaces `logins[]` of 13.12: the vault items a job names as the owner set it up, of any kind. "Always in this job" adds one under the owner's signature. Never written from a message that fired the job |
-| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always`, `always_here`, `always_in_job`, `not_now` |
+| L82a | field | `items[]` of a job | As 13.12 names it; L82a reads it at each release. "Always in this job" adds an item under the owner's signature |
+| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike `refuse` and, behind a second step, `once_anyway` |
 | L82b | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
 | L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
 | L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
 | L83 | file | `daemon/src/checkout/processors.json` | The origins of payment services' field frames, pinned in the signed build |
 | L84a | routes | `POST /vault/attachments/check` (internal to the gateway); the share extension uses `POST /secrets/vault` | A picture or a file is read by the helper before the blob store sees it |
-| L84b | tool, setting | `vault read(item)`; `vault_items.readable` | A value as the result of one call, to the one kind of model the owner signed for |
+| L84b | tool, setting | `vault read(item)`; `vault_items.readable` | A value as the result of one call, to the one kind of model the owner signed for. On the screen: "Let bots see the password", named by the kind |
 
 **Defaults that come with them.**
 

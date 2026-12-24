@@ -229,7 +229,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 60 | Go-ahead for spike E11 on the host, one step at a time; one download of Apple's restore image and 90 GB of free disk while it runs; ten minutes at the host's own screen; the picture opened once on the phone | E11 |
 | 61 | Confirmation of Apple's licence sentence for a macOS guest, shown in Xinu Host before the first guest is made: personal, non-commercial use on a Mac the owner owns | L60a |
 | 62 | Only if E11 fails, or the host's memory allows no guest: whether to give the bot a second Mac of its own. The owner has none for it now, and no Apple Account for the bot | L60 |
-| 63 | About 40 minutes with the host and the iPhone for spike E15; answers to questions 50 to 54 of `01-product.md`; one small real purchase at L83's gate | E15, L80, L81, L83 |
+| 63 | About 40 minutes with the host and the iPhone for spike E15; one small real purchase at L83's gate (questions 50 to 54 of `01-product.md` are decided) | E15, L80, L81, L83 |
 
 ## Notes for the next session
 

@@ -2091,7 +2091,7 @@ sentence such as "the gate is the year we met", and it has seen the message anyw
 **Why.** The owner's ruling, in their words: they give permission to always use it or on approval, and it must then
 be so. Classes that the product decides ("a bank always asks") take that choice away and need a classifier that is
 wrong for some site. Starting everything at "Ask me" costs one tap the first time an item is wanted, on a card that
-is there anyway and offers "Always for this"; it never surprises.
+is there anyway and offers "Always at" that place; it never surprises.
 
 **Rejected.**
 - **Tiers switched on for the whole installation.** The earlier plan; the owner could not say "this one, always".

@@ -45,8 +45,8 @@ Only these. Do not load the rest of the plan.
 | Do not add | Owner |
 |---|---|
 | A release to anything but the owner's own screen | L82 |
-| The approval card for a use, with "Always for this" | L82 (it uses this lane's choice control) |
-| Camera, share sheet, imports, "A bot may read this" | L84 |
+| The approval card for a use, with its button "Always at ..." | L82 (it uses this lane's choice control and wording) |
+| Camera, share sheet, imports, "Let bots see the password" | L84 |
 | The sign-in sheet and "Fill from Passwords" | L52 |
 | A web view, a custom keyboard, a widget that shows an item | nobody |
 
@@ -95,8 +95,10 @@ forms": three segments, one sentence under them that changes with the segment, a
 5. A `cli` device and a device without a sensor have no vault key: they list titles and hints and show no value.
 
 ### L81a: the list and an item
-6. "Vault" is a row of the main navigation on both platforms: a list with search over titles, sites and kinds,
-   grouped by kind, each row with icon, title, hint and the choice as one word.
+6. "Vault" is a row of the main navigation on both platforms, with back, search and "Add". It has two parts on
+   iPhone and Mac alike: "Items", a list grouped by kind with search over titles, sites and kinds, and "Send
+   forms", under the line "Whether a bot may press the last button of a form on a site." A row holds icon, title,
+   hint and the choice as one word. A card's date and limits stand on the item, never in the list.
 7. The list and an item are drawn from the mirror: titles, kinds, places, hints, the choice, the last use. No value
    and no envelope is in the mirror.
 8. An item shows its fields, secret ones as dots; the choice control; the bots; the places; a card's limits; the use
@@ -120,22 +122,31 @@ forms": three segments, one sentence under them that changes with the segment, a
     and a revocation remove them.
 
 ### L81a: the choice
-18. Every item starts at "Ask me". The control shows that, and one sentence for each segment:
-    "Always: bots use it without asking for what you ask or set up, only at the places below."
-    "Ask me: you approve each use with Face ID."
-    "Never: no bot gets it. You can still read it here."
+18. Every item starts at "Ask me". Under the control stands one short line, made from the item:
+    "Always": "Mara signs in at netflix.com without asking."; for a card "Mara pays at shop.example without asking,
+    up to 100 EUR a purchase."; for a thing with no site "Mara can send it to Kim without asking."
+    "Ask me": "You approve each use."
+    "Never": "No bot can use it."
+    With several bots or places the line names the first and counts the rest: "Mara and 2 others".
 19. Moving to "Always" opens the places and the bots, asks for Face ID once, opens the item's key on the device,
     wraps it for the host and signs `vault_choice`. Moving away from "Always" needs only the device and holds at
     the helper before the screen says so.
 20. For an item whose use could cost the owner an account or money (a card, a bank login, the main mail account, an
-    Apple Account), the sentence under "Always" has one more clause that says so. Nothing is refused, and it is
-    said once: the app does not ask again and shows no warning sign afterwards.
+    Apple Account), the line under "Always" has one more clause that says so. Nothing is refused, and it is said
+    once: the app does not ask again and shows no warning sign afterwards.
 21. For a card, "Always" shows the three limits of R-323, each filled in: one purchase 100, a month 500, in the
-    currency of the owner's region, and the shops the card was used at. Each can be cleared.
+    currency of the owner's region setting, and the shops the card was used at. Each can be cleared. "This month"
+    is the sum of the paid and pending rows of the month that the log beside it shows; a purchase that was asked
+    about and not made is a row that says "Not paid".
 22. The same control is the body of "Send forms" for a site or a kind of form (R-175); L46's choice is stored by
     L46 and drawn by this view.
 23. In chat, "always use my Amazon login" and "ask me before you use the bank" open the same control on a card,
     filled in. What widens is signed there; what narrows is done at once and said in one line.
+23a. **Words** (R-326). A button names what it covers and for whom: "Always at bank.example", "for Mara". The
+    switch for reading names the thing, "Let bots see the password", with "Off: bots can fill it in but never see
+    it." under it. Fine print is in plain words. Every target is 44 by 44 points for touch; a switch that is off
+    is visible in dark mode; a long title is cut in the row and whole on the item; a long address scrolls sideways
+    and is never broken.
 
 ### L81a: the masked form and the lock
 24. The lock in the composer turns the field into a masked one; what is typed goes to `POST /secrets/vault` with the
@@ -187,11 +198,12 @@ daemon/src/vault/{routes,choice,setup}.ts    daemon/src/vault/restore.ts (L81b) 
 | `show.on_device` (ST-201) | journey | A value shown on the fake phone is in no request to the host, no log, no event, no mirror row; the envelope route is refused for a `cli` device and for a revoked one |
 | `show.pictures` | UI, both platforms | The view is out of each kind of picture E15 found hideable; the switcher shows the cover |
 | `copy.expires` | UI | Concealed, local, gone after 60 seconds |
-| `choice.starts_ask` | unit and UI | Every kind starts at "Ask me"; no kind lacks "Always"; the sentences are those of rule 18 |
+| `choice.starts_ask` | unit and UI | Every kind starts at "Ask me"; no kind lacks "Always"; the lines are those of rule 18, made from the item's own bot and place; no button reads "Always for this" |
+| `card.figures` | unit | "This month" equals the sum of the paid and pending rows shown; a refused purchase reads "Not paid"; the limits are in the region's currency |
 | `choice.always_signed` | integration | "Always" without a valid signature is "Ask me" at the helper; a row changed in the database changes nothing |
 | `choice.back_at_once` | integration | After "Ask me" the helper holds no wrap and the item has a new key |
 | `form.never_a_message` | integration | A canary typed under the lock and on a `secret_form` card is in no message, unsent revision, outbox row or event |
-| `screens.states` | UI snapshot | List and item in empty, loading, offline and error, light and dark, the largest text size, a long title, 500 items |
+| `screens.states` | UI snapshot | List and item in empty, loading, offline and error, light and dark, the largest text size, a title of 60 characters, an address of 120, 500 items; every target at least 44 points; an off switch visible in dark |
 | `canary.everywhere` | journey | L80's test with this lane's ways in and out |
 
 **L81b**
@@ -238,7 +250,8 @@ daemon/src/vault/{routes,choice,setup}.ts    daemon/src/vault/restore.ts (L81b) 
 1. Follow a shown value on the phone from the envelope to the pixels and list where it rests.
 2. Change `vault_items.choice` in the database to "always" and ask for a release.
 3. Restore a set on a second machine and try to open an item with what that machine holds.
-4. Read the sentences of rule 18 and 20 as an owner would: does any of them refuse, frighten or repeat?
+4. Give the screens to someone who knows nothing of this plan, and ask what each button will do before they press
+   it. Read the lines of rules 18 and 20 as an owner would: does any of them refuse, frighten or repeat?
 
 ## Defaults for open points
 

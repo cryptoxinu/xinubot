@@ -86,7 +86,9 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 2. Order: R-313, points 1 to 5. The message, its items and its event are one transaction; the run is told after it.
 3. A value becomes a field of an item. Values of one message that belong together are one item: a user name and a
    password, a card with its date and code, a network name and its password.
-4. The stand-in is text a model may read, `[vault: Visa ending 1111]`, and its range holds the item's id.
+4. The stand-in is text a model may read, `[vault: Visa ending 1111]`, and its range holds the item's id. Where a
+   name and a value form a pair, the range covers the name, the sign between them and the value, so that no stray
+   "/" stays in the message, and the chip shows the user name exactly as the item holds it.
 5. The title, the site and the person are taken from the words around the value and from the thread's last named
    site. What is unknown stays empty; nothing asks.
 6. **The same again.** A value for a site and user name that an item on "Always" already holds, unchanged, makes no
@@ -101,7 +103,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 
 ### L80a: the chip and its taps
 12. The event of the message carries the chip's data: item, kind, title, hint.
-13. "Put back" (`POST /vault/items/{id}/put-back`) writes the owner's text into the message again, marks that span
+13. "Put back as text" (`POST /vault/items/{id}/put-back`) says under it "Shows the text in the chat again and
+    removes it from the vault." It writes the owner's text into the message again, marks that span
     as kept plain, removes the item, and starts the turn again. Within 10 minutes it needs the device only;
     afterwards the device opens the item (L81).
 14. A span kept plain is not taken again by this lane, and the redactor leaves it; it is the owner's word that it is

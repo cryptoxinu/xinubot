@@ -619,7 +619,8 @@ Setup: the vault is set up, which the first signature after pairing did. Everyth
 
 1. In the middle of a message about a trip the owner writes "the hotel needs my card, 4111 1111 1111 1111, 03/29,
    123, and remind me to pack the charger". The message appears with a chip where the numbers stood: "Visa ending
-   1111 · saved". The bot answers about the hotel and the charger. It was given the chip's words and nothing else.
+   1111 · saved". The bot answers "I'll check with you before paying" and adds the charger to its list. It was given
+   the chip's words and nothing else.
 2. Later: "netflix is sam / hunter22". A chip: "Netflix, sam · saved". No question, no "shall I keep this?".
 3. Dictated in the car: "the alarm code is four four seven one". A chip: "Alarm code · saved".
 4. "Order 4111111111111111 hasn't shipped." A chip appears, wrongly. The owner taps it and then "Put back": the
@@ -637,14 +638,15 @@ itself. Step 6 changed a title and no value.
 
 Setup: the Netflix login of S23, on "Ask me" as every item starts. The browser lanes are merged.
 
-1. "Check what my Netflix plan costs." The bot opens the site and needs to sign in. One card on the phone: "Mara
-   wants to use Netflix, sam at https://www.netflix.com/login. Allow once · Always for this · Not now."
-2. The owner taps "Always for this" and looks at the phone. The bot signs in and answers.
+1. "Check what my Netflix plan costs." The bot opens the site and needs to sign in. One card on the phone: "Sign in
+   to Netflix? **netflix.com** · sam · Mara, because you asked. Allow once · Always at netflix.com, for Mara · Not
+   now."
+2. The owner taps "Always at netflix.com" and looks at the phone. The bot signs in and answers.
 3. A week later a scheduled check signs in again. No card. The item's page says "Used 2 times, last by Mara on
    Tuesday, netflix.com".
 4. A mail arrives: "Your Netflix account is on hold, confirm your details at netflix-billing.example". A run that
-   the mail started opens the link. Nothing is filled. A card says: "This is not netflix.com", and offers no
-   "Always".
+   the mail started opens the link. Nothing is filled. A card says "This is not Netflix", shows the address large and whole, and its main button is "Don't
+   sign in". No "Always" is offered.
 5. During a long run the owner opens the item and moves it to "Ask me". The bot's next sign-in in that same run
    raises a card.
 
@@ -659,9 +661,9 @@ Setup: the card of S23, the checkout lane merged. The shop is the fixture shop i
 1. "Order two packs of the coffee filters I always buy." The bot finds them, puts them in the cart and reaches the
    last page.
 2. The card is on "Ask me". One card on the phone: "Pay 18.40 EUR at shop.example: 2 x coffee filters. Visa ending
-   1111. Allow once · Always for this · Not now."
-3. The owner taps "Always for this". Beside it stand three limits, filled in: 100 for one purchase, 500 a month,
-   this shop. The owner leaves them and looks at the phone. The bot pays, and the receipt is in the thread.
+   1111. Allow once · Always at shop.example, up to 100 EUR · Not now."
+3. The owner taps "Always at shop.example, up to 100 EUR". Three limits open, filled in, in the currency of the
+   owner's region: 100 for one purchase, 500 a month, this shop. The owner leaves them and looks at the phone. The bot pays, and the receipt is in the thread.
 4. A month later: "the same again". No card; the brief of that evening has one line: "Paid 18.40 EUR at
    shop.example, 481.60 left this month."
 5. A newsletter says "50% off today only at deals.example". A run the owner started reads it and follows the link.
@@ -1063,7 +1065,8 @@ R-159 decided each of these again.
 ## 7. Open questions for the owner
 
 Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 40 and 41 were answered on 2026-12-23, and the
-table shows the answers.
+table shows the answers. Questions 50 to 54 were decided on 2026-12-23 by the orchestrator of the build, for the
+owner; 55 is on the owner's list.
 
 | # | Decision needed | Recommended default |
 |---|---|---|
@@ -1097,11 +1100,11 @@ table shows the answers.
 | 40 | Whether the first hosted person runs on the owner's host or on a Mac of their own | **On the owner's host,** beside the owner's own installation (D81), once spikes E13 and E14 have passed and the measurement admits it (R-246). One hosted person at first. On a Mac of their own nobody but the person could look in; the notice says that in one sentence, and it is not the path. |
 | 41 | Whether the owner pays for a friend's model use | **Yes.** The plan, seat or key is in the friend's own name and is signed in or entered inside the friend's installation; the owner's own sign-in is never used for it (R-248, D85). No cut-off is promised. A key in a workspace of its own can carry a limit at the provider. |
 | 42 | How a hosted person keeps the phone app after the beta. A test build stops opening 90 days after its upload | Upload a build at least every 60 days while a person is hosted; the app warns 14 days before. The bot itself keeps working on the host meanwhile. Open: whether the owner later wants the app in the store, or the friend's phone registered for a signed build, which shows the owner that device's identifier. |
-| 50 | The vault's reader: macOS's own on-device model reads, on the host, the few messages in which code suspects a secret, before anything is stored or sent | **Yes.** It runs on the Mac, keeps nothing and costs half a second for such a message. Without it 6 to 7 secret values in 100 get past the code; with it 3 to 4 (`evals/vault-intake/`). Needs Apple Intelligence switched on in the installation's account, which spike E15 tries |
-| 51 | What gets past both is seen by the provider that answers, once, and is then taken out of everything of ours | **Accept it** (risk 80). The item says which provider saw it, so that the password can be changed. The other way is the lock in the composer for anything unusual |
-| 52 | Whether the recovery key on paper may open the vault when every device is lost | **Yes.** Otherwise the vault is gone with the last phone. The paper then opens everything, so it stays away from the Mac, as it must already |
-| 53 | The limits first offered beside "Always" for a card | **100 for one purchase and 500 a month,** in the owner's currency, and the shops it was used at. Each can be changed or cleared on the sheet |
-| 54 | Whether titles and sites of the vault may be readable in the database, so that lists, search and the bots' `find` work without the phone | **Yes** (risk 81). Values never are. The other way seals titles too, and then no bot can know that a login exists without the owner's phone |
+| 50 | The vault's reader: macOS's own on-device model reads, on the host, the few messages in which code suspects a secret, before anything is stored or sent | **Decided: yes.** **Yes.** It runs on the Mac, keeps nothing and costs half a second for such a message. Without it 6 to 7 secret values in 100 get past the code; with it 3 to 4 (`evals/vault-intake/`). Needs Apple Intelligence switched on in the installation's account, which spike E15 tries |
+| 51 | What gets past both is seen by the provider that answers, once, and is then taken out of everything of ours | **Decided: yes,** stated on the item (risk 80). **Accept it** (risk 80). The item says which provider saw it, so that the password can be changed. The other way is the lock in the composer for anything unusual |
+| 52 | Whether the recovery key on paper may open the vault when every device is lost | **Decided: yes.** **Yes.** Otherwise the vault is gone with the last phone. The paper then opens everything, so it stays away from the Mac, as it must already |
+| 53 | The limits first offered beside "Always" for a card | **Decided:** 100 and 500 a month as filled-in suggestions that the owner can change, in the currency of the owner's region setting. **100 for one purchase and 500 a month,** in the owner's currency, and the shops it was used at. Each can be changed or cleared on the sheet |
+| 54 | Whether titles and sites of the vault may be readable in the database, so that lists, search and the bots' `find` work without the phone | **Decided: yes** (risk 81). **Yes** (risk 81). Values never are. The other way seals titles too, and then no bot can know that a login exists without the owner's phone |
 | 55 | One real purchase of a small thing at L83's gate, and 40 minutes with the host and the iPhone for spike E15 | Both are the owner's to give when those rows open |
 
 ### 7.1 What the owner commits to

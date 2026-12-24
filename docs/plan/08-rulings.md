@@ -2276,10 +2276,16 @@ is used: no script, no keychain, no private call, no extension in the bot's Chro
   of ours keeps it beyond what the owner chose. The site itself receives it, and a site that shows a password back on
   its page can show it to whoever looks at that page next. So a tab stays covered after a fill until it shows a new
   page that code has checked, or it is closed and its known address opened again.
-- **No file.** An export of Passwords to a file is plain text. The app reads none and has no command that opens one.
+- **No file of Apple Passwords.** An export of Passwords to a file is plain text. The app reads none, declares no
+  document type for one and refuses one by its header. The export of another password manager is the vault's to
+  take in, in memory, and to delete (R-311, L84a).
 - **Kept without being told.** The owner asked that what they give the bot is saved without their saying so. So a
-  login filled from the sheet is kept unless the owner unticks "Keep it" for that fill. A password the owner types by
-  hand in the view is not seen by anything of ours (R-199) and so is not kept.
+  login filled from the sheet is kept unless the owner unticks "Keep it" for that fill. A password the owner types
+  by hand in the view is kept the same way: while the page's focus is in a password field, the app shows its own
+  masked field, and what is typed there goes through the stage of L18 and is typed into the page by the helper, as
+  a fill is. Nothing else of ours sees it (R-199), and it is kept when the sign-in worked. Where the view cannot tell
+  that a field is a password field, the keys go to the page as before and the sign-in card says in one line that
+  this login was not kept.
 - **If "Bring over" cannot be built,** logins are kept one at a time by the fill, which needs no file.
 - **What is kept is the vault's.** The owner may have the bot keep anything they give it. Which kinds of thing are
   kept, how they are encrypted, which bot may use one and how one is shown after Face ID are the rules of the vault
@@ -2309,10 +2315,11 @@ always ask. It says what each choice means at a sign-in, and what holds under al
    airline's login. A run comes from somebody else when it was started by an incoming mail, message or call of
    another person, or by a guest. There "Always" asks, as "Ask me" does, because nobody the owner trusts asked for
    it.
-   **A job the owner set up that another person's message fires** is the owner's for the logins and sites the job
-   itself names, as the owner set it up: "when the landlord writes, look in the portal" may use the portal's login
+   **A job the owner set up that another person's message fires** is the owner's for the items and sites the job
+   itself names, as the owner set it up (its list `items[]`, which holds any item of the vault): "when the landlord writes, look in the portal" may use the portal's login
    on "Always" without asking. If such a run wants another item on "Always", it asks once, and the card offers
-   "Always in this job", which adds that item to the job. The message that fired the run can never add one.
+   "Always in this job", by the job's name, which adds that item to the job. The message that fired the run can
+   never add one.
 2. **Fixed at the start.** Code writes where a run comes from when it starts, from the event that started it, and a
    child inherits it. Nothing the run reads, and nothing the bot says, changes it.
 3. **"Ask me" always asks and "Never" never releases,** in every run.
@@ -2923,7 +2930,7 @@ the vault without a word from them and without a question, in every way it can a
 |---|---|
 | Typed, pasted or dictated in any chat, in passing or on purpose | Code takes it out of the message before it is stored or sent to a model (R-312, R-313) |
 | The lock in the composer, or the masked form a bot raises (`ask_secret`) | The fields go by the secret route and are never a message |
-| A login filled on a sign-in sheet, or typed by the owner into the bot's browser | Kept when the sign-in worked (R-194). What the apps design must do for a login typed by hand is in the list of CHANGES 176 |
+| A login filled on a sign-in sheet, or typed by the owner into the bot's browser | Kept when the sign-in worked (R-194): a password typed by hand in the view goes through the same stage as a fill |
 | A photo of a card or a paper, taken in the app | Read on the phone by the system's own text reader; fields by the secret route; the picture is kept only if the owner wants the scan |
 | A picture or a file sent in chat | The helper reads its text first. When a form of R-312 step 1 stands in it, the file itself becomes the item, sealed, and no model is given it |
 | The share sheet, on iPhone and Mac | The secret route |
@@ -3075,10 +3082,12 @@ the main mail account, an Apple Account, a card. No kind is barred from "Always"
 | **Ask me** | One card on the owner's device for that item, that place and that action; one Face ID; good for 5 minutes and one use. In every run |
 | **Always** | Released without asking in every run that comes from the owner, to the places stored with the item and for the bots chosen. In a run that somebody else started it asks |
 
-1. **Set in passing.** The approval card has "Allow once" and "Always for this". So the owner sets the choice the
-   first time an item is wanted and never goes looking for a settings page. In chat, "always use my Amazon login" or
-   "ask me before you use the bank" does the same; what widens needs Face ID, what narrows needs only the device.
-   The screen says what the choice means in one sentence, and for no item does it refuse or ask twice.
+1. **Set in passing.** The approval card has "Allow once" and a second button that names what it covers: "Always
+   at bank.example", and for a card "Always at shop.example, up to 100 EUR". Beside it stands who it is for, "for
+   Mara", with a way to change that. So the owner sets the choice the first time an item is wanted and never goes
+   looking for a settings page. In chat, "always use my Amazon login" or "ask me before you use the bank" does the
+   same; what widens needs Face ID, what narrows needs only the device. Each choice has one short line, made from
+   the item itself (R-326), and for no item does the screen refuse or ask twice.
 2. **Where a run comes from** is the fact `runs.origin` of R-195: `owner` for the owner's message, a job or schedule
    they set up, a system they switched on and the bot's own work they switched on, with every child run; `other`
    for a run that an incoming mail, message or call of another person started, and for a guest; `job_fired` for a
@@ -3087,7 +3096,7 @@ the main mail account, an Apple Account, a card. No kind is barred from "Always"
 3. **A job fired by somebody else** may use on "Always" the items its own list names. That list is `items[]` of the
    job, filled by code from the job's own text when the owner sets it up and corrected on the job's sheet; it holds
    any vault item, a card or an identity paper as well as a login. Another item on "Always" asks once there, and the
-   card offers "Always in this job". The message that fired the run never adds one.
+   card offers "Always in this job", by the job's name. The message that fired the run never adds one.
 4. **It holds where the value is released.** "Always" is a body the owner signs once with Face ID, `vault_choice`:
    the item, the places, the bots, a limit where it is a card, and the wrap for the host. The helper checks that
    signature itself at every release (R-265), checks place and bot against it, and counts the use. For "Ask me" it
@@ -3113,12 +3122,14 @@ whatever the choice.
 1. **A place is added only by the owner or by a source code can trust:** the page on which the owner used the login,
    the address in an import, an address the owner typed, and for well-known names a directory inside the signed
    build. What a model or a page says a site is binds nothing.
-2. **A new place asks, also under "Always",** and the card offers "Always here too". So a passport number on
+2. **A new place asks, also under "Always",** and the card's second button names it: "Always at visa.example". So a passport number on
    "Always" goes without a question to the sites it has gone to with the owner's word, and to no site a page talked
    a bot into.
-3. **A look-alike gets nothing.** Only an equal origin is the place. The card for a new place shows the address in
-   plain ASCII, and when it differs from a stored place of the item, or from the directory's entry for the item's
-   name, by a few characters or by look-alike letters, it says "This is not netflix.com" and offers no "Always".
+3. **A look-alike gets nothing.** Only an equal origin is the place. When the address of a new place differs from a
+   stored place of the item, or from the directory's entry for the item's name, by a few characters or by
+   look-alike letters, the card's title is "This is not Netflix", the address stands large, in plain ASCII and
+   unbroken, the main button is "Don't sign in", and "Allow once anyway" is reached only by a second step. No
+   "Always" is offered.
 4. An item without a place, such as a door code, can be shown to the owner and sent to a person; nothing else.
 
 **R-318. Use without showing.** A model sees titles, kinds, sites and hints, and names an item by its id. It has one
@@ -3152,11 +3163,12 @@ bot calls `show`, and the card opens the item on the owner's device after Face I
 envelope and opens it itself, so the value passes no model, no daemon memory and no log. It also opens from the vault
 list.
 
-**A model reads a value** only where the owner switched that on for one item: "A bot may read this", off for every
-item. It offers "on this Mac only", a local model, first, and a provider by name with one sentence that says that
-provider then sees the text. It is a signed setting (R-265). The value is then a tool result of that one call: not
-stored, not indexed, not remembered (R-304), and gone from the session when it is next shortened. It is meant for
-notes; code fills forms without it.
+**A model reads a value** only where the owner switched that on for one item. The switch names the thing: "Let bots
+see the password", "Let bots see the card number", "Let bots see this note". Under it stands "Off: bots can fill it
+in but never see it." It is off for every item. Switching it on offers "on this Mac only", a local model, first, and
+a provider by name with one sentence that says that provider then sees the text. It is a signed setting (R-265).
+The value is then a tool result of that one call: not stored, not indexed, not remembered (R-304), and gone from
+the session when it is next shortened. It is meant for notes; code fills forms without it.
 
 **R-321. Which bot, which space, and what was done.** An item lies in one space, and no run of another space reaches
 it; moving it is the owner's own act. It names the bots that may use it: all of its space, some, or one. At first that
@@ -3226,11 +3238,31 @@ the shared packages, under the rules of L09, L25 and L35.
 
 | Screen | Holds |
 |---|---|
-| **Vault** | A list with search, grouped by kind, each row: icon, title, hint, and the choice as one word. One tab in Settings holds the same choice for "Send forms" |
-| **An item** | Title and fields, secret ones as dots with "Show"; "Always / Ask me / Never" with its one sentence; the bots; the places; a card's limits; "Used 3 times, last by ... on ..."; history; "Keep on this device"; "A bot may read this"; "Remove" |
-| **The approval card** | What is wanted, by which bot, where it goes in full, why; "Allow once", "Always for this", "Not now". A new place and a look-alike have their own line |
-| **The chip** | In the message where the value stood: icon, title, hint, "saved". A tap opens the item; "Put back" is one more tap |
+| **Vault** | Back, search and "Add". Two parts, "Items" and "Send forms", on iPhone and Mac alike; "Send forms" has one line that says what it is: "Whether a bot may press the last button of a form on a site." A list grouped by kind; each row: icon, title, hint, and the choice as one word and nothing more. Limits and dates stand on the item, not in the list |
+| **An item** | Title and fields, secret ones as dots with "Show"; a card's date and limits; the choice; the bots; the places; "Used 3 times, last by ... on ..."; history; "Keep on this device"; "Let bots see the password"; "Remove" |
+| **The approval card** | A heading that says the act: "Sign in to First Example Bank?", "Pay 18.40 EUR?", "Send the Wi-Fi password to Kim?". Then the place, which is the fact that matters: the domain in bold, at the size of body text or larger, without "https://" and without a path unless the path is what tells two places apart; the whole address is one tap away. Then what, who and why. "Allow once"; a second button that names what it covers and for whom; "Not now" |
+| **The chip** | In the sentence, where the value stood: icon, title, the item's own user name or hint, "saved". For a pair, the name and the sign between name and value are part of what the chip replaces. A tap opens two lines: "Open item", and "Put back as text", which says under it: "Shows the text in the chat again and removes it from the vault." |
 | **Shown after Face ID** | The value, large and readable in groups, "Copy", a line that counts 60 seconds down |
+
+1. **One short line for each choice,** made from the item, under the control:
+   "Always": "Mara signs in at netflix.com without asking."; for a card, "Mara pays at shop.example without asking,
+   up to 100 EUR a purchase."; for a thing without a site, "Mara can send it to Kim without asking."
+   "Ask me": "You approve each use."
+   "Never": "No bot can use it."
+2. **A button says what it covers.** Never "Always for this". "Always at bank.example"; "Always at shop.example, up
+   to 100 EUR"; "Always in the job Landlord portal". Who it is for stands beside it.
+3. **Figures agree.** A card's "this month" is the sum of its paid and pending rows of that month as the log beside
+   it shows them; a purchase that was asked about and not made is a row that says "Not paid".
+4. **Money in the owner's currency.** Limits are offered and shown in the currency of the owner's region setting; a
+   sum is shown in the currency the shop charges, as the page states it.
+5. **Plain words for the fine print:** "If the shop doesn't answer clearly, we check first and never pay again by
+   ourselves." No sentence on these screens uses a word of this plan that the owner has not met.
+6. **Sizes and states.** Every target is at least 44 by 44 points for touch and 24 by 24 for a pointer; a switch
+   that is off is visible on a dark background; a sheet on the Mac does not cover the message it belongs to; a
+   long title is cut in the middle of the row with the whole of it on the item, and a very long address scrolls
+   sideways and is never broken across lines.
+7. **What a new item says.** Every item starts at "Ask me", and a bot that speaks about one says so: "I'll check
+   with you before paying."
 
 **R-327. What each attacker gets.**
 
@@ -3254,7 +3286,7 @@ must always ask (R-064 as first written, SEC-051, the credential tiers of D21 an
 `01-product.md`); "a pasted secret is removed" (SEC-100 and SEC-113 for the owner's own words: the net stays, the
 loss goes); the helper's own store of `site.*` names and `cred.vault_sync` (L18); "the owner's own card number:
 nobody" (L43). R-194 and R-195 stand, and the apps design keeps how Apple Passwords is reached, how a login is typed
-into a page and the sign-in card. Its list `logins[]` of a job is the vault's `items[]` (CHANGES 176). R-304 stands as
+into a page and the sign-in card. The list of a job is `items[]`, for any item of the vault (CHANGES 176, applied). R-304 stands as
 written: a secret is never a fact, and memory holds a pointer.
 
 **R-329. Lanes and order.** Saving, showing and the chip come before any real data; using comes with the browser.
@@ -3264,9 +3296,9 @@ written: a secret is never a fact, and memory holds a pointer.
 | E15 | 2, first | Keys, one gesture for two keys, the on-device reader in the installation's account, hiding a view from pictures, on the real Mac and iPhone |
 | L80 | 2, before the first real account | The item, the envelope, `vault.seal`, intake with steps 1 to 5, the chip, "Put back", the canary test |
 | L81 | 2 | The owner key and set-up, the list, an item, showing after Face ID, the choice, the masked form, backup, restore, a lost device |
-| L82 | 4, with L17 and L18 | `vault use` to a page, a service, a command and a person; the helper's check of each release; the approval card with "Always for this"; the log; scrubbing |
+| L82 | 4, with L17 and L18 | `vault use` to a page, a service, a command and a person; the helper's check of each release; the approval card whose button names what "Always" covers; the log; scrubbing |
 | L83 | 4, after L82 and L46b | The checkout gate |
-| L84 | 5 | Camera, pictures and files in chat, the share sheet, imports, "Keep" for a received secret, "A bot may read this", "Keep on this device" |
+| L84 | 5 | Camera, pictures and files in chat, the share sheet, imports, "Keep" for a received secret, "Let bots see the password", "Keep on this device" |
 
 No real account is connected and no real secret is asked for before L80a, L80b and L81a have passed their audits and the
 canary test has passed once on the real host and the real phone (SEC-150 gains this condition).

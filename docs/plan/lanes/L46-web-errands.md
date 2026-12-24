@@ -10,6 +10,17 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## Added by the vault (R-316, R-326; CHANGES 176)
+
+1. **A line's source may be an item of the vault.** `ErrandSource` gains `{ kind: 'vault'; item; field }`. The sheet
+   shows the item's title and hint on that line and never the value; code fills it through `vault use` at the
+   item's place, under the owner's choice for the item. "Send forms" on "Always" does not cover a line whose item
+   is on "Ask me": that line asks on its own card, and a line whose item is on "Never" is the owner's to type.
+2. **One control.** The choice "Send forms" of rule 13 is stored by this lane and drawn with L81's `ChoiceControl`,
+   in the part "Send forms" of the vault's screen, with the line "Whether a bot may press the last button of a form
+   on a site."
+3. A card's number and security code are never a line of an errand: a page that asks for them is L83's.
+
 ## Goal
 
 The owner says "apply there", answers what is missing once, signs one sheet and gets the form sent: applications,

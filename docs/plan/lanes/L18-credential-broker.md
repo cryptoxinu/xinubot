@@ -34,7 +34,9 @@ section says otherwise; where they differ, this section and the rulings win. The
 choice. `cred.release_for_fill` for a kept login becomes a caller of `vault.release` (L82a), which checks the signed
 choice, the place, the bot and the run's origin and counts the release; this lane keeps the stage of one fill, the
 fill, the hold, the cover of the tab and the recorded flow. "Handed to the vault" is `vault.seal` with the origin
-`sheet` and the account's `loginUrl` as the item's place. `logins[]` of a job is the vault's `items[]`.
+`sheet` and the account's `loginUrl` as the item's place; the stage is dropped only after the seal answered. The
+list of a job is `items[]`, for any item of the vault. A password the owner types by hand in the view comes through
+the same stage (R-194): L54 opens it when the page's focus is in a password field.
 
 **Staging (L18a).** A login reaches the helper only through a stage, never through `system.secret_put`:
 
@@ -83,7 +85,7 @@ Route: `POST /accounts/{id}/fill` **K** (`site_fill`). Several logins at once go
    has the origin of its parent. Nothing a
    tool returns and nothing the bot says changes it. The owner does not have to name the account.
 10. In a run of the origin `other`, "Always" asks as "Ask me" does. One case is apart: a job the owner set up that
-    another person's message fires. Its run has the origin `job_fired` and the job's own list of logins, `logins[]`,
+    another person's message fires. Its run has the origin `job_fired` and the job's own list of vault items, `items[]`,
     which code fills when the owner sets the job up, from the accounts and sites the job's own text names, and
     shows on the job's sheet. For an item on that list "Always" does not ask. For any other item on "Always" the run
     asks once; the card offers "Always in this job", and that answer, signed as every approval is, adds the item to

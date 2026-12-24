@@ -39,7 +39,7 @@ Only these. Do not load the rest of the plan.
 ## In scope
 
 - **L82a.** The tool `vault` with `find` and `use` for a page; `vault.release` in the helper with every check of
-  R-316 and R-317; the approval card with "Allow once" and "Always for this"; `runs.origin` read here; the job's
+  R-316 and R-317; the approval card with "Allow once" and a second button that names what it covers; `runs.origin` read here; the job's
   `items[]`; the use log; the notice after a burst; the tests of every way round "Ask me".
 - **L82b.** The other places of R-318; `vault.scrub`; pictures after a use; a file a value was written into.
 
@@ -72,9 +72,11 @@ account's item.
 | `vault.scrub` (L82b) | run, text or picture | The text with each value of that run replaced; for a picture, yes or no |
 | `vault.run_end` | run | Drops what it held for scrubbing |
 
-**The card** is the `approval` card with the body of 13.16: the item by title and hint, the bot, the place in full,
-the reason as code knows it (the tool call, the run's origin), and `ChoiceControl`'s short form: "Allow once",
-"Always for this", "Not now".
+**The card** is the `approval` card with the body of 13.16, worded as R-326 says: a heading that names the act ("Sign
+in to First Example Bank?"); the place as the fact that matters, the domain in bold at body size or larger, with no
+"https://" and no path unless the path tells two places apart; then the item by title and hint, the bot, and the
+reason as code knows it (the owner's words that started the run, or what started it). Buttons: "Allow once"; one
+that names what it covers and for whom, "Always at bank.example · for Mara"; "Not now".
 
 ## Behaviour
 
@@ -88,7 +90,7 @@ the reason as code knows it (the tool call, the run's origin), and `ChoiceContro
    `job_fired` passes when the job's `items[]`, as the owner signed or set it, names the item; `other` is refused
    with `ask`, and the daemon raises the card.
 5. The place of the action equals a place of the item, by R-317's own comparison, made by the helper on the content
-   it hashes. A new place is `new_place`: the daemon raises the card, which offers "Always here too".
+   it hashes. A new place is `new_place`: the daemon raises the card, whose second button names the new place.
 6. The bot and the bot at the root of the run are both named on the item (R-321).
 7. Each release is counted in the helper's own store, so a crash loses none. The eleventh within an hour gives one
    notice, at most one a day for an item; nothing is refused.
@@ -107,12 +109,14 @@ the reason as code knows it (the tool call, the run's origin), and `ChoiceContro
 
 ### L82a: the card
 14. "Allow once" signs the approval and opens the item's key for this action under the same Face ID.
-15. "Always for this" signs `vault_choice` with the place and the bot of this action and then releases; the control
-    of L81 opens only when the owner wants to change more.
-16. In a run of the origin `job_fired` the card offers "Always in this job", which adds the item to the job's
-    `items[]` under the owner's signature.
-17. A new place has its own line with the address in ASCII; a look-alike of a stored place or of the directory's
-    entry says "This is not ..." and offers no "Always" (R-317).
+15. The second button reads "Always at" and the place's domain, with the bot beside it. It signs `vault_choice`
+    with exactly that place and that bot and then releases; the control of L81 opens only when the owner wants to
+    change more.
+16. In a run of the origin `job_fired` the card offers "Always in this job", by the job's name, which adds the item
+    to the job's `items[]` under the owner's signature.
+17. **A look-alike** of a stored place or of the directory's entry has a card of its own: the title "This is not
+    Netflix", the address large, in ASCII and on one line, the stored place under it, the main button "Don't sign
+    in", and "Allow once anyway" only after a second step. No "Always" is offered (R-317).
 18. An unanswered card ends after 5 minutes as `expired`; an unattended run waits in the inbox for that time.
 19. The first card ever shows the sentence of risk 14, once.
 
@@ -180,7 +184,8 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 | `always.unsigned` | integration | A row that says "always" without a valid signature, or with a signature for another item or version, is "Ask me" |
 | `never.nothing` | integration | No operation of the helper gives a "Never" item to the daemon; the device still shows it |
 | `place.exact` (ST-210) | integration, with L16's fixture web | 40 look-alikes of four sites (another sub-domain, port, scheme, look-alike letters, a trailing dot, a frame): no release; the card says "This is not ..." for those within two characters |
-| `place.new_asks` | integration | An item on "Always" at one site asks at another, and "Always here too" adds exactly that origin |
+| `place.new_asks` | integration | An item on "Always" at one site asks at another, and the button that names the new site adds exactly that origin |
+| `card.words` | UI | The heading names the act; the domain is bold and has no scheme; the second button names the place and the bot; a look-alike has "Don't sign in" first and "Allow once anyway" behind a second step |
 | `bots.both` | integration | A bot not named, and a named bot under a root bot not named: `not_for_this_bot` |
 | `burst.notice` | integration | 11 releases in an hour: one notice, none refused; 40 more: no second notice that day |
 | `log.rows` | integration | Each outcome writes one row with no value; a purge removes them |
@@ -206,7 +211,7 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 |---|---|---|
 | `pnpm test:area vault-use`; the helper's package tests on a signed build | Local and pull request | All green, `ask.every_way_round` with every case |
 | `scan.recorded_run`, `canary.everywhere` | Pull request | 0 hits |
-| With the owner, a login made for the test: "Allow once"; "Always for this"; a second site; taken back during a run | Local | One card and one Face ID for each of the first three; none after "Always" at the same site; the fourth asks again within the same run |
+| With the owner, a login made for the test: "Allow once"; "Always at" its site; a second site; taken back during a run | Local | One card and one Face ID for each of the first three; none after "Always" at the same site; the fourth asks again within the same run |
 | `pnpm check` | Pull request | Green |
 
 **Gate, L82b**

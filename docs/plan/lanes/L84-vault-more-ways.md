@@ -38,7 +38,7 @@ Only these. Do not load the rest of the plan.
 
 - **L84a.** Scanning a card or a paper in the app; a picture or a file sent in chat; the share sheet on both
   platforms; importing the export of another password manager.
-- **L84b.** "Keep" on a masked secret in a mail, a message or a page; "A bot may read this"; a card past its date.
+- **L84b.** "Keep" on a masked secret in a mail, a message or a page; "Let bots see the password"; a card past its date.
 
 ## Out of scope
 
@@ -94,7 +94,8 @@ Only these. Do not load the rest of the plan.
 21. A link to sign in or to reset a password is never kept (SEC-056).
 
 ### L84b: a bot may read
-22. "A bot may read this" on an item is off. Switching it on asks for Face ID and offers, in this order, "on this
+22. The switch names the thing, "Let bots see the password" (the card number, the note), with "Off: bots can fill
+    it in but never see it." under it. It is off on every item. Switching it on asks for Face ID and offers, in this order, "on this
     Mac only", where a local model is set up for the space, and each provider allowed for the space, by name, with
     the sentence "<provider> will then see this text when a bot reads it."
 23. `vault read(item)` then gives the text as the result of that one call, to a model of the chosen kind only. Any
