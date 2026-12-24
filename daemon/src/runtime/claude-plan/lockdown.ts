@@ -5,7 +5,7 @@
  * tool-list check and the gate in `runtime.ts`/`gate.ts` (R-147).
  */
 import { XinuError } from '../../errors.ts';
-import type { SessionSpec } from './contracts.ts';
+import type { PlanSpec } from './plan.ts';
 import type { CanUseTool, SdkMcpServerConfig, TransportOptions } from './transport.ts';
 
 /** Claude Code's built-in tools, removed from the child's context. The tool-list check catches any that reappear. */
@@ -50,7 +50,7 @@ export const FORBIDDEN_ENV = [
 /** Variables worth carrying into the clean child env. Nothing else is passed through. */
 const CARRY_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TERM'] as const;
 
-export function lockdown(spec: SessionSpec, o: LockdownInput): TransportOptions {
+export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
   if (spec.systemPrompt.length === 0) {
     throw new XinuError('invalid_argument', 'the claude-plan prefix is empty');
   }

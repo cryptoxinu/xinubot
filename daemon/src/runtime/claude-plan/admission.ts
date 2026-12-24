@@ -12,25 +12,10 @@
  *   5. plan-only     — the login bills the plan, not an API key (no surprise key bill).
  *   6. overage off   — paid overage (usage credits) is turned off, so the plan cannot spend real dollars (A7).
  *
- * The port shapes mirror L04 `models/types.ts` (`ContextPolicy`, `ModelRef`, `AllowedChain`) at `7828ead`; they are
- * stated here, not copied as code, and repoint when L04 lands. A billing status is read live, because overage can be
- * turned on or a login swapped between turns.
+ * The `ContextPolicy`, `ModelRef` and `AllowedChain` shapes are L04's own (`../../models/types.ts`), now merged. A
+ * billing status is read live, because overage can be turned on or a login swapped between turns.
  */
-
-/** L04 `ModelRef`: provider-qualified model, optional concrete profile. */
-export interface ModelRef {
-  provider: string;
-  model: string;
-  profile?: string;
-}
-/** L04 `ContextPolicy`: the spaces that contributed, the highest data class, and whether anything is private. */
-export interface ContextPolicy {
-  spaces: string[];
-  dataClass: 'public' | 'personal' | 'work' | 'restricted';
-  private: boolean;
-}
-/** L04 `AllowedChain` (R-114): the subset of a chain whose providers every contributing space allows for this context. */
-export type AllowedChain = (chain: readonly ModelRef[], p: ContextPolicy) => readonly ModelRef[];
+import type { AllowedChain, ContextPolicy, ModelRef } from '../../models/types.ts';
 
 /** What the login's billing currently looks like; read fresh each turn (it can change). */
 export interface BillingStatus {
@@ -47,7 +32,7 @@ export interface TurnFacts {
   /** The provider the resolver chose for this turn. */
   provider: string;
   /** The chain for this turn, run through the space policy filter. */
-  refs: readonly ModelRef[];
+  refs: ModelRef[];
   policy: ContextPolicy;
 }
 

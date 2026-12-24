@@ -1,30 +1,49 @@
 /**
- * `ClaudePlanRuntime` implements `AgentRuntime` by driving Claude Code through the Claude Agent SDK seam. It locks the
- * session down, offers only Xinu's tools through the in-process MCP server, checks the init tool list and the
- * subscription source, streams text, maps usage, and surfaces the plan-limit, approval, private-result and sign-in
- * signals the engine and L40 act on (R-147).
+ * `ClaudePlanRuntime` implements the one `AgentRuntime` interface (runtime/types.ts) by driving Claude Code on the
+ * owner's subscription through the Claude Agent SDK seam, on the run's `runtime` lane (R-147). It locks the session
+ * down, offers only Xinu's tools through the in-process MCP server, checks the init tool list and the subscription
+ * source, and — crucially — keeps the native lane's invariants rather than a second path (rulings 1 and 2):
+ *
+ *  - One `send` is one persisted model step (input blob, budget reserve/settle of one `plan_turn`); every tool call
+ *    inside it runs through the ONE executor the native lane uses, with its own effect record, so the kill/step/stop/
+ *    approval rules are the executor's (ruling 2).
+ *  - The daemon's history is the one truth; the child session is a cache. A live session is reused for the next turn
+ *    only while it still holds exactly this history (same prefix, model, profile, tool list); otherwise a fresh session
+ *    is opened and the conversation is handed over once, by code, as a record — never the SDK's own disk resume
+ *    (ruling 1).
+ *  - A private result never reaches a provider that may train (R-114); every outbound text is redacted at the provider
+ *    boundary (rule 11); a limit ends the turn rather than offering a second login of the same vendor (standing ruling).
  */
-import { XinuError } from '../../errors.ts';
+import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
+import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
+import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
+import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
-import type {
-  AgentRuntime,
-  DoneReason,
-  PolicyEngine,
-  RunRef,
-  RuntimeEvent,
-  SessionHandle,
-  SessionSpec,
-  ToolExecutor,
-  TurnInput,
-  TurnUsage,
-} from './contracts.ts';
-import { admit, type AdmitDeps, type TurnFacts } from './admission.ts';
+import type { Contexts, EndReason, StoredStep } from '../context.ts';
+import {
+  type Entry,
+  type Part,
+  bare,
+  inWords,
+  joined,
+  labelsOf,
+  textPart,
+  withVolatile,
+} from '../history.ts';
+import { readTo } from '../input.ts';
+import { contextPolicy } from '../provider-check.ts';
+import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
+import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
+import { buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import { lockdown } from './lockdown.ts';
+import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
 import { TurnSpend } from './spend.ts';
-import { buildToolServer } from './tool-server.ts';
+import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
+  SdkInitMessage,
   SdkMessage,
   SdkRateLimitEvent,
   SdkResultMessage,
@@ -34,14 +53,16 @@ import type {
 } from './transport.ts';
 
 type LimitInfo = SdkRateLimitEvent['rate_limit_info'];
+type Terminal = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
 
 export interface RuntimeDeps {
   transport: SubscriptionTransport;
-  executor: ToolExecutor;
-  policy: PolicyEngine;
   redactor: Redactor;
   clock: Clock;
   log: Logger;
+  /** The model-step store the native lane uses, so a subscription step reads back like any other (ruling 2). */
+  contexts: Contexts;
+  labels: LabelStore;
   baseEnv: Readonly<Record<string, string | undefined>>;
   maxTurns: number;
   executable?: string | undefined;
@@ -49,12 +70,25 @@ export interface RuntimeDeps {
   startupMs?: number | undefined;
   /** What makes a turn admissible on the subscription: provider, space policy and live billing (A4, A7). */
   admit: AdmitDeps;
+  /** Where this profile's Claude Code login lives (no secret; Claude Code owns it there). */
+  loginDir: (profile: string) => string;
+  /** The child's empty working folder for this thread. */
+  workDir: (threadId: string) => string;
+  /** Whether this profile's provider may train on what it is sent (R-114); `unknown` is treated as yes. */
+  trains: (profile: string) => 'no' | 'yes' | 'unknown';
+  /** Resolves an image blob to base64 for the SDK; absent means images are left out of the prompt. */
+  image?: ((blob: string) => Promise<{ base64: string; mediaType: string } | null>) | undefined;
+  /** Char budget for the handover record. Default 120k. */
+  handoverMaxChars?: number | undefined;
+  /** Persists the session identity (session.json) for observability; optional. */
+  onSession?: ((s: SessionState) => void) | undefined;
 }
 
+const DEFAULT_HANDOVER_CHARS = 120_000;
+
 /**
- * The events of ONE turn. A fresh queue is made for each `send`, so an event is never routed to a past or future turn
- * (A9). `finish()` ends the consumer's loop even when no `done` event arrived (EOF or stop), so a reader is never
- * stranded on a stream that stopped producing frames.
+ * The events of ONE turn. A fresh queue is made for each `send`, so an event is never routed to a past or future turn.
+ * `finish()` ends the consumer's loop even when no terminal event arrived (EOF or stop), so a reader is never stranded.
  */
 class EventQueue {
   readonly #items: RuntimeEvent[] = [];
@@ -67,19 +101,18 @@ class EventQueue {
     this.#wake = null;
     wake?.();
   }
-  /** End the stream without a `done` event (EOF, stop): the consumer's loop returns once it has drained what is here. */
   finish(): void {
     this.#ended = true;
     const wake = this.#wake;
     this.#wake = null;
     wake?.();
   }
-  async *untilDone(): AsyncIterable<RuntimeEvent> {
+  async *drain(): AsyncIterable<RuntimeEvent> {
     for (;;) {
       const next = this.#items.shift();
       if (next !== undefined) {
         yield next;
-        if (next.kind === 'done') return;
+        if (next.type === 'done' || next.type === 'waiting') return;
         continue;
       }
       if (this.#ended) return;
@@ -88,131 +121,262 @@ class EventQueue {
   }
 }
 
-const emptyUsage = (): TurnUsage => ({
-  inputTokens: 0,
-  outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
-  estimatedCostUsd: 0,
-  byModel: {},
-});
-
-function mapUsage(r: SdkResultMessage): TurnUsage {
+function mapUsage(r: SdkResultMessage): TokenUsage {
   const u = r.usage;
-  const byModel: TurnUsage['byModel'] = {};
-  for (const [model, m] of Object.entries(r.modelUsage ?? {})) {
-    byModel[model] = {
-      inputTokens: m.inputTokens,
-      outputTokens: m.outputTokens,
-      estimatedCostUsd: m.costUSD,
-    };
-  }
   return {
-    inputTokens: u?.input_tokens ?? 0,
-    outputTokens: u?.output_tokens ?? 0,
-    cacheReadTokens: u?.cache_read_input_tokens ?? 0,
-    cacheWriteTokens: u?.cache_creation_input_tokens ?? 0,
-    estimatedCostUsd: r.total_cost_usd ?? 0,
-    byModel,
+    input: u?.input_tokens ?? 0,
+    cachedRead: u?.cache_read_input_tokens ?? 0,
+    cacheWrite: u?.cache_creation_input_tokens ?? 0,
+    output: u?.output_tokens ?? 0,
+    units: {},
   };
 }
 
-/** HTTP status of a failed API request to a done reason: sign-in (401/403), quota (429), capacity (503/529). */
-function errorReason(status: number | null): DoneReason {
-  if (status === 401 || status === 403) return 'needs_sign_in';
+/** HTTP status of a failed API request to an error code: sign-in (401/403), quota (429), capacity (503/529). */
+function errorCode(status: number | null): ErrorBody['code'] {
+  if (status === 401 || status === 403) return 'provider_auth';
   if (status === 429) return 'provider_quota';
   if (status === 503 || status === 529) return 'provider_capacity';
   return 'provider_error';
 }
 
+const RETRYABLE = new Set<ErrorBody['code']>(['provider_capacity', 'provider_error']);
+function bodyOf(code: ErrorBody['code'], message: string, details?: JsonObject): ErrorBody {
+  const b: ErrorBody = { code, message, retryable: RETRYABLE.has(code) };
+  if (details !== undefined) b.details = details;
+  return b;
+}
+
+/** What one turn carries while it runs. */
+interface Turn {
+  ctx: RunContext;
+  stepId: string;
+  ticket: string | null;
+  step: StoredStep;
+  blob: string;
+  labels: Labels;
+  ref: ModelRef;
+  /** The assistant text streamed so far, kept so the step's output is stored and a kill can restart it. */
+  said: string;
+  usage: TokenUsage | null;
+  cost: number;
+}
+
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
+  readonly #stop = new AbortController();
+  readonly #steered: Part[] = [];
+  readonly #spend = new TurnSpend();
+  #spec: SessionSpec | null = null;
+  #plan: PlanSpec | null = null;
+  #expected = new Set<string>();
   #session: SubscriptionSession | null = null;
-  #expected: Set<string> = new Set();
-  #queue = new EventQueue();
+  #identity: SessionState | null = null;
   #reader: Promise<void> | null = null;
-  #run: RunRef | null = null;
-  #turnActive = false;
+  #alive = false;
+  #queue = new EventQueue();
+  #callNo = 0;
   // Per-turn flags, reset at the start of each send().
-  #pendingApproval: string | null = null;
+  #textIndex = 0;
+  #pendingWait: NonNullable<ToolReport['wait']> | null = null;
   #privateWithheld = false;
   #bypass: string | null = null;
   #toollistBroken = false;
   #cancelled = false;
-  /** Set when the session can no longer be trusted (tool list changed mid-session): the reader ends and closes it once. */
   #broken = false;
-  /** The last rejected rate/plan limit of this turn, kept so its reset time reaches the terminal event (A6). */
   #limit: LimitInfo | null = null;
-  #spec: SessionSpec | null = null;
-  /** The running cumulative total, so each turn books its own delta, not the raw total (A7). */
-  readonly #spend = new TurnSpend();
+  /** The SDK's running total cost at this turn's result, for the vendor estimate (A7); null until the result arrives. */
+  #turnTotalCostUsd: number | null = null;
 
   constructor(deps: RuntimeDeps) {
     this.#deps = deps;
   }
 
-  /** The facts admission reads for this turn, from the bound run and the session spec. */
-  #factsFor(spec: SessionSpec, run: RunRef): TurnFacts {
-    const provider = this.#deps.admit.subscriptionProvider;
+  async start(spec: SessionSpec): Promise<SessionHandle> {
+    this.#spec = spec;
+    const first = spec.chain[0];
+    if (first === undefined) throw new XinuError('invalid_argument', 'claude-plan started with an empty chain');
+    const profile = first.profile ?? first.provider;
+    this.#plan = {
+      model: first.model,
+      profile,
+      systemPrompt: systemPromptOf(spec.prefix),
+      loginDir: this.#deps.loginDir(profile),
+      workDir: this.#deps.workDir(spec.threadId),
+    };
+    this.#expected = new Set(spec.prefix.tools.map((t) => mcpName(t.name)));
+    return Promise.resolve({ sessionId: spec.sessionId, resumed: spec.history.length > 0 });
+  }
+
+  steer(parts: Part[]): void {
+    this.#steered.push(...parts);
+  }
+  interrupt(): void {
+    this.#cancelled = true;
+    this.#stop.abort();
+    void this.#session?.interrupt().catch(() => undefined);
+  }
+  async stop(): Promise<void> {
+    const session = this.#session;
+    this.#session = null;
+    this.#alive = false;
+    this.#queue.finish();
+    await session?.close().catch(() => undefined);
+    await this.#reader?.catch(() => undefined);
+  }
+
+  async *send(input: TurnInput): AsyncGenerator<RuntimeEvent> {
+    const ctx = input.run;
+    const signal = AbortSignal.any([ctx.signal, this.#stop.signal]);
+    try {
+      yield* this.#turn(input, ctx, signal);
+    } catch (e) {
+      if (e instanceof LegEnded) throw e;
+      if (e instanceof LeaseLost || signal.aborted) {
+        yield { type: 'done', reason: 'interrupted' };
+        return;
+      }
+      this.#deps.log.error('claude_plan.turn', e, { run: input.runId });
+      yield { type: 'done', reason: 'error', error: bodyOf('provider_error', errorFields(e).error) };
+    } finally {
+      this.#steered.length = 0;
+    }
+  }
+
+  #here(): { spec: SessionSpec; plan: PlanSpec } {
+    if (this.#spec === null || this.#plan === null)
+      throw new XinuError('conflict', 'claude-plan used before start');
+    return { spec: this.#spec, plan: this.#plan };
+  }
+
+  /** The facts admission reads for this turn, from the spec chain and the live run. */
+  #factsFor(ctx: RunContext): TurnFacts {
+    const { spec } = this.#here();
+    const chosen = spec.chain[0];
+    if (chosen === undefined) throw new XinuError('invalid_argument', 'claude-plan turn with an empty chain');
     return {
-      attended: run.attended,
-      parentId: run.parentId,
-      provider,
-      refs: [{ provider, model: spec.model }],
-      // L04 supplies the true data class at merge; until then a private context is treated as the strictest.
-      policy: {
-        spaces: spec.labels.spaces,
-        dataClass: spec.labels.private ? 'restricted' : 'personal',
-        private: spec.labels.private,
-      },
+      attended: ctx.run.attended,
+      parentId: ctx.run.parentId ?? null,
+      // The provider the resolver chose for this turn; admission checks it against the one this lane serves.
+      provider: chosen.provider,
+      refs: spec.chain,
+      policy: this.#policy(ctx),
     };
   }
 
-  /** Binds the run that every tool call is charged to; set by the module before `start`. */
-  bind(run: RunRef): void {
-    this.#run = run;
+  #policy(ctx: RunContext): ContextPolicy {
+    const { labels } = this.#deps.labels.read(ctx.run.threadId);
+    return contextPolicy(labels, ctx.run.space);
   }
 
-  async start(spec: SessionSpec): Promise<SessionHandle> {
-    if (this.#run === null) throw new XinuError('invalid_argument', 'claude-plan runtime has no bound run');
-    const run = this.#run;
-    // R-147: decide the turn may run on the plan before anything starts; a refusal keeps the lane off (fall back native).
-    const decision = admit(this.#factsFor(spec, run), this.#deps.admit);
-    if (!decision.ok) throw new XinuError('unsupported', `claude-plan refused the turn: ${decision.reason}`);
-    this.#spec = spec;
-    const { server, expected } = buildToolServer(this.#deps.executor.toolset(spec.bot), {
-      run: () => run,
-      executor: this.#deps.executor,
+  async *#turn(input: TurnInput, ctx: RunContext, signal: AbortSignal): AsyncGenerator<RuntimeEvent> {
+    void signal;
+    // Attendance, the space policy and billing can change between turns, so admission runs on every turn (A4, A7).
+    const decision = admit(this.#factsFor(ctx), this.#deps.admit);
+    if (!decision.ok) {
+      ctx.commit((t) => input.take(t));
+      yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+      return;
+    }
+
+    this.#resetTurn();
+    const handover = await this.#ensureSession(ctx);
+
+    // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
+    const turn = this.#begin(input, ctx);
+    const reserved = this.#reserve(turn);
+    if (reserved !== null) {
+      this.#close(turn, 'failed', null);
+      yield reserved;
+      return;
+    }
+
+    const session = this.#session;
+    if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
+    session.push(await this.#userMessage(handover, turn));
+
+    yield* this.#drain(turn);
+  }
+
+  #resetTurn(): void {
+    this.#queue = new EventQueue();
+    this.#textIndex = 0;
+    this.#pendingWait = null;
+    this.#privateWithheld = false;
+    this.#bypass = null;
+    this.#toollistBroken = false;
+    this.#cancelled = false;
+    this.#limit = null;
+    this.#turnTotalCostUsd = null;
+  }
+
+  // -- The session (ruling 1)
+
+  /** Reuse the live session when its identity still matches; otherwise open a fresh one and return the handover text. */
+  async #ensureSession(ctx: RunContext): Promise<string | null> {
+    const { spec, plan } = this.#here();
+    const want: SessionState = {
+      threadId: spec.threadId,
+      lastStepTold: this.#identity?.lastStepTold ?? null,
+      prefixDigest: spec.prefix.sha256,
+      model: plan.model,
+      profile: plan.profile,
+      tools: [...this.#expected],
+    };
+    if (this.#session !== null && this.#alive && this.#identity !== null && sameSession(this.#identity, want)) {
+      return null; // the live session already holds this history; send only the new input
+    }
+    await this.#closeSession();
+    await this.#open(ctx);
+    this.#identity = want;
+    this.#deps.onSession?.(want);
+    return buildHandover(spec.history, {
+      now: this.#deps.clock.now(),
+      maxChars: this.#deps.handoverMaxChars ?? DEFAULT_HANDOVER_CHARS,
+    });
+  }
+
+  async #closeSession(): Promise<void> {
+    const session = this.#session;
+    this.#session = null;
+    this.#alive = false;
+    if (session !== null) {
+      await session.close().catch(() => undefined);
+      await this.#reader?.catch(() => undefined);
+    }
+    this.#reader = null;
+  }
+
+  async #open(ctx: RunContext): Promise<void> {
+    const { spec, plan } = this.#here();
+    const host = {
+      run: () => ctx,
+      executor: spec.tools,
       redactor: this.#deps.redactor,
-      mayTrain: spec.trains !== 'no',
-      signal: new AbortController().signal,
-      onToolEvent: (e) => this.#queue.push({ kind: 'tool', tool: e.tool, status: e.status }),
-      onNeedsApproval: (actionId) => (this.#pendingApproval = actionId),
-      onPrivateWithheld: () => (this.#privateWithheld = true),
-    });
+      mayTrain: this.#deps.trains(plan.profile) !== 'no',
+      nextCallId: () => `${ctx.run.id}:plan:${(this.#callNo += 1)}`,
+      onStarted: (callId: string, name: string, summary: string) =>
+        this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary }),
+      onFinished: (report: ToolReport) => this.#onToolFinished(report),
+    };
+    const { server, expected } = buildToolServer(spec.prefix.tools, host);
     this.#expected = new Set(expected);
-    const gate = toolGate({
-      expected: this.#expected,
-      onBypass: (name) => {
-        this.#bypass = name;
-      },
-    });
-    const options = lockdown(spec, {
+    const gate = toolGate({ expected: this.#expected, onBypass: (name) => (this.#bypass = name) });
+    const options = lockdown(plan, {
       server,
       canUseTool: gate,
       maxTurns: this.#deps.maxTurns,
       baseEnv: this.#deps.baseEnv,
-      executable: this.#deps.executable,
+      ...(this.#deps.executable === undefined ? {} : { executable: this.#deps.executable }),
     });
     const session = this.#deps.transport.open(options);
     this.#session = session;
-    // Verify the init message before any prompt; on any failure close the session, never leave it open (A8).
     try {
       const iterator = session.messages()[Symbol.asyncIterator]();
       const init = await this.#readInit(iterator);
-      this.#verifyInit(init, spec.model);
+      this.#verifyInit(init, plan.model);
+      this.#alive = true;
       this.#reader = this.#readLoop(iterator);
-      return { sessionId: spec.threadId };
     } catch (e) {
       this.#session = null;
       await session.close().catch(() => undefined);
@@ -220,11 +384,23 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
   }
 
-  /**
-   * Read until the init frame, under a deadline so a session that never becomes ready (e.g. signed out) does not hang
-   * startup (A5). A result or EOF before init means the login is not ready and the session is refused.
-   */
-  async #readInit(iterator: AsyncIterator<SdkMessage>): Promise<Extract<SdkMessage, { subtype: 'init' }>> {
+  #onToolFinished(report: ToolReport): void {
+    this.#queue.push({
+      type: 'tool',
+      callId: report.callId,
+      name: report.name,
+      phase: 'finished',
+      summary: report.summary,
+    });
+    if (report.privateWithheld === true) this.#privateWithheld = true;
+    if (report.wait !== undefined) {
+      this.#pendingWait = report.wait;
+      // The run waits for the owner; end the child's turn now rather than let it answer past the wait (rule 9).
+      void this.#session?.interrupt().catch(() => undefined);
+    }
+  }
+
+  async #readInit(iterator: AsyncIterator<SdkMessage>): Promise<SdkInitMessage> {
     const ms = this.#deps.startupMs ?? 10_000;
     let cancelTimer: () => void = () => undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -236,12 +412,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       for (;;) {
         const step = await Promise.race([iterator.next(), deadline]);
-        if (step.done === true)
-          throw new XinuError('provider_error', 'the runtime ended before it was ready');
+        if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
         const msg = step.value;
-        if (msg.type === 'result') {
+        if (msg.type === 'result')
           throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
-        }
         if (msg.type === 'system' && msg.subtype === 'init') return msg;
       }
     } finally {
@@ -249,22 +423,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
   }
 
-  #verifyInit(init: Extract<SdkMessage, { subtype: 'init' }>, requestedModel: string): void {
-    if (init.apiKeySource !== 'none') {
-      // A key would draw from a key, not the plan, and risk a surprise bill (R-147).
+  #verifyInit(init: SdkInitMessage, requestedModel: string): void {
+    if (init.apiKeySource !== 'none')
       throw new XinuError('unsupported', 'claude-plan requires a subscription login, not an API key');
-    }
     const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
-    if (xinu?.status !== 'connected') {
+    if (xinu?.status !== 'connected')
       throw new XinuError('unsupported', 'the Xinu tool server did not connect');
-    }
-    if (init.model !== requestedModel) {
-      // The owner's chosen model must be the one that answers; a silent substitution is refused (A5).
-      throw new XinuError(
-        'unsupported',
-        `the runtime chose ${init.model}, not the requested ${requestedModel}`,
-      );
-    }
+    if (init.model !== requestedModel)
+      throw new XinuError('unsupported', `the runtime chose ${init.model}, not the requested ${requestedModel}`);
     const got = new Set(init.tools);
     const extra = init.tools.filter((t) => !this.#expected.has(t));
     const missing = [...this.#expected].filter((t) => !got.has(t));
@@ -282,15 +448,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
       for (;;) {
         const step = await iterator.next();
         if (step.done === true) {
-          this.#queue.finish(); // EOF: never leave a drain waiting on a stream that ended
+          this.#alive = false;
+          this.#queue.finish();
           return;
         }
-        const msg = step.value;
-        this.#onMessage(msg);
+        this.#onMessage(step.value);
         if (this.#broken) {
-          // A tool list that changed mid-session: close once and stop reading, so no later send reuses this session.
           const session = this.#session;
           this.#session = null;
+          this.#alive = false;
           this.#queue.finish();
           await session?.close().catch(() => undefined);
           return;
@@ -298,7 +464,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
     } catch (e) {
       this.#deps.log.error('claude_plan.reader', e);
-      this.#queue.push({ kind: 'done', reason: 'provider_error' });
+      this.#alive = false;
+      this.#queue.push({ type: 'done', reason: 'error', error: bodyOf('provider_error', 'the stream failed') });
       this.#queue.finish();
     }
   }
@@ -306,76 +473,35 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #onMessage(msg: SdkMessage): void {
     switch (msg.type) {
       case 'system':
-        // Only a re-announced init carries the tool list; a compaction or status frame does not (A6).
-        if (msg.subtype !== 'init') return;
+        if (msg.subtype !== 'init') return; // a status/compaction frame is not an authoritative tool list (A6)
         if (!this.#toollistMatches(msg.tools)) {
           this.#toollistBroken = true;
-          this.#broken = true; // the session is no longer trustworthy; the reader will close it
-          this.#queue.push({
-            kind: 'notice',
-            code: 'claude_plan_toollist',
-            text: 'tool list changed mid-session',
-          });
-          this.#queue.push({ kind: 'done', reason: 'provider_error' });
+          this.#broken = true;
+          this.#queue.push(this.#terminal(null));
         }
         return;
       case 'rate_limit_event':
-        this.#onRateLimit(msg.rate_limit_info);
+        if (msg.rate_limit_info.status === 'rejected') this.#limit = msg.rate_limit_info;
         return;
       case 'stream_event': {
         const delta = msg.event.delta;
-        if (
-          msg.event.type === 'content_block_delta' &&
-          delta?.type === 'text_delta' &&
-          delta.text !== undefined
-        ) {
-          this.#queue.push({ kind: 'text', text: delta.text });
-        }
+        if (msg.event.type === 'content_block_delta' && delta?.type === 'text_delta' && delta.text !== undefined)
+          this.#queue.push({ type: 'text', index: this.#textIndex, text: delta.text, done: false });
         return;
       }
       case 'assistant':
-        return; // Text arrives via stream_event; tool_use is handled by the gate/handler callbacks.
-      case 'result': {
-        const usage = mapUsage(msg);
-        // The reported total is cumulative across the query() call; bill this turn its delta only (A7).
-        usage.estimatedCostUsd =
-          this.#spend.turn({ totalCostUsd: msg.total_cost_usd ?? 0 }).estimatedMicro / 1_000_000;
-        this.#queue.push({ kind: 'usage', usage });
-        this.#emitDone(msg);
+        return; // text arrives via stream_event; tool_use is handled by the gate/handler
+      case 'result':
+        this.#turnTotalCostUsd = msg.total_cost_usd ?? null;
+        this.#queue.push({ type: 'usage', ref: this.#here2ref(), usage: mapUsage(msg), costMicro: 0 });
+        this.#queue.push(this.#terminal(msg));
         return;
-      }
     }
   }
 
-  /** A rate/plan limit: a rejection is kept for the terminal event; a warning is surfaced but does not end the turn. */
-  #onRateLimit(info: LimitInfo): void {
-    if (info.status === 'rejected') {
-      this.#limit = info;
-      return;
-    }
-    if (info.status === 'allowed_warning') {
-      this.#queue.push({
-        kind: 'notice',
-        code: 'claude_plan_limit_warning',
-        text:
-          info.overageEnabled === true
-            ? 'approaching the plan limit; paid overage is on'
-            : 'approaching the plan limit',
-      });
-    }
-  }
-
-  /** Emit usage's terminal pair: a reset notice when a limit gave one, then the mapped done reason. */
-  #emitDone(r: SdkResultMessage): void {
-    const reason = this.#doneReason(r);
-    if (reason === 'provider_quota' && this.#limit?.resetsAt !== undefined) {
-      this.#queue.push({
-        kind: 'notice',
-        code: 'claude_plan_limit',
-        text: `plan limit reached; resets ${new Date(this.#limit.resetsAt).toISOString()}`,
-      });
-    }
-    this.#queue.push({ kind: 'done', reason });
+  #here2ref(): ModelRef {
+    const { plan } = this.#here();
+    return { provider: this.#deps.admit.subscriptionProvider, model: plan.model, profile: plan.profile };
   }
 
   #toollistMatches(tools: string[]): boolean {
@@ -385,100 +511,199 @@ export class ClaudePlanRuntime implements AgentRuntime {
     return true;
   }
 
-  /**
-   * Map the documented result to a done reason. A failed API request ends the turn with `subtype: 'success'` and
-   * `is_error: true`, so the error is read from `is_error`/`api_error_status`, never taken for a success (A6). A rejected
-   * rate/plan limit (its own event, or an is_error 429 result) is `provider_quota`.
-   */
-  #doneReason(r: SdkResultMessage): DoneReason {
-    if (this.#toollistBroken || this.#bypass !== null) return 'provider_error';
-    if (this.#privateWithheld) return 'provider_not_allowed';
-    if (this.#pendingApproval !== null) return 'needs_approval';
-    if (this.#cancelled) return 'cancelled';
-    if (this.#limit?.status === 'rejected') return 'provider_quota';
-    if (r.is_error === true) return errorReason(r.api_error_status ?? null);
-    if (r.subtype === 'success') return 'succeeded';
-    return 'provider_error'; // error_max_turns, error_during_execution, error_max_budget_usd, ...
+  /** The turn's terminal event. `null` result: a mid-session failure (tool-list change) with no result frame. */
+  #terminal(r: SdkResultMessage | null): Terminal {
+    const wait = this.#pendingWait;
+    if (wait !== null)
+      return { type: 'waiting', needs: wait.needs, stepId: wait.stepId, ref: wait.ref, expiresAt: wait.expiresAt };
+    if (this.#toollistBroken || this.#bypass !== null)
+      return { type: 'done', reason: 'error', error: bodyOf('provider_error', 'the runtime broke its lockdown') };
+    if (this.#privateWithheld)
+      return {
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_not_allowed', 'a private result may not go to a provider that may train'),
+      };
+    if (this.#cancelled) return { type: 'done', reason: 'interrupted' };
+    if (this.#limit?.status === 'rejected') {
+      const resets = this.#limit.resetsAt;
+      const when = resets === undefined ? '' : `; resets ${new Date(resets).toISOString()}`;
+      return {
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_quota', `the plan limit is reached${when}`, resets === undefined ? undefined : { resetsAt: resets }),
+      };
+    }
+    if (r?.is_error === true) {
+      const code = errorCode(r.api_error_status ?? null);
+      return { type: 'done', reason: 'error', error: bodyOf(code, `the request failed (${code})`) };
+    }
+    if (r?.subtype === 'success') return { type: 'done', reason: 'end' };
+    return { type: 'done', reason: 'error', error: bodyOf('provider_error', r?.subtype ?? 'the turn did not end') };
   }
 
-  send(input: TurnInput): AsyncIterable<RuntimeEvent> {
-    const session = this.#session;
-    if (session === null) throw new XinuError('conflict', 'send before start');
-    // One turn at a time: an event is never routed to a turn that has not been drained (A9).
-    if (this.#turnActive) throw new XinuError('conflict', 'a turn is already in flight');
-    // Attendance, the space policy and the billing status can change between turns, so admission runs again (A4).
-    if (this.#run !== null && this.#spec !== null) {
-      const decision = admit(this.#factsFor(this.#spec, this.#run), this.#deps.admit);
-      if (!decision.ok) return refusalTurn(`claude-plan refused the turn: ${decision.reason}`);
-    }
-    this.#turnActive = true;
-    this.#queue = new EventQueue(); // a fresh queue per turn, so nothing leaks across turns
-    this.#pendingApproval = null;
-    this.#privateWithheld = false;
-    this.#bypass = null;
-    this.#toollistBroken = false;
-    this.#cancelled = false;
-    this.#limit = null;
+  // -- The model step (ruling 2)
+
+  #begin(input: TurnInput, ctx: RunContext): Turn {
+    const { spec } = this.#here();
+    const { id: stepId } = ctx.beginStep({ kind: 'model' });
+    const ref = this.#here2ref();
+    let kept: { step: StoredStep; blob: string; labels: Labels } | null = null;
+    ctx.commit((t) => {
+      input.take(t);
+      input.look();
+      const now = { at: this.#deps.clock.now(), run: ctx.run.id };
+      const news = joined(input.input, this.#steered.splice(0));
+      const added = withVolatile(news, input.volatile).map((e) => ({ ...e, ...now }));
+      this.#deps.labels.add(t, ctx.run.threadId, labelsOf(added), stepId);
+      const labels = this.#deps.labels.read(ctx.run.threadId).labels;
+      const step: StoredStep = {
+        v: 2,
+        sessionId: spec.sessionId,
+        ref: null,
+        input: added.map(bare),
+        through: readTo(t, ctx.run.id),
+        output: null,
+      };
+      const first = this.#deps.contexts.blob(step, labels);
+      this.#deps.contexts.swap(t, stepId, null, first);
+      t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
+        JSON.stringify(labels),
+        spec.sessionId,
+        stepId,
+      ]);
+      kept = { step: { ...step, input: added }, blob: first.sha256, labels };
+    });
+    if (kept === null) throw new LeaseLost();
+    const k = kept as { step: StoredStep; blob: string; labels: Labels };
+    return { ctx, stepId, ticket: null, step: k.step, blob: k.blob, labels: k.labels, ref, said: '', usage: null, cost: 0 };
+  }
+
+  /** Reserve the plan turn. A refusal (a limit at 0 cost is still a limit) ends the turn out_of_budget. */
+  #reserve(turn: Turn): RuntimeEvent | null {
+    const { ctx, ref, stepId } = turn;
+    const r = ctx.budget.reserve({
+      runId: ctx.run.id,
+      stepId,
+      attempt: 0,
+      amountMicro: 0,
+      priceVersion: 0,
+      provider: ref.provider,
+      model: ref.model,
+      ...(ref.profile === undefined ? {} : { profile: ref.profile }),
+      requestBytes: 0,
+    });
+    if (!r.ok) return { type: 'done', reason: 'error', error: bodyOf('out_of_budget', `the limit "${r.limit}" is reached`, { limit: r.limit }) };
+    turn.ticket = r.id;
+    return null;
+  }
+
+  async *#drain(turn: Turn): AsyncGenerator<RuntimeEvent> {
     const queue = this.#queue;
-    // Redact every outbound text part before it leaves the daemon (A4).
-    session.push(toUserMessage(input, this.#deps.redactor));
-    return this.#drainTurn(queue);
-  }
-
-  async *#drainTurn(queue: EventQueue): AsyncIterable<RuntimeEvent> {
-    try {
-      for await (const e of queue.untilDone()) yield e;
-    } finally {
-      this.#turnActive = false;
+    for await (const e of queue.drain()) {
+      if (e.type === 'text' && !e.done) turn.said += e.text;
+      if (e.type === 'usage') {
+        turn.usage = e.usage;
+        turn.cost = e.costMicro;
+      }
+      if (e.type === 'done' || e.type === 'waiting') {
+        const errored = e.type === 'done' && e.reason === 'error';
+        const status: 'done' | 'failed' = errored ? 'failed' : 'done';
+        // The reason follows the native lane: end on a clean finish, tool_calls when the owner is awaited, none on a stop.
+        const reason: EndReason | null =
+          e.type === 'waiting' ? 'tool_calls' : e.type === 'done' && e.reason === 'end' ? 'end' : null;
+        this.#close(turn, status, reason);
+        // The present answer is complete and kept (rule from native #answered): announce it when it held text.
+        if (!errored && turn.said.trim() !== '') yield { type: 'answer' };
+        yield e;
+        return;
+      }
+      yield e;
     }
+    // The stream ended with no terminal frame (EOF or stop): keep what was said, then end the turn.
+    this.#close(turn, 'done', null);
+    if (turn.said.trim() !== '') yield { type: 'answer' };
+    yield { type: 'done', reason: this.#cancelled ? 'interrupted' : 'end' };
   }
 
-  steer(text: string): void {
-    const session = this.#session;
-    if (session === null) return;
-    this.#cancelled = true;
-    const redactor = this.#deps.redactor;
-    void session
-      .interrupt()
-      .then(() => session.push(toUserMessage({ parts: [{ kind: 'text', text }] }, redactor)));
-  }
-
-  interrupt(): void {
-    this.#cancelled = true;
-    void this.#session?.interrupt();
-  }
-
-  async stop(): Promise<void> {
-    const session = this.#session;
-    this.#session = null;
-    this.#queue.finish(); // let any in-flight drain return even if the stream never produced a terminal frame
-    await session?.close();
-    await this.#reader?.catch(() => undefined);
-  }
-}
-
-function toUserMessage(input: TurnInput, redactor: Redactor): SdkUserMessage {
-  return {
-    type: 'user',
-    message: {
-      role: 'user',
-      content: input.parts.map((p) =>
-        p.kind === 'text'
-          ? { type: 'text' as const, text: redactor.redact(p.text, 'provider').text }
+  /** Settle the budget and store the step's answer, so a crash changes nothing of what follows from it. */
+  #close(turn: Turn, status: 'done' | 'failed', reason: EndReason | null): void {
+    const { ctx, stepId } = turn;
+    if (turn.ticket !== null) {
+      const usage: NewUsage | null =
+        turn.usage === null
+          ? null
           : {
-              type: 'image' as const,
-              source: { type: 'base64' as const, media_type: p.mediaType, data: p.base64 },
-            },
-      ),
-    },
-  };
-}
+              provider: turn.ref.provider,
+              model: turn.ref.model,
+              input: turn.usage.input,
+              cachedRead: turn.usage.cachedRead,
+              cacheWrite: turn.usage.cacheWrite,
+              output: turn.usage.output,
+              units: { plan_turn: 1 },
+              requestBytes: 0,
+              costMicro: 0, // owner-zero: an included plan turn is not billed (R-117e)
+              estimated: true,
+            };
+      ctx.budget.settle(turn.ticket, usage);
+      turn.ticket = null;
+    }
+    // Read labels afresh: a tool step inside this turn may have widened them (parity with answer.ts close).
+    const labels = this.#deps.labels.read(ctx.run.threadId).labels;
+    const output: Entry | null =
+      status === 'done' && turn.said.trim() !== ''
+        ? { role: 'assistant', parts: [textPart('bot', turn.said, labels)], at: this.#deps.clock.now(), run: ctx.run.id }
+        : null;
+    // ref is set only when the model truly finished a turn (end or tool_calls); a bare stop leaves it null, as native does.
+    const answered = status === 'done' && reason !== null;
+    const next: StoredStep = {
+      ...turn.step,
+      input: turn.step.input.map(bare),
+      ...(answered ? { ref: turn.ref } : {}),
+      output,
+      ...(reason === null ? {} : { reason }),
+    };
+    const blob = this.#deps.contexts.blob(next, labels);
+    const before = turn.blob;
+    try {
+      ctx.endStep(stepId, { status, resultBlob: before }, (t) => this.#deps.contexts.swap(t, stepId, before, blob));
+    } catch (e) {
+      if (!(e instanceof LeaseLost)) throw e;
+      return;
+    }
+    turn.blob = blob.sha256;
+    if (this.#identity !== null) {
+      this.#identity = { ...this.#identity, lastStepTold: stepId };
+      this.#deps.onSession?.(this.#identity);
+    }
+    const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
+    this.#deps.log.info('claude_plan.answer', {
+      run: ctx.run.id,
+      step: stepId,
+      provider: turn.ref.provider,
+      model: turn.ref.model,
+      status,
+      estimatedMicro: spent.estimatedMicro,
+    });
+  }
 
-/** A standalone one-turn stream that only refuses: a notice then a provider_not_allowed done, nothing sent to the SDK. */
-async function* refusalTurn(reason: string): AsyncIterable<RuntimeEvent> {
-  await Promise.resolve(); // keep this an async iterable for the one-turn drain, without touching the session
-  yield { kind: 'notice', code: 'claude_plan_not_admitted', text: reason };
-  yield { kind: 'done', reason: 'provider_not_allowed' };
+  async #userMessage(handover: string | null, turn: Turn): Promise<SdkUserMessage> {
+    const content: SdkUserMessage['message']['content'] = [];
+    const redact = (s: string): string => this.#deps.redactor.redact(s, 'provider').text;
+    if (handover !== null) content.push({ type: 'text', text: redact(handover) });
+    for (const e of turn.step.input) {
+      for (const p of e.parts) {
+        const b = inWords(p);
+        if (b.type === 'text') {
+          if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
+        } else if (b.type === 'image' && this.#deps.image !== undefined) {
+          const img = await this.#deps.image(b.blob);
+          if (img !== null)
+            content.push({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } });
+        }
+      }
+    }
+    if (content.length === 0) content.push({ type: 'text', text: '(no message)' });
+    return { type: 'user', message: { role: 'user', content } };
+  }
 }
-
-export { emptyUsage };

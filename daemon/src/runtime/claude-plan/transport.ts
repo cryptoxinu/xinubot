@@ -4,7 +4,7 @@
  * message union that this lane reads (docs read 2026-12-23: `query()`, the `system`/`assistant`/`stream_event`/`result`
  * messages, `createSdkMcpServer`, `canUseTool`).
  */
-import type { JsonObject } from './contracts.ts';
+import type { JsonObject } from '@xinu/proto';
 
 /** A tool-permission decision, as the SDK's `canUseTool` returns. */
 export type PermissionResult =

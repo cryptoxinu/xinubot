@@ -12,7 +12,7 @@
  * `interrupt`. Every Xinu MCP tool takes the same `{ operation, args }` input, so one Zod shape serves all of them.
  */
 import { XinuError } from '../../errors.ts';
-import type { JsonObject } from './contracts.ts';
+import type { JsonObject } from '@xinu/proto';
 import type {
   SdkMcpServerConfig,
   SdkMessage,
