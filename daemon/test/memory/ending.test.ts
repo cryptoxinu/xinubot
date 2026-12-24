@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { unsettle } from '../../src/memory/pass/apply.ts';
 import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
 
 /** What ends a row of the owner: the reading names it by its id, and the owner's own words bear that out. */
@@ -34,15 +36,39 @@ interface Case {
   /** The value of the row that it is about, and whether that one ends when the reading names it. */
   right: string;
   ends: boolean;
-  /** Cards when the reading names the right row, and when it names none. */
+  /** Questions when the reading names the right row, and when it names none. Money never brings one. */
   cards?: readonly [number, number];
+  /** What a wrong reading names, where the kind alone does not say it. */
+  other?: Told;
 }
 const RAMIPRIL: Told = ['I take ramipril, 5 mg', grave('medication/ramipril', '5 mg')];
 const MORNING: Told = ['I take 5 mg ramipril in the morning', grave('medication/ramipril', '5 mg')];
 const OTTO: Told = ['I owe Otto €300', grave('debt/otto', '€300')];
+const SAVINGS: Told = ['I have €5000 in my Numbat savings', grave('savings/numbat', '€5000')];
+const ACCOUNT: Told = ['My Numbat account has €900', grave('bank/numbat', '€900')];
+const SALARY: Told = ['My salary is €3000', grave('salary', '€3000')];
+const THINKS: Told = ['I think I am allergic to nuts', grave('allergic_to', 'nuts', { stance: 'guessed' })];
 const PORTO: Told = ['I am going to Porto', trip('Porto')];
 const HOME: Told = ['I live in Porto', fact('lives_in', 'Porto')];
 const NUTS: Told = ['I am allergic to nuts', grave('allergic_to', 'nuts')];
+const LENA: Told = [
+  'Lena is the coach of the under-tens',
+  fact('role', 'coach of the under-tens', { subject: 'Lena' }),
+];
+const REFEREE: Told = [
+  'Omar is the referee of the under-tens',
+  fact('role', 'referee of the under-tens', { subject: 'Omar' }),
+];
+const BOAT: Told = ['The boat has berth number 12', fact('berth', 'number 12', { subject: 'the boat' })];
+const CARAVAN: Told = ['The caravan stands on pitch 7', fact('pitch', 'pitch 7', { subject: 'the caravan' })];
+const CHOIR: Told = ['I sing in the choir', fact('sings_in', 'the choir')];
+const DEPOSIT: Told = [
+  "The deposit is two months' rent",
+  fact('amount', "two months' rent", { subject: 'deposit' }),
+];
+/** What is said beside the end of a thing: of somebody or something else. */
+const does = (subject: string, predicate: string, value: string): JsonObject =>
+  fact(predicate, value, { subject });
 const SHOE: Told = ['Idris has shoe size 44', fact('size/shoe', '44', { subject: 'Idris' })];
 
 const CASES: Record<string, Case[]> = {
@@ -79,24 +105,24 @@ const CASES: Record<string, Case[]> = {
       said: 'I take ramipril, 10 mg',
       found: grave('medication/ramipril', '10 mg'),
       right: '5 mg',
-      ends: true,
-      cards: [0, 1],
+      ends: false,
+      cards: [1, 1],
     },
     {
       known: [RAMIPRIL],
       said: 'My ramipril is 10 mg now',
       found: grave('medication', '10 mg'),
       right: '5 mg',
-      ends: true,
-      cards: [0, 1],
+      ends: false,
+      cards: [1, 1],
     },
     {
       known: [RAMIPRIL],
       said: 'Das Ramipril wurde auf 10 mg erhöht',
       found: grave('medication', '10 mg'),
       right: '5 mg',
-      ends: true,
-      cards: [0, 1],
+      ends: false,
+      cards: [1, 1],
     },
     {
       known: [OTTO],
@@ -104,7 +130,7 @@ const CASES: Record<string, Case[]> = {
       found: grave('debt/otto', '€250'),
       right: '€300',
       ends: true,
-      cards: [0, 1],
+      cards: [0, 0],
     },
   ],
   // N10: something is so now, and the known row is of another thing.
@@ -173,7 +199,7 @@ const CASES: Record<string, Case[]> = {
       found: grave('allergic_to', 'eggs'),
       right: 'nuts',
       ends: false,
-      cards: [1, 0],
+      cards: [0, 0],
     },
     // N16: a row of quite another kind.
     { known: [HOME], said: 'I drive a Volvo', found: fact('drives', 'Volvo'), right: 'Porto', ends: false },
@@ -184,24 +210,24 @@ const CASES: Record<string, Case[]> = {
       said: 'I take metformin 500 mg instead of ramipril',
       found: grave('medication/metformin', '500 mg'),
       right: '5 mg',
-      ends: true,
-      cards: [0, 0],
+      ends: false,
+      cards: [1, 0],
     },
     {
       known: [RAMIPRIL],
       said: 'Ich nehme jetzt Metformin statt Ramipril',
       found: grave('medication', 'Metformin'),
       right: '5 mg',
-      ends: true,
-      cards: [0, 0],
+      ends: false,
+      cards: [1, 0],
     },
     {
       known: [NUTS],
       said: 'I am allergic not to nuts but to eggs',
       found: grave('allergic_to', 'eggs'),
       right: 'nuts',
-      ends: true,
-      cards: [0, 0],
+      ends: false,
+      cards: [1, 0],
     },
     {
       known: [PORTO],
@@ -314,7 +340,7 @@ const CASES: Record<string, Case[]> = {
       found: grave('debt/otto', '€50'),
       right: '€300',
       ends: false,
-      cards: [1, 1],
+      cards: [0, 0],
     },
     {
       known: [OTTO],
@@ -360,9 +386,227 @@ const CASES: Record<string, Case[]> = {
       said: 'My ramipril was raised to 10 mg this morning',
       found: grave('medication/ramipril', '10 mg'),
       right: '5 mg',
-      ends: true,
-      cards: [0, 1],
+      ends: false,
+      cards: [1, 1],
     },
+  ],
+  // A share can be the value itself.
+  'a share as the value': [
+    {
+      known: [DEPOSIT],
+      said: 'The deposit is now a third of the rent',
+      found: does('deposit', 'amount', 'a third of the rent'),
+      ...{ right: "two months' rent", ends: true },
+    },
+    {
+      known: [['Members pay full price', does('Members', 'price', 'full price')]],
+      said: 'Members pay half price from May',
+      found: does('Members', 'price', 'half price'),
+      ...{ right: 'full price', ends: true },
+    },
+    {
+      known: [['Mitglieder zahlen den vollen Preis', does('Mitglieder', 'price', 'den vollen Preis')]],
+      said: 'Mitglieder zahlen jetzt die Hälfte',
+      found: does('Mitglieder', 'price', 'die Hälfte'),
+      ...{ right: 'den vollen Preis', ends: true },
+    },
+    {
+      known: [DEPOSIT],
+      said: "Part of the deposit is one month's rent",
+      found: does('deposit', 'amount', "one month's rent"),
+      ...{ right: "two months' rent", ends: false },
+    },
+    {
+      known: [['Members pay full price', does('Members', 'price', 'full price')]],
+      said: 'Some of the members, more than ten, pay half price',
+      found: does('Members', 'price', 'half price'),
+      ...{ right: 'full price', ends: false },
+    },
+    {
+      known: [RAMIPRIL],
+      said: 'My ramipril is half a tablet',
+      found: grave('medication/ramipril', 'half a tablet'),
+      ...{ right: '5 mg', ends: false, cards: [1, 1] },
+    },
+  ],
+  // The end is said in plain words, and what is new is of somebody or something else.
+  'an end in plain words': [
+    {
+      known: [LENA],
+      said: 'Lena stopped coaching the under-tens, Omar does it now',
+      found: does('under-tens', 'coach', 'Omar'),
+      ...{ right: 'coach of the under-tens', ends: true, other: REFEREE },
+    },
+    {
+      known: [['Viktor wants to rent the garage', does('Viktor', 'wants', 'to rent the garage')]],
+      said: "Viktor is out, he won't rent the garage",
+      found: does('Viktor', 'status', 'out'),
+      ...{ right: 'to rent the garage', ends: true, other: CARAVAN },
+    },
+    {
+      known: [BOAT],
+      said: 'We sold the boat',
+      found: fact('sold', 'the boat'),
+      ...{ right: 'number 12', ends: true, other: CARAVAN },
+    },
+    {
+      known: [BOAT],
+      said: 'Yesterday the boat was sold to Viktor',
+      found: does('Viktor', 'bought', 'the boat'),
+      ...{ right: 'number 12', ends: true, other: CARAVAN },
+    },
+    {
+      known: [CHOIR],
+      said: 'I quit the choir in May, I play the cello now',
+      found: fact('plays', 'the cello'),
+      ...{ right: 'the choir', ends: true, other: BOAT },
+    },
+    {
+      known: [['Lena trainiert die Bambini', does('Lena', 'role', 'trainiert die Bambini')]],
+      said: 'Lena trainiert die Bambini nicht mehr, das macht jetzt Omar',
+      found: does('Bambini', 'coach', 'Omar'),
+      ...{ right: 'trainiert die Bambini', ends: true, other: BOAT },
+    },
+    {
+      known: [['Das Boot hat Liegeplatz 12', does('das Boot', 'berth', 'Liegeplatz 12')]],
+      said: 'Wir haben das Boot verkauft',
+      found: fact('sold', 'das Boot'),
+      ...{ right: 'Liegeplatz 12', ends: true, other: CARAVAN },
+    },
+    {
+      known: [['Léna entraîne les benjamins', does('Léna', 'role', 'entraîne les benjamins')]],
+      said: 'Léna a arrêté les benjamins, Omar prend la suite',
+      found: does('benjamins', 'coach', 'Omar'),
+      ...{ right: 'entraîne les benjamins', ends: true, other: BOAT },
+    },
+    {
+      known: [['Lena entrena a los alevines', does('Lena', 'role', 'entrena a los alevines')]],
+      said: 'Lena ya no entrena a los alevines, ahora va Omar',
+      found: does('alevines', 'coach', 'Omar'),
+      ...{ right: 'entrena a los alevines', ends: true, other: BOAT },
+    },
+    {
+      known: [['Lena works at Halden', does('Lena', 'works_at', 'Halden')]],
+      said: 'Lena arbeitet nicht mehr bei Halden, ihr Platz ist frei',
+      found: does('Platz', 'status', 'frei'),
+      ...{ right: 'Halden', ends: true, other: BOAT },
+    },
+    // Of a medicine the owner is asked.
+    {
+      known: [RAMIPRIL],
+      said: 'I stopped the ramipril, my doctor is Dr Quill now',
+      found: grave('doctor', 'Dr Quill'),
+      ...{ right: '5 mg', ends: false, cards: [1, 0] },
+    },
+  ],
+  'no end in plain words': [
+    ...(
+      [
+        // Words that name nothing of the row.
+        [
+          ["Lena's birthday is on 5 May", does('Lena', 'birthday', '5 May')],
+          'Lena has left for the day',
+          does('Lena', 'status', 'left for the day'),
+        ],
+        [LENA, 'Lena stopped smoking', does('Lena', 'smoking', 'stopped smoking')],
+        [LENA, 'Lena quit smoking, the under-tens are proud', does('Lena', 'smoking', 'quit smoking')],
+        [CHOIR, 'I left the choir at nine', fact('evening', 'at nine')],
+        [
+          ['Lena likes to work under pressure', does('Lena', 'likes', 'to work under pressure')],
+          'Lena stopped the car under the bridge',
+          does('Lena', 'car', 'under the bridge'),
+        ],
+        [BOAT, 'We gave up the old pier', fact('pier', 'gave up the old pier')],
+        [
+          ["My sister's birthday is on 9 June", does('my sister', 'birthday', '9 June')],
+          'My sister is gone',
+          does('my sister', 'status', 'gone'),
+        ],
+        // It is somebody or something else that is gone.
+        [LENA, "Lena's sister quit the under-tens", does("Lena's sister", 'status', 'quit the under-tens')],
+        [LENA, 'Lena told me Omar left the under-tens', does('Omar', 'status', 'left the under-tens')],
+        [LENA, 'Omar no longer helps Lena with the under-tens', does('Omar', 'status', 'no longer helps')],
+        [CHOIR, 'Lena left the choir and I am sad', fact('mood', 'sad')],
+        [CHOIR, 'I think my brother quit the choir', does('my brother', 'status', 'quit the choir')],
+        [BOAT, "We sold the boat's engine", fact('sold', "the boat's engine")],
+        [BOAT, 'Viktor sold his boat', does('Viktor', 'sold', 'his boat')],
+        // Not yet, not really, or not for good.
+        [LENA, 'Lena will stop coaching the under-tens in June', does('Lena', 'plan', 'in June')],
+        [LENA, 'Lena has not quit the under-tens', does('Lena', 'status', 'not quit')],
+        [LENA, 'If Lena left the under-tens, Omar would do it', does('Omar', 'plan', 'would do it')],
+        [
+          LENA,
+          'Lena is out for today, Omar has the under-tens',
+          does('Omar', 'status', 'has the under-tens'),
+        ],
+        [LENA, 'Lena is no longer the only coach of the under-tens', does('Omar', 'role', 'coach')],
+        [BOAT, 'We almost sold the boat', fact('sale', 'almost sold the boat')],
+        [BOAT, 'We want to sell the boat', fact('plan', 'sell the boat')],
+        [LENA, 'Lena no longer coaches the under-tens on Fridays', does('Lena', 'fridays', 'on Fridays')],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: false },
+      other: told === CHOIR ? BOAT : CHOIR,
+    })),
+  ],
+  // Only the name of the row, and no word that it is over.
+  'A2, A6: named and not replaced': [
+    ...(
+      [
+        [NUTS, 'I am allergic not only to nuts but to shellfish', grave('allergic_to', 'shellfish')],
+        [
+          ['Ich bin gegen Nüsse allergisch', grave('allergic_to', 'Nüsse')],
+          'Ich bin nicht nur gegen Nüsse, sondern auch gegen Eier allergisch',
+          grave('allergic_to', 'Eier'),
+        ],
+        [
+          RAMIPRIL,
+          'With the ramipril I take metformin instead of ibuprofen',
+          grave('medication', 'metformin'),
+          [1, 0],
+        ],
+        [
+          RAMIPRIL,
+          'Zum Ramipril nehme ich Metformin statt Ibuprofen',
+          grave('medication', 'Metformin'),
+          [1, 0],
+        ],
+        [PORTO, 'After Porto we go to Lisbon instead of Madrid', trip('Lisbon')],
+        [SAVINGS, 'I put €200 into my Numbat savings', grave('savings/numbat', '€200')],
+        [SAVINGS, 'I took €700 out of my savings', grave('savings/numbat', '€700')],
+        [ACCOUNT, 'The rent of €650 goes out of my Numbat account', grave('bank/numbat', '€650')],
+        [SALARY, 'I got a raise of €200', grave('salary', '€200')],
+      ] as [Told, string, JsonObject, [number, number]?][]
+    ).map(([told, said, found, cards]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: false },
+      ...(cards === undefined ? {} : { cards }),
+    })),
+  ],
+  // A3: one of several of a kind says nothing of another that was only a guess.
+  'A3: a guess of another thing': [
+    ...(
+      [
+        [THINKS, 'I am allergic to shellfish', grave('allergic_to', 'shellfish')],
+        [THINKS, 'I am allergic to shellfish and maybe to nuts', grave('allergic_to', 'shellfish')],
+        [
+          ['I think I take ramipril', grave('medication', 'ramipril', { stance: 'guessed' })],
+          'I take metformin',
+          grave('medication', 'metformin'),
+        ],
+        [
+          ['I think I owe Otto €300', grave('debt/otto', '€300', { stance: 'guessed' })],
+          'I owe Hedda €20',
+          grave('debt/hedda', '€20'),
+        ],
+        [
+          ['I think the son of Mika is Noah', fact('son', 'Noah', { stance: 'guessed', subject: 'Mika' })],
+          'Mika has a son, Levi',
+          fact('son', 'Levi', { subject: 'Mika' }),
+        ],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: false },
+    })),
   ],
 };
 /** A row of the same kind that none of these sentences is about. */
@@ -373,12 +617,12 @@ const OTHERS: Record<string, Told> = {
 };
 
 for (const [name, cases] of Object.entries(CASES))
-  test(`ending.${name.replaceAll(' ', '_')}`, async (t) => {
+  test(`ending.${name.replace(/:.*/, (x) => x.slice(1)).replace(/[ ,]+/g, '_')}`, async (t) => {
     for (const c of cases) {
       const value = c.found['value'] as string;
       for (const reading of ['right', 'wrong', 'none'] as const) {
         const kind = textOf(c.found['predicate']).split('/')[0] ?? '';
-        const other = OTHERS[kind];
+        const other = c.other ?? OTHERS[kind];
         if (reading === 'wrong' && other === undefined) continue;
         const known = reading === 'wrong' && other !== undefined ? [...c.known, other] : c.known;
         const s = captureLab(t);
@@ -405,9 +649,13 @@ for (const [name, cases] of Object.entries(CASES))
         const cards = s.cards().length;
         assert.ok(cards <= 1, about);
         if (reading !== 'wrong') assert.equal(cards, c.cards?.[reading === 'right' ? 0 : 1] ?? 0, about);
-        // What ended is history and says what took its place.
+        // What ended is history and says what took its place; of money one line says so.
+        assert.equal(s.notices().length, gone.length > 0 && c.found['sensitive'] === true ? 1 : 0, about);
         for (const v of gone)
-          assert.ok(s.facts(`value = '${v}' AND superseded_by IS NOT NULL`).length === 1, about);
+          assert.ok(
+            s.facts(`value = '${v.replaceAll("'", "''")}' AND superseded_by IS NOT NULL`).length === 1,
+            about,
+          );
       }
     }
   });
@@ -442,7 +690,6 @@ const PAID_DE: Told[] = [
   ['Ich habe Nora ihr Geld zurückgegeben, erledigt.', owes('Nora ihr Geld zurückgegeben')],
   ['Nora und ich sind quitt.', owes('Nora und ich sind quitt')],
   ['Ich schulde Nora nichts mehr.', owes('schulde Nora nichts mehr')],
-  ['Nora hat ihr Geld wieder.', owes('Nora hat ihr Geld wieder')],
 ];
 const THEIRS: [Told, Told][] = [
   [LENT, ['Nora paid me back.', owes('paid me back', { subject: 'Nora' })]],
@@ -471,22 +718,15 @@ test('debt.person: a debt that was paid back is over when the owner names only t
       const about = `${text} (${String(named)}): ${open(s).join(' | ')}`;
       assert.equal(has(open(s), amount), named !== value, about);
       assert.ok(has(open(s), '80 euros'), about);
-      assert.equal(open(s).length, named === value ? 1 : 2, `${about}: paying is no debt`);
-      // The reading did not say which: both stay, and one card asks.
-      assert.equal(s.cards().length, named === value ? 0 : 1, about);
+      // When the reading does not say which, all stay with the new words beside them, and nothing is asked.
+      assert.equal(open(s).length, named === value ? 1 : 3, about);
+      assert.deepEqual([s.cards().length, s.notices().length], [0, named === value ? 1 : 0], about);
       if (named === value) assert.equal(s.facts(`value LIKE '%${amount}%'`).length, 1, 'it is history');
-      else {
-        const [card] = s.cards();
-        const options = card?.body['options'] as string[];
-        assert.ok(!options.some((x) => x.includes('80')), `${about}: nobody else is asked about`);
-        await s.tap(card?.id ?? '', options[0] ?? '');
-        assert.ok(!has(open(s), amount), about);
-      }
     }
   }
 });
 
-test('debt.which: with two open debts to one person both stay, and one card asks which', async (t) => {
+test('debt.which: with two open debts to one person both stay, and the words can tell one from the other', async (t) => {
   for (const [first, second, [text, ...items]] of [
     [TICKETS, LUNCH, ["I gave Nora her money back, that's done.", owes('gave Nora her money back')]],
     [TICKETS, LUNCH, ['Nora and I are even.', owes('Nora and I are even'), owes('even')]],
@@ -496,23 +736,9 @@ test('debt.which: with two open debts to one person both stay, and one card asks
   ] as [Told, Told, Told][]) {
     const named = items.map((i) => ({ ...i, updates: row(first[0].replace(/\.$/, '')) }));
     const s = await told(t, first, second, IDRIS, [text, ...named]);
-    assert.equal(open(s).length, 3, text);
-    const [card, ...more] = s.cards();
-    assert.ok(card !== undefined && more.length === 0, text);
-    const options = card.body['options'] as string[];
-    assert.equal(options.length, 4, options.join(' | '));
-    assert.ok(!options.some((x) => x.includes('80')), 'nobody else is asked about');
-    await s.tap(card.id, options.find((x) => x.includes('40')) ?? '');
-    assert.deepEqual([has(open(s), '250'), has(open(s), '40')], [true, false], text);
-  }
-  const even: Told = ['Nora and I are even.', owes('Nora and I are even')];
-  for (const [answer, left] of [
-    ['All of them', 1],
-    ['None of them', 3],
-  ] as const) {
-    const s = await told(t, TICKETS, LUNCH, IDRIS, even);
-    await s.tap(s.cards()[0]?.id ?? '', answer);
-    assert.equal(open(s).length, left, answer);
+    const about = `${text}: ${open(s).join(' | ')}`;
+    assert.deepEqual([has(open(s), '250'), has(open(s), '40')], [true, true], about);
+    assert.deepEqual([s.cards(), s.notices()], [[], []], about);
   }
   // The reason, the amount or who paid tells one from the other.
   for (const [second, text, stays] of [
@@ -523,39 +749,156 @@ test('debt.which: with two open debts to one person both stay, and one card asks
     const s = await told(t, TICKETS, second, [text, owes(text, { updates: row(NORA) })]);
     assert.deepEqual([open(s).length, has(open(s), stays), s.cards().length], [1, true, 0], text);
   }
+  // What was paid before is no debt that is open.
+  const s = await told(t, TICKETS, ['I paid Nora back.', owes('paid Nora back')]);
+  s.writer = () => [owes('paid Nora back', { updates: row(NORA) })];
+  await s.say(s.chat(), 'As I said, I paid Nora back');
+  assert.ok(!has(open(s), '250'), open(s).join(' | '));
 });
 
 test('debt.care: another person, another thing, a plan or a part of it ends no debt', async (t) => {
-  for (const [text, more] of [
-    ['I gave Orla her money back.', {}],
-    ['I paid Mika back.', {}],
-    ['I gave Orla the money for the tickets back.', {}],
-    ['Nora paid me back.', {}],
-    ['I will give Nora her money back in May.', {}],
-    ['I gave Nora half of her money back.', {}],
-    ['I gave Nora 100 euros back.', {}],
-    ['Nora gave me my book back.', { predicate: 'returned' }],
-    ['The dinner with Nora is cancelled.', { predicate: 'dinner' }],
-    ['Nora and I are even better friends now.', { predicate: 'relation' }],
-    ['Nora is over the flu.', { predicate: 'condition' }],
-    ['Ich habe Orla ihr Geld zurückgegeben.', {}],
-    ['Ich habe Nora ihr Geld noch nicht zurückgegeben.', {}],
-    ['Ich habe Noras Essen bezahlt.', { predicate: 'paid_for' }],
-  ] as const) {
-    const s = await told(t, TICKETS, [text, owes(text.replace(/\.$/, ''), { ...more, updates: row(NORA) })]);
-    assert.ok(has(open(s), '250 euros'), `${text}: ${open(s).join(' | ')}`);
-  }
-  // It names a reason of its own, so it can be another debt: that is a question, and no loss.
-  const s = await told(t, TICKETS, [
-    'I paid Nora back for the taxi.',
-    owes('paid Nora back for the taxi', { updates: row(NORA) }),
+  const otto: Told = ['I owe Otto €500', grave('debt/otto', '€500')];
+  const cases: [Told, string, JsonObject?][] = [
+    ...[
+      'I gave Orla her money back.',
+      'I paid Mika back.',
+      'I gave Orla the money for the tickets back.',
+      'Nora paid me back.',
+      'Nora hat ihr Geld wieder.',
+      'I will give Nora her money back in May.',
+      'I gave Nora half of her money back.',
+      'I gave Nora 100 euros back.',
+      // It names a reason of its own, so it can be another debt.
+      'I paid Nora back for the taxi.',
+      'Ich habe Orla ihr Geld zurückgegeben.',
+      'Ich habe Nora ihr Geld noch nicht zurückgegeben.',
+    ].map((text): [Told, string] => [TICKETS, text]),
+    [TICKETS, 'Nora gave me my book back.', { predicate: 'returned' }],
+    [TICKETS, 'The dinner with Nora is cancelled.', { predicate: 'dinner' }],
+    [TICKETS, 'Nora and I are even better friends now.', { predicate: 'relation' }],
+    [TICKETS, 'Nora is over the flu.', { predicate: 'relation' }],
+    [TICKETS, 'Ich habe Noras Essen bezahlt.', { predicate: 'paid_for' }],
+    // A5
+    ...[
+      'I paid Otto back €200 of the €500',
+      'I paid Otto back €200',
+      'I paid Otto back the first instalment',
+      'Ich habe Otto die erste Rate zurückgezahlt',
+      'Otto paid Mika back',
+      'My sister paid Otto back her loan',
+      'Otto claims I paid him back',
+    ].map((text): [Told, string] => [otto, text]),
+  ];
+  for (const [first, text, more = {}] of cases)
+    for (const stance of ['affirmed', 'done']) {
+      const words = text.replace(/\.$/, '');
+      const known = first === otto ? '€500' : NORA;
+      const s = await told(t, first, [
+        text,
+        owes(stance === 'done' ? '' : words, { ...more, stance, span: words, updates: row(known) }),
+      ]);
+      const about = `${text} (${stance}): ${open(s).join(' | ')}`;
+      assert.ok(open(s).includes(known), about);
+      assert.deepEqual([s.cards(), s.notices()], [[], []], about);
+    }
+  // What was paid of it is kept in words that say so, and not as one more debt.
+  const part = await told(t, otto, [
+    'I paid Otto back €200',
+    grave('debt/otto', '€200', { updates: row('€500') }),
   ]);
-  assert.deepEqual([open(s), s.cards().length], [[NORA], 1]);
+  assert.deepEqual(open(part), ['€500', 'I paid Otto back €200']);
   // Of a debt that nobody knew of there is no open one now.
   assert.deepEqual(
     open(await told(t, ['I gave Nora her money back.', owes('gave Nora her money back')])),
     [],
   );
+});
+
+// -- A wrong stance ends nothing by itself
+
+test('stance.alone: "denied" and "done" end nothing that the words do not call over', async (t) => {
+  const slides: Told = [
+    'I will make the slides',
+    item({ kind: 'promise', predicate: 'slides', value: 'make the slides' }),
+  ];
+  const dentist: Told = ['I am at the dentist on 2031-05-04', fact('appointment/dentist', 'on 2031-05-04')];
+  const cases: [Told, string, number][] = [
+    // A1
+    [RAMIPRIL, 'I did not take my ramipril today', 0],
+    [RAMIPRIL, 'I forgot my ramipril this morning', 0],
+    [RAMIPRIL, 'I take the ramipril with breakfast', 0],
+    [NUTS, 'No nuts for me please, as always', 0],
+    [NUTS, 'Is it true that I am no longer allergic to nuts?', 0],
+    [HOME, 'Porto is loud at night', 0],
+    [RAMIPRIL, 'Metformin has not replaced ramipril', 0],
+    // Of these the owner is asked, once.
+    [RAMIPRIL, 'I stopped the ramipril', 1],
+    [NUTS, 'I am no longer allergic to nuts', 1],
+    // A4
+    [PORTO, 'The flight to Porto is paid', 0],
+    [PORTO, 'Der Flug nach Porto ist bezahlt', 0],
+    [PORTO, 'The hotel in Porto is booked', 0],
+    [PORTO, 'The packing list for Porto is done', 0],
+    [dentist, 'The dentist is all paid', 0],
+    [slides, 'The slides template is done', 0],
+  ];
+  for (const [first, text, cards] of cases)
+    for (const stance of ['denied', 'done']) {
+      const [, i] = first;
+      const s = await told(t, first, [
+        text,
+        { ...i, value: '', span: text, stance, updates: row(textOf(i?.['value'])) },
+      ]);
+      const about = `${text} (${stance}): ${open(s).join(' | ')}`;
+      assert.deepEqual([open(s), s.cards().length], [[i?.['value']], cards], about);
+      const [card] = s.cards();
+      if (card === undefined) continue;
+      await s.tap(card.id, (card.body['options'] as string[])[0] ?? '');
+      assert.deepEqual(open(s), [], about);
+    }
+});
+
+test('money.undo: one line says what was settled, and its undo brings the row back as it was', async (t) => {
+  const otto: Told = [
+    'I owe Otto €500 for the boat until 2031-05-04',
+    grave('debt/otto', '€500', { reason: 'for the boat', due: '2031-05-04' }),
+  ];
+  for (const [text, found, line] of [
+    ['I paid Otto back', { stance: 'done', value: '', span: 'I paid Otto back' }, "Otto's €500: settled."],
+    ['I now owe Otto €300 only', { value: '€300' }, "Otto's €500 is now €300."],
+  ] as const) {
+    const s = await told(t, otto);
+    const [was] = s.facts('valid_to IS NULL');
+    s.writer = () => [grave('debt/otto', '€500', { ...found, updates: row('€500') })];
+    await s.say(s.chat(), text);
+    assert.ok(!open(s).includes('€500'), text);
+    const [notice, ...more] = s.notices();
+    assert.deepEqual([notice?.body['text'], notice?.body['actions'], more], [line, ['undo', 'ack'], []]);
+    s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+    assert.deepEqual(open(s), ['€500'], text);
+    const [now] = s.facts("valid_to IS NULL AND value = '€500'");
+    // But for its number: a row that was replaced stays in the history.
+    const own = { id: '', n: 0, createdAt: 0 };
+    assert.deepEqual({ ...now, ...own }, { ...was, ...own }, text);
+    // Once is enough, and what was said since stands.
+    assert.throws(() => s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? '')), /changed since/);
+  }
+});
+
+test('ending.one_door: nothing of the pass but the judge makes an end, and only what applies it writes one', () => {
+  const folder = new URL('../../src/memory/pass/', import.meta.url);
+  const files = readdirSync(folder).filter((f) => f.endsWith('.ts'));
+  const having = (what: RegExp): string[] =>
+    files.filter((f) => what.test(readFileSync(new URL(f, folder), 'utf8'))).sort();
+  assert.deepEqual(having(/\bas (?:unknown as )?End\b/), ['matter.ts']);
+  // `capture.ts` does what the owner tapped on a card.
+  assert.deepEqual(having(/ledger\.(?:close|end|write|narrow|restore)\(|superseded_by|valid_to = /), [
+    'apply.ts',
+    'capture.ts',
+  ]);
+  const capture = readFileSync(new URL('capture.ts', folder), 'utf8');
+  const [before = ''] = capture.split('async answered(');
+  assert.ok(!/ledger\.(?:close|end|write)\(/.test(before));
 });
 
 // -- What was only considered
@@ -674,6 +1017,60 @@ test('aside.nowhere: words for one bot alone stand in no text that another bot c
       );
       assert.ok(!/idris|let go/i.test(JSON.stringify(stored)), text);
     }
+});
+
+test('aside.whole: the words hold for the whole message, and alone for the one before it', async (t) => {
+  const van = (more: JsonObject = {}): JsonObject => fact('price', '800 euros', { subject: 'van', ...more });
+  const sack = (more: JsonObject = {}): JsonObject =>
+    fact('leaves', 'the sack', { subject: 'Idris', ...more });
+  const only = { who: 'only_you' };
+  for (const [text, ...items] of [
+    ['The van is 800 euros. This is just between us. Idris gets the sack.', van(), sack()],
+    ['Der Van kostet 800 euros. Das bleibt unter uns. Idris fliegt, the sack.', van(), sack()],
+    [
+      'The van is 800 euros because Idris gets the sack, but that stays between you and me',
+      van({ reason: 'Idris gets the sack' }),
+      sack(only),
+    ],
+    // Here only the reading says so.
+    ['The van is 800 euros because Idris gets the sack', van({ reason: 'Idris gets the sack' }), sack(only)],
+    [
+      'The van is 800 euros since Idris gets the sack, just between us',
+      van({ predicate: 'decision/van since idris gets the sack' }),
+      van({ subject: 'the van, as Idris gets the sack' }),
+      van({ value: '800 euros since Idris gets the sack' }),
+    ],
+  ] as Told[]) {
+    const s = await told(t, [text, ...items]);
+    const known = s.facts().map((f) => f.knownTo);
+    assert.ok(
+      known.length > 0 && known.every((k) => k?.join() === 'one'),
+      `${text}: ${JSON.stringify(known)}`,
+    );
+  }
+  for (const [minutes, last, knows] of [
+    [9, 'Just between us', ['one']],
+    [9, 'Das bleibt unter uns.', ['one']],
+    [9, 'Thanks', null],
+  ] as const) {
+    const s = captureLab(t);
+    const chat = s.chat();
+    s.writer = () => [van(), sack()];
+    await s.say(chat, 'The van is 800 euros. Idris gets the sack.');
+    s.clock.set(minutes * 60_000);
+    s.writer = () => [];
+    await s.say(chat, last);
+    assert.deepEqual([s.facts().map((f) => f.knownTo), s.cards()], [[knows, knows], []], last);
+  }
+  // Later than that, two things are a question.
+  const s = captureLab(t);
+  const chat = s.chat();
+  s.writer = () => [van(), sack()];
+  await s.say(chat, 'The van is 800 euros. Idris gets the sack.');
+  s.clock.set(11 * 60_000);
+  s.writer = () => [];
+  await s.say(chat, 'Just between us');
+  assert.deepEqual([s.facts().map((f) => f.knownTo), s.cards().length], [[null, null], 1]);
 });
 
 test('aside.languages: the words alone are enough to keep a thing with one bot', async (t) => {

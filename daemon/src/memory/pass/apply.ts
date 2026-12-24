@@ -1,14 +1,16 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { putNotice } from '../../engine/health.ts';
 import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf } from './pointed.ts';
 import { type Ledger, NONE_VALUE } from '../ledger.ts';
-import { spoken } from '../predicates.ts';
+import { secondOf, spoken } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import { type Decision, SAID, type Statement } from './decide.ts';
+import { isDebt, isMoney } from './matter.ts';
 
 export interface Said {
   id: string;
@@ -73,8 +75,8 @@ export function apply(
   for (const given of decisions) {
     if (given.do === 'teach' || given.do === 'forget' || given.do === 'audience') continue;
     const m = sourceOf(given.do === 'which' ? given.statement.quote : given.quote);
-    // One card for a message, whatever it leaves open.
-    const isAsked = asked.has(m.id);
+    // One card for a message, whatever it leaves open, and none where there is no talk to put it in.
+    const isAsked = asked.has(m.id) || g.threadId === '';
     try {
       const r = t.savepoint((): Result | null =>
         given.do === 'close'
@@ -106,19 +108,42 @@ function close(
   d: Extract<Decision, { do: 'close' }>,
   m: Said,
 ): Result | null {
-  const row = ledger.read(t, d.ref);
+  const row = ledger.read(t, d.end.row.id);
   // What was said after it stands.
   if (row === null || row.validTo !== null || ledger.saidAt(t, row) > m.at) return null;
   const closed = { messageId: m.id, id: row.id, status: 'closed' as const };
   if (!d.kept && g.labels.untrusted && row.origin === 'owner')
     return doubted(t, ledger, g, row, isOver(row, m), m);
-  finish(t, ledger, row, m);
+  settled(t, ledger, g, row, finish(t, ledger, row, m));
   return closed;
 }
 /** A promise stays findable, and anything else is followed by a row that says it is over. */
-export function finish(t: Tx, ledger: Ledger, row: Fact, m: Pick<Said, 'id' | 'runId' | 'at'>): void {
-  if (row.kind === 'promise') ledger.close(t, row.id, 'owner');
-  else ledger.write(t, isOver(row, m));
+export function finish(t: Tx, ledger: Ledger, row: Fact, m: Pick<Said, 'id' | 'runId' | 'at'>): string {
+  if (row.kind !== 'promise') return ledger.write(t, isOver(row, m)).id;
+  ledger.close(t, row.id, 'owner');
+  return row.id;
+}
+/** An end about money is told in one line under the talk, with an undo, and asks nothing. */
+function settled(t: Tx, ledger: Ledger, g: Group, row: Fact, by: string): void {
+  const now = ledger.read(t, by);
+  if (!isMoney(row.predicate) || now === null || now.id === row.id || g.threadId === '') return;
+  const [who] = row.subject === 'owner' ? [secondOf(row.predicate).replaceAll('_', ' ')] : [row.subject];
+  const name = who === '' ? spoken(row.predicate) : who;
+  const what = `${name[0]?.toUpperCase() ?? ''}${name.slice(1)}${isDebt(row.predicate) && who !== '' ? "'s" : ':'} ${row.value}`;
+  const card = putNotice(t, {
+    ...{ code: SETTLED, threadId: g.threadId, actions: ['undo', 'ack'], labels: row.labels },
+    text: now.value === NONE_VALUE ? `${what}: settled.` : `${what} is now ${now.value}.`,
+  });
+  const after = JSON.stringify({ was: row.id, now: now.id });
+  ledger.audit(t, { op: 'settled', target: card ?? '', after, origin: 'system' });
+}
+export const SETTLED = 'memory_settled';
+/** The undo of that line: the row holds again as it was. */
+export function unsettle(t: Tx, ledger: Ledger, cardId: string): void {
+  const row = t.prepare("SELECT after FROM memory_audit WHERE op = 'settled' AND target = ?").get([cardId]);
+  if (row === undefined) throw new XinuError('not_found', 'this card takes nothing back');
+  const { was, now } = JSON.parse(String(row['after'])) as { was: string; now: string };
+  ledger.restore(t, was, now);
 }
 const isOver = (row: Fact, m: Pick<Said, 'id' | 'runId' | 'at'>): NewFact => ({
   ...{ ...sameKey(row), kind: 'fact', space: row.space, value: NONE_VALUE, validFrom: m.at },
@@ -129,7 +154,7 @@ const isOver = (row: Fact, m: Pick<Said, 'id' | 'runId' | 'at'>): NewFact => ({
 const sameKey = ({ scope, subject, predicate }: Key): Key => ({ scope, subject, predicate });
 
 function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | null {
-  const ending = s.instead === undefined ? null : ledger.read(t, s.instead);
+  const ending = s.end === undefined ? null : ledger.read(t, s.end.row.id);
   const there = (ending?.validTo === null ? ending : null) ?? ledger.inForce(t, s);
   const other =
     there !== null &&
@@ -147,6 +172,7 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)
     return doubted(t, ledger, g, there, { ...fact, instead: there.id }, m);
   const kept = ledger.write(t, fact);
+  if (kept.replaced !== undefined && kept.replaced === ending?.id) settled(t, ledger, g, ending, kept.id);
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: status[kept.status] };
 }
@@ -162,7 +188,7 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
     ...{ knownTo: s.knownTo, knownBy: s.knownBy },
     ...(s.reason === undefined ? {} : { reason: s.reason }),
     ...(s.due === undefined ? {} : { due: s.due }),
-    ...(s.instead === undefined ? {} : { instead: s.instead }),
+    ...(s.end === undefined ? {} : { instead: s.end.row.id }),
     ...(s.past ? { validTo: Math.max(since, until) } : {}),
     ...(s.byBot
       ? { origin: 'agent' as const, labels: g.labels, source: g.previousId ?? m.id, direct: true as const }
@@ -183,7 +209,13 @@ function which(
   if (rows.length === 0 || beside?.status !== 'saved') return beside;
   const options = choicesOf(rows, g.bot);
   const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
-  const prompt = `Is "${d.value}" a change of one of these?`;
+  const [name] = Object.keys(options);
+  const second = secondOf(d.statement.predicate).replaceAll('_', ' ');
+  const what = second === '' ? d.statement.value : `${second}, ${d.value}`;
+  const prompt =
+    rows.length === 1
+      ? `"${what}": is that instead of "${name ?? ''}"?`
+      : `Is "${what}" a change of one of these?`;
   question(t, ledger, g, prompt, [...Object.keys(options), SOMETHING_NEW], {
     ...{ do: 'amend', options, fact, beside: beside.id, messageId: m.id },
   });
@@ -201,12 +233,15 @@ function whichIsOver(t: Tx, ledger: Ledger, g: Group, refs: readonly string[], m
   const named = Object.entries(choicesOf(rows, g.bot)).map(([name, id]): [string, string[]] => [name, [id]]);
   const all: [string, string[]][] = rows.length > 1 ? [[ALL_OF_THEM, rows.map((f) => f.id)]] : [];
   const options = Object.fromEntries([...named, ...all]);
-  const id = question(t, ledger, g, 'Which of these is over?', [...Object.keys(options), NONE_OF_THEM], {
+  const prompt = named.length === 1 ? `Is this over: "${named[0]?.[0] ?? ''}"?` : 'Which of these is over?';
+  const no = named.length === 1 ? STILL_SO : NONE_OF_THEM;
+  const id = question(t, ledger, g, prompt, [...Object.keys(options), no], {
     ...{ do: 'over', options, messageId: m.id },
   });
   return { messageId: m.id, id, status: 'asked' };
 }
 const ALL_OF_THEM = 'All of them';
+const STILL_SO = 'It still holds';
 export const NONE_OF_THEM = 'None of them';
 export const SOMETHING_NEW = 'Something new';
 

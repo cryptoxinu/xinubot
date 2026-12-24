@@ -26,6 +26,8 @@ export function inventory(): { tables: Map<string, string[]>; paths: string[] } 
 }
 
 const ulid = (prefix: string, n: number): string => `${prefix}_01JZ${String(n).padStart(22, '0')}`;
+const VIEW = ulid('vw', 1);
+const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
 const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   threads: { bot: 'primary', space: 'work', labels: JSON.stringify(NO_LABELS), taint_sources: '[]' },
@@ -57,6 +59,9 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
   model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
+  views: { id: VIEW, card_id: ulid('crd', 9), rev: 1, origin: 'trusted', body: VIEW_BODY },
+  view_revs: { view_id: VIEW, rev: 1, by: 'bot', body: VIEW_BODY },
+  view_state: { view_id: VIEW },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{

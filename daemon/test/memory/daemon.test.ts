@@ -132,6 +132,12 @@ test('daemon.over: a debt that was paid back and a plan that was only considered
     ...['250 euros (over)', '80 euros', 'Porto (over)', '(none)', 'Lisbon in May'],
   ]);
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'question'").length, 0, 'and nothing was asked');
+
+  // One line says what became of the money, and its undo takes that back.
+  const [told] = d.rows("SELECT id, body FROM cards WHERE body ->> 'code' = 'memory_settled'");
+  assert.match(String(told?.['body']), /Nora's 250 euros: settled/);
+  await d.phone.answer(String(told?.['id']), { action: 'undo' });
+  assert.match(await say(d, owed), /250 euros/);
 });
 
 test('daemon.routes: the memory sheet over the real gateway, from the first look to the purge', async (t) => {

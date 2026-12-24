@@ -261,11 +261,61 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
   }
 }
 
-public enum MessageBlock: Codable, Sendable, Equatable {
+/// A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414).
+public struct ViewActionBlock: Codable, Sendable, Equatable {
+  public let type: String
+  public var view: ViewId
+  public var rev: Int
+  public var action: ViewActionId
+  public var label: String
+  public var ask: String
+  public var row: RowId?
+  public var rowTitle: String?
+  public var about: String?
+  public var values: JSONValue
+  public var device: DeviceId
+
+  public init(view: ViewId, rev: Int, action: ViewActionId, label: String, ask: String, row: RowId? = nil, rowTitle: String? = nil, about: String? = nil, values: JSONValue, device: DeviceId) {
+    self.type = "view_action"
+    self.view = view
+    self.rev = rev
+    self.action = action
+    self.label = label
+    self.ask = ask
+    self.row = row
+    self.rowTitle = rowTitle
+    self.about = about
+    self.values = values
+    self.device = device
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, view, rev, action, label, ask, row, rowTitle, about, values, device
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "view_action", "type")
+    self.view = try values.decode(ViewId.self, forKey: .view)
+    self.rev = try values.decode(Int.self, forKey: .rev)
+    self.action = try values.decode(ViewActionId.self, forKey: .action)
+    self.label = try values.decode(String.self, forKey: .label)
+    self.ask = try values.decode(String.self, forKey: .ask)
+    self.row = try values.decodeIfPresent(RowId.self, forKey: .row)
+    self.rowTitle = try values.decodeIfPresent(String.self, forKey: .rowTitle)
+    self.about = try values.decodeIfPresent(String.self, forKey: .about)
+    self.values = try values.decode(JSONValue.self, forKey: .values)
+    self.device = try values.decode(DeviceId.self, forKey: .device)
+  }
+}
+
+public indirect enum MessageBlock: Codable, Sendable, Equatable {
   case text(TextBlock)
   case attachment(AttachmentBlock)
   case card(CardBlock)
   case receipt(ReceiptBlock)
+  case viewAction(ViewActionBlock)
   case unknown(String, JSONValue)
 
   public init(from decoder: any Decoder) throws {
@@ -275,6 +325,7 @@ public enum MessageBlock: Codable, Sendable, Equatable {
     case "attachment": self = .attachment(try AttachmentBlock(from: decoder))
     case "card": self = .card(try CardBlock(from: decoder))
     case "receipt": self = .receipt(try ReceiptBlock(from: decoder))
+    case "view_action": self = .viewAction(try ViewActionBlock(from: decoder))
     default: self = .unknown(tag, try JSONValue(from: decoder))
     }
   }
@@ -285,6 +336,7 @@ public enum MessageBlock: Codable, Sendable, Equatable {
     case .attachment(let value): try value.encode(to: encoder)
     case .card(let value): try value.encode(to: encoder)
     case .receipt(let value): try value.encode(to: encoder)
+    case .viewAction(let value): try value.encode(to: encoder)
     case .unknown(_, let value): try value.encode(to: encoder)
     }
   }

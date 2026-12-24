@@ -72,7 +72,9 @@ test('skills.live_tools: a tool that is built is shown as it is, and no longer f
   );
   for (const shown of requestTools()) {
     const tool = real.get(shown.name);
-    if (tool !== undefined) assert.equal(shown.description, tool.description, shown.name);
+    if (tool === undefined) continue;
+    assert.equal(shown.description, tool.description, shown.name);
+    assert.deepEqual(Object.keys(shown.operations), Object.keys(tool.operations), shown.name);
   }
 });
 

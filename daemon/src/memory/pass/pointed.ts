@@ -25,14 +25,15 @@ export function justKept(
   before: number,
   messages: number,
   ledger: Ledger,
+  since = 0,
 ): Fact[] {
   return r
     .prepare(
       `SELECT f.id FROM facts f WHERE f.valid_to IS NULL AND f.id NOT IN (${HIDDEN}) AND f.source_msg IN (
-         SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at < ?
+         SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at < ? AND created_at >= ?
          ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY f.n DESC LIMIT 10`,
     )
-    .all([threadId, before, messages])
+    .all([threadId, before, since, messages])
     .flatMap((x) => inForce(ledger.read(r, String(x['id']))));
 }
 

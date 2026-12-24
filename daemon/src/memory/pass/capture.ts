@@ -23,8 +23,9 @@ import {
 } from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
+import { isOtherThing } from './matter.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
-import { type Phrase, phrasesIn } from './phrases.ts';
+import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, speaksOf } from './pointed.ts';
 import {
   type Message,
@@ -182,7 +183,7 @@ export class Capture {
       turn,
     ).decisions.filter((d) => d.do !== 'teach');
     const whole = [first, ...others].map((s): Phrase => ({
-      ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '' },
+      ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '', star: '' },
     }));
     const asItStands = byCode({ ...turn, phrases: whole }, (s) => stems.predicates(s));
     return (t) => {
@@ -394,14 +395,24 @@ export class Capture {
       phrases.filter((p) => p.class === name).map((p) => ({ ref: null, words: p.rest }));
     const agreed = (decided ?? []).flatMap((d) => (d.do === 'audience' ? [d] : []));
     // A row kept from this message has who knows it from the start.
+    // "Just between us" alone is said of the whole message before it.
+    const before = isAsideAlone(last.words, phrases)
+      ? store().readTx((r) => justKept(r, g.threadId, last.at, 1, ledger, last.at - ASIDE_MS))
+      : [];
+    if (before.length > 0)
+      store().tx((t) => {
+        for (const f of before)
+          if (f.scope.startsWith('space:') || f.scope === 'owner')
+            this.#told(t, f.id, { to: 'bot', bot: g.bot }, { space: g.space, ...last });
+      });
     const alone =
-      results.length > 0 || agreed.length > 0
+      results.length > 0 || agreed.length > 0 || before.length > 0
         ? []
         : [
             ...saying('only_you').map((s) => ({ ...s, word: 'only_you' as const })),
             ...(decided === null ? saying('everyone').map((s) => ({ ...s, word: 'everyone' as const })) : []),
           ];
-    for (const d of [...agreed, ...alone]) {
+    for (const d of before.length > 0 ? [] : [...agreed, ...alone]) {
       const to = d.word === 'only_you' ? { to: 'bot' as const, bot: g.bot } : { to: 'all' as const };
       const rows = find(d).filter(
         (f) => f.scope.startsWith('space:') || (f.scope === 'owner' && to.to === 'bot'),
@@ -498,12 +509,16 @@ export class Capture {
       if (p.do === 'amend') {
         const row = ref === undefined ? null : ledger.read(t, ref);
         if (row === null && (answer !== SOMETHING_NEW || p.beside !== undefined)) return [];
+        const beside = p.beside === undefined ? null : ledger.read(t, p.beside);
         // Another thing in the place of the first: it has a row already, and the first is over.
-        if (row !== null && p.beside !== undefined && withAmount(row.value, p.fact.value) === null) {
-          ledger.end(t, row.id, p.beside);
+        if (
+          row !== null &&
+          beside !== null &&
+          (withAmount(row.value, p.fact.value) === null || isOtherThing(beside, row))
+        ) {
+          ledger.end(t, row.id, beside.id);
           return [];
         }
-        const beside = p.beside === undefined ? null : ledger.read(t, p.beside);
         const kept = ledger.write(t, row === null ? p.fact : { ...amended(row, p.fact), instead: row.id });
         if (beside !== null) {
           ledger.end(t, beside.id, kept.id);
@@ -590,6 +605,10 @@ export class Capture {
     );
   }
 }
+
+const ASIDE_MS = 10 * 60_000;
+const isAsideAlone = (words: string, phrases: readonly Phrase[]): boolean =>
+  sentencesOf(words).length === 1 && phrases.some((p) => p.class === 'only_you' && saysLittle(p.rest));
 
 const SAID_SO = 'the owner said so';
 

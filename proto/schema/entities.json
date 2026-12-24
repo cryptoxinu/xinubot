@@ -62,11 +62,52 @@
       "required": ["type", "change", "lines"],
       "properties": {
         "type": { "const": "receipt" },
-        "change": { "type": "string", "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule"] },
+        "change": {
+          "type": "string",
+          "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule"]
+        },
         "version": { "type": "string", "maxLength": 64 },
         "task": { "$ref": "common.json#/$defs/Slug" },
         "title": { "type": "string", "maxLength": 100 },
         "lines": { "type": "array", "items": { "$ref": "#/$defs/ReceiptLine" }, "maxItems": 3 }
+      }
+    },
+    "ViewActionBlock": {
+      "description": "A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "view", "rev", "action", "label", "ask", "values", "device"],
+      "properties": {
+        "type": { "const": "view_action" },
+        "view": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "action": { "$ref": "views.json#/$defs/ViewActionId" },
+        "label": { "type": "string", "maxLength": 40 },
+        "ask": {
+          "description": "What the action asks, as the view says it.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "row": {
+          "description": "The row whose action was tapped, by its id.",
+          "$ref": "views.json#/$defs/RowId"
+        },
+        "rowTitle": {
+          "description": "What that row is called in the stored view.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "about": {
+          "description": "The title and the lead of the view in words, as they stood.",
+          "type": "string",
+          "maxLength": 600
+        },
+        "values": {
+          "description": "What stands in the controls of the view, by their ids.",
+          "x-maxSize": 65536,
+          "x-json": true
+        },
+        "device": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "MessageBlock": {
@@ -74,7 +115,8 @@
         { "$ref": "#/$defs/TextBlock" },
         { "$ref": "#/$defs/AttachmentBlock" },
         { "$ref": "#/$defs/CardBlock" },
-        { "$ref": "#/$defs/ReceiptBlock" }
+        { "$ref": "#/$defs/ReceiptBlock" },
+        { "$ref": "#/$defs/ViewActionBlock" }
       ]
     },
     "RunState": {
