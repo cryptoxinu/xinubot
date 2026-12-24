@@ -40,7 +40,7 @@ test('composition.lost_ack_unknown: nobody can say, so the owner is told and it 
 
   await w.kill();
   await w.start();
-  await w.later(60 * 60_000);
+  await w.passes(60 * 60_000);
   assert.equal(w.outside.done.length, 1);
   assert.equal((await w.run(run))['state'], 'outcome_unknown');
   assert.deepEqual(await w.faults(), []);

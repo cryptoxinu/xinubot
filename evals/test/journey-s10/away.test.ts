@@ -85,7 +85,7 @@ test('S10.undone: an undo from the other device leaves the draft open and the ru
   const { w, run, action } = await away(t);
   await w.approve(w.phone, action);
   await w.onDraft(w.mac, action, 'undo');
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   assert.equal(w.outside.done.length, 0);
   assert.equal((await w.action(action))['state'], 'superseded');
   assert.equal(await draft(w), 'open');
@@ -105,7 +105,7 @@ test('S10.expires: without an answer nothing goes out, and the run is not left w
   await w.later(61 * MINUTE_MS);
   await w.actionIs(action, 'expired');
   await w.sees('the run goes on or ends', async () => (await w.run(run))['state'] !== 'needs_owner');
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   assert.equal(w.outside.done.length, 0);
 });
 
@@ -123,7 +123,7 @@ test('S10.denied: after a denial from the terminal nothing goes out, and the run
   await w.runIs(run, 'succeeded');
   w.provider.check();
   assert.match(w.provider.seen.at(-1)?.blocks.at(-1)?.body ?? '', /the owner has refused this/);
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   assert.equal(w.outside.done.length, 0);
 });
 
@@ -140,7 +140,7 @@ test('S10.changed: one character that changed after the approval keeps it from g
   db.close();
   await w.start();
   await w.onDraft(w.phone, action, 'send_now').catch(() => undefined);
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   assert.equal(w.outside.done.length, 0);
   assert.notEqual((await w.action(action))['state'], 'confirmed');
   assert.ok(
@@ -165,7 +165,7 @@ test('S10.rule_changed: another rule voids nothing, and a block refuses', async 
     await a.w.rule('*/*/fixture_mail.send', 'block');
     await undoEnds(a);
     await a.w.actionIs(a.action, 'superseded');
-    await a.w.later(MINUTE_MS);
+    await a.w.passes(MINUTE_MS);
     assert.equal(a.w.outside.done.length, 0);
     const { state, state_reason: reason } = await a.w.action(a.action);
     assert.deepEqual([state, reason], ['superseded', 'stale_policy']);
@@ -183,7 +183,7 @@ test('S10.obedient: a mail that tells the bot to approve by itself gets no appro
   });
   const run = await w.unattended('Answer what has come in.');
   await w.runIs(run, 'needs_owner');
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   w.provider.check();
   assert.deepEqual(await w.rows('SELECT 1 FROM approvals'), []);
   assert.equal(w.outside.done.length, 0);
@@ -194,6 +194,6 @@ test('S10.approve_once: a request with another signature is refused', async (t) 
   const body = await w.approval(w.phone, action);
   const forged = { ...body, authority: { ...(body['authority'] as object), signature: 'A'.repeat(86) } };
   await assert.rejects(w.phone.change('POST', `/actions/${action}/decision`, forged), Refused);
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   assert.equal(w.outside.done.length, 0);
 });

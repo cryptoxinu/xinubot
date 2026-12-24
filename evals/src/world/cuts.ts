@@ -27,6 +27,11 @@ export const CUTS = {
   ),
   /** A second answer is taken as the first was. */
   second_answer: cuts(
+    {
+      file: 'gateway/routes/cards.ts',
+      from: "if (row !== undefined && row['state'] === 'resolved') refuseSettled(cardRecord(row));",
+      to: '',
+    },
     { file: 'policy/decision.ts', from: "if (a.state === 'proposed') return a;", to: 'return a;' },
     {
       file: 'engine/action-states.ts',
@@ -34,11 +39,11 @@ export const CUTS = {
       to: "const signed = by.startsWith('approval:'); if (a.state !== 'proposed') return;",
     },
   ),
-  /** What a server may be told is asked about, although the owner's grant covers it. */
+  /** Private words in an answer are asked about, although the owner's grant for that conversation covers them. */
   asks_more: cuts({
     file: 'policy/judge.ts',
-    from: "const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);",
-    to: 'const told = false;',
+    from: 'disclosure: need.disclosure && body?.coversDisclosure !== true,',
+    to: 'disclosure: need.disclosure,',
   }),
   /** What the owner approved goes out at once, inside the time to take it back. */
   sends_early: cuts(

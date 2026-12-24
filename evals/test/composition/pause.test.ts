@@ -35,12 +35,12 @@ test('composition.pause_mid_dispatch: what is under way ends, and what waits goe
   await paused;
 
   await w.actionIs(post, 'confirmed');
-  await w.later(10 * MINUTE_MS);
+  await w.passes(10 * MINUTE_MS);
   assert.deepEqual(w.outside.texts(), ['the first']);
   assert.equal((await w.action(mail))['state'], 'approved');
   // Nothing but the signature of a key that approves takes the switch back.
   await assert.rejects(w.phone.change('POST', '/resume'));
-  await w.later(MINUTE_MS);
+  await w.passes(MINUTE_MS);
   assert.deepEqual(w.outside.texts(), ['the first']);
 
   // A pause ends the runs as well, also the one that waited; its draft is still the owner's to send.
@@ -66,7 +66,7 @@ test('composition.restart_paused: a daemon that comes back paused stays paused a
   for (const end of ['kill', 'stop'] as const) {
     await w[end]();
     await w.start();
-    await w.later(10 * MINUTE_MS);
+    await w.passes(10 * MINUTE_MS);
     const waits = await w.ask(`Are you there after the ${end}?`);
     assert.equal((await w.run(waits))['state'], 'queued');
     assert.equal(w.outside.done.length, 0);

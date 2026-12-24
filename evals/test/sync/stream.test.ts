@@ -60,8 +60,11 @@ test('sync.daemon_ms: a change of one device is with the other in a second, whil
     const talk = await w.thread(d);
     const made: Made = { threads: new Set([talk]), states: [] };
     for (const card of mine) made.threads.add(threadOf.get(card) ?? assert.fail(card));
+    // From the number that its own last change got: what it hears of itself later is not what is measured.
+    const own = new Map<string, number>();
     const put = async (key: string, value: JsonObject): Promise<void> => {
-      const { rev } = await d.putState(key, value);
+      const { rev } = await d.putState(key, value, own.get(key));
+      own.set(key, Number(rev));
       made.states.push({ key, rev: Number(rev) });
     };
     let { seq } = await d.send(talk, 'the first');
@@ -70,8 +73,11 @@ test('sync.daemon_ms: a change of one device is with the other in a second, whil
       if (card !== undefined) await d.answer(card, { option: 'Yes' });
       else if (i % 10 === 3) ({ seq } = await d.send(talk, `message ${i}`));
       else if (i % 10 === 5) await put(`read:${talk}`, { seq: Number(seq) });
-      else if (i % 10 === 9) await put('roster', { sections: [], pinned: [], hidden: [] }).catch(late);
-      else await put(`unsent:${talk}`, unsent(`word ${i}`));
+      else if (i % 10 === 9) {
+        // Both write this one, so each goes by what it has heard.
+        own.delete('roster');
+        await put('roster', { sections: [], pinned: [], hidden: [] }).catch(late);
+      } else await put(`unsent:${talk}`, unsent(`word ${i}`));
     }
     return made;
   };

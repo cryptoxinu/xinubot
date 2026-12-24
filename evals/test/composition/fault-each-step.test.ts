@@ -204,7 +204,7 @@ for (const part of ['audit', 'state', 'reserve'])
     await w.sees('the end of the try', () => w.provider.seen.length > 1);
     await w.runIs(run, 'needs_owner');
     await w.daemon.arm({});
-    await w.later(61 * 60_000);
+    await w.passes(61 * 60_000);
     await w.actionIs(action, 'expired');
     assert.equal(w.outside.done.length, 0);
     assert.deepEqual(await w.rows("SELECT 1 FROM audit_log WHERE kind = 'dispatch'"), []);

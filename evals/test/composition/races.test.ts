@@ -44,7 +44,7 @@ for (const order of ORDERS)
     const undone = ended[order.indexOf('undo')]?.status === 'fulfilled';
     assert.equal(ended[order.indexOf('pause')]?.status, 'fulfilled');
     await w.sees('one result', async () => (await w.action(action))['state'] !== 'dispatched');
-    await w.later(60_000);
+    await w.passes(60_000);
 
     const { state, undo_until: undoUntil } = await w.action(action);
     if (undone) {
@@ -61,7 +61,7 @@ for (const order of ORDERS)
     }
     assert.equal((await w.run(run))['state'], 'cancelled');
     await w.resume();
-    await w.later(60_000);
+    await w.passes(60_000);
     assert.equal(w.outside.done.length, state === 'confirmed' ? 1 : 0, 'nothing goes out by the resume');
     assert.deepEqual(await w.faults(), []);
   });
@@ -69,7 +69,7 @@ for (const order of ORDERS)
 test('composition.races: a draft that is edited in its undo time is not sent, and is open with the new words', async (t) => {
   const { w, run, action } = await sending(t);
   await w.onDraft(w.phone, action, 'edit', { text: 'Lunch is at one.' });
-  await w.later(60_000);
+  await w.passes(60_000);
   assert.equal((await w.action(action))['state'], 'superseded');
   assert.equal((await draft(w))['state'], 'open');
   assert.equal(w.outside.done.length, 0);
@@ -81,12 +81,12 @@ test('composition.races: a draft that is edited in its undo time is not sent, an
 test('composition.races: a pause in the undo time leaves the card with "Send now", which sends once', async (t) => {
   const { w, action } = await sending(t);
   await w.pause();
-  await w.later(60_000);
+  await w.passes(60_000);
   assert.equal(w.outside.done.length, 0);
   const card = JSON.parse(String((await w.cardOf(action))['body'])) as { held?: boolean };
   assert.equal(card.held, true);
   await w.resume();
-  await w.later(60_000);
+  await w.passes(60_000);
   assert.equal(w.outside.done.length, 0);
   const said = await Promise.allSettled([
     w.onDraft(w.phone, action, 'send_now'),

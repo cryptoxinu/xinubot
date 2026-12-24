@@ -43,6 +43,9 @@ import { plantAsked } from './planted.ts';
 
 /** Real time, against a daemon that hangs and a test that waits for nothing. */
 const CASE_MS = Number(process.env['XINU_EVALS_WAIT_MS'] ?? 60_000);
+/** How often, and how far apart, a daemon is looked at before it counts as at rest. */
+const RESTS = 20;
+const LOOK_MS = 25;
 const KEY = 'provider.fake';
 
 export interface StartOptions {
@@ -275,6 +278,23 @@ export class World {
     const [row, ...more] = await this.rows(sql, ...params);
     if (row === undefined || more.length > 0) throw new Error(`not one row: ${sql}`);
     return row;
+  }
+
+  /**
+   * So much time passes, and the daemon has done whatever it does then. For what must not happen: right after `later` it
+   * has only not happened yet. It rests when it has given twenty answers in half a second and no row was written meanwhile.
+   */
+  async passes(ms: number): Promise<void> {
+    await this.later(ms);
+    const written = async (): Promise<string> =>
+      JSON.stringify(await this.rows('SELECT total_changes() AS own, data_version FROM pragma_data_version'));
+    let before = await written();
+    for (let still = 0; still < RESTS; still++) {
+      await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+      const now = await written();
+      if (now !== before) still = -1;
+      before = now;
+    }
   }
 
   /** Waits for something that the daemon does by itself. */
