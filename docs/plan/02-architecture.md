@@ -1281,3 +1281,35 @@ machine, Chrome's program files, and nothing else (R-243). What the operator cou
 read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
 nobody but the person could look in. The contracts are in `07-contracts.md`, section 14, and the proof is the
 isolation suite of `06-verification.md`, section 4.25.
+
+## 17. The house
+
+Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts.md`, section 13.22.
+
+- **One process meets the house.** `xinu-house` is a second child of Xinu Host's helper. It is the only program
+  that dials an address of the home network, it has no way to the internet, and it holds no content of the owner
+  but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself.
+  macOS asks "Local Network" once, for Xinu Host (R-462).
+- **One interface, four drivers that ship.** `HouseDriver` has `matter` (our own controller on the library
+  `matter.js`, joined to a device beside Apple Home as one more controller), `hue`, `shelly` and `hass` for a Home
+  Assistant that is already in the house. A maker without one of these gets a connector described as data, or one
+  the bot builds as a system of L41. The host carries no radio of its own: a device on Thread, Zigbee or Z-Wave is
+  reached through a border router or bridge that is there (R-461, R-467, R-468).
+- **The home network is known.** It is asked once on a signed sheet and held as a mark that names no network. On
+  another network local work stops in 10 seconds and the screens say so (R-464, R-487).
+- **Finding is listening.** The process hears what announces itself and scans nothing. A new device is one card,
+  offered through `Attention.offer` (R-465).
+- **The model of things.** Rooms, devices, parts, groups and scenes, with a closed list of abilities. A tile is a
+  part. Every value carries its time and its source: told, read, set or assumed (R-469, R-471).
+- **A tap** goes from the app to `POST /house/act`, through the policy engine, to the process and the device, and
+  comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
+  model and no new process on the way (R-472, R-473).
+- **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
+  signature to the last hop, and the process checks it again. Words from outside never move a lock (R-476 to
+  R-478).
+- **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
+  a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
+  the log and runs it. History and "why" are answered from the log (R-479 to R-483).
+- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the
+  phones he named, for 30 days. No picture of any camera passes through at all (R-485). Two installations on one host never share a house
+  (R-486).
