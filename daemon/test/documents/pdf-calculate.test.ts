@@ -86,9 +86,9 @@ test('pdf.calculate: products and sums are worked out again in the order of the 
   const now = await valuesIn(next);
   assert.deepEqual([now.get('line'), now.get('total'), now.get('apart')], ['5250', '5251', '9']);
   assert.deepEqual(answer['fields'], [
-    { name: 'count', before: '2', after: '500' },
-    { name: 'line', before: '21', after: '5250' },
-    { name: 'total', before: '22', after: '5251' },
+    { name: 'count', beside: 'left: count', before: '2', after: '500' },
+    { name: 'line', beside: 'left: line', before: '21', after: '5250' },
+    { name: 'total', beside: 'left: total', before: '22', after: '5251' },
   ]);
   assert.match(notes(answer), /Worked out again: "line", the product of 2 fields/);
   assert.match(notes(answer), /Worked out again: "total", the sum of 3 fields/);
