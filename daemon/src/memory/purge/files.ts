@@ -1,0 +1,254 @@
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { PlaceItem } from '../../ports.ts';
+import type { BlobStore, Row, Tx } from '../../store/index.ts';
+import { readBlob } from '../../tools/stored.ts';
+import { holds, plain } from '../tombstones.ts';
+import type { Reader } from '../types.ts';
+import type { Digest } from './rows.ts';
+import { type Finder, LEAST, preview } from './texts.ts';
+
+const LARGEST = 8 * 1024 * 1024;
+const REFS = '(SELECT value FROM json_each(?1))';
+/** The text of a file, or null for one that holds something else or is too long. */
+function textOf(bytes: Uint8Array): string | null {
+  if (bytes.length > LARGEST || bytes.subarray(0, 8000).includes(0)) return null;
+  return Buffer.from(bytes).toString('utf8');
+}
+
+// -- Stored files
+
+export const BLOBS = 'steps.result_blob sessions.prefix_blob sessions.observation_blob blobs/';
+export const blobRef = (digest: Digest, sha256: string): string => `blob:${digest(sha256)}`;
+
+/**
+ * Which stored files hold the words. `session`: nobody asks for it, or a session
+ * is made of it and is written again without them.
+ */
+export async function searchBlobs(
+  read: <T>(fn: (r: Reader) => T) => T,
+  blobs: Pick<BlobStore, 'open'>,
+  find: Finder,
+  digest: Digest,
+): Promise<{ item: PlaceItem; session: boolean }[]> {
+  const rows = read((r) =>
+    r
+      .prepare(
+        `SELECT sha256, created_at, (refs = 0 AND origin <> 'owner') OR sha256 IN (
+           SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
+           UNION ALL SELECT prefix_blob FROM sessions
+           UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
+         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'`,
+      )
+      .all([LARGEST]),
+  );
+  const found: { item: PlaceItem; session: boolean }[] = [];
+  for (const row of rows) {
+    const sha256 = String(row['sha256']);
+    const bytes = await readBlob(blobs, sha256).catch(() => null);
+    const hit = bytes === null ? null : find(textOf(bytes));
+    if (hit !== null)
+      found.push({
+        item: {
+          ...{ ref: blobRef(digest, sha256), kind: 'file', at: Number(row['created_at']) },
+          preview: hit,
+        },
+        session: row['session'] === 1,
+      });
+  }
+  return found;
+}
+
+/**
+ * The files that go with these rows: what a named row alone has, and what a model wrote down in each conversation after
+ * it had read the item, since that can say the same in other words. The conversation goes on from its messages.
+ */
+export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly string[]): string[] {
+  const ids = JSON.stringify(refs);
+  const all = (sql: string, args: (string | number)[]): string[] =>
+    r
+      .prepare(sql)
+      .all(args)
+      .map((x) => String(x['sha']));
+  const alone = all(
+    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
+       SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
+       UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
+    [ids, JSON.stringify(ofRows)],
+  );
+  const read = conversations(r, refs).flatMap(({ threadId, since }) =>
+    all(
+      `WITH had AS (
+         SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
+           SELECT max(seq) FROM events WHERE thread_id = ?1 AND at <= ?2), 0))
+       SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND started_at >= ?2
+         AND result_blob IS NOT NULL
+       UNION SELECT observation_blob FROM had WHERE started_at >= ?2 AND observation_blob IS NOT NULL`,
+      [threadId, since],
+    ),
+  );
+  return [...new Set([...alone, ...read])];
+}
+
+/** Where a model has read the items, and since when. */
+export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
+  return r
+    .prepare(
+      `SELECT thread_id, min(at) AS since FROM (
+         SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
+         UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
+           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS}))
+       GROUP BY thread_id`,
+    )
+    .all([JSON.stringify(refs)])
+    .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
+}
+
+/** Deletes the files, and says so in the rows that name them. */
+export function removeBlobs(
+  t: Tx,
+  blobs: Pick<BlobStore, 'erase'>,
+  goes: (sha256: string) => boolean,
+  tombstoneId: string,
+): void {
+  const gone = `purged:${tombstoneId}`;
+  blobs.erase(t, goes);
+  for (const [table, column] of [
+    ['steps', 'result_blob'],
+    ['sessions', 'prefix_blob'],
+    ['sessions', 'observation_blob'],
+  ] as const) {
+    const set = t.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`);
+    const names = t
+      .prepare(`SELECT DISTINCT ${column} AS sha FROM ${table} WHERE ${column} IS NOT NULL`)
+      .all();
+    for (const { sha } of names.filter((x: Row) => goes(String(x['sha'])))) set.run([gone, sha ?? null]);
+  }
+}
+
+// -- home/ and its history
+
+export const HOME = 'home/ home_paths.path';
+export interface HomeHit {
+  /** `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. */
+  ref: string;
+  path: string;
+  preview: string;
+  /** The versions that hold it, and the lines in them, as digests. */
+  versions: string[];
+  lines: string[];
+}
+export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
+
+export async function searchHome(
+  home: Pick<HomeRepo, 'versions'>,
+  texts: readonly string[],
+  find: Finder,
+  digest: Digest,
+): Promise<HomeHit[]> {
+  const old = texts.map(plain).filter((x) => x.length >= LEAST);
+  const hits = new Map<string, HomeHit>();
+  if (old.length === 0) return [];
+  for await (const { path, blobId, text } of home.versions()) {
+    if (find(path) !== null) {
+      const ref = `path:${digest(path)}`;
+      const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
+      hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
+    }
+    if (find(text) === null) continue;
+    const lines = text.split('\n').filter((line) => old.some((x) => holds(plain(line), x)));
+    const [first] = lines;
+    // Words that run over the end of a line stand in none.
+    if (first === undefined) continue;
+    const ref = homeRef(digest, path);
+    const hit = hits.get(ref) ?? { ref, path, preview: preview(first), versions: [], lines: [] };
+    hits.set(ref, {
+      ...hit,
+      versions: [...hit.versions, blobId],
+      lines: [...new Set([...hit.lines, ...lines.map(digest)])],
+    });
+  }
+  return [...hits.values()];
+}
+
+/** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
+export async function removeFromHome(
+  home: Pick<HomeRepo, 'rebuildHistory'>,
+  o: { refs: readonly string[]; objects: readonly string[]; lines: readonly string[]; digest: Digest },
+  also: (t: Tx, r: Rewritten) => void,
+): Promise<void> {
+  const [refs, objects, lines] = [new Set(o.refs), new Set(o.objects), new Set(o.lines)];
+  const paths = new Set<string>();
+  await home.rebuildHistory(
+    (path, blobId, text) => {
+      if (refs.has(`path:${o.digest(path)}`)) {
+        paths.add(path);
+        return null;
+      }
+      if (!objects.has(blobId) && !refs.has(homeRef(o.digest, path))) return text;
+      const left = text
+        .split('\n')
+        .filter((line) => !lines.has(o.digest(line)))
+        .join('\n');
+      return left === text && objects.has(blobId) ? null : left;
+    },
+    (t, r) => {
+      for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
+      also(t, r);
+    },
+  );
+}
+
+// -- Folders of the data folder
+
+export interface FolderPlace {
+  name: string;
+  /** Another program may be writing to its files, so they are emptied and stay. */
+  emptied?: boolean;
+  /** What goes with every purge, as nobody looks into it. */
+  always?: RegExp;
+}
+export const FOLDERS: readonly FolderPlace[] = [
+  ...[{ name: 'workspaces/' }, { name: 'quarantine/' }, { name: 'tmp/' }, { name: 'logs/', emptied: true }],
+  // A copy of the database from before an update.
+  { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
+];
+/** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
+export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/'];
+
+function* filesIn(root: string, folder: string): Generator<string> {
+  const at = join(root, folder);
+  if (!existsSync(at)) return;
+  for (const e of readdirSync(at, { recursive: true, withFileTypes: true }))
+    if (e.isFile()) yield join(e.parentPath, e.name);
+}
+const fileRef = (digest: Digest, root: string, path: string): string =>
+  `file:${digest(relative(root, path))}`;
+
+export async function searchFolder(
+  root: string,
+  p: FolderPlace,
+  find: Finder,
+  digest: Digest,
+): Promise<PlaceItem[]> {
+  const found: PlaceItem[] = [];
+  for (const path of filesIn(root, p.name)) {
+    const { size, mtimeMs } = await stat(path).catch(() => ({ size: Infinity, mtimeMs: 0 }));
+    const text = size > LARGEST ? null : textOf(readFileSync(path));
+    const hit = find(relative(root, path)) ?? find(text);
+    if (hit !== null)
+      found.push({ ref: fileRef(digest, root, path), kind: 'file', at: Math.floor(mtimeMs), preview: hit });
+  }
+  return found;
+}
+export function removeFiles(root: string, p: FolderPlace, refs: readonly string[], digest: Digest): void {
+  const wanted = new Set(refs.filter((x) => x.startsWith('file:')));
+  if (wanted.size === 0 && p.always === undefined) return;
+  for (const path of filesIn(root, p.name)) {
+    if (!wanted.has(fileRef(digest, root, path)) && p.always?.test(path) !== true) continue;
+    if (p.emptied === true && statSync(path).size > 0) truncateSync(path);
+    else rmSync(path, { force: true });
+  }
+}
