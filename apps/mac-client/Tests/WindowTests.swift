@@ -205,10 +205,9 @@ final class TestWindow {
       let now = app.words()
       let length = talk.documentView?.frame.height ?? 0
       if length > height + 1000 { pages += 1 }
-      // Rows that were never seen have a guessed height, so a new page may be off by less than a line.
       let moves = now.compactMap { text, y in last[text].map { $0 - y } }
       #expect(
-        !moves.isEmpty && moves.allSatisfy { (-20...80).contains($0) },
+        !moves.isEmpty && moves.allSatisfy { (-8...68).contains($0) },
         "at \(top) of \(length): \(moves)")
       last = now
       height = length

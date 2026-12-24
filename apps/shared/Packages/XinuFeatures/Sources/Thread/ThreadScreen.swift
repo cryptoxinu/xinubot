@@ -20,6 +20,7 @@ public struct ThreadScreen: View {
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
   @State private var follows = true
   @State private var isScrolling = false
+  @State private var reading = Reading()
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
@@ -88,6 +89,12 @@ public struct ThreadScreen: View {
           TimelineRowView(row: item.row, model: model, bot: bot, stage: stage, live: live)
             .padding(.top, item.space)
             .transition(.arriving(reduceMotion))
+            .onGeometryChange(for: CGRect.self) {
+              $0.frame(in: .scrollView)
+            } action: {
+              reading.rows[item.id] = $0
+            }
+            .onDisappear { reading.rows[item.id] = nil }
         }
         // Words without a stored message yet. When it comes, its row takes over.
         if let live, !model.content.messages.contains(where: { $0.id == live.id }) {
@@ -110,6 +117,11 @@ public struct ThreadScreen: View {
       }
     }
     .scrollPosition($position)
+    // Older words came in above. A row that is being read stays where it is, in the same step.
+    .onChange(of: model.items.first?.id) { old, _ in
+      guard old != nil, !follows, let row = reading.row else { return }
+      position.scrollTo(id: row.id, anchor: row.anchor)
+    }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
     .defaultScrollAnchor(.top, for: .alignment)
@@ -120,12 +132,11 @@ public struct ThreadScreen: View {
       if phase == .idle { follows = isAtEnd }
     }
     .scrollDismissesKeyboard(.interactively)
-    .onScrollGeometryChange(for: Edges.self) { [first = model.items.first?.id] geometry in
+    .onScrollGeometryChange(for: Edges.self) { geometry in
       Edges(
         isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
         isAtStart: geometry.contentOffset.y < Size.column,
         top: geometry.contentOffset.y + geometry.contentInsets.top,
-        first: first,
         room: geometry.containerSize.height - geometry.contentInsets.bottom,
         length: geometry.contentSize.height)
     } action: { old, edges in
@@ -137,12 +148,8 @@ public struct ThreadScreen: View {
       } else if follows, !onlyMoved {
         position.scrollTo(edge: .bottom)
       }
-      // Older words came in above: what is being read stays where it is.
-      if !follows, old.first != nil, old.first != edges.first, edges.length > old.length {
-        position.scrollTo(y: edges.top + edges.length - old.length)
-      } else if edges.isAtStart, !edges.isAtEnd, !follows {
-        Task { await model.loadOlder() }
-      }
+      reading.room = edges.room
+      if edges.isAtStart, !edges.isAtEnd, !follows { Task { await model.loadOlder() } }
     }
     .environment(
       \.openURL,
@@ -154,11 +161,23 @@ public struct ThreadScreen: View {
     .accessibilityIdentifier("thread")
   }
 
+  /// Where the rows on screen are. No view is drawn from it, so it may change with every frame.
+  @MainActor private final class Reading {
+    var rows: [String: CGRect] = [:]
+    var room: CGFloat = 0
+
+    /// The first row that is seen whole, and the point of it that lies at the same point of the screen.
+    var row: (id: String, anchor: UnitPoint)? {
+      rows.filter { $0.value.minY >= 0 && $0.value.maxY <= room }
+        .min { $0.value.minY < $1.value.minY }
+        .map { ($0.key, UnitPoint(x: 0, y: $0.value.minY / max(room - $0.value.height, 1))) }
+    }
+  }
+
   private struct Edges: Equatable {
     let isAtEnd: Bool
     let isAtStart: Bool
     let top: CGFloat
-    let first: String?
     let room: CGFloat
     let length: CGFloat
   }
