@@ -1,7 +1,9 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
+import type { RedactHit } from '../ports.ts';
+import { placeholder } from '../redact/patterns.ts';
 import { isObject, readAs } from './form.ts';
 import { type Aspect, held } from './local.ts';
-import { momentOf } from './numbers.ts';
+import { holds, momentOf } from './numbers.ts';
 import { Report } from './report.ts';
 import { type State, same, stateOf } from './rows.ts';
 
@@ -21,39 +23,36 @@ const isShort = (v: Json, max: number): v is string => typeof v === 'string' && 
 const isWhole = (v: Json): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 /**
- * The state that these values make, or the name of the first that the view has no place for: a control that is not in
- * it, an option that it does not offer, a value of another kind.
+ * The state that these values make. An app may hold what stood in the view before the bot changed it: what is not there
+ * any more, or is of another kind, is left out, and what lies outside of a range is held to it. The rest counts.
  */
-export function stateFrom(view: View, values: JsonObject): { state: State } | { wrong: string } {
+export function stateFrom(view: View, values: JsonObject): State {
   const blocks = new Map(view.blocks.map((b) => [b.id, b]));
   const state: [string, Json][] = [];
   for (const [key, value] of Object.entries(values)) {
     // An id has no colon.
     const [id = '', what, ...rest] = key.split(':');
     const block = blocks.get(id);
-    if (block === undefined || rest.length > 0) return { wrong: key };
+    if (block === undefined || rest.length > 0) continue;
     if (what === undefined) {
       const read = valueFor(view, block, value);
-      if (read === undefined) return { wrong: key };
-      state.push([key, read]);
-    } else {
-      if (!Object.hasOwn(ASPECTS, what) || !ASPECTS[what as Aspect](value)) return { wrong: key };
-      state.push([key, value]);
-    }
+      if (read !== undefined) state.push([key, read]);
+    } else if (Object.hasOwn(ASPECTS, what) && ASPECTS[what as Aspect](value)) state.push([key, value]);
   }
-  return { state: Object.fromEntries(state) };
+  return Object.fromEntries(state);
 }
 
 function valueFor(view: View, b: Block, v: Json): Json | undefined {
   switch (b.type) {
     case 'slider':
     case 'stepper':
-      return typeof v === 'number' && Number.isFinite(v) ? held(view, b.id, v) : undefined;
+      return typeof v === 'number' && holds(v) ? held(view, b.id, v) : undefined;
     case 'choice': {
       if (b.kind === 'quiz') return quiz(v);
       const list = Array.isArray(v) ? v : [v];
-      const fits = list.every((x) => (b.options ?? []).some((o) => same(x, o.id ?? o.title)));
-      return fits && (b.many === true || list.length <= 1) ? list : undefined;
+      const there = list.filter((x) => (b.options ?? []).some((o) => same(x, o.id ?? o.title)));
+      if (there.length === 0 && list.length > 0) return undefined;
+      return b.many === true ? there : there.slice(0, 1);
     }
     case 'picker': {
       if (v === '') return v;
@@ -98,4 +97,22 @@ function quiz(v: Json): Json | undefined {
 export function controlsOf(view: View, state: State): JsonObject {
   const all = { ...stateOf(view), ...state };
   return Object.fromEntries(Object.entries(all).filter(([k]) => !k.includes(':')));
+}
+
+/** The date to which a card is good, and a group of three or four digits: its code. */
+const CARD_PART = /(?<![\d.,])(?:(?:0?[1-9]|1[0-2])\s?[/-]\s?(?:20)?\d{2}|\d{3,4})(?![\d]|[.,]\d)/g;
+/**
+ * Where the number of a card was taken out, its date and its code go too: beside the number in the same text, and in a
+ * field that holds nothing else. No card asks for them, but someone may type them all the same.
+ */
+export function withoutCardParts(state: State, hits: readonly RedactHit[]): State {
+  if (!hits.some((h) => h.kind === 'card_number')) return state;
+  const gone = placeholder('card_number');
+  const alone = (v: string): boolean => v.trim().replace(CARD_PART, '') === '';
+  return Object.fromEntries(
+    Object.entries(state).map(([k, v]) => [
+      k,
+      typeof v === 'string' && (v.includes(gone) || alone(v)) ? v.replace(CARD_PART, gone) : v,
+    ]),
+  );
 }

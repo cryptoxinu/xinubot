@@ -222,6 +222,12 @@ export const PATTERNS: readonly Pattern[] = [
     accept: isValue,
   })),
 
+  // In groups or in one piece, with the date and the code of the card behind it.
+  {
+    kind: 'card_number',
+    find: /(?<![\w.,-])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{4}|\d{4}([ -])\d{6}\2\d{5}|\d{13,19})(?=[ -]\d)/g,
+    accept: isCard,
+  },
   { kind: 'card_number', find: /(?<![\w.,-])\d(?:[ -]?\d){12,18}(?![\w]|[.,-]\d)/g, accept: isCard },
 
   ...CODE_PATTERNS,

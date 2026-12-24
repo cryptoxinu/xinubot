@@ -52,6 +52,17 @@ test('redact.table: a random id is no card, also when its first digits would pas
   }
 });
 
+test('redact.table: a card is found with its date and its code behind it', () => {
+  const visa = ['4111', '1111', '1111', '1111'];
+  const amex = ['3782', '822463', '10005'];
+  for (const card of [visa.join(' '), visa.join('-'), visa.join(''), amex.join(' '), amex.join('')])
+    for (const rest of [' 12/29 123', ' 123', ' 12 29', '-1229'])
+      assert.equal(redactor.redact(`${card}${rest}`).text, `[removed: card_number]${rest}`, rest);
+  // A number of another kind keeps its digits.
+  const order = 'order 4711 1234 5678 9012 12/29';
+  assert.equal(redactor.redact(order).text, order);
+});
+
 test('redact.table: field names in every spelling, lists and numbers', () => {
   const { value } = redactor.redactJson({
     headers: { 'x-api-key': LETTERS, 'Proxy-Authorization': LETTERS, Cookie: `sid=${LETTERS}` },

@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
 import { cardBlocks, cutRows } from '../../src/views/cut.ts';
-import { derive, sayValue } from '../../src/views/derive.ts';
+import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
   chosen,
@@ -44,6 +44,42 @@ const AMOUNTS = [
     '12,5 kg',
   ],
   ...['', 'LW 482', '10:30', '2027-03-11', '42,000 pts + 96', 'none', '1,2,3', '•• 42'],
+  // Thousands by a dot: right for money and where there are two of them, else only the writer knows.
+  ...[
+    '1.450 EUR',
+    '€1.450',
+    '1.450 euros',
+    '1.200,00 EUR',
+    '2.350.000 EUR',
+    '2.350.000',
+    '1.450 km',
+    '1.450',
+  ],
+  ...['1.459 EUR/l', '0.450 kg', '0,450 kg', '3.125%', '612,50 €', '12.345.6', '−1.450 EUR'],
+  // What the patterns allow at their edges, for a reader that has none.
+  ...[
+    '1,284 300',
+    '1 234.567',
+    '0.450',
+    '012',
+    '1,2345',
+    '1.2.3',
+    '1,234.',
+    '€ 12',
+    '€ - 12 EUR',
+    '12  EUR',
+    '12 EUR 3',
+  ],
+  ...[
+    '12;',
+    '12 %',
+    '3.5\u00a0km',
+    '1\u202f200,5',
+    '1234.567 km',
+    '12 aaaaaaaaaaaaaaaaaaaa',
+    '12 aaaaaaaaaaaaaaaaaaaaa',
+  ],
+  ...['1000000000000000', '1000000000000001 EUR', '9.000.000.000.000.000 EUR', '٣', '1e19', ' 7 km '],
 ];
 const MOMENTS = [
   ...[
@@ -89,7 +125,139 @@ const stat = (rule: string, more: object = {}, field?: string): object => ({
 const every = (field: string): object[] =>
   ['count', 'sum', 'share', 'mean', 'min', 'max', 'last', 'change'].map((r) => stat(r, {}, field));
 
-const DERIVED: { name: string; view: View; state?: State }[] = [
+const undated = (field: string): object[] => ['min', 'last', 'change'].map((r) => stat(r, {}, field));
+const months = (...names: string[]): object =>
+  rows(...names.map((month, i) => ({ cells: { month, n: [300, 200, 100][i] ?? 0 } })));
+
+/** Each side of `left`, `per` and `until`, and what is no side. */
+const TWO = viewOf([
+  { type: 'stat', id: 'goal', value: 4000, unit: 'EUR' },
+  { type: 'slider', id: 'extra', label: 'A month', min: 0, max: 500, value: 200, unit: 'EUR a month' },
+  { type: 'stepper', id: 'people', label: 'People', value: 4 },
+  { type: 'picker', id: 'when', label: 'When', kind: 'date', value: '2027-04-01' },
+  ...Object.entries({
+    open: { rule: 'left', a: 'goal', b: { rule: 'sum', of: { block: 'saved' } } },
+    months: { rule: 'per', a: 'open', b: 'extra' },
+    night: { rule: 'per', a: 'hotel.r1.price', b: { rule: 'nights', of: { block: 'hotel' } } },
+    head: { rule: 'per', a: 'goal', b: 'people' },
+    ratio: { rule: 'per', a: '3.000 EUR', b: 'goal' },
+    named: { rule: 'per', a: 'goal', b: 'people', unit: 'EUR for each of you' },
+    trip: { rule: 'until', a: 'hotel.r1.at' },
+    first: { rule: 'until', a: { rule: 'min', of: { block: 'saved', field: 'at' } }, unit: 'days to go' },
+    chosen: { rule: 'until', a: 'when', unit: 'days to go' },
+    unknown: { rule: 'left', a: 'table.b.cost', b: 3 },
+    by_title: { rule: 'left', a: 'table.Bakery.cost', b: '−2.50 EUR' },
+    no_side: { rule: 'left', a: 'budget', b: 3 },
+    no_b: { rule: 'per', a: 3 },
+    no_field: { rule: 'left', a: 'table.a.price', b: 3 },
+    no_number: { rule: 'left', a: 3, b: 'table.a.shop' },
+    no_date: { rule: 'until', a: 'table.a.shop' },
+    other: { rule: 'left', a: 'goal', b: '3 km' },
+    deep: { rule: 'left', a: { rule: 'per', of: { block: 'saved' } }, b: 3 },
+    after: { rule: 'left', a: 'gone', b: 3, result: 7 },
+  }).map(([id, value]) => ({ type: 'stat', id, value })),
+  { type: 'left_out', id: 'gone', was: 'map', why: 'not_yet', text: 'The way can’t be shown here yet.' },
+  {
+    ...{ type: 'list', id: 'saved', unit: 'EUR' },
+    rows: [
+      { title: 'January', end: 1500, at: '2027-01-31' },
+      { title: 'April', end: 500, at: '2027-04-30' },
+    ],
+  },
+  {
+    ...{ type: 'list', id: 'hotel' },
+    rows: [{ id: 'r1', title: 'Hotel', at: '2027-03-23', until: '2027-03-26', cells: { price: '360 EUR' } }],
+  },
+  {
+    ...{ type: 'table', id: 'table', total: ['cost', 'part'], where: { field: 'cost', atLeast: 100 } },
+    columns: [
+      { key: 'shop', title: 'Shop' },
+      { key: 'cost', title: 'Cost', unit: 'EUR' },
+      { key: 'part', title: 'Part', kind: 'percent' },
+    ],
+    rows: [
+      { id: 'a', cells: { shop: 'Bakery', cost: 11.4, part: 20 }, readAt: '2027-03-10' },
+      { id: 'b', cells: { shop: 'Market', part: 30 } },
+      { id: 'c', cells: { shop: 'Florist', cost: 300, part: 50 } },
+    ],
+  },
+]);
+
+const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
+  { name: 'two values', view: TWO, today: '2027-03-11' },
+  { name: 'two values on another day', view: TWO, state: { extra: 400, when: '' }, today: '2027-03-24' },
+  { name: 'two values without a clock', view: derive(TWO, {}, '2027-03-11').view, state: { extra: 0 } },
+  {
+    name: 'numbers too large to count with',
+    view: viewOf([
+      ...every('n'),
+      stat('sum', {}, 'm'),
+      { type: 'stat', id: 'by', value: { rule: 'per', a: 9e14, b: 0.001 } },
+      { type: 'stat', id: 'side', value: { rule: 'left', a: '9.000.000.000.000.000 EUR', b: 1 } },
+      { type: 'stat', id: 'fits', value: { rule: 'left', a: 1e15, b: 1 } },
+      rows({ cells: { n: '9.000.000.000.000.000 EUR', m: 6e14 } }, { cells: { n: 4, m: 6e14 } }),
+      {
+        ...{
+          type: 'table',
+          id: 'wide',
+          columns: [{ key: 'both', title: 'Both', kind: 'sum', of: ['x', 'y'] }],
+        },
+        rows: [{ cells: { x: 6e14, y: 6e14 } }, { cells: { x: 1, y: 2 } }],
+      },
+    ]),
+  },
+  { name: 'no dates', view: viewOf([...undated('n'), months('December', 'November', 'October')]) },
+  { name: 'months', view: viewOf([...undated('n'), months('2026-12', '2026-11', '2026-10')]) },
+  {
+    name: 'a month that has no date',
+    view: viewOf([...undated('n'), months('2026-12', 'later', '2026-10')]),
+  },
+  {
+    name: 'a day by the clock',
+    view: viewOf([
+      ...undated('n'),
+      rows(
+        { at: '18:00', cells: { n: 9 } },
+        { at: '9:30', cells: { n: 4 } },
+        { at: '12:00', cells: { n: 1 } },
+      ),
+    ]),
+  },
+  {
+    name: 'along an axis',
+    view: viewOf([
+      stat('change', {}, 'Slept'),
+      stat('last', {}, 'Steps'),
+      {
+        ...{ type: 'chart', id: 'rows', kind: 'bars', x: ['Mon', 'Tue', 'Wed'], unit: 'h' },
+        series: [
+          { name: 'Slept', values: [7, 5, null] },
+          { name: 'Steps', values: [100, 200, 300], unit: 'steps' },
+        ],
+      },
+    ]),
+  },
+  {
+    name: 'thousands by a dot',
+    view: viewOf([
+      stat('sum', {}, 'n'),
+      rows({ cells: { n: '1.450 EUR' } }, { cells: { n: '612,50 EUR' } }, { cells: { n: '1.200,00 EUR' } }),
+    ]),
+  },
+  {
+    name: 'two readings',
+    view: viewOf([...every('n'), rows({ cells: { n: '1.450 km' } }, { cells: { n: '612 km' } })]),
+  },
+  {
+    name: 'a foot of two currencies',
+    view: viewOf([
+      {
+        ...{ type: 'table', id: 'rows', total: ['n', 'm', 'o'] },
+        columns: ['n', 'm', 'o'].map((key) => ({ key, title: key, kind: 'money', unit: 'EUR' })),
+        rows: [{ cells: { n: '480 USD', m: '€3', o: '' } }, { cells: { n: 210, m: 4 } }],
+      },
+    ]),
+  },
   {
     name: 'whole rows',
     view: viewOf([...every('n'), rows({ cells: { n: 4 } }, { cells: { n: 0.1 } }, { cells: { n: 0.2 } })]),
@@ -341,18 +509,20 @@ export function buildVectors(): JsonObject {
       asOf: 1_800_000_000_000,
       is: sayAge(1_800_000_000_000 + ms, 1_800_000_000_000),
     })),
-    derived: DERIVED.map(({ name, view, state = {} }) => {
-      const out = derive(view, state);
-      const said = out.view.blocks.flatMap((b) =>
-        b.type === 'stat' ? [[b.id, sayValue(b.value, b.unit)]] : [],
-      );
+    derived: DERIVED.map(({ name, view, state = {}, today }) => {
+      const out = derive(view, state, today);
+      const stats = out.view.blocks.filter((b) => b.type === 'stat');
+      const said = stats.map((b) => [b.id, sayValue(b.value, b.unit)]);
+      const missing = stats.flatMap((b) => (sayMissing(b.value) === '' ? [] : [[b.id, sayMissing(b.value)]]));
       return {
         name,
         view: json(view),
         state,
+        ...(today === undefined ? {} : { today }),
         out: json(out.view),
         faults: json(out.faults),
         said: Object.fromEntries(said) as JsonObject,
+        missing: Object.fromEntries(missing) as JsonObject,
       };
     }),
     sorts: SORTS.map(({ rows: list, by }) => ({ rows: list, by, is: sorted(list, by) })),

@@ -127,7 +127,9 @@ struct StatWords {
 
   init(_ block: StatBlock, _ clock: Clock) {
     label = block.label
-    let own = block.value.ownUnit ?? block.unit
+    let days: (number: String, unit: String?)? =
+      if case .worked(let worked) = block.value { worked.days(clock) } else { nil }
+    let own = days.map(\.unit) ?? block.value.ownUnit ?? block.unit
     let ends = Countdown(block.until, clock)
     countdown = ends?.spoken(clock)
     let left = ends.map { $0.left(clock) ?? KitWords.over }
@@ -141,12 +143,13 @@ struct StatWords {
     value =
       isTime
       ? left ?? ""
-      : (isWhole ? block.value.amount(unit: own, clock) : block.value.words(unit: own, clock))
+      : days?.number
+        ?? (isWhole ? block.value.amount(unit: own, clock) : block.value.words(unit: own, clock))
         ?? "\u{2013}"
     let below = block.note.flatMap { Self.sentence($0) ?? $0.amount(clock) }
     let soon = isTime ? nil : ends?.note(clock)
     (bare, isCounting) = (below, isTime)
-    note = [soon, below].compactMap(\.self).nonEmpty?.joined(separator: " · ")
+    note = [soon, block.value.notKnown, below].compactMap(\.self).nonEmpty?.joined(separator: " · ")
     isProgress =
       if case .worked(let worked) = block.value { worked.rule == .progress } else { false }
     let goal = block.goal?.amount(unit: block.unit, clock)

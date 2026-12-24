@@ -28,13 +28,9 @@ describe('view.schema', () => {
       [{ title: 'A view', blocks: [] }, 'blocks', 'missing'],
       [{ blocks: [list] }, 'title', 'missing'],
       [one({ type: 'webview', id: 'a' }), 'blocks.a.type', 'unknown_kind'],
-      [one({ ...list, color: '#f00' }), 'blocks.jobs.color', 'unknown_field'],
-      [{ ...one(list), theme: 'dark' }, 'theme', 'unknown_field'],
-      [
-        one({ ...list, rows: [{ title: 'A', fontSize: 20 }] }),
-        'blocks.jobs.rows[0].fontSize',
-        'unknown_field',
-      ],
+      [one({ ...list, html: '<b>x</b>' }), 'blocks.jobs.html', 'unknown_field'],
+      [{ ...one(list), mood: 'dark' }, 'mood', 'unknown_field'],
+      [one({ ...list, rows: [{ title: 'A', soil: 'dry' }] }), 'blocks.jobs.rows[0].soil', 'unknown_field'],
       [one({ ...list, rows: [{ detail: 'A' }] }), 'blocks.jobs.rows[0].title', 'missing'],
       [one({ ...list, rows: 'three' }), 'blocks.jobs.rows', 'wrong_type'],
       [one({ ...list, lead: 'star' }), 'blocks.jobs.lead', 'not_one_of'],
@@ -75,9 +71,9 @@ describe('view.schema', () => {
 
   it('says how to put it right in one sentence', () => {
     const says = (raw: Json): string => checkView(raw, context()).faults[0]?.says ?? '';
-    assert.match(says(one({ type: 'metric', id: 'a' })), /Did you mean stat\?/);
-    assert.match(says(one({ type: 'list', id: 'a', items: [] })), /Did you mean rows\?/);
-    assert.match(says(one({ ...list, color: 'red' })), /no word for how it looks/);
+    assert.match(says(one({ type: 'stau', id: 'a' })), /Did you mean stat\?/);
+    assert.match(says(one({ type: 'list', id: 'a', rowsss: [] })), /Did you mean rows\?/);
+    assert.match(says(one({ ...list, html: '<b>x</b>' })), /no word for how it looks/);
     assert.match(says(one({ type: 'stat', id: 'n', value: { rule: 'count', of: 'job' } })), /The blocks: n/);
   });
 

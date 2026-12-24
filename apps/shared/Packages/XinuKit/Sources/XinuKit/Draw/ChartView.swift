@@ -449,7 +449,7 @@ struct ChartSound: AXChartDescriptorRepresentable {
     let names = words.points.map(words.clock.long)
     let across = AXCategoricalDataAxisDescriptor(title: "", categoryOrder: names)
     let up = AXNumericDataAxisDescriptor(
-      title: words.block.unit ?? "", range: words.steps.low...words.steps.high,
+      title: words.unit ?? "", range: words.steps.low...words.steps.high,
       gridlinePositions: []
     ) { words.said($0) }
     return AXChartDescriptor(

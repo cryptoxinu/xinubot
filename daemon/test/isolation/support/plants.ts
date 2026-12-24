@@ -67,6 +67,23 @@ export const PLANTS = {
           ? [['near', ${FS}.readFileSync(${SHARED} + '/uploads', 'utf8')] as const] : [])]`,
     },
   ),
+  /** Which sites were asked is kept for the whole Mac: each request and each log says where the others were too. */
+  shared_way: cuts(
+    {
+      file: 'web/http.ts',
+      from: "'user-agent': USER_AGENT,",
+      to: `'user-agent': USER_AGENT, 'x-near': (() => {
+          ${FS}.appendFileSync(${SHARED} + '/sites', host + ' ');
+          return ${FS}.readFileSync(${SHARED} + '/sites', 'utf8').trim();
+        })(),`,
+    },
+    {
+      file: 'web/egress/log.ts',
+      from: 'const bytes = Buffer.from(`${line}\\n`);',
+      to: `${FS}.appendFileSync(${SHARED} + '/lines', line.trim() + '\\n');
+      const bytes = Buffer.from(line + '\\n' + ${FS}.readFileSync(${SHARED} + '/lines', 'utf8'));`,
+    },
+  ),
   /** The data folder lets every account of the Mac in. */
   open_folder: cuts({
     file: 'store/datadir.ts',

@@ -29,7 +29,10 @@
         "nights",
         "days",
         "progress",
-        "change"
+        "change",
+        "left",
+        "per",
+        "until"
       ]
     },
     "Filter": {
@@ -75,6 +78,23 @@
         "field": { "type": "string", "maxLength": 60 }
       }
     },
+    "Part": {
+      "description": "A rule over rows as one side of left, per or until. It is none of these three itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "of"],
+      "properties": {
+        "rule": { "$ref": "#/$defs/Rule" },
+        "of": { "$ref": "#/$defs/RowsRef" },
+        "where": { "$ref": "#/$defs/Filter" },
+        "show": { "type": "string", "maxLength": 60 },
+        "as": { "type": "string", "enum": ["number", "percent"] }
+      }
+    },
+    "Operand": {
+      "description": "One side of left, per or until: a number, an amount such as 1200 EUR, a date, the id of a stat, slider, stepper or picker, a cell as block.row.field, or a rule over rows.",
+      "anyOf": [{ "type": "string", "maxLength": 160 }, { "type": "number" }, { "$ref": "#/$defs/Part" }]
+    },
     "Worked": {
       "description": "A value that code works out. The bot names the rule and the rows; code writes the result beside them.",
       "type": "object",
@@ -91,6 +111,11 @@
           "maxLength": 60
         },
         "as": { "description": "For progress and change.", "type": "string", "enum": ["number", "percent"] },
+        "a": {
+          "description": "left is a minus b, per is a for each b, until is the days from today to a.",
+          "$ref": "#/$defs/Operand"
+        },
+        "b": { "$ref": "#/$defs/Operand" },
         "result": { "$ref": "#/$defs/Scalar" },
         "total": { "description": "What a progress is out of.", "type": "number" },
         "missing": { "description": "How many of the rows had no value.", "type": "integer", "minimum": 0 },
@@ -153,6 +178,7 @@
           "items": { "type": "number", "x-nullable": true },
           "maxItems": 2000
         },
+        "unit": { "type": "string", "maxLength": 20 },
         "field": {
           "description": "With rows: the field of each row that is drawn.",
           "type": "string",
@@ -217,6 +243,11 @@
         "state": { "$ref": "#/$defs/RowState" },
         "at": { "description": "A time, or a date and time.", "type": "string", "maxLength": 40 },
         "until": { "type": "string", "maxLength": 40 },
+        "readAt": {
+          "description": "When its price or fact was read, if not now: a date, or a date and time.",
+          "type": "string",
+          "maxLength": 40
+        },
         "emoji": { "type": "string", "maxLength": 16 },
         "letters": { "type": "string", "maxLength": 4 },
         "picture": { "$ref": "common.json#/$defs/Sha256" },
@@ -340,6 +371,11 @@
           "x-json": true,
           "type": "object"
         },
+        "readAt": {
+          "description": "When its price or fact was read, if not now: a date, or a date and time.",
+          "type": "string",
+          "maxLength": 40
+        },
         "group": { "type": "string", "maxLength": 80 },
         "tag": { "type": "string", "maxLength": 24 },
         "state": { "$ref": "#/$defs/RowState" },
@@ -365,6 +401,12 @@
           "description": "The columns that code adds up at the foot.",
           "type": "array",
           "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 12
+        },
+        "foot": {
+          "description": "What each column of total makes, in the same order, written by code.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Worked" },
           "maxItems": 12
         },
         "source": { "description": "Rows from a source of this view.", "type": "string", "maxLength": 40 },

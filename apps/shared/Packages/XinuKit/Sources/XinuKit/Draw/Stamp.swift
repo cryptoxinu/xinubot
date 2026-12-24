@@ -113,6 +113,21 @@ struct Clock: Equatable, Sendable {
       ? time(date) : dayWord(calendar.startOfDay(for: date))
   }
 
+  /// "read Wed", for a part that was read at another time than the head of its view says.
+  func readApart(_ words: String?, from head: Millis?) -> String? {
+    guard let words, let date = stamp(words).date else { return nil }
+    let isDay = stamp(words).isDay
+    if let head {
+      let read = Date(timeIntervalSince1970: Double(head) / 1000)
+      let isSame =
+        isDay
+        ? calendar.isDate(date, inSameDayAs: read) : abs(date.timeIntervalSince(read)) < 60
+      if isSame { return nil }
+    }
+    return KitWords.read(
+      isDay ? dayWord(date) : self.read(Millis(date.timeIntervalSince1970 * 1000)))
+  }
+
   var today: Date { calendar.startOfDay(for: now) }
 
   /// The moment as a view writes it: "2027-03-11T09:41".

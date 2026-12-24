@@ -2,6 +2,7 @@ import type { Action, Block, FixedNote, LeftOutBlock, View } from '@xinu/proto';
 import type { CheckContext } from './check.ts';
 import { cutRows } from './cut.ts';
 import { nodeOf } from './form.ts';
+import { ROWS_IN, rowsIn } from './one-row.ts';
 import { Report } from './report.ts';
 import { blockRows, fold, isWorked, matches, omit, plainOf, stateOf, textOf } from './rows.ts';
 import { cleaned } from './words.ts';
@@ -26,8 +27,16 @@ export const DRAWN: ReadonlySet<string> = new Set([
   ...['picker', 'field', 'button', 'section', 'columns', 'tabs', 'strip', 'left_out'],
 ]);
 
+/** Whether what a part says is wrong, or only the way it was written. */
+export type LeftOutReason = 'sum' | 'form';
+
 /** The one sentence that the owner reads for a part that is not there. It says nothing of the fault (rule 10). */
-export function leftOutText(title: string | undefined, why: LeftOutBlock['why'], bot: string): string {
+export function leftOutText(
+  title: string | undefined,
+  why: LeftOutBlock['why'],
+  bot: string,
+  reason: LeftOutReason = 'sum',
+): string {
   // A title with a number may be the fault itself.
   const plain = title === undefined ? null : cleaned(title, false);
   const named = plain === null || /\d/.test(plain) || plain.length > 60 ? undefined : plain.trim();
@@ -38,6 +47,7 @@ export function leftOutText(title: string | undefined, why: LeftOutBlock['why'],
         ? named
         : `“${named}”`;
   if (why === 'not_yet') return `${what} can’t be shown here yet.`;
+  if (reason === 'form') return `${what} could not be shown here. Ask ${bot} for it.`;
   return `${what} didn’t add up. ${bot} is checking it.`;
 }
 
@@ -175,7 +185,7 @@ const LEADS = [...FIRST_LEADS, 'chart', 'table', 'list', 'timeline', 'calendar',
 /** The last hand of code on a view without a fault. */
 export function composed(given: View, ctx: CheckContext, report: Report): View {
   let view = ctx.by === 'bot' ? withoutPlainPicks(given, report) : given;
-  view = oneMain(view, report);
+  view = withRowIds(oneMain(view, report));
   const fixed = ctx.by === 'engine' ? view.fixed : fixedNotes(view, ctx, report);
   view = {
     ...omit(view, 'fixed'),
@@ -222,20 +232,47 @@ function leadOf(view: View, report: Report): { lead?: string } {
   return found === undefined ? {} : { lead: found.id };
 }
 
-/** One black pill, and only for what changes something of his (rule 15). */
+/** How often the view draws an action: beside each row and in each button that names it, else once at the foot. */
+const timesDrawn = (view: View, id: string): number =>
+  view.blocks.reduce((n, b) => {
+    const own = 'action' in b && b.action === id ? 1 : 0;
+    return n + own + rowsIn(b).filter((r) => r['action'] === id).length;
+  }, 0);
+
+/** One black pill in a whole view, rows included, and only for what changes something of his (rule 15). */
 function oneMain(view: View, report: Report): View {
   if (view.actions === undefined) return view;
   let found = false;
   const actions = view.actions.map((a): Action => {
     if (a.role !== 'main') return a;
     const changes = a.does.record !== undefined || a.does.step !== undefined;
-    if (changes && !found) {
+    if (changes && !found && timesDrawn(view, a.id) <= 1) {
       found = true;
       return a;
     }
     return report.mended(`actions.${a.id}.role`, 'one_main', { ...a, role: 'soft' });
   });
   return { ...view, actions };
+}
+
+/** A row with an action has an id, so that a tap can say which one it was. */
+function withRowIds(view: View): View {
+  const blocks = view.blocks.map((b): Block => {
+    const rows = rowsIn(b);
+    if (rows.every((r) => r['action'] === undefined || r['id'] !== undefined)) return b;
+    const used = new Set(rows.map((r) => r['id']));
+    let n = 0;
+    const next = (): string => {
+      do n++;
+      while (used.has(`r${n}`));
+      return `r${n}`;
+    };
+    const named = rows.map((r) =>
+      r['action'] === undefined || r['id'] !== undefined ? r : { id: next(), ...r },
+    );
+    return { ...b, [ROWS_IN[b.type] ?? 'rows']: named };
+  });
+  return { ...view, blocks };
 }
 
 function fixedNotes(view: View, ctx: CheckContext, report: Report): FixedNote[] {

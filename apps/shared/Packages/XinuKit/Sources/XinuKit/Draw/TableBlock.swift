@@ -13,7 +13,7 @@ struct TableView: View {
     WithClock { clock in
       let words = TableWords(
         block, clock, model.parts(of: .table(block), in: form, clock),
-        sort: model.ruling[Rules.key(block.id, .sort)]?.text, totals: model.totals(of: block))
+        sort: model.ruling[Rules.key(block.id, .sort)]?.text, readAt: model.view.asOf)
       let isTable = Size.target == Size.pointer && form != .card && !size.isAccessibilitySize
       let spans = isTable ? words.spans() : []
       let shared = isTable ? nil : words.rows(isNarrow: form == .card, once: true).word
@@ -174,6 +174,8 @@ private struct TableGrid: View {
               Text(verbatim: missing).letters(.cellNote).foregroundStyle(Tint.text2)
             }
           }
+          // Under the names, or, where these stand in groups, under the names of the groups.
+          .padding(.leading, words.groups.contains { $0.name != nil } ? 0 : Space.m)
           .frame(maxWidth: isLong ? .infinity : nil, alignment: .leading)
           .gridColumnAlignment(.leading)
           ForEach(columns, id: \.key) { column in
@@ -245,7 +247,9 @@ private struct TableGrid: View {
   }
 
   @ViewBuilder private func name(_ row: TableRow, opens: Bool) -> some View {
-    let facts = words.facts.compactMap { words.fact(row, $0) }.joined(separator: " · ")
+    let facts =
+      (words.facts.compactMap { words.fact(row, $0) } + [words.read(row)].compactMap(\.self))
+      .joined(separator: " · ")
     let below = VStack(alignment: .leading, spacing: 0) {
       titled(row, opens: opens)
       if !facts.isEmpty {

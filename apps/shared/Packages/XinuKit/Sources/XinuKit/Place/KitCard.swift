@@ -181,5 +181,28 @@ extension View {
   ) -> some View {
     environment(model).environment(\.kitBot, bot)
       .environment(\.kitTap, KitTap(model, act))
+      .modifier(LooksEachDay(model: model))
+  }
+}
+
+/// Tells a view which day it is, when it comes to the screen and at midnight.
+private struct LooksEachDay: ViewModifier {
+  let model: KitModel
+  @Environment(\.kitNow) private var fixed
+  @Environment(\.calendar) private var calendar
+  @Environment(\.locale) private var locale
+  @Environment(\.timeZone) private var timeZone
+
+  func body(content: Content) -> some View {
+    content.onAppear(perform: look)
+      .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        // It comes on a thread of its own.
+        Task { @MainActor in look() }
+      }
+  }
+
+  private func look() {
+    let clock = Clock(now: fixed ?? .now, locale: locale, calendar: calendar, timeZone: timeZone)
+    model.look(on: clock.key(clock.now))
   }
 }

@@ -547,13 +547,15 @@ public struct ViewActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var rev: Int
   public var action: ViewActionId
+  public var row: RowId?
   public var values: JSONValue?
   public var digest: Sha256?
 
-  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, values: JSONValue? = nil, digest: Sha256? = nil) {
+  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, row: RowId? = nil, values: JSONValue? = nil, digest: Sha256? = nil) {
     self.clientOpId = clientOpId
     self.rev = rev
     self.action = action
+    self.row = row
     self.values = values
     self.digest = digest
   }
@@ -1430,7 +1432,7 @@ public struct RecordRemove: Codable, Sendable, Equatable {
   }
 }
 
-public enum RecordEdit: Codable, Sendable, Equatable {
+public indirect enum RecordEdit: Codable, Sendable, Equatable {
   case upsert(RecordUpsert)
   case remove(RecordRemove)
   case unknown(String, JSONValue)
@@ -1476,7 +1478,7 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-public enum WikiPageRequest: Codable, Sendable, Equatable {
+public indirect enum WikiPageRequest: Codable, Sendable, Equatable {
   case person(WikiPersonPage)
   case company(WikiCompanyPage)
   case project(WikiProjectPage)
@@ -2127,7 +2129,7 @@ public struct LoopbackRedirect: Codable, Sendable, Equatable {
   }
 }
 
-public enum Redirect: Codable, Sendable, Equatable {
+public indirect enum Redirect: Codable, Sendable, Equatable {
   case appScheme(AppSchemeRedirect)
   case loopback(LoopbackRedirect)
   case unknown(String, JSONValue)

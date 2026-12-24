@@ -22,7 +22,7 @@ export const FIELDS: { readonly [K in Part]: readonly Field<K>[] } = {
   bot: ['soul', 'voiceCard', 'model', 'labels'],
   memory: ['memory', 'spaceIndex', 'labels'],
   indexes: ['skills', 'connectors', 'labels'],
-  volatile: ['task', 'recall', 'openLoops', 'labels'],
+  volatile: ['task', 'skills', 'recall', 'openLoops', 'labels'],
   opening: ['text', 'labels', 'throughTseq'],
   kept: ['text', 'labels'],
 };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, View } from '@xinu/proto';
-import { changed, difference, standsOut } from '../../src/views/change.ts';
+import { allFresh, changed, difference, standsOut } from '../../src/views/change.ts';
 import { type ViewCheck, checkView } from '../../src/views/check.ts';
 import { DRAWN } from '../../src/views/compose.ts';
 import { Report } from '../../src/views/report.ts';
@@ -60,9 +60,9 @@ const ids = (v: View | undefined): string[] => v?.blocks.map((b) => b.id) ?? [];
 
 function change(base: View, ops: Json): { view: View; blocks: string[]; line: string } {
   const report = new Report();
-  const raw = changed(base, ops, report);
+  const now = changed(base, ops, report);
   assert.deepEqual(report.faults, []);
-  const { whole: view, faults } = again(base, raw);
+  const { whole: view, faults } = again(base, now?.view);
   assert.deepEqual(faults, []);
   assert.ok(view);
   return { view, ...difference(base, view) };
@@ -143,7 +143,7 @@ test('view.change: what an operation has wrong is said, with what there is', () 
     says([{ op: 'set', block: { id: 'nowhere', text: 'x' } }]),
     /it has sum, shops, why, box, tip/,
   );
-  assert.match(says([{ title: 'a' }, { op: 'paint' }]), /^ops\[1\] unknown_field: .*set, put_after/);
+  assert.match(says([{ title: 'a' }, { op: 'paint' }]), /^ops\[1\] unknown_field: .*set, row, put_after/);
   assert.match(says([]), /1 to 60/);
   assert.match(says([{ op: 'put_after', after: 'why', block: { text: 'x' } }]), /its `id` and its `type`/);
 });
@@ -159,4 +159,95 @@ test('view.change: play money stays play money, and a part that was left out sta
   assert.equal(change(half, [{ title: 'Spending' }]).view.blocks[1]?.type, 'left_out');
   const fixed = change(half, [{ set: { type: 'stat', id: 'n', label: 'Spent', value: 12, unit: 'EUR' } }]);
   assert.equal(fixed.view.blocks[1]?.type, 'stat');
+});
+
+test('view.change: one row by its id, and code counts again', () => {
+  const base = BASE();
+  const rowsOf = (v: View): unknown[] => {
+    const b = v.blocks.find((x) => x.id === 'shops');
+    return b?.type === 'list' ? b.rows.map((r) => [r.id, r.title, r.end, r.cells?.['cost'], r.done]) : [];
+  };
+  const market = ['b', 'Market', 30, 30, undefined];
+  const one = change(base, [{ op: 'row', block: 'shops', row: { id: 'a', done: true } }]);
+  assert.deepEqual(rowsOf(one.view), [['a', 'Bakery', 11, 11, true], market]);
+  // The figure at the end of the row and the cell that is counted are one figure.
+  for (const row of [{ end: 12 }, { cells: { cost: 12 } }, { end: 12, cells: { cost: 12 } }] as Json[]) {
+    const sent = { op: 'row', block: 'shops', row: { id: 'a', ...(row as object) } } as Json;
+    const now = change(base, [sent]);
+    assert.deepEqual(rowsOf(now.view), [['a', 'Bakery', 12, 12, undefined], market], JSON.stringify(row));
+    const [sum] = now.view.blocks;
+    assert.equal(sum?.type === 'stat' && typeof sum.value === 'object' && sum.value.result, 42);
+  }
+  // The short ways of a weak model.
+  for (const op of [
+    { op: 'row', block: 'shops', id: 'a', done: true },
+    { row: { id: 'a', done: true }, block: 'shops' },
+    { op: 'row', id: 'a', done: true },
+    { op: 'row', block: 'shops', row: { title: 'bakery', done: true } },
+    { op: 'set', block: 'shops', row: { id: 'a', done: true } },
+  ] as Json[])
+    assert.deepEqual(rowsOf(change(base, [op]).view), rowsOf(one.view), JSON.stringify(op));
+
+  const more = { id: 'c', title: 'Kiosk', end: 4, cells: { cost: 4 } };
+  assert.deepEqual(rowsOf(change(base, [{ op: 'row', block: 'shops', row: more }]).view).at(-1), [
+    ...['c', 'Kiosk', 4, 4],
+    undefined,
+  ]);
+  const left = change(base, [{ op: 'remove', block: 'shops', row: 'a' }]).view;
+  assert.deepEqual(rowsOf(left), [market]);
+  assert.deepEqual(ids(left), ids(base));
+});
+
+test('view.change: a row of a table by its id or its name, with cells beside it', () => {
+  const base = stored(
+    viewOf([
+      {
+        ...{ type: 'table', id: 'pumps' },
+        columns: [
+          { key: 'name', title: 'Name' },
+          { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+        ],
+        rows: [{ id: 'x1', cells: { name: 'Alto', price: 900 } }, { cells: { name: 'Brio', price: 700 } }],
+      },
+    ]),
+  );
+  const prices = (ops: Json): unknown[] => {
+    const [b] = change(base, ops).view.blocks;
+    return b?.type === 'table' ? b.rows.map((r) => r.cells['price']) : [];
+  };
+  assert.deepEqual(
+    prices([{ op: 'row', block: 'pumps', row: { id: 'x1', cells: { price: 850 } } }]),
+    [850, 700],
+  );
+  assert.deepEqual(prices([{ op: 'row', block: 'pumps', row: { id: 'Brio', price: 650 } }]), [900, 650]);
+  assert.deepEqual(prices([{ op: 'row', block: 'pumps', row: { name: 'Brio', price: 650 } }]), [900, 650]);
+});
+
+test('view.change: a row that is not there is no silent new one', () => {
+  const base = BASE();
+  for (const [op, says] of [
+    [{ op: 'row', block: 'shops', row: { id: 'q', done: true } }, /no row "q".* a \(Bakery\), b \(Market\)/],
+    [{ op: 'row', block: 'shop', row: { id: 'a' } }, /did you mean shops/],
+    [{ op: 'row', block: 'why', row: { id: 'a' } }, /has no rows/],
+    [{ op: 'remove', block: 'shops', row: 'q' }, /no row "q"/],
+    [{ op: 'row', id: 'q', done: true }, /`block`/],
+  ] as const) {
+    const report = new Report();
+    assert.equal(changed(base, [op], report), undefined);
+    assert.match(report.faults[0]?.says ?? '', says);
+  }
+});
+
+test('view.change: a view is only as new as what was sent anew', () => {
+  const base = BASE();
+  const fresh = (ops: Json): boolean => {
+    const now = changed(base, ops, new Report());
+    const { whole } = again(base, now?.view);
+    assert.ok(whole && now);
+    return allFresh(base, whole, now.parts);
+  };
+  const rows = [{ id: 'a', title: 'Bakery', end: 12, cells: { cost: 12 } }];
+  assert.equal(fresh([{ op: 'set', block: { id: 'shops', rows } }]), true);
+  assert.equal(fresh([{ op: 'row', block: 'shops', row: rows[0] ?? null }]), false, 'one row of two');
+  assert.equal(fresh([{ op: 'set', block: { id: 'shops', title: 'Shops' } }]), false, 'only its heading');
 });

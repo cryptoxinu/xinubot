@@ -18,7 +18,14 @@ export type FaultCode =
   | 'no_such_action'
   | 'no_such_rows'
   | 'no_such_field'
+  | 'no_such_value'
   | 'no_numbers'
+  | 'unclear_number'
+  | 'too_large'
+  | 'no_dates'
+  | 'other_unit'
+  | 'nothing_reads'
+  | 'speaks_as_app'
   | 'mixed_units'
   | 'mixed_zones'
   | 'going_round'
@@ -41,10 +48,15 @@ export type MendCode =
   | 'lead'
   | 'lifted'
   | 'named'
+  | 'look'
+  | 'filled'
   | 'counted'
   | 'marks'
+  | 'in_order'
   | 'plain'
   | 'one_main'
+  | 'warned'
+  | 'asks'
   | 'age'
   | 'fault_talk'
   | 'fixed_note'
@@ -60,7 +72,12 @@ export interface Fault {
   code: FaultCode;
   /** One sentence for the bot that says how to put it right. */
   says: string;
+  /** For the repair by code, never sent: the sentence, the column or the row that it is about. */
+  sentence?: string;
+  key?: string;
+  row?: string;
 }
+type About = Pick<Fault, 'sentence' | 'key' | 'row'>;
 
 export interface Mend {
   path: string;
@@ -71,14 +88,23 @@ export interface Mend {
 export class Report {
   readonly faults: Fault[] = [];
   readonly mends: Mend[] = [];
+  /** Where the bot typed a number that is right and that code could have worked out (R-405). */
+  readonly #typed = new Set<string>();
 
   get count(): number {
     return this.faults.length;
   }
 
-  fault(path: string, code: FaultCode, says: string): undefined {
-    this.faults.push({ path, code, says });
+  fault(path: string, code: FaultCode, says: string, about: About = {}): undefined {
+    this.faults.push({ path, code, says, ...about });
     return undefined;
+  }
+
+  get typedAt(): string[] {
+    return [...this.#typed];
+  }
+  typed(path: string): void {
+    this.#typed.add(path);
   }
 
   /** Notes a mend and gives back what now stands there. */

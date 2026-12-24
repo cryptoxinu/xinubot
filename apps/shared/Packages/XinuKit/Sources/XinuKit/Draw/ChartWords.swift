@@ -10,6 +10,8 @@ struct ChartWords {
   }
 
   let block: ChartBlock
+  /// What all of its lines are in: said by the chart, or by the lines.
+  let unit: String?
   let clock: Clock
   let points: [Stamp]
   let lines: [Line]
@@ -24,6 +26,8 @@ struct ChartWords {
   init(_ block: ChartBlock, from first: Int = 0, _ clock: Clock) {
     self.block = block
     self.clock = clock
+    let units = Set(block.series.compactMap { $0.unit ?? block.unit })
+    unit = units.count > 1 ? nil : units.first ?? block.unit
     isBars = block.kind == .bars
     let names = block.x ?? []
     points = names.dropFirst(first).map(clock.stamp)
@@ -38,7 +42,7 @@ struct ChartWords {
       names.indices.filter { $0 >= first && wanted.contains(names[$0]) }.map { $0 - first })
     let known = lines.flatMap { $0.values.compactMap(\.self) } + (block.goal.map { [$0] } ?? [])
     looks = SeriesLook.all(isQuiet: lines.map(\.isQuiet), isBars: isBars)
-    steps = AxisSteps(known, fromZero: isBars, hours: block.unit == "h")
+    steps = AxisSteps(known, fromZero: isBars, hours: unit == "h")
   }
 
   var count: Int { points.count }
@@ -53,7 +57,7 @@ struct ChartWords {
 
   /// A step of the axis, as short as it can be said.
   func step(_ value: Double) -> String {
-    let unit = block.unit.flatMap { $0.count <= 2 ? $0 : nil }
+    let unit = unit.flatMap { $0.count <= 2 ? $0 : nil }
     if value == 0, unit != nil, isBars { return "" }
     let gap = steps.ticks.count > 1 ? abs(steps.ticks[1] - steps.ticks[0]) : 1
     if max(steps.high, -steps.low) >= 1_000_000 { return clock.short(value) }
@@ -66,8 +70,8 @@ struct ChartWords {
   }
 
   func said(_ value: Double) -> String {
-    let isFine = Said.isMoney(block.unit) && steps.high >= 100
-    return clock.amount(value, unit: block.unit, decimals: isFine ? 2 : nil)
+    let isFine = Said.isMoney(unit) && steps.high >= 100
+    return clock.amount(value, unit: unit, decimals: isFine ? 2 : nil)
   }
 
   /// The words over a point that is read: "9 February", "12:00 · peak".
@@ -79,7 +83,7 @@ struct ChartWords {
 
   /// How far a line came from its first to its last point. Only money is compared this way.
   func change(_ line: Line) -> String? {
-    guard !isBars, lines.count > 1, Said.isMoney(block.unit),
+    guard !isBars, lines.count > 1, Said.isMoney(unit),
       let first = line.values.compactMap(\.self).first, first > 0,
       let last = line.values.compactMap(\.self).last
     else { return nil }

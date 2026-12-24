@@ -26,7 +26,7 @@ describe('view.check', () => {
 
 /** Without what code fills in beside what was sent. */
 function asSent(v: Json): Json {
-  const DERIVED = ['asOf', 'v', 'id', 'rev', 'marks', 'values'];
+  const DERIVED = ['asOf', 'v', 'id', 'rev', 'marks', 'values', 'foot'];
   const { blocks, ...head } = bareView(v as never) as unknown as Record<string, Json>;
   const own = (o: Record<string, Json>, keys: string[]): Record<string, Json> =>
     Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
@@ -38,7 +38,7 @@ function asSent(v: Json): Json {
     );
     const keys = computed.map((c) => textOf(c['key']));
     return {
-      ...b,
+      ...own(b, DERIVED.slice(6)),
       rows: (b['rows'] as Record<string, Json>[]).map((r) => ({
         ...r,
         cells: own(r['cells'] as Record<string, Json>, keys),
@@ -183,13 +183,53 @@ describe('view.owner_words', () => {
       assert.deepEqual(mended, [{ path: 'aside', code: 'age' }]);
     });
   }
+});
 
-  it('drops the sentences that only code says and keeps the others', () => {
-    const text = 'Rent is paid. As of 9:12. The split didn’t add up. The last run was 3 days ago.';
-    const { view } = checkView(plainJson({ title: 'Today', blocks: [{ type: 'text', text }] }), context());
-    assert.equal(
-      view?.blocks[0]?.type === 'text' && view.blocks[0].text,
-      'Rent is paid. The last run was 3 days ago.',
-    );
-  });
+describe('view.check on numbers that nobody can count with', () => {
+  const one = (block: string): Json => JSON.parse(`{"title":"A view","blocks":[${block}]}`) as Json;
+  const cases: [string, string, string][] = [
+    ['{"type":"stat","id":"a","label":"Big","value":1e999}', 'blocks.a.value', 'no end'],
+    [
+      '{"type":"stat","id":"a","label":"Big","value":1e19,"unit":"min"}',
+      'blocks.a.value',
+      'beyond the limit',
+    ],
+    ['{"type":"stat","id":"a","label":"Big","value":-1e16}', 'blocks.a.value', 'below it'],
+    [
+      '{"type":"calendar","id":"a","kind":"month","from":"2027-03-01","to":"2027-03-31","max":1e17}',
+      'blocks.a.max',
+      'the largest of a month',
+    ],
+    [
+      '{"type":"list","id":"a","rows":[{"title":"x","cells":{"n":1e300}}]}',
+      'blocks.a.rows[0].cells.n',
+      'in a cell',
+    ],
+    [
+      '{"type":"chart","id":"a","kind":"line","x":["1","2"],"series":[{"name":"n","values":[1,1.7e308]}]}',
+      'blocks.a.series[0].values[1]',
+      'in a chart',
+    ],
+    [
+      '{"type":"list","id":"l","rows":[{"title":"x","end":9e14},{"title":"y","end":9e14}]},{"type":"stat","id":"a","label":"Sum","value":{"rule":"sum","of":"l.end"}}',
+      'blocks.a.value.of',
+      'as a sum',
+    ],
+    [
+      '{"type":"stat","id":"a","label":"Each","value":{"rule":"per","a":900000000000000,"b":0.001}}',
+      'blocks.a.value.b',
+      'as a quotient',
+    ],
+  ];
+  for (const [block, path, name] of cases)
+    it(name, () => {
+      const first = checkView(one(block), context());
+      assert.deepEqual(
+        first.faults.map((f) => [f.path, f.code]),
+        [[path, 'too_large']],
+      );
+      const { view } = checkView(one(block), context({ last: true }));
+      assert.ok(view);
+      assert.doesNotMatch(JSON.stringify(view.blocks), /e\+|\d{17}|null,|1800000000000000/);
+    });
 });

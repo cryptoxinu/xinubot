@@ -64,7 +64,7 @@ struct ListView: View {
   }
 
   private func words(_ row: ListRow, _ number: Int, _ clock: Clock) -> ListRowWords {
-    var words = ListRowWords(row, in: block, number: number, clock)
+    var words = ListRowWords(row, in: block, number: number, clock, readAt: model.view.asOf)
     words.isWaiting = row.id.map(model.waiting.contains) ?? false
     return words
   }
@@ -170,7 +170,10 @@ struct ListRowWords {
     self.lead = lead
   }
 
-  init(_ row: ListRow, in block: ListBlock, number: Int, _ clock: Clock) {
+  /// `readAt` is the moment that the head of the view says for all of it.
+  init(
+    _ row: ListRow, in block: ListBlock, number: Int, _ clock: Clock, readAt: Millis? = nil
+  ) {
     id = row.id
     title = row.title
     action = row.action
@@ -208,6 +211,10 @@ struct ListRowWords {
       }
     }
     if row.state == .need { isUrgent = true }
+    // Where nothing else says when it is, its date is not lost.
+    if detail == nil, let at, block.lead != .time { detail = clock.near(at) }
+    detail = [detail, clock.readApart(row.readAt, from: readAt)].compactMap(\.self).nonEmpty?
+      .joined(separator: " \u{b7} ")
   }
 
   /// A word that stands under the number of every row says itself once, over all of them.

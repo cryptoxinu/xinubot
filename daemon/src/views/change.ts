@@ -3,11 +3,12 @@ import { namesIn } from './accept.ts';
 import { without } from './compose.ts';
 import { isObject, nearest } from './form.ts';
 import type { Report } from './report.ts';
+import { ROWS_IN, holderOf, withRow, withoutRow } from './one-row.ts';
 import { omit } from './rows.ts';
 
 /** The operations that change a view in place (rule 20). They make a view as a bot might send it; the check then runs on the whole. */
 
-const OPS = ['set', 'put_after', 'remove', 'title', 'lead', 'action'] as const;
+const OPS = ['set', 'row', 'put_after', 'remove', 'title', 'lead', 'action'] as const;
 type Op = (typeof OPS)[number];
 const isOp = (v: unknown): v is Op => OPS.includes(v as Op);
 
@@ -17,6 +18,7 @@ export const CHANGE_EXAMPLE: JsonObject = {
   rev: 1,
   ops: [
     { op: 'set', block: { type: 'text', id: 'why', text: 'Two of the four fit the budget.' } },
+    { op: 'row', block: 'pumps', row: { id: 'alto', cells: { price: 11200 } } },
     { op: 'put_after', after: 'why', block: { type: 'text', id: 'next', text: 'The visit is on Friday.' } },
     { op: 'remove', id: 'old' },
     { op: 'title', title: 'Heat pumps, two left' },
@@ -27,6 +29,9 @@ const MOST_OPS = 60;
 /** `{op: 'set', block}` and `{set: block}` say the same. */
 function read(given: Json): { op: Op; body: JsonObject } | undefined {
   if (!isObject(given)) return undefined;
+  // `row` beside a `block` says that one row is meant, whichever way it is put.
+  if ((given['op'] === undefined || given['op'] === 'set') && isObject(given['row']))
+    return { op: 'row', body: omit(given, 'op') };
   if (isOp(given['op'])) return { op: given['op'], body: omit(given, 'op') };
   const op = 'op' in given ? undefined : OPS.find((o) => o in given);
   if (op === undefined) return undefined;
@@ -37,12 +42,27 @@ function read(given: Json): { op: Op; body: JsonObject } | undefined {
   return { op, body: { ...rest, [key]: inner } };
 }
 
-/** The view that these operations make of a stored one, not yet checked, or undefined after a fault. */
-export function changed(base: View, ops: Json, report: Report): JsonObject | undefined {
+/** The operations of a change, or undefined when it has none and asks to see the view again. */
+export function opsOf(change: JsonObject): Json | undefined {
+  if (change['ops'] !== undefined) return change['ops'];
+  const one = omit(change, 'id', 'rev');
+  return 'op' in one || OPS.some((o) => o in one) ? [one] : undefined;
+}
+
+export interface Changed {
+  /** Not yet checked. */
+  view: JsonObject;
+  /** The blocks of which only a part was sent: the rest of them is as old as it was. */
+  parts: ReadonlySet<string>;
+}
+
+/** The view that these operations make of a stored one, or undefined after a fault. */
+export function changed(base: View, ops: Json, report: Report): Changed | undefined {
   const list = Array.isArray(ops) ? ops : [ops];
   if (list.length === 0 || list.length > MOST_OPS)
     return report.fault('ops', 'missing', `\`ops\` is a list of 1 to ${MOST_OPS} operations`);
   let view = asSent(base);
+  const parts = new Set<string>();
   for (const [i, given] of list.entries()) {
     const path = `ops[${i}]`;
     const o = read(given);
@@ -50,9 +70,32 @@ export function changed(base: View, ops: Json, report: Report): JsonObject | und
       report.fault(path, 'unknown_field', `an operation has \`op\`: ${OPS.join(', ')}`);
       continue;
     }
+    const part = partOf(view, o);
+    if (part !== undefined) parts.add(part.id);
     view = applied(view, o, path, report) ?? view;
   }
-  return report.count > 0 ? undefined : (view as unknown as JsonObject);
+  return report.count > 0 ? undefined : { view: view as unknown as JsonObject, parts };
+}
+
+/** What holds the data of a block. */
+const DATA = ['rows', 'events', 'values', 'value', 'series', 'stops', 'nodes', 'shapes', 'lanes', 'pictures'];
+/** The block that an operation changes without sending all of its data. */
+function partOf(view: View, { op, body }: { op: Op; body: JsonObject }): Block | undefined {
+  if (op === 'row' || (op === 'remove' && 'row' in body)) return blockOfRow(view, body);
+  if (op !== 'set') return undefined;
+  const block = isObject(body['block']) ? body['block'] : body;
+  const whole = typeof block['type'] === 'string' || DATA.some((k) => k in block);
+  return whole ? undefined : view.blocks.find((b) => b.id === block['id']);
+}
+/** The block that an operation for one row is about: the one it names, else the only one with such a row. */
+function blockOfRow(view: View, body: JsonObject): Block | undefined {
+  const name = nameOfBlock(body);
+  const row = isObject(body['row']) ? body['row']['id'] : (body['row'] ?? body['id']);
+  return name === undefined ? holderOf(view, row) : view.blocks.find((b) => b.id === name);
+}
+function nameOfBlock({ block }: JsonObject): string | undefined {
+  const id = isObject(block) ? block['id'] : block;
+  return typeof id === 'string' ? id : undefined;
 }
 
 /** Without what code has said of it, as code says it again. That it is about play money, a bot can never take back. */
@@ -85,8 +128,19 @@ function applied(
       const actions = there ? all.map((a) => (a['id'] === id ? { ...a, ...action } : a)) : [...all, action];
       return { ...view, actions } as unknown as View;
     }
+    case 'row': {
+      const block = rowsHolder(view, body, path, report);
+      const row = isObject(body['row']) ? body['row'] : omit(body, 'block');
+      return block && withRow(view, block, row, path, report);
+    }
     case 'remove': {
-      const { id } = body;
+      const { id, row } = body;
+      if (row !== undefined) {
+        const block = rowsHolder(view, body, path, report);
+        const name = isObject(row) ? row['id'] : row;
+        if (typeof name !== 'string') return report.fault(path, 'missing', '`row` is the id of a row');
+        return block && withoutRow(view, block, name, path, report);
+      }
       if (typeof id !== 'string') return report.fault(path, 'missing', '`id` of the block is missing');
       if (find(view, id, path, report) === undefined) return undefined;
       if (view.blocks.length === 1)
@@ -97,6 +151,15 @@ function applied(
     case 'put_after':
       return withBlock(view, op, body, path, report);
   }
+}
+
+function rowsHolder(view: View, body: JsonObject, path: string, report: Report): Block | undefined {
+  const name = nameOfBlock(body);
+  if (name !== undefined) return find(view, name, path, report);
+  return (
+    blockOfRow(view, body) ??
+    report.fault(path, 'missing', '`block` is missing: the id of the block that has the row')
+  );
 }
 
 function withBlock(
@@ -135,7 +198,7 @@ function withBlock(
 /** A block without its type changes only the fields it names. */
 function whole(old: Block, block: JsonObject): JsonObject {
   if (typeof block['type'] === 'string') return block;
-  const fresh = ['rows', 'events', 'values'].some((k) => k in block);
+  const fresh = [ROWS_IN[old.type] ?? 'values', 'values'].some((k) => k in block);
   // The line about what was cut was said of the rows before.
   return { ...(fresh ? omit(old as { more?: string }, 'more') : old), ...block };
 }
@@ -227,8 +290,11 @@ export const sameView = (a: View, b: View): boolean =>
   JSON.stringify(omit(a, 'rev', 'asOf')) === JSON.stringify(omit(b, 'rev', 'asOf'));
 
 const NO_DATA = ['text', 'button', 'section', 'columns', 'tabs', 'strip', 'left_out'];
-/** Whether every part with data in it is new: only then is the whole as old as this change, else as the oldest part. */
-export const allFresh = (before: View, after: View): boolean =>
+/**
+ * Whether every part with data in it is new: only then is the whole as old as this change, else as the oldest part.
+ * A block of which only one row or its heading was sent holds what is as old as before.
+ */
+export const allFresh = (before: View, after: View, parts: ReadonlySet<string>): boolean =>
   after.blocks
     .filter((b) => !NO_DATA.includes(b.type))
-    .every((b) => JSON.stringify(b) !== JSON.stringify(byId(before).get(b.id)));
+    .every((b) => !parts.has(b.id) && JSON.stringify(b) !== JSON.stringify(byId(before).get(b.id)));

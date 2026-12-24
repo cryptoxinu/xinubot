@@ -429,7 +429,7 @@ other places found, and the owner's signed answer is an `OwnerBody` of kind `pur
 
 ## 6. Tools
 
-`A` means always loaded: exactly 18 tools, identical for every bot. Everything else is found with `tool_search` and run
+`A` means always loaded: exactly 17 tools, identical for every bot. Everything else is found with `tool_search` and run
 with `tool_call`. A bot may pin up to two deferred tools in `BOT.yaml`, but no tool of a server added by address, whose
 text is data (R-115); they are placed after the core tools, so the cap of 20 holds and the shared part of the prefix
 stays identical across bots. The always-loaded schemas and the pins share 3,200 tokens, about 160 each (R-072); a tool
@@ -458,7 +458,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
 | `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
 | `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop` | per_result: the labels of the child | L14 |
-| `skill` | A | read: `load` | per_result: untrusted when the skill is third-party | L27 |
+| `skill` | deferred | read: `load`. internal_write: `teach` (13.19). The index of skills and the line beside a message say how to call it, so no search comes first | per_result: untrusted when the skill is third-party | L27, L89a |
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
@@ -472,7 +472,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
 | `notes` | deferred | read: `list`. external_effect: `create`, `append` | per_result; private | L23 |
 | `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
-| `skill_admin` | deferred | read: `list`. internal_write: `propose` | none | L27 |
+| `skill_admin` | deferred | read: `list`, `show`. internal_write: `propose` | none | L27 |
 | `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
@@ -710,6 +710,19 @@ interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Ar
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
   search(q: string, o: SearchOpts): Promise<SearchResult[]> }
+// Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
+// reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
+interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
+  source: string;                                        // never without a version; source: an origin fixed in our code
+  integrity: string }                                    // `sha256-` or `sha512-` and the digest, frozen in the action
+interface PackageFetcher {
+  // Before the card: what would come, its dependencies included. It reads the lists of the source and no package.
+  resolve(ref: PackageRef, signal: AbortSignal): Promise<ApprovedPackage[]>;
+  // After the approval: takes the packages from the action itself, never from a command or a model. Name, version and
+  // digest of each file are checked against it. One that differs fails the whole call and leaves no file behind.
+  // The job gets the files read-only and installs from them, still without a way to the source.
+  fetch(actionId: string, signal: AbortSignal): Promise<{ of: ApprovedPackage; path: string }[]>;
+}
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
 type CanSend = 'ok' | 'host_locked' | 'permission_missing' | 'unsupported' | 'reply_window' | 'out_of_scope'
@@ -1435,6 +1448,12 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L89a | message part | `receipt` on a bot message: `task`, `version`, `lines[]` (at most three, each with one action) | The short answer that is the receipt, made by code (R-371, point 6) |
 | L12 | interface, phrase class | `MemoryService.onTeaching`; class `task` in `triggers.yaml`; pass kinds `rule`, `procedure` | Sentences that teach are handed over with their span and stored by memory nowhere (R-374) |
 | L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: at most 700 tokens, set by code, never shortened, never given to a compaction (R-376) |
+| L27a | prompt | `PromptSources.volatile().skills` | At most 150 tokens beside the message: up to two skills that fit the owner's own words, and which became new, changed or gone since the last message (entry 380) |
+| L27a | port | `skills` (`Library`) | `listFor`, `resolve`, `materialise`, `find`, `index`, `states`, `show`, `addSource` (entry 383) |
+| L12 | port, optional | `similar` (`Similar`) | `near(said, texts, signal)`: a number from 0 to 1 for each text, or null. 50 ms at most; without it, late or wrong, words alone decide (entry 380) |
+| L27a | port | `homeRepo`, `HomeChange.signed?` | The signature on the text of the proposal that a commit comes from, for whoever watches commits (entry 381) |
+| L27a | setting | `skill:<source>:<name>`, `skill:bot/<bot>:<name>` | A `thing_setting`: `{ enabled, digest, localSummary?, scripts?, bots?, vouched? }` (entry 381) |
+| L27a | notice code | `skill_changed` | A skill is off because its files are not those that the owner signed |
 | L89b | tables | `task_runs` (`id` with prefix `trn`, `run_id`, `bot`, `task`, `version`, `rev`, `plan`, `end`, `ended_at`); `task_rule_results` (`run_id`, `rule_id`, `state`, `by`) | The plan of a run and what became of each rule. Content, by the labels of the run's thread; 90 days |
 | L89b | run end | `task_runs.end`: `done`, `partly`, `needs_you`, `stopped`, `failed`; `missing[]`; `go_on[]` | Every end but `done` carries a reason, what is missing and how to go on (R-376, point 7) |
 | L89b | errors | `rule_forbids` (with the rule's words), `step_out_of_order`, `second_question` | Refusals by code |
@@ -1483,11 +1502,11 @@ Today of section 13.21 are drawn through these names and keep what those section
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
 | L90a | schema | `View`, `Block`, `Value`, `Rule`, `Action`, `Source`, `FixedNote` in `proto/` | R-401, version `v: 1`. At most 256 KB and the limits of R-404. No field for a size, a colour, a font, a distance, a position or a style; every string plain text. Validators in TypeScript and types in Swift are generated from the one source, with the fixture views of `06-verification.md`, section 4.29, as vectors |
-| L90a | tool operations | `send_card.view` (`view`), `send_card.page` (`view`), `send_card.change` (`change`: `{id, rev, ops[]}`), `send_card.help` (`words?`: names of blocks, or what is wanted) | The first three: `internal_write`, free in every mode. `help`: read. Result of the three: `{viewId, rev, cardId, mended[], leftOut[]}`, or `{faults[]}` with `path`, `code`, `says`, the schema of the block at fault and one example. `ops`: `set`, `put_after`, `remove`, `title`, `lead`, `action`. No tool is added: the always-loaded tools stay 18 (R-407) |
+| L90a | tool operations | `send_card.view` (`view`), `send_card.page` (`view`), `send_card.change` (`change`: `{id, rev, ops[]}`), `send_card.help` (`words?`: names of blocks, or what is wanted) | The first three: `internal_write`, free in every mode. `help`: read. Result of the three: `{viewId, rev, cardId, mended[], leftOut[]}`, or `{faults[]}` with `path`, `code`, `says`, the fields of the block at fault and one example: every fault of the view at once, in at most 400 tokens. After a second fault the result also holds `say`, what the bot must say in words. `ops`: `set`, `row` (one row by its id), `put_after`, `remove`, `title`, `lead`, `action`; without `ops` the stored blocks are read back, and a stale `rev` brings the blocks that changed. No tool is added: the always-loaded tools stay 18 (R-407) |
 | L90a | card | `view` | `{viewId, rev, page?}`, and the card's `fallback`. Created by `bot` through `send_card`, or by `engine` for the run card and the comparison (13.19), Today's card (13.21) and the `table`, `progress` and `trip` of L07. Fallback text: the title and the lead in words, made by code. Owner actions: those of the view, `keep`, `undo_change` |
 | L90a | tables | `views` (`id` with prefix `vw`, `bot`, `space`, `thread_id`, `card_id`, `rev`, `title`, `body`, `labels`, `origin`: `trusted` or `untrusted`, `kept_at?`, `name?`, `places`, `shared_with[]`, `removed_at?`); `view_revs` (`view_id`, `rev`, `body`, `by`: `bot`, `owner` or `code`, `change`); `view_state` (`view_id`, `state`, `rev`) | Content, with the labels of the thread the view was made in; registered with `Purger` by bot, space and source and with `PurgePlace`. A kept view holds its last ten revisions for 90 days; a view that is not kept goes with its card. `view_state` is at most 64 KB a view |
-| L90a | routes, event | `GET /views/{id}?rev=`; `POST /views/{id}/act` (`clientOpId`, `rev`, `action`, `values?`, `digest?`), whose answer is the run or `held`; `view.changed` (`viewId`, `rev`, `blocks[]`, ids only) | `act` carries the classes `step` and `ask`; `local` never reaches the host. Signed by the device; one effect for each `clientOpId` |
-| L90a | block of a run | `view_action` | `{view, rev, action, label, ask, values, device}`, made by code from an `ask` and told to the model as the words of a program (R-414, SEC-388) |
+| L90a | routes, event | `GET /views/{id}?rev=`; `POST /views/{id}/act` (`clientOpId`, `rev`, `action`, `row?`, `values?`, `digest?`), whose answer is the run or `held`; `view.changed` (`viewId`, `rev`, `blocks[]`, ids only) | `act` carries the classes `step` and `ask`; `local` never reaches the host. `row` is the id of the row whose action was tapped and is checked against that revision (404 without such a row). Of `values`, what the view no longer has is left out and a number outside its range is held to it, so a kept state never refuses a tap. A `step` is `unsupported` until L41b. Signed by the device; one effect for each `clientOpId` |
+| L90a | block of a run | `view_action` | `{view, about, rev, action, label, ask, row?, rowTitle?, values, device}`, made by code from an `ask` and told to the model as the words of a program (R-414, SEC-388) |
 | L90a | files | `daemon/src/views/examples/*.json`, `daemon/src/views/guide.md` | The eight examples of R-407, each with its wish, and the short guide of at most 700 tokens. Shipped with the release, the same for every bot |
 | L90a | package | `XinuKit` in the shared packages | Every block, control and layout, the composition and the states, for iPhone, Mac and the widget extension. It depends on `Look` and links nothing of the signing sheet (SEC-385) |
 | L90b | interface | `registerViewSource(name, querySchema, read(query, ctx), changedOn[])` | A source is a typed query with no code of a bot in it. `read` answers rows under the view's labels and space and under the rights of the view's bot. `changedOn` names the events on which the host sends `view.changed`; there is no timer |

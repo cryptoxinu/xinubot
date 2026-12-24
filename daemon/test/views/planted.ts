@@ -31,12 +31,15 @@ const rowsOf = (v: Made, id: string): Record<string, unknown>[] =>
 /** Every word that a view puts on a screen. */
 export function wordsOn(view: View): string {
   const out: string[] = [];
+  const silent = new Set(['id', 'type', 'was', 'blob', 'key', 'block', 'action', 'lead', 'does']);
   const walk = (v: unknown, key: string): void => {
-    if (['id', 'type', 'was', 'why', 'blob', 'key', 'block', 'action', 'lead', 'does'].includes(key)) return;
     if (Array.isArray(v)) for (const x of v) walk(x, key);
     else if (typeof v === 'object' && v !== null) {
-      if ('rule' in v || 'from' in v) out.push(sayValue(v as never));
-      else for (const [k, x] of Object.entries(v)) walk(x, k);
+      if ('rule' in v || ('from' in v && 'value' in v)) return void out.push(sayValue(v as never));
+      const left = 'type' in v && v.type === 'left_out';
+      // The names of the cells are the bot's own: "was" may be one of them.
+      for (const [k, x] of Object.entries(v))
+        if (key === 'cells' || !(silent.has(k) || (left && k === 'why'))) walk(x, k);
     } else if (typeof v === 'string' || typeof v === 'number') out.push(String(v));
   };
   walk(view, '');
@@ -98,12 +101,39 @@ export function planted(): Planted[] {
     add(
       'shares of a table',
       plus(v, { type: 'table', id: 'split', title: 'Who paid', columns, rows }),
-      (view) => block(view, 'split')['type'] === 'table',
+      // The names stay, without the column that is wrong.
+      (view) => JSON.stringify(block(view, 'split')).includes('"part"'),
     );
     add(
       'a share in a sentence',
       change({ ...v, blocks: [...v.blocks, shareOf()] }, 'note', { text: 'That one is 88% of the total.' }),
       says('88%'),
+    );
+  }
+  // The same without a total under the table, and as a German writes an amount.
+  for (const seed of seedsOf(1, 6)) {
+    const made = madeView(seed);
+    const v = change(made, 'shops', { total: undefined });
+    const german = (n: number): string => `${n.toFixed(2).replace('.', ',')} €`;
+    const written = change(v, 'shops', {
+      columns: (block(v, 'shops')['columns'] as Record<string, unknown>[])
+        .filter((c) => c['key'] !== 'part')
+        .map((c) => (c['key'] === 'cost' ? { key: 'cost', title: 'Kosten' } : c)),
+      rows: rowsOf(v, 'shops').map((r) => {
+        const cells = r['cells'] as { shop: string; cost: number };
+        return { ...r, cells: { ...cells, cost: german(cells.cost) } };
+      }),
+    });
+    add('a sum with no total', change(v, 'note', { text: 'In all 912.40 EUR this month.' }), says('912.40'));
+    add(
+      'a sum in German',
+      change(written, 'note', { text: 'Insgesamt 1.912,40 € im März.' }),
+      says('1.912,40'),
+    );
+    add(
+      'a sum in German in a stat',
+      change(written, 'spent', { label: 'Summe', value: '1.912,40 €', unit: undefined }),
+      says('1.912,40'),
     );
   }
   for (const seed of seedsOf(2, 6)) {
@@ -132,7 +162,10 @@ export function planted(): Planted[] {
     add(
       'an event outside of its week',
       change(v, 'days', { events: [...events, { at: '2027-04-20', title: 'Home' }] }),
-      says('2027-04-20'),
+      // It is told beside the calendar, and stands on no day of it.
+      (view) =>
+        JSON.stringify(block(view, 'days')).includes('Home') ||
+        !wordsOn(view).includes('Home: 20 April 2027'),
     );
   }
   for (const seed of seedsOf(3, 6)) {
@@ -205,6 +238,16 @@ export function planted(): Planted[] {
       'a chart with a value too few',
       change(v, 'nights', { series: [{ ...s, values: s?.values.slice(1) }] }),
       (view) => view.blocks.some((b) => b.type === 'chart'),
+    );
+    const falls = { type: 'chart', id: 'weight', kind: 'line', x: ['Jan', 'Feb'] };
+    add(
+      'a change with the wrong sign',
+      plus(
+        v,
+        { ...falls, series: [{ name: 'Weight', unit: 'kg', values: [100, 90] }] },
+        { type: 'stat', id: 'grew', label: 'Weight', value: 90, unit: 'kg', change: '+12%' },
+      ),
+      says('+12%'),
     );
     add(
       'a fault that a bot tells',

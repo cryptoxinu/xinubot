@@ -1,0 +1,98 @@
+[
+  {
+    "name": "water-plants",
+    "title": "Water the plants",
+    "description": "Keeps track of which plants need water and tells what to do for each today.",
+    "when": "when I ask about the plants",
+    "notFor": ["when I only ask what a plant is called"],
+    "body": "1. Read the note Plants with the last watering of each pot.\n2. Look at the forecast: the balcony gets nothing before rain.\n3. Name what needs a drink, and write the date down.",
+    "says": [
+      "does the ficus need water",
+      "which pots are due today",
+      "take care of the balcony flowers",
+      "have I watered everything",
+      "the basil looks dry what now"
+    ],
+    "near": ["what is this plant called", "there is a water leak in the bathroom"]
+  },
+  {
+    "name": "visa-renewal",
+    "title": "Renew the visa",
+    "description": "Collects the papers for a new residence permit and fills in the form.",
+    "when": "when my permit runs out",
+    "notFor": [],
+    "body": "1. Passport, photo, proof of address, contract of work.\n2. Fill in the form of the immigration office.\n3. Offer three dates at the counter.",
+    "says": [
+      "my residence card expires in june",
+      "get my immigration papers together",
+      "start on the permit",
+      "I need to extend my visa",
+      "what documents do I need for the foreigners office"
+    ],
+    "near": ["does the parking permit cost extra", "my visa card was declined"]
+  },
+  {
+    "name": "podcast-notes",
+    "title": "Podcast notes",
+    "description": "Listens to an episode and writes down the main points with the minute of each.",
+    "when": "when I send an episode and want to know what is in it",
+    "notFor": ["when I want to hear something"],
+    "body": "1. Get the transcript.\n2. Five points at most, each with its minute.\n3. Books and people that are named go in a list.",
+    "says": [
+      "what are the key points of this episode",
+      "sum up the latest show for me",
+      "I have no time to listen to all of this, give me the gist",
+      "podcast takeaways please",
+      "transcribe that interview and pull out the main ideas"
+    ],
+    "near": ["play my favourite podcast", "turn the volume down"]
+  },
+  {
+    "name": "car-service",
+    "title": "Car to the garage",
+    "description": "Books the yearly inspection of the car at the garage in the next street.",
+    "when": "when the car needs a service",
+    "notFor": ["when I want to rent a car"],
+    "body": "1. Read the mileage in the note Car.\n2. Ask Millstone Motors for a slot in the morning.\n3. Oil, brakes, tyres.",
+    "says": [
+      "the brakes are squeaking get it looked at",
+      "time for an oil change",
+      "make an appointment with the mechanic",
+      "the car inspection is due",
+      "my tyres need changing"
+    ],
+    "near": ["how much is a used car", "is there a garage to park at the hotel"]
+  },
+  {
+    "name": "expense-claim",
+    "title": "Claim expenses",
+    "description": "Makes the monthly claim for what I paid for the company, with every receipt.",
+    "when": "at the end of the month or after a business trip",
+    "notFor": [],
+    "body": "1. Find card payments marked work.\n2. Match each with its receipt.\n3. Fill in the sheet and prepare the mail to accounting.",
+    "says": [
+      "get my money back for the trip to hamburg",
+      "do my reimbursement",
+      "I paid for the client lunch myself, claim it",
+      "expences for march",
+      "submit the taxi receipts to accounting"
+    ],
+    "near": ["how much did the trip cost us", "company picnic is on friday"]
+  },
+  {
+    "name": "bedtime-story",
+    "title": "Story for the kids",
+    "description": "Tells a short story for the children in the evening, with an animal in it and a calm end.",
+    "when": "when the children go to bed",
+    "notFor": [],
+    "body": "1. Ask which animal.\n2. Ten minutes at most, nothing frightening.\n3. The hero is called Pip.",
+    "says": [
+      "tell the little ones something before they sleep",
+      "we need a new pip adventure",
+      "story time",
+      "make up a tale about a hedgehog",
+      "can you read something to my daughter tonight"
+    ],
+    "near": ["what time do kids go to school", "tell me the story behind that company"]
+  }
+]

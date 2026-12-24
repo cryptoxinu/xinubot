@@ -204,3 +204,25 @@ test('recipe.export_filter', async (t) => {
   assert.equal(plain.text.match(/CANARY/g), null);
   await assert.rejects(b.admin(w, 'export', { bot: 'primary' }), codeIs('policy_blocked'));
 });
+
+test('bot.create_from_card: a recipe that a bot put on a card is taken in that chat, and in no other', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada', { spaces: ['work'] });
+  const thread = b.thread('work', 'primary');
+  const w = await b.atWork({ thread });
+  // The recipe is to say a name that is free later on.
+  const path = 'bots/ada/BOT.yaml';
+  const file = b.text(path) ?? '';
+  await b.edit(path, file.replace('name: Ada', 'name: Robin'));
+  await b.admin(w, 'export', { bot: 'ada' });
+  await b.edit(path, file);
+  const [{ body } = { body: {} as JsonObject }] = b.cards('file');
+  const recipeBlob = body['blob'] ?? null;
+  const given: JsonObject = { slug: 'eve', spaces: ['work'], recipeBlob, reason: 'The owner asked' };
+  const done = await b.create(w, given, 'once');
+  assert.equal(done.said?.status, 'created');
+  assert.ok(has(b, 'eve'));
+  await w.end();
+  const elsewhere = await b.atWork({ thread: b.thread('work', 'primary') });
+  await assert.rejects(b.create(elsewhere, { ...given, slug: 'finn' }, null), codeIs('not_found'));
+});

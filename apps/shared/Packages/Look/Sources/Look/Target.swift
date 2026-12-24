@@ -133,14 +133,24 @@ private struct DrawnLayout: Layout {
 
   /// Where the drawn part stands in a control. All of it, where its label has no room.
   private static func drawn(_ own: ViewDimensions) -> CGRect {
-    CGRect(
-      x: own[.drawnLeading], y: own[.drawnTop],
-      width: whole(own[.drawnTrailing] - own[.drawnLeading]),
-      height: whole(own[.drawnBottom] - own[.drawnTop]))
+    let across = part(own[.drawnLeading], own[.drawnTrailing], of: own.width)
+    let down = part(own[.drawnTop], own[.drawnBottom], of: own.height)
+    return CGRect(x: across.from, y: down.from, width: across.length, height: down.length)
   }
 
-  /// A difference may be a hair too small, and then what is drawn does not fit in its own size.
+  /// A stack asks how large a part would be with all the room there is, and there no guide means anything.
+  private static func part(_ from: CGFloat, _ to: CGFloat, of own: CGFloat)
+    -> (from: CGFloat, length: CGFloat)
+  {
+    let length = to - from
+    guard own.isFinite, length.isFinite else { return (0, own) }
+    return (from, max(whole(length), 0))
+  }
+
+  /// A difference may be a hair too small, and then what is drawn does not fit in its own size. It goes up to the next
+  /// part of a pixel, and what stands on whole pixels stays there: 3,072 parts are whole ones at one, two and three
+  /// pixels a point.
   private static func whole(_ length: CGFloat) -> CGFloat {
-    (length * 1024).rounded(.up) / 1024
+    (length * 3072 - 0.000_1).rounded(.up) / 3072
   }
 }

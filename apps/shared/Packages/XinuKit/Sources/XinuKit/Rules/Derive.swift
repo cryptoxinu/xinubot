@@ -6,9 +6,13 @@ public struct DeriveFault: Equatable, Sendable {
   public enum Code: String, Sendable {
     case noSuchRows = "no_such_rows"
     case noSuchField = "no_such_field"
+    case noSuchValue = "no_such_value"
     case noNumbers = "no_numbers"
+    case unclearNumber = "unclear_number"
+    case tooLarge = "too_large"
     case mixedUnits = "mixed_units"
     case mixedZones = "mixed_zones"
+    case noDates = "no_dates"
     case goingRound = "going_round"
   }
 
@@ -42,10 +46,13 @@ private struct Amounts {
 
 extension Rules {
   /// Works out every value of a view that names a rule. `state` moves the controls; without it they stand as sent.
-  public static func derive(_ view: KitView, state: KitState = [:]) -> (
+  /// `today` is the owner's date, "2027-03-11": days until another are counted anew with it, and without it they stand
+  /// as they were.
+  public static func derive(_ view: KitView, state: KitState = [:], today: String? = nil) -> (
     view: KitView, faults: [DeriveFault]
   ) {
     let held = view.standing(state)
+    let values = Held(state: held, today: today)
     var now = view
     // A value may stand on another that is worked out: a share of a sum, the best score of a table.
     for _ in 0..<5 {
@@ -58,39 +65,64 @@ extension Rules {
       now.blocks = now.blocks.map { fillFromRows(tables, $0, held) }
       let worked = now
       now.blocks = now.blocks.enumerated().map { i, block in
-        fill(worked, block, "blocks[\(i)]", held, &faults)
+        fill(worked, block, "blocks[\(i)]", values, &faults)
       }
-      now.aside = fill(worked, now.aside, "aside", held, &faults)
+      now.aside = fill(worked, now.aside, "aside", values, &faults)
       if now == before { return (now, faults) }
     }
     return (now, [DeriveFault(path: "blocks", code: .goingRound)])
   }
 
-  /// Oldest first where every row has a date, else as they stand.
-  private static func inTime(_ rows: [KitRow]) -> [KitRow] {
-    let dated = rows.enumerated().map { i, row in
-      (
-        i: i, row: row,
-        at: ["at", "day", "date", "x"].lazy.compactMap { Moment(row[$0]) }.first { $0.day != nil }?
-          .instant
-      )
+  /// One moment for each row: of the fields that say when, else of the first field that is a date in every row.
+  private static func moments(_ rows: [KitRow]) -> [Moment?] {
+    let own = rows.map { row in
+      ["at", "day", "date", "x"].lazy.compactMap { Moment.day(row[$0]) }.first
     }
-    if dated.contains(where: { $0.at == nil }) { return rows }
+    if own.allSatisfy({ $0 != nil }) { return own }
+    let clocks = rows.map { Moment($0["at"]) }
+    // A day in which nothing names its date.
+    if clocks.allSatisfy({ $0 != nil && $0?.day == nil }) { return clocks }
+    let field = rows.first?.keys.sorted { $0.utf16.lexicographicallyPrecedes($1.utf16) }.first {
+      field in rows.allSatisfy { Moment.day($0[field]) != nil }
+    }
+    return field.map { field in rows.map { Moment.day($0[field]) } } ?? own
+  }
+
+  /// Oldest first, or nil where code cannot read a date in each of them.
+  static func inTime(_ rows: [KitRow]) -> [KitRow]? {
+    let dated = zip(rows, moments(rows)).enumerated().map {
+      (i: $0.offset, row: $0.element.0, at: $0.element.1?.instant)
+    }
+    if dated.contains(where: { $0.at == nil }) { return nil }
     return dated.sorted { ($0.at ?? 0, $0.i) < ($1.at ?? 0, $1.i) }.map(\.row)
   }
 
-  private static func amounts(_ given: [Given]) throws(Failed) -> Amounts {
+  /// What a block says of the unit of a field, for a cell that is a bare number.
+  static func unit(of field: String?, in block: Block?) -> String {
+    switch block {
+    case .table(let b):
+      let column = b.columns.first { $0.key == field }
+      return column?.unit ?? (column?.kind == .percent || column?.kind == .share ? "%" : "")
+    case .list(let b): return field == "end" ? b.unit ?? "" : ""
+    case .chart(let b): return b.series.first { $0.name == field }?.unit ?? b.unit ?? ""
+    default: return ""
+    }
+  }
+
+  private static func amounts(_ given: [Given], _ unit: String) throws(Failed) -> Amounts {
+    if given.contains(where: { Amount.isUnclear($0.v) }) { throw Failed(code: .unclearNumber) }
+    if given.contains(where: { Amount.isTooLarge($0.v) }) { throw Failed(code: .tooLarge) }
     let found = given.compactMap { Amount($0.v) }
     if found.isEmpty, given.contains(where: { !isEmpty($0.v) }) { throw Failed(code: .noNumbers) }
-    let units = found.map(\.unit).filter { !$0.isEmpty }
+    let units = found.map { $0.unit.isEmpty ? unit : $0.unit }.filter { !$0.isEmpty }
     if Set(units.map(Amount.canonical)).count > 1 { throw Failed(code: .mixedUnits) }
     return Amounts(
       list: found.map(\.n), unit: units.first ?? "", missing: given.count - found.count)
   }
 
-  /// One rule over rows.
-  static func workOut(_ w: Worked, _ rows: [KitRow], _ state: KitState) throws(Failed)
-    -> Outcome
+  /// One rule over rows, of the block that they stand in.
+  static func workOut(_ w: Worked, _ rows: [KitRow], _ state: KitState, _ block: Block?)
+    throws(Failed) -> Outcome
   {
     guard let rule = w.rule else { return Outcome() }
     let kept = kept(rows, w.where, state)
@@ -111,20 +143,34 @@ extension Rules {
       guard rows.contains(where: { $0["end"] != nil }) else { throw Failed(code: .noSuchField) }
       var asked = w
       asked.of?.field = "end"
-      return try workOut(asked, rows, state)
+      return try workOut(asked, rows, state, block)
     }
     let given = { (rows: [KitRow]) in rows.map { Given(row: $0, v: $0[field]) } }
-    if [.min, .max, .last].contains(rule) { return try choose(rule, given(kept), w.show) }
-    let got = try amounts(given(rule == .change ? inTime(kept) : kept))
+    let own = unit(of: field, in: block)
+    // The points of a chart and the events of a plan stand in their order.
+    let ordered = { (rows: [KitRow]) -> [KitRow]? in
+      if let dated = inTime(rows) { return dated }
+      switch block {
+      case .chart, .timeline: return rows
+      default: return rows.count < 2 ? rows : nil
+      }
+    }
+    if [.min, .max, .last].contains(rule) {
+      return try choose(rule, given(kept), w.show, own, ordered)
+    }
+    guard let inOrder = rule == .change ? ordered(kept) : kept else { throw Failed(code: .noDates) }
+    let got = try amounts(given(inOrder), own)
     switch rule {
-    case .sum: return Outcome(result: .number(got.sum), missing: got.missing, unit: got.unit)
+    case .sum:
+      if got.list.isEmpty, got.missing > 0 { return Outcome(missing: got.missing) }
+      return Outcome(result: .number(got.sum), missing: got.missing, unit: got.unit)
     case .mean:
       if got.list.isEmpty { return Outcome(missing: got.missing) }
       return Outcome(
         result: .number(tidy(got.sum / Double(got.list.count))), missing: got.missing,
         unit: got.unit)
     case .share:
-      let all = try amounts(given(rows))
+      let all = try amounts(given(rows), own)
       if all.sum == 0 { return Outcome(missing: all.missing) }
       return Outcome(
         result: .number(tidy(got.sum / all.sum * 100)), missing: all.missing, unit: "%")
@@ -152,25 +198,29 @@ extension Rules {
     return Outcome(result: .number(tidy(Double(done) / Double(rows.count) * 100)), unit: "%")
   }
 
-  private static func choose(_ rule: Rule, _ given: [Given], _ show: String?) throws(Failed)
-    -> Outcome
-  {
+  private static func choose(
+    _ rule: Rule, _ given: [Given], _ show: String?, _ unit: String,
+    _ ordered: ([KitRow]) -> [KitRow]?
+  ) throws(Failed) -> Outcome {
     let there = given.filter { !isEmpty($0.v) }
     let missing = given.count - there.count
     let say = { (g: Given) throws(Failed) -> Outcome in
       guard let v = (show.map { g.row[$0] } ?? g.v)?.asScalar else {
         throw Failed(code: .noSuchField)
       }
+      if show == nil, case .number = v { return Outcome(result: v, missing: missing, unit: unit) }
       return Outcome(result: v, missing: missing)
     }
     if rule == .last {
-      guard let last = inTime(there.map(\.row)).last, let g = there.first(where: { $0.row == last })
+      guard let rows = ordered(there.map(\.row)) else { throw Failed(code: .noDates) }
+      guard let last = rows.last, let g = there.first(where: { $0.row == last })
       else {
         return Outcome(missing: missing)
       }
       return try say(g)
     }
-    do { _ = try amounts(there) } catch  where error.code == .mixedUnits { throw error } catch {}
+    do { _ = try amounts(there, unit) } catch  where error.code != .noNumbers { throw error } catch
+    {}
     var best: Given?
     for g in there {
       guard let held = best else {
@@ -292,7 +342,9 @@ extension Rules {
     for column in table.columns {
       guard let values = computed(column, table.rows.map(\.cells), blocks, state) else { continue }
       for i in table.rows.indices {
-        table.rows[i].cells[column.key] = values[i].map { JSONValue($0) }
+        table.rows[i].cells[column.key] = values[i].flatMap {
+          Amount.holds($0) ? JSONValue($0) : nil
+        }
       }
     }
     return table
@@ -329,7 +381,7 @@ extension Rules {
     }
     guard case .chart(var b) = block, b.rows != nil, let by = b.by else { return block }
     let from = view.block(b.rows).flatMap { view.rows(of: $0, state: state) } ?? []
-    let rows = inTime(from).filter { !isEmpty($0[by]) }
+    let rows = (inTime(from) ?? from).filter { !isEmpty($0[by]) }
     b.x = rows.map { text($0[by]) }
     for i in b.series.indices {
       guard let field = b.series[i].field else { continue }
@@ -339,9 +391,14 @@ extension Rules {
   }
 
   private static func fill(
-    _ view: KitView, _ value: Value?, _ path: String, _ state: KitState,
+    _ view: KitView, _ value: Value?, _ path: String, _ held: Held,
     _ faults: inout [DeriveFault]
   ) -> Value? {
+    let state = held.state
+    if case .worked(let w) = value, w.isOfTwo {
+      let out = w.standsOn.contains { if case .leftOut = view.block($0) { true } else { false } }
+      return out ? value : .worked(fillOfTwo(view, w, path, held, &faults))
+    }
     guard case .worked(var w) = value, w.rule != nil, let of = w.of, of.source == nil else {
       return value
     }
@@ -359,8 +416,9 @@ extension Rules {
       faults.append(DeriveFault(path: "\(path).of", code: .noSuchRows))
       return .worked(w)
     }
-    do {
-      let got = try workOut(w, rows, state)
+    do throws(Failed) {
+      let got = try workOut(w, rows, state, block)
+      if Amount.isTooLarge(got.result.map { JSONValue($0) }) { throw Failed(code: .tooLarge) }
       (w.result, w.total, w.missing) = (got.result, got.total, got.missing == 0 ? nil : got.missing)
       w.unit = asked ?? (got.unit.isEmpty ? nil : got.unit)
     } catch {
@@ -370,53 +428,59 @@ extension Rules {
   }
 
   private static func fill(
-    _ view: KitView, _ block: Block, _ path: String, _ state: KitState,
+    _ view: KitView, _ block: Block, _ path: String, _ held: Held,
     _ faults: inout [DeriveFault]
   ) -> Block {
     switch block {
     case .stat(var b):
-      b.value = fill(view, b.value, "\(path).value", state, &faults) ?? b.value
-      b.note = fill(view, b.note, "\(path).note", state, &faults)
-      b.change = fill(view, b.change, "\(path).change", state, &faults)
-      b.goal = fill(view, b.goal, "\(path).goal", state, &faults)
+      b.value = fill(view, b.value, "\(path).value", held, &faults) ?? b.value
+      b.note = fill(view, b.note, "\(path).note", held, &faults)
+      b.change = fill(view, b.change, "\(path).change", held, &faults)
+      b.goal = fill(view, b.goal, "\(path).goal", held, &faults)
       return .stat(b)
     case .list(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       for i in b.rows.indices {
-        b.rows[i].end = fill(view, b.rows[i].end, "\(path).rows[\(i)].end", state, &faults)
+        b.rows[i].end = fill(view, b.rows[i].end, "\(path).rows[\(i)].end", held, &faults)
         b.rows[i].endNote = fill(
-          view, b.rows[i].endNote, "\(path).rows[\(i)].endNote", state, &faults)
+          view, b.rows[i].endNote, "\(path).rows[\(i)].endNote", held, &faults)
       }
       return .list(b)
     case .chart(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .chart(b)
     case .table(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
+      let foot = (b.total ?? []).enumerated().compactMap { i, field -> Worked? in
+        let sum = Value.worked(Worked(rule: .sum, of: RowsRef(block: b.id, field: field)))
+        let filled = fill(view, sum, "\(path).foot[\(i)]", held, &faults)
+        return if case .worked(let w) = filled { w } else { nil }
+      }
+      b.foot = foot.isEmpty ? nil : foot
       return .table(b)
     case .timeline(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .timeline(b)
     case .calendar(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .calendar(b)
     case .board(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .board(b)
     case .media(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .media(b)
     case .map(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .map(b)
     case .tree(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .tree(b)
     case .drawing(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .drawing(b)
     case .section(var b):
-      b.aside = fill(view, b.aside, "\(path).aside", state, &faults)
+      b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
       return .section(b)
     default: return block
     }
@@ -435,6 +499,7 @@ extension Rules {
       // The day of it is the day of the rows; what is said is the time.
       if w.rule == .freeFrom { return hand.time(clock(text(JSONValue(result)))) }
       guard case .number(let n) = result else { return text(JSONValue(result)) + after }
+      if w.rule == .until { return hand.number(sayUntil(n, own)) }
       if w.rule == .booked, own == "min" || own.isEmpty { return saySpan(n) }
       if w.rule == .progress, let total = w.total {
         return "\(hand.number(sayNumber(n))) of \(hand.number(sayNumber(total)))\(after)"
@@ -444,5 +509,20 @@ extension Rules {
       }
       return hand.number(sayAmount(n, unit: own))
     }
+  }
+
+  /// "12 days", "today", "3 days ago". Words of the bot, such as "days to go", stand only while there are some.
+  private static func sayUntil(_ days: Double, _ unit: String) -> String {
+    if days == 0 { return "today" }
+    let n = abs(days)
+    let plain = "\(sayNumber(n)) \(n == 1 ? "day" : "days")"
+    if days < 0 { return "\(plain) ago" }
+    return unit.isEmpty || n == 1 ? plain : "\(sayNumber(n)) \(unit)"
+  }
+
+  /// "1 not known": how many rows a number does not hold. Empty where it holds them all.
+  public static func sayMissing(_ value: Value?) -> String {
+    guard case .worked(let w) = value, let missing = w.missing, missing > 0 else { return "" }
+    return "\(sayNumber(Double(missing))) not known"
   }
 }

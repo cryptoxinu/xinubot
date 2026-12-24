@@ -42,15 +42,6 @@ extension KitModel {
     return Swift.zip(groups(limit), groups(limit + 1)).map { $0.more?.count == 1 ? $1 : $0 }
   }
 
-  /// The sums at the foot of a table.
-  func totals(of table: TableBlock) -> [String: Total] {
-    let keys = Set(table.columns.map(\.key))
-    let added = (table.total ?? []).filter(keys.contains)
-    return Dictionary(
-      added.map { ($0, Rules.total(view, table, of: $0, state: ruling)) }
-    ) { first, _ in first }
-  }
-
   /// Sorted, filtered, shuffled and, in a card, cut.
   func parts(of block: Block, in form: KitForm, _ clock: Clock) -> [KitPart] {
     let order = Rules.standing(view, block, state: ruling)

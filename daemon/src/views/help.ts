@@ -1,4 +1,4 @@
-import type { Json, JsonObject, View } from '@xinu/proto';
+import type { JsonObject, View } from '@xinu/proto';
 import { DRAWN, without } from './compose.ts';
 import picks from './examples/1-picks.json' with { type: 'json' };
 import today from './examples/2-today.json' with { type: 'json' };
@@ -9,8 +9,6 @@ import pizza from './examples/6-pizza.json' with { type: 'json' };
 import sourdough from './examples/7-sourdough.json' with { type: 'json' };
 import heatPumps from './examples/8-heat-pumps.json' with { type: 'json' };
 import { KINDS, type Node, OFFERED, nodeOf, refOf } from './form.ts';
-import { type Fault, blockOf } from './report.ts';
-import { ACTION, SNIPPETS } from './snippets.ts';
 
 /** What the operation `help` says, and the lesson that goes back with a fault (R-407). Nothing here asks a model. */
 
@@ -159,32 +157,3 @@ export function help(
     ...nearestTwo(words, named, offered(drawn)).map(exampleText),
   ].join('\n\n');
 }
-
-export interface Lesson extends Fault {
-  /** The fields of the block at fault, and one block that is right. With the first fault of its kind only. */
-  schema?: string;
-  example?: JsonObject;
-}
-
-const MOST_FAULTS = 12;
-const MOST_SCHEMAS = 3;
-
-/** The faults as the bot gets them: the first of each kind of block brings its fields and one example (rule 10). */
-export function taught(faults: readonly Fault[], kinds: ReadonlyMap<string, string>): Lesson[] {
-  const told = new Set<string>();
-  return faults.slice(0, MOST_FAULTS).map((f) => {
-    const id = blockOf(f.path);
-    // An operation of a change is no part of a view.
-    if (/^(ops|rev)\b/.test(f.path)) return f;
-    const kind = id === null ? (f.path.startsWith('actions') ? 'action' : 'view') : (kinds.get(id) ?? '');
-    const name = kind === 'action' ? 'Action' : kind === 'view' ? 'View' : KINDS.get(kind);
-    const example = kind === 'action' ? ACTION : SNIPPETS[kind];
-    if (name === undefined || told.has(kind) || told.size === MOST_SCHEMAS) return f;
-    told.add(kind);
-    // The whole view stands on every block; its own fields are enough here.
-    const schema = kind === 'view' ? linesOf('View', new Set()) : schemaText([name]);
-    return { ...f, schema, ...(example === undefined ? {} : { example }) };
-  });
-}
-
-export const lessonJson = (l: Lesson): Json => ({ ...l });

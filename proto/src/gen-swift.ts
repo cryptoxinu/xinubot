@@ -217,12 +217,15 @@ function struct(name: string, n: Node, closed: boolean): string {
   ].join('');
 }
 
+/** A union lies behind a pointer: a block by value is thousands of bytes, and a thread of Swift has a stack of 512 KB. */
+const UNION = 'public indirect enum';
+
 function union(schema: Schema, def: Def): string {
   const members = unionMembers(schema, def.node).map(([tag, type]) => ({ tag, name: caseName(tag), type }));
   const each = (f: (m: { tag: string; name: string; type: string }) => string): string =>
     members.map((m) => `    ${f(m)}\n`).join('');
   return [
-    `${doc(def.node)}public enum ${def.name}: ${CONFORMS} {\n`,
+    `${doc(def.node)}${UNION} ${def.name}: ${CONFORMS} {\n`,
     members.map((m) => `  case ${m.name}(${m.type})\n`).join(''),
     def.closed ? '' : '  case unknown(String, JSONValue)\n',
     `\n  public init(from decoder: any Decoder) throws {\n    let tag = try decoder.tag(${quote(unionTag(schema, def.node) ?? '')})\n    switch tag {\n`,
@@ -247,7 +250,7 @@ function either(def: Def): string {
     .map((type) => ({ type, name: PLAIN_CASES[type] ?? id(type.replace(/^./, (c) => c.toLowerCase())) }))
     .sort((a, b) => ((order.indexOf(a.type) + 9) % 9) - ((order.indexOf(b.type) + 9) % 9));
   return [
-    `${doc(def.node)}public enum ${def.name}: ${CONFORMS} {\n`,
+    `${doc(def.node)}${UNION} ${def.name}: ${CONFORMS} {\n`,
     ...members.map((m) => `  case ${m.name}(${m.type})\n`),
     '  case unknown(JSONValue)\n\n',
     '  public init(from decoder: any Decoder) throws {\n    let value = try decoder.singleValueContainer()\n',

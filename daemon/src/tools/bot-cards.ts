@@ -1,4 +1,4 @@
-import type { CardKind, Json, Labels } from '@xinu/proto';
+import type { CardKind, Json, Labels, TableCard } from '@xinu/proto';
 import * as validators from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
@@ -37,15 +37,22 @@ export function botCards(o: {
   labels: () => Labels;
   commit: (fn: (t: Tx) => void) => void;
   made?: (id: string) => void;
+  /** Puts links in the place of the marks of sources. */
+  cite?: (text: string) => string;
 }): BotCards {
   const checked = (kind: CardKind, body: Json): CardContent => {
     const check = Object.hasOwn(CHECKS, kind) ? CHECKS[kind] : later.get(kind);
     if (!check) throw new XinuError('invalid_argument', 'a tool makes no card of this kind');
     if (!check(body)) throw new XinuError('invalid_argument', `this is not the body of a ${kind} card`);
-    return { kind, body } as unknown as CardContent;
+    return {
+      kind,
+      body: kind === 'table' ? cited(body as unknown as TableCard) : body,
+    } as unknown as CardContent;
   };
   const made = (t: Tx, body: CardBody, labels: Labels): MadeBody =>
     typeof body === 'function' ? body(t, labels) : { body };
+  const cited = (t: TableCard): TableCard =>
+    o.cite === undefined ? t : { ...t, rows: t.rows.map((row) => row.map(o.cite ?? String)) };
   return {
     create(kind, body) {
       // Whatever can be refused without a transaction is.

@@ -31,6 +31,8 @@ public final class KitModel {
   private(set) var openForms: Set<BlockId> = []
   private var shuffles = 0
   private var unnamed: Set<BlockId> = []
+  /// The owner's date, "2027-03-11". Until a screen says it, days stand as the host counted them.
+  private var today: String?
   /// A card that the engine writes itself, such as the progress of its work. It may ask for the owner on black.
   private let isOfEngine: Bool
 
@@ -64,6 +66,13 @@ public final class KitModel {
     guard state != self.state else { return }
     self.state = state
     if named(state) != named { work() }
+  }
+
+  /// Days until a date are counted anew on each day that a view is looked at.
+  func look(on today: String) {
+    guard today != self.today else { return }
+    self.today = today
+    if sent.countsDays { work() }
   }
 
   func set(_ control: BlockId, to value: JSONValue) {
@@ -116,7 +125,7 @@ public final class KitModel {
       return .calendar(calendar)
     }
     // Parts without a drawing become words last, as other parts may count their rows.
-    self.view = Rules.derive(view, state: named).view.inPlainWords
+    self.view = Rules.derive(view, state: named, today: today).view.inPlainWords
     ruling = self.view.standing(named)
     main = findMain()
   }

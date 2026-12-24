@@ -17,6 +17,14 @@ enum KitWords {
   static func days(_ count: Int) -> String {
     count == 1 ? String(localized: "1 day") : String(localized: "\(count) days")
   }
+  /// The unit beside a number of days, where the number stands alone.
+  static func dayUnit(_ count: Int) -> String {
+    count == 1 ? String(localized: "day") : String(localized: "days")
+  }
+  static func daysAgo(_ count: Int) -> String {
+    count == 1 ? String(localized: "day ago") : String(localized: "days ago")
+  }
+  static func read(_ time: String) -> String { String(localized: "read \(time)") }
   static func left(_ time: String) -> String { String(localized: "\(time) left") }
   static var nothingKnown: String { String(localized: "not known") }
   static var over: String { String(localized: "Over") }

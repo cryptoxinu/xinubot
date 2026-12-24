@@ -1,7 +1,9 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import views from '@xinu/proto/views.json' with { type: 'json' };
+import { FIELD_ALIASES, KIND_ALIASES, LOOK, plainName } from './aliases.ts';
+import { holds } from './numbers.ts';
 import type { Report } from './report.ts';
-import { cleaned } from './words.ts';
+import { cleaned, shortened } from './words.ts';
 
 /** One node of `proto/schema/views.json`, as far as it is read here. */
 export interface Node {
@@ -67,40 +69,8 @@ export const OFFERED: readonly string[] = [...KINDS.keys()].filter((k) => k !== 
 export const isObject = (v: unknown): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Words other kits use for a kind, for the hint of a fault. */
-const OTHER_NAMES: Record<string, string> = {
-  ...{ metric: 'stat', kpi: 'stat', number: 'stat', meter: 'stat', ring: 'stat', countdown: 'stat' },
-  ...{ markdown: 'text', paragraph: 'text', heading: 'section', header: 'section', note: 'text' },
-  ...{ image: 'media', picture: 'media', gallery: 'media', graph: 'chart', bar: 'chart', line: 'chart' },
-  ...{ checklist: 'list', todo: 'list', rows: 'list', grid: 'table', kanban: 'board', schedule: 'timeline' },
-  ...{
-    input: 'field',
-    select: 'picker',
-    dropdown: 'picker',
-    chips: 'choice',
-    quiz: 'choice',
-    group: 'section',
-  },
-  ...{ row: 'columns', carousel: 'strip', bracket: 'tree', floorplan: 'drawing', warning: 'text' },
-};
-
-/** Words of other kits for a field of a block. */
-const OTHER_FIELDS: Record<string, string[]> = {
-  ...{ name: ['title', 'label'], heading: ['title'], label: ['title'], title: ['label'], text: ['title'] },
-  ...{ content: ['text'], body: ['text'], description: ['detail', 'note'], subtitle: ['detail', 'note'] },
-  ...{ items: ['rows', 'events', 'options'], data: ['rows', 'series'], labels: ['x'], entries: ['rows'] },
-  ...{ value: ['end', 'values'], amount: ['end', 'value'], right: ['end'], checked: ['done'], time: ['at'] },
-  ...{ start: ['at', 'from'], date: ['at', 'day'], stop: ['until'], images: ['pictures'], id: ['key'] },
-  ...{ highlight: ['pick'], selected: ['value', 'pick'], children: ['blocks'], legend: ['means'] },
-};
-
-const LOOK =
-  /^(colou?rs?|fonts?|size|width|height|padding|margin|align(ment)?|style|styles|icon|background|theme|layout|position|bold|italic|weight|css|class(name)?|html|x|y)$/i;
-
-const plainName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-
 /** How many letters two words differ in, up to 3. */
-function distance(a: string, b: string): number {
+export function distance(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2 || a.length > 60) return 3;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (const [i, x] of [...a].entries()) {
@@ -152,13 +122,6 @@ const NAMES = new Set([
   'blob',
 ]);
 
-export function shortened(text: string, max: number): string {
-  const cut = text.slice(0, max - 1);
-  const word = cut.lastIndexOf(' ');
-  // Never half of a character that is two units long.
-  return `${(word > max / 2 ? cut.slice(0, word) : cut).replace(/[\ud800-\udbff]$/, '').trimEnd()}…`;
-}
-
 const kindOf = (v: Json): string =>
   v === null ? 'nothing' : Array.isArray(v) ? 'a list' : isObject(v) ? 'an object' : `a ${typeof v}`;
 const KIND_WORDS: Record<string, string> = {
@@ -198,12 +161,14 @@ const wrong = (n: Node, value: Json, path: string, report: Report): undefined =>
     `it is ${kindOf(value)} and must be ${KIND_WORDS[n.type ?? ''] ?? n.type ?? ''}`,
   );
 
+const TOO_LARGE = 'a number may have a size of up to 1,000,000,000,000,000';
 function readNumber(n: Node, value: Json, path: string, report: Report): number | undefined {
   let read = value;
   if (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value.trim()))
     read = report.mended(path, 'read_as', Number(value));
   if (typeof read !== 'number' || (n.type === 'integer' && !Number.isSafeInteger(read)))
     return wrong(n, value, path, report);
+  if (!holds(read)) return report.fault(path, 'too_large', TOO_LARGE);
   const { minimum = -Infinity, maximum = Infinity } = n;
   if (read >= minimum && read <= maximum) return read;
   const limit = read < minimum ? `at least ${minimum}` : `at most ${maximum}`;
@@ -269,6 +234,7 @@ function readEither(members: Node[], value: Json, path: string, report: Report):
 function readFree(value: Json, path: string, report: Report): JsonObject | undefined {
   if (!isObject(value)) return wrong({ type: 'object' }, value, path, report);
   const read = Object.entries(value).map(([k, v]): [string, Json | undefined] => {
+    if (typeof v === 'number' && !holds(v)) return [k, report.fault(at(path, k), 'too_large', TOO_LARGE)];
     if (v === null || typeof v === 'number' || typeof v === 'boolean') return [k, v];
     if (typeof v === 'string')
       return [k, readText({ type: 'string', maxLength: 2000 }, v, at(path, k), report)];
@@ -288,7 +254,7 @@ function readBlock(value: Json, path: string, report: Report): Json | undefined 
     return report.fault(at(path, 'text'), 'too_long', `a warning is never cut; say it in ${most} characters`);
   if (name !== undefined) return readObject(nodeOf(name), value, path, report);
   const word = typeof type === 'string' ? type.slice(0, 40) : '';
-  const near = OTHER_NAMES[plainName(word)] ?? nearest(word, OFFERED);
+  const near = KIND_ALIASES[plainName(word)]?.type ?? nearest(word, OFFERED);
   const hint = near === undefined ? '' : ` Did you mean ${near}?`;
   const says =
     word === '' ? 'a block needs a `type`' : `there is no block of the type ${JSON.stringify(word)}`;
@@ -338,7 +304,7 @@ function unknownField(key: string, known: string[], value: JsonObject, path: str
     );
     return;
   }
-  const near = nearest(word, free) ?? OTHER_FIELDS[plainName(word)]?.find((k) => free.includes(k));
+  const near = nearest(word, free) ?? FIELD_ALIASES[plainName(word)]?.find((k) => free.includes(k));
   const hint = near === undefined ? '' : ` Did you mean ${near}?`;
   report.fault(
     at(path, word),

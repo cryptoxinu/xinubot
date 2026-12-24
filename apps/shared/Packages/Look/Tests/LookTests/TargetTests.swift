@@ -39,7 +39,9 @@ import Testing
       word.target(least: 44)
       Text(verbatim: "Beside it")
     }
-    #expect(size(line) == size(held))
+    // The window takes whole pixels, and a sum of parts may be a hair above one.
+    #expect(size(line).width == size(held).width)
+    #expect(abs(size(line).height - size(held).height) < 0.5)
     #expect(size(word.environment(\.targetSide, 44)).width == size(word).width)
   }
 

@@ -223,6 +223,12 @@ test('migrate.views: an installation that had cards keeps every one of them, and
   const old = tempStore(t, { migrations: shipped.slice(0, views) });
   const threadId = old.thread();
   const cards = 'SELECT * FROM cards ORDER BY rowid';
+  // Whoever writes a table anew takes along what an earlier migration has given it.
+  const around = (db: DatabaseSync): unknown[] =>
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE tbl_name = 'cards' AND name NOT LIKE 'sqlite_%'")
+      .all()
+      .map((r) => r['name']);
   const add = (db: DatabaseSync, kind: string, state: string, runId: string | null): string => {
     const id = old.newId('crd');
     db.prepare(
@@ -241,7 +247,13 @@ test('migrate.views: an installation that had cards keeps every one of them, and
       .map((c) => ({ ...c }));
   });
   assert.equal(before.length, 2);
+  const named = old.raw(around);
   tempStore(t, { dir: old.dir }).raw((db) => {
+    const now = around(db);
+    assert.deepEqual(
+      named.filter((n) => !now.includes(n)),
+      [],
+    );
     assert.deepEqual(
       db
         .prepare(cards)

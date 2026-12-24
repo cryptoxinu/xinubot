@@ -109,6 +109,8 @@ extension Rules {
       guard case .worked(let worked)? = value else { return }
       ask(worked.where)
       if let block = worked.of?.block { named.insert(block) }
+      named.formUnion(worked.standsOn)
+      for case .part(let part)? in [worked.a, worked.b] { ask(part.where) }
     }
     read(view.aside)
     for block in view.blocks {
@@ -136,6 +138,15 @@ extension Rules {
       }
     }
     return Set(free.map(\.id)).subtracting(named)
+  }
+}
+
+extension KitView {
+  /// Whether some value of it is another one tomorrow.
+  var countsDays: Bool {
+    ([aside] + blocks.flatMap(\.values)).contains { value in
+      if case .worked(let worked)? = value { worked.rule == .until } else { false }
+    }
   }
 }
 

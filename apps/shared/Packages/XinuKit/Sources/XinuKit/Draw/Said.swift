@@ -43,8 +43,18 @@ extension Value {
       }
       return Rules.say(self, unit: unit ?? "", clock.hand)
     }
+    if case .worked(let worked) = self, let days = worked.days(clock) {
+      return [days.number, days.unit].compactMap(\.self).joined(separator: " ")
+    }
     if let number { return clock.amount(number, unit: ownUnit ?? unit) }
     return words(unit: unit, clock)
+  }
+
+  /// "1 not known": how many rows the number does not hold.
+  var notKnown: String? {
+    guard case .worked(let worked) = self, let missing = worked.missing, missing > 0
+    else { return nil }
+    return KitWords.notKnown(missing)
   }
 
   var number: Double? {
@@ -67,6 +77,17 @@ extension Value {
 }
 
 extension Worked {
+  /// "12" and "days", "Today", "3" and "days ago". Words of the bot, such as "days to go", stand while there are some.
+  func days(_ clock: Clock) -> (number: String, unit: String?)? {
+    guard rule == .until, case .number(let left) = result else { return nil }
+    let count = Rules.whole(abs(left))
+    if count == 0 { return (KitWords.today, nil) }
+    let unit =
+      left < 0
+      ? KitWords.daysAgo(count) : count == 1 ? KitWords.dayUnit(1) : unit ?? KitWords.dayUnit(count)
+    return (clock.number(Double(count)), unit)
+  }
+
   func words(unit: String?, _ clock: Clock) -> String? {
     switch result {
     case .number(let number): clock.number(number, unit: self.unit ?? unit)

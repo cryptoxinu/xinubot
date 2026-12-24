@@ -43,7 +43,10 @@ export function withSources(view: View, bad: ReadonlySet<string>, ctx: CheckCont
   const sources = all.filter((s) => !closed.has(s.id));
   const now: View = { ...rest, blocks, ...(sources.length === 0 ? {} : { sources }) };
   const waiting = (view.actions ?? []).filter(
-    (a) => closed.has(a.does.record?.source ?? '') && !bad.has(a.id),
+    // Nothing declares a step of a bot yet (L41), so one that names it goes the same way as a source that nobody holds.
+    (a) =>
+      (closed.has(a.does.record?.source ?? '') || (ctx.by === 'bot' && a.does.step !== undefined)) &&
+      !bad.has(a.id),
   );
   if (waiting.length === 0) return now;
   const ids = new Set(waiting.map((a) => a.id));

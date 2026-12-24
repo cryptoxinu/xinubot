@@ -3,14 +3,20 @@ import { overLimit } from '@xinu/proto/validator';
 import { validateView } from '@xinu/proto/validators';
 import { Agreement, checkCopies, checkShares, countedByCode, withRange, withoutTotalRows } from './agree.ts';
 import { accepted } from './accept.ts';
+import { withAge } from './ages.ts';
+import { checkChanges, inOrder } from './charts.ts';
 import { composed, cutToLimits, leftOutText, shown, without, withoutActions } from './compose.ts';
 import { type DeriveFault, derive } from './derive.ts';
+import { standsOn } from './operands.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
+import { type LeftOut, NO_TITLE, Salvage, withoutNumbers } from './salvage.ts';
+import { checkSliders } from './readers.ts';
 import { type Fault, type Mend, Report, blockOf } from './report.ts';
 import { type Row, isWorked, omit } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
-import { isAge, isFaultTalk, withoutCodeTalk } from './words.ts';
+import { checkUnits } from './sums.ts';
+import { withoutCodeTalk } from './words.ts';
 
 export interface CheckContext {
   id: string;
@@ -21,6 +27,8 @@ export interface CheckContext {
   /** The time the view was made, and the day it is where the owner is. */
   now: number;
   today: string;
+  /** The name of the time zone that the owner is in. */
+  zone: string;
   /** Made in a run that read outside text. */
   untrusted: boolean;
   /** The rows of a source, or null where no lane has registered it. */
@@ -42,6 +50,8 @@ export interface ViewCheck {
   /** As it is stored: with the parts that no app draws yet. */
   whole?: View;
   mended: Mend[];
+  /** Where the bot typed what code could have worked out. It is right, and stands. */
+  typed?: string[];
   leftOut: BlockId[];
   /** For the bot and the record of the run, never for a screen. */
   faults: Fault[];
@@ -72,35 +82,49 @@ export function checkView(raw: unknown, ctx: CheckContext): ViewCheck {
   };
 }
 
-function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
-  const first = pass(raw, ctx, { blocks: new Map(), head: new Set() });
-  const { faults } = first.report;
-  if (faults.length === 0 && first.view !== null)
-    return done(first.view, first.report.mends, [], first.kinds);
-  if (!ctx.last) return { ok: false, mended: first.report.mends, leftOut: [], faults, kinds: first.kinds };
+/** So many rounds of taking out what is wrong: each round lets the next checks see what stood behind it. */
+const MOST_ROUNDS = 40;
 
-  // Leaving one part out may take the rows from another, so it is done until nothing is at fault.
-  const out: LeftOut = { blocks: new Map(), head: new Set() };
-  let now = first;
-  while (now.report.faults.length > 0) {
-    const paths = now.report.faults.map((f) => f.path);
-    const blocks = paths.flatMap((p) => blockOf(p) ?? []).filter((id) => !out.blocks.has(id));
-    const head = paths.filter((p) => blockOf(p) === null).map(headOf);
-    const fresh = blocks.length > 0 || head.some((h) => !out.head.has(h));
-    if (!fresh || head.includes('') || head.includes('blocks') || blocks.includes(now.lead ?? '')) {
-      const view = plainAnswer(now, ctx);
-      return { ...done(view, first.report.mends, [...now.kinds.keys()], first.kinds), faults };
-    }
-    for (const h of head) out.head.add(h);
-    for (const id of blocks)
-      out.blocks.set(id, {
-        ...{ type: 'left_out', id, was: wasOf(now, id), why: 'fault' },
-        text: leftOutText(titleAt(now, id), 'fault', ctx.bot.name),
-      });
-    now = pass(raw, ctx, out);
+function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
+  const { sent, report } = acceptedOnce(raw, ctx);
+  if (sent === undefined) {
+    const nothing: Pass = { view: null, report, kinds: new Map(), titles: new Map(), lead: undefined };
+    if (!ctx.last) return { ok: false, mended: [], leftOut: [], faults: report.faults, kinds: new Map() };
+    return { ...done(plainAnswer(nothing, ctx), [], ['answer'], new Map(), []), faults: report.faults };
   }
-  if (now.view === null) throw new Error('a view without a fault has a body');
-  return { ...done(now.view, now.report.mends, [...out.blocks.keys()], first.kinds), faults };
+  const { mends } = report;
+  const first = pass(sent, ctx, { blocks: new Map(), head: new Set() });
+  if (first.report.count === 0 && first.view !== null)
+    return done(first.view, [...mends, ...first.report.mends], [], first.kinds, first.report.typedAt);
+
+  // One fault may hide another. They are found by taking out the first, whether the bot is told or code goes on.
+  const salvage = new Salvage(sent, ctx.bot.name);
+  const faults = [...first.report.faults];
+  let now = first;
+  let stands = true;
+  for (let i = 0; i < MOST_ROUNDS && stands && now.report.count > 0; i++) {
+    stands = salvage.mend(now.report.faults);
+    if (!stands) break;
+    now = pass(structuredClone(salvage.sent), ctx, salvage.out);
+    const known = new Set(faults.map((f) => `${f.path} ${f.code}`));
+    faults.push(...now.report.faults.filter((f) => !known.has(`${f.path} ${f.code}`) && !salvage.caused(f)));
+  }
+  const { kinds } = first;
+  if (!ctx.last) return { ok: false, mended: [...mends, ...first.report.mends], leftOut: [], faults, kinds };
+  if (!stands || now.report.count > 0 || now.view === null)
+    return { ...done(plainAnswer(now, ctx), mends, [...now.kinds.keys()], kinds, []), faults };
+  const mended = [...mends, ...now.report.mends];
+  return { ...done(now.view, mended, [...salvage.out.blocks.keys()], kinds, now.report.typedAt), faults };
+}
+
+/** The view as it was meant: it is read once, and every check looks at that. */
+function acceptedOnce(raw: unknown, ctx: CheckContext): { sent: JsonObject | undefined; report: Report } {
+  const report = new Report();
+  if (overLimit(raw) !== null || Buffer.byteLength(JSON.stringify(raw) ?? '') > MAX_VIEW_BYTES) {
+    report.fault('', 'too_big', `a view may have ${MAX_VIEW_BYTES / 1024} KB and few levels`);
+    return { sent: undefined, report };
+  }
+  return { sent: accepted(raw as Json, { id: ctx.id, rev: ctx.rev }, report), report };
 }
 
 /** A kind that there is, and never whatever stood in its place. */
@@ -115,37 +139,23 @@ const titleAt = (p: Pass, id: string): string | undefined =>
     ? undefined
     : p.titles.get(id);
 
-/** What a second try goes without: blocks by id, and fields and actions of the view itself. */
-interface LeftOut {
-  blocks: Map<string, LeftOutBlock>;
-  head: Set<string>;
-}
-/** "actions.pay.label" is the action, "sources[0].name" the field `sources`. */
-const headOf = (path: string): string =>
-  /^actions\.[^.[]+/.exec(path)?.[0] ?? /^[^.[]*/.exec(path)?.[0] ?? '';
-
 const done = (
   whole: View,
   mended: Mend[],
   leftOut: string[],
   kinds: ReadonlyMap<string, string>,
-): ViewCheck => ({ ok: true, whole, mended, leftOut, faults: [], kinds });
+  typed: string[],
+): ViewCheck => ({ ok: true, whole, mended, typed, leftOut, faults: [], kinds });
 
-function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
+function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   const report = new Report();
   const kinds = new Map<string, string>();
   const titles = new Map<string, string>();
   const whole: Pass = { view: null, report, kinds, titles, lead: undefined };
-  if (overLimit(raw) !== null || Buffer.byteLength(JSON.stringify(raw) ?? '') > MAX_VIEW_BYTES) {
-    report.fault('', 'too_big', `a view may have ${MAX_VIEW_BYTES / 1024} KB and few levels`);
-    return whole;
-  }
-  const sent = accepted(raw as Json, { id: ctx.id, rev: ctx.rev }, report);
-  if (sent === undefined) return whole;
   const lead = typeof sent['lead'] === 'string' ? sent['lead'] : undefined;
   const blocks = readBlocks(sent, out, ctx, report, kinds, titles);
   const actions = readActions(sent, out, report);
-  const head = readHead(sent, out, report);
+  const head = readHead(sent, report);
   if (blocks === undefined) return { ...whole, lead };
 
   const bad = new Set([...kinds.keys()].filter((id) => !blocks.good.some((b) => b.id === id)));
@@ -158,22 +168,27 @@ function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
   if (blocks.gone.size > 0) view = without(view, blocks.gone);
   if (actions.gone.size > 0) view = withoutActions(view, actions.gone);
   view = checkReferences(view, { blocks: bad, actions: actions.bad }, report);
-  checkLabels(view, ctx, report);
+  view = checkLabels(view, ctx, report);
+  checkSliders(view, bad, report);
   view = withPictures(view, ctx, report);
   view = withSources(view, bad, ctx, report);
   if (ctx.by === 'bot') view = inOwnWords(view, report);
+  view = withAge(view, ctx, report);
   view = withForms(view, ctx, report);
   view = withoutTotalRows(view, report);
+  view = inOrder(view, report);
   view = countedByCode(view, report);
-  const derived = derive(view);
+  const derived = derive(view, {}, ctx.today);
   for (const f of derived.faults) explain(f, view, bad, report);
-  noteMarks(view, derived.view, report);
+  checkUnits(view, ctx.today, report);
+  checkDots(view, derived.view, report);
   view = cutToLimits(derived.view, report);
   checkShape(view, report);
   if (ctx.by === 'bot') {
     view = agreed(view, report);
     checkShares(view, report);
     checkCopies(view, report);
+    checkChanges(view, report);
   }
   const leads = view.lead ?? composed(view, ctx, new Report()).lead;
   if (report.count > 0) return { view, report, kinds, titles, lead: leads };
@@ -208,17 +223,21 @@ function withPictures(view: View, ctx: CheckContext, report: Report): View {
   return { ...view, blocks };
 }
 
-/** A dot that the bot set on a day without a row is gone, and that is said in the record. */
-function noteMarks(sent: View, now: View, report: Report): void {
+/** A dot that the bot set on a day without a row is gone, which the record says; a shade needs a field that rows have. */
+function checkDots(sent: View, now: View, report: Report): void {
   for (const [i, b] of sent.blocks.entries()) {
     const after = now.blocks[i];
-    if (b.type !== 'calendar' || after?.type !== 'calendar' || b.marks === undefined) continue;
-    if ([...b.marks].sort().join() !== (after.marks ?? []).join())
+    if (b.type !== 'calendar' || after?.type !== 'calendar') continue;
+    if (b.field !== undefined && (after.marks ?? []).length > 0 && (after.values ?? []).length === 0)
+      report.fault(
+        `blocks.${b.id}.field`,
+        'no_such_field',
+        `no row of ${JSON.stringify(b.rows ?? '')} has an amount in ${JSON.stringify(b.field)}`,
+      );
+    if (b.marks !== undefined && [...b.marks].sort().join() !== (after.marks ?? []).join())
       report.mended(`blocks.${b.id}.marks`, 'marks', null);
   }
 }
-
-const NO_TITLE = 'An answer';
 
 /** Reads each block by itself, so that one at fault leaves the others whole. */
 function readBlocks(
@@ -241,6 +260,11 @@ function readBlocks(
     const stands = type === 'left_out' ? ctx.out?.get(id) : undefined;
     if (stands !== undefined) {
       good.push(stands);
+      continue;
+    }
+    const own = out.blocks.get(id);
+    if (type === 'left_out' && own !== undefined) {
+      good.push(own);
       continue;
     }
     if (type === 'left_out' && ctx.by === 'bot') {
@@ -295,36 +319,25 @@ function readActions(
 const BODY = ['blocks', 'lead', 'actions'];
 
 /** The view without its blocks and actions. */
-function readHead(sent: JsonObject, out: LeftOut, report: Report): JsonObject | undefined {
+function readHead(sent: JsonObject, report: Report): JsonObject | undefined {
   const node = nodeOf('View');
   const own = <T>(o: Record<string, T>): Record<string, T> =>
     Object.fromEntries(Object.entries(o).filter(([k]) => !BODY.includes(k)));
-  const head: JsonObject = Object.fromEntries(
-    Object.entries(own(sent)).filter(([k]) => k === 'title' || !out.head.has(k)),
-  );
-  if (out.head.has('title')) head['title'] = withoutNumbers(head['title']);
+  const head: JsonObject = own(sent);
   const required = (node.required ?? []).filter((k) => !BODY.includes(k));
   return readAs({ ...node, properties: own(node.properties ?? {}), required }, head, '', report) as
     JsonObject | undefined;
-}
-
-/** "Four heat pumps" is "Heat pumps" when four is not what the rows make. */
-function withoutNumbers(title: Json | undefined): string {
-  if (typeof title !== 'string' || isFaultTalk(title)) return NO_TITLE;
-  const rest = title
-    .replace(
-      /(?<![\p{L}\p{N}])(\d[\d.,]*\s?%?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\p{L}\p{N}])/giu,
-      '',
-    )
-    .replace(/\s+/g, ' ')
-    .trim();
-  return rest.length < 3 ? NO_TITLE : rest.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }
 
 const SAYS: Record<DeriveFault, string> = {
   no_such_rows:
     'it names a block that has no rows; `of` is the id of a list, table, timeline, calendar or chart',
   no_such_field: 'no row has that field; `of.field` is a cell of the rows',
+  no_such_value:
+    'each side is a number, an amount such as "1200 EUR", a date, the id of a stat, slider, stepper or picker, a cell as "block.row.field", or a rule such as {"rule":"sum","of":"block.field"}',
+  unclear_number: '"1.450" may be 1450 or 1.45; send the bare number, 1450',
+  too_large: 'a number may have a size of up to 1,000,000,000,000,000',
+  no_dates: 'code cannot tell which row came first; give each row `at` with its date, 2027-03-11',
   no_numbers: 'the field holds no numbers in those rows; put the bare number into the cells',
   mixed_units: 'the rows have two units; count each unit by itself with `where`',
   mixed_zones: 'some times have a zone and some have none; write them all the same way',
@@ -339,15 +352,25 @@ function explain(
 ): void {
   const [, at, rest = ''] = /^blocks\[(\d+)\](.*)$/.exec(f.path) ?? [];
   const block = at === undefined ? undefined : view.blocks[Number(at)];
-  const path = block === undefined ? f.path : `blocks.${block.id}${rest}`;
-  const value = path.endsWith('.of') ? valueAt(view, block, rest.slice(1, -3)) : undefined;
+  // The foot of a table is written by code: what it cannot add up is named in `total`.
+  const own = rest.replace(/^\.foot\[\d+\]\.of$/, '.total');
+  const path = block === undefined ? f.path : `blocks.${block.id}${own}`;
+  const [, key = '', side] = /^(.*)\.(of|a|b)$/.exec(rest.replace(/^\./, '')) ?? [];
+  const value = side === undefined || own === '.total' ? undefined : valueAt(view, block, key);
   const id = isWorked(value) ? value.of?.block : undefined;
+  // That a side is missing is said already.
+  if (isWorked(value) && (side === 'a' || side === 'b') && value[side] === undefined) return;
   // The rows it counts are at fault themselves, and that is said there.
-  if (id !== undefined && bad.has(id)) return;
+  if (isWorked(value) && [id, ...standsOn(value)].some((x) => x !== undefined && bad.has(x))) return;
   const from = view.blocks.find((b) => b.id === id);
   const fields = from === undefined ? [] : fieldsOf(from);
   const has = f.code === 'no_such_field' && fields.length > 0 ? `: ${fields.join(', ')}` : '';
-  report.fault(path, f.code, SAYS[f.code] + has);
+  const field = isWorked(value) ? value.of?.field : undefined;
+  const named = f.code === 'no_such_field' && field !== undefined;
+  const says = named
+    ? `no row has ${JSON.stringify(field)}; \`of.field\` is a cell of the rows`
+    : SAYS[f.code];
+  report.fault(path, f.code, says + has);
 }
 
 function valueAt(view: View, block: Block | undefined, path: string): Value | undefined {
@@ -362,45 +385,42 @@ function fieldsOf(b: Block): string[] {
   return [...new Set(rows.flatMap((r) => Object.keys(r.cells ?? {})))].slice(0, 12);
 }
 
-/** Takes out what only code may say: how old a view is, and that a part of it is at fault (rules 10 and 14). */
+/** Takes out what only code may say: that a part of the view is at fault (rule 10). */
 function inOwnWords(view: View, report: Report): View {
   const gone = new Set<string>();
-  const kept = <T>(v: T, path: string, head = false): T | undefined => {
-    if (typeof v !== 'string') return v;
-    if (isAge(v, head)) return report.mended(path, 'age', undefined);
-    return isFaultTalk(v) ? report.mended(path, 'fault_talk', undefined) : v;
+  /** The same object with the texts under these names cleaned, or itself where nothing had to go. */
+  const cleaned = <T extends object>(o: T, keys: readonly string[], path: string): T => {
+    const out = { ...o } as Record<string, unknown>;
+    let same = true;
+    for (const key of keys) {
+      const v = out[key];
+      const own = typeof v === 'string' ? withoutCodeTalk(v) : v;
+      if (own === v) continue;
+      report.mended(`${path}.${key}`, 'fault_talk', (same = false));
+      if (own === '') delete out[key];
+      else out[key] = own;
+    }
+    return same ? o : (out as T);
   };
   const blocks = view.blocks.map((b): Block => {
     const path = `blocks.${b.id}`;
     if (b.type === 'text') {
+      const said = [b.strong ?? '', b.text].join('\n');
+      if (withoutCodeTalk(said) === said) return b;
+      const own = cleaned(b, ['strong'], path);
       const text = withoutCodeTalk(b.text);
-      const strong = b.strong === undefined ? '' : withoutCodeTalk(b.strong);
-      if (text === b.text && strong === (b.strong ?? '')) return b;
-      report.mended(path, 'fault_talk', null);
-      if (text === '' && strong === '') gone.add(b.id);
-      return {
-        ...omit(b, 'strong'),
-        text: text === '' ? strong : text,
-        ...(strong === '' || text === '' ? {} : { strong }),
-      };
+      if (text !== b.text) report.mended(`${path}.text`, 'fault_talk', null);
+      if (text !== '') return { ...own, text };
+      if (own.strong === undefined) gone.add(b.id);
+      return { ...omit(own, 'strong'), text: own.strong ?? b.text };
     }
-    const out: Record<string, unknown> = { ...b };
-    for (const key of ['aside', 'note', 'more', 'means']) {
-      if (kept(out[key], `${path}.${key}`) === undefined) delete out[key];
-    }
-    if (b.type === 'list')
-      out['rows'] = b.rows.map((r, i) => {
-        const at = `${path}.rows[${i}]`;
-        const own = Object.entries(r).filter(
-          ([k, v]) => !(k === 'detail' || k === 'endNote') || kept(v, `${at}.${k}`) !== undefined,
-        );
-        return own.length === Object.keys(r).length ? r : Object.fromEntries(own);
-      });
-    return out as unknown as Block;
+    const own = cleaned(b, ['aside', 'note', 'more', 'means'], path);
+    if (own.type !== 'list') return own;
+    const rows = own.rows.map((r, i) => cleaned(r, ['detail', 'endNote'], `${path}.rows[${i}]`));
+    return { ...own, rows };
   });
-  const { aside, ...rest } = view;
-  const own = kept(aside, 'aside', true);
-  const now = { ...rest, blocks, ...(own === undefined ? {} : { aside: own }) };
+  const own = cleaned(view, ['aside'], '');
+  const now = { ...own, blocks };
   return gone.size === 0 || gone.size === blocks.length ? now : without(now, gone);
 }
 
@@ -410,6 +430,7 @@ function agreed(view: View, report: Report): View {
   const say = <T>(v: T, path: string): T =>
     typeof v === 'string' ? (rows.text(withRange(v, view, path, report), path, report) as T) : v;
   const blocks = view.blocks.map((b): Block => {
+    if (b.type === 'stat') rows.stat(b.id, `blocks.${b.id}.value`, report);
     const out: Record<string, unknown> = { ...b };
     const keys = b.type === 'text' ? ['strong', 'text'] : ['title', 'aside', 'label', 'note', 'means'];
     for (const key of keys) if (key in out) out[key] = say(out[key], `blocks.${b.id}.${key}`);
@@ -435,7 +456,8 @@ function plainAnswer(now: Pass, ctx: CheckContext): View {
   const { by } = ctx;
   for (const extra of table === undefined ? [] : [[table]]) {
     const none: LeftOut = { blocks: new Map(), head: new Set() };
-    const again = pass({ title, blocks: [text, ...extra] }, { ...ctx, by: 'engine' }, none);
+    const sent = { v: 1, id: ctx.id, rev: ctx.rev, title, blocks: [text, ...extra] } as unknown as JsonObject;
+    const again = pass(sent, { ...ctx, by: 'engine' }, none);
     if (again.report.count === 0 && again.view !== null)
       return composed(again.view, { ...ctx, by }, new Report());
   }

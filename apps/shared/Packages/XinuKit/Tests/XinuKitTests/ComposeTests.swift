@@ -11,7 +11,7 @@ import XinuProtocol
   static let sizes: [DynamicTypeSize] = [.xSmall, .large, .xxxLarge, .accessibility5]
 
   @Test func allThirteenAreHere() {
-    #expect(Drawn.all.count == 16)
+    #expect(Drawn.all.count == 17)
   }
 
   /// What is said whole is laid out at its own width, so a part that did not fit would make the view wider.

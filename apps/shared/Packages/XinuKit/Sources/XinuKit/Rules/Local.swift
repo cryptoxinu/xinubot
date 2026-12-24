@@ -51,7 +51,8 @@ extension Rules {
       let last = Moment(x.last), last.day != nil
     else { return 0 }
     let from =
-      last.instant - count * (["d": 1, "w": 7, "m": 30, "y": 365][String(found.2)] ?? 0) * 1440
+      last.instant - min(count, 1_000_000)
+      * (["d": 1, "w": 7, "m": 30, "y": 365][String(found.2)] ?? 0) * 1440
     return x.firstIndex { Moment($0).map { $0.instant >= from } ?? false } ?? 0
   }
 

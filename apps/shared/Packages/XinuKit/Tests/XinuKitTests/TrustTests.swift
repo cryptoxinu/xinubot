@@ -311,8 +311,7 @@ import XinuProtocol
     let model = KitModel(try view(Self.costs, sum))
     guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
     let words = TableWords(
-      table, clock, model.parts(of: .table(table), in: .page, clock),
-      totals: model.totals(of: table))
+      table, clock, model.parts(of: .table(table), in: .page, clock))
     #expect(words.sum(table.columns[1], withUnit: true) == "15.50 EUR")
     #expect(model.view.aside?.amount(clock) == "15.50 EUR")
     #expect(words.foot(isNarrow: false)?.end == "15.50 EUR")
@@ -326,8 +325,7 @@ import XinuProtocol
         Self.costs.replacing("\"cost\":3,", with: "").replacing(",\"value\":[\"food\"]", with: "")))
     guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
     let words = TableWords(
-      table, clock, model.parts(of: .table(table), in: .page, clock),
-      totals: model.totals(of: table))
+      table, clock, model.parts(of: .table(table), in: .page, clock))
     #expect(words.sum(table.columns[1], withUnit: true) == "912.50 EUR")
     #expect(words.foot(isNarrow: true)?.detail == "1 not known")
   }

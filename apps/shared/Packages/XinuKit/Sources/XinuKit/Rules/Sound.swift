@@ -5,7 +5,7 @@ import XinuProtocol
 /// app: a view is kept on the device and would end it again each time it is opened.
 extension Rules {
   /// The largest number that a view can hold, on either side of zero.
-  static let most = 1e15
+  static let most = Amount.most
   private static let mostDecimals = 6
   /// More steps than any finger can tell apart.
   private static let mostSteps = 1e6
