@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { parse } from 'yaml';
+import { readSentence, readWords } from '../../src/tasks/route/read.ts';
+
+const SETS = join(import.meta.dirname, '../../../evals/tasks-routing');
+const TASKS = [{ name: 'trip-search', title: 'Trip search' }];
+type Line = string | { say: string; after: boolean };
+const sentences = (set: string) =>
+  Object.entries(parse(readFileSync(join(SETS, `${set}.yaml`), 'utf8')) as Record<string, Line[]>).flatMap(
+    ([home, lines]) =>
+      lines.map((l) => ({ home, ...(typeof l === 'string' ? { say: l, after: false } : l) })),
+  );
+const read = (s: { say: string; after: boolean }) =>
+  readSentence(s.say, { tasks: TASKS, recent: s.after ? 'trip-search' : null });
+
+const SET_NAMES = ['sentences', 'sentences-2', 'sentences-3', 'sentences-4'];
+
+describe('route-homes', () => {
+  for (const set of SET_NAMES)
+    it(`gives at least 95 of 100 sentences of ${set} their home`, () => {
+      const all = sentences(set);
+      const wrong = all.filter((s) => (read(s).home ?? 'none') !== s.home);
+      assert.ok(wrong.length / all.length <= 0.05, wrong.map((s) => s.say).join('\n'));
+    });
+
+  it('puts no sentence that names a moment of asking into memory', () => {
+    const asking = SET_NAMES.flatMap(sentences).filter((s) => s.home === 'task');
+    assert.ok(asking.length > 100);
+    const kept = asking.filter((s) => read(s).home === 'memory').map((s) => s.say);
+    assert.deepEqual(kept, []);
+  });
+
+  it('says memory where a taste could be a rule', () => {
+    for (const say of ['I like it when hotels have a gym.', 'Whenever I travel, I like a window seat.'])
+      assert.equal(readSentence(say).home, 'memory');
+  });
+
+  it('names the task that a rule is for', () => {
+    const tasks = [...TASKS, { name: 'car-search', title: 'Car search' }];
+    const around = { tasks, recent: 'trip-search' };
+    assert.deepEqual(readSentence('In the car search, never take Rondo.', around), {
+      ...{ home: 'task_rule', sure: true, task: 'car-search' },
+    });
+    assert.equal(readSentence('Always skip basic economy.', around).task, 'trip-search');
+    assert.equal(readSentence('Never use emojis.', around).home, 'bot_rule');
+  });
+
+  it('gives each statement of a message one home, and what tells how to do a task belongs to it', () => {
+    const task =
+      'Whenever I ask for travel, look at Farefinch. Then compare the cars at Rondo. Never book anything.';
+    const words = `${task} My Hertz company code is 1884402. I like aisle seats. All of you, always answer in English.`;
+    const found = readWords(words);
+    assert.deepEqual(
+      found.map((s) => s.home),
+      ['task', 'vault', 'memory', 'all_bots_rule'],
+    );
+    assert.equal(words.slice(found[0]?.start, found[0]?.end), task);
+    found.forEach((s, n) => assert.ok(s.start >= (found[n - 1]?.end ?? 0), 'no two share a character'));
+  });
+
+  it('keeps nothing of a question, a request for once and small talk', () => {
+    assert.deepEqual(readWords("What's the weather? Find me a flight to Lisbon. Thanks!"), []);
+  });
+});

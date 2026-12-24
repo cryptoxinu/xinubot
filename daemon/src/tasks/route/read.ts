@@ -1,0 +1,316 @@
+import { sentencesOf } from '../../memory/pass/own-words.ts';
+import { recognise } from '../../vault/recognise.ts';
+import type { Home } from '../schema/types.ts';
+import * as cue from './cues.ts';
+import { spokenPlainly } from './spoken.ts';
+
+/** A task as far as a sentence can mean it. */
+export interface KnownTask {
+  name: string;
+  title: string;
+}
+/** What is known beside the sentence itself. */
+export interface Around {
+  /** The tasks of this bot. */
+  tasks?: readonly KnownTask[];
+  /** The task that ran, was taught or was changed last in this thread. */
+  recent?: string | null;
+}
+export interface Reading {
+  /** Where the sentence belongs, or null: a question, a request for once, small talk. */
+  home: Home | null;
+  /** False where the words alone do not settle it: then the model that answers decides, in the turn it runs anyway. */
+  sure: boolean;
+  /** The task that is meant, for `task_rule` and for a `task` that is there already. */
+  task?: string;
+}
+
+const NONE: Reading = { home: null, sure: true };
+const at = (home: Home, sure = true, task?: string | null): Reading => ({
+  home,
+  sure,
+  ...(task === undefined || task === null ? {} : { task }),
+});
+
+const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+/** The task whose title or name the words hold. The longest name wins. */
+export function namedTask(words: string, tasks: readonly KnownTask[]): string | null {
+  const said = spokenPlainly(words);
+  const hits = tasks.flatMap((t) =>
+    [t.title.toLowerCase(), t.name.replaceAll('-', ' '), t.name]
+      .filter(
+        (n) => n !== '' && new RegExp(`(?<![\\p{L}\\p{N}])${escaped(n)}(?![\\p{L}\\p{N}])`, 'u').test(said),
+      )
+      .map((n) => ({ name: t.name, length: n.length })),
+  );
+  return hits.sort((a, b) => b.length - a.length)[0]?.name ?? null;
+}
+
+const QUESTION =
+  /^(?:what|which|who|whose|where|how|why|do|does|did|is|are|was|were|am|has|have|will|would|could|should|can i|can we|may i|shall|was|wer|wie|wo|warum|qué|cómo|dónde|quoi|comment|où)(?![\p{L}\p{N}])/u;
+/** "Can you", "could you please": a question in form and a request in meaning. */
+const POLITE =
+  /^(?:(?:can|could|would|will) (?:you|u)(?: please)?(?: just)?|would you mind|i(?:'d| would) (?:be (?:glad|happy|grateful) if|appreciate it if) you(?: could| would)?|kannst du(?: bitte)?|könntest du(?: bitte)?|puedes|peux-tu|pourrais-tu) /u;
+/** "..., okay?" asks for nothing. */
+const TAG =
+  /,? (?:ok|okay|right|alright|please|will you|would you|got it|understood|deal|thanks|thank you)\?*$/u;
+const SEVERAL = /[,;:]|\b(?:and|then|also|plus|first|und|dann|y|et|puis)\b/u;
+/** Where the moment ends and what is to be done begins: the first comma, or the first word of doing after the opener. */
+const doesSomething = (said: string, opener: RegExpExecArray | null): boolean => {
+  const rest = opener === null ? said : said.slice(opener.index + opener[0].length);
+  return (
+    cue.DO.test(rest) ||
+    cue.DO_SOMETHING.test(rest) ||
+    cue.TOLD.test(rest) ||
+    cue.WANTS_SHOWN.test(rest) ||
+    /[,:].*\p{L}/u.test(rest)
+  );
+};
+
+/**
+ * The one call that reads a sentence of the owner (R-374). It gives the home that the words speak for, always one, and
+ * says whether it is sure of it. It calls no model and reads nothing but what it is given.
+ */
+export function readSentence(sentence: string, around: Around = {}): Reading {
+  const plain = spokenPlainly(sentence).replace(TAG, '');
+  const said = plain.replace(POLITE, '').replace(/\?+$/u, '');
+  if (said === '' || cue.TALK.test(said)) return NONE;
+  const tasks = around.tasks ?? [];
+  const named = namedTask(sentence, tasks);
+  const job = named ?? around.recent ?? null;
+  const all = cue.ALL_BOTS.test(said);
+  const asks = QUESTION.test(said) || (said.length === plain.length - 1 && plain.endsWith('?'));
+  const timed = timedReading(said);
+  const teaching = teachingReading(said, job, all, timed !== null);
+  if (teaching !== null) return teaching;
+
+  const secret = secretReading(sentence, said);
+  if (secret !== null && !(timed?.sure === true && !cue.CREDENTIAL.test(said))) return secret;
+  if (timed !== null && !asks && !(all && cue.STANDING.test(said))) return timed;
+  if (asks || (cue.WHEN_DONE.test(said) && !ALWAYS.test(said))) return NONE;
+
+  if (cue.REMEMBER.test(said) && !tells(withoutRemember(said))) return at('memory');
+  const standing = cue.STANDING.test(said);
+  const told = tells(said);
+  if (all) {
+    if (cue.SHOULD_KNOW.test(said) && !told) return at('memory', false);
+    if (standing || told || cue.MANNER.test(said) || cue.HAS_TO.test(said) || cue.NEGATED.test(said))
+      return at('all_bots_rule', standing || told);
+  }
+  if (named !== null && (standing || told || cue.CHANGES.test(said) || cue.HAS_TO.test(said)))
+    return at('task_rule', true, named);
+  if (cue.THIS_JOB.test(said) && (standing || told) && !forOnce(said))
+    return at('task_rule', job !== null, job);
+  if (isOwnLife(said) && !(around.recent != null && /any ?more|in there|in it$/u.test(said)))
+    return at('memory');
+  if (standing && !forOnce(said)) return standingReading(said, around.recent ?? null, told);
+  if (around.recent !== undefined && around.recent !== null) {
+    const change = changeReading(said, around.recent, told);
+    if (change !== null) return change;
+  }
+  if (cue.WANTS_HAVE.test(said) && forOnce(said)) return NONE;
+  if (cue.TASTE.test(said) && !told) return at('memory', !cue.WANTS_SHOWN.test(said));
+  if (told) {
+    // "Keep your answers short" holds for good without a word that says so. "Keep the summary short" may be for once.
+    const manner = cue.MANNER.test(said) && !forOnce(said) && aboutTheBot(said);
+    return manner ? at('bot_rule', false) : NONE;
+  }
+  if (/^(?:i|we|my|our|ich|wir|mein\p{L}*)(?![\p{L}\p{N}])/u.test(said) && said.split(' ').length > 1)
+    return at('memory', false);
+  const about = /^(?:this|that|it|these|those|there|they|it's|that's)(?![\p{L}])/u.test(said);
+  if (!about && cue.IS_SO.test(said) && said.split(' ').length > 2) return at('memory', false);
+  return NONE;
+}
+
+const ALWAYS = cue.any('always|never|from now on|every time|each time|whenever|immer|nie|siempre|toujours');
+/** "From now on" and "every morning" speak of no moment, though "now" and "morning" do. */
+const forOnce = (said: string): boolean =>
+  cue.NOW.test([cue.STANDING, cue.SCHEDULE].reduce((t, p) => t.replace(new RegExp(p, 'gu'), ' '), said));
+/** Without the words of time that open it: "from now on leave out", "every morning give me". */
+const core = (said: string): string =>
+  said
+    .replace(new RegExp(`^(?:${cue.STANDING.source}|${cue.SCHEDULE.source})[ ,:]*`, 'u'), '')
+    .replace(/^(?:um|at|by|bei) [^ ]+ /u, '');
+const withoutRemember = (said: string): string => said.replace(new RegExp(cue.REMEMBER, 'gu'), ' ').trim();
+/** Whether the bot is told to do or to leave something. */
+const tells = (said: string): boolean =>
+  cue.STARTS_DO.test(said) ||
+  cue.STARTS_DO.test(core(said)) ||
+  cue.TOLD.test(said) ||
+  cue.WANTS_SHOWN.test(said) ||
+  (cue.NEGATED.test(said) && cue.DO.test(said) && !cue.OF_THE_WORLD.test(said));
+const aboutTheBot = (said: string): boolean =>
+  /(?<![\p{L}])(?:you|your|me)(?![\p{L}])/u.test(said) || cue.STARTS_DO.test(said);
+const isOwnLife = (said: string): boolean =>
+  cue.OWN_LIFE.test(said) &&
+  !cue.WANTS_SHOWN.test(said) &&
+  !/(?<![\p{L}])(?:you|your)(?![\p{L}])/u.test(said);
+
+function teachingReading(said: string, job: string | null, all: boolean, timed: boolean): Reading | null {
+  const asking = cue.ASKING.exec(said);
+  const method = cue.METHOD.exec(said);
+  if (asking !== null && doesSomething(said, asking)) {
+    // "Whenever I ask you something, answer briefly" is how a bot behaves and no job; "never" said of it is a rule.
+    if (isManner(said, asking)) return at(all ? 'all_bots_rule' : 'bot_rule', false);
+    return at('task', true);
+  }
+  const next = cue.NEXT_TIME.exec(said);
+  if (next !== null && method === null) return job === null ? at('task', false) : at('task_rule', true, job);
+  if (method !== null && !cue.NEGATED.test(said.slice(0, method.index))) return at('task', true, job);
+  if (cue.ASKED_SOMEHOW.test(said) && cue.DO.test(said)) return at('task', false);
+  if (cue.MEANS.test(said)) return at('task', true);
+  const wanting = cue.WANTING.exec(said);
+  if (wanting !== null && !timed && doesSomething(said, wanting)) {
+    const rest = said.slice(wanting.index + wanting[0].length);
+    if (cue.TASTE.test(rest) && !cue.DO.test(rest)) return at('memory', false);
+    return cue.DO.test(rest) || cue.TOLD.test(said) || cue.WANTS_SHOWN.test(rest) ? at('task', true) : null;
+  }
+  return null;
+}
+const ANYTHING =
+  /^ ?(?:to )?(?:you |u )?(?:for )?(?:something|anything|a question|any question|questions|whatever|a thing|things|stuff)?(?: to do)?(?: \p{L}+){0,2}$/u;
+function isManner(said: string, asking: RegExpExecArray): boolean {
+  const rest = said.slice(asking.index + asking[0].length);
+  const cut = rest.search(/[,:]/u);
+  return (
+    cut >= 0 &&
+    ANYTHING.test(rest.slice(0, cut)) &&
+    cue.MANNER.test(rest.slice(cut)) &&
+    !SEVERAL.test(rest.slice(cut + 1))
+  );
+}
+
+function timedReading(said: string): Reading | null {
+  const denied =
+    /(?<![\p{L}])no (?:\p{L}+ ){1,3}(?:on|at|in|before|after) /u.test(said) ||
+    /^(?:[^,]*, )?(?:\p{L}+ )?(?:never|do not|don't|dont|stop|nie|nunca)(?![\p{L}])/u.test(said);
+  if (denied) return null;
+  if (cue.REMIND.test(said)) return at('routine');
+  const told = tells(said) || cue.DO.test(said) || cue.WANTS_HAVE.test(said);
+  if (cue.TELL_WHEN.test(said)) {
+    // "Always tell me when you are unsure" is how a bot behaves.
+    if (
+      /(?:when(?:ever)?|if|once|before|as soon as|every time|each time) (?:you|you're)(?![\p{L}])/u.test(said)
+    )
+      return null;
+    return at('routine');
+  }
+  if (cue.SCHEDULE.test(said)) {
+    if (
+      /^(?:i|we|he|she|they|my|our|his|her|their|there|the)(?![\p{L}])/u.test(said) &&
+      !cue.WANTS_SHOWN.test(said) &&
+      !cue.WANTS_HAVE.test(said) &&
+      !cue.TOLD.test(said) &&
+      !cue.DO.test(said.replace(/^[^,]*,/u, ''))
+    )
+      return null;
+    // "Every first Monday, water plan and shopping list": no word of doing, and still something to be done.
+    const opens = new RegExp(
+      `^(?:${cue.SCHEDULE.source})[^,]{0,30}, (?!(?:i|we|he|she|they|my|our|there|it)(?![\\p{L}]))`,
+      'u',
+    );
+    return told ? at('routine') : opens.test(said) ? at('routine', false) : null;
+  }
+  if (cue.WATCH.test(said) && !forOnce(said) && cue.STARTS_DO.test(said)) return at('routine', false);
+  const event = cue.EVENT.exec(said);
+  if (event !== null && told && !cue.OWN_LIFE.test(said)) return at('routine', false);
+  return null;
+}
+
+const EVERYONE = cue.any('everyone|everybody|nobody|no one');
+function standingReading(said: string, recent: string | null, told: boolean): Reading {
+  const manner = cue.MANNER.test(said);
+  if (EVERYONE.test(said) && manner) return at('all_bots_rule', false);
+  if (recent !== null && /any ?more|no longer|in there/u.test(said) && !cue.MANNER.test(said))
+    return at('task_rule', true, recent);
+  if (cue.WANTS_HAVE.test(said) && manner) return at('bot_rule', true);
+  if (!told && cue.TASTE.test(said) && /^(?:i|we|my|our)(?![\p{L}])/u.test(said)) return at('memory', false);
+  if (recent !== null && !manner) return at('task_rule', true, recent);
+  if (!told && !manner && cue.OF_THE_WORLD.test(said) && !/^(?:the|it|that|this) /u.test(said))
+    return at('memory', false);
+  return at('bot_rule', manner || recent === null);
+}
+
+function changeReading(said: string, recent: string, told: boolean): Reading | null {
+  if (forOnce(said)) return null;
+  const starts =
+    cue.STARTS_CHANGE.test(
+      said.replace(/^(?:you (?:can|could|may|should|might)(?: also| just)?|let's|let us) /u, ''),
+    ) || /^(?:i|we) (?:don't|do not|no longer) (?:want|need) /u.test(said);
+  if (cue.CHANGES.test(said) && (starts || told)) return at('task_rule', starts, recent);
+  const words = said.split(' ').length;
+  if (starts && words <= 12) return at('task_rule', false, recent);
+  if (cue.CHANGES.test(said) && words <= 6 && !cue.IS_SO.test(said)) return at('task_rule', false, recent);
+  return null;
+}
+
+/** Four digits or more, or letters and digits together. */
+const VALUE =
+  /(?<![\p{L}\p{N}])(?:(?=[\p{L}\p{N}-]*\d)(?=[\p{L}\p{N}-]*\p{Lu})[\p{L}\p{N}-]{5,}|\d(?:[ -]?\d){3,})(?![\p{L}\p{N}])/u;
+const LONG =
+  /(?<![\p{L}\p{N}])(?:(?=[\p{L}\p{N}-]*\d{2})(?=[\p{L}\p{N}-]*\p{Lu}{2})[\p{L}\p{N}-]{6,}|\d{6,})(?![\p{L}\p{N}])|\b(?:opens?|unlocks?) with \d{4,}/u;
+const asksFor = (said: string): boolean =>
+  cue.STARTS_DO.test(said) && !/^(?:use|remember|keep|save|store|note|add) /u.test(said);
+function secretReading(sentence: string, said: string): Reading | null {
+  const named = cue.CREDENTIAL.test(said);
+  const found = recognise(sentence).filter(
+    (f) =>
+      f.field !== 'network' &&
+      f.field !== 'expiry' &&
+      f.kind !== 'note' &&
+      (named || !['pair', 'word'].includes(f.by)),
+  );
+  // A number or a code that stands beside the name of what it is: "my Marriott number is ...".
+  const value = named && !asksFor(said) && VALUE.test(sentence) && !cue.NO_CREDENTIAL.test(said);
+  // Few words and a long number or a mixed one: "Hertz CDP 1884402". What it is the model will say.
+  const bare =
+    !asksFor(said) &&
+    said.split(' ').length <= 9 &&
+    LONG.test(sentence) &&
+    !cue.HAS_A_NUMBER.test(said) &&
+    !cue.NO_CREDENTIAL.test(said);
+  if (found.length === 0 && !value && bare) return at('vault', false);
+  if (found.length === 0 && !value) return null;
+  if (cue.NO_CREDENTIAL.test(said) && !cue.CREDENTIAL.test(said)) return null;
+  return at('vault', cue.CREDENTIAL.test(said) || found.some((f) => f.by !== 'pair'));
+}
+
+export interface ReadStatement extends Reading {
+  start: number;
+  end: number;
+  home: Home;
+}
+/** The first words of a sentence that go on with the task before it. */
+const GOES_ON =
+  /^(?:and|also|then|after that|afterwards|next|finally|first|second|third|lastly|plus|at the end|once (?:that|you)|when (?:that|you)|if|for (?:that|this|it)|use|with|from|it|them|there|the (?:result|answer|list|table)|und|dann|auch|danach|zum schluss|luego|después|ensuite|puis)(?![\p{L}])/u;
+
+/**
+ * Every statement in the owner's words of one message, each with its place and its one home. What follows a task and
+ * tells how to do it belongs to that task: it is one statement.
+ */
+export function readWords(words: string, around: Around = {}): ReadStatement[] {
+  const out: ReadStatement[] = [];
+  let recent = around.recent ?? null;
+  for (const s of sentencesOf(words)) {
+    const reading = readSentence(s.text, { ...around, recent });
+    const last = out.at(-1);
+    const said = spokenPlainly(s.text);
+    const joins = last?.home === 'task' && words.slice(last.end, s.start).trim() === '';
+    if (joins && reading.home !== 'vault' && belongsToTask(said, reading)) {
+      last.end = s.end;
+      continue;
+    }
+    if (reading.home === null) continue;
+    out.push({ ...reading, home: reading.home, start: s.start, end: s.end });
+    if (reading.task !== undefined) recent = reading.task;
+  }
+  return out;
+}
+const belongsToTask = (said: string, r: Reading): boolean => {
+  if (r.home === 'all_bots_rule' || r.home === 'routine') return false;
+  if (r.home === 'bot_rule') return !cue.MANNER.test(said) || cue.THIS_JOB.test(said);
+  if (r.home === 'memory') return GOES_ON.test(said) && tells(said);
+  return (
+    tells(said) || GOES_ON.test(said) || cue.CHANGES.test(said) || (!/\?$/u.test(said) && cue.DO.test(said))
+  );
+};
