@@ -1401,7 +1401,7 @@
       "columns": {
         "recipient": { "type": "text", "mark": "metadata" },
         "key_id": { "type": "text", "mark": "metadata" },
-        "wrap": { "type": "text", "mark": "content" },
+        "wrap": { "type": "text", "mark": "metadata" },
         "owner_pub": { "type": "text", "mark": "metadata" },
         "generation": { "type": "integer", "mark": "metadata" },
         "state": { "type": "text", "values": ["waiting", "in_force", "revoked"], "mark": "metadata" },
