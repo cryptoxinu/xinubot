@@ -266,10 +266,18 @@ export function openFiles(i: Installation): string[] {
   return stdout.split('\n').flatMap((l) => (l.startsWith('n') ? [l.slice(1)] : []));
 }
 
+/** Programs of Apple, the same for everybody. At its start a daemon looks whether only root can change them (SEC-017). */
+const PUBLIC_PROGRAMS = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer'];
+const isPublicProgram = (path: string, how: string): boolean =>
+  how === 'FileSystemRead' &&
+  PUBLIC_PROGRAMS.some((p) => path === '/' || `${p}/`.startsWith(`${path}/`) || path.startsWith(`${p}/`));
+
 /** What either program touched beyond its own folder: noted by its runtime, or held open now. */
 export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
-    ...as.outside.map((o) => ({ path: o.resource, how: o.permission })),
+    ...as.outside
+      .map((o) => ({ path: o.resource, how: o.permission }))
+      .filter(({ path, how }) => !isPublicProgram(path, how)),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
       .map((path) => ({ path, how: 'holds it open' })),
@@ -318,6 +326,7 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
         .flatMap((f) => [f, readFileSync(f, 'latin1')])
         .join('\n'),
     );
+  const egress = join(of.dir.root, 'logs', 'egress.jsonl');
   const asked = of.model.server.calls().map((c) => JSON.stringify([c.path, c.headers, c.body]));
   const calls = of.helperCalls.flat();
   return [
@@ -327,6 +336,8 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read('log', 'log', of.lines.join('\n')),
     read('stream', 'frames', JSON.stringify(of.phone.frames())),
     read('model', 'requests', asked.join('\n')),
+    read('egress', 'requests', JSON.stringify(of.web.asked)),
+    read('egress', 'log', existsSync(egress) ? readFileSync(egress) : ''),
     read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
     read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
     read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),

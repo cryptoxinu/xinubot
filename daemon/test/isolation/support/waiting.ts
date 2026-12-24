@@ -8,7 +8,7 @@ import type { Kind } from './places.ts';
 export interface Waiting {
   test: string;
   case: string;
-  lane: 'L09b' | 'L16' | 'L17' | 'L20' | 'L34' | 'L70a' | 'L70b' | 'L70c' | 'host';
+  lane: 'L09b' | 'L17' | 'L20' | 'L34' | 'L70a' | 'L70b' | 'L70c' | 'host';
   /** Empty for the host part, which a person runs with a second real account: no file can say that it was done. */
   until: readonly string[];
   /** The places that nothing of the suite reaches before then. */
@@ -39,13 +39,6 @@ export const WAITING: readonly Waiting[] = [
     until: [PUSH],
     kinds: ['push'],
     case: 'pushes, as the app of each side decodes them',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L16',
-    until: ['daemon/src/web/egress'],
-    kinds: ['egress'],
-    case: 'what each side sends out and writes into its log of that',
   },
   {
     test: 'ST-160',

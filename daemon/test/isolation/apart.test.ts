@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   bad,
   credentials,
+  fetchBoth,
   fillBoth,
   judged,
   keysApart,
@@ -21,6 +22,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
   const { a, b } = pair;
   await fillBoth(pair);
   await talkBoth(pair);
+  assert.deepEqual(await fetchBoth(pair), []);
   const reads: Read[] = [];
 
   await t.test('keys: what proves who each one is belongs to it alone', () => {
@@ -78,6 +80,8 @@ test('isolation.hermetic: two installations at work show each other nothing', as
         'file blobs/',
         'stream frames',
         'model requests',
+        'egress requests',
+        'egress log',
         'secret secrets',
         'route GET /snapshot',
         'route GET /threads/{id}/events',

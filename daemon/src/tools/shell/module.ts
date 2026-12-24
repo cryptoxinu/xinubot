@@ -28,7 +28,8 @@ type Canary = typeof canary;
 export function coreShellModule(o: { folder: string; canary?: Canary }): DaemonModule {
   let sandbox: MacSandbox | null = null;
   let parse: ShellParser | null = null;
-  const developer = developerTools();
+  // Elsewhere there is no sandbox that would need them, and nothing of the kind to look for.
+  const developer = process.platform === 'darwin' ? developerTools() : null;
   const workspaces = join(o.folder, 'workspaces');
   return {
     name: 'core-shell',
