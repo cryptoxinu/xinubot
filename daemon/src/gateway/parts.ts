@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { Json, RouteId } from '@xinu/proto';
 import type { Host } from '../host.ts';
 import type { Mutations } from '../routes.ts';
 import type { Devices } from './devices.ts';
@@ -20,6 +20,8 @@ export interface Parts {
   pairing: Pairing;
   presence: PresenceBook;
   sync: Sync;
+  /** While an unfinished update waits for the owner: the routes that answer (L86). Every other one says so. */
+  only: ReadonlySet<RouteId> | null;
 }
 
 /** What exists once the daemon serves. */

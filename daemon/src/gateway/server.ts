@@ -55,6 +55,7 @@ import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
 import { Upgrades } from './upgrade.ts';
+import { waitsForWord } from '../update/release.ts';
 import { outside } from './versions.ts';
 
 const HEAD_BYTES = 16 * 1024;
@@ -169,6 +170,7 @@ export class GatewayServer {
     if (req.headers.origin !== undefined) throw new XinuError('unauthenticated', 'no web page may call here');
     const match = findRoute(method, (req.url ?? '').split('?')[0] ?? '');
     if (match === null) throw new XinuError('not_found', 'no such route');
+    if (match.route.auth === 'none') this.#isOpen(match);
     return match;
   }
 
@@ -187,12 +189,17 @@ export class GatewayServer {
     checkSignature(req, claims, { pub, clock, startedAt: this.#startedAt, nonces: this.#nonces });
   }
 
+  #isOpen(match: Match): void {
+    if (this.#p.only?.has(match.id) === false) throw waitsForWord();
+  }
+
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
     }
+    this.#isOpen(match);
     if (match.id !== 'POST /sync/ledger' && this.#h.optional('ledgerPort')?.pending(device.id) === true) {
       throw new XinuError('conflict', 'send the entries of your ledger first', { reason: 'ledger_pending' });
     }

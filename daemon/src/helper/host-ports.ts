@@ -162,6 +162,7 @@ export function helperModule(o: {
   let daily: { cancel(): void } | null = null;
   let next: { cancel(): void } | null = null;
   let stopped = false;
+  const others: (() => HealthComponent[])[] = [];
   const refresh = async (client: HostClient): Promise<HealthResult> => {
     try {
       health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
@@ -199,7 +200,6 @@ export function helperModule(o: {
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
-      const others: (() => HealthComponent[])[] = [];
       const healthParts: HealthParts = {
         also: (rows) => void others.push(rows),
         components: () => [
@@ -223,7 +223,11 @@ export function helperModule(o: {
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
       h.provide('healthParts', healthParts);
-      answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
+      answer(h, client, {
+        ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
+        // By this row Xinu Host judges a build that it has just put in place (L86).
+        update: () => others.flatMap((rows) => rows()).filter((c) => c.component === 'update'),
+      });
     },
     work(h) {
       dates.close();
@@ -272,7 +276,12 @@ export function helperModule(o: {
 function answer(
   h: Host,
   client: HostClient,
-  o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
+  o: {
+    port: () => number | null;
+    shutdown: () => void;
+    parts: () => Health[];
+    update: () => HealthComponent[];
+  },
 ): void {
   const by = 'host';
   const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
@@ -293,7 +302,14 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
-    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
+    return {
+      serving: port !== null,
+      port: port ?? 0,
+      paused: read.paused,
+      epoch,
+      counts,
+      components: [...components, ...o.update()],
+    };
   });
   client.handle('daemon.pairing_begin', () => need('pairing').begin());
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {

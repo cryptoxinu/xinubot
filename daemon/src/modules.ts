@@ -15,10 +15,13 @@ import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
-import type { DataDir } from './store/datadir.ts';
+import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
+import { updateModule } from './update/module.ts';
+import type { ProvenanceCheck } from './update/provenance.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -35,25 +38,57 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
-}): ModuleEntry[] => [
-  { module: storeModule(o) },
-  { module: restoreModule({ dir: o.dir }), whenPaused: true },
-  { module: helperModule(o), whenPaused: true },
-  { module: modelsModule() },
-  // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
-  { module: modelControlModule() },
-  { module: agentLoopModule() },
-  // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-  { module: claudePlanModule() },
-  { module: botsModule({ dir: o.dir }), whenPaused: true },
-  { module: coreToolsModule({ folder: o.dir.root }) },
-  { module: coreShellModule({ folder: o.dir.root }) },
-  { module: skillsModule({ folder: o.dir.root }) },
-  { module: webModule({ folder: o.dir.root, ...o.web }) },
-  // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
-  { module: policyModule({ dir: o.dir }), whenPaused: true },
-  { module: engineModule({ folder: o.dir.root }), whenPaused: true },
-  { module: ledgerModule({ dir: o.dir }), whenPaused: true },
-  { module: backupModule({ dir: o.dir }), whenPaused: true },
-  { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
-];
+  /** Only a test gives it: who proves its made-up releases. */
+  proves?: ProvenanceCheck;
+  /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
+  waits?: Waits;
+}): ModuleEntry[] => {
+  const entries: ModuleEntry[] = [
+    { module: storeModule(o) },
+    { module: restoreModule({ dir: o.dir }), whenPaused: true },
+    { module: helperModule(o), whenPaused: true },
+    { module: modelsModule() },
+    // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
+    { module: modelControlModule() },
+    { module: agentLoopModule() },
+    // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
+    { module: claudePlanModule() },
+    { module: botsModule({ dir: o.dir }), whenPaused: true },
+    { module: coreToolsModule({ folder: o.dir.root }) },
+    { module: coreShellModule({ folder: o.dir.root }) },
+    { module: skillsModule({ folder: o.dir.root }) },
+    { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
+    { module: policyModule({ dir: o.dir }), whenPaused: true },
+    { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+    // The ledger is that of the data folder itself, also while the rest works on a copy of it.
+    {
+      module: ledgerModule({ dir: o.waits === undefined ? o.dir : dataDir(o.waits.root) }),
+      whenPaused: true,
+    },
+    // A backup of that copy would take the place of the newest one.
+    ...(o.waits === undefined ? [{ module: backupModule({ dir: o.dir }), whenPaused: true as const }] : []),
+    {
+      module: updateModule({
+        ...{ dir: o.dir, waits: o.waits ?? null, shutdown: o.shutdown, judged },
+        version: () => o.link().health.appVersion,
+        ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+        ...(o.proves === undefined ? {} : { proves: o.proves }),
+      }),
+      whenPaused: true,
+    },
+    {
+      module: gatewayModule({
+        ...{ listener: loopback(o.address), release: BUILD_KIND === 'release' },
+        ...(o.waits === undefined ? {} : { only: OPEN_WHILE_WAITING }),
+      }),
+    },
+  ];
+  /** What works during a pause, but for the part that judges. */
+  function judged(): string[] {
+    return entries.flatMap((e) =>
+      e.whenPaused === true && e.module.name !== 'update' ? [e.module.name] : [],
+    );
+  }
+  return entries;
+};

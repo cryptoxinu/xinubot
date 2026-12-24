@@ -56,6 +56,8 @@ export interface LedgerParts {
   /** Does what a line on trust says, where the database lacks it. */
   end: (t: Tx, e: TrustEntry) => void;
   backups: () => { halt(): Promise<void>; copyLedger(): Promise<void> } | null;
+  /** The copy of the data that is kept for the way back from an update (L86). */
+  updates: () => { purged(): void } | null;
   pause: () => Promise<void>;
 }
 
@@ -94,6 +96,8 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   async append(e: MemoryLedgerEntry): Promise<number> {
     const known = this.#file.find(e);
     if (known !== null && this.#doing.has(nameOf(e))) return known;
+    // Before the line: a kill between the two then costs the way back from an update, and never leaves what was purged.
+    if (e.kind === 'purge') this.#p.updates()?.purged();
     const n = this.#add({ entry: e }, this.#p.store().readTx(notedIn));
     if (e.kind === 'purge') await this.#p.backups()?.halt();
     this.#p.store().tx((t) => this.#note(t));

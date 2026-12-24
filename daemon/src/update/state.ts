@@ -1,0 +1,40 @@
+import type { ReleaseEntry, UpdateState } from '@xinu/proto';
+import { metaOf, putMeta } from '../backup/claim.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+
+/** The kept build before, with its data where that is needed. */
+export interface Kept {
+  version: string;
+  until: number;
+  /** The build after it changed the database, so the data has to go back as well. */
+  newSchema: boolean;
+}
+
+const read = <T>(r: Reader, key: string): T | null => {
+  const text = metaOf(r, key);
+  return text === null ? null : (JSON.parse(text) as T);
+};
+const write = (t: Tx, key: string, v: object | null, now: number): void =>
+  putMeta(t, key, v === null ? null : JSON.stringify(v), now);
+
+export const offerIn = (r: Reader): ReleaseEntry | null => read<ReleaseEntry>(r, 'update_offer');
+export const putOffer = (t: Tx, v: ReleaseEntry | null, now: number): void =>
+  write(t, 'update_offer', v, now);
+export const keptIn = (r: Reader): Kept | null => read<Kept>(r, 'update_previous');
+export const putKept = (t: Tx, v: Kept | null, now: number): void => write(t, 'update_previous', v, now);
+export const stateIn = (r: Reader): UpdateState | null => read<UpdateState>(r, 'update_state');
+export const checkedAt = (r: Reader): number | null => {
+  const at = metaOf(r, 'update_checked_at');
+  return at === null ? null : Number(at);
+};
+export const putChecked = (t: Tx, now: number): void => putMeta(t, 'update_checked_at', now, now);
+
+/** Where the update stands, for the page and for every device that listens. */
+export function putState(t: Tx, s: UpdateState): void {
+  write(t, 'update_state', s, s.at);
+  t.append({ type: 'update.state', payload: s });
+}
+
+const UNDER_WAY = ['checking', 'verified', 'installing'];
+export const isUnderWay = (s: UpdateState | null): boolean => s !== null && UNDER_WAY.includes(s.state);

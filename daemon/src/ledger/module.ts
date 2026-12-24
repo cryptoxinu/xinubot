@@ -20,6 +20,7 @@ export function ledgerModule(o: { dir: DataDir }): DaemonModule {
         audit: () => h.port('audit'),
         purger: () => h.optional('purger'),
         backups: () => h.optional('backupService'),
+        updates: () => h.optional('updates'),
         pause: () => h.port('engine').pause('ledger'),
         end: (t, e) =>
           endTrust(t, e, {

@@ -1,0 +1,106 @@
+import type { SignedOperation, UpdateStatus } from '@xinu/proto';
+import { registerResumeGuard, registerSystemJob } from '../engine/registry.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { type RouteInput, mount } from '../routes.ts';
+import type { DataDir } from '../store/datadir.ts';
+import { Http } from '../web/http.ts';
+import { type Releases, releasesOver } from './fetch.ts';
+import type { Waits } from './listener.ts';
+import { type ProvenanceCheck, checkProvenance } from './provenance.ts';
+import { Updates } from './service.ts';
+import { stateIn } from './state.ts';
+
+declare module '../host.ts' {
+  interface PortMap {
+    updates: Updates;
+  }
+}
+
+export interface UpdateOptions {
+  dir: DataDir;
+  version: () => string;
+  judged: () => readonly string[];
+  shutdown: () => void;
+  waits: Waits | null;
+  /** For tests: who signed the certificates of the internet that they play. */
+  ca?: string;
+  /** For tests: made-up releases are signed by a key of the test. */
+  proves?: ProvenanceCheck;
+}
+
+/** The update of Xinu Host with this daemon (L86). It works while everything else is paused, as it is what pauses it. */
+export function updateModule(o: UpdateOptions): DaemonModule {
+  let host: Host;
+  let updates: Updates;
+  return {
+    name: 'update',
+    core: true,
+    requires: ['helper', 'hostStatus', 'engine', 'pauseSwitch', 'audit'],
+    wire(h) {
+      host = h;
+      let releases: Releases | null = null;
+      updates = new Updates({
+        host: () => host,
+        ...{ root: o.dir.root, database: o.dir.database, blobs: o.dir.blobs },
+        ...{ version: o.version, judged: o.judged, shutdown: o.shutdown, waits: o.waits },
+        proves: o.proves ?? checkProvenance,
+        releases: () =>
+          (releases ??= releasesOver(
+            new Http({
+              ...{ dialer: () => host.port('guardedDialer'), clock: host.clock },
+              ...(o.ca === undefined ? {} : { ca: o.ca }),
+            }),
+          )),
+      });
+      h.provide('updates', updates);
+      h.extend('healthParts', (health) =>
+        health.also(() => {
+          const { state, detail } = updates.health();
+          return [{ component: 'update', state, ...(detail === undefined ? {} : { detail }) }];
+        }),
+      );
+      registerResumeGuard('update', (r) => {
+        if (o.waits !== null) return { reason: 'update_waits', text: 'an update waits for your word' };
+        return stateIn(r)?.state === 'installing'
+          ? { reason: 'update_running', text: 'a new build is being put in place' }
+          : null;
+      });
+      mountUpdate(() => updates);
+      // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
+      registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
+      registerSystemJob('update-tidy', 'every@60m', () => Promise.try(() => updates.tidy()));
+    },
+    async work() {
+      await updates.settle();
+    },
+    async stop() {
+      await updates.stop();
+    },
+  };
+}
+
+function mountUpdate(updates: () => Updates): void {
+  mount<RouteInput, UpdateStatus>('GET /update', {
+    async prepare() {
+      await updates().see();
+      updates().lookSoon();
+    },
+    handle: (t) => ({ status: 200, response: updates().status(t) }),
+  });
+  mount<RouteInput<SignedOperation>, { started: true }>('POST /update/start', {
+    prepare: () => updates().see(),
+    handle(t, { body }, c) {
+      if (c.signed?.kind !== 'release') throw new TypeError('the gateway let another body through');
+      updates().accept(t, c.signed, body.authority);
+      return { status: 200, response: { started: true } };
+    },
+  });
+  mount<RouteInput<SignedOperation>, { started: true }>('POST /update/back', {
+    prepare: () => updates().see(),
+    handle(t, { body }, c) {
+      if (c.signed?.kind !== 'rollback') throw new TypeError('the gateway let another body through');
+      updates().acceptBack(t, c.signed, body.authority);
+      return { status: 200, response: { started: true } };
+    },
+  });
+}

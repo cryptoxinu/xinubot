@@ -24,6 +24,10 @@ export interface Ask {
   totalMs: number;
   /** Of the answer when it is unpacked. More than this is an error, and nothing of it is kept. */
   maxBytes: number;
+  /** Takes the answer as it comes, and then nothing of it is kept here. */
+  into?: (part: Buffer) => Promise<void>;
+  /** The owner has just signed for it, so a pause does not stand in its way. */
+  whilePaused?: true;
   /** Called with the status and the headers before the body is read: false leaves the body. */
   wants?: (status: number, headers: IncomingHttpHeaders) => boolean;
 }
@@ -75,7 +79,10 @@ export class Http {
     try {
       const host = a.url.hostname.replace(/^\[|\]$/g, '');
       const port = a.url.port === '' ? HTTPS : Number(a.url.port);
-      socket = await this.#dialer().connect(host, port, { ...a.asker, client: 'fetch', signal });
+      socket = await this.#dialer().connect(host, port, {
+        ...{ ...a.asker, client: 'fetch', signal },
+        ...(a.whilePaused === true ? { whilePaused: true } : {}),
+      });
       if (signal.aborted) throw broken();
       return await this.#exchange(a, socket, host, signal);
     } catch (e) {
@@ -130,7 +137,7 @@ export class Http {
       const { headers } = res;
       res.on('error', reject);
       if (a.wants?.(status, headers) === false) return resolve({ status, headers, body: Buffer.alloc(0) });
-      collect(res, a.maxBytes, reject).then((all) => resolve({ status, headers, body: all }), reject);
+      collect(res, a, reject).then((all) => resolve({ status, headers, body: all }), reject);
     });
     req.end(body);
     return promise;
@@ -138,7 +145,11 @@ export class Http {
 }
 
 /** `failed` hears of an answer that is too large before the end of the connection, which follows from it. */
-async function collect(res: IncomingMessage, most: number, failed: (e: XinuError) => void): Promise<Buffer> {
+async function collect(
+  res: IncomingMessage,
+  { maxBytes: most, into }: Pick<Ask, 'maxBytes' | 'into'>,
+  failed: (e: XinuError) => void,
+): Promise<Buffer> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const chunk of unpacked(res)) {
@@ -148,7 +159,8 @@ async function collect(res: IncomingMessage, most: number, failed: (e: XinuError
       failed(tooLarge());
       throw tooLarge();
     }
-    parts.push(part);
+    if (into === undefined) parts.push(part);
+    else await into(part);
   }
   if (!res.complete) throw broken();
   return Buffer.concat(parts);

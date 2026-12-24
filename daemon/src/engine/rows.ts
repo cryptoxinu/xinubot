@@ -76,6 +76,8 @@ export const runsWhere = (r: Reader, where: string, p: readonly (string | number
   r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY id`).all(p).map(runOf);
 
 export const EXPECTED_BACK = 'expected_back_at';
+/** Whose word the present pause is: a device, `host`, or a part of the daemon. */
+export const PAUSED_BY = 'paused_by';
 export function meta(r: Reader, key: string): string | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
   return row === undefined ? null : String(row['value']);

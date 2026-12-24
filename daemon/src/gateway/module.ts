@@ -1,3 +1,4 @@
+import type { RouteId } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
@@ -21,7 +22,11 @@ import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
 
 /** The one way into the daemon from outside: devices, their requests and their streams. */
-export function gatewayModule(o: { listener: Listener; release: boolean }): DaemonModule {
+export function gatewayModule(o: {
+  listener: Listener;
+  release: boolean;
+  only?: ReadonlySet<RouteId>;
+}): DaemonModule {
   let host: Host;
   let startedAt = 0;
   let calls: HostCalls;
@@ -104,6 +109,7 @@ export function gatewayModule(o: { listener: Listener; release: boolean }): Daem
       parts = {
         ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence },
         sync: new Sync({ host: h, owners }),
+        only: o.only ?? null,
       };
 
       host.provide('devices', devices);
