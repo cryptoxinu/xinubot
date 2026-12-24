@@ -60,6 +60,7 @@ At the sitting, about one to two hours:
 | Q15 | Does one Google registration serve several accounts, a personal and a work one among them? | test | `test.one_registration` |
 | Q16 | Can the owner's signature block be read at each mail provider? | test | `test.signature` |
 | Q17 | Which id stays the same for one identity at each service? | test | `test.identity` |
+| Q18 | Does iCloud give a program its calendars and address books over CalDAV and CardDAV with an app-specific password: read, create, change, delete, the server's own expansion of a repeating event, a sync token, and what it says of a shared calendar? (R-520) | test, then real | `test.dav`, `real.dav` |
 
 A refused account needs the browser instead, which changes the order of the lanes, so it must be known before Phase 1.
 

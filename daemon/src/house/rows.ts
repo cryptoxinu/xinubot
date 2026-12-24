@@ -1,0 +1,118 @@
+import type {
+  HouseAbility,
+  HouseGroup,
+  HouseKind,
+  HouseLimits,
+  HouseLink,
+  HouseName,
+  HousePart,
+  HouseReach,
+  HouseRoom,
+  HouseState,
+  Json,
+} from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { classOfPart } from './classes.ts';
+import { iconOf } from './model.ts';
+
+type Row = Record<string, unknown>;
+const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
+const text = (v: unknown): string => String(v);
+const all = (r: Reader, sql: string, args: (string | number | null)[] = []): Row[] =>
+  r.prepare(sql).all(args);
+
+/** What the module keeps of a part beside what the apps see. */
+export interface PartRow extends HousePart {
+  driver: string;
+  tells: boolean;
+}
+
+const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since
+  FROM house_parts p JOIN house_devices d ON d.id = p.device_id`;
+
+function partOf(row: Row, state: HouseState[]): PartRow {
+  const kind = text(row['kind']) as HouseKind;
+  const limits = parsed<HouseLimits>(row['limits']);
+  const runs = row['runs'] === null ? undefined : text(row['runs']);
+  return {
+    ...{ id: text(row['id']), device: text(row['device_id']) },
+    ...{ name: text(row['name']), nameBy: row['name_by'] as HousePart['nameBy'], kind },
+    ...{ icon: iconOf(kind, runs), abilities: parsed<HouseAbility[]>(row['abilities']), state },
+    ...{ reach: row['reach'] as HouseReach, since: Number(row['reach_since']) },
+    ...{ class: row['class_floor'] === 'guarded' ? 'guarded' : classOfPart(kind, limits) },
+    ...{ choice: row['choice'] as HousePart['choice'], limits, leaveAlone: row['leave_alone'] === 1 },
+    ...{ order: Number(row['ord']), driver: text(row['driver']), tells: row['tells'] === 1 },
+    ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
+    ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
+    ...(runs === undefined ? {} : { runs }),
+  };
+}
+const stateOfRow = (row: Row): HouseState => ({
+  ...{ ability: row['ability'] as HouseAbility, value: parsed<Json>(row['value']) },
+  ...{ at: Number(row['at']), source: row['source'] as HouseState['source'] },
+});
+
+export function readParts(r: Reader): PartRow[] {
+  const states = new Map<string, HouseState[]>();
+  for (const row of all(r, 'SELECT * FROM house_state ORDER BY part_id, ability'))
+    states.set(text(row['part_id']), [...(states.get(text(row['part_id'])) ?? []), stateOfRow(row)]);
+  return all(r, `${PARTS} ORDER BY p.ord, p.id`).map((row) => partOf(row, states.get(text(row['id'])) ?? []));
+}
+export function readPart(r: Reader, id: string): PartRow | null {
+  const row = r.prepare(`${PARTS} WHERE p.id = ?`).get([id]);
+  if (row === undefined) return null;
+  return partOf(
+    row,
+    all(r, 'SELECT * FROM house_state WHERE part_id = ? ORDER BY ability', [id]).map(stateOfRow),
+  );
+}
+/** For an app: without what is only the module's. */
+export function shownPart(row: PartRow): HousePart {
+  const part: HousePart & Partial<PartRow> = { ...row };
+  delete part.driver;
+  delete part.tells;
+  return part;
+}
+
+export const readRooms = (r: Reader): HouseRoom[] =>
+  all(r, 'SELECT * FROM house_rooms ORDER BY ord, id').map((row) => ({
+    ...{ id: text(row['id']), name: text(row['name']), order: Number(row['ord']) },
+  }));
+export const readGroups = (r: Reader): HouseGroup[] =>
+  all(r, 'SELECT * FROM house_groups ORDER BY name, id').map((row) => ({
+    ...{ id: text(row['id']), name: text(row['name']) },
+    ...{ kind: row['kind'] as HouseGroup['kind'], members: parsed<HouseGroup['members']>(row['members']) },
+  }));
+export const readLinks = (r: Reader): HouseLink[] =>
+  all(
+    r,
+    `SELECT l.*, (SELECT count(*) FROM house_devices d WHERE d.link_id = l.id) AS devices
+     FROM house_links l ORDER BY l.added_at, l.id`,
+  ).map((row) => ({
+    ...{ id: text(row['id']), driver: text(row['driver']) },
+    ...{ kind: row['kind'] as HouseLink['kind'], name: text(row['name']) },
+    ...{
+      reach: row['reach'] as HouseReach,
+      since: Number(row['reach_since']),
+      devices: Number(row['devices']),
+    },
+  }));
+export const readNames = (r: Reader): HouseName[] =>
+  all(r, 'SELECT alias, part_id, group_id FROM house_names ORDER BY alias').map((row) => ({
+    alias: text(row['alias']),
+    ...(row['part_id'] === null ? {} : { part: text(row['part_id']) }),
+    ...(row['group_id'] === null ? {} : { group: text(row['group_id']) }),
+  }));
+export const hasDevices = (r: Reader): boolean =>
+  r.prepare('SELECT 1 AS n FROM house_devices LIMIT 1').get([]) !== undefined;
+
+export interface HouseRow {
+  marks: string[];
+  firstAddedAt: number | null;
+}
+export function readHouse(r: Reader): HouseRow | null {
+  const row = r.prepare('SELECT marks, first_added_at FROM house WHERE id = 1').get([]);
+  if (row === undefined) return null;
+  const first = row['first_added_at'];
+  return { marks: parsed<string[]>(row['marks']), firstAddedAt: first === null ? null : Number(first) };
+}

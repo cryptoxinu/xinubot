@@ -1,0 +1,197 @@
+import type { HouseActOutcome, HouseBefore } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { Cause, Started, Target } from './acts.ts';
+import { type CardParts, UNDO_MS, houseCard, outcomeLine } from './cards.ts';
+import { classOf } from './classes.ts';
+import type { House } from './house.ts';
+import { LIGHT, asActs, stateOf } from './model.ts';
+import { type CutOff, askedIn } from './results.ts';
+import { type PartRow, readPart } from './rows.ts';
+import { cutOff, isOffNow, together } from './words.ts';
+
+/** Things that are done by one wish. `says`: of a scene, or of what is set back, which is no one value for all. */
+export interface Group {
+  targets: readonly Target[];
+  says?: { sent: string; done: string };
+  /** They seem to be so already. The card speaks of them only when they do not do it. */
+  isBeside?: true;
+}
+/** What is done, for its card. `also`: a sentence that stands behind it, as what "everything" left out. */
+export interface Doing {
+  groups: readonly Group[];
+  cause: Cause;
+  also?: string;
+  /** Undo sets back and is not itself undone. */
+  isUndo?: true;
+  taintSource?: string;
+}
+interface Followed extends Doing {
+  started: Started;
+  until: number;
+}
+/** Cards whose act may still be told of. */
+const MOST = 200;
+
+/** What was done, and the card that says so for as long as something more of it can be heard. */
+export class Doings {
+  readonly #p: { house: House; clock: Clock; log: () => Logger; store: () => Store };
+  /** The last act of each card, which alone writes what came of it. */
+  readonly #last = new Map<string, Followed>();
+
+  constructor(p: { house: House; clock: Clock; log: () => Logger; store: () => Store }) {
+    this.#p = p;
+    p.house.acts.onLate((t, row) => {
+      for (const [card, f] of this.#last)
+        if (f.started.steps.some((s) => s.row === row)) this.#write(t, card, f);
+    });
+  }
+
+  /** Does it. `put` makes the card, or writes on the one that is there, with what is known at once. */
+  begin(t: Tx, d: Doing, put: (c: CardParts) => string): { started: Started; cardId: string } {
+    const targets = d.groups.flatMap((g) => g.targets);
+    const started = this.#p.house.start(t, targets, d.cause);
+    const f = { ...d, started, until: this.#p.clock.now() + UNDO_MS };
+    const cardId = put(this.#bodyOf(t, f));
+    const of = t.prepare('UPDATE house_log SET card_id = ? WHERE id = ? AND card_id IS NULL');
+    for (const { id } of started.rows) of.run([cardId, id]);
+    this.#follow(cardId, f);
+    return { started, cardId };
+  }
+
+  #bodyOf(t: Tx, f: Followed): CardParts {
+    const { steps, before } = f.started;
+    const [first] = steps;
+    const also = f.also ?? '';
+    if (first === undefined) return { line: `Nothing to do.${also}`, parts: [] };
+    const all = steps.map(({ target, outcome, row }) => ({
+      target,
+      part: readPart(t, target.part),
+      outcome: outcome ?? (row === null ? null : this.#p.house.acts.outcomeOf(row, t)),
+    }));
+    const isMoved = (o: HouseActOutcome | null): boolean => o === null || o.result === 'confirmed';
+    let from = 0;
+    const groups = f.groups.map((g) => {
+      const mine = all.slice(from, (from += g.targets.length));
+      return { says: g.says, mine: g.isBeside === true ? mine.filter((s) => !isMoved(s.outcome)) : mine };
+    });
+    const lines = groups.map(({ says, mine }) =>
+      outcomeLine(
+        mine.flatMap(({ target: { ability, value }, part, outcome }) =>
+          part === null ? [] : [{ part, ability, value, outcome }],
+        ),
+        says,
+      ),
+    );
+    const shown = groups.flatMap((g) => g.mine);
+    const moved = new Set(shown.filter((s) => isMoved(s.outcome)).map((s) => s.target.part));
+    // What was off and was switched off is as it was.
+    for (const { target } of shown)
+      if (target.ability === 'power' && before.some((b) => isSameAs(b, target))) moved.delete(target.part);
+    const parts = [...new Set(shown.map((s) => s.target.part))];
+    return {
+      line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${also}`,
+      parts,
+      ...(groups.filter((g) => g.mine.length > 0).length > 1 ? {} : { ability: first.target.ability }),
+      ...(f.isUndo === true || f.until <= this.#p.clock.now()
+        ? {}
+        : { undo: { until: f.until, before: before.filter((b) => moved.has(b.part)) } }),
+      ...(f.taintSource === undefined ? {} : { taintSource: f.taintSource }),
+    };
+  }
+
+  #follow(cardId: string, f: Followed): void {
+    this.#last.delete(cardId);
+    if (f.started.rows.length === 0) return;
+    this.#last.set(cardId, f);
+    if (this.#last.size > MOST) this.#last.delete(this.#last.keys().next().value as string);
+    void this.#p.house
+      .ended(f.started)
+      .then(() => this.#p.store().tx((t) => this.#write(t, cardId, f)))
+      .catch((e: unknown) => this.#p.log().error('house.card', e));
+  }
+  #write(t: Tx, cardId: string, f: Followed): void {
+    // Another act of this card has begun meanwhile, or the change that put it there was taken back.
+    if (this.#last.get(cardId) !== f) return;
+    const space = spaceOf(t, cardId);
+    if (space === null) return void this.#last.delete(cardId);
+    t.updateCard(cardId, houseCard(t, { ...this.#bodyOf(t, f), space }));
+  }
+}
+
+const isSameAs = (b: HouseBefore, target: Target): boolean =>
+  b.part === target.part && b.ability === target.ability && b.value === target.value;
+
+/** The space of the talk that a card is in, or null when there is no such card. */
+export function spaceOf(r: Reader, cardId: string): string | null {
+  const row = r
+    .prepare('SELECT t.space FROM cards c JOIN threads t ON t.id = c.thread_id WHERE c.id = ?')
+    .get([cardId]);
+  return row === undefined ? null : String(row['space']);
+}
+
+/** A lamp that is off takes a colour and stays dark, and he would look for the light. */
+function darkOf(
+  all: readonly { target: Target; part: PartRow | null; outcome: HouseActOutcome | null }[],
+  isUndo: boolean,
+): string {
+  const dark = all.flatMap(({ target: { ability }, part, outcome }) => {
+    if (isUndo || part === null || outcome?.result !== 'confirmed') return [];
+    if (ability !== 'colour' && ability !== 'white') return [];
+    return stateOf(part.state, 'power')?.value === 'off' ? [part] : [];
+  });
+  return dark.length === 0 ? '' : ` ${isOffNow(together(dark), dark.length)}`;
+}
+
+/**
+ * What has to be asked to have the parts as they could be seen before, in an order in which nothing lights up on the
+ * way: what was off is switched off first and takes the rest in the dark, and what was on gets its light last. Nothing
+ * that needs a signature is among it (rule 28).
+ */
+export function setBack(r: Reader, before: readonly HouseBefore[]): Target[] {
+  return [...new Set(before.map((b) => String(b.part)))].flatMap((id): Target[] => {
+    const part = readPart(r, id);
+    if (part === null) return [];
+    const mine = before.filter((b) => b.part === id);
+    const wanted = mine.flatMap(({ ability, value }) =>
+      asActs(ability, value).flatMap((v): Target[] =>
+        classOf(part.kind, ability, v, part.limits) === 'guarded' ? [] : [{ part: id, ability, value: v }],
+      ),
+    );
+    const power = wanted.filter((w) => w.ability === 'power');
+    const rest = wanted.filter((w) => w.ability !== 'power');
+    const wasOff = power.some((w) => w.value === 'off');
+    // The speed of a fan is its switch as well.
+    if (part.kind === 'fan') return wasOff || rest.length === 0 ? power : rest;
+    const quietly = rest.map((w) =>
+      power.length > 0 && LIGHT.includes(w.ability) ? { ...w, quiet: true as const } : w,
+    );
+    return wasOff ? [...power, ...quietly] : [...quietly, ...power];
+  });
+}
+
+/** The cards of acts that a restart cut off: what is known, and that the rest is not. Nothing unknown is taken back. */
+export function mendCards(t: Tx, cut: readonly CutOff[]): void {
+  for (const card of new Set(cut.flatMap((c) => c.card ?? []))) {
+    const space = spaceOf(t, card);
+    if (space === null) continue;
+    const at = Math.max(...cut.filter((c) => c.card === card).map((c) => c.at));
+    const rows = t
+      .prepare('SELECT * FROM house_log WHERE card_id = ? AND at = ? ORDER BY id')
+      .all([card, at]);
+    const all = rows.flatMap((row) => {
+      const part = readPart(t, String(row['part_id']));
+      const { ability, asked } = askedIn(row);
+      const isCut = cut.some((c) => c.row === Number(row['id']));
+      return part === null ? [] : [{ part, ability, value: asked, isCut, result: String(row['result']) }];
+    });
+    const known = all
+      .filter((a) => !a.isCut && a.result === 'confirmed')
+      .map((a) => ({ ...a, outcome: { part: a.part.id, result: 'confirmed' as const, at } }));
+    const open = [...new Map(all.filter((a) => a.isCut).map((a) => [a.part.id, a.part])).values()];
+    const line = [outcomeLine(known), cutOff(together(open))].filter((l) => l !== '').join(' ');
+    t.updateCard(card, houseCard(t, { line, parts: [...new Set(all.map((a) => a.part.id))], space }));
+  }
+}
