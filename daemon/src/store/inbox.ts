@@ -13,6 +13,7 @@ const WAITING = [
   'proposal',
   'grant_renewal',
   'notice',
+  'mandate',
 ];
 
 /** Notices of what was done and can be taken back. Nothing waits for the owner, so they count nowhere. */

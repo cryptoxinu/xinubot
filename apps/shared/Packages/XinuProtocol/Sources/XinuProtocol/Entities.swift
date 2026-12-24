@@ -408,6 +408,36 @@ public enum GrantState: OpenEnum {
   }
 }
 
+public enum MandateState: OpenEnum {
+  case inForce
+  case stopped
+  case ended
+  case suspended
+  case unknown(String)
+
+  public static let known: [Self] = [.inForce, .stopped, .ended, .suspended]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "in_force": self = .inForce
+    case "stopped": self = .stopped
+    case "ended": self = .ended
+    case "suspended": self = .suspended
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .inForce: "in_force"
+    case .stopped: "stopped"
+    case .ended: "ended"
+    case .suspended: "suspended"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public enum TaskState: OpenEnum {
   case open
   case claimed

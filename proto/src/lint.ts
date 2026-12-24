@@ -241,7 +241,7 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'release', 'device'],
+  ...['resolve', 'release', 'device', 'mandate'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag'];

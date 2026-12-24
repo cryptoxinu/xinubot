@@ -315,6 +315,19 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "MandateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandateId", "bot", "space", "revision", "state", "notAfter"],
+      "properties": {
+        "mandateId": { "$ref": "common.json#/$defs/MandateId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/MandateState" },
+        "notAfter": { "$ref": "common.json#/$defs/Millis" }
+      }
     }
   },
   "events": {
@@ -333,6 +346,7 @@
     "approval.requested": { "payload": { "$ref": "#/$defs/ApprovalRequested" } },
     "approval.resolved": { "payload": { "$ref": "#/$defs/ApprovalResolved" } },
     "grant.changed": { "payload": { "$ref": "#/$defs/GrantChanged" } },
+    "mandate.changed": { "payload": { "$ref": "#/$defs/MandateChanged" } },
     "task.changed": { "payload": { "$ref": "#/$defs/TaskChanged" } },
     "usage.recorded": { "payload": { "$ref": "#/$defs/UsageRecorded" } },
     "budget.warning": { "payload": { "$ref": "#/$defs/BudgetNotice" } },

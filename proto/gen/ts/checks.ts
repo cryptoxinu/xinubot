@@ -2,7 +2,7 @@
 
 import type { RouteId } from './index.ts';
 import type { Validator } from '../../src/validator.ts';
-import { validateAccountRequest, validateAccountsQuery, validateArchiveRequest, validateAuditQuery, validateAutomationPutRequest, validateAutomationStateRequest, validateBackupTestRequest, validateBotRemoveRequest, validateCardAnswerRequest, validateDecisionRequest, validateDropApprovalRequest, validateEnrolRequest, validateEntitiesQuery, validateEntityMergeRequest, validateEntitySplitRequest, validateEntityVoiceRequest, validateEveryoneApplyRequest, validateEveryonePreviewRequest, validateEveryoneUndoRequest, validateFileEditRequest, validateForgetRequest, validateHelloRequest, validateHomeFileQuery, validateHomeHistoryQuery, validateHomeRevertRequest, validateHookRequest, validateImportRequest, validateLedgerRequest, validateMemorySearchQuery, validateMessageRequest, validateModelChoiceQuery, validateModelChoiceRequest, validateModelsQuery, validateOAuthFinishRequest, validateOAuthStartRequest, validateOperation, validatePolicyConfirmRequest, validatePolicyDeclineRequest, validatePolicyPendingRequest, validatePrepareRequest, validatePriceRequest, validateProposalResolveRequest, validateProposalsQuery, validatePurgeRequest, validatePushRequest, validateReauthRequest, validateRecordHistoryQuery, validateRecordUndoRequest, validateSecretRequest, validateSignedOperation, validateSignedPairing, validateSnapshotQuery, validateStatePut, validateStateQuery, validateSteerRequest, validateSyncQuery, validateTasksQuery, validateThreadEventsQuery, validateThreadModelRequest, validateThreadRequest, validateTrackerEditRequest, validateTrackerQuery, validateWikiLineRequest, validateWikiPageRequest, validateWikiQuery, validateWikiSourceRequest } from './validators.ts';
+import { validateAccountRequest, validateAccountsQuery, validateArchiveRequest, validateAuditQuery, validateAutomationPutRequest, validateAutomationStateRequest, validateBackupTestRequest, validateBotRemoveRequest, validateCardAnswerRequest, validateDecisionRequest, validateDropApprovalRequest, validateEnrolRequest, validateEntitiesQuery, validateEntityMergeRequest, validateEntitySplitRequest, validateEntityVoiceRequest, validateEveryoneApplyRequest, validateEveryonePreviewRequest, validateEveryoneUndoRequest, validateFileEditRequest, validateForgetRequest, validateHelloRequest, validateHomeFileQuery, validateHomeHistoryQuery, validateHomeRevertRequest, validateHookRequest, validateImportRequest, validateLedgerRequest, validateMandateConfirmRequest, validateMandatePendingRequest, validateMandateShrinkRequest, validateMemorySearchQuery, validateMessageRequest, validateModelChoiceQuery, validateModelChoiceRequest, validateModelsQuery, validateOAuthFinishRequest, validateOAuthStartRequest, validateOperation, validatePolicyConfirmRequest, validatePolicyDeclineRequest, validatePolicyPendingRequest, validatePrepareRequest, validatePriceRequest, validateProposalResolveRequest, validateProposalsQuery, validatePurgeRequest, validatePushRequest, validateReauthRequest, validateRecordHistoryQuery, validateRecordUndoRequest, validateSecretRequest, validateSignedOperation, validateSignedPairing, validateSnapshotQuery, validateStatePut, validateStateQuery, validateSteerRequest, validateSyncQuery, validateTasksQuery, validateThreadEventsQuery, validateThreadModelRequest, validateThreadRequest, validateTrackerEditRequest, validateTrackerQuery, validateUsageQuery, validateWikiLineRequest, validateWikiPageRequest, validateWikiQuery, validateWikiSourceRequest } from './validators.ts';
 
 export interface RouteCheck {
   /** Null: no body, bytes, or JSON of any form. */
@@ -41,6 +41,11 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /actions/{id}/decision": { body: validateDecisionRequest, query: null, whole: [] },
   "POST /actions/{id}/resolve": { body: validateSignedOperation, query: null, whole: [] },
   "POST /grants/{id}/revoke": { body: validateOperation, query: null, whole: [] },
+  "GET /mandates": { body: null, query: null, whole: [] },
+  "POST /mandates/pending": { body: validateMandatePendingRequest, query: null, whole: [] },
+  "POST /mandates/confirm": { body: validateMandateConfirmRequest, query: null, whole: [] },
+  "POST /mandates/{id}/shrink": { body: validateMandateShrinkRequest, query: null, whole: [] },
+  "POST /mandates/{id}/stop": { body: validateOperation, query: null, whole: [] },
   "POST /limits/raise": { body: validateSignedOperation, query: null, whole: [] },
   "GET /audit": { body: null, query: validateAuditQuery, whole: ["after"] },
   "GET /audit/head": { body: null, query: null, whole: [] },
@@ -96,7 +101,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /accounts/{id}/oauth/finish": { body: validateOAuthFinishRequest, query: null, whole: [] },
   "POST /accounts/{id}/reauth": { body: validateReauthRequest, query: null, whole: [] },
   "POST /accounts/{id}/pause": { body: validateOperation, query: null, whole: [] },
-  "GET /usage": { body: null, query: null, whole: [] },
+  "GET /usage": { body: null, query: validateUsageQuery, whole: ["from","to"] },
   "GET /models": { body: null, query: validateModelsQuery, whole: [] },
   "GET /prices": { body: null, query: null, whole: [] },
   "POST /prices": { body: validatePriceRequest, query: null, whole: [] },

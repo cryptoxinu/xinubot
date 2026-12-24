@@ -54,6 +54,8 @@ export type LeaseId = string;
 
 export type GrantId = string;
 
+export type MandateId = string;
+
 export type AccountId = string;
 
 export type FolderId = string;
@@ -156,7 +158,67 @@ export interface AppSubject {
   nodeId: string;
 }
 
-export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject;
+/** An automation or a system, by bot and name. */
+export interface JobSubject {
+  kind: "job";
+  bot: string;
+  name: string;
+}
+
+export interface PackagesSubject {
+  kind: "packages";
+  digest: string;
+}
+
+/** The exact set of people. */
+export interface RecipientsSubject {
+  kind: "recipients";
+  account: string;
+  handles: string[];
+}
+
+/** One errand record. */
+export interface ErrandSubject {
+  kind: "errand";
+  digest: string;
+}
+
+/** Any one of these people. */
+export interface PeopleClass {
+  kind: "people";
+  account: string;
+  handles: string[];
+}
+
+export interface DomainClass {
+  kind: "domain";
+  account: string;
+  domain: string;
+}
+
+export interface ContactsGroupClass {
+  kind: "contacts_group";
+  account: string;
+  group: string;
+}
+
+/** The verified author of the message that is answered. */
+export interface WroteFirstClass {
+  kind: "wrote_first";
+  account: string;
+}
+
+/** The last four are classes: only a grant names one, never an action. */
+export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
+
+/** A reason to ask that a term of a mandate may cover (R-154). */
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "errand" | "new_bot";
+
+export interface GrantErrand {
+  digest: string;
+  notAfter: number;
+  submits: number;
+}
 
 export interface SignedAttachment {
   name: string;
@@ -233,6 +295,7 @@ export interface ApprovalBody {
   despite?: string[];
 }
 
+/** A term of a mandate has mandateId. The fields that came with it are optional, so an older body keeps its bytes. */
 export interface GrantBody {
   v: 1;
   kind: "grant";
@@ -252,6 +315,11 @@ export interface GrantBody {
   notAfter: number;
   epoch: number;
   codeSource?: string;
+  mandateId?: string;
+  covers?: Condition[];
+  perDay?: number;
+  sameText?: number;
+  errand?: GrantErrand;
   deviceId: string;
   nonce: string;
 }
@@ -393,7 +461,67 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
+export interface UseOperation {
+  method: "GET";
+  pathPrefix: string;
+}
+
+/** secret: a name in the Keychain, never a value. */
+export interface UseCredential {
+  secret: string;
+  place: string;
+}
+
+/** One use of the network, as one line of the sheet. */
+export interface Use {
+  name: string;
+  origin: string;
+  operation: UseOperation;
+  credential?: UseCredential;
+}
+
+export interface MandateReach {
+  uses: Use[];
+  packages?: string;
+  reads: string[];
+  writes: string[];
+  tools: string[];
+  forms: string[];
+  diskMb: number;
+}
+
+export interface MandateBalance {
+  modelDayMicro: number;
+  modelMonthMicro: number;
+}
+
+/** The complete sheet that results. grants: the SHA-256 of the signed body of each of its terms, in order. */
+export interface MandateBody {
+  v: 1;
+  kind: "mandate";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  pendingId: string;
+  mandateId: string;
+  version: number;
+  baseRevision: number;
+  bot: string;
+  space: string;
+  everyday: boolean;
+  purpose: string;
+  purposeBy: "owner" | "bot";
+  source?: string;
+  grants: string[];
+  reach: MandateReach;
+  balance: MandateBalance;
+  report: "each" | "brief" | "weekly" | "failures";
+  awayDays: number;
+  notAfter: number;
+}
+
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | MandateBody;
 
 export interface PairingOffer {
   v: 1;
@@ -456,6 +584,45 @@ export interface ClientEntry {
   proof: Proof;
 }
 
+/** What one gesture signs: the sheet that results, and only those terms that are new or signed again. */
+export interface MandateSelection {
+  pendingId: string;
+  sheet: OwnerSigned;
+  terms: SignedAuthority[];
+  access?: OwnerSigned;
+}
+
+/** A term as it is asked for. The daemon makes the grant. */
+export interface TermDraft {
+  tool: string;
+  operation: string;
+  subject: Subject;
+  covers?: Condition[];
+  perDay?: number;
+  sameText?: number;
+  errand?: GrantErrand;
+  coversTainted?: boolean;
+  coversDisclosure?: boolean;
+  codeSource?: string;
+}
+
+/** What a sheet is to be. mandateId: of one that is there; what is left out stays. pendingId: of a draft that is edited. */
+export interface MandateDraft {
+  pendingId?: string;
+  mandateId?: string;
+  bot: string;
+  space: string;
+  everyday?: boolean;
+  purpose?: string;
+  add?: TermDraft[];
+  remove?: string[];
+  reach?: MandateReach;
+  balance?: MandateBalance;
+  report?: "each" | "brief" | "weekly" | "failures";
+  awayDays?: number;
+  notAfter?: number;
+}
+
 /** Offsets count UTF-16 units; end is exclusive. */
 export interface TextRange {
   start: number;
@@ -498,6 +665,8 @@ export type DraftState = "open" | "prepared" | "handed_off" | "sending" | "sent"
 export type HandoffState = "open" | "reported" | "seen" | "not_sent" | "unknown";
 
 export type GrantState = "in_force" | "suspended" | "revoked";
+
+export type MandateState = "in_force" | "stopped" | "ended" | "suspended";
 
 export type TaskState = "open" | "claimed" | "done" | "cancelled";
 
@@ -914,7 +1083,16 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker";
+export interface MandateChanged {
+  mandateId: MandateId;
+  bot: Slug;
+  space: Slug;
+  revision: number;
+  state: MandateState;
+  notAfter: Millis;
+}
+
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1013,6 +1191,7 @@ export interface ApprovalCard {
   choices: ApprovalDecision[];
   grant?: GrantBody;
   covers: GrantSwitch[];
+  selection?: MandateOffer;
 }
 
 export type GrantSwitch = "tainted" | "disclosure";
@@ -1177,6 +1356,48 @@ export interface ModelPickerCard {
   actions: ModelPickerAction[];
   wish?: ModelRef;
   change?: ModelPickerChange;
+}
+
+/** Worked out by code from the two sheets. from is null for what is new, to for what goes. */
+export interface MandateChange {
+  field: string;
+  from: Json;
+  to: Json;
+}
+
+/** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
+export interface MandateTerm {
+  grant: GrantBody;
+  digest?: string;
+  switches?: GrantSwitch[];
+  replaces?: string;
+  usedToday?: number;
+  helperChecks?: boolean;
+}
+
+/** What counts when another limit is tighter than a number on the sheet. */
+export interface MandateBound {
+  field: string;
+  value: number;
+  limit: string;
+}
+
+/** A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. */
+export interface MandateOffer {
+  pendingId: string;
+  why: "new" | "from_now_on" | "more" | "renewal" | "adoption" | "restore";
+  baseRevision: number;
+  sheet: MandateBody;
+  terms: MandateTerm[];
+  changes: MandateChange[];
+  bounds: MandateBound[];
+  source?: string;
+  untrusted?: boolean;
+}
+
+export interface MandateCard {
+  offers: MandateOffer[];
+  dueAt?: Millis;
 }
 
 /** A mutation that needs no more than its id. */
@@ -1435,12 +1656,13 @@ export interface PrepareAnswer {
   grant?: GrantBody;
 }
 
-/** deny carries no signature; task and always carry the grant too. */
+/** deny carries no signature; task carries its grant too, always the selection that adds a term. */
 export interface DecisionRequest {
   clientOpId: ClientOpId;
   decision: ApprovalDecision;
   authority?: SignedAuthority;
   grant?: SignedAuthority;
+  selection?: MandateSelection;
 }
 
 export interface DecisionAnswer {
@@ -2089,6 +2311,92 @@ export interface DropApprovalRequest {
   clientOpId: ClientOpId;
   keyId: string;
   hostInstalled?: boolean;
+}
+
+export interface MandatePendingRequest {
+  clientOpId: ClientOpId;
+  draft: MandateDraft;
+}
+
+/** The selections of one card under one gesture: all of them are written, or none. */
+export interface MandateConfirmRequest {
+  clientOpId: ClientOpId;
+  selections: MandateSelection[];
+}
+
+export interface TermNumber {
+  grantId: string;
+  perDay?: number;
+  sameText?: number;
+}
+
+/** Only less: terms that go, lower numbers, an earlier end. */
+export interface MandateShrinkRequest {
+  clientOpId: ClientOpId;
+  baseRevision: number;
+  remove?: string[];
+  terms?: TermNumber[];
+  modelDayMicro?: number;
+  modelMonthMicro?: number;
+  awayDays?: number;
+  notAfter?: number;
+}
+
+export interface MandateChangeAnswer {
+  mandateId: MandateId;
+  revision: number;
+  state: MandateState;
+}
+
+export interface MandateLeft {
+  dayMicro: number;
+  monthMicro: number;
+  heldMicro: number;
+  decides: string;
+}
+
+export interface MandateTermView {
+  grant: GrantBody;
+  state: GrantState;
+  uses: number;
+  usedToday: number;
+  leftToday?: number;
+}
+
+export interface MandateView {
+  mandateId: MandateId;
+  version: number;
+  revision: number;
+  bot: Slug;
+  space: Slug;
+  everyday: boolean;
+  purpose: string;
+  purposeBy: "owner" | "bot";
+  source?: string;
+  state: MandateState;
+  why?: string;
+  report: "each" | "brief" | "weekly" | "failures";
+  awayDays: number;
+  issuedAt: Millis;
+  notAfter: Millis;
+  stoppedAt?: Millis;
+  reach: MandateReach;
+  balance: MandateBalance;
+  terms: MandateTermView[];
+  left: MandateLeft;
+}
+
+export interface MandatesAnswer {
+  mandates: MandateView[];
+  waiting: MandateOffer[];
+}
+
+/** A stretch [from, to). Without it, the present day and month. */
+export interface UsageQuery {
+  from?: number;
+  to?: number;
+  attended?: "yes" | "no" | "unknown";
+  mandate?: string;
 }
 
 export type Nothing = Record<string, never>;
@@ -2828,6 +3136,7 @@ export type EventFrame =
   | (EventFields & { type: "approval.requested"; payload: ApprovalRequested })
   | (EventFields & { type: "approval.resolved"; payload: ApprovalResolved })
   | (EventFields & { type: "grant.changed"; payload: GrantChanged })
+  | (EventFields & { type: "mandate.changed"; payload: MandateChanged })
   | (EventFields & { type: "task.changed"; payload: TaskChanged })
   | (EventFields & { type: "usage.recorded"; payload: UsageRecorded })
   | (EventFields & { type: "budget.warning"; payload: BudgetNotice })
@@ -2868,7 +3177,8 @@ export type CardRecord =
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
-  | (CardFields & { kind: "model_picker"; body: ModelPickerCard });
+  | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "mandate"; body: MandateCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -2887,6 +3197,7 @@ export interface EventPayloads {
   "approval.requested": ApprovalRequested;
   "approval.resolved": ApprovalResolved;
   "grant.changed": GrantChanged;
+  "mandate.changed": MandateChanged;
   "task.changed": TaskChanged;
   "usage.recorded": UsageRecorded;
   "budget.warning": BudgetNotice;
@@ -2916,7 +3227,7 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old"] as const satisfies ErrorCode[];
 
@@ -2962,9 +3273,14 @@ export const ROUTES = {
   "POST /cards/{id}/notify": {"method":"POST","path":"/cards/{id}/notify","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /cards/{id}/seen": {"method":"POST","path":"/cards/{id}/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /drafts/{id}/prepare": {"method":"POST","path":"/drafts/{id}/prepare","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
+  "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant","mandate"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /mandates": {"method":"GET","path":"/mandates","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /mandates/pending": {"method":"POST","path":"/mandates/pending","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /mandates/confirm": {"method":"POST","path":"/mandates/confirm","auth":"device","approvalKey":["mandate","grant"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /mandates/{id}/shrink": {"method":"POST","path":"/mandates/{id}/shrink","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /mandates/{id}/stop": {"method":"POST","path":"/mandates/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /audit/head": {"method":"GET","path":"/audit/head","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

@@ -17,9 +17,10 @@ public enum CardKind: OpenEnum {
   case grantRenewal
   case notice
   case modelPicker
+  case mandate
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -38,6 +39,7 @@ public enum CardKind: OpenEnum {
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
     case "model_picker": self = .modelPicker
+    case "mandate": self = .mandate
     default: self = .unknown(rawValue)
     }
   }
@@ -59,6 +61,7 @@ public enum CardKind: OpenEnum {
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
     case .modelPicker: "model_picker"
+    case .mandate: "mandate"
     case .unknown(let value): value
     }
   }
@@ -377,8 +380,9 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var choices: [ApprovalDecision]
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
+  public var selection: MandateOffer?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch]) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -397,6 +401,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.choices = choices
     self.grant = grant
     self.covers = covers
+    self.selection = selection
   }
 }
 
@@ -1005,6 +1010,122 @@ public struct ModelPickerCard: Codable, Sendable, Equatable {
   }
 }
 
+/// Worked out by code from the two sheets. from is null for what is new, to for what goes.
+public struct MandateChange: Codable, Sendable, Equatable {
+  public var field: String
+  public var from: JSONValue
+  public var to: JSONValue
+
+  public init(field: String, from: JSONValue, to: JSONValue) {
+    self.field = field
+    self.from = from
+    self.to = to
+  }
+}
+
+/// digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.
+public struct MandateTerm: Codable, Sendable, Equatable {
+  public var grant: GrantBody
+  public var digest: String?
+  public var switches: [GrantSwitch]?
+  public var replaces: String?
+  public var usedToday: Int?
+  public var helperChecks: Bool?
+
+  public init(grant: GrantBody, digest: String? = nil, switches: [GrantSwitch]? = nil, replaces: String? = nil, usedToday: Int? = nil, helperChecks: Bool? = nil) {
+    self.grant = grant
+    self.digest = digest
+    self.switches = switches
+    self.replaces = replaces
+    self.usedToday = usedToday
+    self.helperChecks = helperChecks
+  }
+}
+
+/// What counts when another limit is tighter than a number on the sheet.
+public struct MandateBound: Codable, Sendable, Equatable {
+  public var field: String
+  public var value: Int
+  public var limit: String
+
+  public init(field: String, value: Int, limit: String) {
+    self.field = field
+    self.value = value
+    self.limit = limit
+  }
+}
+
+/// A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet.
+public struct MandateOffer: Codable, Sendable, Equatable {
+  public var pendingId: String
+  public var why: Why
+  public var baseRevision: Int
+  public var sheet: MandateBody
+  public var terms: [MandateTerm]
+  public var changes: [MandateChange]
+  public var bounds: [MandateBound]
+  public var source: String?
+  public var untrusted: Bool?
+
+  public init(pendingId: String, why: Why, baseRevision: Int, sheet: MandateBody, terms: [MandateTerm], changes: [MandateChange], bounds: [MandateBound], source: String? = nil, untrusted: Bool? = nil) {
+    self.pendingId = pendingId
+    self.why = why
+    self.baseRevision = baseRevision
+    self.sheet = sheet
+    self.terms = terms
+    self.changes = changes
+    self.bounds = bounds
+    self.source = source
+    self.untrusted = untrusted
+  }
+
+  public enum Why: OpenEnum {
+    case new
+    case fromNowOn
+    case more
+    case renewal
+    case adoption
+    case restore
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .fromNowOn, .more, .renewal, .adoption, .restore]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "from_now_on": self = .fromNowOn
+      case "more": self = .more
+      case "renewal": self = .renewal
+      case "adoption": self = .adoption
+      case "restore": self = .restore
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .fromNowOn: "from_now_on"
+      case .more: "more"
+      case .renewal: "renewal"
+      case .adoption: "adoption"
+      case .restore: "restore"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MandateCard: Codable, Sendable, Equatable {
+  public var offers: [MandateOffer]
+  public var dueAt: Millis?
+
+  public init(offers: [MandateOffer], dueAt: Millis? = nil) {
+    self.offers = offers
+    self.dueAt = dueAt
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1035,6 +1156,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
     case modelPicker(ModelPickerCard)
+    case mandate(MandateCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1054,6 +1176,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
       case .modelPicker: "model_picker"
+      case .mandate: "mandate"
       case .unknown(let tag, _): tag
       }
     }
@@ -1102,6 +1225,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
+    case "mandate": self.body = .mandate(try values.decode(MandateCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1133,6 +1257,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
     case .modelPicker(let value): try values.encode(value, forKey: .body)
+    case .mandate(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

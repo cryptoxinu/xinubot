@@ -121,10 +121,19 @@ function mayBeGranted(c: Case): boolean {
     case 'command':
     case 'app':
     case 'account':
+    case 'job':
+    case 'packages':
+    case 'recipients':
+    case 'errand':
       return true;
     case 'contact':
       return c.where.kind === 'apple_messages';
     case 'site':
+    // Classes are for a sheet, where the owner sees who is meant.
+    case 'people':
+    case 'domain':
+    case 'contacts_group':
+    case 'wrote_first':
     case undefined:
       return false;
   }

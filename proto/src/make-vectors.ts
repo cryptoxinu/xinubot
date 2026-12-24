@@ -2,7 +2,7 @@ import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Json, JsonObject, PairingOffer } from '../gen/ts/index.ts';
-import { canonicalJson, hostTag, offerProofText, sha256Hex } from './signing.ts';
+import { canonicalJson, hostTag, namesItsTerms, offerProofText, sha256Hex } from './signing.ts';
 
 /** One case of `proto/vectors/signing-v1.json`. */
 export interface Vector {
@@ -306,6 +306,113 @@ good(
   device({ approvePub: otherKey, hostInstalled: true }),
 );
 good('owner, device without an approval key', 'OwnerBody', device());
+
+// A sheet, and the terms that are signed under the same gesture (R-153).
+const term = (n: number, handle: string, extra: JsonObject = {}): JsonObject =>
+  grant({
+    grantId: id('grt', n),
+    tool: 'messages',
+    subject: { kind: 'contact', account: id('acc', 2), handle },
+    mandateId: id('mnd'),
+    covers: ['text'],
+    perDay: 20,
+    notAfter: NOW + 30 * 86_400,
+    nonce: `${NONCE}-${n}`,
+    ...extra,
+  });
+const digestOf = (body: JsonObject): string => digest(canonicalJson(body));
+const sheet = (version: number, terms: JsonObject[], extra: JsonObject = {}): JsonObject =>
+  owner('mandate', {
+    pendingId: id('prp', version),
+    mandateId: id('mnd'),
+    version,
+    baseRevision: version - 1,
+    bot: 'helper',
+    space: 'personal',
+    everyday: true,
+    purpose: 'Everyday',
+    purposeBy: 'owner',
+    grants: terms.map(digestOf),
+    reach: { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 },
+    balance: { modelDayMicro: 2_000_000, modelMonthMicro: 20_000_000 },
+    report: 'brief',
+    awayDays: 3,
+    notAfter: NOW + 90 * 86_400,
+    ...extra,
+  });
+/** `signed`: the bodies of the terms that go with the sheet. The others stay as they were signed before. */
+function selection(name: string, body: JsonObject, signedTerms: JsonObject[], why?: string): void {
+  const input = { sheet: body, terms: signedTerms };
+  const canonical = canonicalJson(input);
+  const fits = namesItsTerms(body['grants'] as string[], signedTerms.map(canonicalJson));
+  if (fits !== (why === undefined)) throw new Error(`the vector is wrong: ${name}`);
+  cases.push({
+    ...{ name, type: 'MandateSelection', input, canonical, sha256: sha256Hex(canonical), valid: fits },
+    ...(why === undefined ? {} : { why }),
+  });
+}
+const [ana, sam, kim, lee] = [
+  term(1, 'ana@example.com'),
+  term(2, 'sam@example.com'),
+  term(3, 'kim@example.com'),
+  term(4, 'lee@example.com'),
+];
+good('grant, a term for one person', 'GrantBody', ana);
+good(
+  'grant, a term with every new field',
+  'GrantBody',
+  term(5, 'x', {
+    subject: { kind: 'people', account: id('acc'), handles: ['ana@example.com', 'sam@example.com'] },
+    covers: ['first_contact', 'same_text'],
+    sameText: 5,
+    errand: { digest: digest('errand'), notAfter: NOW + 3_600, submits: 1 },
+    coversTainted: true,
+  }),
+);
+good('owner, mandate of the set-up', 'OwnerBody', sheet(1, [ana, sam, kim, lee]));
+good(
+  'owner, mandate with a full reach',
+  'OwnerBody',
+  sheet(1, [ana], {
+    everyday: false,
+    purpose: 'Follow three stocks in the evening',
+    purposeBy: 'bot',
+    source: 'a page that the bot had read',
+    reach: {
+      uses: [
+        {
+          name: 'prices',
+          origin: 'https://prices.example.com',
+          operation: { method: 'GET', pathPrefix: '/v1/' },
+          credential: { secret: 'prices.key', place: 'header:x-api-key' },
+        },
+      ],
+      packages: digest('packages'),
+      reads: ['folder:folder-1'],
+      writes: ['folder:folder-1'],
+      tools: ['files', 'web_fetch'],
+      forms: ['https://forms.example.com'],
+      diskMb: 500,
+    },
+  }),
+);
+selection('selection, the set-up with four people for texts', sheet(1, [ana, sam, kim, lee]), [
+  ana,
+  sam,
+  kim,
+  lee,
+]);
+selection('selection, a first "From now on"', sheet(1, [ana]), [ana]);
+selection('selection, a second "From now on"', sheet(2, [ana, sam]), [sam]);
+const again = term(6, 'ana@example.com', { issuedAt: NOW + 25 * 86_400, notAfter: NOW + 55 * 86_400 });
+selection('selection, a term of 30 days signed again', sheet(3, [again, sam]), [again]);
+selection(
+  'refused, a term that the sheet does not name',
+  sheet(2, [ana, sam]),
+  [kim],
+  'the digests do not match',
+);
+selection('refused, a term twice on the sheet', sheet(2, [ana, ana]), [ana], 'a digest is there twice');
 
 for (const kind of ['purge', 'device', 'key']) {
   good(`proof, ${kind}`, 'ProofBody', {

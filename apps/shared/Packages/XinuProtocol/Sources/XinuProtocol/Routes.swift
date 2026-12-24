@@ -623,18 +623,20 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// deny carries no signature; task and always carry the grant too.
+/// deny carries no signature; task carries its grant too, always the selection that adds a term.
 public struct DecisionRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var decision: ApprovalDecision
   public var authority: SignedAuthority?
   public var grant: SignedAuthority?
+  public var selection: MandateSelection?
 
-  public init(clientOpId: ClientOpId, decision: ApprovalDecision, authority: SignedAuthority? = nil, grant: SignedAuthority? = nil) {
+  public init(clientOpId: ClientOpId, decision: ApprovalDecision, authority: SignedAuthority? = nil, grant: SignedAuthority? = nil, selection: MandateSelection? = nil) {
     self.clientOpId = clientOpId
     self.decision = decision
     self.authority = authority
     self.grant = grant
+    self.selection = selection
   }
 }
 
@@ -2738,6 +2740,253 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct MandatePendingRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var draft: MandateDraft
+
+  public init(clientOpId: ClientOpId, draft: MandateDraft) {
+    self.clientOpId = clientOpId
+    self.draft = draft
+  }
+}
+
+/// The selections of one card under one gesture: all of them are written, or none.
+public struct MandateConfirmRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var selections: [MandateSelection]
+
+  public init(clientOpId: ClientOpId, selections: [MandateSelection]) {
+    self.clientOpId = clientOpId
+    self.selections = selections
+  }
+}
+
+public struct TermNumber: Codable, Sendable, Equatable {
+  public var grantId: String
+  public var perDay: Int?
+  public var sameText: Int?
+
+  public init(grantId: String, perDay: Int? = nil, sameText: Int? = nil) {
+    self.grantId = grantId
+    self.perDay = perDay
+    self.sameText = sameText
+  }
+}
+
+/// Only less: terms that go, lower numbers, an earlier end.
+public struct MandateShrinkRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var baseRevision: Int
+  public var remove: [String]?
+  public var terms: [TermNumber]?
+  public var modelDayMicro: Int?
+  public var modelMonthMicro: Int?
+  public var awayDays: Int?
+  public var notAfter: Int?
+
+  public init(clientOpId: ClientOpId, baseRevision: Int, remove: [String]? = nil, terms: [TermNumber]? = nil, modelDayMicro: Int? = nil, modelMonthMicro: Int? = nil, awayDays: Int? = nil, notAfter: Int? = nil) {
+    self.clientOpId = clientOpId
+    self.baseRevision = baseRevision
+    self.remove = remove
+    self.terms = terms
+    self.modelDayMicro = modelDayMicro
+    self.modelMonthMicro = modelMonthMicro
+    self.awayDays = awayDays
+    self.notAfter = notAfter
+  }
+}
+
+public struct MandateChangeAnswer: Codable, Sendable, Equatable {
+  public var mandateId: MandateId
+  public var revision: Int
+  public var state: MandateState
+
+  public init(mandateId: MandateId, revision: Int, state: MandateState) {
+    self.mandateId = mandateId
+    self.revision = revision
+    self.state = state
+  }
+}
+
+public struct MandateLeft: Codable, Sendable, Equatable {
+  public var dayMicro: Int
+  public var monthMicro: Int
+  public var heldMicro: Int
+  public var decides: String
+
+  public init(dayMicro: Int, monthMicro: Int, heldMicro: Int, decides: String) {
+    self.dayMicro = dayMicro
+    self.monthMicro = monthMicro
+    self.heldMicro = heldMicro
+    self.decides = decides
+  }
+}
+
+public struct MandateTermView: Codable, Sendable, Equatable {
+  public var grant: GrantBody
+  public var state: GrantState
+  public var uses: Int
+  public var usedToday: Int
+  public var leftToday: Int?
+
+  public init(grant: GrantBody, state: GrantState, uses: Int, usedToday: Int, leftToday: Int? = nil) {
+    self.grant = grant
+    self.state = state
+    self.uses = uses
+    self.usedToday = usedToday
+    self.leftToday = leftToday
+  }
+}
+
+public struct MandateView: Codable, Sendable, Equatable {
+  public var mandateId: MandateId
+  public var version: Int
+  public var revision: Int
+  public var bot: Slug
+  public var space: Slug
+  public var everyday: Bool
+  public var purpose: String
+  public var purposeBy: PurposeBy
+  public var source: String?
+  public var state: MandateState
+  public var why: String?
+  public var report: Report
+  public var awayDays: Int
+  public var issuedAt: Millis
+  public var notAfter: Millis
+  public var stoppedAt: Millis?
+  public var reach: MandateReach
+  public var balance: MandateBalance
+  public var terms: [MandateTermView]
+  public var left: MandateLeft
+
+  public init(mandateId: MandateId, version: Int, revision: Int, bot: Slug, space: Slug, everyday: Bool, purpose: String, purposeBy: PurposeBy, source: String? = nil, state: MandateState, why: String? = nil, report: Report, awayDays: Int, issuedAt: Millis, notAfter: Millis, stoppedAt: Millis? = nil, reach: MandateReach, balance: MandateBalance, terms: [MandateTermView], left: MandateLeft) {
+    self.mandateId = mandateId
+    self.version = version
+    self.revision = revision
+    self.bot = bot
+    self.space = space
+    self.everyday = everyday
+    self.purpose = purpose
+    self.purposeBy = purposeBy
+    self.source = source
+    self.state = state
+    self.why = why
+    self.report = report
+    self.awayDays = awayDays
+    self.issuedAt = issuedAt
+    self.notAfter = notAfter
+    self.stoppedAt = stoppedAt
+    self.reach = reach
+    self.balance = balance
+    self.terms = terms
+    self.left = left
+  }
+
+  public enum PurposeBy: OpenEnum {
+    case owner
+    case bot
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .bot]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "bot": self = .bot
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .bot: "bot"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Report: OpenEnum {
+    case each
+    case brief
+    case weekly
+    case failures
+    case unknown(String)
+
+    public static let known: [Self] = [.each, .brief, .weekly, .failures]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "each": self = .each
+      case "brief": self = .brief
+      case "weekly": self = .weekly
+      case "failures": self = .failures
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .each: "each"
+      case .brief: "brief"
+      case .weekly: "weekly"
+      case .failures: "failures"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MandatesAnswer: Codable, Sendable, Equatable {
+  public var mandates: [MandateView]
+  public var waiting: [MandateOffer]
+
+  public init(mandates: [MandateView], waiting: [MandateOffer]) {
+    self.mandates = mandates
+    self.waiting = waiting
+  }
+}
+
+/// A stretch [from, to). Without it, the present day and month.
+public struct UsageQuery: Codable, Sendable, Equatable {
+  public var from: Int?
+  public var to: Int?
+  public var attended: Attended?
+  public var mandate: String?
+
+  public init(from: Int? = nil, to: Int? = nil, attended: Attended? = nil, mandate: String? = nil) {
+    self.from = from
+    self.to = to
+    self.attended = attended
+    self.mandate = mandate
+  }
+
+  public enum Attended: OpenEnum {
+    case yes
+    case no
+    case unknown(String)
+
+    public static let known: [Self] = [.yes, .no]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "yes": self = .yes
+      case "no": self = .no
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .yes: "yes"
+      case .no: "no"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct Route: Sendable, Equatable {
   public enum Auth: Sendable { case device, none, node }
 
@@ -2777,9 +3026,14 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/cards/{id}/notify", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
+    Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant", "mandate"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/mandates", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/mandates/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),
+    Route(method: "POST", path: "/mandates/{id}/shrink", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/mandates/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/limits/raise", auth: .device, approvalKey: ["limit"], mutation: true, transient: false),
     Route(method: "GET", path: "/audit", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/audit/head", auth: .device, approvalKey: nil, mutation: false, transient: false),

@@ -30,6 +30,7 @@ const ENGINE_ONLY: readonly CardKind[] = [
   'proposal',
   'grant_renewal',
   'notice',
+  'mandate',
 ];
 
 interface Check {
@@ -52,6 +53,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   grant_renewal: valid.validateGrantRenewalCard,
   notice: valid.validateNoticeCard,
   model_picker: valid.validateModelPickerCard,
+  mandate: valid.validateMandateCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */

@@ -184,6 +184,12 @@
         "enable": { "effect": "external_effect", "floor": "always" }
       }
     },
+    "mandate": {
+      "load": "deferred",
+      "lane": "L42",
+      "labels": [],
+      "operations": { "status": { "effect": "read" }, "propose": { "effect": "internal_write" } }
+    },
     "mail": {
       "load": "deferred",
       "lane": "L20",

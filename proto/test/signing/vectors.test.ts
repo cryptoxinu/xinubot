@@ -6,6 +6,7 @@ import {
   actionDigest,
   canonicalJson,
   hostTag,
+  namesItsTerms,
   offerProofText,
   parsePairing,
   parseSignedBody,
@@ -21,7 +22,7 @@ const KINDS: Record<string, SignedKind[]> = {
   GrantBody: ['grant'],
   OwnerBody: [
     ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
-    ...(['release', 'device'] as const),
+    ...(['release', 'device', 'mandate'] as const),
   ],
 };
 
@@ -61,6 +62,10 @@ function verdict(v: Vector): boolean {
     case 'PairingBody':
     case 'PairingAnswer':
       return parsesAsPairing(text, v.type) && verifySignature(text, signature, publicKey);
+    case 'MandateSelection': {
+      const { sheet, terms } = value as { sheet: { grants: string[] }; terms: JsonObject[] };
+      return namesItsTerms(sheet.grants, terms.map(canonicalJson));
+    }
     case 'ProofBody':
       return validatorOf(v.type)(value) && verifySignature(text, signature, publicKey);
     default:
@@ -97,6 +102,17 @@ test('signing.vectors: each valid signature fails with one byte changed', () => 
     bytes[10] = (bytes[10] ?? 0) ^ 1;
     assert.equal(verifySignature(canonical, bytes.toString('base64url'), publicKey), false, v.name);
   }
+});
+
+test('signing.vectors: a grant without the fields of a mandate has the bytes it always had', () => {
+  const old = vectors.find((v) => v.name === 'grant, standing');
+  assert.ok(old);
+  const body = parseSignedBody(old.canonical, ['grant']);
+  assert.equal(canonicalJson(body as unknown as JsonObject), old.canonical);
+  assert.deepEqual(
+    [body.mandateId, body.covers, body.perDay, body.sameText, body.errand],
+    Array(5).fill(undefined),
+  );
 });
 
 test('signing.vectors: a body is refused where its kind is not expected', () => {

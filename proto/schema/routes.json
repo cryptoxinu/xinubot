@@ -418,7 +418,7 @@
       }
     },
     "DecisionRequest": {
-      "description": "deny carries no signature; task and always carry the grant too.",
+      "description": "deny carries no signature; task carries its grant too, always the selection that adds a term.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "decision"],
@@ -426,7 +426,8 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "decision": { "$ref": "entities.json#/$defs/ApprovalDecision" },
         "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
-        "grant": { "$ref": "signing.json#/$defs/SignedAuthority" }
+        "grant": { "$ref": "signing.json#/$defs/SignedAuthority" },
+        "selection": { "$ref": "signing.json#/$defs/MandateSelection" }
       }
     },
     "DecisionAnswer": {
@@ -1412,6 +1413,158 @@
         "keyId": { "type": "string", "maxLength": 128 },
         "hostInstalled": { "type": "boolean" }
       }
+    },
+    "MandatePendingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "draft"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "draft": { "$ref": "signing.json#/$defs/MandateDraft" }
+      }
+    },
+    "MandateConfirmRequest": {
+      "description": "The selections of one card under one gesture: all of them are written, or none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "selections"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "selections": {
+          "type": "array",
+          "items": { "$ref": "signing.json#/$defs/MandateSelection" },
+          "maxItems": 50
+        }
+      }
+    },
+    "TermNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grantId"],
+      "properties": {
+        "grantId": { "type": "string", "maxLength": 128 },
+        "perDay": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "sameText": { "type": "integer", "minimum": 5, "maximum": 200 }
+      }
+    },
+    "MandateShrinkRequest": {
+      "description": "Only less: terms that go, lower numbers, an earlier end.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "baseRevision"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "baseRevision": { "type": "integer", "minimum": 0 },
+        "remove": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 40 },
+        "terms": { "type": "array", "items": { "$ref": "#/$defs/TermNumber" }, "maxItems": 40 },
+        "modelDayMicro": { "type": "integer", "minimum": 0 },
+        "modelMonthMicro": { "type": "integer", "minimum": 0 },
+        "awayDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "notAfter": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MandateChangeAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandateId", "revision", "state"],
+      "properties": {
+        "mandateId": { "$ref": "common.json#/$defs/MandateId" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/MandateState" }
+      }
+    },
+    "MandateLeft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dayMicro", "monthMicro", "heldMicro", "decides"],
+      "properties": {
+        "dayMicro": { "type": "integer", "minimum": 0 },
+        "monthMicro": { "type": "integer", "minimum": 0 },
+        "heldMicro": { "type": "integer", "minimum": 0 },
+        "decides": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "MandateTermView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grant", "state", "uses", "usedToday"],
+      "properties": {
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" },
+        "state": { "$ref": "entities.json#/$defs/GrantState" },
+        "uses": { "type": "integer", "minimum": 0 },
+        "usedToday": { "type": "integer", "minimum": 0 },
+        "leftToday": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MandateView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mandateId",
+        "version",
+        "revision",
+        "bot",
+        "space",
+        "everyday",
+        "purpose",
+        "purposeBy",
+        "state",
+        "report",
+        "awayDays",
+        "issuedAt",
+        "notAfter",
+        "reach",
+        "balance",
+        "terms",
+        "left"
+      ],
+      "properties": {
+        "mandateId": { "$ref": "common.json#/$defs/MandateId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "everyday": { "type": "boolean" },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "purposeBy": { "type": "string", "enum": ["owner", "bot"] },
+        "source": { "type": "string", "maxLength": 300 },
+        "state": { "$ref": "entities.json#/$defs/MandateState" },
+        "why": { "type": "string", "maxLength": 64 },
+        "report": { "type": "string", "enum": ["each", "brief", "weekly", "failures"] },
+        "awayDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "issuedAt": { "$ref": "common.json#/$defs/Millis" },
+        "notAfter": { "$ref": "common.json#/$defs/Millis" },
+        "stoppedAt": { "$ref": "common.json#/$defs/Millis" },
+        "reach": { "$ref": "signing.json#/$defs/MandateReach" },
+        "balance": { "$ref": "signing.json#/$defs/MandateBalance" },
+        "terms": { "type": "array", "items": { "$ref": "#/$defs/MandateTermView" }, "maxItems": 40 },
+        "left": { "$ref": "#/$defs/MandateLeft" }
+      }
+    },
+    "MandatesAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandates", "waiting"],
+      "properties": {
+        "mandates": { "type": "array", "items": { "$ref": "#/$defs/MandateView" }, "maxItems": 500 },
+        "waiting": {
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/MandateOffer" },
+          "maxItems": 100
+        }
+      }
+    },
+    "UsageQuery": {
+      "description": "A stretch [from, to). Without it, the present day and month.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 0 },
+        "attended": { "type": "string", "enum": ["yes", "no", "unknown"] },
+        "mandate": { "type": "string", "maxLength": 128 }
+      }
     }
   },
   "routes": {
@@ -1480,7 +1633,10 @@
     "WS /stream": {
       "auth": "device",
       "mutation": false,
-      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/StreamPresence" }],
+      "clientFrames": [
+        { "$ref": "#/$defs/StreamHello" },
+        { "$ref": "#/$defs/StreamPresence" }
+      ],
       "serverFrames": [
         { "$ref": "#/$defs/StreamChallenge" },
         { "$ref": "events.json#/$defs/EventFrame" },
@@ -1493,7 +1649,10 @@
       "auth": "node",
       "mutation": false,
       "clientFrames": [{ "$ref": "#/$defs/StreamHello" }],
-      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }, { "$ref": "common.json#/$defs/ErrorBody" }]
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
     },
     "POST /threads": {
       "auth": "device",
@@ -1564,7 +1723,7 @@
     "POST /actions/{id}/decision": {
       "auth": "device",
       "mutation": true,
-      "approvalKey": ["approval", "grant"],
+      "approvalKey": ["approval", "grant", "mandate"],
       "approvalKeyWhen": "any decision but deny",
       "request": { "$ref": "#/$defs/DecisionRequest" },
       "response": { "$ref": "#/$defs/DecisionAnswer" }
@@ -1581,6 +1740,36 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /mandates": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/MandatesAnswer" }
+    },
+    "POST /mandates/pending": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MandatePendingRequest" },
+      "response": { "$ref": "cards.json#/$defs/MandateOffer" }
+    },
+    "POST /mandates/confirm": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["mandate", "grant"],
+      "request": { "$ref": "#/$defs/MandateConfirmRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /mandates/{id}/shrink": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MandateShrinkRequest" },
+      "response": { "$ref": "#/$defs/MandateChangeAnswer" }
+    },
+    "POST /mandates/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/MandateChangeAnswer" }
     },
     "POST /limits/raise": {
       "auth": "device",
@@ -1866,7 +2055,7 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
-    "GET /usage": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /usage": { "auth": "device", "mutation": false, "query": { "$ref": "#/$defs/UsageQuery" }, "response": { "x-json": true } },
     "GET /models": {
       "auth": "device",
       "mutation": false,
