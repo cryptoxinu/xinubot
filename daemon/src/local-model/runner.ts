@@ -18,7 +18,7 @@ const READ_AT_ONCE = 4 * 1024 * 1024;
 
 /**
  * Why there is no program. `missing`: the build came without it. `changed`: its file is gone or another one. `memory`:
- * this Mac is short of it. `fails`: it did not start three times in ten minutes.
+ * this Mac is short of it. `fails`: three times in ten minutes it did not start or gave no answer.
  */
 export type ModelFault = 'missing' | 'changed' | 'memory' | 'fails';
 
@@ -78,7 +78,7 @@ export class ModelRunner {
   get fault(): ModelFault | null {
     // What does not run may do so later. A file that is not there or is another one does not come by waiting.
     if (this.#fault === 'fails' && this.#tries() < TRIES) this.#fault = null;
-    return this.#fault;
+    return this.#fault ?? (this.#tries() >= TRIES ? 'fails' : null);
   }
   get isUp(): boolean {
     return this.#up;
@@ -239,6 +239,24 @@ export class ModelRunner {
       timer.cancel();
     }
   }
+  /**
+   * A question to a program that is up. When it has no good answer, or none within `ms`, it is ended and that counts as
+   * a start that failed: one that hangs would hold up all that comes, and one that only makes errors runs for nothing.
+   * `signal`: whoever asked wants the answer no more, which is no fault of the program.
+   */
+  async answer(path: string, body: unknown, ms: number, signal?: AbortSignal): Promise<unknown> {
+    const run = this.#run;
+    const given = signal === undefined ? [] : [signal];
+    try {
+      return await this.within(ms, (late) => this.ask(path, body, AbortSignal.any([late, ...given])));
+    } catch (e) {
+      if (signal?.aborted !== true && !isRefused(e) && run !== null && this.#run === run) {
+        this.#p.log().error(this.#p.event, e);
+        this.#end(true);
+      }
+      throw e;
+    }
+  }
   /** One question over the socket. Nothing that the program says of an error is passed on: it may repeat the text. */
   ask(path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
     const { name, socket } = this.#p;
@@ -254,7 +272,8 @@ export class ModelRunner {
           r.on('data', (b: Buffer) => parts.push(b));
           r.on('error', lost);
           r.on('end', () => {
-            if (r.statusCode !== 200) return reject(failed(`${name} answered ${r.statusCode ?? 0}`));
+            const status = r.statusCode ?? 0;
+            if (status !== 200) return reject(failed(`${name} answered ${status}`, { status }));
             try {
               resolve(JSON.parse(Buffer.concat(parts).toString('utf8')));
             } catch {
@@ -271,4 +290,10 @@ export class ModelRunner {
   }
 }
 
-const failed = (what: string): XinuError => new XinuError('tool_failed', what);
+const failed = (what: string, details?: { status: number }): XinuError =>
+  new XinuError('tool_failed', what, details);
+/** The program works and this question was a wrong one. */
+const isRefused = (e: unknown): boolean => {
+  const status = e instanceof XinuError ? e.details?.['status'] : undefined;
+  return typeof status === 'number' && status >= 400 && status < 500;
+};

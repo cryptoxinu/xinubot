@@ -8,6 +8,8 @@ import { DIMENSIONS, type Embedder } from '../types.ts';
 
 export const SLEEP_MS = 5 * 60_000;
 const START_MS = 20_000;
+/** For the longest batch on a busy Mac. Whoever waits for a question gives up long before. */
+const ANSWER_MS = 60_000;
 const MOST_KB = 400 * 1024;
 
 /** The program, the model file with its digest, and the number under which vectors are kept. */
@@ -86,7 +88,7 @@ export class EmbedderChild implements Embedder {
     if (!this.#runner.isUp) throw new XinuError('tool_failed', 'the embedder is not awake');
     this.#runner.touch();
     const body = { input: texts, encoding_format: 'base64' };
-    const answer = (await this.#runner.ask('/v1/embeddings', body, signal)) as {
+    const answer = (await this.#runner.answer('/v1/embeddings', body, ANSWER_MS, signal)) as {
       data: { index: number; embedding: string }[];
     };
     const out: Int8Array[] = [];
