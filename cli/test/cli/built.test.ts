@@ -26,16 +26,16 @@ test('cli.built: the two built programs pair, change something once, and lose no
   const frames = (): {
     type?: string;
     tseq?: number;
-    payload: { message?: { blocks: { text: string }[] } };
+    payload: { message?: { role: string; blocks: { text: string }[] } };
   }[] =>
     chat
       .out()
       .split('\n')
       .slice(0, -1)
       .map((l) => JSON.parse(l) as never);
-  const texts = (): (string | undefined)[] =>
+  const texts = (role = 'owner'): (string | undefined)[] =>
     frames()
-      .filter((f) => f.type === 'message.created')
+      .filter((f) => f.type === 'message.created' && f.payload.message?.role === role)
       .map((f) => f.payload.message?.blocks[0]?.text);
 
   // It must be connected before anything happens, so that all of it comes over the stream.
@@ -61,6 +61,9 @@ test('cli.built: the two built programs pair, change something once, and lose no
 
   await until(() => texts().includes('three'), 'what came after the crash');
   assert.deepEqual(texts(), ['one', 'two', 'three']);
+  // Nothing is set up to talk with here, and the owner is told so.
+  await until(() => texts('system').length > 0, 'an answer');
+  assert.deepEqual([...new Set(texts('system'))], ['no model is set up to talk with']);
   const seqs = frames().flatMap((f) => (f.tseq === undefined ? [] : [f.tseq]));
   assert.deepEqual(
     seqs,
@@ -68,7 +71,8 @@ test('cli.built: the two built programs pair, change something once, and lose no
     'no hole and no repeat',
   );
   const read = await xinu.run(['read', thread, '--json']);
-  assert.equal(read.json.length, 3);
+  const own = read.json.filter((m) => m['role'] === 'owner');
+  assert.equal(own.length, 3);
   t.diagnostic(`${seqs.length} events of the thread, in order, over two lives of the daemon`);
 
   daemon.process.kill('SIGTERM');
