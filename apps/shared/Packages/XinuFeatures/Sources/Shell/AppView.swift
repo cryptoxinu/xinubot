@@ -26,7 +26,10 @@ public struct AppView: View {
         }
         .tint(Tint.accent)
       }
-      .task { await client.start() }
+      .task {
+        ViewerCopy.removeAll()
+        await client.start()
+      }
   }
 
   private struct PairingItem: Identifiable {
