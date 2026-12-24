@@ -8,8 +8,12 @@ export type Said =
       role: Role;
       /** `other`: not the one of now. `any`: they want to choose. Else the words of a name. */
       target: 'other' | 'any' | { name: string };
-      /** Nothing but the name says that a model is meant. */
-      onlyName: boolean;
+      /**
+       * What says that a model is meant: the command or the word itself; a sentence as it is said of models (`switch
+       * to`, `for everyone`); or nothing but the name.
+       */
+      by: 'word' | 'form' | 'name';
+      isCommand: boolean;
     }
   | { kind: 'which' }
   | { kind: 'yes' }
@@ -50,7 +54,7 @@ const UNDO =
 const UNDO_NAMED =
   /^(?:undo (?:the |that )?(?:last )?model change|(?:take|change|put|switch) the models? (?:change )?back|(?:go|switch) back to the (?:old|last|previous|earlier) models?)(?: for everyone)?$/;
 const WHICH =
-  /^(?:which|what) (?:ai |language )?model (?:are you(?: using| on| running(?: on)?)?|do you use|is this|answers(?: here| me)?|am i talking (?:to|with)|is (?:in use|used)(?: here)?)(?: (?:now|here|right now|at the moment))?$/;
+  /^(?:which|what) (?:ai |language )?model (?:are you(?: using| on| running(?: on)?)?|do you use|answers(?: here| me)?|am i talking (?:to|with)|is (?:in use|used)(?: here)?)(?: (?:now|here|right now|at the moment))?$/;
 
 /** Only whole sentences of a few known forms. Whatever else is said goes to the model like any message. */
 export function read(message: string): Said | null {
@@ -76,7 +80,7 @@ export function read(message: string): Said | null {
 
 function anyOf(rest: string): Said {
   const { scope, role } = parts(rest);
-  return { kind: 'change', scope, role, target: 'any', onlyName: false };
+  return { kind: 'change', scope, role, target: 'any', by: 'word', isCommand: true };
 }
 
 /** Takes who and what it is for off the end, in whatever order they stand. */
@@ -102,30 +106,49 @@ function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space'
 
 function change(said: string, isCommand: boolean): Said | null {
   const { rest, scope, role } = parts(said);
-  if (/^(?:change|switch) (?:the |your )?models?$/.test(rest))
-    return { kind: 'change', scope, role, target: 'any', onlyName: false };
+  const of = { kind: 'change', scope, role, isCommand } as const;
+  if (/^(?:change|switch) (?:the |your )?models?$/.test(rest)) return { ...of, target: 'any', by: 'word' };
   const wanted = CHANGE.exec(rest)?.[1];
   if (wanted === undefined) return null;
   if (/^(?:the |an)?other models?$/.test(wanted) || (isCommand && /^(?:the )?other(?: one)?$/.test(wanted)))
-    return { kind: 'change', scope, role, target: 'other', onlyName: false };
-  if (/^(?:a |some )?(?:different|new) models?$/.test(wanted))
-    return { kind: 'change', scope, role, target: 'other', onlyName: false };
+    return { ...of, target: 'other', by: 'word' };
+  if (/^(?:a |some )?(?:different|new) models?$/.test(wanted)) return { ...of, target: 'other', by: 'word' };
   const name = wanted
     .replace(/^the /, '')
     .replace(/^models? /, '')
     .replace(/ models?$/, '');
-  const isSaid =
-    isCommand || name !== wanted.replace(/^the /, '') || SWITCHES.test(rest) || scope !== 'thread';
-  return name === '' ? null : { kind: 'change', scope, role, target: { name }, onlyName: !isSaid };
+  if (name === '') return null;
+  const isWord = isCommand || name !== wanted.replace(/^the /, '') || / models? to /.test(rest);
+  const isForm = SWITCHES.test(rest) || scope !== 'thread';
+  return { ...of, target: { name }, by: isWord ? 'word' : isForm ? 'form' : 'name' };
+}
+
+const split = (s: string): string[] =>
+  s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((p) => p !== '');
+/** Parts of names that people say of anything: a size, a speed, a grade, a count. */
+const COMMON = new Set(
+  (
+    'large medium small big tiny mini nano micro max plus pro lite light fast flash quick turbo slow deep high low ' +
+    'new old latest preview beta next last best basic free the one two three four five six seven eight nine ten ' +
+    'other this that chat text code base live thinking'
+  ).split(' '),
+);
+/**
+ * Whether what was said fits this name closely enough for how it was said. A number alone, or a word that is said of
+ * anything, names a model only behind the command or the word itself: "Change to 5" may be about seats.
+ */
+export function names(said: { name: string; by: 'word' | 'form' | 'name' }, model: string): boolean {
+  const fit = matches(said.name, model);
+  if (fit === null || said.by === 'word') return fit !== null;
+  if (fit === 'whole') return /[a-z]/.test(said.name);
+  return said.by === 'form' && split(said.name).some((p) => /^[a-z]{3,}$/.test(p) && !COMMON.has(p));
 }
 
 /** `large 5.6` names `some-large-5-6`: each part of what was said is a part of the name. Whole: nothing of it is missing. */
 export function matches(said: string, name: string): 'whole' | 'part' | null {
-  const split = (s: string): string[] =>
-    s
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((p) => p !== '');
   const [asked, has] = [split(said), split(name)];
   if (asked.length === 0 || !asked.every((p) => has.includes(p))) return null;
   return asked.length === has.length ? 'whole' : 'part';

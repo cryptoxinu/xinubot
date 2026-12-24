@@ -34,7 +34,7 @@ test('talk: asked which model answers, the daemon says it and why, without a mod
   const id = await d.thread();
   await d.ask(id, 'Which model are you using?');
   await d.ask(id, '/model second');
-  await d.ask(id, 'which model is this?');
+  await d.ask(id, 'what model do you use now?');
   assert.deepEqual(lines(d, id), [
     `This talk uses main, ${SET_UP}`,
     'This talk uses second from now on.',

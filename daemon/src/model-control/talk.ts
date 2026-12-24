@@ -1,4 +1,4 @@
-import type { CardRecord, Json, Labels, ModelPickerCard, PickerOption } from '@xinu/proto';
+import type { CardRecord, Json, Labels, MessageBlock, ModelPickerCard, PickerOption } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -14,9 +14,9 @@ import { threadAt } from './check.ts';
 import { ROLE_WORDS, sameModel, sameRef } from './labels.ts';
 import { type Option, forCard, optionsFor } from './options.ts';
 import type { Places } from './places.ts';
-import type { Resolver } from './resolver.ts';
+import { type Resolver, behind } from './resolver.ts';
 import { type Resolved, type Role, type Scope, type Selection, type Where, meant } from './types.ts';
-import { matches, read } from './words.ts';
+import { matches, names, read } from './words.ts';
 
 export const CHANGED = 'model_changed';
 const INFO = 'model_info';
@@ -71,19 +71,20 @@ export class ModelTalk {
       if (said.kind === 'which')
         return write((t) => this.#say(t, here, INFO, inUse(this.#resolve(t, 'talk', here))));
       if (said.kind !== 'change') return this.#aboutTheLast(r, said, here, write);
-      const { role, scope, target } = said;
+      // Whatever it sounds like, it may be the answer.
+      if (!said.isCommand && isAsked(r, threadId)) return 'pass';
+      const { role, scope, target, by } = said;
       const options = optionsFor(r, { ...this.#o, control }, role, this.#policy(r, here));
       const now = this.#resolve(r, role, here).chosen[0];
       const found = options.filter(({ ref }) => {
         if (target === 'any') return true;
         if (target === 'other') return now === undefined || !sameModel(ref, now);
-        return matches(target.name, ref.model) !== null;
+        return names({ name: target.name, by }, ref.model);
       });
       const whole =
         typeof target === 'object' ? found.filter((o) => matches(target.name, o.ref.model) === 'whole') : [];
       const fit = whole.length > 0 ? whole : found;
-      if (typeof target === 'object' && (fit.length === 0 || (said.onlyName && whole.length === 0)))
-        return 'pass';
+      if (typeof target === 'object' && fit.length === 0) return 'pass';
       const [first] = fit;
       if (first === undefined)
         return write((t) =>
@@ -122,7 +123,8 @@ export class ModelTalk {
     if (said.kind === 'undo') {
       const isLast = card?.kind === 'notice' && card.body.code === CHANGED;
       const id = isLast ? this.#o.changes.ofCard(r, card.id) : null;
-      const changeId = id ?? (said.named ? this.#lastOf(r, here.threadId) : null);
+      const changeId =
+        id ?? (said.named && !isAsked(r, here.threadId) ? this.#lastOf(r, here.threadId) : null);
       if (changeId === null) return 'pass';
       return write((t, deviceId) => {
         if (isLast && card.state === 'open')
@@ -236,14 +238,16 @@ export class ModelTalk {
       return void this.#say(t, here, INFO, `${o.who} uses ${name}${what} already.${until}`);
     const text = `${o.who} uses ${name}${what} from now on.${until}`;
     const cardId = this.#say(t, here, CHANGED, text, true);
-    if (cardId !== null) this.#o.changes.shownOn(t, o.changeId, cardId);
+    this.#o.changes.shownOn(t, o.changeId, cardId);
   }
-  #say(t: Tx, here: Here, code: string, text: string, isUndoable = false): string | null {
+  #say(t: Tx, here: Here, code: string, text: string, isUndoable = false): string {
     const { threadId, runId } = here;
-    return putNotice(t, {
+    const id = putNotice(t, {
       ...{ code, text, threadId, actions: isUndoable ? ['undo'] : ['ack'] },
       ...(runId === undefined ? {} : { runId }),
     });
+    if (id === null) throw new XinuError('not_found', 'the talk is gone');
+    return id;
   }
   #put(t: Tx, { threadId, runId }: Here, body: ModelPickerCard): string {
     return t.putCard({
@@ -271,14 +275,21 @@ export class ModelTalk {
 
   /**
    * For writing to other people no weaker model takes over by itself. When the one that was chosen cannot be used, this
-   * asks the owner, and what they choose holds for this talk (R-148).
+   * asks the owner, and what they choose holds for this talk (R-148). With nobody to choose it says so. It returns the
+   * card of either.
    */
   askForWriting(t: Tx, here: Here): string {
     const control = this.#o.control();
     if (control === null) throw new XinuError('conflict', 'the models are switched off');
-    const { why } = this.#resolve(t, 'write_out', here);
-    const options = optionsFor(t, { ...this.#o, control }, 'write_out', this.#policy(t, here));
-    const usable = options.filter((o) => o.not === undefined);
+    const { why, chain } = this.#resolve(t, 'write_out', here);
+    const policy = this.#policy(t, here);
+    const options = optionsFor(t, { ...this.#o, control }, 'write_out', policy);
+    const all = [...chain, ...options.map((o) => o.ref)];
+    // Another key of the limit that is reached would go around it, also when the owner picks it.
+    const usable = options.filter(
+      (o) => o.not === undefined && behind(control, all, o.ref, policy) === undefined,
+    );
+    if (usable.length === 0) return this.#say(t, here, INFO, `${why} No other model may write it now.`);
     const title = `${why} Which model may write this instead?`;
     return this.pick(t, here, { role: 'write_out', scope: 'thread', options: usable, title });
   }
@@ -321,6 +332,21 @@ export class ModelTalk {
   #policy(r: Reader, here: Here): ContextPolicy {
     return contextPolicy(labelsOf(r, here), here.space);
   }
+}
+
+/** Followed by nothing but marks or a space, so that the address of a page is no question. */
+const ASKS = /[?？؟](?=[\s"'”’»)\]*_~`]|$)/;
+/** Whether the bot has asked something here that is not answered yet: on a card, or in the last thing that it said. */
+function isAsked(r: Reader, threadId: string): boolean {
+  const card = r
+    .prepare("SELECT 1 AS n FROM cards WHERE thread_id = ? AND kind = 'question' AND state = 'open' LIMIT 1")
+    .get([threadId]);
+  if (card !== undefined) return true;
+  const last = r
+    .prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY id DESC LIMIT 1")
+    .get([threadId]);
+  const blocks = last === undefined ? [] : (JSON.parse(String(last['blocks'])) as MessageBlock[]);
+  return blocks.some((b) => b.type === 'text' && ASKS.test(b.text));
 }
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };

@@ -2,7 +2,14 @@ import { botModel } from '../bots/models.ts';
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
-import type { Choice, ContextPolicy, ModelControl, ModelRef, ProfileState } from '../models/types.ts';
+import type {
+  Choice,
+  ContextPolicy,
+  ModelControl,
+  ModelRef,
+  ProfileState,
+  Skipped,
+} from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { modelsSetUp } from '../prompt/built-in-sources.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
@@ -40,6 +47,16 @@ export interface ResolverParts {
   places: Places;
   roster: () => Roster | null;
   control: () => ModelControl | null;
+}
+
+/** Why a model cannot be used now behind all the others: a limit that one of them has reached is not gone around. */
+export function behind(
+  control: ModelControl,
+  others: readonly ModelRef[],
+  ref: ModelRef,
+  policy: ContextPolicy,
+): Skipped | undefined {
+  return control.choices([...others.filter((x) => !sameRef(x, ref)), ref], policy).at(-1)?.skipped;
 }
 
 /** The one place that says which model, through which sign-in, and why (R-148). */
@@ -150,11 +167,10 @@ export class Resolver {
     );
     return balancedOrder(
       all.map((ref) => {
-        // Behind all the others, so that a limit that one of them has reached is not gone around either.
-        const last = control.choices([...all.filter((x) => !sameRef(x, ref)), ref], policy).at(-1);
+        const why = behind(control, all, ref, policy)?.why;
         const p = stateOf(ref);
         return {
-          ...{ ref, usable: last !== undefined && last.skipped === undefined, room: roomOf(p) },
+          ...{ ref, usable: why === undefined, barred: why === 'limit', room: roomOf(p) },
           plan: p?.runtime ?? null,
         };
       }),

@@ -24,18 +24,21 @@ export interface Candidate {
   ref: ModelRef;
   /** A request would go there now. */
   usable: boolean;
+  /** Nothing is wrong with it but that it draws on a limit that another one has reached. */
+  barred?: boolean;
   room: number | null;
   /** The program of its plan, if it is one. */
   plan: PlanRuntime | null;
 }
 /**
  * The one with the most room first; then those of which nobody knows; then those that have less than the share to keep
- * free; then those that cannot be used now. Within each the owner's order counts. Two plans of one vendor do not take
+ * free; then those that cannot be used now, and last those that only the limit of another one bars: whoever goes down
+ * the list has to meet the limit before what it bars. Within each the owner's order counts. Two plans of one vendor do not take
  * turns by their limits (R-148), so all but the first stand behind everything that can be used.
  */
 export function balancedOrder(all: readonly Candidate[], headroomPct = HEADROOM_PCT): ModelRef[] {
-  const rank = ({ usable, room, plan }: Candidate, i: number): [number, number, number] => {
-    if (!usable) return [4, 0, i];
+  const rank = ({ usable, barred, room, plan }: Candidate, i: number): [number, number, number] => {
+    if (!usable) return [barred === true ? 5 : 4, 0, i];
     if (plan !== null && all.findIndex((c) => c.plan === plan) < i) return [3, 0, i];
     if (room === null) return [1, 0, i];
     return room <= headroomPct ? [2, 0, i] : [0, -Math.floor(room / STEP_PCT), i];

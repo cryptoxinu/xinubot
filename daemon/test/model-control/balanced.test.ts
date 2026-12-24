@@ -15,15 +15,16 @@ const names = (all: Candidate[], headroomPct?: number): string =>
 
 test('balanced: the most room first, then the unknown, then what is nearly used up, then what is out', () => {
   const all = [
+    at('barred', { usable: false, barred: true, room: 100 }),
     at('out', { usable: false, room: 100 }),
     at('low', { room: 8 }),
     at('unknown'),
     at('half', { room: 50 }),
     at('full', { room: 95 }),
   ];
-  assert.equal(names(all), 'full half unknown low out');
-  assert.equal(names(all, 60), 'full unknown low half out', "the owner's own share");
-  assert.equal(names(all, 0), 'full half low unknown out');
+  assert.equal(names(all), 'full half unknown low out barred', 'the limit before what it bars');
+  assert.equal(names(all, 60), 'full unknown low half out barred', "the owner's own share");
+  assert.equal(names(all, 0), 'full half low unknown out barred');
 });
 
 test('balanced: a small difference moves nothing, and two plans of one vendor do not take turns', () => {
