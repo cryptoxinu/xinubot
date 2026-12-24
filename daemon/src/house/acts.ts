@@ -1,16 +1,26 @@
-import type { HouseActOutcome, HouseBefore, HouseState } from '@xinu/proto';
+import type { HouseActOutcome, HouseBefore, HouseSetting, HouseState } from '@xinu/proto';
 import type { Requests, State } from '@xinu/proto/house';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { setReach } from './adopting.ts';
-import { classOf } from './classes.ts';
-import { type Ability, LIGHT, type Value, asTold, isAct, isWhatWasAsked, stateOf } from './model.ts';
+import { classOf, isSafer } from './classes.ts';
+import {
+  type Ability,
+  LIGHT,
+  type Value,
+  asTold,
+  isAct,
+  isFailure,
+  isWhatWasAsked,
+  stateOf,
+} from './model.ts';
 import { type CutOff, type End, Results, putBack, recoverActs } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
-import { changedPart, dropState, isUsable, newsOf, writeLog, writeState } from './values.ts';
-import { NOT_HOME, RECONNECTING, TOO_MANY, didNot, refusal, showsOnly } from './words.ts';
+import { Turns } from './turns.ts';
+import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
+import { NOT_HOME, RECONNECTING, TOO_MANY, type Wish, didNot, isAsked, refusal, showsOnly } from './words.ts';
 
 /** A tile waits this long for the device, and then goes back (rule 19). */
 export const CONFIRM_MS = 3_000;
@@ -54,12 +64,12 @@ export interface Started {
   /** All that could be seen of the parts before, for "Undo". */
   before: HouseBefore[];
 }
-interface Pending extends Target {
+interface Pending extends Target, Wish {
   id: number;
+  /** What it is asked to be, in the form in which it is told. */
+  to: Value;
   /** What the part was before the first of the acts that overlap. */
   before: HouseState | undefined;
-  name: string;
-  kind: PartRow['kind'];
   cause: Cause;
   timer: { cancel(): void };
   /** The device has said yes. Then its silence is no sign that it is gone. */
@@ -98,12 +108,14 @@ export class Acts {
   readonly #recent = new Map<string, Pick<Pending, 'cause' | 'ability' | 'value'> & { at: number }>();
   /** When a number of a part was last put in the log, and who moved it. */
   readonly #noted = new Map<string, { at: number; cause: Cause }>();
+  readonly #turns: Turns;
   #counted: { part: string; at: number }[] = [];
   #onLate: (t: Tx, row: number) => void = () => undefined;
 
   constructor(o: ActsOptions) {
     this.#o = o;
     this.#results = new Results(o);
+    this.#turns = new Turns(o);
   }
 
   /** Called when a device has said after all, once its wait was over, that an act was done. */
@@ -144,18 +156,23 @@ export class Acts {
         started.steps.push({ target, outcome: null, row: was.id });
         continue;
       }
-      const before = was === undefined ? stateOf(part.state, ability) : was.before;
+      const before = was === undefined || was.isSafer ? stateOf(part.state, ability) : was.before;
+      const isGuarding = isSafer(part.kind, ability, value, part.limits);
+      this.#turns.flush(t, id);
       const to = asTold(ability, value, before?.value);
       const row = writeLog(t, {
         ...{ part: id, ability, from: before?.value ?? null, to, cause: o.cause, result: 'sent', at: now },
         ...{ ...(o.tTap === undefined ? {} : { tTap: o.tTap }), tIn: now },
       });
-      writeState(t, id, { ability, value: to, at: now, source: 'assumed' });
+      // What closes a way or shuts a thing off is never taken for done: what it last said of itself stays.
+      if (!isGuarding) writeState(t, id, { ability, value: to, at: now, source: 'assumed' });
+      else if (was?.isSafer === false) putBack(t, id, ability, was.before);
       this.#changed(t, id);
       started.rows.push({ id: row, part: id });
       started.steps.push({ target, outcome: null, row });
       sends.push({
-        ...{ ...target, id: row, before, name: part.name, kind: part.kind, cause: o.cause },
+        ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
+        isSafer: isGuarding,
         timer: { cancel: () => undefined },
       });
     }
@@ -222,6 +239,7 @@ export class Acts {
       const { cause, ability, value } = p;
       this.#recent.set(p.part, { cause, ability, value, at: this.#o.clock.now() });
       this.#wait(p);
+      if (p.isSafer) this.#o.moved(p.part);
       void this.#send(p);
     }
   }
@@ -261,11 +279,12 @@ export class Acts {
     const now = this.#o.clock.now();
     const part = readPart(t, p.part);
     const state = part === null ? undefined : stateOf(part.state, p.ability);
-    if (state?.source === 'assumed') {
-      if (result === 'confirmed') this.#write(t, p.part, { ...state, at: now, source: 'set' });
-      else putBack(t, p.part, p.ability, p.before);
-    }
     if (part !== null) {
+      const { ability, to } = p;
+      if (p.isSafer || state?.source === 'assumed') {
+        if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
+        else if (!p.isSafer) putBack(t, p.part, ability, p.before);
+      }
       if (result === 'confirmed') setReach(t, part.device, 'ok', now);
       else if (result === 'no_answer' && p.isHeard !== true && p.quiet !== true)
         setReach(t, part.device, 'no_answer', now);
@@ -276,7 +295,7 @@ export class Acts {
   }
   #endIn(t: Tx, p: Pending, result: End): void {
     p.timer.cancel();
-    const words = didNot(p.name, p.kind, p.ability, p.value, result, p.quiet === true);
+    const words = didNot(p, result, p.quiet === true);
     const at = this.#o.clock.now();
     this.#results.put(t, p.id, { part: p.part, result, at, ...(words === null ? {} : { words }) });
   }
@@ -292,7 +311,20 @@ export class Acts {
     this.#o.moved(part);
   }
 
+  /** What a part is asked now, of what it alone can say is so. */
+  askedOf(part: string): HouseSetting | undefined {
+    const p = [...this.#pending.values()].find((x) => x.isSafer && x.part === part);
+    return p === undefined ? undefined : { ability: p.ability, value: p.value };
+  }
+
   // What came of it.
+
+  /** The answer to who does not wait for the end. */
+  onItsWay(id: number, part: string): HouseActOutcome {
+    const p = [...this.#pending.values()].find((x) => x.id === id);
+    const words = p?.isSafer === true ? { words: isAsked(p) } : {};
+    return { part, result: 'sent', at: this.#o.clock.now(), ...words };
+  }
 
   /** Whether an act is still to end. */
   isUnderWay = (id: number): boolean =>
@@ -324,11 +356,22 @@ export class Acts {
       this.#endIn(t, pending, 'confirmed');
       return;
     }
+    if (pending !== undefined && isFailure(ability, value)) {
+      // It has tried. When it gets there after all, that is a late word and counts.
+      this.#pending.delete(key(s.part, ability));
+      this.#late.set(key(s.part, ability), { ...pending, over: this.#o.clock.now() });
+      this.#write(t, s.part, { ability, value, at, source: s.source });
+      const from = (pending.isSafer ? before : pending.before)?.value ?? null;
+      writeLog(t, { part: s.part, ability, from, to: value, cause: pending.cause, result: 'told', at });
+      this.#changed(t, s.part);
+      this.#endIn(t, pending, 'failed');
+      return;
+    }
+    // It is on its way, and a long blind needs its time.
+    if (pending !== undefined && ability === 'cover' && isMoving(value)) this.#wait(pending);
     // While an act is under way, an older word of the device does not take back what the owner sees.
-    if (pending !== undefined) {
+    if (pending?.isSafer === false) {
       pending.before = { ability, value, at, source: s.source };
-      // It is on its way, and a long blind needs its time.
-      if (ability === 'cover' && isMoving(value)) this.#wait(pending);
       return;
     }
     const late = isOld ? undefined : this.#lateOne(s.part, ability, value);
@@ -341,20 +384,18 @@ export class Acts {
     }
     const news = isPress(s) ? 'turn' : newsOf(part.kind, ability, before, value, at);
     if (news === null) return;
-    const cause = this.#causeOf(s, value, by);
+    const cause = pending !== undefined && ability === 'cover' ? pending.cause : this.#causeOf(s, value, by);
     this.#write(t, s.part, { ability, value, at, source: s.source });
-    if (news !== 'number' || this.#isDue(s.part, cause, at))
-      writeLog(t, {
-        part: s.part,
-        ability,
-        from: before?.value ?? null,
-        to: value,
-        cause,
-        result: 'told',
-        at,
-      });
-    if (news === 'turn') this.#changed(t, s.part);
-    else this.#o.moved(s.part);
+    this.#o.moved(s.part);
+    const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
+    if (news === 'turn')
+      this.#turns.add(
+        t,
+        { ...row, result: 'told' },
+        // The first word it ever says of this is no turn, so it does not count as one.
+        before === undefined || isNeverLeftOut(part.kind, ability, before.value, value),
+      );
+    else if (news === 'word' || this.#isDue(s.part, cause, at)) writeLog(t, { ...row, result: 'told' });
   }
 
   #lateOne(part: string, ability: Ability, value: Value): Pending | undefined {
@@ -387,6 +428,7 @@ export class Acts {
   /** The program is gone, or the house is: what waits is over now, and nothing is kept for later (rule 3). */
   dropAll(t: Tx): void {
     for (const p of [...this.#pending.values()]) this.#settleIn(t, p, 'no_answer');
+    this.#turns.flushAll(t);
     this.#late.clear();
   }
   forget(t: Tx, parts: readonly string[]): void {
@@ -397,6 +439,7 @@ export class Acts {
     for (const part of parts) {
       this.#recent.delete(part);
       this.#noted.delete(part);
+      this.#turns.forget(part);
     }
   }
   recover = (t: Tx): CutOff[] => recoverActs(t);

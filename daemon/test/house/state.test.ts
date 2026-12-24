@@ -55,27 +55,29 @@ test('house.state: a tap that nothing confirms goes back after 3 seconds, and sa
   assert.equal(h.house.answerOf(outcomes).code, 'house_no_answer');
 });
 
-test('house.state: a device that says yes and nothing more is assumed until its own word, or goes back', async (t) => {
+test('house.state: a lock that says yes and nothing more is not said to be locked before its own word (HS-17)', async (t) => {
   const h = await fakeHouse(t, {
     has: (d) => d.has(1, { name: 'Front door', kind: 'lock', told: { lock: 'unlocked' } }),
   });
   h.driver.answers.set(prt(1), () => Promise.resolve('sent'));
   const first = h.act(1, 'lock', 'locked');
+  const now = () => [valueOf(h.part(1), 'lock')?.value, valueOf(h.part(1), 'lock')?.source, h.part(1)?.asked];
+  const asked = { ability: 'lock', value: 'locked' };
   await h.clock.advance(1_000);
-  assert.equal(valueOf(h.part(1), 'lock')?.source, 'assumed');
+  assert.deepEqual(now(), ['unlocked', 'told', asked]);
   h.driver.tells(1, 'lock', 'locked');
   assert.equal((await h.house.ended(first))[0]?.result, 'confirmed');
-  assert.equal(valueOf(h.part(1), 'lock')?.source, 'set');
+  assert.deepEqual(now(), ['locked', 'set', undefined]);
 
   h.driver.tells(1, 'lock', 'unlocked');
   await h.clock.advance(10);
   const second = h.act(1, 'lock', 'locked');
   await h.clock.advance(3_000);
-  assert.equal(valueOf(h.part(1), 'lock')?.source, 'assumed', 'a motor takes longer than a lamp');
+  assert.deepEqual(now(), ['unlocked', 'told', asked], 'a motor takes longer than a lamp');
   await h.clock.advance(27_000);
-  assert.equal((await h.house.ended(second))[0]?.words, 'The front door did not lock.');
+  assert.equal((await h.house.ended(second))[0]?.words, 'The front door did not say that it is locked.');
   assert.equal(h.part(1)?.reach, 'ok', 'it said yes, so it is there');
-  assert.equal(valueOf(h.part(1), 'lock')?.value, 'unlocked');
+  assert.deepEqual(now(), ['unlocked', 'told', undefined]);
 });
 
 test('house.state: what is known of a part is never the answer, one wish twice is one act, and of two the newest counts (rule 18)', async (t) => {

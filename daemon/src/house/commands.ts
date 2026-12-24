@@ -11,6 +11,8 @@ import { settingsOf } from './settings.ts';
 export interface Act {
   do: 'act';
   parts: string[];
+  /** Of many: those that seem to be so already. They are asked as well, as a row can be an old one. */
+  same: string[];
   ability: Ability;
   value: Value;
   /** Of "everything" and "all": what was not touched although it is there, and why. */
@@ -474,7 +476,7 @@ class Reader {
   }
 
   #act(ability: Ability, value: Value, things: readonly { m: Meaning }[], named: Set<string>): Act | null {
-    const act: Act = { do: 'act', parts: [], ability, value, left: [], many: false };
+    const act: Act = { do: 'act', parts: [], same: [], ability, value, left: [], many: false };
     let able = 0;
     for (const { m } of things) {
       if ('ask' in m) return null;
@@ -492,6 +494,7 @@ class Reader {
       able += this.#addMany(act, m.parts, named, m.how === 'everything');
     }
     act.parts = unique(act.parts);
+    act.same = unique(act.same).filter((id) => !act.parts.includes(id));
     if (named.size > 0 && !act.many) return null;
     // "Unlock everything" is for a model to answer: there is nothing in it that code may do.
     if (
@@ -515,7 +518,12 @@ class Reader {
       }
       if (!this.#can(id, act.ability, act.value)) continue;
       able += 1;
-      if (act.ability === 'power' && stateOf(part.state, 'power')?.value !== opposite(act.value)) continue;
+      const isSame = act.ability === 'power' && stateOf(part.state, 'power')?.value !== opposite(act.value);
+      const isSpared = named.has(id) || part.leaveAlone || this.#isGuarded(id, act.ability, act.value);
+      if (isSame) {
+        if (!isSpared) act.same.push(id);
+        continue;
+      }
       if (named.has(id)) act.left.push({ part: id, why: 'named' });
       else if (part.leaveAlone) act.left.push({ part: id, why: 'leave_alone' });
       else if (this.#isGuarded(id, act.ability, act.value)) act.left.push({ part: id, why: 'guarded' });
@@ -637,6 +645,7 @@ function giveWay(earlier: Wish, later: Wish): boolean {
   const { act } = earlier;
   const spared = act.parts.filter((p) => both.includes(p));
   act.parts = act.parts.filter((p) => !spared.includes(p));
+  act.same = act.same.filter((p) => !both.includes(p));
   act.left.push(...spared.map((part) => ({ part, why: 'named' as const })));
   return true;
 }
@@ -646,6 +655,7 @@ function spare(act: Act, s: Step & { is: 'except' }): boolean {
   const spared = act.parts.filter((p) => s.parts.includes(p));
   if (spared.length > 0 && !act.many) return false;
   act.parts = act.parts.filter((p) => !spared.includes(p));
+  act.same = act.same.filter((p) => !s.parts.includes(p));
   act.left.push(...spared.map((part) => ({ part, why: 'named' as const })));
   return true;
 }

@@ -84,18 +84,28 @@ export class HouseTalk {
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
+    // On a card that asks stands all that would be asked. Only what is to change makes them too many to do at once.
     const steps = wishes.map((w) => this.#stepOf(t, w)).filter((s) => s.parts.length > 0);
     const parts = new Set(wishes.flatMap((w) => (w.do === 'act' ? w.parts : [])));
     if (steps.length === 0) this.#put(t, at, { line: `Nothing to do.${also}`, parts: [] });
     else if (isLate) this.#askFirst(t, at, steps, { also, age });
     else if (parts.size > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
-    else this.#do(t, at, { groups: this.#groupsOf(t, steps), cause, also });
+    else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w)), cause, also });
   }
 
   #stepOf(r: Reader, w: Act | RunScene): HouseAskStep {
-    if (w.do === 'act') return { parts: ids(w.parts), set: [{ ability: w.ability, value: w.value }] };
+    if (w.do === 'act')
+      return { parts: ids([...w.parts, ...w.same]), set: [{ ability: w.ability, value: w.value }] };
     const members = readGroups(r).find((g) => g.id === w.group)?.members ?? [];
     return { scene: w.group, parts: members.map((m) => m.part), set: [] };
+  }
+  /** Those that seem to be so already are asked beside the others, and named only when they are silent. */
+  #groupsFor(r: Reader, w: Act | RunScene): Group[] {
+    if (w.do === 'scene' || w.parts.length === 0 || w.same.length === 0)
+      return this.#groupsOf(r, [this.#stepOf(r, w)]);
+    const { ability, value } = w;
+    const targets = (parts: readonly string[]): Target[] => parts.map((part) => ({ part, ability, value }));
+    return [{ targets: targets(w.parts) }, { targets: targets(w.same), isBeside: true }];
   }
   #groupsOf(r: Reader, steps: readonly HouseAskStep[]): Group[] {
     return steps.map(({ scene, parts, set }) => {

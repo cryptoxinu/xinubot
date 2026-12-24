@@ -8,10 +8,11 @@ import type {
   Labels,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { isSafer } from './classes.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { type PartRow, readParts, readRooms } from './rows.ts';
-import { done, noAnswer, sent, together } from './words.ts';
+import { areAsked, done, noAnswer, sent, together } from './words.ts';
 
 /** As many tiles as a card shows (R-474, point 6). */
 const MOST = 6;
@@ -88,7 +89,7 @@ export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: L
 
 /** One thing that was asked of a part, and what came of it. Null while nobody knows. */
 export interface Happened {
-  part: Pick<PartRow, 'name' | 'kind'>;
+  part: Pick<PartRow, 'name' | 'kind' | 'limits'>;
   ability: Ability;
   value: Value;
   outcome: HouseActOutcome | null;
@@ -104,10 +105,18 @@ export function outcomeLine(all: readonly Happened[], says?: { sent: string; don
       ? wishes.flatMap((wish) => {
           const same = all.filter((h) => JSON.stringify([h.ability, h.value]) === wish);
           const [good, open] = [same.filter(isDone), same.filter(isOpen)];
+          const [watched, others] = [true, false].map((yes) =>
+            open
+              .filter((h) => isSafer(h.part.kind, h.ability, h.value, h.part.limits) === yes)
+              .map((h) => h.part),
+          ) as [Happened['part'][], Happened['part'][]];
           const [{ ability, value } = { ability: 'power' as const, value: null }] = same;
           return [
             ...(good.length === 0 ? [] : [done(together(good.map((h) => h.part)), ability, value)]),
-            ...(open.length === 0 ? [] : [sent(together(open.map((h) => h.part)), ability, value)]),
+            ...(watched.length === 0
+              ? []
+              : [areAsked(watched, { kind: watched[0]?.kind ?? 'other', ability, value })]),
+            ...(others.length === 0 ? [] : [sent(together(others), ability, value)]),
           ];
         })
       : all.some(isOpen)

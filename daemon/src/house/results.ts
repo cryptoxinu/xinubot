@@ -2,15 +2,16 @@ import type { HouseActOutcome, HouseState } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Ability, Kind, Value } from './model.ts';
+import { isSafer } from './classes.ts';
+import type { Ability, Kind, Limits, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { readPart } from './rows.ts';
 import { dropState, writeState } from './values.ts';
 import { didNot } from './words.ts';
 
 /** How an act ended, as the log keeps it. `sent` and `away` are no end. */
-export type End = 'confirmed' | 'no_answer' | 'refused' | 'replaced';
-const ENDS: ReadonlySet<unknown> = new Set(['confirmed', 'no_answer', 'refused', 'replaced']);
+export type End = 'confirmed' | 'no_answer' | 'refused' | 'replaced' | 'failed';
+const ENDS: ReadonlySet<unknown> = new Set(['confirmed', 'no_answer', 'refused', 'replaced', 'failed']);
 /** Kept for who asks a moment later, and not for ever. */
 const MOST = 1_000;
 
@@ -60,13 +61,18 @@ export class Results {
 function outcomeIn(r: Reader, id: number): HouseActOutcome | null {
   const row = r
     .prepare(
-      `SELECT l.*, p.name, p.kind FROM house_log l JOIN house_parts p ON p.id = l.part_id WHERE l.id = ?`,
+      `SELECT l.*, p.name, p.kind, p.limits FROM house_log l JOIN house_parts p ON p.id = l.part_id WHERE l.id = ?`,
     )
     .get([id]);
   if (row === undefined || !ENDS.has(row['result'])) return null;
   const result = row['result'] as End;
   const { ability, asked } = askedIn(row);
-  const words = didNot(String(row['name']), row['kind'] as Kind, ability, asked, result);
+  const [name, kind] = [String(row['name']), row['kind'] as Kind];
+  const limits = JSON.parse(String(row['limits'])) as Limits;
+  const words = didNot(
+    { name, kind, ability, value: asked, isSafer: isSafer(kind, ability, asked, limits) },
+    result,
+  );
   return {
     ...{ part: String(row['part_id']), result, at: Number(row['t_ack'] ?? row['at']) },
     ...(words === null ? {} : { words }),

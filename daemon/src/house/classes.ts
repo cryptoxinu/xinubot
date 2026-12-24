@@ -55,6 +55,13 @@ export function classOf(kind: Kind, ability: Ability, value: Value, limits: Limi
   return 'guarded';
 }
 
+/**
+ * An act that closes a way or shuts a thing off. Somebody may go to bed on the word that it is so, so what a thing of
+ * these is stands only on its own word: until then it is said to be asked, and after that not to have said so.
+ */
+export const isSafer = (kind: Kind, ability: Ability, value: Value, limits: Limits): boolean =>
+  classOf(kind, ability, value, limits) === 'safer';
+
 /** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
 export function classOfPart(kind: Kind, limits: Limits): Class {
   if (kind === 'sensor' || kind === 'thermostat') return 'open';

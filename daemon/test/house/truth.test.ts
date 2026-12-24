@@ -40,7 +40,7 @@ test('house.truth: a late word still counts, for a lamp after 3 seconds and for 
   h.driver.answers.set(prt(2), () => Promise.resolve('sent'));
   h.says('lock the front door');
   await h.clock.advance(20_000);
-  assert.equal(h.last().body.line, 'Front door: locked, sent and not confirmed yet.');
+  assert.equal(h.last().body.line, 'Locking the front door ...');
 
   h.driver.tells(1, 'power', 'on');
   await h.clock.advance(1);
@@ -50,7 +50,7 @@ test('house.truth: a late word still counts, for a lamp after 3 seconds and for 
   assert.equal(h.part(1)?.reach, 'ok');
 
   await h.clock.advance(10_000);
-  assert.equal(h.last().body.line, 'The front door did not lock.');
+  assert.equal(h.last().body.line, 'The front door did not say that it is locked.');
   h.driver.tells(2, 'lock', 'locked');
   await h.clock.advance(1);
   assert.equal(h.last().body.line, 'Front door: locked.');

@@ -28,6 +28,7 @@ import { HouseFaultError } from './links.ts';
 import { type Ability, type Value, isAct, isOn } from './model.ts';
 import type { HostSide } from './ports.ts';
 import {
+  type PartRow,
   hasDevices,
   readGroups,
   readHouse,
@@ -152,13 +153,14 @@ export class House {
     for (const w of what) this.#moved.add(w);
   }
   #nowOf(r: Reader, part: string | null): HouseNow | null {
-    const parts = readParts(r).map(shownPart);
+    const parts = this.#shown(readParts(r));
     const on = parts.filter((p) => isOn(p.state)).length;
     const line = this.#line(parts, on, this.#heard.list(r).length);
     if (part === null) return { parts: [], line, on, again: true };
     const p = parts.find((x) => x.id === part);
     if (p === undefined) return null;
-    return { parts: [{ id: p.id, reach: p.reach, since: p.since, state: p.state }], line, on };
+    const { id, reach, since, state, asked } = p;
+    return { parts: [{ id, reach, since, state, ...(asked === undefined ? {} : { asked }) }], line, on };
   }
 
   #event(t: Tx, e: HouseEvent): void {
@@ -210,8 +212,7 @@ export class House {
   // What a screen shows.
 
   view(r: Reader): HouseView {
-    const rows = readParts(r);
-    const parts = rows.map(shownPart);
+    const parts = this.#shown(readParts(r));
     const candidates = this.#heard.list(r);
     const on = parts.filter((p) => isOn(p.state)).length;
     const { hubs, speakers } = this.#heard.counted;
@@ -224,6 +225,13 @@ export class House {
         noAnswer: parts.filter((p) => p.reach === 'no_answer').length,
       },
     };
+  }
+  /** For who looks: what a part is by its own word, and what is being asked of it beside that. */
+  #shown(rows: readonly PartRow[]): HousePart[] {
+    return rows.map((row) => {
+      const asked = this.acts.askedOf(row.id);
+      return { ...shownPart(row), ...(asked === undefined ? {} : { asked }) };
+    });
   }
   #line(parts: readonly HousePart[], on: number, candidates: number): string {
     const isAway = this.keeper.place === 'away';
@@ -261,7 +269,8 @@ export class House {
         for (const s of states) if (isUsable(s)) this.acts.told(t, s);
         const row = readPart(t, part);
         if (row === null) throw new XinuError('not_found', 'no such part in the house');
-        return shownPart(row);
+        const [shown = shownPart(row)] = this.#shown([row]);
+        return shown;
       });
     } finally {
       this.#reading.delete(part);
@@ -280,7 +289,7 @@ export class House {
       s.rows.map(async ({ id, part }): Promise<HouseActOutcome[]> => {
         const end = await this.acts.ended(id, ms);
         if (end !== null) return [end];
-        return this.acts.isUnderWay(id) ? [{ part, result: 'sent', at: this.#o.clock.now() }] : [];
+        return this.acts.isUnderWay(id) ? [this.acts.onItsWay(id, part)] : [];
       }),
     );
     return [...s.outcomes, ...ended.flat()];
@@ -289,7 +298,12 @@ export class House {
     const [first] = outcomes;
     if (first === undefined || outcomes.some((o) => isDone(o.result))) return { outcomes };
     const away: ErrorCode = this.keeper.place === 'here' ? 'house_away' : 'house_not_home';
-    const codes = { refused: 'house_refused', no_answer: 'house_no_answer', away } as const;
+    const codes = {
+      refused: 'house_refused',
+      failed: 'house_refused',
+      no_answer: 'house_no_answer',
+      away,
+    } as const;
     const code = isDone(first.result) ? away : codes[first.result];
     return { outcomes, code, ...(first.words === undefined ? {} : { words: first.words }) };
   }

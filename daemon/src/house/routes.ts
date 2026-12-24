@@ -90,7 +90,7 @@ export function mountHouse(o: {
       const ended = rows.flatMap(({ id, part }): HouseActOutcome[] => {
         const end = acts.outcomeOf(id);
         if (end !== null) return [end];
-        return acts.isUnderWay(id) ? [{ part, result: 'sent', at: clock.now() }] : [];
+        return acts.isUnderWay(id) ? [acts.onItsWay(id, part)] : [];
       });
       const all = [...outcomes, ...ended];
       // The part went, and what was written of the tap went with it: nobody can say that it was done.
@@ -189,6 +189,16 @@ export function mountHouse(o: {
       const { group, words } = house().edits.saveScene(t, name, parts);
       if (group === null) throw new XinuError('conflict', words);
       return ok({ group, words });
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, Done>('POST /house/parts/{id}/no-heat', {
+    handle(t, q, { signed }) {
+      const id = idOf(q);
+      if (signed?.kind !== 'house_no_heat' || signed.part !== id)
+        throw new XinuError('approval_mismatch', 'the signature is for another thing');
+      house().edits.doesNotHeat(t, id, signed.name);
+      return ok({ ok: true });
     },
   });
 

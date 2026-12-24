@@ -16,6 +16,8 @@ import { cutOff, isOffNow, together } from './words.ts';
 export interface Group {
   targets: readonly Target[];
   says?: { sent: string; done: string };
+  /** They seem to be so already. The card speaks of them only when they do not do it. */
+  isBeside?: true;
 }
 /** What is done, for its card. `also`: a sentence that stands behind it, as what "everything" left out. */
 export interface Doing {
@@ -69,23 +71,30 @@ export class Doings {
       part: readPart(t, target.part),
       outcome: outcome ?? (row === null ? null : this.#p.house.acts.outcomeOf(row, t)),
     }));
+    const isMoved = (o: HouseActOutcome | null): boolean => o === null || o.result === 'confirmed';
     let from = 0;
-    const lines = f.groups.map((g) => {
+    const groups = f.groups.map((g) => {
       const mine = all.slice(from, (from += g.targets.length));
-      return outcomeLine(
+      return { says: g.says, mine: g.isBeside === true ? mine.filter((s) => !isMoved(s.outcome)) : mine };
+    });
+    const lines = groups.map(({ says, mine }) =>
+      outcomeLine(
         mine.flatMap(({ target: { ability, value }, part, outcome }) =>
           part === null ? [] : [{ part, ability, value, outcome }],
         ),
-        g.says,
-      );
-    });
-    const isMoved = (o: HouseActOutcome | null): boolean => o === null || o.result === 'confirmed';
-    const moved = new Set(all.filter((s) => isMoved(s.outcome)).map((s) => s.target.part));
-    const parts = [...new Set(all.map((s) => s.target.part))];
+        says,
+      ),
+    );
+    const shown = groups.flatMap((g) => g.mine);
+    const moved = new Set(shown.filter((s) => isMoved(s.outcome)).map((s) => s.target.part));
+    // What was off and was switched off is as it was.
+    for (const { target } of shown)
+      if (target.ability === 'power' && before.some((b) => isSameAs(b, target))) moved.delete(target.part);
+    const parts = [...new Set(shown.map((s) => s.target.part))];
     return {
-      line: `${lines.filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${also}`,
+      line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${also}`,
       parts,
-      ...(f.groups.length > 1 ? {} : { ability: first.target.ability }),
+      ...(groups.filter((g) => g.mine.length > 0).length > 1 ? {} : { ability: first.target.ability }),
       ...(f.isUndo === true || f.until <= this.#p.clock.now()
         ? {}
         : { undo: { until: f.until, before: before.filter((b) => moved.has(b.part)) } }),
@@ -111,6 +120,9 @@ export class Doings {
     t.updateCard(cardId, houseCard(t, { ...this.#bodyOf(t, f), space }));
   }
 }
+
+const isSameAs = (b: HouseBefore, target: Target): boolean =>
+  b.part === target.part && b.ability === target.ability && b.value === target.value;
 
 /** The space of the talk that a card is in, or null when there is no such card. */
 export function spaceOf(r: Reader, cardId: string): string | null {
