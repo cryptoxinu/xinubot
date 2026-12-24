@@ -271,7 +271,8 @@ public final class Workspace {
   private func rider(_ epoch: Int) throws -> ApprovalGate.Rider? {
     guard link.isLive, secrets.content.isRead, !secrets.content.isSetUp else { return nil }
     let body = try fill(setUp(OwnerKey()), epoch: epoch)
-    return ApprovalGate.Rider(body, words: "This also sets up your vault.") { signed in
+    return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
+      [weak self] signed in
       Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
     }
   }
