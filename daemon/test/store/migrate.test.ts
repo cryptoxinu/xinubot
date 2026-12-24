@@ -7,7 +7,7 @@ import { shippedMigrations } from '../../src/store/migrate.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
 
 interface Column {
-  type: 'text' | 'integer' | 'json' | 'flag' | 'real';
+  type: 'text' | 'integer' | 'json' | 'flag' | 'real' | 'blob';
   optional?: boolean;
   values?: (string | number)[];
 }
@@ -16,7 +16,7 @@ interface Table {
   primaryKey?: string[];
   unique?: string[][];
 }
-const TYPES = { text: 'TEXT', json: 'TEXT', integer: 'INTEGER', flag: 'INTEGER', real: 'REAL' };
+const TYPES = { text: 'TEXT', json: 'TEXT', integer: 'INTEGER', flag: 'INTEGER', real: 'REAL', blob: 'BLOB' };
 
 /** The values that a CHECK of this table allows in a column. */
 function allowed(sql: string, column: string): (string | number)[] | undefined {

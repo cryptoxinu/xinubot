@@ -99,10 +99,10 @@ test('each rule on routes, cards and tables refuses its case', () => {
     ['route-name', withChange(['routes', 'routes', 'GET snapshot'], { auth: 'device', mutation: false })],
     ['card-kinds-differ', withChange(['cards', 'cards', 'notice'], undefined)],
     ['mark-missing', withChange(['store', 'tables', 'threads', 'columns', 'title', 'mark'], undefined)],
-    ['column-type', withChange(['store', 'tables', 'threads', 'columns', 'title', 'type'], 'blob')],
+    ['column-type', withChange(['store', 'tables', 'threads', 'columns', 'title', 'type'], 'date')],
     ['table-created-at', withChange(['store', 'tables', 'threads', 'columns', 'created_at'], undefined)],
     ['key-column', withChange(['store', 'tables', 'threads', 'primaryKey'], ['gone'])],
-    ['fts-source', withChange(['store', 'fts', 'chunks_fts', 'columns'], ['gone'])],
+    ['fts-source', withChange(['store', 'fts', 'messages_fts', 'columns'], ['gone'])],
     ['path-tools', withChange(['store', 'paths', 'blobs/', 'tools'], 'all')],
   ];
   for (const [rule, found] of cases) assert.ok(found.includes(rule), `${rule}: ${found.join(', ')}`);

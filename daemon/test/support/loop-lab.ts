@@ -327,7 +327,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   y.messages = (threadId) =>
     y.store.readTx((r) =>
       r
-        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY rowid')
+        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY n')
         .all([threadId])
         .map((m) => ({
           ...{ id: String(m['id']), role: String(m['role']), runId: m['run_id'] as string | null },
