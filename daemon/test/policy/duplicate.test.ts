@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
-import { cardAnswers } from '../../src/policy/gateway-ports.ts';
+import { cardAnswers } from '../../src/gateway/ports.ts';
 import { type Call, mail, post, reply, send } from '../fakes/fixture-tools.ts';
 import { rest, until } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';

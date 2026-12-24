@@ -251,6 +251,16 @@
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },
+    "DeviceEnrolled": {
+      "description": "To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device"],
+      "properties": {
+        "device": { "$ref": "entities.json#/$defs/DeviceRecord" },
+        "signedBy": { "type": "string" }
+      }
+    },
     "ConnectionChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -333,6 +343,7 @@
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
+    "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },

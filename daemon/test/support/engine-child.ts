@@ -46,6 +46,7 @@ const HOUR = 60 * 60_000;
 const ACCOUNT = 'acc_0000000000000000000000TEST';
 const clock: Clock = {
   now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
+  elapsed: () => performance.now() * SPEED,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };

@@ -1,0 +1,467 @@
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type {
+  PairCompleteAnswer,
+  PairStatus,
+  PairingAnswer,
+  PairingBody,
+  PairingOffer,
+  SignedPairing,
+} from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
+import { parsePairing, verifySignature } from '@xinu/proto/signing';
+import { sixDigits } from '@xinu/proto/wire';
+import { XinuError } from '../errors.ts';
+import type { Host } from '../host.ts';
+import type { Device, Devices } from './devices.ts';
+import { daemonKeyHash } from './identity.ts';
+import { epochOf } from './meta.ts';
+import { type Offers, isPublicKey } from './offers.ts';
+import type { Owners } from './owners.ts';
+import type { PairingService } from './ports.ts';
+
+const CODE_MS = 5 * 60_000;
+/** The owner's time to compare the digits, from the claim. */
+const MATCH_MS = 5 * 60_000;
+/** How long the helper may take to finish after both answers. */
+const HOST_MS = 60_000;
+const WRONG_PER_SECOND = 5;
+const TELL_FAILURES_MS = 10_000;
+/** A key whose claim ended gets `not_found` for this long, and then what any unknown key gets. */
+const ENDED_MS = 10 * 60_000;
+
+type Outcome = 'active' | 'declined';
+
+/** A device that waits for both answers. In memory only: a restart leaves nothing. */
+interface Waiting {
+  /** This attempt alone; a Mac that is known keeps its device id over several. */
+  pairingId: string;
+  deviceId: string;
+  name: string;
+  signPub: string;
+  signKeyId: string;
+  approveKeyId?: string;
+  offer?: PairingOffer;
+  existed: boolean;
+  /** The answer of the new device's owner. It counts once. */
+  own: boolean | null;
+  host: boolean | null;
+  /** Whether a window at the Mac asks about it now. */
+  window: boolean;
+  hostTag?: string;
+  request?: { signed: SignedPairing; body: PairingBody };
+  timer: { cancel(): void };
+  ended: PromiseWithResolvers<Outcome>;
+}
+
+/** Thrown for a wrong code past the allowed rate: the caller drops the connection without an answer. */
+export class Silent extends Error {}
+
+/** Pairing with a code or an offer at Xinu Host (rules 9 to 12 and 29). Nothing remote can begin either. */
+export class Pairing implements PairingService {
+  readonly #h: () => Host;
+  readonly #devices: Devices;
+  readonly #offers: Offers;
+  readonly #owners: Owners;
+  readonly #newId: () => string;
+  readonly #address: () => string;
+  readonly #release: boolean;
+  /** The open code. Who claims it goes on under its id. */
+  #window: { pairingId: string; code: Buffer; timer: { cancel(): void } } | null = null;
+  readonly #waiting = new Map<string, Waiting>();
+  readonly #ended = new Map<string, number>();
+  #wrong: number[] = [];
+  #untold = 0;
+  #toldAt = Number.NEGATIVE_INFINITY;
+
+  constructor(o: {
+    host: () => Host;
+    devices: Devices;
+    offers: Offers;
+    owners: Owners;
+    newDeviceId: () => string;
+    /** Where a new device reaches the daemon. */
+    address: () => string;
+    release: boolean;
+  }) {
+    this.#h = o.host;
+    this.#devices = o.devices;
+    this.#offers = o.offers;
+    this.#owners = o.owners;
+    this.#newId = o.newDeviceId;
+    this.#address = o.address;
+    this.#release = o.release;
+  }
+
+  begin(): ReturnType<PairingService['begin']> {
+    if (this.#h().optional('pairingHost') === null) {
+      throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
+    }
+    this.#closeWindow();
+    for (const w of [...this.#waiting.values()]) if (w.request !== undefined) this.#end(w, 'declined');
+    const code = randomBytes(16);
+    const { clock } = this.#h();
+    const pairingId = randomUUID();
+    this.#window = { pairingId, code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
+    const text = code.toString('base64url');
+    const hash = daemonKeyHash(this.#h().port('identity'));
+    const qr = JSON.stringify({ v: 1, host: this.#address(), daemonKeyHash: hash, code: text });
+    return { pairingId, code: text, qr, expiresAt: clock.now() + CODE_MS };
+  }
+
+  /** An id that is unknown, or whose pairing is over, changes nothing. */
+  cancel(pairingId: string): void {
+    if (this.#window?.pairingId === pairingId) this.#closeWindow();
+    const w = this.#attempt(pairingId);
+    if (w === undefined) return;
+    // The Mac closes its own window.
+    w.window = false;
+    this.#end(w, 'declined');
+  }
+
+  #attempt(pairingId: string): Waiting | undefined {
+    return [...this.#waiting.values()].find((w) => w.pairingId === pairingId);
+  }
+
+  close(): void {
+    this.#closeWindow();
+    for (const w of this.#waiting.values()) w.timer.cancel();
+    this.#waiting.clear();
+  }
+
+  #closeWindow(): void {
+    this.#window?.timer.cancel();
+    this.#window = null;
+  }
+
+  /** `POST /pair/complete`: a claim, or the answer of the new device's owner to the six digits. */
+  complete(signed: SignedPairing): PairCompleteAnswer {
+    let body: PairingBody | PairingAnswer;
+    try {
+      body = parsePairing(signed.body);
+    } catch {
+      throw new XinuError('invalid_argument', 'not a pairing body');
+    }
+    if (body.kind === 'pairing_answer') {
+      this.#answer(signed, body);
+      return {};
+    }
+    return this.#claim(signed, body);
+  }
+
+  #claim(signed: SignedPairing, b: PairingBody): PairCompleteAnswer {
+    if (this.#window === null) throw new XinuError('not_found', 'no pairing is in progress');
+    const given = Buffer.from(b.code, 'base64url');
+    const { code, pairingId } = this.#window;
+    if (given.length !== code.length || !timingSafeEqual(given, code)) this.#wrongCode();
+    const identity = this.#h().port('identity');
+    if (b.daemonKeyHash !== daemonKeyHash(identity)) {
+      throw new XinuError('unauthenticated', 'the code belongs to another daemon');
+    }
+    if (!isPublicKey(b.signPub) || !verifySignature(signed.body, signed.signature, b.signPub)) {
+      throw new XinuError('bad_signature', 'the body is not signed by its own key');
+    }
+    const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b, pairingId));
+    this.#closeWindow();
+    this.#ended.delete(w.signKeyId);
+    this.#waiting.set(w.deviceId, w);
+    const daemonPub = identity.publicKey();
+    const digits = sixDigits(daemonPub, b.signPub);
+    void this.#askHost(w, signed, digits);
+    return { deviceId: w.deviceId, sixDigits: digits, daemonPub };
+  }
+
+  #checkClaim(
+    r: Parameters<Devices['find']>[0],
+    signed: SignedPairing,
+    b: PairingBody,
+    pairingId: string,
+  ): Waiting {
+    if (b.deviceKind === 'mac') {
+      throw new XinuError('policy_blocked', 'a Mac pairs by its own offer, not by a code');
+    }
+    if (b.deviceKind === 'node') throw new XinuError('unsupported', 'a node cannot pair yet');
+    const signKeyId = keyIdOf(b.signPub);
+    const there = this.#devices.bySignKey(r, signKeyId);
+    if (
+      (there !== null && !there.revoked) ||
+      [...this.#waiting.values()].some((w) => w.signKeyId === signKeyId)
+    ) {
+      throw new XinuError('conflict', 'this device is paired already');
+    }
+    const ledger = this.#h().optional('ledgerPort');
+    if (b.rePair !== undefined && b.rePair.epoch >= epochOf(r)) {
+      throw new XinuError('conflict', 'nothing was restored since this device was paired');
+    }
+    const formerId = b.rePair?.deviceId ?? there?.id ?? '';
+    // Without a ledger a revoked row is a revoked device. With one, it says which rows a restore alone revoked.
+    if (ledger === null ? there !== null : ledger.revoked(formerId, signKeyId)) {
+      throw new XinuError('device_revoked', 'this device was revoked. It pairs again with new keys');
+    }
+    const w: Waiting = {
+      ...{ pairingId, deviceId: this.#newId(), name: b.name, signPub: b.signPub, signKeyId },
+      ...{ existed: false, own: null, host: null, window: false },
+      request: { signed, body: b },
+      timer: this.#h().clock.setTimer(MATCH_MS, () => this.#end(w, 'declined')),
+      ended: Promise.withResolvers<Outcome>(),
+    };
+    try {
+      if (b.approvePub !== undefined) w.approveKeyId = this.#checkApprovalKey(r, formerId, b);
+    } catch (e) {
+      w.timer.cancel();
+      throw e;
+    }
+    return w;
+  }
+
+  #checkApprovalKey(r: Parameters<Devices['find']>[0], formerId: string, b: PairingBody): string {
+    const pub = b.approvePub ?? '';
+    if (b.deviceKind !== 'phone') {
+      throw new XinuError('policy_blocked', 'only an app has an approval key');
+    }
+    if (b.approveKeyKind === undefined || !isPublicKey(pub) || pub === b.signPub) {
+      throw new XinuError('invalid_argument', 'the approval key is not a key of its own');
+    }
+    if (this.#release && b.approveKeyKind !== 'enclave') {
+      throw new XinuError('policy_blocked', 'an approval key is made in the Secure Enclave');
+    }
+    const keyId = keyIdOf(pub);
+    if (this.#devices.keyIsSpent(r, formerId, keyId)) {
+      throw new XinuError('conflict', 'this approval key was used before. Make a new one');
+    }
+    return keyId;
+  }
+
+  #wrongCode(): never {
+    const { clock } = this.#h();
+    const now = clock.now();
+    this.#wrong = this.#wrong.filter((at) => at > now - 1000);
+    if (this.#wrong.length >= WRONG_PER_SECOND) throw new Silent();
+    this.#wrong.push(now);
+    this.#untold += 1;
+    if (now - this.#toldAt >= TELL_FAILURES_MS) {
+      this.#toldAt = now;
+      this.#failed('wrong_code', this.#untold);
+      this.#untold = 0;
+    }
+    throw new XinuError('unauthenticated', 'the code is wrong');
+  }
+
+  /** A pairing that failed goes to the audit log and to the paired clients (rule 10). */
+  #failed(why: 'wrong_code' | 'declined' | 'not_saved', count = 1): void {
+    const h = this.#h();
+    try {
+      h.store.tx((t) => {
+        t.append({ type: 'health.changed', payload: { component: 'pairing', state: 'failed', detail: why } });
+        h.port('audit').append(t, { kind: 'pairing', body: { result: why, count } });
+      });
+    } catch (e) {
+      h.log.error('pairing.not_audited', e);
+    }
+  }
+
+  async #askHost(w: Waiting, request: SignedPairing, digits: string): Promise<void> {
+    const h = this.#h();
+    const { pairingId, deviceId } = w;
+    let stored = false;
+    try {
+      const daemonPub = h.port('identity').publicKey();
+      const host = await this.#owners.port('pairingHost');
+      // It can have been cancelled while the module started: then nobody at the Mac is asked.
+      if (this.#waiting.get(deviceId) !== w) return;
+      w.window = host !== null;
+      const asked = host?.confirm({ pairingId, request, deviceId, daemonPub, sixDigits: digits });
+      stored = (await asked) === true;
+    } catch (e) {
+      h.log.error('pairing.host', e);
+    }
+    w.window = false;
+    const agreed = w.host === true && w.own === true;
+    if (stored && agreed && this.#waiting.get(deviceId) === w) {
+      this.#write(w);
+      return;
+    }
+    if (this.#waiting.get(deviceId) === w) this.#end(w, 'declined');
+    // The helper may have stored something before it failed. Its forgetting is noted, so a crash does not lose it.
+    if (agreed) this.#undo(w);
+  }
+
+  #undo(w: Waiting): void {
+    try {
+      this.#offers.settle(w.deviceId);
+      this.#devices.sendHostCalls();
+    } catch (e) {
+      this.#h().log.error('pairing.undo', e);
+    }
+  }
+
+  /** The rows, the event and the audit entry, or nothing. */
+  #write(w: Waiting): Outcome {
+    const h = this.#h();
+    const { deviceId, offer, request } = w;
+    try {
+      h.store.tx((t) => {
+        this.#devices.enrol(t, {
+          ...{
+            id: deviceId,
+            name: w.name,
+            kind: offer?.kind ?? request?.body.deviceKind ?? 'cli',
+          },
+          ...{ signPub: w.signPub, signKeyId: w.signKeyId, hostInstalled: offer?.hostInstalled ?? false },
+          ...(w.hostTag === undefined ? {} : { hostTag: w.hostTag }),
+        });
+        if (w.approveKeyId !== undefined) {
+          const pub = request?.body.approvePub ?? '';
+          this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' });
+        }
+        this.#devices.tellEnrolled(t, deviceId, { by: 'host' });
+        this.#offers.clearNote(t, deviceId);
+      });
+    } catch (e) {
+      h.log.error('pairing.not_saved', e);
+      this.#end(w, 'declined', 'not_saved');
+      this.#undo(w);
+      return 'declined';
+    }
+    w.timer.cancel();
+    this.#waiting.delete(deviceId);
+    w.ended.resolve('active');
+    return 'active';
+  }
+
+  #end(w: Waiting, outcome: 'declined', why: 'declined' | 'not_saved' = 'declined'): void {
+    if (this.#waiting.get(w.deviceId) !== w) return;
+    w.timer.cancel();
+    this.#waiting.delete(w.deviceId);
+    const now = this.#h().clock.now();
+    for (const [key, until] of this.#ended) if (until <= now) this.#ended.delete(key);
+    this.#ended.set(w.signKeyId, now + ENDED_MS);
+    w.ended.resolve(outcome);
+    this.#failed(why);
+    // One that has its answer from there is closed.
+    if (w.window && w.host === null) void this.#closeSheet(w.pairingId);
+  }
+
+  async #closeSheet(pairingId: string): Promise<void> {
+    try {
+      await this.#h().optional('pairingHost')?.cancel(pairingId);
+    } catch (e) {
+      this.#h().log.error('pairing.sheet', e);
+    }
+  }
+
+  #answer(signed: SignedPairing, a: PairingAnswer): void {
+    const w = this.#waiting.get(a.deviceId);
+    if (w === undefined) throw new XinuError('not_found', 'no such pairing is waiting');
+    if (!verifySignature(signed.body, signed.signature, w.signPub)) {
+      throw new XinuError('bad_signature', 'the answer is not signed by the key that waits');
+    }
+    if (a.daemonKeyHash !== daemonKeyHash(this.#h().port('identity'))) {
+      throw new XinuError('unauthenticated', 'the answer is for another daemon');
+    }
+    if (w.own !== null) throw new XinuError('conflict', 'this pairing has its answer');
+    w.own = a.match;
+    this.#settle(w);
+  }
+
+  /** Called at each answer. A no ends it at once; the second yes lets it through. */
+  #settle(w: Waiting): void {
+    if (w.own === false || w.host === false) return this.#end(w, 'declined');
+    if (w.own !== true || w.host !== true) return;
+    if (w.offer !== undefined) {
+      this.#write(w);
+      return;
+    }
+    // Before the host is told `active`, so that a crash from here on is undone at the next start.
+    try {
+      const keyId = w.approveKeyId ?? null;
+      this.#h().store.tx((t) => this.#offers.note(t, { deviceId: w.deviceId, keyId, existed: false }));
+    } catch (e) {
+      this.#h().log.error('pairing.not_saved', e);
+      return this.#end(w, 'declined', 'not_saved');
+    }
+    w.timer.cancel();
+    w.timer = this.#h().clock.setTimer(HOST_MS, () => {
+      this.#end(w, 'declined');
+      this.#undo(w);
+    });
+    w.ended.resolve('active');
+  }
+
+  hostSaidYes(pairingId: string, keyId?: string): Promise<Outcome> {
+    const w = this.#attempt(pairingId);
+    if (w === undefined || w.request === undefined) return Promise.resolve('declined');
+    if (w.host === null) {
+      // The helper names the key it has stored: another one than the claimed is no yes.
+      w.host = w.approveKeyId === keyId;
+      this.#settle(w);
+    }
+    return w.ended.promise;
+  }
+
+  openOffer(o: PairingOffer): ReturnType<PairingService['openOffer']> {
+    const h = this.#h();
+    if (o.approvePub !== undefined) {
+      throw new XinuError('policy_blocked', 'an approval key comes only through a device that can approve');
+    }
+    if (o.kind !== 'mac') throw new XinuError('policy_blocked', 'a phone pairs here by a code');
+    const checked = h.store.tx((t) => {
+      if (this.#devices.someoneCanApprove(t)) {
+        throw new XinuError('conflict', 'a paired device can approve. Add the Mac there');
+      }
+      const c = this.#offers.check(t, o);
+      this.#offers.spend(t, o);
+      return c;
+    });
+    const w: Waiting = {
+      ...{
+        pairingId: randomUUID(),
+        deviceId: checked.deviceId,
+        name: o.name,
+        signPub: o.signPub,
+        signKeyId: checked.signKeyId,
+      },
+      ...{ offer: o, existed: checked.existed, own: null, host: null, window: true },
+      timer: h.clock.setTimer(o.expiresAt - h.clock.now(), () => this.#end(w, 'declined')),
+      ended: Promise.withResolvers<Outcome>(),
+    };
+    for (const old of [...this.#waiting.values()])
+      if (old.signKeyId === w.signKeyId) this.#end(old, 'declined');
+    this.#ended.delete(w.signKeyId);
+    this.#waiting.set(w.deviceId, w);
+    const daemonPub = h.port('identity').publicKey();
+    const digits = sixDigits(daemonPub, o.signPub);
+    const { pairingId, deviceId } = w;
+    return { pairingId, deviceId, daemonPub, sixDigits: digits, expiresAt: o.expiresAt };
+  }
+
+  confirmOffer(pairingId: string, hostTag: string | null): Promise<Outcome> {
+    const w = this.#attempt(pairingId);
+    if (w === undefined || w.offer === undefined) return Promise.resolve('declined');
+    if (w.host === null) {
+      w.host = hostTag !== null;
+      if (hostTag !== null) w.hostTag = hostTag;
+      this.#settle(w);
+    }
+    return w.ended.promise;
+  }
+
+  /** The key behind `/pair/status`: one that waits, or that of a device. Null for a key nobody knows. */
+  keyFor(signKeyId: string): { pub: string; device: Device | null } | 'ended' | null {
+    for (const w of this.#waiting.values())
+      if (w.signKeyId === signKeyId) return { pub: w.signPub, device: null };
+    const device = this.#h().store.readTx((r) => this.#devices.bySignKey(r, signKeyId));
+    if (device !== null && !device.revoked) return { pub: device.signPub, device };
+    if ((this.#ended.get(signKeyId) ?? 0) > this.#h().clock.now()) return 'ended';
+    return device === null ? null : { pub: device.signPub, device };
+  }
+
+  status(d: Device | null): PairStatus {
+    if (d === null) throw new XinuError('pairing_pending', 'waiting for both answers');
+    if (d.revoked) throw new XinuError('device_revoked', 'this device was revoked');
+    const { store } = this.#h();
+    return {
+      ...{ deviceId: d.id, epoch: store.head().epoch, daemonPub: this.#h().port('identity').publicKey() },
+      ...(d.hostTag === null ? {} : { hostTag: d.hostTag }),
+    };
+  }
+}

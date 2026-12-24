@@ -472,18 +472,69 @@
     "PairingOffer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "offerId", "name", "kind", "signPub", "hostInstalled", "issuedAt", "expiresAt", "proof"],
+      "required": [
+        "v",
+        "offerId",
+        "name",
+        "kind",
+        "signPub",
+        "hostInstalled",
+        "issuedAt",
+        "expiresAt",
+        "proof"
+      ],
       "properties": {
         "v": { "const": 1 },
         "offerId": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 255 },
-        "kind": { "const": "mac" },
+        "kind": { "type": "string", "enum": ["phone", "mac"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
         "hostInstalled": { "type": "boolean" },
         "issuedAt": { "type": "integer", "minimum": 0 },
         "expiresAt": { "type": "integer", "minimum": 0 },
         "proof": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "RePair": {
+      "description": "After a restore: the id the device had and the epoch it last knew (R-044).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "epoch"],
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "epoch": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PairingBody": {
+      "description": "Claims a pairing code. Signed by the key that signPub names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "code", "daemonKeyHash", "name", "deviceKind", "signPub"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "pairing" },
+        "code": { "type": "string", "maxLength": 128 },
+        "daemonKeyHash": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 255 },
+        "deviceKind": { "type": "string", "enum": ["phone", "mac", "cli", "node"] },
+        "signPub": { "type": "string", "maxLength": 128 },
+        "approvePub": { "type": "string", "maxLength": 128 },
+        "approveKeyKind": { "type": "string", "enum": ["enclave", "software"] },
+        "rePair": { "$ref": "#/$defs/RePair" }
+      }
+    },
+    "PairingAnswer": {
+      "description": "The answer of the new device's owner to the six digits. Signed by the claimed or offered key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "deviceId", "daemonKeyHash", "match"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "pairing_answer" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "daemonKeyHash": { "type": "string", "maxLength": 64 },
+        "match": { "type": "boolean" }
       }
     },
     "ProofBody": {
@@ -501,7 +552,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["keyId", "sig"],
-      "properties": { "keyId": { "type": "string", "maxLength": 128 }, "sig": { "type": "string", "maxLength": 128 } }
+      "properties": {
+        "keyId": { "type": "string", "maxLength": 128 },
+        "sig": { "type": "string", "maxLength": 128 }
+      }
     },
     "ClientEntry": {
       "type": "object",

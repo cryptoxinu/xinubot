@@ -15,7 +15,7 @@ import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
-import type { LedgerPort } from './gateway-ports.ts';
+import type { LedgerPort } from '../gateway/ports.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { applierOf } from './registries.ts';

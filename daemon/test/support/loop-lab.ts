@@ -115,6 +115,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   const policy = new FakePolicy(() => test().gate);
   const clock = {
     now: () => test().clock.now(),
+    elapsed: () => test().clock.elapsed(),
     setTimer: (ms: number, fn: () => void) => test().clock.setTimer(ms, fn),
   };
   const script = new ScriptedProvider({ models, turns }, clock);

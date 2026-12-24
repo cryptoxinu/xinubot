@@ -1,19 +1,9 @@
 import type { MessageBlock } from '@xinu/proto';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
+import type { DeltaSink } from '../gateway/ports.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-
-/** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
-export interface DeltaSink {
-  push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
-}
-declare module '../host.ts' {
-  interface PortMap {
-    /** L02. Without it nobody listens. */
-    deltas: DeltaSink;
-  }
-}
 
 interface ScreenParts {
   store: () => Store;

@@ -1,9 +1,10 @@
 import type { Operation, ThreadModelRequest } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { Visibility, hidden } from '../gateway/private.ts';
 import type { ModelRef, Prices, TokenUsage } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { BotModel, Prefix, PromptSources } from '../prompt/types.ts';
-import { mount } from '../routes.ts';
+import { type RouteInput, mount } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
@@ -12,8 +13,6 @@ import { type Sessions, threadUpdated } from './session.ts';
 const DAY_MS = 24 * 60 * 60_000;
 const DAYS = 7;
 
-/** What the gateway hands to a route (L02). */
-type Input<B> = { params: Record<string, string>; body: B };
 type Reader = Pick<Tx, 'prepare'>;
 
 interface Parts {
@@ -27,9 +26,8 @@ interface Parts {
 
 /** The thread, for a device that may see it. */
 function threadOf(r: Reader, id: string, deviceId: string): { bot: string; space: string } {
-  const row = r.prepare('SELECT bot, space, private_to FROM threads WHERE id = ?').get([id]);
-  if (row === undefined || (row['private_to'] !== null && row['private_to'] !== deviceId))
-    throw new XinuError('not_found', 'no such thread');
+  const row = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([id]);
+  if (row === undefined || !new Visibility(r, deviceId).thread(id)) return hidden('thread');
   return { bot: String(row['bot']), space: String(row['space']) };
 }
 function assertAtRest(r: Reader, threadId: string): void {
@@ -95,7 +93,7 @@ function extraDay(p: Parts, threadId: string, m: BotModel & { writing: ModelRef 
 }
 
 export function mountRoutes(p: Parts): void {
-  mount<Input<Operation>, { sessionNo: number }>('POST /threads/{id}/reset', {
+  mount<RouteInput<Operation>, { sessionNo: number }>('POST /threads/{id}/reset', {
     async prepare({ params }, c) {
       const { bot, space } = p.store().readTx((r) => {
         const thread = threadOf(r, params['id'] ?? '', c.deviceId);
@@ -115,7 +113,7 @@ export function mountRoutes(p: Parts): void {
     },
   });
 
-  mount<Input<ThreadModelRequest>, { choice: 'writing' | null; extraDayMicro: number }>(
+  mount<RouteInput<ThreadModelRequest>, { choice: 'writing' | null; extraDayMicro: number }>(
     'PUT /threads/{id}/model',
     {
       async prepare({ params, body }, c) {

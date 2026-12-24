@@ -49,7 +49,8 @@
       "properties": {
         "prompt": { "type": "string" },
         "options": { "type": "array", "items": { "type": "string" } },
-        "allowFreeText": { "type": "boolean" }
+        "allowFreeText": { "type": "boolean" },
+        "answer": { "description": "What the owner answered, once resolved: the text of the option or their own words.", "type": "string" }
       }
     },
     "DraftFlag": {

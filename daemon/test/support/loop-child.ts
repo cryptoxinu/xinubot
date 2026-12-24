@@ -45,6 +45,7 @@ const RUNTIME = ['before_ask_commit', 'after_ask_commit', 'before_answer_commit'
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
   now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
+  elapsed: () => performance.now() * SPEED,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };

@@ -4,6 +4,7 @@ import type { ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engin
 import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
+import type { DeltaSink } from '../gateway/ports.ts';
 import type { IdPrefix } from '../ids.ts';
 import { clockLine, volatileBlock } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
@@ -17,7 +18,7 @@ import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { ResolveModels } from './resolve-models.ts';
 import { runtimes } from './runtimes.ts';
-import { type DeltaSink, Screen } from './screen.ts';
+import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
 import type { AgentRuntime, RuntimeEvent } from './types.ts';
 

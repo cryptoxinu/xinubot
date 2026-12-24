@@ -153,11 +153,13 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var prompt: String
   public var options: [String]?
   public var allowFreeText: Bool
+  public var answer: String?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, answer: String? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
+    self.answer = answer
   }
 }
 
