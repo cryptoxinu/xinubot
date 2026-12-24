@@ -12,7 +12,7 @@ the form R-nnn are rules in `08-rulings.md`. Where this file disagrees with one,
 | Builder | Claude Opus 5.6 | Builds one lane or slice at a time from its brief, tests first, on a branch. | Its branch, its own row in the live tracker (1.3), new entries in `CHANGES.md` |
 | Auditor | GPT-6.3 Astra | Reviews the diff of each lane or slice against its brief, the rulings and the security requirements. Runs the gate itself. | Its own findings file, `docs/build/audits/<id>.md`, and nothing else |
 | Designer | Claude Fable 5.2 | Owns this plan. Rules on change requests. Records phase gates. Re-plans at phase ends. | The plan documents, the briefs, the rulings in `CHANGES.md`, the phase gate table |
-| Owner | the one user | Approves pushes and phase gates, supplies accounts and keys, does the checks only a person can do. | Nothing has to be written by hand |
+| Owner | the one user of the installation that is being built | Approves pushes and phase gates, supplies accounts and keys, does the checks only a person can do. | Nothing has to be written by hand |
 
 Eight lanes (L09, L13, L18, L19, L20, L25, L28, L38) are built in slices, such as L09a and L09b. A slice is treated as a lane
 everywhere in this section: it has its own row, branch, gate, audit and merge. All slices of a lane share one brief,
@@ -199,11 +199,11 @@ pass or fail (R-073, R-092).
 |---|---|---|---|
 | 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. |
 | 1 | Core | L01 to L08, L09a, L09b, L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
-| 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15, L42a, L53, L42b, L42c, L45a, L48a, L48b, E21 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices, set up in one evening from one screen. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. The build has proven a full restore on a clean account before any real data, and the owner's own backup set has passed a light test before the first real account is connected (R-118). |
+| 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15, L42a, L53, L42b, L42c, L45a, L48a, L48b, E21; then E13, L71, L70a, L70b | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices, set up in one evening from one screen. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. The build has proven a full restore on a clean account before any real data, and the owner's own backup set has passed a light test before the first real account is connected (R-118). |
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b, L41a, L42d, L50a, L50b, L36c, E20, L45b, L47a, L47b, L45c | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs, a wiki the bots keep. Checked work on PDF files by library: pages, searchable scans, blacking out. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser, the view, sign-in and documents | L54, L17, L18a, L52a, L18b, L52b, L51a, L43a, L46a, L46b | The owner watches a bot work in its browser from the iPhone or the Mac and takes over with one Face ID. A real browser with tab limits and challenge hand-off; sign-in by hand, then with a login the owner picks from Apple Passwords, then kept logins. Letters, reports and contracts from templates, checked page by page. Read-only views of money accounts. The full web ladder of journey S6; journeys S20 to S22. A form on a site filled and sent from one signed sheet (S12). |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L41b, L27, L28b, L25c, L51b, L43b | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33, L43c; on demand L31, E2, L32 | Desktop control on a second Mac paired as a node, hardening, the soak. The container tier, the macOS guest and the vendor runtimes are each opened only when a real task has failed without them (R-126). |
+| 6 | Reach | E4, L29, L30, L33, L43c, L70c; on demand L31, E2, L32 | Desktop control on a second Mac paired as a node, hardening, the soak. The container tier, the macOS guest and the vendor runtimes are each opened only when a real task has failed without them (R-126). |
 
 **The E5 condition.** If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lanes
 L54 and L17, with spike E16, move into Phase 3 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. The
@@ -228,6 +228,13 @@ still without such a task becomes `dropped`, and the soak does not wait for it.
 
 **Both suites.** Google and Microsoft 365 are both built in L36a, L20a, L20b and L21, so that an account at either can
 be connected. Slack (L22) is built and gated without a real workspace; one is connected when it is there (R-146).
+
+**A second person.** Lanes L70 and L71 give one other person an installation of their own, hosted on the same Mac
+(R-240 to R-256). They are not part of any milestone of the owner's own bot and are never taken before a lane of the
+owner's phase that is ready. Each slice can be finished in its phase: L71's harness is built first and needs no
+hosted code; L70a makes and removes an empty hosted installation; L70b lets a person join, recover, agree to a build
+and leave, on invented data; L70c follows L33. No slice's gate asks for real data. A hosted person's real data waits
+for the list of R-256, which the designer checks line by line.
 
 ## 5. Phase 0 and the spikes
 
@@ -259,6 +266,7 @@ deleted when its result is recorded.
 | E12 (Phase 4, before L52a) | What do the system's doors to Apple Passwords give a build signed for registered devices? | With logins made for the test: first the system's picker into fields of the test app, on iPhone and on Mac, each alone, with search, authentication, picking and own taps counted apart; then the transfer of chosen entries from a store that holds nothing else. Nothing reads Passwords; no file is exported. | Yes or no for each door on each system, and the counts. "No" for the transfer with a working picker is a valid result: logins are then kept one at a time. |
 | E4 (Phase 6, before L29) | Which desktop engine? | Ten fixed tasks in three apps on an unlocked Mac, each candidate behind the same `DesktopDriver` protocol. Score the criteria in D17. | A written score table and a pick. The pick completes at least 8 of the 10 tasks, with no false success and no diverted input. L29's gate uses the same set and the same mark. Decides D17. |
 | E2 (Phase 6, on demand, before L32) | Is the runtime lane worth building? | The owner reads each vendor's current terms first. Then drive two vendor runtimes over ACP with their own tools off and only a stub MCP server. Measure memory per session, cold start, resume, and whether every tool call can be routed through the MCP server. | At or under 1.2 GB per session; resume works; no built-in tool can bypass the MCP server; the tool list can be read or fixed by configuration; the installed copy can be selected (R-068). Judged vendor by vendor. Decides whether lane L32 is built and for whom. |
+| E13 (Phase 2, before L70a) | Can a second installation run in a second account the way R-240 to R-256 need it? | On the host, with two standard test accounts, two test volumes, a second test private network and real test devices, on invented data. Twelve questions, each with the answer the design needs, the cost of the signed-in session first: two copies of the app side by side; nothing written outside the volume; a pinned TLS connection through a plain forward on a real iPhone and Mac; one port reachable; a root service that can measure and stop one account; what the account costs at rest and at its peak; the session that is not at the screen; a cold restart; what one account can open of the other; permissions the app holds for the whole machine; the volume's size limit; the host's lock for heavy jobs between two accounts. | Every needed answer is yes, and the signed-in session costs at most 2.5 GB, so that the budget of R-246 holds. An open question, or a run cut short by pressure, is a no. A no on the two copies, the warden, the background session or the size limit means nobody is hosted until it is solved; other answers switch one feature off. |
 
 ## 6. Lanes
 
@@ -309,6 +317,9 @@ before (1.3), a lane may use anything built in an earlier phase, whether or not 
 | L45a | Workbooks and documents: read | M | L07, L12 | One parser process with hard limits; readers for workbooks, CSV, Word, slides and PDF; tables, typed cells, a query that code computes and that carries the status of every input; entries for memory search; the tools `sheet` (reads) and `doc.read`. | 0 wrong sums in 1,000 random tables; 0 exact answers with an unresolved input; 0 budgets passed on hostile files; a table of 100,000 rows answers in 2 seconds, cold. |
 | L48a | Files and pictures: in the apps | M | L09a, L35a | Up to 30 items in one Send from every source the system offers, uploaded 10 at a time as one message; a picture prepared on the device with no location; an outbox that owns its files from Send on; pictures a bot sends shown in the chat, full screen, saved and shared. | 0 lost and 0 doubled attachments in 300 cuts; 0 messages without their file; twelve photos give one answer. |
 | L48b | Files and pictures: reading | M | L04, L05, L08, L12, L48a | The copy a model gets; one request that gives the answer and the note; pixels sent once; a reader model inside the space's rules; long scans read by code; `look`; the helper namespace `media`. | Exactly 1 request with pixels for a picture; 0 bytes to a provider the space does not allow; at most 0.03 dollars a picture. |
+| L70a | Hosted installation: the host side | L | E13, E14, L02, L03, L08 | The registry of hosted installations and the helper's refusal to start without its record; `xinu-install` with `add`, `reach`, `list`, `stop`, `start`, `limits`, `place` for an empty installation and `remove --discard`; `xinu-warden` with the level and the stop of a hosted account; the volume with its size limit and every child's paths on it; the listener that waits for a checked forward; the invitation; the hosted profile; the status file with fixed fields. | An empty hosted installation answers on the fake model through its forward, gives way by the level and is removed again, while the operator's own installation answers its fixed query as before and no file of it was written; a hostile status file prints nothing; a wrong record starts nothing. |
+| L70b | Hosted installation: join, recover and leave | L | L70a, L09b, L34 | Joining from an invitation with the role on both screens; the notice read before pairing and signed after, and the gateway's list before it; the operator's acts as audit rows and pushes; the recovery key made on the phone, the relay and the carried copy, the proof for a new phone, a new key; who pays and the confirmed account; push off until its conditions hold; `ready` before a build is placed; leaving with a signed word and a receipt. | Journey S30 in full on invented data and the fake model: signed notice within 10 minutes, first answer within 25; every route off the list answers `notice_pending` before the notice; a new phone is enrolled only with the recovery proof; after leaving every managed place is gone. |
+| L71 | The isolation suite | M | L02, L03 | The harness on two plain daemons: marks, seed, sweep, the sinks read as their owner reads them, the fixed query, interruption points, planted leaks, the coverage check against the inventory. Then the cases of each slice of L70 in that slice's pull request, and the host part with two test accounts. | The numbered rows of its brief, each at its figure, for the part that is built: the harness before L70a, rows a with L70a, rows b with L70b, row c with L70c; the host rows before any real data. |
 
 ### Phase 3: channels and schedule
 
@@ -379,6 +390,7 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 | L30 | Nodes | M | L29 | The helper on a second Mac dialling in on `WS /node`, node pairing and revocation, per-node namespaces and the screen grant. | A revoked node is refused; a run names the machine in every approval. |
 | L33 | Hardening and release | M | every lane that is not `dropped` or waiting on demand | The restore drill repeated on a clean account now that every lane exists, both release workflows hardened, the update check and update flow for Xinu Host and the Mac chat app, the kill-switch drill, the seven-day soak with the metrics table. | Restore on a clean account reproduces state with deletions applied; an older, unsigned or altered update is refused; the soak meets every budget in the architecture, section 13. |
 | L43c | Money: purchases | L | L43b, L17, L46b | A purchase or paid booking at a merchant on the sheet, through an instrument with its own limit: a merchant, a maximum, a signature. | No press above a maximum, with an unreadable total, or at another merchant; one press across a kill. |
+| L70c | Hosted installation: the release lane's part | S | L70b, L33 | L33's snapshot before `ready`, the way back after a change of the store, the journal after a power cut. | A build is placed for each installation while the other runs on; an unprepared or unsigned build is refused; a failed one stays down alone; `place --back` returns it with its store as the snapshot had it. |
 | L31 | The agent's own computer (on demand) | M | L07, L16; the macOS guest tier also L29, L30 | The Linux container tier, the only place untrusted code runs; the macOS virtual machine tier, each opened on its own when a real task has failed without it, the guest only if its preconditions hold. Turns on the executable plug-in parts of L28b in the container. | Container code cannot reach host services or the network except through the proxy; a missing guest is reported, never replaced by the host; an executable plug-in part runs in the container and nowhere else. |
 | L32 | Runtime lane (on demand) | M | E2, L05, L28a | The ACP client, Xinu's MCP server for children, session caps and idle stop, the provider switch summary. | Every tool call from a vendor runtime passes through the policy engine; at most two live sessions. |
 
@@ -452,6 +464,7 @@ One lane owns each shared piece. The others use it through its interface and do 
 | Backup, restore, revocation ledger, loss checklist | L34 | L12 supplies purges and forgets, L02 device revocations; L33 repeats the drill, and Xinu Host prints the list |
 | Generated inventory | L01 | Every lane that changes the schema regenerates it |
 | Release workflows | L08 first notarised Mac build, L09b first phone build | L33 hardens both and adds the in-app update check |
+| The registry, the operator's command, the warden, the notice | L70 | L08 starts a hosted helper on its record and keeps the hosted profile; L02 ends TLS and asks the list before the notice; L09 keeps one pairing and carries the copy; L34 names the source of a restore and writes to the relay; L33 gives each installation its own release; L71 proves the separation |
 
 The owner's tab (a browser extension with native messaging) has no lane. It is "Later" in `01-product.md`. L37b
 (Telegram as the whole account) has a brief and no row: it is "Later" too, and is built only if the owner asks and signs
@@ -474,6 +487,7 @@ Phase 2   L35a (L08, L09b)      beside the bots lanes
                   |-> L34 --+-> L20a (E5) -> L15    L34's gate holds a full restore before any real data
                   \-> L14   |
           L11, L35a -> L36a-/
+          after these, when no lane above is ready: L71's harness (L02, L03); E13 (E14 too) -> L70a -> L70b (L09b, L34 too)
 Phase 3   L13b first: L20b, L22 and L23 need it
           L16 -> L19a -> L19b -> L20b
                           |-> L21 -> L23
@@ -494,7 +508,7 @@ Phase 5   L25a -> L25b
           L25c last (optional)
           L51b (L51a)
           Milestone "Extended"
-Phase 6   E4 -> L29 -> L30 -> L33 (every lane that is built)
+Phase 6   E4 -> L29 -> L30 -> L33 (every lane that is built) -> L70c
           on demand: L31 container tier; L31 macOS guest (after L30); E2 -> L32
 ```
 
@@ -529,3 +543,5 @@ could start, take them in the order of the rows in `PROGRESS.md`.
 | Freedom inside a balance changes parts that Phase 1 built | A slice of L42 breaks a gate of an earlier lane | L42 opens only after L01 to L06 are merged, brings one forward migration, and each slice must leave every earlier gate green. The names it adds wait in `07-contracts.md`, section 13, so `pnpm codegen:check` stays clean meanwhile. |
 | Under full access a fooled model acts inside the owner's own things | The owner uses Undo on acts they did not want; a case of ST-99 fails on a new model | One tap sets a bot or a thing back to `ask`. The injection corpus runs on every model before it may run unattended. Accepted risk 23 says what remains. |
 | No provider allows what a money sheet needs: a key limited to trading, a test environment, an order id the client sets | The spike before L43b | Systems stay on paper, which needs no provider. Nothing else depends on real money. |
+| The host has no room for a hosted installation | The measurement of R-246 does not admit one beside the owner's reserve, or E13 gives a no that cannot be solved | `add` refuses. The hosted limits are made smaller, down to chat without a browser; under that nobody is hosted on this host, and the notice's sentence about a Mac of their own becomes the advice |
+| A hosted person's bot costs the owner's own bot its speed, or the operator trouble | Row 13 of L71's gate fails, the warden stops the account often, or a site blocks the host's address | Lower the hosted limits or stop that installation. Leaving is the person's own act: their copy and key open on any Mac (R-252) |
