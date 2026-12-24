@@ -5,7 +5,7 @@
 | Phase | 4 |
 | Size | L82a: L. L82b: M |
 | Needs | L82a: L81a, L17, L18a, L06. L82b: L82a, L18b, L07, L20a, L50 |
-| Unblocks | L82a: L82b, L83. L82b: L84 |
+| Unblocks | L82a: L82b, L83, L89e. L82b: L84 |
 | Branch | `lane/L82a-vault-release`, `lane/L82b-vault-sinks` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.

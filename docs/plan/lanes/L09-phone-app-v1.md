@@ -5,7 +5,7 @@
 | Phase | 1 |
 | Size | L09a: L. L09b: M |
 | Needs | L09a: E7, L02. L09b: E7, L03, L06, L08, L09a, L88a |
-| Unblocks | L09a: L88a, L09b, L10, L13b, L17. L09b: L10, L19a, L25a, L35a, L36a |
+| Unblocks | L09a: L88a, L09b, L10, L13b, L17. L09b: L10, L19a, L25a, L35a, L36a, L89a |
 | Branch | `lane/L09a-phone-chat-and-approvals`; `lane/L09b-phone-inbox-and-push` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -177,7 +177,7 @@ and can answer 410, 403, 429 and 5xx.
 | 13 | The fallback shows the kind's name and "Update the app", and has no action. It covers unknown kinds, unregistered kinds and bodies that do not decode. |
 | 14 | Actions are drawn only while the card is `open` and nothing for it waits in the outbox. `now` and `sign` are disabled without a live, verified link, with the reason; a decision already signed is queued. |
 | 15 | A second module for a kind, two parts with one id, or a part on `approval` or `grant_renewal` fails at start in a test build. `XinuFeatures` cannot import the signers. |
-| 16 | `POST /cards/{id}/seen` is sent once a card was on an unlocked screen for one second, never for a push alone. |
+| 16 | `POST /cards/{id}/seen` is sent once a card was on an unlocked screen for one second, never for a push alone. **The quiet line** (R-388): under a message the app can show one quiet line with at most one action. Its words, its Undo route and what it opens come from the event that made it, so "Noted" (`memory.kept`) and "Trip search changed · Undo" (`task.saved`) are one part, and a later lane adds a line without a change here. |
 | 17 | A resolved, expired or superseded card is read-only on every device within one event, but for "Reopen" and "Ask again" on an expired one, each of which brings a fresh card. A `draft` card is not resolved by a signature: it stays live on both apps until its draft ends (R-129). A late second answer shows who answered first and when, from `resolvedBy` and `resolvedAt`. |
 
 18. Modules built here:
@@ -189,7 +189,7 @@ and can answer 410, 403, 429 and 5xx.
     | `draft` | Account, recipients in full, subject, text, signature switch, attachments, voice and why, lint result, claims, each flag of contracts section 5 as one line | edit, `signature`, discard, `audience` (this person or this thread only), `join` ("Same person"), `reopen` when expired. With `you_replied` Send reads "Send anyway" |
     | `approval` | Rules 19 to 23; `earlier[]`, as "An earlier copy may have gone" | once, task, always, never, deny, as the card offers; "Check again" and "Send anyway" beside an earlier copy; "Ask again" for 24 hours after expiry |
     | `file` | Name, size, type | open in a viewer without network, save |
-    | `progress` | Steps and states | stop, after a confirmation |
+    | `progress` | Steps and states, `waiting` and `skipped` included, a step's note and its one button (R-388) | stop, after a confirmation; a step's own button |
     | `challenge`, `sign_in` | Site or account, reason | "Finish this at your Mac"; give up; done at the Mac |
     | `proposal` | The diff, its origin and source; as one line inside an answer when `oneLine` is set | keep, drop; signed for the kinds that need it, with `confirmReplace` as its own step |
     | `grant_renewal` | Every `GrantBody` in words | renew all, dismiss |

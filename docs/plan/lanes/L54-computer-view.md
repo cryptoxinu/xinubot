@@ -5,7 +5,7 @@
 | Phase | 4, first in the phase, built together with L17; in Phase 3 with it if the E5 condition holds |
 | Size | L |
 | Needs | E16, L03, L05, L06, L09b, L35a |
-| Unblocks | L17, L52a |
+| Unblocks | L17, L52a, L89g |
 | Branch | `lane/L54-computer-view` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -56,7 +56,8 @@ Only these. Do not load the rest of the plan.
 | Any computer: Chrome, its capture, its input calls, what counts as a challenge or a public context | L17. A Mac's screen: L29 and L30, when they open |
 | Comparing a form before it is sent; the one submission of an errand | L46 |
 | The fill of a login and the cover after it | L18a |
-| Recording; picture in picture; H.264; a strip of tabs; sound; a clipboard or files through the view; "Show me once" | "Later", below |
+| Recording; picture in picture; H.264; a strip of tabs; sound; a clipboard or files through the view | "Later", below |
+| "Show me once": the owner's steps kept as a list with no frame | L89g (R-385) |
 
 ## Interfaces
 
@@ -199,8 +200,9 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 ### Later, not built
 Recording of a run; picture in picture; H.264 where measurement shows the need; a strip of tabs; a window of its own
 on the Mac; sound; clipboards and files through the view. A strip of tabs needs a call of the source that chooses
-the tab, which the interface does not have yet: the browser shows one tab. Also later: "Show me once", which needs a kept record of the owner's
-own actions and the review of skills (L27).
+the tab, which the interface does not have yet: the browser shows one tab. "Show me once" is no longer here: its design is R-385 and lane L89g builds it on this lane's take. What this lane holds
+for it: the signed `takeover` body may carry `record: true`, which the judge passes to the source and to nothing
+else; a take without it records nothing; the view can draw one bar with one button while a take lasts.
 
 ## Files
 

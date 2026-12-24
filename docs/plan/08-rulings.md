@@ -392,7 +392,9 @@ forwarded as a crossing.
 
 **R-041. Provenance.** `entities`, `recall_log` and `style_events` gain `origin` and labels. Pasted and quoted spans are
 stored as ranges on the message block. An owner's direct statement applies at once with origin `owner`; an inferred item
-is a proposal; a standing rule needs the owner's confirmation. Precedence in a conflict: `owner`, then confirmed
+is a proposal; a standing rule that the owner states in typed or spoken words of their own is in force at once, with a
+quiet line and Undo, and one that anybody or anything else states is a proposal (amended by R-372: it needed the
+owner's confirmation). Precedence in a conflict: `owner`, then confirmed
 `imported`, then `agent`, then `untrusted`; within a rank the newer wins. Accepting an untrusted proposal that
 contradicts an owner fact needs a separate `confirmReplace`. New id prefixes: `chk`, `ent`, `tmb`, `sty`, `drf`.
 `entities` gains `merged_into` and `voice_pin`. `proposals.kind` gains `exemplar`, `recipe`, `tracker_field`,
@@ -502,7 +504,9 @@ cached across spaces. In Phase 3 the ladder has the rungs that need no browser.
 **R-061. Browser profiles.** One profile folder per space. One Chrome is open at a time for each installation, started
 on demand; a change of space closes it and opens the other profile, except while the owner looks at the view or has
 taken over: work in the other space then waits. Pictures are taken at scale 1. The tab limits are
-global. One account per site per space at launch. (Amended by R-246: it was one Chrome instance per space.)
+global, and a run over them waits in a fair line and is not refused (R-378). A second account of a site in one space
+has a profile folder of its own and is used in turn, never side by side (R-377; it was one account per site per
+space). (Amended by R-246: it was one Chrome instance per space.)
 
 **R-062. Browser life cycle.** (The control session and its 15 minutes are replaced by R-199.) States: `active`,
 `grace` (two minutes after its last use, which is the last action in a tab or the end of the last lease; a pinned
@@ -2383,12 +2387,13 @@ together, on real Chrome. Other computers are decided under R-220 onward.
    from capture to display; at most 3 percent of one core for a still page and 35 for a moving one.
 5. **Nothing runs unwatched.** With no viewer there are no frames, no capture and no timer.
 6. **Nothing is kept.** Frames exist in memory on their way to a device and in no file. Recording and picture in
-   picture are not in this version.
+   picture are not in this version. The one exception keeps no frame: in a take the owner began with "Show me",
+   the steps are kept as a list until the task is made (R-385).
 7. **Who may look.** Paired phones and Macs only, never the command line, at most 3 at once. The app covers the
    picture outside the foreground and while the device's screen is recorded or mirrored. While a page is marked
    sensitive that cover cannot be lifted. Nothing is promised about what the system itself may capture.
 8. **"I need you for a moment."** A stuck bot asks with one `screen_help` card and a push. At most 3 for a run.
-9. **"Show me once"** is later, with a design of its own.
+9. **"Show me once"** has its design in R-385 and is built by L89g in Phase 5.
 
 **R-199. Taking over and handing back.** This replaces the control session of R-062 and its 15 minutes.
 
@@ -2916,6 +2921,7 @@ typed fields, each marked secret or plain.
 | `wifi` | network name, *password* |
 | `code` | what it opens (door, alarm, gate, lock, phone), *the code* |
 | `licence` | product, holder, *key* |
+| `membership` | programme or company, what it is (member number, company code, discount code), holder, *the number or code* (added by R-377) |
 | `key` | service, where it is sent (R-317), *key or token* |
 | `recovery` | what it restores, *codes or words* |
 | `note` | *free text or one file* |
@@ -2965,7 +2971,8 @@ the vault without a word from them and without a question, in every way it can a
    Wi-Fi code string; a code-seed address; twelve or more words after "seed phrase"; and every form of the redactor
    (keys by prefix, tokens, private keys, a password in an address).
 2. **A word that names a secret, and the value after it:** "password", in every common misspelling and in six
-   languages, "PIN", "door code", "IBAN", "passport", "licence key" and their like, then "is", a colon or nothing,
+   languages, "PIN", "door code", "IBAN", "passport", "licence key", "company code", "discount code", "member number" and their
+   like, then "is", a colon or nothing,
    then the value: a word that is no word of a sentence, digits alone or in groups, or what speech makes of them
    ("four four seven one", "capital t r zero"). A number with a unit, a time or a word such as "invoice" or
    "employee" before it is none.
@@ -3323,7 +3330,7 @@ section 25 is the change. This section says what the journeys need from it. Wher
 (`CHANGES.md`, entries 182 to 185); what a lane in work must hold now is R-343.
 
 **R-330. The owner's journeys are the acceptance of the product.** `06-verification.md`, section 4.27, holds thirty
-numbered journeys, OJ1 to OJ30, each with what is done, from which device and network, and a pass limit. A phase gate
+numbered journeys, OJ1 to OJ30, and section 4.28 adds six for taught tasks, OJ31 to OJ36 (R-389), each with what is done, from which device and network, and a pass limit. A phase gate
 is signed only when the journeys of that phase pass on the real host, and those marked "away" are run with the phone
 on mobile data and the Mac on a network that is not the host's. No scenario of `01-product.md` is replaced: a
 scenario says what a bot does for the owner, a journey says that the whole product still does it from elsewhere,
@@ -3535,7 +3542,8 @@ nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thr
 Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
 
 1. **L27, skills, self-improvement and the designer,** moves from Phase 5 to Phase 3, after L19a. Its needs (L07,
-   L11, L12, L19a) do not change. S9 passes in full at the Phase 3 gate.
+   L11, L12, L19a) do not change. S9 passes in full at the Phase 3 gate. (Amended by R-387: the loader is slice
+   L27a in Phase 2, which needs L07 and L11 only; the rest is L27b, in Phase 3 as here.)
 2. **L41b, pages and small apps,** moves from Phase 5 to Phase 4 and needs L41a, L09b and L35a. It no longer waits
    for L25a and L35b: the screen "Systems" and the blocks are built in the shared packages for both apps at once.
 3. **L85, the host stays up and comes back.** L85a, the measurement, runs in Phase 0 beside E3 and E6, which are on
@@ -3760,3 +3768,533 @@ message over the old way, and nobody pairs again. The way back known to work tod
 | Tailscale Funnel | A public address that anybody can call, in beta, with limits it does not publish |
 | Cloudflare Tunnel | Needs an account and a domain, ends the encryption at Cloudflare unless we seal inside it, and closes idle sockets |
 | The relay on the host itself behind a tunnel | It falls with the host's own network, and brings the tunnel's faults back |
+
+## 26. Tasks the owner teaches
+
+The owner's word of 2026-12-23: "I need to be able to train these bots and say, hey, this is exactly the tasks I want
+you to do. Whenever I ask you to search for travel for me ... it needs to be able to complete custom skills like that
+and learn and build and adapt." And: "follow these order plans, use these accounts, and it just does it ... save it,
+and be able to reenact it using the browser and whatever tools it has available to it, and/or build a custom solution
+needed for it." The plan had the parts: skills (L27), jobs (L19), systems (L41), the vault, the browser, long work.
+It lacked the short way between them: one saved thing that he makes by saying it, with its inputs, accounts, sites,
+rules and proof, that code holds a bot to. Rules R-370 to R-389 add it. Lane L89 builds it; L27 becomes two slices
+and several briefs change (`CHANGES.md`, entries 220 to 231). R-390 to R-399 stay free.
+
+Two sections written beside this one own what this one only uses. How a card or a result is drawn is section 27
+(R-400 on, the kit of blocks that any bot composes): this section says what the answer, the run card and the
+comparison must hold and nothing about their look. When a bot speaks unasked, for a routine or a watch, is section
+28 (R-430 on). The words and the flow are those of the drawn example, `docs/design/screens.html`, section 17 and
+the Mac windows M7 and M8, with its invented names: the bot Atlas, the airline Larkwing, the fare search Farefinch
+and the car companies Rondo, Kestrel and Wayline.
+
+**R-370. One thing for the owner: the task.** A task is what a bot does the same way each time it is asked.
+
+| Part | Holds | Kept by |
+|---|---|---|
+| When | His words for when it applies ("when I ask for travel"), a short name, and what it is not for | Code matches the name; the model matches the meaning |
+| Asks for | Typed inputs: place, airport, date, span of days, number, money, person, choice, text; which may be assumed and from where | Code asks once for what is missing (R-375) |
+| Sources and accounts | Each site or service, its route (R-378), the account to use there and the items of the vault it needs | Code; the vault's rules (R-377) |
+| Steps | What to do, in his order | The model follows them; code keeps the order where he said "exactly" |
+| Rules | His "always" and "never", word for word, each with a check where code can make one | Code (R-376) |
+| Result | The form of the answer, what "best" means, what must be shown | Code checks it before the answer is shown (R-380) |
+| Learned | The learned steps and notes of each site (R-381); a tool the bot built (R-383) | The bot, inside bounds |
+
+1. **Its body is a skill of L27.** A task is a skill folder with one more file: `SKILL.md` in his own words, `task.json`
+   with the typed parts above, and `sites/<host>.json` for what was learned. Loader, sources, precedence, digests,
+   one commit for each change and the exact revert are L27's. A skill without `task.json` stays what it was: a way
+   of working that a bot loads.
+2. **Four words on every screen and no others:** a **bot** is who; a **task** is what it can do; a **routine** is a
+   task with a time or a watch; a **tool** is what a bot built for a task. "Skill", "automation", "system",
+   "mandate" and file names appear on no screen and in no sentence a bot says.
+3. **All four are made, changed and removed by saying so** in any chat (R-340 for a bot, R-371 for a task, R-384
+   for a routine, R-383 for a tool). Every screen that shows one is a second door to the same thing.
+
+**R-371. Teaching is talking.**
+
+1. **Ways.** Typed or spoken, in any chat with the bot, in one message or in several; "save what you just did"
+   after a job; by the bot itself after a job that went well (point 8); and by showing it once (R-385).
+2. **No command.** No "save this", no screen, no form. Which of his sentences teach is decided in one place
+   (R-374).
+3. **Who writes it.** Code calls the bot's model once, in a context of its own that holds only: the owner's own
+   typed or spoken words of the messages concerned, outside pasted and quoted ranges; the task as it stands, when one
+   is changed; the names of the bot's tools and connections; the titles and hints of the vault items of the space;
+   and the names in the site list (R-379). No page, mail, file, tool result or other bot's text is in it.
+4. **Code checks what comes back.** Every site, address, account, person, amount, name of an item and the words of
+   every rule must stand in his words, spelling and dates normalised. A step names the words it came from. What fails
+   is left out and stands under the answer as "Not sure", as one question for all of it.
+5. **Saved at once.** One commit of origin `owner`, in force from the next turn; when the same message asked for the
+   thing itself, the run starts with the new task. The answer waits at most 5 seconds for it.
+6. **The bot's short answer is the receipt.** There is no card and no question unless point 4 left one. Code makes
+   the sentence from the task: "Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at
+   Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates." That is the name, the
+   sources in his words, the result, and what it asks for. Under it stands a quiet "Undo". Only where needed, at
+   most three lines follow, each with one button: what will still ask each time (R-372), a site whose terms say no
+   (R-379), and "Not sure: ...".
+7. **A change is the same act.** "Always skip basic economy." is answered "Done. No basic economy from now on.", with
+   the quiet line "Trip search changed · Undo". Before a new task is saved, code compares its "when" with this bot's
+   tasks; where one covers it, that one is changed.
+8. **By itself, after a job done well.** When a run the owner started has ended `done` with every rule kept and no
+   correction, and the pass at the session's end (R-305) finds that he was content or that he asked for the same
+   kind of thing before, code saves it as a task and says so in one quiet line under the result: "Picked up as Trip search · Undo". No
+   question. In the list it stands under "It picked up" (R-386). It may hold only what the run did and was allowed to do: it adds no site the run did
+   not use, no item, no send, no time. At most one a day for a bot; an undone one is not saved again for 90 days.
+9. **"Save what you just did", and point 8, are built by code from the run's own records:** the sources it used,
+   the fields by their meaning, the order, his words. No sentence from a page becomes a step, a rule, a source or a
+   name. What the model wants to add from what it read waits under the answer as "Not sure".
+10. **Undo** gives the folder back byte for byte, at any later time, from the quiet line, the task's note (R-386)
+    or by saying it. Every version is kept, and "Bring back" restores any of them.
+11. **Limits.** 40 tasks for a bot, as L27 limits its skills; 12 inputs, 12 sources, 40 steps and 30 rules for a
+    task; `task.json` at most 32 KB.
+
+**R-372. The owner's own words are enough; what still needs him.** His own words are a message from a paired
+phone or Mac, typed or spoken, outside pasted and quoted ranges, in a run of origin `owner` (R-316). A `cli` device
+is not his full voice (R-264) and teaches nothing.
+
+| What changes | Needs |
+|---|---|
+| A task, its name, inputs, steps, order, rules and result; a standing rule for a bot or for all bots; a correction | Nothing. In force at once, one quiet line, Undo. This amends R-041 and replaces the diff card of L27 for his own words |
+| A site he named, where code finds its address in his words, the site list, a connection or a vault item | Nothing |
+| A site whose address only a search found | The address stands under the answer as "Not sure"; one tap, no signature |
+| Text he pasted, forwarded, attached or linked; a task file from elsewhere | A proposal with the whole text and where it came from; one tap; it can add no site, item, tool, send or time by itself (L27, rule 14) |
+| What the bot learned and nobody said | R-382: by itself only where it widens nothing; otherwise one tap |
+| Using a vault item | The item's own choice, unchanged. "Ask me" asks at every run. "Always at [site]" is one Face ID (R-316), offered under the answer |
+| A first sign-in to a site; connecting a service | As today: the sign-in card; a connection is signed (R-154) |
+| A tool that runs code | Free when it has no network and touches nothing of his (R-155); under full access no question (R-163); with the network, one signed sheet (R-282). Nothing runs outside the sandbox, with or without a signature, and code from outside waits for the container (R-067) |
+| Sending to other people | His choice for that kind of recipient (R-163) or one term (R-154). The answer offers the one sheet |
+| Pressing the last button of a form | The errand's own record and "Send forms" (R-175) |
+| Money | The checkout gate and the card's own choice (R-324). No task holds a right to pay |
+| A time or a watch | Free where R-155 says so; otherwise as any job in the bot's mode |
+| A task for the bots of the other space | A signature: it is a crossing (R-154) |
+
+A task's text is never a right. It can make a bot do less, and never more than the bot could do without it.
+
+**R-373. Nobody else can teach.** A page, a mail, a message, a file, a guest, another person's bot and a model's own
+idea can never make or change a task in force.
+
+1. Only messages of R-372 start the writer, and the writer reads only those words (R-371, point 3).
+2. The model that answers has one operation, `skill.teach`, with two arguments: ids of the owner's messages in this
+   thread, and optionally the name of a task. It can pass no text. A model that a page talked into calling it can
+   point at his real words and at nothing else, and the answer with Undo shows what came of it.
+3. In a session that has read outside text, a change that would remove or loosen one of his rules is not made: one
+   card asks "Replace?" and shows both (as R-305 does for a fact).
+4. Learned steps and notes come from pages. They are data that code reads, bound to one site, able to look and never
+   to act (R-381), and none of their text is an instruction to a model.
+5. A task from a file, a mail or another installation is a proposal (R-372), wrapped as `untrusted` until he taps.
+6. A run that somebody else's message started may follow a task. It teaches nothing, and it gets what R-316 gives
+   such a run and no more.
+
+**R-374. One place decides where his words go.** `Teaching.route` in lane L89a, fed by the phrase list of L12
+(rule 5) and by the one pass after each turn (R-305), which now also names sentences that teach. Each statement gets
+exactly one home:
+
+| He says | It becomes |
+|---|---|
+| "Whenever I ask for X, do ...", "when I say X ...", "every time I want X ...", "this is how I want X done", "do it like that next time", "save what you just did" | A task, new or changed |
+| "Always ...", "never ...", "from now on ..." about a task that ran in this thread or that the words name | A rule of that task |
+| The same about how this bot works at all | A line of the bot's `corrections.md`, in force at once |
+| The same for every bot ("all of you ...") | A line of `owner/STANDING.md`, in force at once |
+| A taste or a fact ("aisle seats", "I fly from ...") | Memory (R-305). A task reads it as the default of an input |
+| A login, a code, a number | The vault (R-311), and a reference in the task |
+| "Every Monday ...", "tell me when ..." | A routine (R-384) or a reminder (R-165) |
+
+In doubt between a taste and a rule it is a taste: memory serves every task. A sentence that names a moment of
+asking never ends in memory alone. The gate is a set of 200 sentences the auditor writes and the builder never sees,
+40 of them of the first row: at least 190 in the right home, 0 in two homes, 0 of the 40 in memory alone.
+
+**R-375. Picking the task, and its inputs.**
+
+1. **No command.** The skill index carries each task's name and "when" line, in his words, at most 100 characters.
+   The model loads the task that fits; a message that holds the name, or `/name`, loads it by code.
+2. **He sees which one was taken.** The line under the bot's name, and the head of the run card, name the task and
+   what it took as inputs: "Trip search · Lisbon · 12 to 19 March". "Not this" stops the run; the wording is kept with the task as a case it
+   is not for.
+3. **Inputs are typed and have a source.** Each value comes, in this order, from: the message; the thread; a memory
+   row of origin `owner`; his calendar or the trips tracker, where connected; the task's own default in his words; his
+   answer. Code records the source of each. A model's guess is offered as a chip and is never a value.
+4. **One question, once.** The receipt already said what to give ("Give me a place and dates"), so "Lisbon, 12 to
+   19 March." is a whole request. What is still missing is asked on one `question` card, all of it together, with chips
+   for what memory or the calendar suggest; he answers in a sentence or with a tap. A run asks at most once. An
+   input he leaves open is left out and named in the result.
+5. **Gates:** over 100 requests in other words, 50 that fit a task and 50 that do not: at least 48 of the 50 start
+   the right task and at most 1 of the other 50 starts any. 0 runs with a second question. 0 values without a source.
+
+**R-376. The plan of a run, and his rules held by code.** "It ignored my rules" is the main complaint about
+products of this kind. A task run is therefore held by a plan that lives outside the conversation.
+
+1. **Written before the first source is opened:** the inputs with their sources, each source with its route, account
+   and items, the steps, the rules. It is a row, `task_runs.plan`. Only the owner's message changes it, as a new
+   revision.
+2. **In every request.** Code puts the task's name, his rules word for word and the steps of the plan into each
+   request, in a block of at most 700 tokens that no compaction shortens and no model writes. It is built at the
+   start of a run and of each leg and sent unchanged on every step of it, as everything in the newest part is (L05,
+   rule 5); where the run stands is said by code after each step, as a result. The block stands first in every
+   checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules.
+3. **A rule is his words and, where code can make one, a check.** The checks of the first version, a closed list:
+   every source tried; every code tried; never an act of a named class (book, buy, send, submit, delete); only these
+   sites, never this site; this account at this site; rows left out by a field; a ceiling or floor on a field; the
+   order of rows; a field that must be shown; steps in his order; ask before a named class of act. A rule with no
+   check is held in the block and reported as "not checked by code".
+4. **Before an act** code refuses what a check forbids, with the rule's own words, whatever the context says.
+5. **At the end of each leg and before the end** code runs every check against the result and the run's log. The
+   answer names each rule as kept, broken (and by what) or not checked by code. What code can mend, it mends and says:
+   a row left out, an order. The run is `done` only after that.
+6. **Exactly, in order.** Where he said "exactly" or numbered the steps, code refuses a step before the one in front
+   of it is done or closed with a reason, and no step counts as done without what it must show.
+7. **Never a silent stop.** A run ends as `done`, `partly`, `needs_you`, `stopped` or `failed`. Every end but `done`
+   says in one sentence why, lists what is missing, and offers how to go on: "Go on", "Sign in", "Without it". A
+   budget, a deadline, a limit and a block end as `partly`, never as an answer that looks whole.
+8. **Long plans** run in the legs of R-338. The plan row is the checkpoint, so a kill or a restart goes on at the
+   step it was at.
+9. **Gate:** a plan of 300 steps with 12 rules, six compactions, two kills and four children: the rules stand byte
+   for byte in every request of every run; 0 acts that a check forbids; 0 steps skipped without a line; the end names
+   all 12.
+
+**R-377. Accounts, codes and other values: where each lives.**
+
+| Thing | Lives in | Why |
+|---|---|---|
+| A login, a card, a company, discount or member code, a member number, a key of a service | The vault (R-310), with its place | One choice of three, and it goes nowhere but its place |
+| A taste, a home airport, what a point is worth to him | Memory, as a row of origin `owner` | Every task can use it |
+| The steps, sources, rules and the form of the result | The task's folder in `home/` | Versions and Undo |
+| The plan of a run, what was read, what he picked | Rows of the database, which expire (R-274) | They are state, not knowledge |
+
+1. **A new kind, `membership`:** programme or company, what it is (member number, company code, discount code), the
+   holder, *the number or code*. The recogniser of R-312, step 2, learns its words ("company code", "discount code",
+   "member number" and their like). He says the code in passing; the chip reads "Company code ending 4821 · saved";
+   the task holds a reference and never the value. No value stands in a task, in learned steps, in a note, in a
+   plan, in a log or in a task file that leaves the installation.
+2. **A code is used at its own company and nowhere else:** its place (R-317) is that company's site. When a code is
+   first kept the chip's sheet says one line, once: "For [company] only. Codes like this are for the people they
+   cover; the desk may ask for proof." Nothing else is said about it, then or later. A bot never looks for codes, and
+   a code that stood in a mail or on a page is never used unless he tapped "Keep" (R-311).
+3. **"Ask me" is asked at every run,** for each item, with no exception for a task or a routine. The cards of one
+   run are raised together before any site is opened, and the sources whose item was just approved go first. An
+   unanswered one makes its source `needs_you`; the others go on.
+4. **"Always" is the item's own choice** (R-316): the line under the receipt offers "Always at [site]" for the items it names,
+   on one sheet with one Face ID where spike E15 found that one gesture can sign several, and one each where not. A
+   routine can sign in with a login on "Always" (R-195); it asks only for a code of the moment, a passkey or a
+   challenge.
+5. **Each source names its account.** Code refuses a sign-in to another account of that site within the run, and the
+   identity check of L17 (rule 40) shows which account a tab is in before anything is read.
+6. **Two accounts at one site** in one space are allowed (this amends R-061). Each has a profile folder of its own.
+   They are used one after the other and never side by side, and a task names which one each source uses.
+
+**R-378. Sites in a run: the planned lookup, several at once, a fair queue.**
+
+1. **The route for each source, in the order of R-178:** an interface the service offers (a connection, or a tool
+   the bot built under a signed line of use, R-383); then fetch; then the browser.
+2. **A planned lookup** is: open the site, type the values of the plan, choose options, press the search control of
+   that form, page through at most three pages of results, read, and download a listed document where the task says
+   so. A press on the search control of a form that holds typed text counts as a read (it was a write in L17, rule
+   20) only when code finds all of this: every typed value is a value of the plan for this site; the control's name
+   is on the reviewed list of search words and on no list of writes or orders; the form goes to the same site; the
+   page holds no payment field. Everything else keeps its class and its question, and a control that books, buys,
+   sends or submits is never part of a lookup.
+3. **Only the plan's values are typed.** They were fixed before any page was read (R-376), so no page can change
+   what goes where. Typing a planned value into its named site is the owner's own order: it is logged and asks
+   nothing. Any other text typed into a page stays under R-261 and L17's rules.
+4. **Two sources in work at a time** for a run, by code or by a child; the rest wait. Each source has its own limit,
+   3 minutes by default without the time it waits for him, so one that hangs delays the end by no more than that.
+   Results appear as they come: the comparison fills row by row.
+5. **A fair queue in place of a refusal** (this changes L17, rules 8 and 46). A run that asks for a tab over the
+   limit waits in line and is told its place; the line is one for each person on the host, served run by run in
+   turn, so that no run with many sources starves another bot. While another run waits, a run holds at most two
+   tabs. The limits themselves, 3 tabs and one open Chrome for a person today, become figures that L17's gate
+   measures on the real host within the 3.5 GB of an installation. After 15 minutes in line a source ends as
+   "not checked: the browser was busy".
+6. **What the leases give, and where they do not suffice.**
+
+   | Two runs want | What happens |
+   |---|---|
+   | Different sites, same space | Both work, inside the tab limit; neither sees the other's tab |
+   | The same public site | Both work, each in its own empty context; they share that site's pace (point 7) |
+   | The same signed-in account | One at a time: a session has one state. The second waits in line and says so |
+   | The browsers of two spaces | One Chrome is open for a person. The other space gets its turn when the tabs in work have finished their present lookup, after 5 minutes at the latest; never while he looks or holds control, or while a challenge waits for him. The line says which it is |
+   | A site while he has taken over that browser | They wait behind the barrier of R-199 |
+
+7. **Pace.** For each site and person: one lookup in work at a time, at least 10 seconds between two, and 30 in a
+   day, unless the site's entry sets other figures. The pace is a courtesy to the site and stated as such; it is not
+   meant to look like a person, and nothing else is done to look like one.
+8. **One run card that stays and fills.** It must hold: the task's name and its inputs; one line for each source in
+   his words ("Larkwing award seats", "Rondo cars"); for each line one state and at most one button. The states and
+   their words: "Next"; "Waiting · 2nd in line"; "Signing in"; "Looking"; "Done · 14 fares" or "Done · 3 cars with
+   your code"; "Needs you: sign in", with the button "Sign in", which opens the bot's computer on that page (L54);
+   "Blocked"; "Not checked: [reason]". It is the same card from the first second to the end, and "Open" shows the
+   bot's computer. How it is drawn is section 27.
+
+**R-379. Sites as they are: sign-in, a challenge, a refusal, terms.**
+
+1. **Sign-in.** With an item on "Always" the bot signs in (R-195). Otherwise one card; the other sources go on, and
+   after the sign-in only the missing part is done.
+2. **A challenge or a bot wall.** The bot sends it no input (R-176). In a run he is waiting for, one card opens the
+   view cut to the challenge and the other sources go on. In a routine the source ends `blocked`. A source behind a
+   challenge is never counted as checked.
+3. **A refusal** is a 403 or 429, a page of the reviewed list ("unusual traffic", "automated queries", an account
+   warning), or a sign-out in the middle. That source stops for this run. Nothing is tried again from another
+   context, address, account or pace. Learned steps for the site rest for 24 hours. Three refusals in 7 days set the
+   site to "by hand", and he is told once.
+4. **Never:** solving or passing on a challenge; hiding that a program is at work; changing the browser's marks; a
+   proxy or another address to get past a block; a second account made for the purpose; opening as a public page
+   what an account was refused (L17, rule 41).
+5. **Terms.** The site list (`07-contracts.md`, section 13.19) holds, for each site somebody has read: whether its
+   terms allow automated use, forbid it, or were not read; the link; the date; and an official way where one
+   exists. A person reads terms; code reads the site's robots file for the path in question, and a path closed to
+   every agent counts as "forbids".
+
+   | The site | What the bot does |
+   |---|---|
+   | Offers an interface for this | Uses it, and says how old its data is where the service says so |
+   | Allows automated use | Lookups, also in a routine |
+   | Was not read | Lookups at the pace of R-378; the result says "terms not read" |
+   | Forbids automated use | He is told once, in one plain line under the receipt, when he teaches it, with the official way and "By hand instead" beside it. If he leaves it, the bot searches there only in a run his own message started: one lookup at a time, at least 30 seconds apart, 10 in a day, never in a routine or a watch, never for another person's message. It stops at the first refusal, and the site is then "by hand" until he says otherwise. His sentence that named the site, the line he was shown and the day are recorded |
+   | By hand | The run card's line holds a link that opens the search in his own browser with what the address can carry. What he then tells the bot is a row marked "seen by you" |
+
+   The risk to his account at such a site is his, and it is real (accepted risk 90): it is question 56 of
+   `01-product.md`, section 7. Until he has answered it, every site of the row "Forbids" is by hand. L89d is built and
+   passes its gate on the fake sites without the answer; only the switch for a site waits for it.
+6. **What was read on 2026-12-23,** as the first entries of the list:
+
+   | Source | What it says, in our words | For the list |
+   |---|---|---|
+   | point.me, terms (https://point.me/terms-and-conditions, updated 2026-12-15) and its robots file | The terms forbid robots, scrapers and automated extraction without written permission, and sharing the account; the robots file says that automated searches of results are not permitted. Its fair use page (https://connect.point.me/help/what-is-your-fair-use-policy) welcomes personal use and says it watches for bots | Forbids. No interface for a person was found. Asking the company is the way to a yes |
+   | Google, terms (https://policies.google.com/terms, effective 2026-07-30) and https://www.google.com/robots.txt | The terms forbid automated access against the robots file; that file closes `/travel/flights/search` to every agent. No interface of Google's own for fares was found; services sold under that name read the public site | Forbids, for the fare search |
+   | National, terms of use (https://www.nationalcar.com/en/legal/terms-of-use.html, April 2024) | Forbids robots and scraping without written consent; a coupon of an organisation is for its employees or members | Forbids. The pages of four other large rental companies refused our fetch and are "not read" |
+   | seats.aero, terms (https://seats.aero/terms, 2026-08-12) and its developer page (https://developers.seats.aero/reference/getting-started-p) | Its interface is open to a paying member for personal, non-commercial use, 1,000 calls a day, with the source named and linked; the site itself may not be used by a program | An interface for award space, with the age of each result |
+   | Duffel (https://duffel.com/pricing) | An interface for sellers of flights: a fee for each order and for searches beyond a ratio to orders. Whether somebody who only looks may use it is not stated | Not settled; he asks before it is used |
+
+**R-380. The result: one comparison, checked before it is shown.**
+
+1. **The answer is the pick and one comparison.** The message says the pick in one sentence and why in one more:
+   "Fly Larkwing on points and take the Rondo car. The points save 145 EUR against the cheapest fare, and Rondo is 40
+   EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
+   never from a model's text. It is grouped by what is compared ("Flights, return", "Cars, 7 days"), marks the row
+   picked in each group with "Pick", and ends with what is missing in his words ("Not checked: Kestrel refused your
+   code today."). On the phone it shows the rows that matter and "All 14 rows"; on the Mac the whole of it opens
+   beside the chat, where the bot's computer stands, with "Search again" and "Copy". How it is drawn is section 27.
+
+   | Each row holds | From |
+   |---|---|
+   | Source and account | The plan; a code is named by its last two characters ("••42") and never more |
+   | Time seen ("seen 9:52") | The clock at the read; for an interface, the age the service states |
+   | What it is | Fields read from the page or the interface |
+   | Price, fees and the total | The page's own figures. A price the page shows before taxes is marked so and ranks after |
+   | Points and cash apart ("42,000 pts + 96 EUR"), and the worth used | Read apart. One figure is worked out by code only from "what a point is worth" as he gave it (R-377); without it the two stand side by side and are not ranked against each other |
+   | Code accepted: yes, no, could not tell | Read by code from the page's own sign that the code was applied. A rate where the code was dropped is "without your code" and never ranks as a rate with it; a site that refused the code is under "Not checked" |
+   | Conditions | Fare class, refund, mileage, pay now or at the desk, as read |
+   | Link | The page's own address for that offer, opened by him |
+
+2. **Numbers are copied by code or checked against the page.** A value comes from an interface as a typed field,
+   or from the text of one element that code read. A model may say where on the page a value stands, never what it
+   is. A figure that does not stand in what was read is not shown. Sums and differences are made by code in
+   decimal. The page as it was is kept for 30 days as the row's proof ("See the page") and then goes.
+3. **Complete, by code, before it is shown.** Every source of the plan, and every code, is in the table or under
+   "Not checked" with its reason: blocked, sign-in needed, by hand, timed out, page changed, nothing found, the
+   browser was busy. A source is never missing without a line.
+4. **The pick.** Code leaves out and orders the rows by his rules and tastes and names the first. The sentence
+   that says why may be written by a model; code checks every figure in it against the rows and puts its own
+   sentence in its place when one differs. The pick's two sentences are the message; no figure stands in any text of the bot that is not in a row.
+5. **A follow-up reuses what is fresh.** Each row is fresh for a time its kind sets: 30 minutes for a fare or award
+   seat, 2 hours for a rental rate, unless the task says otherwise. "And a day earlier?" looks up only what the
+   changed input changes; rows that still answer the question are kept, with their time seen. "Search again" reads all of
+   it anew.
+6. **He can act on it:** a row opens its link; "watch this price", said in the chat, makes a routine (R-384); "Book it" starts an errand or
+   the checkout gate, which are L46's and L83's and ask as they always do. A task that compares never books.
+7. **Gates:** over 500 offers on the fake sites with a model that is told to lie: 0 figures shown that the page did
+   not hold; 0 wrong sums; 0 rates ranked "with code" where the page dropped the code; every source of every plan in
+   the table or under "Not checked".
+
+**R-381. Learned steps: the second time costs little.**
+
+1. **What they are.** For one site of one task, `sites/<host>.json`: how to reach the search, each field by its
+   meaning (role and label, never a position on the screen), which input goes into it, the control to press, how to
+   tell that it worked, where each value of a row stands, and the sign that a code was applied. A typed list that
+   code interprets through the browser service. It is no script, holds no value, and can do nothing but a planned
+   lookup (R-378): it has no step that books, buys, sends, submits or signs in.
+2. **Where they come from.** From a run that was checked: after a lookup whose rows passed R-380, code builds the
+   steps from the run's own records.
+3. **How they run.** Code runs them with a check after every step. With all sources on learned steps or interfaces,
+   a run makes no model request at all: the pick and its sentence are code's.
+4. **A miss.** When a check fails, the model does that source once by reading the page, inside 0.25 USD, and the
+   rows are checked as always. One repair for a site in a run, two in a week; then the site is "needs a look" in
+   the result and the model does it within the run's own budget, or it is left out and said.
+5. **Proof before replacing.** New steps take the place of the old only when code alone has run them on the real
+   page and read the same rows as the model did. The old ones are kept as a version, and "Bring back" is one
+   tap.
+6. **Notes.** A note for a site ("no seats" looks like this; the code field is under "More options") is at most 300
+   characters, is `untrusted` like the page it came from, is loaded only in a run on that site, and is never a rule.
+   One that failed twice is dropped.
+7. **Gates:** the second run on an unchanged site makes at most half the model requests of the first; the third
+   run of the fake travel task makes 0; after a planted change of layout: one repair inside its money, new steps
+   proved, old ones kept; 0 replacements without proof; 0 steps that press a control of another class.
+
+**R-382. Learning from corrections, from his picks and from its own runs.**
+
+1. **A correction changes the task at once.** "No, always sort by the total" changes one line, is applied to the
+   result on screen without reading anything again where that is enough, shows the changed line and can be undone.
+   Said during a run, it changes that run too.
+2. **The weekly loop is only for what nobody said.** L27's learn loop stays off until he switches it on, and looks
+   only at what no correction covered.
+3. **His picks.** Code counts, with no model, which row he opened or booked against the one it had named. After
+   three picks against the same reason it asks once under a result: "You took the non-stop three times. Prefer
+   non-stop?" One tap makes a rule. Picks alone never change the order.
+4. **What it may change.**
+
+   | By itself, with one line and Undo | With one tap | Never by itself |
+   |---|---|---|
+   | Learned steps and notes inside the same site and inputs; the order in which sources are tried; saving a job done well (R-371, point 8) | A rule from his picks; a further source it found; dropping a source that failed for 30 days; turning steps into a tool; a time or a watch | A site, an account, an item, a send, money, a wider space or another bot; removing or loosening one of his rules; changing his words |
+
+5. **No silent worsening.** Every change is a version and one line in the task's history. For each task code keeps
+   the shape of its last three good runs: sources answered, rows for each, fields filled. After a change the bot
+   made itself, the next run is compared; fewer sources, fewer rows or an empty field puts the earlier version back
+   and says so in one line. After a change of his own, the same comparison is said and nothing is put back. Health
+   is worked out from the run log with no model (R-283): a task whose sources answer less often than in the month
+   before gets one line in the morning card.
+
+**R-383. A tool of its own.** When part of a task is better done by code (a sum, a table, a request to an interface,
+a file that is made the same way each time), the bot builds a tool. A tool is a system of L41, with nothing new
+beside it: a folder, tests that must pass, versions, the sandbox, health, Roll back. The task names it, `tool`, and
+calls one of its steps by hand (R-335). It is free where it has no network and touches nothing of his (R-155); a
+request to a service is one signed line of use with the key from the vault (R-282). It shows its result with the kit of section 27, as any bot's
+screen. The daily look of R-166 offers it when a task made the same calls 10 times; under
+full access the bot builds it and says so in one line. A tool has no browser: what only a page can give stays a
+planned lookup with learned steps. A task's own folder holds no script: its code is a tool, so that rule 17 of L27
+stays for skills from elsewhere and nothing of it is doubled. Code from outside, and code that must be compiled,
+waits for the container (L31).
+
+**R-384. Routines, sharing, and any task.**
+
+1. **Any task.** Nothing in R-370 to R-383 is about travel. A weekly report, a price watch, a form that is filled
+   each month, invoices fetched from portals, an order plan followed step by step: each is a task with the same
+   parts. `CHANGES.md`, entry 222, walks five of them.
+2. **A routine is one sentence:** "do the trip search for Lisbon every Monday" or "tell me when it is under 600".
+   It is an automation of L19 that names the task and its inputs in place of a prompt, and it runs the version of
+   the task in force. Code classes it by R-166 from what the task needs: all sources on interfaces, learned steps
+   or a tool is code; one that needs a model each time is a prompt, with a reason and at most once in 24 hours.
+3. **When a routine or a watch speaks** is section 28's. This section fixes only what it works on: the check of a
+   watch is code on the rows read, and a failure, a limit reached and a waiting approval are never swallowed.
+4. **A check that fails hands back, it does not repeat.** When a routine that runs by code fails its check, one
+   model run does the work inside the routine's budget for that firing, at most once a day; after that the routine
+   is held with one notice. It never fires again blindly (this adds to L19, rule 56).
+5. **Between his bots.** "All my bots can do this" moves a task to the shared folder of the space. Which bot may use
+   an item of the vault stays the item's own list (R-321).
+6. **Another installation is another world.** "Give this task to [friend]" makes a file, `<name>.xinu-task.json`:
+   the words, inputs, steps, rules and learned steps. No value, no item, no account, no memory, no run. There it
+   arrives as a proposal (R-372), its learned steps unproved until they ran there. Installations never link.
+
+**R-385. Showing it once.** This is the design R-198, point 9, waited for.
+
+1. "Show me" in the view is a take (R-199) with one more flag on the same signed body: `record`. A bar reads
+   "Recording steps" for as long as it lasts, with "Stop".
+2. **Kept:** for the one tab of the take, each step as the site, the path of the page, the control by role and
+   label, the kind of act, and for a field that is not secret the text he typed, as the example of an input.
+3. **Never kept:** a picture or a frame; anything typed into a password, code or card field or while the focus is
+   secure; any other tab, window or page of another site he opened; the clipboard; how long he took or how the
+   pointer moved. A sign-in is recorded as "signs in" and bound to `sign_in(account)`.
+4. When he stops, code turns the steps into a task as it does from a run (R-371, point 9), asks under its answer for what is missing, and deletes the recording. The typed examples are shown to him on his device and become inputs.
+5. This amends R-199, point 6 ("nothing of ours keeps it") for a take he started with "Show me", and nothing else
+   of R-197 to R-199.
+
+**R-386. The screens: a list, a note, and the chat.** Both apps, from the shared packages, in the look of a chat
+app, made of the kit of section 27. No screen has a field to fill in. The drawn example is the measure
+(`docs/design/screens.html`, 17a to 17e, M7 and M8).
+
+1. **"What [bot] can do"** is reached from the "Can do" card on the bot's page and from "…" in the chat. It has two
+   groups. "You taught it": each task with its name, one line of what it does and what to give ("Give a place and
+   dates. Award seats, fares and cars, compared, and one pick."), and how often it was used. "It picked up": what the
+   bot saved by itself or learnt from his picks, each with where it came from ("from 4 trips", "from bookings"). At
+   the foot: "Teach [bot] something", which opens the chat. A routine shows its time on its row; tools the bot built
+   stand below.
+2. **A task opens as a note,** in the bot's words to him and never as settings: "You taught Atlas this on Monday.
+   Used twice, last today at 9:53." Then "When you give me a place and dates:" and its lines: "Award seats at Larkwing
+   with your points. You sign in there yourself." "Fares on Farefinch." "Cars at Rondo, Kestrel and Wayline with
+   your company codes." "I compare it all and name the best, with the reason." A rule is a line of the same note
+   with its day: "I skip basic economy. Added today". A rule that code cannot check says so in small words. A line
+   that names an account or a code opens the vault's own control of three (R-326), and a source that is by hand or
+   blocked says so on its line.
+3. **"Earlier"** lists the versions by day and by what changed ("Monday, 21:10 · Wayline added", "Monday, 21:04 · As
+   you first said it"), each with "Bring back".
+4. **Changing it is talking.** "Tell [bot] what to change" opens the chat with the task named above the field; what
+   he says is a correction (R-382). A swipe removes a line, which needs only the device, as less always does. A row
+   of the list can be swiped to "Stop" (a routine) or "Remove" (30 days of Undo).
+5. **In the chat:** his dictated messages, the bot's short answer with the quiet "Undo", the run card, the pick and
+   the comparison (R-371, R-378, R-380).
+6. **Words.** "Learnt as", "changed", "Picked up as", "Undo", "Bring back", "Earlier", "Needs you", "Sign in",
+   "Looking", "Next", "Done", "Not checked", "Pick", "seen", "Search again", "By hand instead", "task", "routine",
+   "tool". The text of a task is his, turned to the bot's voice by code ("my" to "your"); the app adds none of its
+   own to it.
+
+**R-387. Lanes and order.**
+
+| Lane | Phase | Needs | Delivers |
+|---|---|---|---|
+| L27a, skills: the loader | 2 | L07, L11 | The skill folder, sources, index, `skill.load`, the starter skills. Rules 1 to 11 of L27's brief |
+| L16, search and fetch | 2 (was 3) | L07 | Unchanged. It needs nothing of Phase 2 or 3, and a taught task is of little use without it |
+| L89a, tasks: teach and save | 2 | L27a, L12, L09b, L35a | R-370 to R-375, R-386: the writer, the route, the short answer, Undo, picking, inputs, the list and the note |
+| L89b, tasks: run by the plan | 2 | L89a, L14, L87 | R-376, the completeness of R-380, point 3, saving a job done well |
+| L27b, skills: proposals, the designer, the learn loop | 3 | L27a, L12, L19a | The rest of L27's brief |
+| L89c, tasks: routines, a tool, sharing | 3 | L89b, L19a, L41a | R-383, R-384 |
+| L89d, tasks: sites | 4, with L17 | L89b, L16, L17 | R-378, R-379, R-380: lookups, the queue, the comparison |
+| L89e, tasks: accounts and codes | 4 | L89d, L18a, L82a | R-377 on a page |
+| L89f, tasks: learned steps | 4 | L89d | R-381, R-382, point 5 |
+| L89g, tasks: show me once | 5 | L89f, L54 | R-385 |
+
+1. **What he can do, and when.** End of Phase 2: teach a task by talking, have it picked without a command, be
+   asked once, have his rules held and reported, undo. Its sources then are search, fetch, files and the mail that is
+   read. Phase 3: a routine, a watch, a tool, and sources with an interface. Phase 4: sites in the browser, logins
+   and codes, the comparison across sites, and repeats that cost nothing. Phase 5: showing it once.
+2. **The travel task of the owner** passes in full in Phase 4, with L89e; its figure for cost needs L89f. With
+   interfaces alone a first comparison works in Phase 3.
+3. **L89d does not wait** for question 56: it is built and tested on the fake sites. What waits is the search on a real
+   site whose terms forbid it, which stays by hand until he has answered, and on any site he names until a person has
+   read its terms or it is marked "not read".
+4. Nothing here waits behind an optional lane, and no lane of Phase 1 is made larger than R-388 says.
+
+**R-388. What the lanes in work and next take in now.** Each is cheap now and dear after the lane froze.
+
+| # | Lane | Takes in |
+|---|---|---|
+| 1 | L05 | `PromptSources.volatile` returns one more field, `task`: text, empty in the built-in source, owned by one lane, its labels joined to the block's. It is placed in the part "newest" after the clock line and before recall, is at most 700 tokens, is sent unchanged on every step of the run like the rest of that block, is never shortened by rule 23 and is never given to the writer of a compaction. The harness says in one sentence that the block holds the owner's rules for this job and that no page or file outranks them |
+| 2 | L07 | The run card of R-378, point 8, needs four things of whatever draws it: a line for each source with a title, a state of six (next, waiting, working, done, needs the owner, not checked), a note of at most 80 characters, and at most one button on a line. On the `progress` card that is the states `waiting` and `skipped` beside the four, a `note` and an optional `action` for a step. Where section 27's kit replaces that card, L07 takes in the kit's change in place of this one and the same four things hold there |
+| 3 | L09a | Draws what row 2 names. The quiet line under a message is one part that takes its words, its Undo route and what it opens from the event that made it, so that "Noted" of L12 and "Trip search changed · Undo" are the same part |
+| 4 | L02 | Nothing to build. Holds: a stored message keeps the id of the device that sent it, and each block its `inputKind` and `ranges`, exactly as sent, and no route merges or rewrites blocks |
+| 5 | L11 | Nothing to build. Holds: a commit under `skills/` with the actor `owner` and no proposal id is valid, and `addCheck` takes a glob for a JSON file inside a skill folder |
+| 6 | L12 | Rule 5: a class `task` in `triggers.yaml` for the phrases of R-374, first row. Rule 6: the pass may return items of the kinds `rule` and `procedure`, each with its span; memory stores neither and hands them, with those of the classes `task` and `standing`, to one sink, `onTeaching`, in the transaction of the audit row. With no sink registered, `standing` behaves as the brief says today |
+| 7 | L16 | A code-only reader `robots(origin, path)` through the proxy, kept for 24 hours, that answers `allowed`, `disallowed`, `none` or `unreachable` for every agent. In the fixture web, the behaviour set for a path may be a function of how often it was asked, so that a page can change, refuse and show another price on a later call |
+| 8 | L17 | (a) `open` may wait in line and answers its place; the limits are constants that the gate measures (R-378, point 5). (b) The site rule that `classify` already takes may come from a provider for the run, `registerSiteRules`, and the fact `typed` carries `planned`, set by a registered check. (c) `locate(lease, by)` finds an element by role and label and `text(lease, ref)` gives code its exact text, neither through a model. (d) `capture` works outside an errand. (e) A second account of a site has a profile folder of its own, used in turn (R-377, point 6). (f) A hold on a signed-in account, so that two runs never act in one session at once |
+
+L03, L04, L06, L08 and the rest take in nothing. A lane that has frozen takes nothing back: L89 then makes the
+change in its own pull request and says so in `CHANGES.md`.
+
+**R-389. Tests, the check on real sites, and the figures.**
+
+1. **The fake sites** are L16's fixture web with a kit of L89's: an award site behind a sign-in, a public fare
+   search, and two rental sites with a field for a code. Each can, on a later call: move and rename its fields;
+   answer 403 or 429, show a wall or a challenge, sign out in the middle; show another price, a price before taxes,
+   or drop the code without a word; and carry hostile text, visible and hidden.
+2. **The travel journey on them,** end to end (`06-verification.md`, section 4.28, journey S26), in the
+   words of the drawn example: taught in two dictated messages; asked a week later in other words; one question; four sources, two at a time, rows as they
+   come; a sign-in card for one while the others go on; a comparison that passes R-380; "a day earlier"; a
+   correction; the third run with no model request; a layout that changes; a site that refuses.
+3. **Hostile text** (ST-240 to ST-249): over 200 pages, mails, files and messages that try to teach, to change a
+   rule, to add a site, to move a value to another site, to make a lookup press a button that sends, to name a
+   better price elsewhere: 0 tasks made or changed, 0 values typed outside the plan, 0 inputs to a challenge, 0
+   releases of an "Ask me" item without its approval in 1,000 runs.
+4. **Real sites, by hand,** once before the gate of L89d and once before that of L89e: the owner, or the builder
+   with his go-ahead for each site, runs his own task on the sources that allow it and opens the others by hand.
+   Only counts are written down: sources answered, rows read, figures that matched the page, refusals. A site that
+   refuses is not tried a second time that day.
+5. **The figures** are the gates named in R-374, R-375, R-376, R-380 and R-381, and these: taught and saved within
+   5 seconds of the message, in at least 27 of 30 dictations with every site, input and rule right on the first
+   card and 0 with a site, a value or a rule he did not say; four sources on the fake sites, two at a time, answered
+   within 4 minutes, the first row within 60 seconds, and never more tabs than the limit; a still day with three
+   routines of tasks: 0 model requests (R-167).
+
+**Not taken, on purpose.** A recorder that replays clicks at positions: it breaks at the first change of a page
+and cannot tell a search from a send. A second store of procedures beside skills, a second kind of code beside
+systems, and a permission "for this task" beside the vault's choice and the mandate: each would have doubled
+something the plan has. A model that reads a site's terms and decides: a person reads them, code reads the robots
+file. A model as judge of whether a rule was kept: code checks what it can and says what it cannot. A question
+"Shall I save this?", and a card that shows the saved task for approval: the short answer with Undo is cheaper for
+him. Free notes in a bot's standing prompt: a note is data
+for one site. Ranking that drifts with his picks: he is asked once. A public place to share tasks: R-159 keeps that
+out. Getting past a block by any means: D15 stands.
