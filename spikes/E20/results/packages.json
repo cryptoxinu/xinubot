@@ -1,0 +1,17 @@
+{
+ "formualizer": {
+  "version": "0.18.0",
+  "licence": "MIT OR Apache-2.0",
+  "integrity": "sha512-DDK2nM8QyMdhJKSSJrdp6YELJOP0tuivgm8914iEJjxXoQHJUefILYsnCfVSezu4g0xl2bHo2MSQC+6EOBqpYg=="
+ },
+ "hucre": {
+  "version": "1.4.0",
+  "licence": "MIT",
+  "integrity": "sha512-6SUE0DYICo0abANvBosihd/z3o4nXJSs+AFDB1xPT52A5urXeG8pnhK/3LTdw8ElOwI/HllXmvGM/zBCmnBPVw=="
+ },
+ "wasm-xlsxwriter": {
+  "version": "0.13.3",
+  "licence": "MIT",
+  "integrity": "sha512-0i1Sk0GUJOIFqlGnfSJXXPehcTEa0HRZ/Sb936JzVAoARCr+MWQ+PX0z8ZF9nILKrX3Pc5+FBrMnZpd0beq6pw=="
+ }
+}

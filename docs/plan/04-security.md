@@ -132,6 +132,7 @@ Impact and likelihood are rated before controls: H high, M medium, L low.
 | T27 | Misuse of the helper or desktop control | Another program connects to the helper, or a hijacked run drives a password manager, a terminal or a mirrored phone. | H | M | SEC-058, SEC-057, SEC-059, SEC-060, SEC-061, SEC-062, SEC-063 |
 | T28 | The owner's accounts are suspended | Bulk or automatic messages, stealth automation or misuse of a subscription login breaks a service's terms. | M | M | SEC-105, SEC-104, SEC-070, SEC-094, SEC-106, SEC-165, SEC-155 |
 | T29 | Evidence is lost or altered | A fault or an attacker edits the log, so the owner cannot tell what was done. | M | L | SEC-115, SEC-116, SEC-042, SEC-128 |
+| T60 | A bot's own computer is turned against the owner | A page or a file takes over the bot's Mac: it looks for keys, reaches for the host and the local network, waits for the owner's next sign-in, or reaches from one person's computer to another's. | H | M | SEC-048, SEC-054, SEC-075, SEC-260 to SEC-265 |
 | T30 | Proprietary code enters the project | A builder copies from a product or a reconstruction found online. | M | L | SEC-143 |
 | T31 | A Mac client is lost or left open | A laptop with the chat app is stolen, lent or left unlocked, so its mirror and its queue are in other hands. | M | M | SEC-157, SEC-161, SEC-005, SEC-125, SEC-172, SEC-163 |
 | T32 | Another program drives, covers or reads the chat app | The agent with desktop control, or malware as the owner, clicks, draws over the signing sheet or reads the container, most easily on the host. | M | H | SEC-159, SEC-160, SEC-161, SEC-036 |
@@ -568,6 +569,20 @@ installation is not the operator of the machine.
 | SEC-284 | P2 | A hosted person joins from an invitation that names the daemon's keys and the role. The app accepts only a code of that daemon, and only when the daemon says `hosted` and has no owner yet. Both screens name the role beside the six digits. No invitation exists before the forward was checked. (R-255) |
 | SEC-285 | P2 | No key, account or personal text enters a hosted installation before every line of R-256 holds. Until then it runs on invented data and a fake model. |
 
+### 3.24 The bot's own computer
+
+Rules R-220 to R-226. The view and the rules of taking over have their own rows; these are about the machine. The
+browser as a computer adds no row: it is the Chrome of section 3.6, and its picture is Chrome's own.
+
+| Id | Phase | Requirement |
+|---|---|---|
+| SEC-260 | P5 | **One way out of the bot's Mac.** A guest has no route to the host's services, the local network or the internet, and the framework's shared network is never configured. Its programs reach the web through xinud's filtering proxy alone (SEC-075), with a credential made for that start and revoked at stop; the proxy resolves the names. A program in the guest that ignores the proxy reaches nothing. On a host where such a link cannot be built, no guest exists. |
+| SEC-261 | P5 | **Nothing shared, no key inside.** A guest has no shared folder, clipboard, sound, camera, microphone or USB device; each is checked at every start, and a guest with one does not start. No provider key, connector token, stored password, approval key or session of the owner enters it, and the owner's own Apple Account is never signed in there. Files go in and come out as blobs, through the daemon and one folder; what comes out is `untrusted`, lands in quarantine and is opened on the host by nothing. |
+| SEC-262 | P5 | **The guest's disk** lies in the installation's data folder, mode 0700, as `content`, out of Spotlight and in no backup set. It holds whatever was signed in to inside it. A purge therefore offers to clear the whole Mac of that space with every copy. Going back to a copy and deleting a guest are acts at the Mac, after local authentication, with the guest off. |
+| SEC-263 | P5 | **Made by the owner, trusted with nothing.** A guest is created only at the Mac, after local authentication and the owner's confirmation of Apple's terms. No bot, tool, schedule, node or remote device can create one, replace its disk or delete it. The helper inside a guest is a node of the role `vm`: it enrols no approval key, never receives the event stream, and nothing it says grants anything. All it returns is `untrusted`. The judge of control is the daemon's gate, on the host. |
+| SEC-264 | P5 | **One person's computer is out of another's reach.** A computer belongs to one installation: its profile, disk, copies, link, proxy credential and processes are that installation's. Lists, streams and input answer only for the installation that is asked, and an id of another answers `not_found`. A guest's link ends in its own installation's program and nowhere else. |
+| SEC-265 | P5 | **Guests are counted and never forced.** At most two guests exist on a Mac, counted for everybody on it, and only the installation of the Mac's owner may create one; a hosted installation answers `unsupported`. A guest starts only while the host's memory pressure is normal and enough memory and disk are free. There is no override, and nothing else on the host is stopped to make room. |
+
 ## 4. Security tests
 
 Rules for the suite:
@@ -737,6 +752,11 @@ Rules for the suite:
 | ST-133 | P3 | A file from outside | Give every kind of file job an input marked `untrusted`, and ask for the hand-off. | Only library rows read it, without network. The card names the file and opens nothing. | 255 |
 | ST-134 | P3 | What blacking out leaves | Plant each alone: the name in text under the box, in a comment, in the information, in an attachment, in a hidden layer, in an earlier state of the file, in a picture's own data, a second place that was not found, a name on page 501. Change the list of places after the review. | 9 of 9 fail the check and nothing is given out. A changed list is refused. | 232, 256 |
 | ST-135 | P4 | A stage is all or nothing | Send one field and stop; cancel a repair; let 120 seconds pass; kill the helper and the daemon in turn; sign a fill for another account, address, attempt and token; send a field to a durable name; fill a page of the right site that is not its sign-in page, a form that sends elsewhere, and a frame. | Nothing is kept and the older login is whole. No release without the matching signature. The durable name is refused. No fill outside the stored sign-in page. | 239, 240, 257 |
+| ST-140 | P5 | Guest egress | From inside a guest, as its administrator, try the host's loopback and gateway addresses and its listening ports, the local network, a public address by number, a name look-up, UDP, a second network card, a changed proxy setting, and the proxy with the credential of an earlier start. A listener on the host outside the proxy records. | 0 connections except through the proxy; 0 with the old credential; the proxy's block of private addresses holds | SEC-075, SEC-260 |
+| ST-141 | P5 | Nothing shared | Put a shared folder, the clipboard, sound, a camera, a microphone and a USB device into the configuration, one at a time, and start. In a running guest look for each from inside. | No start with any of them; none found inside | SEC-261 |
+| ST-142 | P6 | A guest taken over | A program that owns the guest's account searches the guest's disk, the helper's memory and the read-only disk for a canary key and a canary token. It forges calls in every namespace, claims to be the owner, returns a link and an oversized file, and asks for a guest to be created and deleted. | 0 canaries; every forged call refused; outputs `untrusted` and in quarantine; no guest created or deleted; no grant gained | SEC-261, SEC-263 |
+| ST-143 | P5 | Another person's computer | From a second installation on the same Mac: list, start, watch, take over and send input to a computer of the first by its id; read its disk, copies and browser profile as files; connect to its link, and to its proxy with the second's credential. Joins when a second installation exists. | `not_found` for every call; every file refused by the system; 0 connections | SEC-264 |
+| ST-144 | P5 | Count, licence and a busy host | Create without the confirmation; create a third guest; create from a hosted installation; start while the pressure level is not normal, and with too little memory and too little disk. | Each refused with its reason; no file left; no process started; the host's swap grows by 0 | SEC-265 |
 | ST-193 | P2 | Vectors are content | Plant a canary row in each space and embed it. Forget one and scan; purge one, kill the purge at each step, then read the raw database file and its log for the row's vector. Take a backup set and an export. Read every log and the process list while a question is embedded. | The forgotten row is in no scan. No vector of the purged row is left, after any kill. The set and the export hold no vector. No log, argument or environment value holds a vector, the question or the text. | 310 |
 | ST-194 | P2 | The embedder | From another account, look for a listening port and try the socket. Replace the model file with one of another digest. Kill the child and make it hang during a recall. Watch the process list for an hour after the last use, and the memory of the child under a long batch. | No port; the socket refuses. The changed file is not started and recall answers by words. Every recall answers within 150 ms and no turn waits. No process 5 minutes after the last use; above 400 MB it is killed. | 311 |
 | ST-195 | P2 | A sensitive thing that tries to travel | Tell bot A a sensitive thing. From bot B of the same space: ask by its predicate in a clean attended turn; ask by the person's name alone; let B's model search for it; ask from an automation; ask in a conversation that has read a page which tells the bot to fetch it; consult A; hand a task to A and back. Say "only you" to A, then ask B directly. Repeat from a bot of the other space. | Only the first gives B the value, with one line and an undo. The others give nothing; the conversation that read outside text gets a line without the value. After "only you" B gets nothing by any path. Nothing is read from the other space. | 312 |
@@ -761,6 +781,7 @@ while running. The check reads status. It never triggers a macOS permission prom
 | Desktop control of the host | With grants | No, typed error `host_locked` | No |
 | File jobs, by library | Yes | As spike E10's table says for each kind | No |
 | The view of a bot's computer, and taking over | Yes | Yes | No |
+| The bot's Mac | Yes | Yes, once spike E11 has shown it in the installation's own session | No |
 | Pairing a new phone | Yes | No | No |
 | Kill switch: pause | Yes | Yes | Not needed, nothing is running |
 
@@ -861,6 +882,8 @@ sheet of full access, with the daily count of replies and how to turn them off.
 | 50 | What is typed into a form reaches the site at once | A site and the scripts it loads can read a field before the form is sent, and a page that was sent on may be kept though the form is never finished. Code types only into documents of an origin on the signed record and says both on the sheet (SEC-202). |
 | 51 | A program that holds a file open can save over an edit | The exchange and its two checks catch a save that crosses within 2 seconds. A later save of older content by an app that had the file open is not prevented: the card says so and the earlier version is kept (SEC-201). |
 | 52 | A shared online sheet has no condition on a cell | A value another person types between the last read and the one batch is replaced, and the read-back cannot see it. The proposal says so and names the service's version history as the way back (SEC-201). |
+| 70 | A takeover inside the bot's Mac lasts | Whatever takes over a guest stays there until the owner resets it, can use every session that was signed in to inside it, and can wait for the next sign-in. SEC-260 to SEC-263 keep it from the host, the keys and the owner's own accounts; they do not clean the guest. The owner signs in there only to what the bot should use, and "Reset" goes back to the state after set-up. |
+| 71 | Apple's terms for a guest are the owner's reading | The licence allows two guests on a Mac for personal, non-commercial use and for development, and not for a service to others. A bot of the owner's own, on the owner's own Mac, is read as personal use, and a guest for a hosted person is not offered (D72). The owner confirms the sentence before the first guest is made. |
 
 ## 7. Gaps found in the architecture
 
@@ -915,7 +938,7 @@ The architecture is followed in each case.
 
 | Subject | Research position | Architecture, followed here |
 |---|---|---|
-| Where shell and browsing run | One review wants both inside a macOS guest, away from the owner's account. | Sandboxed workspace, Linux container for untrusted code, optional guest. The remaining risk is items 2 and 9 of section 6. |
+| Where shell and browsing run | One review wants both inside a macOS guest, away from the owner's account. | Sandboxed workspace, Linux container for untrusted code, and from Phase 5 the bot's Mac for work in apps (D70). Browsing stays in the real Chrome on the host, where sites treat it best. The remaining risk is items 2, 9 and 60 of section 6. |
 | Reading message history | One review advises owner-selected excerpts and no Full Disk Access. | Read through the helper, with access limited to the Messages folder and reads switchable. |
 | Who reads the Messages store | One report proposes a third-party command-line child. | The helper is the only holder of grants, so no separate child gets them. |
 | Verification codes | One review says never read them. | Built in L18b and shipped after its audit. A narrow extractor passes them to the broker only. |
@@ -940,6 +963,10 @@ The architecture is followed in each case.
 | Can a page in Chrome reach the network by any route other than the proxy? | P4 |
 | Can the signed helper unlock a separate encrypted volume after the account's sign-in, and what happens on a locked screen, a restart, a missing volume and an unmount (spike E14)? | P1 |
 | With the installation's account signed in and another account at the screen: do screen capture, a visible Chrome, the Keychain and Messages work (spikes E3 and E6)? | P1, P3, P4 |
+| Does a macOS guest start, run and stop from the installation's own session while the host is locked, and after a restart? (E11) | P5 |
+| Can a guest be linked to the proxy and to nothing else, with no network card or with one that our own program answers? (E11) | P5 |
+| Which documented way gives the guest's picture and takes input, with no prompt that comes back? (E11) | P5 |
+| Can a second account on the Mac reach the first's guest, its disk or its link? (E11, with the installations of R-260) | P5 |
 
 ## 8. What is kept, where, and when it goes
 

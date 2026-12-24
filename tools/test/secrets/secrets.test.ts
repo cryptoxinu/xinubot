@@ -137,6 +137,18 @@ test('secrets.own_rules: the keys of the services in the plan, five values each,
   );
 });
 
+test('secrets.swift_key_types: the name of a CryptoKit key type is no key, a value beside it is', () => {
+  const scan = (content: string) => scanPieces([{ content, at: { file: 'a.swift' } }]).map((f) => f.line);
+  const types = [
+    'P256.Signing.PrivateKey',
+    'P256.KeyAgreement.PublicKey',
+    'SecureEnclave.P256.Signing.PrivateKey',
+  ];
+  assert.deepEqual(scan(types.map((type) => `    private let key: ${type}\n`).join('')), []);
+  assert.deepEqual(scan(`    let key: ${types[0]}\n    let apiKey = "${filler(32)}"\n`), [2]);
+  assert.deepEqual(scan(`    let apiKey = "P256.Signing.${filler(24)}"\n`), [1]);
+});
+
 test('secrets.everywhere: in a message, an author name, a file name, a tag, a lock file and a picture', (t) => {
   const repo = scratchRepo(t);
   repo.commit(`feat: use ${fakeKey()}`);

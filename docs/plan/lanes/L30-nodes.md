@@ -5,7 +5,7 @@
 | Phase | 6 |
 | Size | M |
 | Needs | L29 |
-| Unblocks | the macOS guest tier of L31, L33 |
+| Unblocks | L60b, L33 |
 | Branch | `lane/L30-nodes` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -53,7 +53,7 @@ Only these. Do not load the rest of the plan.
 - A second daemon, a copy of the database, or any failover of `xinud` to a node.
 - A shell, files, Apple data or a browser on a node, and credentials: rule 7 lists what is never offered.
 - A phone as a node, and any camera, microphone or location: no node offers them at launch (SEC-063).
-- Creating or running a guest: L31. Any new desktop operation: L29. The phone's own unreachable-host notice: L09b.
+- Creating or running a guest: L60. Any new desktop operation: L29. The phone's own unreachable-host notice: L09b.
 
 ## Interfaces
 **Transport.** `WS /v1/node`, for devices of `kind = node` only. It opens with the signed challenge of `/stream`: the
