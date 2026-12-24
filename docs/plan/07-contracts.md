@@ -1740,6 +1740,19 @@ before its slice is merged.
 | `ImportRequest.defaultZone?` | L15 | Optional. Left out, the daemon fills the owner's zone (R-514) |
 | `GET /imports/{id}/list`, `POST /imports/{id}/keep` | L15 | The list to tick, and the one tap: `{clientOpId, proposalIds[]}`, each accepted as L12 accepts a memory proposal; a sensitive or contradicting id in it answers `conflict` and keeps none of the call |
 
+### 13.24 The gaps that got a home (R-515 to R-518)
+
+| Name | Lane | What |
+|---|---|---|
+| `registerWikiFeed`, `WikiFeed`, `FeedItem` | L38c | One file for each of `slack`, `telegram`, `text`, `event`; registered only when the lane behind it is merged. `wiki_sources.kind` gains those four and `found`; the row gains `by` |
+| `wiki.<space>` | L38c | Its signed value lists every kind that is read; one offer and one signature for each kind |
+| `readBy: 'model'` on a `Candidate`; the class `read` | L91d | A find from the one reading of R-516. `HeldReason` gains `not_read` |
+| The reading's answer | L91d | `{ kind, quote, day?, amount? }`, closed; kept only when code finds `quote`, `day` and `amount` in the message |
+| `shared/grammar/common-en.json` | L91d | The list of common English words, the same file for the daemon and both apps |
+| `sheet_links`, `sheet_base` | L94 | Content tables: the link of a tracker and a sheet, and each cell's value at the last step |
+| `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`, `source`. No other operation of the tool changes |
+| `SourceKind` `conversation`; `imported_chats` | L15b | Text files of old conversations, and the content table they are stored in; entries of L12's `indexer`, never returned for `purpose: 'auto'` |
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or

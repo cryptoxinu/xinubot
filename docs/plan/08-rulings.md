@@ -6447,3 +6447,83 @@ headers and its check of totals, and no second importer.
    keeps them, each as an imported fact below his own. A sensitive line and a contradiction are ticked one by one.
    The rest waits as L15's rule 27 says.
 4. A bot keeps its signature; a task and a routine stay off until he turns each on. One tap never does these.
+
+**R-515. The wiki also learns from Slack, Telegram, texts, the calendar and what a bot found.** L38 had these under
+"Later" with no lane. They are slice L38c, built last in the phase, with one file for each kind that reads the lane
+behind it; a kind whose lane is not merged does not exist yet.
+
+1. **Which lane gives what.** L22 gives Slack and L37a Telegram: one thread, or one day of a conversation, is one
+   source. L23 gives texts: one day of a conversation with one person. L21 gives ended events, put into words by
+   code. A bot's answer is a source only by the owner's act: "add that to the wiki", a tap on the message, or a
+   rule of a task in his own words. No model adds one (R-145 holds).
+2. **Each kind is read only when he signed it.** The offer of R-512 comes once for a kind, when its lane has landed
+   and the space has such an account.
+3. **Whose words.** Every source has one writer. A line that rests on another person's words shows "according to
+   [name], [day]", drawn by code at each read. A line from a bot's answer shows "found by [bot], [day]".
+4. **What never enters:** a private thread and an "only you" message; a row or a revision of a tracker; anything
+   the vault's intake or late catch marked; words of a person who has no page; anything of the other space.
+5. **Nothing here is a fact about him.** There is no page about the owner, no line is given to memory as a fact,
+   and memory's pass reads no page and no source. What another person says about him stands, if at all, on that
+   person's page as what they said.
+6. **The price of a night does not rise.** The one allowance of R-145, 20 attempts and 0.10 dollars for both
+   spaces, covers every kind. Scanning and linking are code. More than a night carries waits for the next, oldest
+   first, and health says how long the queue is.
+7. The next meeting with a person or on a project is drawn on the page at each read from the calendar and never
+   stored.
+
+**R-516. A message that is not in English is noticed without a second grammar.** The finders' word lists are
+English, and stay the only ones: R-432's "one for each language the apps ship in" goes. This amends R-436 with a
+fourth place for a model, and adds slice L91d.
+
+1. Code decides that a message is not English from the share of common English words in it. Such a message never
+   meets the word lists.
+2. **What needs no words works as before, in any language, with no model:** a mail's structured data, birthdays,
+   clashes, changes, meetings, repeats, receipts at an even distance, the medians with a question mark, a carrier's
+   number with its check digit.
+3. **For the rest, code looks for a hook:** an amount with a currency, a day in digits or by a name of the lists
+   of weekdays and months (English, German, Spanish), a number in a known form, or, for a promise, that the message
+   is his own and goes to at most 3 people. No hook, or a sender he never wrote to: not read.
+4. **At most one reading for a message:** one `background` request, no tool, the message as quoted data, a closed
+   answer of a kind, one quoted sentence, a day and an amount. Code keeps it only when the sentence stands in the
+   message letter for letter and the day and the amount are among the hooks code found itself. The same request
+   names a promise; there is no second one.
+5. **Bounds:** 20 readings in his day, inside the away day of R-167 and none on a still day. Past the bound, and
+   with no provider, the messages are counted in "What did you hold back?" and nothing is guessed.
+6. **The set:** for German and for Spanish, 10 signals and 10 look-alikes for each of the six kinds that need
+   words (240 messages), written by the auditor and unseen by the builder. At least 8 of 10 found and at most 1
+   look-alike, for each kind and language; 0 finds with a word, a day or an amount that the message does not hold.
+7. Another language is read the same way, with days in digits only, and has no set until he says he needs it.
+
+**R-517. A tracker kept in step with a sheet he keeps himself.** `tracker.fill` (R-511) takes a list once. Lane L94
+keeps it in step, with no model request.
+
+1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
+   the file and the columns of that `fill`.
+2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
+   L19b's file trigger; an online sheet of L45c the same way, by its own change source.
+3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
+   Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
+   keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
+   never touched.
+4. **Rows.** A new line of the sheet is a new row. A line that is gone removes its row only if that row came from
+   the sheet. Rows the tracker gained elsewhere stay.
+5. **One Undo for each step.** It restores every row and holds the link until the file changes again.
+6. **A sheet that changed shape writes nothing:** a mapped column gone, the key column changed, or more than a
+   fifth of the rows about to go. One card says what changed.
+7. **Both ways only when he says so,** and only once the edit of a workbook (L45b) or of an online sheet (L45c)
+   is merged: then a tracker value changed here is written into its cell, as one edit with its own Undo.
+
+**R-518. Old conversations of the earlier assistant come over as history, never as facts.** L15 left them out.
+Leaving them out is worse for him: what he once worked out there could not be found again. They are slice L15b.
+
+1. Offered as one line in the list of R-514, ticked, kept by the same tap.
+2. Text files of conversations are read (JSON, JSON Lines, Markdown). A database is still never opened: it may
+   hold tokens and its layout is not ours; the report names it.
+3. Only what he and the assistant said is kept. System text, tool calls and tool results are dropped. The
+   redactor and the vault's intake see every message first.
+4. They are stored apart, in the space of the import, and found by words alone through memory's index (L12, rule
+   47): no vector, no model, no cost.
+5. **Never a fact and never by itself:** memory's pass does not read them; they are in no automatic recall, no
+   prefix and no wiki source. A bot finds them only by a search when he asks about the past, the result names
+   where it is from and its day, and reading it taints the context.
+6. One message, one conversation or all of them are forgotten or purged through memory's own routes.
