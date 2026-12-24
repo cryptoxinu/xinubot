@@ -914,7 +914,7 @@ disagrees with a rule, the rule wins.
 - **Fail-over at any step boundary.** A provider can fail in the middle of a long run. The canonical history is complete
   after each step, so the run continues on another allowed provider and does not start again.
 - **System jobs registered with the run engine before the scheduler exists.** Memory, voices and backup need regular
-  jobs in Phase 2, and the scheduler arrives in Phase 3. They register with L03, and L19a adopts that registry (R-005).
+  jobs in Phase 2, and the scheduler arrives after them (L19a, at the end of Phase 2 since R-458). They register with L03, and L19a adopts that registry (R-005).
 - **Tasks owned by one lane.** L14 holds all task code and L07 has none, so the task board has one writer and one set of
   rules (R-005).
 - **Lane L34 for backup and restore in Phase 2.** Restore must be proven before the first real account is connected, so

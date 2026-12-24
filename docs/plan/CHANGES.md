@@ -284,6 +284,22 @@ Only what cannot be added later without changing something that is already store
 | 193 | 2026-12-23 | Designer, for the owner, after spike E22 | E7, E13, E6 | **Spikes that change.** E7 runs its phone tests over the link and answers what only a real phone can: Wi-Fi to mobile data, a sign-in page, "Local Network", battery. E13 tests two links side by side in place of a forward and needs no second private network. E6 asks what macOS says to a sandboxed program that takes packets, in place of a forward to a socket. | The three briefs | accepted | Designer, for the owner |
 | 194 | 2026-12-23 | Designer, for the owner, after spike E22 | L70, L71, L34, L33, L25, L19, L30 | **Later lanes, words only.** `xinu-install reach` is now `invite` and reads one file; the scan of ports and the listener that waited for a forward are gone; a webhook gets a loopback listener of its own from L19b; "Isolate" is a switch in the menu. | Their briefs, `docs/operations/` | accepted: R-351, R-360 | Designer, for the owner |
 | 195 | 2026-12-23 | Designer, for the owner, after spike E22 | plan | Numbers. Rulings section 25 holds R-350 to R-362; R-363 to R-369 stay free. SEC-350 to SEC-356. ST-230 to ST-236. Contracts section 13.18. Accepted risks 88 and 89; row 40 is closed. Lane L88; L89 stays free. Owner rows 90 and 91. CHANGES 196 to 199 stay free. | all of the above | noted | Designer, for the owner |
+| 310 | 2026-12-23 | Designer, for the owner | plan | **The plan judged against seven of the owner's days.** A working day with meetings, a travel day, a day with a sick child, a quiet Sunday, a day offline, a day on which a source is wrong and the first day with the app were walked hour by hour, and each moment in which the plan failed him was marked `nothing`, `late`, `annoying` or `set-up`. The walk and where each finding went are under "Entry 310" below. Result: 44 moments; nothing in 23, late in 6, annoying in 8, something to set up in 7. What worked is listed there too. | `08-rulings.md` section 28 | accepted: R-430 to R-459 | Designer, for the owner |
+| 311 | 2026-12-23 | Designer, for the owner | plan | **What the bots do unasked, and when they speak** (R-430 to R-459). Code notices twelve kinds of thing and makes a find of each, with no model request. A bot prepares only what one tap takes back. One function decides for all bots when anything unasked speaks, by worth, clock and moment, inside a budget, in bundles, never twice, and it learns by counting what he opens, does, ignores and dismisses. Silence can be read: "What did you hold back?". A reminder takes any wording, read by code first, waits for a time, a rule, a place, a person, an event, the weather or a condition, and is on time while the host is down because the phone holds the next ones. The calendar is checked before the day. Tracking starts by talking or by a picture. Today is one screen made by code, quiet on a quiet day. | `08-rulings.md`, `01-product.md`, `02-architecture.md` section 11 | accepted | Designer, for the owner |
+| 312 | 2026-12-23 | Designer, for the owner | L91 | **A new lane, L91, in three slices** (R-458): L91a, reminders that hold and the one place that speaks, M, Phase 2; L91b, what is noticed, L, Phase 3; L91c, tracking by talking, M, Phase 3. One brief, `lanes/L91-unasked-work-and-attention.md`. L91b and L91c are part of the gate "Daily". | `05-build-plan.md`, `PROGRESS.md`, the brief | accepted | Designer, for the owner |
+| 313 | 2026-12-23 | Designer, for the owner | L16, L19a | **L16 and L19a move from Phase 3 to Phase 2,** after L42c, so that reminders exist in the first version he uses with real data. Their needs do not change and allow it: L16 needs L07; L19a needs L03, L06, L07, L09b, L11, L16 and L42c. The Phase 2 gate gains the scheduler suite's part for L19a, the still day and the journeys OJ50 to OJ53. L19b and every lane that needs it stay in Phase 3. The cost is about six builder sessions before the Phase 2 gate. | `05-build-plan.md` sections 4, 6 and 7, `PROGRESS.md`, `06-verification.md` section 6, the two briefs | accepted: R-458 | Designer, for the owner |
+| 314 | 2026-12-23 | Designer, for the owner | L19a, L23 | **Two older rules read with section 28.** R-165: "delivered when the host is back, up to 30 days late" now holds only for a firing no device held (R-448), and "nothing is copied from one place to another" is kept as one speaker for each reminder (R-449). R-120: quiet hours, the daily cap and the hold `unread` are rules of the one function of R-437 and of nothing else. A sentence in each rule says so. | `08-rulings.md` R-120, R-165 | accepted | Designer, for the owner |
+| 315 | 2026-12-23 | Designer, for the owner | L19a | **For L19a, which opens next.** Its brief takes six things before it is built, each small: delivery asks one module; a reminder is stored in a form that can grow; firings have ids a device can hold; a hook before a reminder fires; the morning card's parts can be put together at any time; `delivery.notify` is a ceiling and not a choice. The exact text is under "Entry 318". | `lanes/L19-scheduler-and-automations.md` | accepted | Designer, for the owner |
+| 316 | 2026-12-23 | Designer, for the owner | L09a, L09b | **For the phone.** Local notices by id through the seam the app has, levels of a notification, categories from a table, a reply typed into a notification, work to do on a background wake, and actions that work with no network. The exact text is under "Entry 318". | `lanes/L09-phone-app-v1.md` | accepted | Designer, for the owner |
+| 317 | 2026-12-23 | Designer, for the owner | L12, L20b, L21, L23, L24, L25a, L35a | **What later lanes take when they open.** L12: a fact of kind `place` with a label and no coordinates; other parts may add plain lines with Undo to "What it knows about you"; the pass after the owner's turn hands a commitment with a day to `Finders.offer`. L20b: its source also gives his own sent messages and a message's structured data. L21: `Today` stays its section; an event's maker and the answer state are in `list`; the map question is a helper operation of L91b's. L23: the lists of Apple's Reminders through the owner's devices are L91a's; rule 24 stands for the host. L24: capture patterns and `ends` are fields of a tracker's schema, added by L91c. L25a and L35a: Today's screen from the data of section 13.21. | Their briefs when they open | accepted | Designer, for the owner |
+| 318 | 2026-12-23 | Designer, for the owner | L05, L07, L09a, L11, L12, L16, L19a, L09b | **What the lanes in work and the next ones hold in place now.** Eight texts, one for each lane, under "Entry 318" below. Each asks for a seam or a field and for no behaviour of section 28. | The briefs of those lanes | accepted | Designer, for the owner |
+| 319 | 2026-12-23 | Designer, for the owner | L91 | **Security.** SEC-400 to SEC-412 in a section of their own, 3.30; tests ST-280 to ST-293; accepted risks 100 to 102: a held reminder can sound after it was done elsewhere, a wrong find from a look-alike sender is a row, and the map and forecast services learn two places and a rounded one. | `04-security.md` | accepted | Designer, for the owner |
+| 320 | 2026-12-23 | Designer, for the owner | L91, L10 | **Verification.** Section 4.30: the seven days as scripts, the simulated month with its gates, the list of 300 wordings, and the journeys OJ50 to OJ61. The gate table gains rows for Phases 2 and 3. L10's journey runner carries the new journeys. | `06-verification.md` | accepted | Designer, for the owner |
+| 321 | 2026-12-23 | Designer, for the owner | L91 | **Names.** Contracts section 13.21: tables, events, routes, the card `find`, the tools, the typed form of a reminder, the data of Today, the base worths and the other defaults. | `07-contracts.md` | accepted | Designer, for the owner |
+| 322 | 2026-12-23 | Designer, for the owner | the designs of sections 26 and 27 | **Asked of two other designs.** Of section 27, screens that bots compose: Today is drawn from the typed data of section 13.21 and is composed by no bot; its ten needs are listed there. Of section 26, tasks he teaches: a task repeated is theirs to offer; the finder `repeat` covers reminders and tracker rows only, and hands anything else over as a row. | `07-contracts.md` 13.21 | open, until those sections are merged | Designer, for the owner |
+| 323 | 2026-12-23 | Designer, for the owner | plan | **Not taken,** each with one line of why, in the table at the end of section 28: a model that looks for work, a model that decides when to interrupt, a daily feed of generated cards, following the phone's place, sending unasked, paying and cancelling, watching prices unasked, asking carriers, two stores that both speak, alarms through silent mode, a learned model of receptivity, a screen of switches, a model over every mail body, health data, an evening digest every day. | `08-rulings.md` section 28 | noted | Designer, for the owner |
+| 324 | 2026-12-23 | Designer | plan | Numbers. Rulings section 28 holds R-430 to R-459, all used. SEC-400 to SEC-412; SEC-413 to SEC-429 stay free. ST-280 to ST-293; ST-294 to ST-299 stay free. Security section 3.30, verification section 4.30, contracts section 13.21: the numbers between are left to sections 26 and 27. Journeys OJ50 to OJ61. Accepted risks 100 to 102. Lane L91; L89 and L90 stay free. CHANGES 326 to 329 stay free. | all of the above | noted | Designer |
+| 325 | 2026-12-23 | Designer, for the owner | L09, L12, L16, L19, plan | **Carried into the briefs and the overview.** The briefs of L09 (both slices), L12, L16 and L19 each gain a part "Added by section 28" with the words of entry 318, and the headers of L16 and L19a say Phase 2. The briefs of the lanes in work, L05, L07 and L11, are not touched on this branch: their words are in entry 318 and go to their builders as a message. Brought into line: the product's search ladder (rungs 2 to 4 from Phase 2), feature rows 72, 75 and 77 and a new row 78a, the milestone text, architecture section 11, the note on system jobs in the decisions, tasks K25 to K27 (due in Phase 2), scenario S7 (gate in Phase 2), the README's tables and the tracker's notes. | the files named | accepted | Designer, for the owner |
 | 220 | 2026-12-23 | Designer, for the owner | plan | **Tasks the owner teaches** (R-370 to R-389). The owner's word of 2026-12-23: "I need to be able to train these bots and say, hey, this is exactly the tasks I want you to do ... complete custom skills like that and learn and build and adapt." The plan had skills, jobs, systems, the vault, the browser and long work, and no short way between them. Now one saved thing, the task, is made by saying it: his words for when it applies, typed inputs, sources and accounts, steps, his rules, the form of the result. It is in force at once, with the bot's short answer as the receipt and Undo. Nobody else can teach. A run has a plan outside the conversation and his rules in every request; code checks them before an act and before the end and names each as kept, broken or not checked. On sites a task only looks things up, two sources at a time through a fair line; the answer is a pick and one comparison whose every number code read from the page. Steps that held become data that code replays; a tool of its own is a system of L41; a routine is one sentence; showing it once keeps steps and no picture. | `08-rulings.md` section 26; `lanes/L89`; `04` 3.28; `06` 4.28; `07` 13.19; `01` S26, rows 35 to 37 and X76 to X79 | accepted | Designer, for the owner |
 | 221 | 2026-12-23 | Designer, for the owner | plan | **What the orchestrator ruled while this was written, taken in.** From the three private research reports on other products (kept outside the repository; nothing of them is copied here): (1) his own typed or spoken words are saved at once with a quiet line and Undo, also for a standing rule, which changes R-041 and L27; a proposal or a signature stays for a third party's words, a script that wants more than the sandbox, wider rights, money and sending; (2) "save what you just did", and a job done well saved by the bot itself, built by code from the run's own records with no page text as an instruction; (3) one saved thing for him, the task, with the skill folder as its body; (4) a phrase "whenever I ask you X" must end in a task and never in memory alone: one place decides, with a hidden test set; (5) typed inputs; accounts and codes for each task; notes for a site; two accounts at one site; (6) his rules outside the cut context, handed to every child, checked by code, each named in the result; "done" only after that; an early end always says what is missing; (7) a status for each site and partial results at once on one card that stays; the bot names the task it runs; (8) each price carries "code accepted: yes, no, could not tell", read by code; (9) an official interface is preferred where one exists, with the age of its data; (10) a site whose terms forbid automated use is marked, said once, used slowly for his own request only and never past a no; (11) a login on "Always" serves a routine; a script routine hands back to the model when its check fails; (12) a fair line with the place shown in place of L17's refusal, the limit a measured figure of the host; (13) a correction changes the task at once and the weekly loop is only for what nobody said. Later the same day: the drawn example (`docs/design/screens.html`, section 17, M7, M8) gives the words and the flow; section 27 of the rulings owns how a card is drawn and section 28 when a bot speaks unasked. | Section 26 throughout | accepted | Designer, for the owner |
 | 222 | 2026-12-23 | Designer, for the owner | plan | **Five different tasks walked to find the holes.** The table is under "Entry 222" below. Nothing in section 26 is about travel; the walk found nine things the first draft lacked, and each went into a rule. | R-371, R-374 to R-378, R-383, R-384; L89's rules | accepted | Designer, for the owner |
@@ -456,3 +472,147 @@ date of each reading (R-379, point 5).
 | Four other large rental companies | their terms pages | Our fetch was refused or the page was not found | Not read. A person reads them before a bot searches there, or the result says "terms not read" |
 | seats.aero, terms and developer page | https://seats.aero/terms (2026-08-12); https://developers.seats.aero/reference/getting-started-p | An interface for a paying member's own, non-commercial use, with a daily limit of calls and the source to be named and linked; the site itself is not for a program | An official way for award seats; rows carry the age the service states. Question 57 |
 | Duffel, pricing | https://duffel.com/pricing | An interface for those who sell flights: a fee for an order, and for searches beyond a ratio to orders | Not settled for somebody who only looks; not used until the owner asks them |
+
+## Entry 310: seven of the owner's days, and where each finding went
+
+The plan as it stood at the gate "Daily" was walked through seven days, with every lane of Phases 1 to 3 taken as
+built. A row is one moment in which it failed him. `nothing`: no part of the plan acts. `late`: it acts after the
+moment that mattered. `annoying`: it acts in a way he would switch off. `set-up`: it works only after he has
+built, named or set something. The people and places are invented.
+
+**What already worked, and stays:** the one morning card on a weekday, with the night's mail and the day's events;
+a trip built from booking mail, a change inside 48 hours delivered at once, and the reminders for the rental car;
+times that follow the zone of his phone; a reminder he worded keeps its time through quiet hours; a day on which
+nothing happens costs nothing; the phone's own notice when the Mac is quiet; a change to a booking from another
+sender is a proposal and alters nothing.
+
+| # | Day | Moment | The plan as it was | Mark | Now |
+|---|---|---|---|---|---|
+| 1 | A working Monday | 08:05, in the car: "remind me to call the bank when I am at the office" | No reminder can wait for a place | nothing | R-446, R-448 |
+| 2 | | 08:50, ten minutes before a first meeting with an investor | Nobody brings who it is, the last contact, the open points and the deck | nothing | R-451 |
+| 3 | | 09:40, he writes "I'll send the deck Friday" in a mail | Nothing notes it; Friday passes | nothing | R-432 `promise` |
+| 4 | | 10:15, an invitation lands on a Thursday hour that is taken | He hears of the clash on Thursday at 07:30, in the morning card (L21, rule 29) | late | R-450 |
+| 5 | | 11:30, the accountant's question of last Wednesday has no answer | `asks_owner` exists for investors of the pipeline only (L24, rule 19) | nothing | R-432 `waits_for_you` |
+| 6 | | 13:00, a watcher's result, a digest and a tracker card each push by themselves | The cap counts to 8 and knows no worth: a newsletter digest can take the place of a bill due today | annoying | R-437 to R-439 |
+| 7 | | 14:00 to 15:00, a meeting across town straight after one at the office | Nothing works out the way between them | nothing | R-450 |
+| 8 | | 15:30, "every other Tuesday except holidays" | `every` is a day, a weekday, a week, a month or a cron expression; none says every other week or a holiday | set-up | R-446 |
+| 9 | | 16:10, "nag me until I have called her" | One card and three fixed snoozes | nothing | R-447 |
+| 10 | | 17:00, he answers a reminder with "not now, after dinner" | He has to pick one of three times or type a clock time | set-up | R-447 |
+| 11 | | 18:00, a reminder to write to the bank fires; he wrote at 16:30 | Nothing sees that it is done | annoying | R-447, point 3 |
+| 12 | | 21:00, he asked Sam something on Friday and nothing came back | Nothing says so | nothing | R-432 `no_answer` |
+| 13 | A travel day | 05:10, when to leave for the airport | Reminders exist for the rental car alone (L24, rule 28) | nothing | R-450, "Leave by" |
+| 14 | | 05:45, the host restarted in the night and waits for a sign-in | His reminder comes when the host is back, up to 30 days late (R-165) | late | R-448 |
+| 15 | | 09:00 to 11:00, in the air | Everything queued lands as single notifications, one after the other | annoying | R-438, point 3 |
+| 16 | | 11:20, the flight moved yesterday; the dinner at 19:00 can no longer be reached | The change was applied at once, and nothing looks at what hangs on it | nothing | R-453 |
+| 17 | | 12:00, the passport runs out in four months; the trip in May needs six | Nothing joins the two dates | nothing | R-432 `expiry` |
+| 18 | | 14:00, a parcel is left at his door while he is away | Nothing knows of parcels | nothing | R-432 `delivery` |
+| 19 | | 16:00, "remind me when I land" | No reminder of his wording can wait for an event | nothing | R-446 |
+| 20 | | 22:00, a bill at home is due tomorrow | Nothing knows of bills | nothing | R-432 `bill` |
+| 21 | A sick child | 07:10, "I am out today, clear my day" | The bot can list the events; each change with other people is a card of its own, and nothing is drafted to those people | annoying | R-453 |
+| 22 | | All day | Work results keep notifying on a day he is out | annoying | R-453, R-438, point 4 |
+| 23 | | 08:00, "she is sick again, 38.9" | A row exists only if he asked for a tracker first | set-up | R-454, point 1 |
+| 24 | | 08:05, "medicine every six hours until she is well" | A cron expression can say six hours; "until she is well" cannot be said | set-up | R-446, R-447 |
+| 25 | | 10:00, a photograph of the pharmacy's receipt | A picture is described once (R-183); no row, no total | nothing | R-454, point 3 |
+| 26 | | 14:00, a text: "can you pick up the prescription?" | A text can start a job; nothing reads it as a person who waits | nothing | R-432 `waits_for_you` |
+| 27 | A quiet Sunday | Morning: a friend's birthday is tomorrow | Nothing reads the birthday of a contact | nothing | R-432 `birthday` |
+| 28 | | A yearly subscription renews tomorrow for a three-figure amount | Nothing knows of renewals | nothing | R-432 `renewal` |
+| 29 | | 11:00, "ran 5k", as on most Sundays | A model turn each time, and a row only in a tracker he asked for | set-up | R-454, points 1 and 2 |
+| 30 | | 14:00, a watcher reports something he has ignored for weeks | It pushes; the hold `unread` waits for three unread in a row | annoying | R-440 |
+| 31 | | 17:00, the Sunday card | It lists the open items of the past week; the promise due Tuesday and the bill due Wednesday are not on it | late | R-455, point 6 |
+| 32 | | Evening: Monday starts at 07:15 across town | He learns it at 07:30, when he should be on the way | late | R-455, point 5 |
+| 33 | A day offline | 09:00, a reminder is due; his phone has no network in the mountains | The host fires on time; the phone hears of it in the evening | late | R-448 |
+| 34 | | 09:05, he would tap Done on yesterday's reminder | The action posts to the host and cannot reach it | nothing | R-448, point 4 |
+| 35 | | 19:30, back on a network | Every held push arrives at once | annoying | R-439, point 2 |
+| 36 | | 19:40, "what did I miss?" | A model can read threads; there is no list of what was held, or why | nothing | R-441 |
+| 37 | A source is wrong | A mail that looks like an invoice, from a sender he never wrote to: "final notice, pay today" | No rule says what such a sender may cause | nothing | R-443 |
+| 38 | | A message says "payment received" for a bill he has not paid | No rule says what may end a thing | nothing | R-433 |
+| 39 | | A contact's birthday is wrong, a parcel is not his, a promise was a figure of speech | There is no "Not right" that undoes, and nothing learns from it | nothing | R-442, R-440 |
+| 40 | | A stranger's invitation sits on Thursday at 10:00, over a real meeting | The morning card would show a conflict | annoying | R-450, "Overlap" |
+| 41 | The first day | He connects mail and a calendar | Nothing happens until he asks, or signs the sheet of the starter jobs | set-up | R-456 |
+| 42 | | Quiet hours, the cap and each bot's notices | Settings to find and set | set-up | R-438, point 4; R-440, point 6 |
+| 43 | | The first hour | Nothing shows that it has understood anything: thirteen months of mail hold his renewals, bills and bookings | nothing | R-456, point 1 |
+| 44 | | "Remind me at 6" | Reminders arrive with Phase 3, after the first version he uses with real data | late | R-458, point 1 |
+
+## Entry 318: what the lanes in work and the next ones hold in place now
+
+One text for each lane, to be sent as it stands. Each asks for a seam or a field. None asks for behaviour of
+section 28, and a lane that has frozen takes nothing back: L91a then makes the change in its own pull request.
+
+**L05, the native agent loop (in work).**
+"Before a run that the owner's own message started makes its first model request, the loop calls
+`TurnHandlers.first(message, ctx)`. Handlers are code that ships in `xinud`, registered in `wire` by name and
+order. Each answers `pass`, or `handled` with the cards it wrote in its own transaction. On `handled` the run ends
+`done` with 0 model requests and `runs.handled_by` holds the handler's name. A handler that throws, or takes more
+than 200 ms, counts as `pass`. A handler is given the owner's own typed or spoken words of that message and the
+thread's bot and space; it is never called for a message that holds a block labelled `untrusted`, for an
+automation's run or for a child. The list is empty in this lane, and the test registers one from a test target.
+Nothing else changes."
+
+**L07, core tools (in work).**
+"`ask_owner` and `send_card` take no parameter that says how loudly a card arrives: no `notify`, `push`, `urgent`
+or `priority`, and none is accepted inside a card's body. They write the card and ask `Delivery.offer` for it;
+how it reaches the owner is decided after them (R-437). Until L09b that function answers `send`. If such a
+parameter exists now, it is removed before the lane freezes, and the schema test refuses it."
+
+**L09a, the phone app's first version (in work).**
+"Three things in the shared packages, so that later lanes add to them without a change of the framework.
+(1) The seam for notices can schedule a notice of the device's own by a stable id, at a time or for a region,
+with a category and a level; replace it; withdraw it; and list what is pending. A pushed notice and a local one
+with the same id are one notice: the later replaces the earlier. (2) Notification categories come from a table
+that a module adds a row to: actions, which of them need the device unlocked, and whether one takes typed text.
+An action taken with no network goes to the outbox like `deny`. (3) A module may register work for a background
+wake (a background push or the system's refresh); the app runs each for at most 5 seconds and logs no content.
+No module uses any of the three in this lane beyond what it does today."
+
+**L11, bots and spaces (in work).**
+"A bot's own notification wishes are an input and never a path. `BOT.yaml` may hold `attention`:
+`{ most?: 'row' | 'card' | 'notify' }`, absent by default, which can only lower how that bot's unasked cards
+arrive; no key of a bot's folder can raise a channel, set quiet hours or name a level. The key is in the schema
+of `07-contracts.md`, section 10, from this lane on, so that a later lane does not have to change what an
+unknown key means. A place is not a setting of a bot: nothing about places goes into `home/`."
+
+**L12, memory (next).**
+"Three small things. (1) `predicates.yaml` has a predicate for a place of the owner: a label ('home', 'the
+office', a name he gave) and an address as he said it, with no coordinates anywhere in the daemon. (2) 'What it
+knows about you' takes lines from other parts through `registerKnownLines(name, fn)`: each line is plain text
+made by code, with one Undo; memory stores none of them. (3) The pass after the owner's turn (rule 6) calls
+`Finders.offer({kind: 'promise', ...})` when his words hold a commitment with a day, in the same answer and with
+no second request. The port is optional: with nothing registered the pass does what it does now."
+
+**L16, search and fetch (next).**
+"The fetch pipeline takes a request from a job that ships in `xinud` for an address made from a reviewed file,
+`daemon/src/sources/origins.json`: a fixed origin, a path pattern and the query fields allowed, each with their
+type and range. Such an address needs no `AddressRecord` from a thread, passes every guard of the pipeline, is
+written to the egress log with the name of its row, and is refused when a field is not in the row. The file
+ships with no row; L91b adds the forecast source. The proxy does not change."
+
+**L19a, the scheduler (next). Six things, before it is built.**
+"(1) **Delivery asks one module.** Rules 25 to 27 (push, inbox and log; quiet hours and the daily cap; the hold
+`unread`) live in `daemon/src/attention/` behind `Attention.offer(item): Decision`, which this lane installs as
+L09b's `PushGate`. Nothing else in the scheduler decides whether something pushes. The list of what is exempt is
+data of that module. Every decision writes one row to `attention_log` with ids, a kind, a channel and a reason
+code, and no text. (2) **`delivery.notify` is a ceiling.** `push` means 'may notify'; the module may answer less.
+The cost line and the sheet say 'may notify you'. (3) **A reminder is stored in a form that can grow.** The
+record holds `when` as a tagged union with the members `at` and `every` now; `every` accepts the calendar
+standard's recurrence text beside the five words and a cron expression; `unless`, `nag`, `doneWhen` and `last`
+are optional fields of the schema that answer `unsupported` with the kind `not_built` until L91a. (4) **Firings
+have ids a device can hold.** `GET /reminders/upcoming?limit=&days=` lists the next firings of all bots with
+`firingId` (`rem:<bot>/<slug>:<trigger key>`), `rev`, the time as an instant and as local parts with the zone
+rule, the text and the card's actions. The `reminder` card and its push carry the same `firingId` as their
+notice id. `POST /reminders/held` takes `{deviceId, held: [{firingId, rev}]}`; before the push of a firing the
+sender asks `HeldFirings.speaks(deviceId, firingId, rev)` and sends that device no alert when it answers yes. In
+this lane the table is empty and the answer is no. (5) **A hook before a reminder fires:**
+`ReminderChecks.before(firing): 'fire' | 'skip' | { moveTo }`, called in the transaction of the occurrence; the
+default is `fire`. (6) **The morning card's parts can be put together at any time:** `Brief.compose(now)` returns
+the sections of rule 44 for each space without sending anything; the 07:30 card calls it. Rule 52 is read with
+R-449: one speaker for each reminder."
+
+**L09b, the phone's inbox and push (next).**
+"(1) `PushOptions.urgent` becomes `level: 'passive' | 'active' | 'time_sensitive'`, mapped to the system's
+interruption levels; what needs the owner stays `time_sensitive` as rule 38 has it. (2) `PushGate` returns a
+decision and not a word: `{ as: 'send', level } | { as: 'hold', until? } | { as: 'card' }`; the default is
+`send` at the level asked. (3) The category `reminder` gains a fourth action that takes typed text, 'Later...',
+which posts `snooze` with `words` to the state route; the daemon answers `unsupported` for `words` until L91a,
+and the app then opens the card. (4) The module that holds reminders on the device is L91a's. This lane's own local
+notices use at most 16 of the system's 64 pending requests; the other 48 are kept for L91a, and this lane
+schedules none for a reminder."

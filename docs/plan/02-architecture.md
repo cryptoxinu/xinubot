@@ -1010,6 +1010,17 @@ then on.
   or a group of these. A tracker trigger hands over the current rows, so a missed event loses nothing.
 - **A reminder** is made from the owner's words or in the app. It needs no approval and fires with no model call, as
   one card and one push with Done and Snooze (R-165).
+- **What a bot does unasked** is a **find**: one of twelve kinds, each made by a finder that ships and reads what
+  the sources already hold, with no model request to find it and a test in code that closes it. A find is prepared
+  before the owner is told, with a closed list of tools, and ends with one tap (R-431 to R-436).
+- **One function decides when a bot speaks.** `Attention.offer` answers for every bot and every lane whether a thing
+  is a row in "Today", a card, a notice or an urgent notice: by its worth, a clock that code can prove, the moment,
+  the day's budget and what he did with the last ones of its kind. Nothing is told twice, "Less like this" is one
+  tap, and "What did you hold back?" is answered from a log without text (R-437 to R-441).
+- **A reminder outlives the host.** It is stored in a typed form that code reads from his words; the phone holds the
+  next firings and speaks for them itself, and one speaker is settled for each firing (R-442 to R-449).
+- **"Today"** is one answer made by code, `GET /today`, from the calendar's checks, the finds, the reminders and the
+  trackers (R-450 to R-455).
 - **Code first.** A job takes the first form that can do it: a source or job that ships, a script, a script that
   checks with a model behind it, a prompt alone. Code classes each job, lets a prompt alone fire at most once a day
   and only with a reason, and writes on every card what the job costs a month (R-166).
