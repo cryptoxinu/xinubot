@@ -78,7 +78,7 @@ test('remove: nothing of a server stays, and its name can be given again', async
   const id = await x.ready(s, { change: reads });
   const w = await x.atWork();
   await x.route('DELETE /accounts/{id}', { params: { id }, body: {} });
-  await x.rest();
+  await x.gone();
   assert.equal((await x.list()).accounts.length, 0);
   const left = x.read((r) => r.prepare("SELECT key FROM policy_items WHERE key LIKE 'mcp:%'").all());
   assert.deepEqual(left, []);
@@ -92,6 +92,7 @@ test('add: "Not now" to a server that never was there leaves nothing', async (t)
   const s = fakeServer(x.web);
   const { id } = await x.put({ url: s.url });
   await x.decline(id);
+  await x.gone();
   assert.equal((await x.list()).accounts.length, 0);
   assert.equal(s.messages.length, 0);
 });

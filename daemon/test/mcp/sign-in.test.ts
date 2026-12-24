@@ -173,6 +173,19 @@ test('state.resume: a read waits for the sign-in and goes on after it, and an ef
   await x.rest();
   assert.match(words(await x.goOn(w, waits)), /list_tasks 1/);
   assert.equal(done, 1);
+
+  const e = await x.atWork({ thread: x.thread() });
+  const asked = await x.call(e, 'mcp:tasks:make_task');
+  const action = x.actionOf(asked).id;
+  desk.auth.end(sam);
+  const stopped = await inTime(x, x.answer(e, asked));
+  assert.equal(stopped.wait?.needs, 'sign_in', words(stopped));
+  assert.equal(x.action(action).state, 'failed');
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  // The model hears that nothing was done, and has to ask again.
+  assert.match(words(await x.goOn(e, stopped)), /was not done/);
+  assert.equal(done, 1);
 });
 
 test('identity.unknown: whoever signs in again unnamed may be somebody else, so what was let go asks again', async (t) => {

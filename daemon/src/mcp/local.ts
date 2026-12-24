@@ -30,6 +30,8 @@ export interface LocalParts {
   clock: Clock;
   log: Logger;
   sandbox: () => SandboxRunner | null;
+  /** Until the part of the program that brings the sandbox works or is off: at a start it comes after this one. */
+  ready: () => Promise<unknown>;
   proxy: () => EgressProxy;
   /** `workspaces/.connectors/jobs`, where the look for leftovers of a crash clears up too. */
   jobs: string;
@@ -140,6 +142,7 @@ export class LocalServers {
     };
     try {
       const s = await spec();
+      await untilAborted(this.#p.ready(), end.signal);
       const sandbox = this.#p.sandbox();
       if (sandbox === null || !(await sandbox.available()))
         throw new NotSent('sandbox_unavailable', 'there is no sandbox on this Mac to run the server in');

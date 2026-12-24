@@ -20,7 +20,7 @@ import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 const CANARY = 'canary-of-a-token-0123456789';
 const o = (timeoutMs = 20_000) => ({ signal: new AbortController().signal, timeoutMs });
 
-function lab(t: TestContext, more: { proxy?: EgressProxy } = {}) {
+function lab(t: TestContext, more: { proxy?: EgressProxy; ready?: () => Promise<unknown> } = {}) {
   const box = sandboxLab(t);
   const copy = join(box.root, 'copy');
   writeStdioServer(copy);
@@ -39,7 +39,14 @@ function lab(t: TestContext, more: { proxy?: EgressProxy } = {}) {
   const told: string[] = [];
   const jobs = join(box.root, 'ws/connectors/jobs');
   const servers = new LocalServers({
-    ...{ clock, sandbox: () => box.sandbox, jobs, node: process.execPath, developer: developerTools() },
+    ...{
+      clock,
+      sandbox: () => box.sandbox,
+      ready: more.ready ?? (() => Promise.resolve()),
+      jobs,
+      node: process.execPath,
+      developer: developerTools(),
+    },
     log: { error: (what: string) => void told.push(what), info: () => undefined },
     proxy: () =>
       more.proxy ?? { issue: () => Promise.reject(new Error('no network')), revoke: () => undefined },
@@ -318,6 +325,20 @@ async function openPort(): Promise<{ port: number; close: () => void }> {
   await new Promise<void>((r, x) => connect(port, '127.0.0.1').on('connect', r).on('error', x));
   return { port, close: () => void server.close() };
 }
+
+test('local.lifecycle: at a start of the daemon a server waits for the sandbox, and a stop ends the wait', async (t) => {
+  const comes = Promise.withResolvers<undefined>();
+  const { servers, spec, box, left } = lab(t, { ready: () => comes.promise });
+  box.sandbox.holds(false);
+  const first = servers.use('first', spec({}), t.signal, () => Promise.resolve(1));
+  const second = servers.use('second', spec({}), t.signal, () => Promise.resolve(2));
+  await servers.stop('second', 'test');
+  await assert.rejects(second, refusal('tool_failed'));
+  comes.resolve(undefined);
+  // It has looked for the sandbox only now, and this one has none.
+  await assert.rejects(first, refusal('sandbox_unavailable'));
+  assert.deepEqual(left(), []);
+});
 
 test('local.sandbox: without a sandbox nothing starts', async (t) => {
   const { servers, spec, box, left } = lab(t);

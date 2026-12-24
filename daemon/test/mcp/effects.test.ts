@@ -5,6 +5,7 @@ import { LeaseLost } from '../../src/engine/types.ts';
 import type { Answer } from '../support/fixture-web.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+import { until } from '../support/model-lab.ts';
 
 const schema = {
   type: 'object',
@@ -98,6 +99,27 @@ test('effects.once: a server that cannot be reached got nothing, so the action h
   assert.equal(x.action(x.actionOf(asked).id).state, 'failed', words(done));
   assert.equal(s.calls.length, 0);
 });
+
+for (const [point, sent] of [
+  ['after_dispatch_commit', 0],
+  ['before_receipt_commit', 1],
+] as const)
+  test(`effects.once: a daemon that dies at ${point} never sends it a second time, and the owner is told`, async (t) => {
+    const { x, s, w } = await lab(t);
+    const asked = await x.call(w, make, { title: 'Once' });
+    const { id } = x.actionOf(asked);
+    const kill = x.killAt(point);
+    // Whoever is killed answers nobody.
+    x.answer(w, asked).catch(() => null);
+    await until('the kill', () => kill.happened());
+    await kill.restarted();
+    await x.f.host?.need('mcp');
+    await x.rest();
+    assert.equal(x.action(id).state, 'unconfirmed');
+    assert.match(JSON.stringify(x.cards('notice')), /outcome_unknown/);
+    await x.clock.advance(60 * 60_000);
+    assert.equal(s.calls.length, sent);
+  });
 
 const changes: [string, (x: McpTest, s: FakeServer, id: string) => Promise<void>][] = [
   [

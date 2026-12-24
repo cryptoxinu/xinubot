@@ -5,7 +5,7 @@ import type { Action, RunContext } from '../../src/engine/types.ts';
 import type { Host } from '../../src/host.ts';
 import type { McpHub } from '../../src/mcp/hub.ts';
 import { mcpModule } from '../../src/mcp/module.ts';
-import { type Server, serverById } from '../../src/mcp/rows.ts';
+import { type Server, allServers, serverById } from '../../src/mcp/rows.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
@@ -16,6 +16,7 @@ import { folderAdder } from './folders.ts';
 import { hostOfFiles, oneDisk } from './mac-disk.ts';
 import { confirm, stage } from './policy-changes.ts';
 import { NO_LABELS } from './temp-store.ts';
+import { until } from './model-lab.ts';
 
 export interface Item extends JsonObject {
   kind: string;
@@ -33,6 +34,8 @@ export interface McpTest extends ConnectionsTest {
   readonly hub: McpHub;
   /** Until everything that a change has begun is over. */
   rest(): Promise<void>;
+  /** Until no row of a server is left. */
+  gone(): Promise<void>;
   /** "Add by address", with this configuration of one server. */
   put(
     config: JsonObject,
@@ -100,6 +103,7 @@ export async function mcpStart(t: TestContext, o: { wire?: (h: Host) => void } =
         await c.port('mcpHub').idle();
       }
     },
+    gone: () => until('the rows are gone', () => c.read((r) => allServers(r)).length === 0),
     async put(config: JsonObject, w: { name?: string; more?: JsonObject; folder?: JsonObject } = {}) {
       const { name = 'tasks', more = {}, folder } = w;
       const definition = { mcpServers: { [name]: config }, ...(folder === undefined ? {} : { folder }) };

@@ -200,6 +200,9 @@ export class McpHub implements DeferredSource, HubPart {
         await this.#wantsSignIn(s, e.metadata);
         throw new ConnectionError((s.asks ?? []).length > 0 ? 'key_rejected' : 'setup_incomplete');
       }
+      // Without a sandbox this Mac runs no server, and the row says so.
+      if (e instanceof XinuError && e.code === 'sandbox_unavailable')
+        throw new ConnectionError('not_supported');
       throw connectionReason(e) ?? e;
     }
   }

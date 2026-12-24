@@ -126,7 +126,7 @@ for (const how of ['no', 'hour', 'restart'])
     if (how === 'hour') await x.clock.advance(60 * 60_000);
     if (how === 'restart') await x.restart();
     await until('the access has ended', () => desk.auth.alive(sam).length === 0);
-    await x.rest();
+    await x.gone();
     assert.equal((await x.list()).accounts.length, 0, how);
     assert.equal(x.keychain.secrets.size, 0, how);
     const left = x.read((r) => r.prepare("SELECT 1 FROM policy_items WHERE key LIKE 'mcp:%'").all());
@@ -160,6 +160,6 @@ test('entry.gone: a service that left our list works as it was signed, says so, 
   await x.resume(id);
   await x.route('DELETE /accounts/{id}', { params: { id }, body: {} });
   await until('the access has ended', () => desk.auth.alive(sam).length === 0);
-  await x.rest();
+  await x.gone();
   assert.equal((await x.list()).accounts.length, 0);
 });

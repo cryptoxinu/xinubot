@@ -71,6 +71,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
       const locals = new LocalServers({
         ...{ clock, log: h.log, node: process.execPath, developer: developerTools() },
         sandbox: () => h.optional('sandbox'),
+        ready: () => h.need('core-shell'),
         proxy: () => h.port('egressProxy'),
         jobs: join(o.folder, 'workspaces', '.connectors', 'jobs'),
         onChanged: (server) => made.changed(server),
