@@ -118,6 +118,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /push/register': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
+  // Each rewrites or removes what the owner said, so it is a tap in an app.
+  'POST /vault/items/{id}/put-back': 'write',
+  'POST /vault/items/{id}/forget': 'write',
+  'POST /vault/save': 'write',
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',
