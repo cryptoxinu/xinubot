@@ -57,9 +57,13 @@ public final class ThreadModel {
     while !Task.isCancelled {
       let limit = limit
       let reading = Task {
+        // An older page is there at once, and with it the next one may be asked for.
+        var isPage = true
         for await content in workspace.store.observeThread(id, limit: limit) {
           guard !Task.isCancelled else { return }
-          take(content)
+          take(content, moves: !isPage)
+          if isPage { isLoadingOlder = false }
+          isPage = false
         }
       }
       self.reading = reading
@@ -73,11 +77,11 @@ public final class ThreadModel {
     }
   }
 
-  private func take(_ new: ThreadContent) {
+  private func take(_ new: ThreadContent, moves: Bool) {
     content = new
     let items = Timeline.spaced(Timeline.rows(new))
     // The first rows are there at once; later ones come in with a short movement.
-    if isLoaded { withAnimation(Motion.move) { self.items = items } } else { self.items = items }
+    if moves { withAnimation(Motion.move) { self.items = items } } else { self.items = items }
     isLoaded = true
   }
 
@@ -108,13 +112,13 @@ public final class ThreadModel {
   /// Another page of what was said before: from this device, then from the daemon.
   func loadOlder() async {
     guard isLoaded, hasOlder, !isLoadingOlder else { return }
-    isLoadingOlder = true
-    defer { isLoadingOlder = false }
     if !content.more {
       guard workspace.link.isLive else { return }
+      isLoadingOlder = true
       let first = try? await workspace.store.firstSeq(of: id)
       hasOlder = (try? await workspace.older(id, before: first)) ?? false
     }
+    isLoadingOlder = true
     limit += Self.page
     // In a quiet talk nothing else would make the store read again.
     reading?.cancel()

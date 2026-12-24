@@ -84,7 +84,6 @@ public struct ThreadScreen: View {
   private var timeline: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
-        if model.isLoadingOlder { ProgressView().frame(maxWidth: .infinity) }
         ForEach(model.items) { item in
           TimelineRowView(row: item.row, model: model, bot: bot, stage: stage, live: live)
             .padding(.top, item.space)
@@ -105,6 +104,10 @@ public struct ThreadScreen: View {
       .padding(.bottom, Space.turn)
       .frame(maxWidth: Size.column + 2 * Space.xl)
       .frame(maxWidth: .infinity)
+      // It takes no room, or the words below it would move.
+      .overlay(alignment: .top) {
+        if model.isLoadingOlder { ProgressView().controlSize(.small).padding(.top, Space.s) }
+      }
     }
     .scrollPosition($position)
     .defaultScrollAnchor(.bottom)
@@ -117,21 +120,29 @@ public struct ThreadScreen: View {
       if phase == .idle { follows = isAtEnd }
     }
     .scrollDismissesKeyboard(.interactively)
-    .onScrollGeometryChange(for: Edges.self) { geometry in
+    .onScrollGeometryChange(for: Edges.self) { [first = model.items.first?.id] geometry in
       Edges(
         isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
         isAtStart: geometry.contentOffset.y < Size.column,
+        top: geometry.contentOffset.y + geometry.contentInsets.top,
+        first: first,
         room: geometry.containerSize.height - geometry.contentInsets.bottom,
         length: geometry.contentSize.height)
     } action: { old, edges in
       isAtEnd = edges.isAtEnd
       // The bar at the side and the keys of a Mac scroll without a gesture; then only the place changes.
-      if isScrolling || old.room == edges.room && old.length == edges.length {
+      let onlyMoved = old.room == edges.room && old.length == edges.length
+      if isScrolling || onlyMoved && (edges.isAtEnd || edges.top < old.top) {
         follows = edges.isAtEnd
-      } else if follows {
+      } else if follows, !onlyMoved {
         position.scrollTo(edge: .bottom)
       }
-      if edges.isAtStart, !edges.isAtEnd { Task { await model.loadOlder() } }
+      // Older words came in above: what is being read stays where it is.
+      if !follows, old.first != nil, old.first != edges.first, edges.length > old.length {
+        position.scrollTo(y: edges.top + edges.length - old.length)
+      } else if edges.isAtStart, !edges.isAtEnd, !follows {
+        Task { await model.loadOlder() }
+      }
     }
     .environment(
       \.openURL,
@@ -146,6 +157,8 @@ public struct ThreadScreen: View {
   private struct Edges: Equatable {
     let isAtEnd: Bool
     let isAtStart: Bool
+    let top: CGFloat
+    let first: String?
     let room: CGFloat
     let length: CGFloat
   }
