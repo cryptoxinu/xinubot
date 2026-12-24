@@ -31,9 +31,15 @@ import {
   inWords,
   joined,
   labelsOf,
+  part,
+  plainText,
+  resultPart,
   textPart,
   withVolatile,
 } from '../history.ts';
+import { NONE } from '../../tools/labels.ts';
+import { refOf } from '../../tools/outcome.ts';
+import type { Resumed } from '../../tools/types.ts';
 import { readTo } from '../input.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
@@ -89,6 +95,12 @@ export interface RuntimeDeps {
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
   /** Reads an image blob's bytes as base64 for the SDK; absent, or null, means the picture cannot be passed (N12). */
   image?: ((blob: string, mediaType: string) => Promise<{ base64: string } | null>) | undefined;
+  /** Reports a reached plan limit to the L04 breaker, so the next message is held back, not sent to a fresh child (N9). */
+  reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
+  /** How long after an owner stop to wait before force-closing a child that has not stopped on its own. Default 5s. */
+  interruptGraceMs?: number | undefined;
+  /** How long with no frame from the child before the turn is failed as stalled. Default 90s. */
+  idleMs?: number | undefined;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
   /** Persists the session identity (session.json) for observability; optional. */
@@ -96,6 +108,10 @@ export interface RuntimeDeps {
 }
 
 const DEFAULT_HANDOVER_CHARS = 120_000;
+/** After an owner stop, how long to let the child stop on its own before closing it from here (N8, ruling 7). */
+const INTERRUPT_GRACE_MS = 5_000;
+/** How long with no frame from the child before the turn is failed as stalled (N8, ruling 7). */
+const IDLE_MS = 90_000;
 
 /**
  * The events of ONE turn. A fresh queue is made for each `send`, so an event is never routed to a past or future turn.
@@ -189,6 +205,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #callNo = 0;
   // Per-turn flags, reset at the start of each send().
   #textIndex = 0;
+  /** The tool calls and their results made in this turn, recorded in the step's history so a later session is told (N3). */
+  #toolParts: Part[] = [];
+  /** The idle deadline: it fires if the child sends no frame for `idleMs`, failing the turn as stalled (N8). */
+  #idle: { cancel(): void } | null = null;
+  /** The grace timer that force-closes a child that did not stop on its own after an owner interrupt (N8). */
+  #grace: { cancel(): void } | null = null;
   #pendingWait: NonNullable<ToolReport['wait']> | null = null;
   #privateWithheld = false;
   #bypass: string | null = null;
@@ -230,6 +252,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     void this.#session?.interrupt().catch(() => undefined);
   }
   async stop(): Promise<void> {
+    this.#grace?.cancel();
+    this.#grace = null;
+    this.#clearIdle();
     const session = this.#session;
     this.#session = null;
     this.#alive = false;
@@ -289,7 +314,6 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   async *#turn(input: TurnInput, ctx: RunContext, signal: AbortSignal): AsyncGenerator<RuntimeEvent> {
-    void signal;
     // Attendance, the space policy and billing can change between turns, so admission runs on every turn (A4, A7).
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
     if (!decision.ok) {
@@ -299,10 +323,33 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
 
     this.#resetTurn();
+
+    // What the owner has since approved (or that ended while the model was told it still waited) runs now, before this
+    // turn's own prompt, at the same place the native lane resumes (ruling 3, parity with native.ts:216). An action the
+    // owner approved runs here exactly once; a call that still waits re-waits the turn without a new prompt.
+    const { spec } = this.#here();
+    const resumed = await spec.tools.resume(ctx);
+    const stillWaiting = resumed.map((r) => r.result).find((r) => r.wait !== undefined);
+    if (stillWaiting?.wait !== undefined) {
+      ctx.commit((t) => {
+        input.take(t);
+        for (const r of resumed) r.told(t);
+      });
+      const { needs, expiresAt } = stillWaiting.wait;
+      yield {
+        type: 'waiting',
+        needs,
+        stepId: stillWaiting.stepId,
+        ref: refOf(stillWaiting.stepId, stillWaiting.wait),
+        expiresAt,
+      };
+      return;
+    }
+
     const handover = await this.#ensureSession(ctx);
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
-    const turn = this.#begin(input, ctx);
+    const turn = this.#begin(input, ctx, resumed);
     // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
     // more now that those labels are known, before any prompt leaves (audit N6).
     const after = admit(this.#factsFor(ctx), this.#deps.admit);
@@ -320,14 +367,63 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     const session = this.#session;
     if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
-    session.push(await this.#userMessage(handover, turn));
+    session.push(await this.#userMessage(handover, turn, resumed));
 
-    yield* this.#drain(turn);
+    // An owner stop reaches the turn through the run's abort signal: end the child's turn and wake the drain at once,
+    // rather than wait for a frame that a stalled child may never send (N8, ruling 7).
+    const onAbort = (): void => this.#abortTurn();
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    this.#armIdle();
+    try {
+      yield* this.#drain(turn);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      this.#clearIdle();
+    }
+  }
+
+  /** (Re)arm the idle deadline: a child that goes quiet for `idleMs` has stalled, so the turn is failed (N8, ruling 7). */
+  #armIdle(): void {
+    this.#clearIdle();
+    const ms = this.#deps.idleMs ?? IDLE_MS;
+    this.#idle = this.#deps.clock.setTimer(ms, () => {
+      this.#idle = null;
+      if (!this.#alive && this.#session === null) return;
+      this.#deps.log.error('claude_plan.idle', new XinuError('provider_error', 'the runtime went idle'), {});
+      void this.#session?.interrupt().catch(() => undefined);
+      this.#queue.push({
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_error', 'the runtime went idle', { reason: 'idle' }),
+      });
+      this.#queue.finish();
+    });
+  }
+
+  #clearIdle(): void {
+    this.#idle?.cancel();
+    this.#idle = null;
+  }
+
+  /** Abort the turn in flight: mark it cancelled, interrupt the child (force-closing it if it lingers), wake the drain. */
+  #abortTurn(): void {
+    this.#cancelled = true;
+    void this.#session?.interrupt().catch(() => undefined);
+    // The child is asked to stop; if it has not closed within the grace window, close it from here (N8, ruling 7).
+    const grace = this.#deps.interruptGraceMs ?? INTERRUPT_GRACE_MS;
+    this.#grace?.cancel();
+    this.#grace = this.#deps.clock.setTimer(grace, () => {
+      this.#grace = null;
+      if (this.#session !== null) void this.#closeSession();
+    });
+    this.#queue.finish();
   }
 
   #resetTurn(): void {
     this.#queue = new EventQueue();
     this.#textIndex = 0;
+    this.#toolParts = [];
     this.#pendingWait = null;
     this.#privateWithheld = false;
     this.#bypass = null;
@@ -369,6 +465,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   async #closeSession(): Promise<void> {
+    this.#grace?.cancel();
+    this.#grace = null;
     const session = this.#session;
     this.#session = null;
     this.#alive = false;
@@ -432,6 +530,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       phase: 'finished',
       summary: report.summary,
     });
+    // Record the call, and its result when there is one, in this turn's history so a later session's handover is told
+    // the tool ran (N3). A call that only waits for the owner carries no result yet; its record is the call alone.
+    const labels = report.result?.labels ?? NONE;
+    this.#toolParts.push(part('bot', { type: 'tool_call', id: report.callId, name: report.name, args: report.args }, labels));
+    if (report.result !== null) this.#toolParts.push(resultPart(report.callId, report.result));
     if (report.privateWithheld === true) this.#privateWithheld = true;
     if (report.wait !== undefined) {
       this.#pendingWait = report.wait;
@@ -519,6 +622,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   #onMessage(msg: SdkMessage): void {
+    // Any frame proves the child is still working, so the idle deadline starts over (N8).
+    if (this.#idle !== null) this.#armIdle();
     switch (msg.type) {
       case 'system':
         if (msg.subtype !== 'init') return; // a status/compaction frame is not an authoritative tool list (A6)
@@ -589,6 +694,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (this.#cancelled) return { type: 'done', reason: 'interrupted' };
     if (this.#limit?.status === 'rejected') {
       const resets = this.#limit.resetsAt;
+      // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
+      // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).
+      const { plan } = this.#here();
+      this.#deps.reportLimit({ provider: this.#deps.admit.subscriptionProvider, profile: plan.profile }, resets);
       const when = resets === undefined ? '' : `; resets ${new Date(resets).toISOString()}`;
       return {
         type: 'done',
@@ -614,13 +723,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   // -- The model step (ruling 2)
 
-  #begin(input: TurnInput, ctx: RunContext): Turn {
+  #begin(input: TurnInput, ctx: RunContext, resumed: readonly Resumed[]): Turn {
     const { spec } = this.#here();
     const { id: stepId } = ctx.beginStep({ kind: 'model' });
     const ref = this.#here2ref();
+    // A call the owner has approved has now run; record its result in this turn's history, beside the call the earlier
+    // turn already recorded (N3), so a later session's handover is told what became of it.
+    for (const r of resumed)
+      if (r.result.wait === undefined)
+        this.#toolParts.push(resultPart(r.callId, r.result));
     let kept: { step: StoredStep; blob: string; labels: Labels } | null = null;
     ctx.commit((t) => {
       input.take(t);
+      for (const r of resumed) r.told(t);
       input.look();
       const now = { at: this.#deps.clock.now(), run: ctx.run.id };
       const news = joined(input.input, this.#steered.splice(0));
@@ -764,14 +879,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // Read labels afresh: a tool step inside this turn may have widened them (parity with answer.ts close).
     const labels = this.#deps.labels.read(ctx.run.threadId).labels;
+    // The turn's record is its tool calls and results (N3) followed by the assistant's words. A failed turn keeps
+    // neither; a turn that only waited keeps its calls, so a later session is told the tool ran even without an answer.
+    const toolParts = status === 'done' ? this.#toolParts : [];
+    const words = status === 'done' && turn.said.trim() !== '' ? [textPart('bot', turn.said, labels)] : [];
+    const parts = [...toolParts, ...words];
     const output: Entry | null =
-      status === 'done' && turn.said.trim() !== ''
-        ? {
-            role: 'assistant',
-            parts: [textPart('bot', turn.said, labels)],
-            at: this.#deps.clock.now(),
-            run: ctx.run.id,
-          }
+      parts.length > 0
+        ? { role: 'assistant', parts, at: this.#deps.clock.now(), run: ctx.run.id }
         : null;
     // ref is set only when the model truly finished a turn (end or tool_calls); a bare stop leaves it null, as native does.
     const answered = status === 'done' && reason !== null;
@@ -808,10 +923,23 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
   }
 
-  async #userMessage(handover: string | null, turn: Turn): Promise<SdkUserMessage> {
+  async #userMessage(
+    handover: string | null,
+    turn: Turn,
+    resumed: readonly Resumed[],
+  ): Promise<SdkUserMessage> {
     const content: SdkUserMessage['message']['content'] = [];
     const redact = (s: string): string => this.#deps.redactor.redact(s, 'provider').text;
     if (handover !== null) content.push({ type: 'text', text: redact(handover) });
+    // Tell the child what became of a call it was told was waiting: the owner has answered and the action has run.
+    for (const r of resumed) {
+      if (r.result.wait !== undefined) continue;
+      const text = plainText(r.result.content) || '(the action is done)';
+      content.push({
+        type: 'text',
+        text: redact(`[a tool you asked for has now run (${r.callId}): ${text}]`),
+      });
+    }
     for (const e of turn.step.input) {
       for (const p of e.parts) {
         const b = inWords(p);

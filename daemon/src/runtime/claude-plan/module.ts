@@ -12,6 +12,8 @@
  */
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
+import { Breakers } from '../../models/breakers.ts';
+import type { Profile } from '../../models/profiles.ts';
 import type { AllowedChain } from '../../models/types.ts';
 import type { BlobStore } from '../../store/index.ts';
 import { Contexts } from '../context.ts';
@@ -64,6 +66,8 @@ export interface ClaudePlanOptions {
   image?: (blob: string) => Promise<{ base64: string; mediaType: string } | null>;
   /** Observes the child session identity as it changes (session.json); optional. */
   onSession?: (s: SessionState) => void;
+  /** Reports a reached plan limit to a breaker (N9). Default: the L04 `breakers` table, keyed by this sign-in. */
+  reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
 }
 
 const DEFAULT_MAX_TURNS = 24;
@@ -109,6 +113,26 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const image =
         o.image ??
         ((blob: string): Promise<{ base64: string } | null> => readBlobBase64(h.port('blobs'), blob));
+      // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
+      // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
+      const breakers = new Breakers(() => h.store, h.clock);
+      const reportLimit =
+        o.reportLimit ??
+        ((p: { provider: string; profile: string }, resetsAt: number | undefined): void => {
+          const profile: Profile = {
+            provider: p.provider,
+            profile: p.profile,
+            kind: 'plan_login',
+            runtime: 'claude',
+            models: [],
+            allowance: null,
+            paused: false,
+            signInLost: false,
+            rev: 0,
+            binding: 0,
+          };
+          breakers.trip(profile, 'limit', 'the plan limit was reached', resetsAt);
+        });
       const admit: AdmitDeps = {
         subscriptionProvider: o.subscriptionProvider ?? 'anthropic',
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
@@ -133,6 +157,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           workDir,
           trains,
           image,
+          reportLimit,
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),

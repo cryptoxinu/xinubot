@@ -10,7 +10,7 @@
  * (`targetOf`/`fieldsOf` in tools/outcome.ts), and gives the call a stable id made from the run and a per-session
  * counter (ruling 2a), so a retry of the same model turn is the same call.
  */
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { RunContext } from '../../engine/types.ts';
 import type { Redactor } from '../../ports.ts';
 import { plainText } from '../history.ts';
@@ -34,6 +34,10 @@ export interface ToolReport {
   name: string;
   outcome: 'ok' | 'denied' | 'error';
   summary: string;
+  /** The args the model sent (operation folded in as `op`), so the call can be recorded in history (N3). */
+  args: Json;
+  /** What the call returned, so its result is recorded in history beside the call (N3). `null` for a wait. */
+  result: Pick<Called, 'content' | 'isError' | 'labels'> | null;
   /** Set when the call waits for the owner (approval, question, …): the turn must end and the run wait (rule 9). */
   wait?: { needs: NonNullable<Called['wait']>['needs']; stepId: string; ref: string; expiresAt: number };
   /** Set when a private result was withheld from a training provider (R-114). */
@@ -74,12 +78,17 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
     const call = { id: callId, name: tool, args: { ...inner, op } };
     const summary = host.executor.describe({ name: tool, args: call.args });
     host.onStarted(callId, tool, summary);
+    const resultOf = (c: Called): Pick<Called, 'content' | 'isError' | 'labels'> => ({
+      content: c.content,
+      ...(c.isError === undefined ? {} : { isError: c.isError }),
+      ...(c.labels === undefined ? {} : { labels: c.labels }),
+    });
     let called: Called;
     try {
       called = await host.executor.call(call, host.run());
     } catch {
       // The executor never throws for a policy block or a tool error; a throw here is a real failure of the call.
-      host.onFinished({ callId, name: tool, outcome: 'error', summary });
+      host.onFinished({ callId, name: tool, outcome: 'error', summary, args: call.args, result: null });
       return errorResult('tool_failed');
     }
     // A call that waits (approval, question, …) ends the turn; the run waits in needs_owner (rule 9).
@@ -89,6 +98,8 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
         name: tool,
         outcome: 'denied',
         summary,
+        args: call.args,
+        result: null,
         wait: {
           needs: called.wait.needs,
           stepId: called.stepId,
@@ -104,6 +115,8 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
         name: tool,
         outcome: called.code === undefined ? 'error' : 'denied',
         summary,
+        args: call.args,
+        result: resultOf(called),
       });
       const { text } = host.redactor.redact(
         plainText(called.content) || (called.code ?? 'tool_failed'),
@@ -113,15 +126,31 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
     }
     // A clean, private result is kept in the daemon when the provider may train; the run finishes elsewhere (R-114).
     if (host.mayTrain && called.labels?.private === true) {
-      host.onFinished({ callId, name: tool, outcome: 'denied', summary, privateWithheld: true });
+      host.onFinished({
+        callId,
+        name: tool,
+        outcome: 'denied',
+        summary,
+        args: call.args,
+        result: null,
+        privateWithheld: true,
+      });
       return errorResult('provider_not_allowed');
     }
     // A result the space policy does not allow this provider to see is withheld now, not only on the next run (N6).
     if (!host.maySee(called.labels)) {
-      host.onFinished({ callId, name: tool, outcome: 'denied', summary, privateWithheld: true });
+      host.onFinished({
+        callId,
+        name: tool,
+        outcome: 'denied',
+        summary,
+        args: call.args,
+        result: null,
+        privateWithheld: true,
+      });
       return errorResult('provider_not_allowed');
     }
-    host.onFinished({ callId, name: tool, outcome: 'ok', summary });
+    host.onFinished({ callId, name: tool, outcome: 'ok', summary, args: call.args, result: resultOf(called) });
     const { text } = host.redactor.redact(plainText(called.content), 'provider');
     return okResult(text);
   };

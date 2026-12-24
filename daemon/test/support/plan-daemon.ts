@@ -71,6 +71,7 @@ export class ProbeSession implements SubscriptionSession {
   readonly setModelCalls: (string | undefined)[] = [];
   readonly #inbox: (SdkUserMessage | null)[] = [];
   #wake: ((m: SdkUserMessage | null) => void) | null = null;
+  readonly #closeWake: (() => void)[] = [];
   readonly opts: TransportOptions;
   readonly #probe: PlanProbe;
 
@@ -85,10 +86,16 @@ export class ProbeSession implements SubscriptionSession {
     for (;;) {
       const user = await this.#next();
       if (user === null) return;
-      const out = await this.#probe.take()(this.opts, user);
-      if (out === 'eof') return;
+      // A real close() kills the child, so a step still in flight ends with the stream, not its (never-arriving)
+      // frames: race the scripted step against close so an owner stop unblocks the reader at once (audit N8).
+      const out = await Promise.race([this.#probe.take()(this.opts, user), this.#onClose()]);
+      if (out === 'eof' || out === 'closed') return;
       for (const m of out) yield m;
     }
+  }
+
+  #onClose(): Promise<'closed'> {
+    return new Promise((resolve) => this.#closeWake.push(() => resolve('closed')));
   }
 
   #next(): Promise<SdkUserMessage | null> {
@@ -121,6 +128,7 @@ export class ProbeSession implements SubscriptionSession {
   close(): Promise<void> {
     this.closed = true;
     this.#deliver(null);
+    for (const wake of this.#closeWake.splice(0)) wake();
     return Promise.resolve();
   }
 }

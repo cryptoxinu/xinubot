@@ -20,7 +20,7 @@ import type {
 } from '../../../src/runtime/claude-plan/transport.ts';
 import { type Entry, part, userEntry } from '../../../src/runtime/history.ts';
 import type { RuntimeEvent } from '../../../src/runtime/types.ts';
-import { FakeClock } from '../../support/fake-clock.ts';
+import { FakeClock, settle } from '../../support/fake-clock.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
   FakeBudget,
@@ -74,6 +74,9 @@ function makeRuntime(o: {
   redactor?: MarkingRedactor;
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
+  reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
+  idleMs?: number;
+  interruptGraceMs?: number;
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
@@ -98,6 +101,9 @@ function makeRuntime(o: {
     loginDir: (p) => `/login/${p}`,
     workDir: (t) => `/work/${t}`,
     trains: () => o.trains ?? 'no',
+    reportLimit: o.reportLimit ?? ((): void => undefined),
+    ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
+    ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
   };
   const rt = new ClaudePlanRuntime(deps);
   return { rt, transport, executor, redactor, contexts, labels, clock };
@@ -295,6 +301,64 @@ test('a rejected plan limit ends the turn with provider_quota', async () => {
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'provider_quota');
   assert.equal(m.transport.sessions.length, 1, 'no second session was opened to get past the limit');
+});
+
+test('a reached plan limit is reported to the breaker, keyed by this sign-in with the reset time (N9)', async () => {
+  const limits: { p: { provider: string; profile: string }; resetsAt: number | undefined }[] = [];
+  const resetsAt = 1_800_000_100_000;
+  const m = makeRuntime({
+    reportLimit: (p, r) => limits.push({ p, resetsAt: r }),
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ],
+  });
+  await turn(m);
+  assert.deepEqual(limits, [{ p: { provider: 'anthropic', profile: 'anthropic' }, resetsAt }]);
+});
+
+// -- An owner stop aborts a turn in flight, and a stalled child is force-closed (N8, ruling 7)
+
+/** Drives one send() in the background so the clock can be advanced while the turn is still in flight. */
+async function inFlight(m: Made): Promise<{ events: RuntimeEvent[]; done: Promise<void> }> {
+  await m.rt.start(fakeSpec({ tools: m.executor, toolNames: TOOLS }));
+  const { ctx } = fakeRunContext({});
+  const wrapped = fakeTurnInput({ ctx });
+  const events: RuntimeEvent[] = [];
+  const pump = (async () => {
+    for await (const e of m.rt.send(wrapped.input)) events.push(e);
+  })();
+  await settle();
+  return { events, done: pump };
+}
+
+test('a child that sends no frame for the idle window fails the turn as stalled (N8)', async () => {
+  const m = makeRuntime({ onTurn: () => new Promise<SdkMessage[]>(() => undefined), idleMs: 90_000 });
+  const { events, done: pump } = await inFlight(m);
+  assert.equal(events.length, 0, 'nothing has come from the silent child yet');
+  await m.clock.advance(90_000);
+  await pump;
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_error');
+  assert.equal(d.error?.details?.['reason'], 'idle');
+  assert.ok((m.transport.sessions[0]?.interrupts ?? 0) >= 1, 'the stalled child was interrupted');
+});
+
+test('an owner stop interrupts at once and force-closes a child that lingers past the grace window (N8)', async () => {
+  const m = makeRuntime({
+    onTurn: () => new Promise<SdkMessage[]>(() => undefined),
+    interruptGraceMs: 5_000,
+  });
+  const { events, done: pump } = await inFlight(m);
+  m.rt.interrupt();
+  await pump;
+  assert.equal(done(events).reason, 'interrupted', 'the owner stop ends the turn without waiting for a frame');
+  const session = m.transport.sessions[0];
+  assert.ok((session?.interrupts ?? 0) >= 1, 'the child is interrupted at once');
+  assert.equal(session?.closed, false, 'but not yet closed, inside the grace window');
+  await m.clock.advance(5_000);
+  assert.equal(session?.closed, true, 'a child that did not stop on its own is force-closed after the grace window');
 });
 
 // -- A failed request ends with a provider error, not success
