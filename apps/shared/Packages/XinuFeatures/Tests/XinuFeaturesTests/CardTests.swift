@@ -25,6 +25,7 @@ import XinuSync
   @Test func progress() { #expect(check(ProgressModule.self) == []) }
   @Test func table() { #expect(check(TableModule.self) == []) }
   @Test func trip() { #expect(check(TripModule.self) == []) }
+  @Test func view() { #expect(check(ViewModule.self) == []) }
   @Test func challenge() { #expect(check(ChallengeModule.self) == []) }
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
@@ -89,9 +90,9 @@ import XinuSync
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {
-    #expect(
-      LocalTime.range(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
-        .contains(":25"))
-    #expect(LocalTime.range(.string("soon"), .null).isEmpty)
+    let flight = LocalTime.both(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
+    #expect(flight.start == "2027-05-03T14:05")
+    #expect(flight.until == "2027-05-03T16:25")
+    #expect(LocalTime.both(.string("soon"), .null) == (nil, nil))
   }
 }

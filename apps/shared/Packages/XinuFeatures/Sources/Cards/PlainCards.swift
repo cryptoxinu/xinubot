@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuKit
 import XinuProtocol
 import XinuStore
 
@@ -33,45 +34,30 @@ public enum TextModule: CardModule {
 
 public enum TableModule: CardModule {
   public static let kind = CardKind.table
+  public static let opensAsPage = true
 
-  public static func model(_ card: CardRecord) throws -> TableCard {
+  public static func model(_ card: CardRecord) throws -> KitView {
     guard case .table(let body) = card.body else { throw WrongBody() }
-    return body
+    return PlainViews.table(body, of: card.id)
   }
 
-  public static func actions(_ model: TableCard, _ status: CardStatus) -> [CardAction] { [] }
+  public static func actions(_ model: KitView, _ status: CardStatus) -> [CardAction] { [] }
 
-  public static func row(_ model: TableCard, _ context: CardContext) -> some View {
-    table(model, limit: Size.tableRowsInThread, context)
+  public static func row(_ model: KitView, _ context: CardContext) -> some View {
+    PlainView(model, context)
   }
 
-  public static func detail(_ model: TableCard, _ context: CardContext) -> some View {
-    table(model, limit: nil, context)
-  }
-
-  @MainActor
-  private static func table(_ model: TableCard, limit: Int?, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if let title = model.title, !title.isEmpty { Text(title).font(Letters.message.semibold) }
-      if model.rows.isEmpty {
-        Text("No rows").font(Letters.second).foregroundStyle(Tint.text2)
-      } else {
-        TableGrid(rows: [model.columns] + model.rows, limit: limit)
-        if let limit, model.rows.count > limit {
-          QuietAction(
-            to: Text("All \(model.rows.count) rows"), id: "table.all", action: context.open)
-        }
-      }
-    }
+  public static func detail(_ model: KitView, _ context: CardContext) -> some View {
+    PlainView(model, context)
   }
 }
 
 public enum ProgressModule: CardModule {
   public static let kind = CardKind.progress
-  public static let look = CardLook.headed
+  public static let opensAsPage = true
 
   public struct Model: Sendable {
-    let body: ProgressCard
+    let view: KitView
     let run: RunId?
     let thread: ThreadId
     let card: CardId
@@ -79,7 +65,9 @@ public enum ProgressModule: CardModule {
 
   public static func model(_ card: CardRecord) throws -> Model {
     guard case .progress(let body) = card.body else { throw WrongBody() }
-    return Model(body: body, run: card.runId, thread: card.threadId, card: card.id)
+    return Model(
+      view: PlainViews.progress(body, of: card.id), run: card.runId, thread: card.threadId,
+      card: card.id)
   }
 
   public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
@@ -94,39 +82,10 @@ public enum ProgressModule: CardModule {
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
-    let steps = model.body.steps
-    let done = steps.count { $0.state == .done }
-    // What runs now counts for a good half.
-    let now = steps.contains { $0.state == .doing } ? 0.6 : 0
-    return VStack(alignment: .leading, spacing: Space.card) {
-      CardHead(
-        Text(model.body.title.isEmpty ? Words.kind("progress") : model.body.title),
-        line: steps.isEmpty
-          ? nil
-          : done == steps.count
-            ? Text("Done") : Text("Step \(min(done + 1, steps.count)) of \(steps.count)")
-      )
-      // "Stop" stands beside it.
-      .padding(.trailing, Size.touch + Space.s)
-      if !steps.isEmpty { ProgressBar((Double(done) + now) / Double(steps.count)) }
-      VStack(alignment: .leading, spacing: Space.m) {
-        ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-          StepRow(Text(verbatim: step.label), state(step), bot: context.bot)
-        }
-      }
-    }
+    PlainView(model.view, context)
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
-    row(model, context)
-  }
-
-  private static func state(_ step: ProgressStep) -> StepRow.State {
-    switch step.state {
-    case .done: .done
-    case .doing: .now
-    case .failed: .failed
-    default: .toCome
-    }
+    PlainView(model.view, context)
   }
 }

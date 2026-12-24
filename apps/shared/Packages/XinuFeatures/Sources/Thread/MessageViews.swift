@@ -83,11 +83,11 @@ struct MessageView: View {
 
   var body: some View {
     Group {
-      switch message.role {
-      case .owner: OwnerBubble(blocks: message.blocks, stage: stage)
-      case .bot: botBlocks
-      case .peer: PeerNote(text: words)
-      default: EventLine(Text(MarkedText.attributed(words)))
+      if let tap {
+        // Code wrote it for the owner's tap, so it never looks like the owner's own words.
+        EventLine(Text("You tapped \u{201C}\(Text(MarkedText.attributed(tap)))\u{201D}"))
+      } else {
+        words(of: message.role)
       }
     }
     .contextMenu {
@@ -100,6 +100,21 @@ struct MessageView: View {
   }
 
   private var words: String { MarkedText.words(of: message.blocks) }
+
+  /// The label of the button, where this message is a tap on a view.
+  private var tap: String? {
+    for case .viewAction(let block) in message.blocks { return block.label }
+    return nil
+  }
+
+  @ViewBuilder private func words(of role: MessageRecord.Role) -> some View {
+    switch role {
+    case .owner: OwnerBubble(blocks: message.blocks, stage: stage)
+    case .bot: botBlocks
+    case .peer: PeerNote(text: words)
+    default: EventLine(Text(MarkedText.attributed(words)))
+    }
+  }
 
   private var botBlocks: some View {
     VStack(alignment: .leading, spacing: Space.sender) {

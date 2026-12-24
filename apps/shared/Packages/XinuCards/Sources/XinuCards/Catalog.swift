@@ -36,7 +36,8 @@ struct ErasedModule {
     load = { card in
       guard let model = try? M.model(card) else { return nil }
       return LoadedCard(
-        look: M.look, actions: { M.actions(model, $0) }, row: { AnyView(M.row(model, $0)) },
+        look: M.look, opensAsPage: M.opensAsPage, actions: { M.actions(model, $0) },
+        row: { AnyView(M.row(model, $0)) },
         detail: { AnyView(M.detail(model, $0)) })
     }
   }
@@ -45,6 +46,7 @@ struct ErasedModule {
 @MainActor
 package struct LoadedCard {
   let look: CardLook
+  let opensAsPage: Bool
   let actions: (CardStatus) -> [CardAction]
   let row: (CardContext) -> AnyView
   let detail: (CardContext) -> AnyView
@@ -99,16 +101,18 @@ public final class Catalog {
 
   /// Nil for an unknown kind, a body that cannot be read and a card from the wrong creator. The fallback is shown then.
   package func load(_ card: CardRecord) -> LoadedCard? {
-    guard card.createdBy == Self.creator(of: card.body) else { return nil }
+    guard Self.creators(of: card.body).contains(card.createdBy) else { return nil }
     return modules[card.kind]?.load(card)
   }
 
   /// Who may make which kind (contracts, section 5).
-  static func creator(of body: CardRecord.Body) -> CardFields.CreatedBy? {
+  static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
-    case .text, .question, .file, .progress, .table, .trip, .digest: .bot
-    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice: .engine
-    case .unknown: nil
+    case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
+    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice: [.engine]
+    // Nothing in it can approve or send, so a bot may make it, and so may the engine for a run.
+    case .view: [.bot, .engine]
+    case .unknown: []
     }
   }
 

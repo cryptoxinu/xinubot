@@ -15,12 +15,13 @@ let package = Package(
     .package(path: "../XinuSecurity"), .package(path: "../XinuStore"),
     .package(path: "../XinuSync"),
     .package(path: "../XinuCards"), .package(path: "../Look"), .package(path: "../XinuSeal"),
+    .package(path: "../XinuKit"),
   ],
   targets: [
     .target(
       name: "XinuFeatures",
       dependencies: [
-        "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
+        "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards", "XinuKit",
         .product(name: "XinuCardsTesting", package: "XinuCards"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuCompat", package: "XinuPlatform"),
@@ -38,9 +39,9 @@ let package = Package(
     .testTarget(
       name: "XinuFeaturesTests",
       dependencies: [
-        "XinuFeatures", "XinuDemo", "Look", "XinuSync", "XinuCards",
+        "XinuFeatures", "XinuDemo", "Look", "XinuKit", "XinuSync", "XinuCards",
         .product(name: "XinuCardsTesting", package: "XinuCards"),
-      ]),
+      ], exclude: ["Pictures"]),
   ],
   swiftLanguageModes: [.v6]
 )

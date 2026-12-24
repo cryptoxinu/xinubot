@@ -23,7 +23,7 @@
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
       ).kind
-      let fromBot = ["text", "question", "file", "progress", "table", "trip"].contains(kind)
+      let fromBot = ["text", "question", "file", "progress", "table", "trip", "view"].contains(kind)
       return CardRecord(
         id: id, threadId: thread, state: state, createdBy: creator ?? (fromBot ? .bot : .engine),
         body: body)
@@ -82,6 +82,40 @@
             end: .string("2027-05-07"), startPlace: "Lisbon", endPlace: "Lisbon",
             hours: "Arrive from 15:00, leave by 11:00", status: .booked),
         ], gaps: [TripGap(date: "7 May", problem: "No way to the airport yet")]))
+
+    public static func view(_ fallback: String = "Three trains to Bergen. The 8:12 is direct.")
+      -> CardRecord.Body
+    {
+      .view(ViewCard(viewId: "vw_01JZ0000000000000000000001", rev: 1, fallback: fallback))
+    }
+
+    /// What the card above names: a control of the device, a list that it filters, and a question to the bot.
+    public static func shown(rev: Int = 1, first: String = "8:12, direct") -> KitView {
+      KitView(
+        id: "vw_01JZ0000000000000000000001", rev: rev, title: "Trains to Bergen",
+        blocks: [
+          .slider(
+            SliderBlock(
+              id: "most", label: "At most", min: 40, max: 120, step: 5, value: 120, unit: "€")),
+          .list(
+            ListBlock(
+              id: "trains",
+              rows: [
+                ListRow(id: "a", title: first, detail: "2 h 40 min", end: .text("€88")),
+                ListRow(
+                  id: "b", title: "9:40, one change", detail: "3 h 25 min", end: .text("€61")),
+                ListRow(id: "c", title: "14:05, direct", detail: "2 h 40 min", end: .text("€104")),
+              ])),
+          .button(ButtonBlock(id: "acts", action: "cheaper")),
+        ],
+        actions: [
+          Action(
+            id: "cheaper", label: "Look for cheaper ones", role: .main,
+            does: Does(ask: "Look for cheaper trains")),
+          Action(
+            id: "open", label: "All trains", role: .quiet, does: Does(local: LocalOp(op: .open))),
+        ])
+    }
 
     public static let fileData = Data("Name,Night\nPension Alder,94\nHotel Lantern,128\n".utf8)
     public static let file = CardRecord.Body.file(
@@ -324,6 +358,8 @@
                   status: .cancelled)
               ], gaps: [TripGap(date: "", problem: long)])),
         ]
+      case .view:
+        return [Self.view(), Self.view(long), Self.view(""), Self.view(trick), Self.view(word)]
       case .challenge: return [challenge(), challenge(long), challenge(""), challenge(trick)]
       case .signIn:
         return [

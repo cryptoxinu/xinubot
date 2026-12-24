@@ -175,6 +175,12 @@
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
+    public var views: [ViewId: KitView] = [:]
+    public var kept: [ViewId: KeptView] = [:]
+    public var changed: ViewLastChange?
+    /// What the daemon says to a tap, or why it takes none.
+    public var answer = JSONValue.object([:])
+    public var refusal: (any Error)?
 
     public init() {}
 
@@ -185,13 +191,34 @@
 
     public func now(_ mutation: Mutation) async throws -> JSONValue {
       if let failure { throw failure }
+      if let refusal { throw refusal }
       sentNow.append(mutation)
-      return .object([:])
+      return answer
     }
 
     public func blob(_ sha: Sha256) async throws -> Data {
       guard let data = blobs[sha] else { throw TransportError.hostSilent }
       return data
+    }
+
+    public func keptView(_ id: ViewId) async -> KeptView? { kept[id] }
+
+    public func view(_ id: ViewId, rev: Int, in thread: ThreadId) async throws -> ViewAnswer {
+      if let failure { throw failure }
+      guard let view = views[id] else { throw TransportError.hostSilent }
+      return ViewAnswer(view: view, cardId: "crd_01JZ0000000000000000000001", changed: changed)
+    }
+
+    public func keep(state: JSONObject, of view: ViewId) async {
+      kept[view] = kept[view].map { KeptView(view: $0.view, state: state) }
+    }
+
+    public func revisions(of view: ViewId) -> AsyncStream<Int?> {
+      let rev = views[view]?.rev
+      return AsyncStream {
+        $0.yield(rev)
+        $0.finish()
+      }
     }
 
     /// The harness never opens the viewer.

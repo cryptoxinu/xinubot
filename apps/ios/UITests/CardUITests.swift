@@ -30,13 +30,24 @@ final class CardUITests: DemoCase {
   func testTable() {
     show("table")
     seeText("Pension Alder")
-    openFully("table")
   }
 
   func testTrip() {
     show("trip")
     seeText("Example Air")
-    openFully("trip")
+  }
+
+  /// A screen that a bot composed opens as a page under the face of the bot and its own title.
+  func testView() {
+    show("view")
+    tap("kit.act.open")
+    see("card.back")
+    seeText("14:05, direct")
+    XCTAssertTrue(element("card.back").isHittable)
+    picture("view-page")
+    tap("card.back")
+    isGone("card.back")
+    see("card.view")
   }
 
   func testQuestion() {

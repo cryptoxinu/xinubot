@@ -130,6 +130,9 @@
         known
         ? samples.fixtures(kind).map(\.card)
         : [samples.card(.unknown(kind.rawValue, .object(["text": .string("Approve")])))]
+      if kind == .view {
+        await daemon.show(Samples.shown(), card: cards[0].id, in: talk.id)
+      }
       for (index, card) in cards.prefix(all ? cards.count : 1).enumerated() {
         await talk.show(Double(index) / 10, samples, card.body, state: card.state)
       }

@@ -1,108 +1,43 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuKit
 import XinuProtocol
 
 public enum TripModule: CardModule {
   public static let kind = CardKind.trip
+  public static let opensAsPage = true
 
-  public static func model(_ card: CardRecord) throws -> TripCard {
+  public static func model(_ card: CardRecord) throws -> KitView {
     guard case .trip(let body) = card.body else { throw WrongBody() }
-    return body
+    return PlainViews.trip(body, of: card.id)
   }
 
-  public static func actions(_ model: TripCard, _ status: CardStatus) -> [CardAction] { [] }
+  public static func actions(_ model: KitView, _ status: CardStatus) -> [CardAction] { [] }
 
-  public static func row(_ model: TripCard, _ context: CardContext) -> some View {
-    TripView(trip: model, inFull: false)
+  public static func row(_ model: KitView, _ context: CardContext) -> some View {
+    PlainView(model, context)
   }
 
-  public static func detail(_ model: TripCard, _ context: CardContext) -> some View {
-    TripView(trip: model, inFull: true)
-  }
-}
-
-private struct TripView: View {
-  let trip: TripCard
-  let inFull: Bool
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if !trip.trip.isEmpty { Text(trip.trip).font(Letters.message.semibold) }
-      ForEach(Array(trip.segments.enumerated()), id: \.offset) { index, segment in
-        if index > 0 { Hairline() }
-        SegmentView(segment: segment, inFull: inFull)
-      }
-      ForEach(Array(trip.gaps.enumerated()), id: \.offset) { _, gap in
-        NoteLine(
-          symbol: "exclamationmark.triangle.fill", text: Text("\(gap.date): \(gap.problem)"),
-          tint: Tint.danger)
-      }
-    }
-  }
-}
-
-private struct SegmentView: View {
-  let segment: TripSegment
-  let inFull: Bool
-
-  var body: some View {
-    HStack(alignment: .top, spacing: Space.m) {
-      Tile(symbol)
-      VStack(alignment: .leading, spacing: Space.hair) {
-        Text(verbatim: places).font(Letters.message.medium)
-        Text(verbatim: LocalTime.range(segment.start, segment.end)).font(Letters.second)
-          .monospacedDigit()
-        Text(verbatim: what).font(Letters.small).foregroundStyle(Tint.text2)
-        if inFull, let hours = segment.hours, !hours.isEmpty {
-          Text(verbatim: hours).font(Letters.small).foregroundStyle(Tint.text2)
-        }
-        switch segment.status {
-        case .changed: note("Changed", Tint.danger)
-        case .cancelled: note("Cancelled", Tint.danger)
-        default: EmptyView()
-        }
-      }
-      .strikethrough(segment.status == .cancelled, color: Tint.text2)
-    }
-    .accessibilityElement(children: .combine)
-  }
-
-  private func note(_ word: LocalizedStringKey, _ tint: Color) -> some View {
-    Text(word).font(Letters.small.semibold).foregroundStyle(tint)
-  }
-
-  private var symbol: String {
-    switch segment.kind {
-    case .flight: "airplane"
-    case .hotel: "bed.double"
-    case .car: "car"
-    default: "mappin.and.ellipse"
-    }
-  }
-
-  private var places: String {
-    [segment.startPlace, segment.endPlace].filter { !$0.isEmpty }
-      .reduce(into: [String]()) { if $0.last != $1 { $0.append($1) } }
-      .joined(separator: " → ")
-  }
-
-  private var what: String {
-    [segment.provider, segment.service, segment.reference].filter { !$0.isEmpty }
-      .joined(separator: " · ")
+  public static func detail(_ model: KitView, _ context: CardContext) -> some View {
+    PlainView(model, context)
   }
 }
 
 /// A time as the clock at that place shows it. It is never moved to the time zone of this device.
 enum LocalTime {
-  static func range(_ start: JSONValue, _ end: JSONValue) -> String {
+  /// The start and the end as a view writes a time, without a zone. An end that is not after its start is none.
+  static func both(_ start: JSONValue, _ end: JSONValue) -> (start: String?, until: String?) {
     let (from, to) = (read(start), read(end))
-    guard let from else { return to.map(day) ?? "" }
-    guard let to else { return day(from) }
-    if calendar.isDate(from.date, inSameDayAs: to.date), from.hasTime, to.hasTime {
-      return "\(day(from)) – \(time(to))"
-    }
-    return "\(day(from)) – \(day(to))"
+    guard let from, let to else { return (from.map(written), to.map(written)) }
+    return (written(from), to.date > from.date ? written(to) : nil)
+  }
+
+  private static func written(_ moment: Moment) -> String {
+    let style = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+    return moment.hasTime
+      ? moment.date.formatted(style.time(includingFractionalSeconds: false)).prefix(16).description
+      : moment.date.formatted(style)
   }
 
   private struct Moment {
@@ -111,11 +46,6 @@ enum LocalTime {
   }
 
   private static let zone = TimeZone(identifier: "UTC")!
-  private static let calendar: Calendar = {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
-    return calendar
-  }()
 
   /// `2027-05-03T14:05`, with or without an offset, alone or as `local` or `at` in an object.
   private static func read(_ value: JSONValue) -> Moment? {
@@ -134,15 +64,5 @@ enum LocalTime {
     case .object(let fields): return (fields["local"] ?? fields["at"]).flatMap(read)
     default: return nil
     }
-  }
-
-  private static func day(_ moment: Moment) -> String {
-    var style = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).day().month(.abbreviated)
-    if moment.hasTime { style = style.hour().minute() }
-    return moment.date.formatted(style)
-  }
-
-  private static func time(_ moment: Moment) -> String {
-    moment.date.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
   }
 }

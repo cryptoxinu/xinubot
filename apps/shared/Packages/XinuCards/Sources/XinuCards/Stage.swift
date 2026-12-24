@@ -12,6 +12,13 @@ public protocol StageHost: AnyObject {
   func queue(_ mutation: Mutation) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
   func blob(_ sha: Sha256) async throws -> Data
+  /// A view as it was read last, without asking the daemon.
+  func keptView(_ id: ViewId) async -> KeptView?
+  /// Reads a view and keeps it.
+  func view(_ id: ViewId, rev: Int, in thread: ThreadId) async throws -> ViewAnswer
+  func keep(state: JSONObject, of view: ViewId) async
+  /// The newest revision that the daemon told of, now and at every change.
+  func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) throws -> URL
   func browse(_ url: URL) async -> Bool
@@ -19,6 +26,11 @@ public protocol StageHost: AnyObject {
 
 extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
+  public func keep(state: JSONObject, of view: ViewId) async {
+    try? await store.keepState(state, of: view)
+  }
+  public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func viewerCopy(_ data: Data, named name: String) throws -> URL {
     try store.viewerCopy(data, named: name)
   }
@@ -55,8 +67,10 @@ public final class Stage {
   @ObservationIgnored public let host: any StageHost
   public private(set) var signing: SigningItem?
   public var surface: SurfaceRoute?
-  /// A card opened full screen.
+  /// A card opened as a sheet.
   public var opened: CardId?
+  /// A card opened as a page. The shell of the app takes it from here and gives it a place.
+  public var page: CardId?
   public var link: LinkPrompt?
   /// One sentence about an action that failed.
   public var problem: String?
@@ -66,6 +80,11 @@ public final class Stage {
   public init(host: any StageHost, catalog: Catalog) {
     self.host = host
     self.catalog = catalog
+  }
+
+  /// The whole card, on a screen of its own.
+  public func open(_ card: CardRecord) {
+    if catalog.load(card)?.opensAsPage == true { page = card.id } else { opened = card.id }
   }
 
   public func perform(_ effect: ActionEffect, card: CardRecord?) async {
@@ -94,7 +113,12 @@ public final class Stage {
         if let request { sign(request, card) }
       }
     case .sign(let request): sign(request, card)
-    case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
+    case .open(Self.cardSurface, let parameters):
+      if let card, card.id == parameters["id"] ?? card.id {
+        open(card)
+      } else {
+        opened = parameters["id"]
+      }
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)

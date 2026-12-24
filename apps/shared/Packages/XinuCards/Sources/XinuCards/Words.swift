@@ -17,6 +17,7 @@ public enum Words {
     case .progress: "Progress"
     case .table: "Table"
     case .trip: "Trip"
+    case .view: "Made for you"
     case .digest: "Digest"
     case .challenge: "Check on a website"
     case .signIn: "Sign-in"

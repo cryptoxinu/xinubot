@@ -107,6 +107,8 @@ struct WorkspaceView: View {
   @State private var stage: Stage
   @State private var roster: RosterModel
   @State private var opened: Place?
+  /// Where the window was before a page of a bot opened.
+  @State private var before: Place?
 
   init(workspace: Workspace) {
     self.workspace = workspace
@@ -138,10 +140,18 @@ struct WorkspaceView: View {
           self.opened = $0
         } replace: {
           self.opened = $0
+        } back: {
+          self.opened = before
         }
       } else {
         ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
       }
+    }
+    .onChange(of: stage.page) { _, card in
+      guard let card else { return }
+      stage.page = nil
+      before = opened
+      opened = .card(card)
     }
   }
 }
@@ -155,7 +165,18 @@ struct StageLayer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: opened) { item in
-        OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
+        NavigationStack {
+          OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster) {
+            stage.opened = nil
+          }
+          .inlineTitle()
+          .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+              Button("Done") { stage.opened = nil }.accessibilityIdentifier("card.done")
+            }
+          }
+        }
+        .sheetLook()
       }
       .sheet(item: $stage.surface) { route in
         stage.catalog.screen(route, stage).sheetLook()
@@ -203,37 +224,31 @@ struct OpenedCard: View {
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
+  var isPage = false
+  let close: () -> Void
   @State private var model: ThreadModel?
   @State private var isGone = false
 
   var body: some View {
-    NavigationStack {
-      Group {
-        if let model, let card = model.content.cards.first(where: { $0.id == id }) {
-          CardScreen(
-            CardFrame(
-              card: card, status: model.status(of: card, now: workspace.now()),
-              bot: roster.face(of: card.threadId), stage: stage,
-              labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
-              fullScreen: true),
-            title: Words.kind(card.kind))
-        } else if isGone {
-          ContentUnavailableView("This item is no longer here", systemImage: "tray")
-        } else {
-          ProgressView()
-        }
-      }
-      .inlineTitle()
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { stage.opened = nil }.accessibilityIdentifier("card.done")
-        }
+    Group {
+      if let model, let card = model.content.cards.first(where: { $0.id == id }) {
+        CardScreen(
+          CardFrame(
+            card: card, status: model.status(of: card, now: workspace.now()),
+            bot: roster.face(of: card.threadId), stage: stage,
+            labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
+            fullScreen: true),
+          kind: Words.kind(card.kind), isPage: isPage, close: close)
+      } else if isGone {
+        ContentUnavailableView("This item is no longer here", systemImage: "tray")
+      } else {
+        ProgressView()
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        stage.opened = nil
+        if !isPage { close() }
         stage.follow(url)
         return .handled
       }
