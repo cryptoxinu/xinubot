@@ -380,9 +380,9 @@
       "additionalProperties": false,
       "required": ["provider", "model"],
       "properties": {
-        "provider": { "type": "string" },
-        "model": { "type": "string" },
-        "profile": { "type": "string" }
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 128 },
+        "profile": { "type": "string", "maxLength": 128 }
       }
     },
     "PickerOption": {

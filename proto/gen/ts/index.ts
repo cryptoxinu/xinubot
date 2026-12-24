@@ -1910,6 +1910,68 @@ export interface ModelsQuery {
   profile?: AccountId;
 }
 
+export type ModelRole = "talk" | "write_out" | "background" | "vision";
+
+export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" | "everyone";
+
+/** An ordered chain of refs and the switching mode for it (L40). An absent choice means clear. */
+export interface Selection {
+  refs: ModelRef[];
+  mode: "fixed" | "balanced";
+  headroomPct?: number;
+}
+
+/** The scope, its id (absent for `everyone`) and the role one choice is keyed by. */
+export interface SelectionKey {
+  kind: ModelScope;
+  id?: string;
+  role: ModelRole;
+}
+
+/** One row write: set `choice`, or clear the row by leaving `choice` out. */
+export interface SelectionWrite {
+  key: SelectionKey;
+  choice?: Selection;
+}
+
+export interface ModelChoiceQuery {
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  space?: string;
+}
+
+/** Set a scoped model choice, or clear it by leaving `choice` out. */
+export interface ModelChoiceRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  choice?: Selection;
+}
+
+export interface EveryonePreviewRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice: Selection;
+  keepPerBot: boolean;
+}
+
+export interface EveryoneApplyRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice: Selection;
+  keepPerBot: boolean;
+  revision: number;
+}
+
+/** Apply the inverse writes an apply returned, against the revision it left behind (single-use). */
+export interface EveryoneUndoRequest {
+  clientOpId: ClientOpId;
+  revision: number;
+  writes: SelectionWrite[];
+}
+
 export interface ModelInfo {
   provider: string;
   model: string;
@@ -2839,6 +2901,12 @@ export const ROUTES = {
   "GET /models": {"method":"GET","path":"/models","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /prices": {"method":"GET","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /prices": {"method":"POST","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/choice": {"method":"GET","path":"/models/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /models/choice": {"method":"POST","path":"/models/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/preview": {"method":"POST","path":"/models/everyone/preview","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/apply": {"method":"POST","path":"/models/everyone/apply","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/undo": {"method":"POST","path":"/models/everyone/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/usage": {"method":"GET","path":"/models/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},

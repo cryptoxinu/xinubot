@@ -21,6 +21,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { AllowedChain, ChainOrder, ModelControl } from '../models/types.ts';
 import { SqliteSelectionStore } from './db-store.ts';
 import { type ResolveInput, resolve as resolveChoice } from './resolver.ts';
+import { mountRoutes } from './routes.ts';
 import type { SelectionStore } from './store.ts';
 import { balancedOrder, fixedOrder } from './switching.ts';
 import type { Resolved, Role } from './types.ts';
@@ -90,6 +91,15 @@ export function modelControlModule(): DaemonModule {
       // provides `modelControl`, which is exactly "off when modelControl is absent" (R-137).
       h.extend('modelControl', (mc) => {
         mc.orderChain(chosenOrder(store(), { profiles: () => mc.profiles(), choices: (c, p) => mc.choices(c, p) }));
+      });
+
+      mountRoutes({
+        store,
+        resolve: port.resolve,
+        control,
+        allowed,
+        bots: () => h.optional('botList'),
+        clock,
       });
     },
   };

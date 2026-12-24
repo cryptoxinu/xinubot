@@ -1577,6 +1577,68 @@ export interface ModelsQuery {
   profile?: AccountId;
 }
 
+export type ModelRole = "talk" | "write_out" | "background" | "vision" | "unknown";
+
+export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" | "everyone" | "unknown";
+
+/** An ordered chain of refs and the switching mode for it (L40). An absent choice means clear. */
+export interface Selection {
+  refs: ModelRef[];
+  mode: "fixed" | "balanced" | "unknown";
+  headroomPct?: number;
+}
+
+/** The scope, its id (absent for `everyone`) and the role one choice is keyed by. */
+export interface SelectionKey {
+  kind: ModelScope;
+  id?: string;
+  role: ModelRole;
+}
+
+/** One row write: set `choice`, or clear the row by leaving `choice` out. */
+export interface SelectionWrite {
+  key: SelectionKey;
+  choice?: Selection;
+}
+
+export interface ModelChoiceQuery {
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  space?: string;
+}
+
+/** Set a scoped model choice, or clear it by leaving `choice` out. */
+export interface ModelChoiceRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  choice?: Selection;
+}
+
+export interface EveryonePreviewRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice: Selection;
+  keepPerBot: boolean;
+}
+
+export interface EveryoneApplyRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice: Selection;
+  keepPerBot: boolean;
+  revision: number;
+}
+
+/** Apply the inverse writes an apply returned, against the revision it left behind (single-use). */
+export interface EveryoneUndoRequest {
+  clientOpId: ClientOpId;
+  revision: number;
+  writes: SelectionWrite[];
+}
+
 export interface ModelInfo {
   provider: string;
   model: string;
@@ -2666,6 +2728,16 @@ export interface ReceivedTypes {
   "SignInAnswer": SignInAnswer;
   "ReauthRequest": ReauthRequest;
   "ModelsQuery": ModelsQuery;
+  "ModelRole": ModelRole;
+  "ModelScope": ModelScope;
+  "Selection": Selection;
+  "SelectionKey": SelectionKey;
+  "SelectionWrite": SelectionWrite;
+  "ModelChoiceQuery": ModelChoiceQuery;
+  "ModelChoiceRequest": ModelChoiceRequest;
+  "EveryonePreviewRequest": EveryonePreviewRequest;
+  "EveryoneApplyRequest": EveryoneApplyRequest;
+  "EveryoneUndoRequest": EveryoneUndoRequest;
   "ModelInfo": ModelInfo;
   "SuggestedEntry": SuggestedEntry;
   "ModelsAnswer": ModelsAnswer;
