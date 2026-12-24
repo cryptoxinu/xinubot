@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { ON_A_SOCKET, socketPath } from './local-socket.ts';
 import {
   type ConfiguredModel,
   type ConfiguredPlan,
@@ -30,6 +31,8 @@ export interface EndpointProfile extends SignIn {
   kind: 'endpoint';
   wire: Wire;
   baseUrl: string;
+  /** The model of this installation's own that answers there (R-273), and at no address. */
+  socket?: string;
   auth: 'api_key' | 'none';
   keyName: string;
 }
@@ -93,7 +96,7 @@ interface AccountRow {
 function readProfile(row: AccountRow): Profile {
   const c: Partial<Record<keyof ConfiguredProvider | keyof ConfiguredPlan, unknown>> =
     (row.config as { provider?: object } | null)?.provider ?? {};
-  const { slug, kind, wire, baseUrl, auth = 'api_key', keyName, models = [], allowance = null } = c;
+  const { slug, kind, wire, baseUrl, socket, auth = 'api_key', keyName, models = [], allowance = null } = c;
   if (typeof slug !== 'string' || !SLUG.test(slug)) return bad('the slug is not valid');
   if (allowance !== null && (typeof allowance !== 'string' || !SLUG.test(allowance)))
     return bad('the name of the allowance is not valid');
@@ -114,6 +117,14 @@ function readProfile(row: AccountRow): Profile {
   if (kind !== undefined && kind !== 'endpoint') return bad('there is no such kind of sign-in');
   if (typeof wire !== 'string' || !WIRES.includes(wire)) return bad('there is no such wire format');
   if (auth !== 'api_key' && auth !== 'none') return bad('auth is api_key or none');
+  if (socket !== undefined) {
+    if (wire !== 'openai_compatible') return bad('a model on a socket speaks the compatible format');
+    if (baseUrl !== undefined) return bad('a model has a socket or an address, not both');
+    return {
+      ...{ ...signIn, kind: 'endpoint', wire, baseUrl: ON_A_SOCKET, socket: socketPath(socket), auth },
+      keyName: typeof keyName === 'string' ? keyName : `provider.${slug}.${row.id}`,
+    };
+  }
   const address = typeof baseUrl === 'string' ? baseUrl : OWN_ADDRESS[wire as Wire];
   if (address === undefined) return bad('a compatible endpoint needs a base address');
   return {
@@ -124,7 +135,7 @@ function readProfile(row: AccountRow): Profile {
 
 /** What a request to it reaches: an address, or the program of a plan. */
 const placeOf = (p: Profile): string =>
-  p.kind === 'plan_login' ? `plan:${p.runtime}` : `${p.wire} ${p.baseUrl}`;
+  p.kind === 'plan_login' ? `plan:${p.runtime}` : `${p.wire} ${p.socket ?? p.baseUrl}`;
 /** Reads the profiles from the database each time, so that a change counts from the next attempt. */
 export class Profiles {
   readonly #store: () => Store;

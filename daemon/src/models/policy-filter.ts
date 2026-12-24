@@ -2,7 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
-import { type Profiles, onThisMachine } from './profiles.ts';
+import { type Profile, type Profiles, onThisMachine } from './profiles.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
 
 const YEAR_MS = 365 * 24 * 60 * 60_000;
@@ -13,8 +13,8 @@ interface Entry {
   trains: unknown;
   /** By the id of the profile: whether this space may use it. */
   profiles: unknown;
-  /** The installation's own process (R-273), which only the owner can say. */
-  local: unknown;
+  /** The socket of the installation's own model that the owner means by this entry (R-273). */
+  socket: unknown;
   models: unknown;
   signed: boolean;
   /** When the owner read the vendor's terms; for an entry that does not say it, when it was put in force. */
@@ -36,7 +36,7 @@ const readEntries = (r: Reader): Map<string, Entry> =>
         key,
         {
           ...{ dataClasses: v?.dataClasses, kind: v?.kind, trains: v?.trains, profiles: v?.profiles },
-          ...{ local: v?.local, models: v?.models },
+          ...{ socket: v?.socket, models: v?.models },
           ...{ signed: trust === 'in_force', at: readOn(v?.checkedAt) ?? since },
         },
       ];
@@ -52,16 +52,20 @@ function mayUse(e: Entry, space: string, profile: string): boolean {
   return space === 'personal' ? said === undefined || said === true : said === true && e.signed;
 }
 
+const isPublic = (p: ContextPolicy): boolean => p.dataClass === 'public' && !p.private;
+
 /**
  * Why a provider may not see this context, or null when it may. The entry of every space that contributed must be in
  * force, name the model and list the class; for anything but public data the owner must have signed that the provider does not train on it.
  * Who said a thing and how private it is are two questions, so the label `private` asks for the same on public data.
+ * `at`: where the provider answers by its settings, null when only the entry is asked about.
  */
 function refusal(
   r: Reader,
   entries: Map<string, Entry>,
   { provider, model, profile }: ModelRef,
   p: ContextPolicy,
+  at: { socket: string | null } | null,
 ): string | null {
   if (p.dataClass === 'restricted') return 'restricted data goes to no provider';
   if (p.spaces.length === 0) return 'the spaces of the context are not known';
@@ -72,9 +76,12 @@ function refusal(
       return `${space} does not allow ${p.dataClass} data at ${provider}`;
     if (!Array.isArray(e.models) || !e.models.some((m: { model?: unknown } | null) => m?.model === model))
       return `${space} has not allowed the model ${model} of ${provider}`;
-    if ((p.private || p.dataClass !== 'public') && !(e.trains === 'no' && e.signed))
+    if (!isPublic(p) && !(e.trains === 'no' && e.signed))
       return `${space} has no signed statement that ${provider} does not train on its data`;
-    if (isLocalOnly(r, space) && !(e['local'] === true && e.signed))
+    // The consent is for the place that the owner read. Settings that name another one since are no part of it.
+    if (at !== null && at.socket !== (e.socket ?? null) && (e.socket !== undefined || !isPublic(p)))
+      return `${space} has allowed another place of ${provider} than ${at.socket ?? 'its address'}`;
+    if (isLocalOnly(r, space) && !(typeof e.socket === 'string' && e.signed))
       return `${space} is kept on this Mac, and ${provider} is not`;
     if (profile !== undefined && !mayUse(e, space, profile))
       return `${space} has not allowed the profile ${profile} of ${provider}`;
@@ -91,8 +98,12 @@ export function providerAllowed(
   dataClass: ContextPolicy['dataClass'],
 ): boolean {
   const context = { spaces: [...spaces], private: false, dataClass };
-  return refusal(r, readEntries(r), { provider, model }, context) === null;
+  return refusal(r, readEntries(r), { provider, model }, context, null) === null;
 }
+
+const openPort = (provider: string): string =>
+  `${provider} listens on a port of this Mac, which every account here can reach, so it gets public data only. ` +
+  'To use it for more, let it listen on a socket in a folder that only this account can open, and name that socket in its settings and in its entry';
 
 /** The one filter (R-114). It reads the policy each time, so a change counts from the next attempt. */
 export class PolicyFilter {
@@ -113,26 +124,27 @@ export class PolicyFilter {
 
   /**
    * A model server on a port of this Mac counts as an open endpoint: anybody with an account here can answer in its
-   * place while it is down, so no signature opens it for more than public data (R-273). A model of the installation's own
-   * runs as its child, on a socket in the data folder.
+   * place while it is down, so no signature opens it for more than public data. On a socket that only this account can
+   * answer at it is the installation's own, and the owner's entry decides (R-273).
    */
-  #isOpenPort(ref: ModelRef): boolean {
-    const p = this.#profiles.find(ref);
-    return p?.kind === 'endpoint' && onThisMachine(p.baseUrl) && !this.#vendorHere(p.baseUrl);
+  #isOpenPort(p: Profile | null): boolean {
+    if (p?.kind !== 'endpoint' || p.socket !== undefined) return false;
+    return onThisMachine(p.baseUrl) && !this.#vendorHere(p.baseUrl);
   }
 
   /** One reason or null for each entry. An entry without a profile is asked about the one that it means. */
   #refusals(chain: readonly ModelRef[], p: ContextPolicy): (string | null)[] {
-    const profiles = chain.map((ref) => ref.profile ?? this.#profiles.find(ref)?.profile);
-    const isPublic = p.dataClass === 'public' && !p.private;
+    const profiles = chain.map((ref) => this.#profiles.find(ref));
     return this.#store().readTx((r) => {
       const entries = readEntries(r);
       return chain.map((ref, i) => {
-        if (!isPublic && this.#isOpenPort(ref))
-          return `${ref.provider} listens on a port of this Mac, where it gets public data only`;
+        const found = profiles[i] ?? null;
         const { provider, model } = ref;
-        const profile = profiles[i];
-        return refusal(r, entries, { provider, model, ...(profile === undefined ? {} : { profile }) }, p);
+        if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);
+        const profile = ref.profile ?? found?.profile;
+        const at = found === null ? null : { socket: (found.kind === 'endpoint' && found.socket) || null };
+        const asked = { provider, model, ...(profile === undefined ? {} : { profile }) };
+        return refusal(r, entries, asked, p, at);
       });
     });
   }

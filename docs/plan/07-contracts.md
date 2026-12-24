@@ -952,7 +952,12 @@ sets `no`. A `checkedAt` older than 12 months is a date in `GET /health` and sto
 `profiles?` says for each sign-in (the id of its `accounts` row) `true` or `false`: whether this space may use it. A
 sign-in of a provider belongs to the installation and to no space, whatever `accounts.space` holds. Where nothing is
 said of a profile, the Personal space may use it, and any other space only once an entry signed by the owner says `true`.
-`local?` is true for a model that runs on this Mac: the only kind a space set to "This Mac only" may use.
+`socket?` is the whole path of the Unix socket of a model on this Mac: the only kind a space set to "This Mac only" may
+use. The settings of the sign-in (`config.provider.socket`, in place of `baseUrl`, in the compatible format under `/v1`)
+name the same path, or the entry does not count. The socket and its folder belong to the installation's account, the
+folder is closed to all others, and no link or folder that others can change stands on the way; that is checked when the
+entry is signed and at every connection, before and after it opens. A model on a port of this Mac gets `public` alone,
+whatever is signed (R-273); `docs/operations/local-models.md` says so to the owner.
 `chosen?` is what the owner chose for the whole space (R-148): for a role a list of `{model, profile?, place, balanced?}`,
 where `place` is its position over all entries of the space, and `balanced` the share to keep free when they take turns.
 An entry that is signed without `chosen` keeps that of the entry before it.

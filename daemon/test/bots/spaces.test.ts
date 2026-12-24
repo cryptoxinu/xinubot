@@ -102,7 +102,7 @@ test('space.provider_filter, provider.space_not_flag and space.local_only', asyn
   assert.equal(allowed(b, ['personal']), true, 'an old one stays in use');
 
   // "This Mac only" needs no signature on, and one to go off.
-  b.item('provider_entry', 'personal/here', entry('here', { local: true }));
+  b.item('provider_entry', 'personal/here', entry('here', { socket: '/srv/model/model.sock' }));
   const set = (value: Json) =>
     b.route<{ pendingId: string; inForce?: boolean }>('POST /policy/pending', {
       body: { items: [{ kind: 'thing_setting', key: 'local_only.personal', value }] },

@@ -1,5 +1,6 @@
+import type { Json } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
-import { onPolicyConfirm } from '../policy/registries.ts';
+import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { RELEASED, loadAdapter } from './adapters/index.ts';
@@ -9,6 +10,7 @@ import { Chain } from './chain.ts';
 import { FallbackClient } from './client.ts';
 import { control } from './control.ts';
 import { Health } from './health.ts';
+import { checkPlace, socketPath } from './local-socket.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
@@ -39,6 +41,12 @@ export interface ModelsOptions {
   vendorHere?: (address: string) => boolean;
 }
 
+/** The owner is asked for no entry whose socket others could answer at. */
+function checkEntry(value: Json): void {
+  const socket = (value as { socket?: unknown } | null)?.socket;
+  if (socket !== undefined) checkPlace(socketPath(socket));
+}
+
 /** Every bot's way to a model, on any provider. Tests give a loader, a list and a server of their own. */
 export function modelsModule(o: ModelsOptions = {}): DaemonModule {
   let catalogue: Catalogue;
@@ -50,6 +58,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const { clock } = h;
       // The filter reads the entry where it stands, at every request. Without this the owner could sign none.
       onPolicyConfirm('provider_entry', '', () => undefined);
+      onPolicyChange('provider_entry', { check: (_, { value }) => checkEntry(value) });
       const store = (): Store => h.store;
       const log = quietLog(() => h.log);
       const audit = (): AuditSink | null => h.optional('audit');

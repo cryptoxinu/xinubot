@@ -224,7 +224,8 @@ export const applierOf = (kind: string, key: string): Applier | undefined =>
 
 /** `keyPrefix`: for the items of this kind whose key begins so, and for no others. */
 export function onPolicyChange(kind: AppliedKind, rule: ChangeRule, keyPrefix = ''): void {
-  changeRules.add(`${kind} ${keyPrefix}`, { kind, keyPrefix, rule });
+  // Several lanes may have a rule for one kind, so the number makes the key.
+  changeRules.add(`${kind} ${keyPrefix} ${changeRules.keys().length}`, { kind, keyPrefix, rule });
 }
 /** Every rule that an item of this kind and key falls under. */
 export const changeRulesOf = (kind: string, key: string): ChangeRule[] =>
