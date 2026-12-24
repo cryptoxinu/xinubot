@@ -50,7 +50,7 @@ function wire(store: InMemorySelectionStore, resolve: (a: never) => Resolved = (
   );
 }
 const call = (id: string, q: unknown): { status: number; response: Record<string, unknown> } =>
-  routes.get(id as never)!.handle({} as Tx, q, ctx, undefined) as never;
+  routes.get(id as never)!.handle({} as Tx, { params: {}, query: q, body: q }, ctx, undefined) as never;
 
 test('routes POST /models/choice: everyone, bot and thread scopes write the right rows; a space scope is refused', () => {
   const store = new InMemorySelectionStore();

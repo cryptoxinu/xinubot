@@ -5,7 +5,7 @@ import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
-import type { Profile, Profiles } from './profiles.ts';
+import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
 import {
   type Choice,
@@ -22,10 +22,12 @@ import {
 
 export interface Target {
   ref: ModelRef;
-  profile: Profile;
+  profile: EndpointProfile;
   entry: ModelEntry;
   key: string | null;
 }
+/** An entry that nothing stands against. One of a plan is run by the vendor's own program, and never asked here. */
+type Open<P extends Profile> = Omit<Target, 'key' | 'profile'> & { profile: P };
 /** The level asked for, or the nearest one below that the model has; without one below, its lowest. */
 export function effortFor(has: readonly Effort[], wanted: Effort): Effort | null {
   const rank = (e: Effort): number => EFFORTS.indexOf(e);
@@ -37,7 +39,7 @@ const hasImage = (content: ContentBlock[]): boolean =>
   content.some((b) => b.type === 'image' || (b.type === 'tool_result' && hasImage(b.content)));
 
 /** What this request needs and the model does not have; null when nothing. */
-function lacking(p: Profile, entry: ModelEntry, req: ModelRequest): string | null {
+function lacking(p: EndpointProfile, entry: ModelEntry, req: ModelRequest): string | null {
   if (!entry.capabilities.includes('images') && req.messages.some((m) => hasImage(m.content)))
     return `${entry.model} reads no pictures`;
   const vendorTools = req.tools.flatMap((t) => (t.vendorTool === undefined ? [] : [t.vendorTool]));
@@ -71,7 +73,7 @@ export class Chain {
   }
 
   /** The profile's key, or null for a server without one. */
-  async key(p: Profile): Promise<string | null> {
+  async key(p: EndpointProfile): Promise<string | null> {
     if (p.auth === 'none') return null;
     const key = await this.#o.secrets().get(p.keyName);
     if (isSubscriptionToken(key, p.wire))
@@ -80,7 +82,9 @@ export class Chain {
   }
 
   /** What stands in the way of a request to this entry now; without `req`, whatever the request is. Changes nothing. */
-  look(asked: ModelRef, policy: ContextPolicy, req?: ModelRequest): Omit<Target, 'key'> | Skipped {
+  look(asked: ModelRef, policy: ContextPolicy, req: ModelRequest): Open<EndpointProfile> | Skipped;
+  look(asked: ModelRef, policy: ContextPolicy): Open<Profile> | Skipped;
+  look(asked: ModelRef, policy: ContextPolicy, req?: ModelRequest): Open<Profile> | Skipped {
     const { profiles, breakers, prices, catalogue, filter } = this.#o;
     let ref = asked;
     const skip = (why: Skipped['why'], detail: string, until?: number): Skipped => ({
@@ -97,15 +101,18 @@ export class Chain {
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
     if (p.signInLost) return skip('auth', 'it needs a new sign-in');
+    if (req !== undefined && p.kind === 'plan_login')
+      return skip('unsupported', 'a plan is used by the program of its vendor alone');
     const found = catalogue.lookup(p, ref.model);
     if (found.state === 'retired') return skip('model', found.detail);
     if (found.state === 'unknown') return skip('model', `nothing is known about ${ref.model} there`);
     const { entry } = found;
-    const lacks = req === undefined ? null : lacking(p, entry, req);
+    const lacks = req === undefined || p.kind === 'plan_login' ? null : lacking(p, entry, req);
     if (lacks !== null) return skip('unsupported', lacks);
     const hold = breakers.hold(p);
     if (hold !== null) return skip(...HELD[hold.cause], hold.until);
-    if (!prices.priced(ref)) return skip('price', `there is no price for ${ref.model}`);
+    if (p.kind === 'endpoint' && !prices.priced(ref))
+      return skip('price', `there is no price for ${ref.model}`);
     return { ref, profile: p, entry };
   }
 

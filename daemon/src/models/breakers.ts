@@ -20,7 +20,8 @@ const STATES: Record<Cause, BreakerState> = {
 export const profileKey = (p: Pick<Profile, 'provider' | 'profile'>): string => `${p.provider}/${p.profile}`;
 /** An outage belongs to the address, so that two servers under one slug do not cool each other. */
 const keyOf = (p: Profile, cause: Cause): string => {
-  if (cause === 'vendor') return `${p.provider}@${new URL(p.baseUrl).host}`;
+  if (cause === 'vendor')
+    return `${p.provider}@${p.kind === 'plan_login' ? p.runtime : new URL(p.baseUrl).host}`;
   return cause === 'limit' ? profileKey(p) : `${profileKey(p)}#${cause}`;
 };
 const HOLDS = ['vendor', 'limit', 'quota'] as const;

@@ -33,6 +33,7 @@ export function profileState(p: {
   return {
     provider: p.provider,
     profile: p.profile,
+    kind: 'endpoint',
     state,
     usable: p.usable ?? state === 'ok',
     ...(p.until === undefined ? {} : { until: p.until }),
@@ -72,6 +73,9 @@ export class FakeModelControl implements ModelControl {
   }
   models(profile: string): ModelInfo[] {
     return this.#models[profile] ?? [];
+  }
+  runtimeOf(): null {
+    return null;
   }
   /** Expand each unqualified ref to one `Choice` per profile of its provider, in profile order; keep qualified refs. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[] {

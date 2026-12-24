@@ -14,8 +14,22 @@ const policy: ContextPolicy = { spaces: ['work'], dataClass: 'work', private: fa
 /** Two usable profiles with different credit room; `choices` just writes each chain entry out unchanged. */
 function deps(): OrderDeps {
   const profiles: ProfileState[] = [
-    { provider: 'anthropic', profile: 'small', state: 'ok', usable: true, creditLeftMicro: 100 },
-    { provider: 'anthropic', profile: 'big', state: 'ok', usable: true, creditLeftMicro: 900 },
+    {
+      provider: 'anthropic',
+      profile: 'small',
+      kind: 'endpoint',
+      state: 'ok',
+      usable: true,
+      creditLeftMicro: 100,
+    },
+    {
+      provider: 'anthropic',
+      profile: 'big',
+      kind: 'endpoint',
+      state: 'ok',
+      usable: true,
+      creditLeftMicro: 900,
+    },
   ];
   return {
     profiles: () => profiles,

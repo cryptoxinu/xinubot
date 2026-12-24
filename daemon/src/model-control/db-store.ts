@@ -43,6 +43,11 @@ export class SqliteSelectionStore implements SelectionStore {
     this.#clock = clock;
   }
 
+  /** The same choices inside a transaction that is open already, as the handler of a route has one. */
+  within(t: Tx): SelectionStore {
+    return new SqliteSelectionStore({ tx: (fn) => fn(t), readTx: (fn) => fn(t) }, this.#clock);
+  }
+
   read(key: ScopeKey): Selection | null {
     return this.#store.readTx((r) => readChoice(r, key));
   }
