@@ -26,7 +26,7 @@ describe('view.check', () => {
 
 /** Without what code fills in beside what was sent. */
 function asSent(v: Json): Json {
-  const DERIVED = ['asOf', 'v', 'id', 'rev', 'marks', 'values'];
+  const DERIVED = ['asOf', 'v', 'id', 'rev', 'marks', 'values', 'foot'];
   const { blocks, ...head } = bareView(v as never) as unknown as Record<string, Json>;
   const own = (o: Record<string, Json>, keys: string[]): Record<string, Json> =>
     Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
@@ -38,7 +38,7 @@ function asSent(v: Json): Json {
     );
     const keys = computed.map((c) => textOf(c['key']));
     return {
-      ...b,
+      ...own(b, DERIVED.slice(6)),
       rows: (b['rows'] as Record<string, Json>[]).map((r) => ({
         ...r,
         cells: own(r['cells'] as Record<string, Json>, keys),

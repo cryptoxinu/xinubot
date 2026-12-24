@@ -467,7 +467,7 @@ export type RowId = string;
 export type Scalar = string | number | boolean;
 
 /** What code works out from rows (R-405). */
-export type Rule = "count" | "sum" | "share" | "mean" | "min" | "max" | "last" | "booked" | "free_from" | "nights" | "days" | "progress" | "change";
+export type Rule = "count" | "sum" | "share" | "mean" | "min" | "max" | "last" | "booked" | "free_from" | "nights" | "days" | "progress" | "change" | "left" | "per" | "until";
 
 /** Which rows, or when a block stands: the field of a row, or the id of a control. */
 export interface Filter {
@@ -495,6 +495,18 @@ export interface SourceRef {
   field: string;
 }
 
+/** A rule over rows as one side of left, per or until. It is none of these three itself. */
+export interface Part {
+  rule: Rule;
+  of: RowsRef;
+  where?: Filter;
+  show?: string;
+  as?: "number" | "percent";
+}
+
+/** One side of left, per or until: a number, an amount such as 1200 EUR, a date, the id of a stat, slider, stepper or picker, a cell as block.row.field, or a rule over rows. */
+export type Operand = string | number | Part;
+
 /** A value that code works out. The bot names the rule and the rows; code writes the result beside them. */
 export interface Worked {
   rule?: Rule;
@@ -503,6 +515,8 @@ export interface Worked {
   where?: Filter;
   show?: string;
   as?: "number" | "percent";
+  a?: Operand;
+  b?: Operand;
   result?: Scalar;
   total?: number;
   missing?: number;
@@ -544,6 +558,7 @@ export interface StatBlock {
 export interface Series {
   name: string;
   values?: (number | null)[];
+  unit?: string;
   field?: string;
   quiet?: boolean;
 }
@@ -578,6 +593,7 @@ export interface ListRow {
   state?: RowState;
   at?: string;
   until?: string;
+  readAt?: string;
   emoji?: string;
   letters?: string;
   picture?: Sha256;
@@ -632,6 +648,7 @@ export interface Column {
 export interface TableRow {
   id?: RowId;
   cells: JsonObject;
+  readAt?: string;
   group?: string;
   tag?: string;
   state?: RowState;
@@ -650,6 +667,7 @@ export interface TableBlock {
   columns: Column[];
   rows: TableRow[];
   total?: string[];
+  foot?: Worked[];
   source?: string;
   where?: Filter;
   sort?: string;
@@ -1102,6 +1120,7 @@ export interface ViewActionBlock {
   action: ViewActionId;
   label: string;
   ask: string;
+  about?: string;
   values: Json;
   device: DeviceId;
 }

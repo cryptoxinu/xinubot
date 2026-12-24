@@ -9,31 +9,58 @@ export interface Amount {
   unit: string;
 }
 
-const NUMBER = String.raw`\d{1,3}(?:[,\u00a0\u202f ]\d{3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+,\d+|\d+(?:[.,]\d+)?`;
+/** "1,284.30", "1 200", "1.284,30", "2.350.000", "12.5" and "12,5". No group of thousands begins with a zero. */
+export const NUMBER = String.raw`[1-9]\d{0,2}(?:[,\u00a0\u202f ]\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?`;
 const AMOUNT = new RegExp(String.raw`^([€$£¥]?)\s?([+\-−–]?)\s?(${NUMBER})\s?([^\d\s,.;:]\D{0,19})?$`, 'u');
 
+export const CURRENCIES =
+  'EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|JPY|CZK|HUF|RON|TRY|CAD|AUD|NZD|INR|CNY|BRL|MXN|ZAR';
+const CURRENCY = new RegExp(`^(?:[€$£¥]|${CURRENCIES}|[Ee]uros?|kr|zł|Kč)$`, 'u');
+/** Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else. */
+export const isMoney = (unit: string): boolean => CURRENCY.test(unit);
+
 /** Two signs of one currency. */
-const SAME_UNIT: Record<string, string> = { '€': 'EUR', '£': 'GBP' };
+const SAME_UNIT: Record<string, string> = {
+  ...{ '€': 'EUR', '£': 'GBP', euro: 'EUR', euros: 'EUR', Euro: 'EUR', Euros: 'EUR' },
+};
 export const canonical = (unit: string): string => SAME_UNIT[unit] ?? unit;
 
 /** 12 digits, so that 0.1 + 0.2 is 0.3 in both languages. */
 export const tidy = (n: number): number => Number(n.toPrecision(12));
 
-export function digits(text: string): number {
+/** "1.450" is one thousand and some to one reader and one and a half to another. */
+const EITHER_WAY = /^[1-9]\d{0,2}\.\d{3}$/;
+
+/** The number of a text that `NUMBER` matches, or null where only the writer knows it: "1.450 km". Money has no third decimal. */
+export function digits(text: string, unit = ''): number | null {
   const plain = text.replace(/[\u00a0\u202f ]/g, '');
-  if (/^\d{1,3}(\.\d{3})+,\d+$/.test(plain)) return Number(plain.replaceAll('.', '').replace(',', '.'));
-  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(plain)) return Number(plain.replaceAll(',', ''));
+  if (EITHER_WAY.test(plain) && !isMoney(unit)) return unit === '%' ? Number(plain) : null;
+  if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(plain))
+    return Number(plain.replaceAll('.', '').replace(',', '.'));
+  if (/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(plain)) return Number(plain.replaceAll(',', ''));
   return Number(plain.replace(',', '.'));
 }
 
 /** A number, or a text that is one number with its unit: "1,284.30 EUR", "−6.2%", "€12". */
 export function amountOf(v: Json | undefined): Amount | null {
   if (typeof v === 'number') return Number.isFinite(v) ? { n: v, unit: '' } : null;
+  const parts = partsOf(v);
+  if (parts === null) return null;
+  const n = digits(parts.number, parts.unit);
+  return n === null ? null : { n: parts.minus ? -n : n, unit: parts.unit };
+}
+
+function partsOf(v: Json | undefined): { number: string; unit: string; minus: boolean } | null {
   if (typeof v !== 'string') return null;
-  const [, sign = '', minus = '', number = '', unit = ''] = AMOUNT.exec(v.trim()) ?? [];
+  const [, sign = '', minus = '', number = '', after = ''] = AMOUNT.exec(v.trim()) ?? [];
   if (number === '') return null;
-  const n = digits(number);
-  return { n: minus === '' || minus === '+' ? n : -n, unit: sign === '' ? unit.trim() : sign };
+  return { number, unit: sign === '' ? after.trim() : sign, minus: minus !== '' && minus !== '+' };
+}
+
+/** Whether a text is a number that can be read in two ways. */
+export function isUnclear(v: Json | undefined): boolean {
+  const parts = partsOf(v);
+  return parts !== null && digits(parts.number, parts.unit) === null;
 }
 
 export interface Moment {
@@ -115,3 +142,9 @@ export function clockOf(text: string): string {
   const minute = momentOf(text)?.minute ?? null;
   return minute === null ? text : `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`;
 }
+
+/** The day of a date, of a date with its time, or the first of a month such as "2027-03". Null for anything else. */
+export const dayIn = (v: Json | undefined): Moment | null => {
+  const m = momentOf(typeof v === 'string' && /^\s*\d{4}-\d\d\s*$/.test(v) ? `${v.trim()}-01` : v);
+  return m === null || m.day === null ? null : m;
+};

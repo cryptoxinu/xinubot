@@ -159,22 +159,24 @@ public struct ViewActionBlock: Codable, Sendable, Equatable {
   public var action: ViewActionId
   public var label: String
   public var ask: String
+  public var about: String?
   public var values: JSONValue
   public var device: DeviceId
 
-  public init(view: ViewId, rev: Int, action: ViewActionId, label: String, ask: String, values: JSONValue, device: DeviceId) {
+  public init(view: ViewId, rev: Int, action: ViewActionId, label: String, ask: String, about: String? = nil, values: JSONValue, device: DeviceId) {
     self.type = "view_action"
     self.view = view
     self.rev = rev
     self.action = action
     self.label = label
     self.ask = ask
+    self.about = about
     self.values = values
     self.device = device
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, view, rev, action, label, ask, values, device
+    case type, view, rev, action, label, ask, about, values, device
   }
 
   public init(from decoder: any Decoder) throws {
@@ -186,12 +188,13 @@ public struct ViewActionBlock: Codable, Sendable, Equatable {
     self.action = try values.decode(ViewActionId.self, forKey: .action)
     self.label = try values.decode(String.self, forKey: .label)
     self.ask = try values.decode(String.self, forKey: .ask)
+    self.about = try values.decodeIfPresent(String.self, forKey: .about)
     self.values = try values.decode(JSONValue.self, forKey: .values)
     self.device = try values.decode(DeviceId.self, forKey: .device)
   }
 }
 
-public enum MessageBlock: Codable, Sendable, Equatable {
+public indirect enum MessageBlock: Codable, Sendable, Equatable {
   case text(TextBlock)
   case attachment(AttachmentBlock)
   case card(CardBlock)

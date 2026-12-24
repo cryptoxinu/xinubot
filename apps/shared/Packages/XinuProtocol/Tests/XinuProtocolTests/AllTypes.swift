@@ -93,6 +93,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "Filter": Filter.self,
   "RowsRef": RowsRef.self,
   "SourceRef": SourceRef.self,
+  "Part": Part.self,
+  "Operand": Operand.self,
   "Worked": Worked.self,
   "Value": Value.self,
   "RowState": RowState.self,

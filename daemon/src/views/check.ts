@@ -325,6 +325,10 @@ const SAYS: Record<DeriveFault, string> = {
   no_such_rows:
     'it names a block that has no rows; `of` is the id of a list, table, timeline, calendar or chart',
   no_such_field: 'no row has that field; `of.field` is a cell of the rows',
+  no_such_value:
+    'each side is a number, an amount such as "1200 EUR", a date, the id of a stat, slider, stepper or picker, a cell as "block.row.field", or a rule such as {"rule":"sum","of":"block.field"}',
+  unclear_number: '"1.450" may be 1450 or 1.45; send the bare number, 1450',
+  no_dates: 'code cannot tell which row came first; give each row `at` with its date, 2027-03-11',
   no_numbers: 'the field holds no numbers in those rows; put the bare number into the cells',
   mixed_units: 'the rows have two units; count each unit by itself with `where`',
   mixed_zones: 'some times have a zone and some have none; write them all the same way',

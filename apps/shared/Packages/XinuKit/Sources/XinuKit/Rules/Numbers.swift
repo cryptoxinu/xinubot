@@ -16,37 +16,72 @@ public struct Amount: Equatable, Sendable {
   }
 
   public init?(_ value: JSONValue?) {
-    guard let value else { return nil }
-    if let n = value.double {
+    if let n = value?.double {
       self.init(n: n)
       return
     }
-    guard let text = value.text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-    let number =
-      /([€$£¥]?)\s?([+\-−–]?)\s?([0-9]{1,3}(?:[,\u{a0}\u{202f} ][0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]+|[0-9]+(?:[.,][0-9]+)?)\s?([^0-9\s,.;:][^0-9]{0,19})?/
-      .matchingSemantics(.unicodeScalar)
-    guard let found = text.wholeMatch(of: number), let n = Amount.digits(String(found.3)) else {
-      return nil
-    }
-    let minus = !found.2.isEmpty && found.2 != "+"
-    let after = found.4.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-    self.init(n: minus ? -n : n, unit: found.1.isEmpty ? after : String(found.1))
+    guard let parts = Amount.parts(value), let n = Amount.digits(parts.number, unit: parts.unit)
+    else { return nil }
+    self.init(n: parts.minus ? -n : n, unit: parts.unit)
   }
 
-  private static func digits(_ text: String) -> Double? {
+  /// Whether a text is a number that can be read in two ways.
+  static func isUnclear(_ value: JSONValue?) -> Bool {
+    parts(value).map { digits($0.number, unit: $0.unit) == nil } ?? false
+  }
+
+  private static func parts(_ value: JSONValue?) -> (number: String, unit: String, minus: Bool)? {
+    guard let text = value?.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+    else { return nil }
+    let numbers = [
+      /[1-9][0-9]{0,2}(?:[,\u{a0}\u{202f} ][0-9]{3})+(?:\.[0-9]+)?/,
+      /[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?/,
+      /[0-9]+(?:[.,][0-9]+)?/,
+    ]
+    let end = /\s?([^0-9\s,.;:][^0-9]{0,19})?/.matchingSemantics(.unicodeScalar)
+    guard let start = text.prefixMatch(of: /([€$£¥]?)\s?([+\-−–]?)\s?/) else { return nil }
+    let rest = text[start.range.upperBound...]
+    for number in numbers {
+      guard let found = rest.prefixMatch(of: number.matchingSemantics(.unicodeScalar)),
+        let after = rest[found.range.upperBound...].wholeMatch(of: end)
+      else { continue }
+      let unit = after.1.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+      return (
+        number: String(found.0), unit: start.1.isEmpty ? unit : String(start.1),
+        minus: !start.2.isEmpty && start.2 != "+"
+      )
+    }
+    return nil
+  }
+
+  /// The number of a text, or nil where only the writer knows it: "1.450 km". Money has no third decimal.
+  private static func digits(_ text: String, unit: String) -> Double? {
     let plain = text.filter { !"\u{a0}\u{202f} ".contains($0) }
-    if plain.wholeMatch(of: /[0-9]{1,3}(\.[0-9]{3})+,[0-9]+/) != nil {
+    if plain.wholeMatch(of: /[1-9][0-9]{0,2}\.[0-9]{3}/) != nil, !isMoney(unit) {
+      return unit == "%" ? Double(plain) : nil
+    }
+    if plain.wholeMatch(of: /[1-9][0-9]{0,2}(\.[0-9]{3})+(,[0-9]+)?/) != nil {
       return Double(plain.replacing(".", with: "").replacing(",", with: "."))
     }
-    if plain.wholeMatch(of: /[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?/) != nil {
+    if plain.wholeMatch(of: /[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]+)?/) != nil {
       return Double(plain.replacing(",", with: ""))
     }
     return Double(plain.replacing(",", with: "."))
   }
 
+  private static let currencies: Set<String> = [
+    "€", "$", "£", "¥", "EUR", "USD", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "JPY", "CZK", "HUF",
+    "RON", "TRY", "CAD", "AUD", "NZD", "INR", "CNY", "BRL", "MXN", "ZAR", "euro", "euros", "Euro",
+    "Euros", "kr", "zł", "Kč",
+  ]
+
+  /// Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else.
+  static func isMoney(_ unit: String) -> Bool { currencies.contains(unit) }
+
   /// Two signs of one currency.
   static func canonical(_ unit: String) -> String {
-    ["€": "EUR", "£": "GBP"][unit] ?? unit
+    ["€": "EUR", "£": "GBP", "euro": "EUR", "euros": "EUR", "Euro": "EUR", "Euros": "EUR"][unit]
+      ?? unit
   }
 }
 
@@ -84,6 +119,14 @@ public struct Moment: Equatable, Sendable {
       let minutes = (Int(zone.dropFirst().prefix(2)) ?? 0) * 60 + (Int(zone.suffix(2)) ?? 0)
       return zone.hasPrefix("-") ? -minutes : minutes
     }
+  }
+
+  /// The day of a date, of a date with its time, or the first of a month such as "2027-03". Nil for anything else.
+  static func day(_ value: JSONValue?) -> Moment? {
+    let text = value?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let month = text.wholeMatch(of: /[0-9]{4}-[0-9]{2}/) != nil
+    guard let moment = Moment(month ? "\(text)-01" : text), moment.day != nil else { return nil }
+    return moment
   }
 
   /// One number to order moments by, in minutes.

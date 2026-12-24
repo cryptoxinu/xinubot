@@ -1,5 +1,16 @@
 import type { Block, Json, ListRow, Rule, TableBlock, Value, View, Worked } from '@xinu/proto';
-import { type Amount, amountOf, canonical, dayText, digits, momentOf, sayNumber, tidy } from './numbers.ts';
+import {
+  type Amount,
+  CURRENCIES,
+  NUMBER,
+  amountOf,
+  canonical,
+  dayText,
+  digits,
+  momentOf,
+  sayNumber,
+  tidy,
+} from './numbers.ts';
 import { failed, workOut } from './derive.ts';
 import type { Report } from './report.ts';
 import { type Row, blockRows, fold, isEmpty, isWorked, same, stateOf, textOf } from './rows.ts';
@@ -160,9 +171,9 @@ function given(view: View): Set<string> {
   return out;
 }
 
-const NUMBER = String.raw`(?<sign>[€$£¥])?(?<number>\d{1,3}(?:[,\u00a0\u202f ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?<unit>\s?%|\s?[€$£¥](?!\d)|\s(?:EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|JPY)\b)?`;
+const AMOUNT = String.raw`(?<sign>[€$£¥]\s?)?(?<number>${NUMBER})(?<unit>\s?%|\s?[€$£¥](?!\d)|\s(?:${CURRENCIES}|euros?)\b)?`;
 const TOKEN = new RegExp(
-  String.raw`(?<![\p{L}\p{N}.,:/-])(?:${NUMBER}(?![\p{N}:/]|[.,]\d)|(?<word>${Object.keys(SMALL).join('|')})(?![\p{L}\p{N}-]))`,
+  String.raw`(?<![\p{L}\p{N}.,:/-])(?:${AMOUNT}(?![\p{N}:/]|[.,]\d)|(?<word>${Object.keys(SMALL).join('|')})(?![\p{L}\p{N}-]))`,
   'giu',
 );
 
@@ -187,14 +198,18 @@ interface Token {
 
 function* tokens(text: string): Generator<Token> {
   for (const m of text.matchAll(TOKEN)) {
-    const { sign = '', number, unit = '', word } = m.groups ?? {};
+    const { sign = '', number, unit: after = '', word } = m.groups ?? {};
     const own = number ?? word ?? '';
+    const unit = canonical(
+      (sign === '' ? after : sign).trim().replace(/^[a-z]{3}$/i, (u) => u.toUpperCase()),
+    );
+    const n = number === undefined ? (SMALL[own.toLowerCase()] ?? 0) : digits(number, unit);
+    if (n === null) continue;
     const start = Math.max(text.lastIndexOf('. ', m.index), text.lastIndexOf('\n', m.index)) + 1;
     const end = text.slice(m.index).search(/[.!?](\s|$)/);
     yield {
-      n: number === undefined ? (SMALL[own.toLowerCase()] ?? 0) : digits(number),
-      unit: canonical((sign === '' ? unit : sign).trim().toUpperCase()),
-      decimals: /\.(\d+)$/.exec(own)?.[1]?.length ?? 0,
+      ...{ n, unit },
+      decimals: /[.,](\d{1,2})$/.exec(own)?.[1]?.length ?? 0,
       text: own,
       at: m.index + sign.length,
       before: text.slice(start, m.index),
@@ -263,7 +278,7 @@ export class Agreement {
   #range(t: Token): Verdict {
     const [, low] =
       /\b(?:from|between)\s+[€$£¥]?(\d[\d.,]*)(?:\s?\S{1,3})?\s+(?:to|and)\s+$/i.exec(t.before) ?? [];
-    if (low === undefined || !this.#given.has(`${tidy(digits(low))} ${t.unit}`)) return null;
+    if (low === undefined || !this.#given.has(`${tidy(digits(low, t.unit) ?? 0)} ${t.unit}`)) return null;
     return {
       fault: `it says up to ${t.text} ${t.unit}, and no row holds that. Leave the range out or put it right`,
     };

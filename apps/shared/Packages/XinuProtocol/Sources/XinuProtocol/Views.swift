@@ -11,7 +11,7 @@ public typealias ViewActionId = String
 public typealias RowId = String
 
 /// What a cell of a row holds.
-public enum Scalar: Codable, Sendable, Equatable {
+public indirect enum Scalar: Codable, Sendable, Equatable {
   case flag(Bool)
   case number(Double)
   case text(String)
@@ -56,9 +56,12 @@ public enum Rule: OpenEnum {
   case days
   case progress
   case change
+  case left
+  case per
+  case until
   case unknown(String)
 
-  public static let known: [Self] = [.count, .sum, .share, .mean, .min, .max, .last, .booked, .freeFrom, .nights, .days, .progress, .change]
+  public static let known: [Self] = [.count, .sum, .share, .mean, .min, .max, .last, .booked, .freeFrom, .nights, .days, .progress, .change, .left, .per, .until]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -75,6 +78,9 @@ public enum Rule: OpenEnum {
     case "days": self = .days
     case "progress": self = .progress
     case "change": self = .change
+    case "left": self = .left
+    case "per": self = .per
+    case "until": self = .until
     default: self = .unknown(rawValue)
     }
   }
@@ -94,6 +100,9 @@ public enum Rule: OpenEnum {
     case .days: "days"
     case .progress: "progress"
     case .change: "change"
+    case .left: "left"
+    case .per: "per"
+    case .until: "until"
     case .unknown(let value): value
     }
   }
@@ -160,6 +169,78 @@ public struct SourceRef: Codable, Sendable, Equatable {
   }
 }
 
+/// A rule over rows as one side of left, per or until. It is none of these three itself.
+public struct Part: Codable, Sendable, Equatable {
+  public var rule: Rule
+  public var of: RowsRef
+  public var `where`: Filter?
+  public var show: String?
+  public var `as`: As?
+
+  public init(rule: Rule, of: RowsRef, `where`: Filter? = nil, show: String? = nil, `as`: As? = nil) {
+    self.rule = rule
+    self.of = of
+    self.`where` = `where`
+    self.show = show
+    self.`as` = `as`
+  }
+
+  public enum As: OpenEnum {
+    case number
+    case percent
+    case unknown(String)
+
+    public static let known: [Self] = [.number, .percent]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "number": self = .number
+      case "percent": self = .percent
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .number: "number"
+      case .percent: "percent"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One side of left, per or until: a number, an amount such as 1200 EUR, a date, the id of a stat, slider, stepper or picker, a cell as block.row.field, or a rule over rows.
+public indirect enum Operand: Codable, Sendable, Equatable {
+  case number(Double)
+  case text(String)
+  case part(Part)
+  case unknown(JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let value = try decoder.singleValueContainer()
+    if let known = try? value.decode(Double.self) {
+      self = .number(known)
+    } else if let known = try? value.decode(String.self) {
+      self = .text(known)
+    } else if let known = try? value.decode(Part.self) {
+      self = .part(known)
+    } else {
+      self = .unknown(try value.decode(JSONValue.self))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var value = encoder.singleValueContainer()
+    switch self {
+    case .number(let known): try value.encode(known)
+    case .text(let known): try value.encode(known)
+    case .part(let known): try value.encode(known)
+    case .unknown(let other): try value.encode(other)
+    }
+  }
+}
+
 /// A value that code works out. The bot names the rule and the rows; code writes the result beside them.
 public struct Worked: Codable, Sendable, Equatable {
   public var rule: Rule?
@@ -168,18 +249,22 @@ public struct Worked: Codable, Sendable, Equatable {
   public var `where`: Filter?
   public var show: String?
   public var `as`: As?
+  public var a: Operand?
+  public var b: Operand?
   public var result: Scalar?
   public var total: Double?
   public var missing: Int?
   public var unit: String?
 
-  public init(rule: Rule? = nil, from: SourceRef? = nil, of: RowsRef? = nil, `where`: Filter? = nil, show: String? = nil, `as`: As? = nil, result: Scalar? = nil, total: Double? = nil, missing: Int? = nil, unit: String? = nil) {
+  public init(rule: Rule? = nil, from: SourceRef? = nil, of: RowsRef? = nil, `where`: Filter? = nil, show: String? = nil, `as`: As? = nil, a: Operand? = nil, b: Operand? = nil, result: Scalar? = nil, total: Double? = nil, missing: Int? = nil, unit: String? = nil) {
     self.rule = rule
     self.from = from
     self.of = of
     self.`where` = `where`
     self.show = show
     self.`as` = `as`
+    self.a = a
+    self.b = b
     self.result = result
     self.total = total
     self.missing = missing
@@ -187,7 +272,7 @@ public struct Worked: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case rule, from, of, `where`, show, `as`, result, total, missing, unit
+    case rule, from, of, `where`, show, `as`, a, b, result, total, missing, unit
   }
 
   public init(from decoder: any Decoder) throws {
@@ -198,6 +283,8 @@ public struct Worked: Codable, Sendable, Equatable {
     self.`where` = try values.decodeIfPresent(Filter.self, forKey: .`where`)
     self.show = try values.decodeIfPresent(String.self, forKey: .show)
     self.`as` = try values.decodeIfPresent(As.self, forKey: .`as`)
+    self.a = try values.decodeIfPresent(Operand.self, forKey: .a)
+    self.b = try values.decodeIfPresent(Operand.self, forKey: .b)
     self.result = try values.decodeIfPresent(Scalar.self, forKey: .result)
     self.total = try values.decodeIfPresent(Double.self, forKey: .total)
     self.missing = try values.decodeIfPresent(Int.self, forKey: .missing)
@@ -231,7 +318,7 @@ public struct Worked: Codable, Sendable, Equatable {
 }
 
 /// A fact as it is, or a value that code works out.
-public enum Value: Codable, Sendable, Equatable {
+public indirect enum Value: Codable, Sendable, Equatable {
   case number(Double)
   case text(String)
   case worked(Worked)
@@ -409,12 +496,14 @@ public struct StatBlock: Codable, Sendable, Equatable {
 public struct Series: Codable, Sendable, Equatable {
   public var name: String
   public var values: [Nullable<Double>]?
+  public var unit: String?
   public var field: String?
   public var quiet: Bool?
 
-  public init(name: String, values: [Nullable<Double>]? = nil, field: String? = nil, quiet: Bool? = nil) {
+  public init(name: String, values: [Nullable<Double>]? = nil, unit: String? = nil, field: String? = nil, quiet: Bool? = nil) {
     self.name = name
     self.values = values
+    self.unit = unit
     self.field = field
     self.quiet = quiet
   }
@@ -519,6 +608,7 @@ public struct ListRow: Codable, Sendable, Equatable {
   public var state: RowState?
   public var at: String?
   public var until: String?
+  public var readAt: String?
   public var emoji: String?
   public var letters: String?
   public var picture: Sha256?
@@ -530,7 +620,7 @@ public struct ListRow: Codable, Sendable, Equatable {
   public var cells: JSONObject?
   public var action: ViewActionId?
 
-  public init(id: RowId? = nil, title: String, detail: String? = nil, end: Value? = nil, endNote: Value? = nil, done: Bool? = nil, state: RowState? = nil, at: String? = nil, until: String? = nil, emoji: String? = nil, letters: String? = nil, picture: Sha256? = nil, spark: [Double]? = nil, group: String? = nil, tag: String? = nil, pick: Bool? = nil, keep: Bool? = nil, cells: JSONObject? = nil, action: ViewActionId? = nil) {
+  public init(id: RowId? = nil, title: String, detail: String? = nil, end: Value? = nil, endNote: Value? = nil, done: Bool? = nil, state: RowState? = nil, at: String? = nil, until: String? = nil, readAt: String? = nil, emoji: String? = nil, letters: String? = nil, picture: Sha256? = nil, spark: [Double]? = nil, group: String? = nil, tag: String? = nil, pick: Bool? = nil, keep: Bool? = nil, cells: JSONObject? = nil, action: ViewActionId? = nil) {
     self.id = id
     self.title = title
     self.detail = detail
@@ -540,6 +630,7 @@ public struct ListRow: Codable, Sendable, Equatable {
     self.state = state
     self.at = at
     self.until = until
+    self.readAt = readAt
     self.emoji = emoji
     self.letters = letters
     self.picture = picture
@@ -770,6 +861,7 @@ public struct Column: Codable, Sendable, Equatable {
 public struct TableRow: Codable, Sendable, Equatable {
   public var id: RowId?
   public var cells: JSONObject
+  public var readAt: String?
   public var group: String?
   public var tag: String?
   public var state: RowState?
@@ -777,9 +869,10 @@ public struct TableRow: Codable, Sendable, Equatable {
   public var keep: Bool?
   public var action: ViewActionId?
 
-  public init(id: RowId? = nil, cells: JSONObject, group: String? = nil, tag: String? = nil, state: RowState? = nil, pick: Bool? = nil, keep: Bool? = nil, action: ViewActionId? = nil) {
+  public init(id: RowId? = nil, cells: JSONObject, readAt: String? = nil, group: String? = nil, tag: String? = nil, state: RowState? = nil, pick: Bool? = nil, keep: Bool? = nil, action: ViewActionId? = nil) {
     self.id = id
     self.cells = cells
+    self.readAt = readAt
     self.group = group
     self.tag = tag
     self.state = state
@@ -799,6 +892,7 @@ public struct TableBlock: Codable, Sendable, Equatable {
   public var columns: [Column]
   public var rows: [TableRow]
   public var total: [String]?
+  public var foot: [Worked]?
   public var source: String?
   public var `where`: Filter?
   public var sort: String?
@@ -806,7 +900,7 @@ public struct TableBlock: Codable, Sendable, Equatable {
   public var means: String?
   public var action: ViewActionId?
 
-  public init(id: BlockId, when: Filter? = nil, title: String? = nil, aside: Value? = nil, columns: [Column], rows: [TableRow], total: [String]? = nil, source: String? = nil, `where`: Filter? = nil, sort: String? = nil, more: String? = nil, means: String? = nil, action: ViewActionId? = nil) {
+  public init(id: BlockId, when: Filter? = nil, title: String? = nil, aside: Value? = nil, columns: [Column], rows: [TableRow], total: [String]? = nil, foot: [Worked]? = nil, source: String? = nil, `where`: Filter? = nil, sort: String? = nil, more: String? = nil, means: String? = nil, action: ViewActionId? = nil) {
     self.type = "table"
     self.id = id
     self.when = when
@@ -815,6 +909,7 @@ public struct TableBlock: Codable, Sendable, Equatable {
     self.columns = columns
     self.rows = rows
     self.total = total
+    self.foot = foot
     self.source = source
     self.`where` = `where`
     self.sort = sort
@@ -824,7 +919,7 @@ public struct TableBlock: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, id, when, title, aside, columns, rows, total, source, `where`, sort, more, means, action
+    case type, id, when, title, aside, columns, rows, total, foot, source, `where`, sort, more, means, action
   }
 
   public init(from decoder: any Decoder) throws {
@@ -838,6 +933,7 @@ public struct TableBlock: Codable, Sendable, Equatable {
     self.columns = try values.decode([Column].self, forKey: .columns)
     self.rows = try values.decode([TableRow].self, forKey: .rows)
     self.total = try values.decodeIfPresent([String].self, forKey: .total)
+    self.foot = try values.decodeIfPresent([Worked].self, forKey: .foot)
     self.source = try values.decodeIfPresent(String.self, forKey: .source)
     self.`where` = try values.decodeIfPresent(Filter.self, forKey: .`where`)
     self.sort = try values.decodeIfPresent(String.self, forKey: .sort)
@@ -2055,7 +2151,7 @@ public struct LeftOutBlock: Codable, Sendable, Equatable {
 }
 
 /// One part of a view.
-public enum Block: Codable, Sendable, Equatable {
+public indirect enum Block: Codable, Sendable, Equatable {
   case text(ProseBlock)
   case stat(StatBlock)
   case chart(ChartBlock)

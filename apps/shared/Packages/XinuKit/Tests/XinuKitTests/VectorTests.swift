@@ -70,9 +70,12 @@ private struct Vectors: Decodable {
     let name: String
     let view: KitView
     let state: KitState
+    let today: String?
     let out: JSONValue
     let faults: [Fault]
     let said: [String: String]
+    /// How many rows a number does not hold, in words, where there are any.
+    let missing: [String: String]
   }
   struct SortCase: Decodable {
     let rows: [KitRow]
@@ -190,9 +193,9 @@ struct VectorTests {
 
   @Test("every value of a view is worked out as on the host")
   func derive() throws {
-    #expect(vectors.derived.count > 25)
+    #expect(vectors.derived.count > 40)
     for c in vectors.derived {
-      let (view, faults) = Rules.derive(c.view, state: c.state)
+      let (view, faults) = Rules.derive(c.view, state: c.state, today: c.today)
       #expect(try json(view) == c.out, "\(c.name)")
       #expect(
         faults.map(\.path) == c.faults.map(\.path)
@@ -200,6 +203,8 @@ struct VectorTests {
       for case .stat(let stat) in view.blocks {
         #expect(
           Rules.say(stat.value, unit: stat.unit ?? "") == c.said[stat.id], "\(c.name) \(stat.id)")
+        #expect(
+          Rules.sayMissing(stat.value) == c.missing[stat.id] ?? "", "\(c.name) \(stat.id)")
       }
     }
   }

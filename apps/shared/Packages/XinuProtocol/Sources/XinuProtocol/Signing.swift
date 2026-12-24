@@ -179,7 +179,7 @@ public struct AppSubject: Codable, Sendable, Equatable {
   }
 }
 
-public enum Subject: Codable, Sendable, Equatable {
+public indirect enum Subject: Codable, Sendable, Equatable {
   case contact(ContactSubject)
   case conversation(ConversationSubject)
   case site(SiteSubject)
@@ -385,7 +385,7 @@ public struct TextTarget: Codable, Sendable, Equatable {
   }
 }
 
-public enum SendTarget: Codable, Sendable, Equatable {
+public indirect enum SendTarget: Codable, Sendable, Equatable {
   case mail(MailTarget)
   case slack(SlackTarget)
   case text(TextTarget)
@@ -1241,7 +1241,7 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   }
 }
 
-public enum OwnerBody: Codable, Sendable, Equatable {
+public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
   case proposal(OwnerProposal)

@@ -4,14 +4,17 @@ import {
   amountOf,
   canonical,
   clockOf,
+  dayIn,
   dayText,
   instant,
+  isUnclear,
   momentOf,
   sayAmount,
   sayNumber,
   saySpan,
   tidy,
 } from './numbers.ts';
+import { isOfTwo, ofTwo, standsOn } from './operands.ts';
 import {
   type Row,
   type State,
@@ -29,7 +32,15 @@ import {
 
 /** What the numbers of a view are worked out from by code (R-405). `Rules/Derive.swift` in XinuKit does the same. */
 export type DeriveFault =
-  'no_such_rows' | 'no_such_field' | 'no_numbers' | 'mixed_units' | 'mixed_zones' | 'going_round';
+  | 'no_such_rows'
+  | 'no_such_field'
+  | 'no_such_value'
+  | 'no_numbers'
+  | 'unclear_number'
+  | 'mixed_units'
+  | 'mixed_zones'
+  | 'no_dates'
+  | 'going_round';
 
 export interface Result {
   result?: Scalar;
@@ -47,21 +58,50 @@ interface Given {
 
 const DATED = ['at', 'day', 'date', 'x'];
 
-/** Oldest first where every row has a date, else as they stand. */
-function inTime(rows: Row[]): Row[] {
-  const dated = rows.map((row, i) => {
-    const m = DATED.map((k) => momentOf(row[k])).find((x) => x !== null && x.day !== null);
-    return { row, i, at: m === undefined || m === null ? null : instant(m) };
-  });
-  if (dated.some((d) => d.at === null)) return rows;
+/** One moment for each row: of the fields that say when, else of the first field that is a date in every row. */
+function momentsOf(rows: Row[]): (Moment | null)[] {
+  const own = rows.map((row) => DATED.map((k) => dayIn(row[k])).find((m) => m !== null) ?? null);
+  if (own.every((m) => m !== null)) return own;
+  const clocks = rows.map((row) => momentOf(row['at']));
+  // A day in which nothing names its date.
+  if (clocks.every((m) => m !== null && m.day === null)) return clocks;
+  const field = Object.keys(rows[0] ?? {})
+    .sort()
+    .find((k) => rows.every((row) => dayIn(row[k]) !== null));
+  return field === undefined ? own : rows.map((row) => dayIn(row[field]));
+}
+
+/** Oldest first, or null where code cannot read a date in each of them. */
+export function inTime(rows: Row[]): Row[] | null {
+  const dated = momentsOf(rows).map((m, i) => ({
+    row: rows[i] ?? {},
+    i,
+    at: m === null ? null : instant(m),
+  }));
+  if (dated.some((d) => d.at === null)) return null;
   return dated.sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || a.i - b.i).map((d) => d.row);
 }
 
-function amounts(given: Given[]): { list: number[]; unit: string; missing: number } | { fault: DeriveFault } {
+/** What a block says of the unit of a field, for a cell that is a bare number. */
+export function unitOf(b: Block | undefined, field: string | undefined): string {
+  if (b?.type === 'table') {
+    const column = b.columns.find((c) => c.key === field);
+    return column?.unit ?? (column?.kind === 'percent' || column?.kind === 'share' ? '%' : '');
+  }
+  if (b?.type === 'list') return field === 'end' ? (b.unit ?? '') : '';
+  if (b?.type === 'chart') return b.series.find((s) => s.name === field)?.unit ?? b.unit ?? '';
+  return '';
+}
+
+function amounts(
+  given: Given[],
+  unit: string,
+): { list: number[]; unit: string; missing: number } | { fault: DeriveFault } {
+  if (given.some((g) => isUnclear(g.v))) return { fault: 'unclear_number' };
   const read = given.map((g) => amountOf(g.v));
   const found = read.filter((a) => a !== null);
   if (found.length === 0 && given.some((g) => !isEmpty(g.v))) return { fault: 'no_numbers' };
-  const units = found.map((a) => a.unit).filter((u) => u !== '');
+  const units = found.map((a) => (a.unit === '' ? unit : a.unit)).filter((u) => u !== '');
   if (new Set(units.map(canonical)).size > 1) return { fault: 'mixed_units' };
   return { list: found.map((a) => a.n), unit: units[0] ?? '', missing: given.length - found.length };
 }
@@ -70,8 +110,8 @@ const total = (list: number[]): number => tidy(list.reduce((a, b) => a + b, 0));
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
 const inUnit = (unit: string): { unit?: string } => (unit === '' ? {} : { unit });
 
-/** One rule over rows. `state` is what stands in the controls. */
-export function workOut(w: Worked, rows: Row[], state: State = {}): Outcome {
+/** One rule over rows. `state` is what stands in the controls, `block` the one that the rows are of. */
+export function workOut(w: Worked, rows: Row[], state: State = {}, block?: Block): Outcome {
   const { rule } = w;
   if (rule === undefined) return {};
   const where = w.where;
@@ -88,20 +128,32 @@ export function workOut(w: Worked, rows: Row[], state: State = {}): Outcome {
   if (field === undefined) {
     // What stands at the end of its rows is what a list adds up.
     const of = { ...w.of, field: 'end' };
-    return rows.some((r) => 'end' in r) ? workOut({ ...w, of }, rows, state) : { fault: 'no_such_field' };
+    return rows.some((r) => 'end' in r)
+      ? workOut({ ...w, of }, rows, state, block)
+      : { fault: 'no_such_field' };
   }
   const given = (list: Row[]): Given[] => list.map((row) => ({ row, v: row[field] }));
-  if (rule === 'min' || rule === 'max' || rule === 'last') return choose(rule, given(kept), w.show);
-  const got = amounts(given(rule === 'change' ? inTime(kept) : kept));
+  const own = unitOf(block, field);
+  // The points of a chart and the events of a plan stand in their order.
+  const ordered = (list: Row[]): Row[] | null =>
+    inTime(list) ?? (list.length < 2 || block?.type === 'chart' || block?.type === 'timeline' ? list : null);
+  if (rule === 'min' || rule === 'max' || rule === 'last')
+    return choose(rule, given(kept), { show: w.show, unit: own, ordered });
+  const inOrder = rule === 'change' ? ordered(kept) : kept;
+  if (inOrder === null) return { fault: 'no_dates' };
+  const got = amounts(given(inOrder), own);
   if ('fault' in got) return got;
   const { list, unit, missing } = got;
-  if (rule === 'sum') return { result: total(list), ...inUnit(unit), ...lacking(missing) };
+  if (rule === 'sum') {
+    if (list.length === 0 && missing > 0) return lacking(missing);
+    return { result: total(list), ...inUnit(unit), ...lacking(missing) };
+  }
   if (rule === 'mean') {
     if (list.length === 0) return lacking(missing);
     return { result: tidy(total(list) / list.length), ...inUnit(unit), ...lacking(missing) };
   }
   if (rule === 'share') {
-    const all = amounts(given(rows));
+    const all = amounts(given(rows), own);
     if ('fault' in all) return all;
     const whole = total(all.list);
     if (whole === 0) return lacking(all.missing);
@@ -123,21 +175,27 @@ function progress(rows: Row[], field: string | undefined, w: Worked): Outcome {
   return all === 0 ? {} : { result: tidy((done.length / all) * 100), unit: '%' };
 }
 
-function choose(rule: 'min' | 'max' | 'last', given: Given[], show: string | undefined): Outcome {
+function choose(
+  rule: 'min' | 'max' | 'last',
+  given: Given[],
+  o: { show: string | undefined; unit: string; ordered: (rows: Row[]) => Row[] | null },
+): Outcome {
   const there = given.filter((g) => !isEmpty(g.v));
   const missing = lacking(given.length - there.length);
   const say = (g: Given): Outcome => {
-    const v = show === undefined ? g.v : g.row[show];
+    const v = o.show === undefined ? g.v : g.row[o.show];
     if (v === undefined || v === null || typeof v === 'object') return { fault: 'no_such_field' };
-    return { result: v, ...missing };
+    const unit = o.show === undefined && typeof v === 'number' ? o.unit : '';
+    return { result: v, ...inUnit(unit), ...missing };
   };
   if (rule === 'last') {
-    const rows = inTime(there.map((g) => g.row));
+    const rows = o.ordered(there.map((g) => g.row));
+    if (rows === null) return { fault: 'no_dates' };
     const last = there.find((g) => g.row === rows.at(-1));
     return last === undefined ? missing : say(last);
   }
-  const units = amounts(there);
-  if ('fault' in units && units.fault === 'mixed_units') return units;
+  const units = amounts(there, o.unit);
+  if ('fault' in units && units.fault !== 'no_numbers') return units;
   let best: Given | undefined;
   for (const g of there) {
     const order = best === undefined ? 1 : compare(g.v, best.v);
@@ -293,9 +351,8 @@ function fillFromRows(view: View, b: Block, state: State): Block {
   const { rows: id, by } = b.type === 'chart' ? b : {};
   if (b.type !== 'chart' || id === undefined || by === undefined) return b;
   const from = view.blocks.find((x) => x.id === id);
-  const rows = inTime((from === undefined ? null : blockRows(view, from, state)) ?? []).filter(
-    (r) => !isEmpty(r[by]),
-  );
+  const all = (from === undefined ? null : blockRows(view, from, state)) ?? [];
+  const rows = (inTime(all) ?? all).filter((r) => !isEmpty(r[by]));
   const series = b.series.map((s) => {
     const { field } = s;
     return field === undefined ? s : { ...s, values: rows.map((r) => amountOf(r[field])?.n ?? null) };
@@ -303,15 +360,23 @@ function fillFromRows(view: View, b: Block, state: State): Block {
   return { ...b, x: rows.map((r) => textOf(r[by])), series };
 }
 
-type Found = (path: string, fault: DeriveFault) => void;
+interface Held {
+  state: State;
+  /** The date of the owner's day, for `until`. */
+  today: string | undefined;
+  found: (path: string, fault: DeriveFault) => void;
+}
 
-function fillValue(
-  view: View,
-  v: Value | undefined,
-  at: string,
-  state: State,
-  found: Found,
-): Value | undefined {
+function fillValue(view: View, v: Value | undefined, at: string, held: Held): Value | undefined {
+  const { state, today, found } = held;
+  if (isWorked(v) && isOfTwo(v)) {
+    const out = (id: string): boolean => view.blocks.some((b) => b.id === id && b.type === 'left_out');
+    if (standsOn(v).some(out)) return v;
+    const got = ofTwo(view, v, state, today);
+    if (!('fault' in got)) return got;
+    found(`${at}.${got.side}`, got.fault);
+    return omit(v, 'result', 'total', 'missing');
+  }
   if (!isWorked(v) || v.rule === undefined || v.of === undefined || v.of.source !== undefined) return v;
   const asked = omit(v, 'result', 'total', 'missing');
   const id = refName(v.of);
@@ -328,7 +393,7 @@ function fillValue(
     found(`${at}.of`, 'no_such_rows');
     return asked;
   }
-  const got = workOut(v, rows, state);
+  const got = workOut(v, rows, state, block);
   if (failed(got)) {
     found(`${at}.of`, got.fault);
     return asked;
@@ -338,22 +403,29 @@ function fillValue(
 
 const VALUES = ['aside', 'value', 'note', 'change', 'goal'] as const;
 
-function fillBlock(view: View, b: Block, at: string, state: State, found: Found): Block {
+function fillBlock(view: View, b: Block, at: string, held: Held): Block {
   const out: Record<string, unknown> = { ...b };
   for (const key of VALUES) {
     const v = out[key];
-    if (isWorked(v)) out[key] = fillValue(view, v, `${at}.${key}`, state, found);
+    if (isWorked(v)) out[key] = fillValue(view, v, `${at}.${key}`, held);
   }
   if (b.type === 'list') {
     out['rows'] = b.rows.map((row, i) => {
       const { end, endNote } = row;
       if (!isWorked(end) && !isWorked(endNote)) return row;
       const filled = { ...row };
-      if (isWorked(end)) filled.end = fillValue(view, end, `${at}.rows[${i}].end`, state, found) ?? end;
+      if (isWorked(end)) filled.end = fillValue(view, end, `${at}.rows[${i}].end`, held) ?? end;
       if (isWorked(endNote))
-        filled.endNote = fillValue(view, endNote, `${at}.rows[${i}].endNote`, state, found) ?? endNote;
+        filled.endNote = fillValue(view, endNote, `${at}.rows[${i}].endNote`, held) ?? endNote;
       return filled;
     });
+  }
+  if (b.type === 'table') {
+    delete out['foot'];
+    const foot = (b.total ?? []).map((field, i) =>
+      fillValue(view, { rule: 'sum', of: { block: b.id, field } }, `${at}.foot[${i}]`, held),
+    );
+    if (foot.length > 0) out['foot'] = foot;
   }
   return out as unknown as Block;
 }
@@ -363,22 +435,25 @@ export interface Derived {
   faults: { path: string; code: DeriveFault }[];
 }
 
-/** Works out every value of a view that names a rule. `state` moves the controls; without it they stand as sent. */
-export function derive(view: View, state: State = {}): Derived {
+/**
+ * Works out every value of a view that names a rule. `state` moves the controls; without it they stand as sent. `today`
+ * is the owner's date: days until another are counted anew with it, and without it they stand as they were.
+ */
+export function derive(view: View, state: State = {}, today?: string): Derived {
   const held = { ...stateOf(view), ...state };
   let now = view;
   // A value may stand on another that is worked out: a share of a sum, the best score of a table.
   for (let pass = 0; pass < 5; pass++) {
     const before = JSON.stringify(now);
     const faults: Derived['faults'] = [];
-    const found: Found = (path, code) => faults.push({ path, code });
+    const values: Held = { state: held, today, found: (path, code) => faults.push({ path, code }) };
     const filled = now.blocks.map((b) => (b.type === 'table' ? fillTable(b, now.blocks, held) : b));
     now = { ...now, blocks: filled };
     now = { ...now, blocks: now.blocks.map((b) => fillFromRows(now, b, held)) };
     const worked = now;
-    now = { ...now, blocks: now.blocks.map((b, i) => fillBlock(worked, b, `blocks[${i}]`, held, found)) };
+    now = { ...now, blocks: now.blocks.map((b, i) => fillBlock(worked, b, `blocks[${i}]`, values)) };
     if (isWorked(now.aside))
-      now = { ...now, aside: fillValue(worked, now.aside, 'aside', held, found) ?? now.aside };
+      now = { ...now, aside: fillValue(worked, now.aside, 'aside', values) ?? now.aside };
     if (JSON.stringify(now) === before) return { view: now, faults };
   }
   return { view: now, faults: [{ path: 'blocks', code: 'going_round' }] };
@@ -396,6 +471,7 @@ export function sayValue(v: Value | undefined, unit = ''): string {
   const own = v.unit ?? unit;
   // The day of it is the day of the rows; what is said is the time.
   if (v.rule === 'free_from') return clockOf(String(result));
+  if (v.rule === 'until' && typeof result === 'number') return sayUntil(result, own);
   if (typeof result !== 'number') return `${String(result)}${own === '' ? '' : ` ${own}`}`;
   if (SPANS.includes(v.rule) && (own === 'min' || own === '')) return saySpan(result);
   if (v.rule === 'progress' && v.total !== undefined)
@@ -404,3 +480,15 @@ export function sayValue(v: Value | undefined, unit = ''): string {
     return `${sayNumber(half(result * 10) / 10)}%${own === '%' || own === '' ? '' : ` ${own}`}`;
   return sayAmount(result, own);
 }
+
+/** "12 days", "today", "3 days ago". Words of the bot, such as "days to go", stand only while there are some. */
+function sayUntil(days: number, unit: string): string {
+  if (days === 0) return 'today';
+  const n = Math.abs(days);
+  const plain = `${sayNumber(n)} ${n === 1 ? 'day' : 'days'}`;
+  return days < 0 ? `${plain} ago` : unit === '' || n === 1 ? plain : `${sayNumber(n)} ${unit}`;
+}
+
+/** "1 not known": how many rows a number does not hold. */
+export const sayMissing = (v: Value | undefined): string =>
+  isWorked(v) && v.missing !== undefined && v.missing > 0 ? `${sayNumber(v.missing)} not known` : '';

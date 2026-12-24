@@ -236,7 +236,8 @@ extension ListRow {
         ("end", end?.plain),
         ("endNote", endNote?.plain), ("done", flag(done)), ("state", string(state?.rawValue)),
         ("at", string(at)),
-        ("until", string(until)), ("emoji", string(emoji)), ("letters", string(letters)),
+        ("until", string(until)), ("readAt", string(readAt)), ("emoji", string(emoji)),
+        ("letters", string(letters)),
         ("picture", string(picture)), ("group", string(group)), ("tag", string(tag)),
         ("pick", flag(pick)),
         ("keep", flag(keep)), ("action", string(action)),
@@ -248,7 +249,8 @@ extension TableRow {
   var row: KitRow {
     KitRow(
       [
-        ("id", string(id)), ("group", string(group)), ("tag", string(tag)),
+        ("id", string(id)), ("readAt", string(readAt)), ("group", string(group)),
+        ("tag", string(tag)),
         ("state", string(state?.rawValue)),
         ("pick", flag(pick)), ("keep", flag(keep)), ("action", string(action)),
       ], cells: cells)

@@ -60,6 +60,11 @@
           "type": "string",
           "maxLength": 400
         },
+        "about": {
+          "description": "The title and the lead of the view in words, as they stood.",
+          "type": "string",
+          "maxLength": 600
+        },
         "values": { "description": "What stands in the controls of the view, by their ids.",
           "x-maxSize": 65536, "x-json": true },
         "device": { "$ref": "common.json#/$defs/DeviceId" }
