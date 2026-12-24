@@ -277,6 +277,21 @@ public struct PurgeApplied: Codable, Sendable, Equatable {
   }
 }
 
+/// What was kept from a message of the owner: ids only. With undone, it is gone again.
+public struct MemoryKept: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var messageId: MessageId
+  public var refs: [String]
+  public var undone: Bool?
+
+  public init(threadId: ThreadId, messageId: MessageId, refs: [String], undone: Bool? = nil) {
+    self.threadId = threadId
+    self.messageId = messageId
+    self.refs = refs
+    self.undone = undone
+  }
+}
+
 public struct LeaseChanged: Codable, Sendable, Equatable {
   public var lease: LeaseRecord
 
@@ -604,6 +619,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case homeChanged(HomeChanged)
     case proposalCreated(ProposalChanged)
     case proposalResolved(ProposalChanged)
+    case memoryKept(MemoryKept)
     case purgeApplied(PurgeApplied)
     case leaseChanged(LeaseChanged)
     case healthChanged(HealthChanged)
@@ -615,11 +631,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case withheld(Withheld)
+    case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
     case vaultChanged(VaultChanged)
     case vaultRemoved(VaultRemoved)
-    case withheld(Withheld)
-    case houseChanged(HouseChanged)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -647,6 +663,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .homeChanged: "home.changed"
       case .proposalCreated: "proposal.created"
       case .proposalResolved: "proposal.resolved"
+      case .memoryKept: "memory.kept"
       case .purgeApplied: "purge.applied"
       case .leaseChanged: "lease.changed"
       case .healthChanged: "health.changed"
@@ -658,11 +675,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .withheld: "withheld"
+      case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
       case .vaultChanged: "vault.changed"
       case .vaultRemoved: "vault.removed"
-      case .withheld: "withheld"
-      case .houseChanged: "house.changed"
       case .unknown(let tag, _): tag
       }
     }
@@ -711,6 +728,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "home.changed": self.payload = .homeChanged(try values.decode(HomeChanged.self, forKey: .payload))
     case "proposal.created": self.payload = .proposalCreated(try values.decode(ProposalChanged.self, forKey: .payload))
     case "proposal.resolved": self.payload = .proposalResolved(try values.decode(ProposalChanged.self, forKey: .payload))
+    case "memory.kept": self.payload = .memoryKept(try values.decode(MemoryKept.self, forKey: .payload))
     case "purge.applied": self.payload = .purgeApplied(try values.decode(PurgeApplied.self, forKey: .payload))
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
@@ -722,11 +740,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
+    case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
     case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
     case "vault.removed": self.payload = .vaultRemoved(try values.decode(VaultRemoved.self, forKey: .payload))
-    case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
-    case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -762,6 +780,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .homeChanged(let value): try values.encode(value, forKey: .payload)
     case .proposalCreated(let value): try values.encode(value, forKey: .payload)
     case .proposalResolved(let value): try values.encode(value, forKey: .payload)
+    case .memoryKept(let value): try values.encode(value, forKey: .payload)
     case .purgeApplied(let value): try values.encode(value, forKey: .payload)
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
@@ -773,11 +792,11 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .withheld(let value): try values.encode(value, forKey: .payload)
+    case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)
     case .vaultChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultRemoved(let value): try values.encode(value, forKey: .payload)
-    case .withheld(let value): try values.encode(value, forKey: .payload)
-    case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

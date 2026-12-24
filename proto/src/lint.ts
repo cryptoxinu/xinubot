@@ -264,7 +264,7 @@ const SIGNED_KINDS = [
   ...['resolve', 'release', 'device', 'house_remove', 'house_no_heat'],
 ] as const;
 
-const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag'];
+const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];
 const SQL_NAME = /^[a-z][a-z0-9_]*$/;
 
 export function lintStore(store: StoreSchema): Problem[] {
@@ -292,8 +292,10 @@ export function lintStore(store: StoreSchema): Problem[] {
     }
   }
   for (const [name, f] of Object.entries(store.fts)) {
-    const source = store.tables[f.source];
-    if (source === undefined || f.columns.some((c) => !(c in source.columns))) say('fts-source', name);
+    const sources = [f.source].flat().map((s) => store.tables[s]);
+    const lacks = (s: (typeof sources)[number]): boolean =>
+      s === undefined || (!Array.isArray(f.source) && f.columns.some((c) => !(c in s.columns)));
+    if (sources.some(lacks)) say('fts-source', name);
   }
   for (const [path, p] of Object.entries(store.paths)) {
     if (!['content', 'metadata', 'by_column'].includes(p.mark)) say('mark-missing', path);

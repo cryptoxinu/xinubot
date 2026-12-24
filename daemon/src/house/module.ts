@@ -8,7 +8,9 @@ import { registerFacts } from '../policy/index.ts';
 import { registerTurnHandler } from '../runtime/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { registerKnownLines } from '../memory/known-lines.ts';
 import { House } from './house.ts';
+import { knownNames } from './known.ts';
 import type { HostSide } from './ports.ts';
 import { mountHouse } from './routes.ts';
 import { readRooms } from './rows.ts';
@@ -103,6 +105,7 @@ function build(h: Host, host: HostSide): House {
     r.register(houseTool({ house, talk, store, labels: () => h.port('labels') })),
   );
   registerFacts('house', '*', []);
+  registerKnownLines('house', knownNames);
   registerTurnHandler('house', 20, async (m, ctx) => {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.
     await h.need('house');

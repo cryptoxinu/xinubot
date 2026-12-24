@@ -67,7 +67,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `push_tokens` | `device_id`, `kind` (alert, live_activity), `token` (unique), `environment`, `topic`, `push_key`, `run_id?` |
 | `threads` | `id`, `bot`, `space` (fixed for the life of the thread), `title`, `session_no`, `model_choice?` (`writing`: this thread talks with the stronger model), `labels` (json), `taint_sources` (json: the steps that set a label), `private_to?` (one device id: only that device is given the thread, R-127), `archived_at?` |
 | `events` | `seq` (global, gap-free), `thread_id?`, `tseq?`, `type`, `payload` (json; a purge replaces it by a marker and keeps the `seq`), `at` |
-| `messages` | `id`, `thread_id`, `role` (owner, bot, system, peer), `source` (owner, automation, bot, system), `blocks` (json), `device_id?`, `client_op_id?`, `run_id?`, `origin`; unique (`device_id`, `client_op_id`) |
+| `messages` | `n`, `id`, `thread_id`, `role` (owner, bot, system, peer), `source` (owner, automation, bot, system), `blocks` (json), `device_id?`, `client_op_id?`, `run_id?`, `origin`; unique (`device_id`, `client_op_id`) |
 | `client_ops` | `device_id`, `client_op_id`, `route`, `body_digest?`, `status`, `response?` (json), `account_id?`, `generation?`; primary key (`device_id`, `client_op_id`). A repeated mutation of any kind returns its first result. When that result holds content to hand back, `response` is only a reference `{ ref, id }`, expanded again at each repeat, or `not_found` once the thing it names has ended (R-144). For a route marked **T** only the state, the account id and the generation are stored, `body_digest` and `response` stay empty, and a repeat answers with the present state (R-110) |
 | `cards` | `id`, `thread_id`, `run_id?`, `kind`, `state` (open, resolved, expired, superseded, dismissed, lost), `body` (json), `created_by` (bot, engine), `action_id?`, `labels` (json), `fallback?` (the body in words, made by code), `resolved_by?` (device id), `resolved_at?` |
 | `views` | `id` (prefix `vw`), `bot`, `space`, `thread_id`, `card_id` (the card that shows it; no reference, so that `cards` can be made anew, and the trigger `views_of_card` takes a view that is not kept away with its card), `rev`, `title`, `body` (json, the `View` as code has checked it), `labels` (json, of the thread it was made in), `origin` (trusted, untrusted), `kept_at?`, `name?`, `places` (json), `shared_with` (json, bots), `removed_at?` (R-401) |
@@ -100,20 +100,22 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `credits` | `provider`, `profile?`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance, for one profile or for the provider as a whole. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
-| `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index). With L12's migration (R-291, R-295, R-304): `kind` (fact, decision, promise, preference), `known_to?` (json, bot slugs; null: every bot of the space; read only for a space scope), `known_by` (rule, owner, told_again, asked, removed), `reason?`, `due?`, `open`, `unsure`, `vault_ref?` (a reference to a vault item, never a value). One row in force for a scope, subject and predicate |
-| `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
+| `facts` | `n` (the number of the row: its mirror has the same), `id`, `kind` (fact, decision, promise, preference), `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `reason?`, `due?` (a day, of a promise), `open?` (of a promise only), `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `known_to?` (json, bot slugs; null: every bot of the space; only for a space scope), `known_by` (rule, owner, told_again, asked, removed), `unsure`, `vault_ref?` (a reference to a vault item, never a value), `source_msg?`, `confidence`, `search_terms` (synonyms, other names and the month, for the index). One row in force, with an empty `valid_to`, for a scope, subject and predicate (R-291, R-295, R-304) |
+| `chunks` | `n`, `id`, `kind` (note, journal, round, document, pending), `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha`, `partial`. A round is one message of the owner with the bot's last answer, at most 1,200 characters, in the scope of its thread; its `path` is the id of that message. Of a document, `path` is `<source id>#<locator>` and `file_sha` its version, which is `pending` until it is whole |
 | `wiki_pages` | `id`, `space`, `kind` (person, company, project), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
 | `wiki_sources` | `id`, `space`, `kind` (mail; from L38b also added, said), `account_id?`, `binding?`, `item_digest` (HMAC under `meta.digest_key` of `mail:<account id>:<message id>`, `added:<sha256 of the stored text>`, `msg:<message id>`, or of the row's own id while it is `fetching`), `ref?` (json: the whole `MailRef`; every address and chat message it came from), `title?` and `blob?` (an added file or page: its name and its one stored copy), `text?` (the owner's words of a said one), `at`, `by_owner`, `text_digest?` (of the masked text at its first read), `labels` (json), `state` (present, gone, refused, blocked, fetching), `blocked_by?` (the tombstone of a purge, or the origins in `ref` that are forgotten); unique (`space`, `item_digest`). Mail is never copied. A purged row keeps `id`, `space`, `item_digest`, `blocked_by`, `state` and `created_at`; its `kind` reads `mail`, `at` equals `created_at`, `by_owner` is 0, `labels` are empty lists and false, and the rest is null (L38 rule 22). Code, not the table, keeps a link and a line's sources inside one space |
 | `wiki_links` | `page_id`, `source_id`, `state` (waiting, claimed, done, failed), `queued_at`, `failures`, `read_to` (how far an added source is worked in); primary key (`page_id`, `source_id`) |
 | `wiki_lines` | `id`, `page_id`, `section`, `n`, `text`, `sources` (json: 1 to 3 `wks_` ids), `written_rev`, `hidden_by?` (tombstone id), `by_owner` (the owner corrected it; the job keeps it), `against?` (the owner line it disagrees with) |
 | `wiki_nights` | `day` (owner-local date, primary key), `calls`, `micro`: the one allowance of a night's writing |
-| `chunks_fts`, `messages_fts`, `facts_fts`, `telegram_messages_fts` | FTS5 mirrors |
+| `vectors` | `item` (the id of a fact or a chunk), `model` (the number of the pinned model file), `v` (384 whole numbers). Made by the installation's own embedder and never by a provider, deleted with its item, in no backup set and no export (R-298) |
+| `recall_fts`, `messages_fts`, `telegram_messages_fts` | FTS5 mirrors. `recall_fts` is one index over facts, chunks and rounds, so that their ranks compare (R-290); triggers keep it |
 | `proposals` | `id`, `kind` (fact, memory_file, soul, skill, voice_rule, audience, rule, automation, bot, exemplar, recipe, tracker_field, home_edit, extension), `target`, `diff`, `origin`, `source` (json), `tainted`, `contradicts?` (id of a fact in force; accepting it then needs `confirmReplace`), `wanted_count`, `last_wanted_at?` (raised when a recall matches it, R-116), `state` (open, accepted, rejected, lapsed), `decided_by?`, `change?` (json: what accepting it does, as code made it), `digest?` (of kind, target and change, for "rejected before"), `diff_blob?` (a text over 32,000 characters: the stored file that holds all of it, while `diff` is a short form whose last line names the file by its digest, so that the signature covers the whole). One row of kind `exemplar` holds the exemplars offered for one voice. A folder waiting for the owner's signature is a row of kind `rule` |
 | `imports` | `id`, `kind` (recipe, folder, extension, samples, people), `state` (reading, ready, failed), `source_blob?`, `report` (json: each item with its proposal or the reason it was skipped) |
 | `tombstones` | `id`, `kind`, `match` (json), `reason`, `mode` (suppress, purge), `git_objects?` (json: object ids removed from `home/`) (R-042) |
 | `commit_map` | `old_commit`, `new_commit`, `tombstone_id`; written when a purge rewrites the history of `home/` |
 | `home_changes` | `n` (primary key), `change_id`, `commit_id`, `verb`, `actor`, `origin`, `proposal_id?`, `run_id?`, `reverts?`: one row for each commit of `home/`, made in the transaction that moves `meta.home_commit` |
 | `home_paths` | `path`, `n`; primary key (`path`, `n`): the files each of them touched |
+| `memory_due` | `message_id`, `thread_id`, `read`: messages of the owner that no pass has read, or that a second reading still wants |
 | `house` | `id` (always 1), `name`, `place_label?`, `lat_tenths?`, `lon_tenths?`, `tz?`, `marks` (json: the confirmed marks of the home network, at most 2), `keeper?` (the bot of the composer), `first_added_at?` (an hour after it, what is heard for the first time is new). One house for an installation (R-469, L92) |
 | `house_rooms` | `id`, `name`, `ord` |
 | `house_links` | `id`, `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`. No key stands here |
@@ -204,16 +206,6 @@ row has kind `restore` and names the set and the head it resumed from. A purge t
 `unconfirmed`, here or in daily use, blanks its content columns and its draft's and keeps the row with `intent_id`,
 `target_key`, `text_digest` and state, so that a second send is still stopped (R-113).
 
-**Owed by lane L12** (CHANGES 162; R-290, R-293, R-298, R-305). These join `proto/` and this section's tables in the
-change that builds them, with one forward migration: the table `vectors` (`item`, the id of a fact, a chunk or the
-owner's message that begins a round; `model`, the number of the pinned model file; `v`, 384 whole numbers in a BLOB,
-marked `content`), made by the installation's own embedder and never by a provider, deleted with its item and left out
-of backup sets and exports; the columns of `facts` named in its row above, with `facts.reason` marked `content`; the
-event `memory.kept` (`threadId`, `messageId`, `refs[]`, `undone?`; ids only), on which the apps show "Noted" under a
-message; and the routes `POST /memory/audience` (`refs[]` with `to`, which is `bot` with its slug or `all`, or `undo`
-with an audit id; no signature, since it stays inside one space) and `POST /memory/facts` (a thing the owner adds by
-hand, read as the owner's own words).
-
 **Content marks** (R-042). These columns are `content`; every other column is `metadata`. A purge covers all of them,
 the FTS mirrors and the files marked in section 12, and its test walks the inventory. A purged grant or folder is also
 revoked, since its signature no longer checks.
@@ -224,7 +216,7 @@ revoked, since its signature no longer checks.
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
 | Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body`, `kept_files.path`, `.temporary`, `.old_blob` |
-| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
+| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.diff_blob`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `.hint`, `.plain`, `vault_takes.said`, `vault_files.stand_in`, `.kept` |
 | Model choices | `model_changes.steps` |
@@ -259,6 +251,7 @@ Every persisted event is one row in `events` and one WebSocket frame. Clients ap
 | `state.changed` | `key`, `rev`, `stateSeq`, `deviceId`, `at` (when the daemon accepted it), `value` (live only; a client that missed it reads `GET /state`) |
 | `bot.changed`, `home.changed` | `bot?`, `path`, `commit` |
 | `proposal.created`, `proposal.resolved` | proposal |
+| `memory.kept` | `threadId`, `messageId`, `refs[]`, `undone?`: what was kept from a message of the owner, ids only. The apps show "Noted" under that message (R-305) |
 | `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
@@ -350,6 +343,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
 | `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these, or that removes `SOUL.md`, `BOT.yaml` or `CARD.md`. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116) |
 | `GET /policy`, `POST /policy/pending`, `POST /policy/pending/{id}/decline`, `POST /policy/confirm` **K** | Read policy; stage a change; put one away; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). A change that only sets `local_only.<space>` to true holds at once without a signature, and the answer says `inForce: true`. **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, at most 50, and the `folder` body of a folder the owner adds. An item of kind `denial` with the value `null` takes one "Never" back. The edits of one rules file on the disk are one change with up to 20 `lines[]`; `decline` takes `lines[]`, their keys, or puts the whole change away, and needs no signature; its `confirm` also carries the signed `GrantBody` of each new grant beside `authority` |
+| `POST /memory/audience`, `POST /memory/facts` | Who knows a thing: `refs[]` with `to`, which is `bot` with its slug or `all`, or `undo` with an audit id. No signature, since it stays inside one space (R-293). `facts` adds a thing by hand; its text is read as the owner's own words |
 | `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge`. Without `q`, `search` lists what one bot knows, newest first, by day, each thing with its source and who knows it |
 | `GET /entities?space=&q=` | People, organisations and places of one space |
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
@@ -392,7 +386,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /house/remove` **K** | Takes our controller off every device and forgets the house: rows, keys and files |
 | `POST /house/pair` **T** | Adds a device, by the code it bears or another home app shows, or with nothing. The code stands in no table and no log (R-466, SEC-434) |
 | `DELETE /house/devices/{id}` | Takes our controller off a device, or off a bridge by the id of its link, and forgets it |
-| `PATCH /house/parts/{id}`, `PATCH /house/rooms/{id}`, `PATCH /house/groups/{id}` | Name, room, what a plug runs, "leave alone", order; the members of a group. `words?` says what else it changed: a name that no longer means another thing, a plug that needs a signature from now on |
+| `PATCH /house/parts/{id}`, `PATCH /house/rooms/{id}`, `PATCH /house/groups/{id}` | Name, room, what a plug runs, "leave alone", order, a name that no longer means it (`notCalled`, the undo of its line in "What it knows about you"); the members of a group. `words?` says what else it changed: a name that no longer means another thing, a plug that needs a signature from now on |
 | `POST /house/parts/{id}/no-heat` **K** | The owner's own word that what runs there does not heat: the part goes on and off without a signature again. The only way back from `heats` beside removing the device; a `PATCH` cannot do it |
 | `PATCH /house/candidates/{id}` | "Not mine": what was heard under this key is not shown again |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
@@ -1821,6 +1815,44 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `learn.offer` | L27b | One row of the week look for a bot, at three findings; its "No" is a `tombstones` row of 90 days |
 | `ImportRequest.defaultZone?` | L15 | Optional. Left out, the daemon fills the owner's zone (R-514) |
 | `GET /imports/{id}/list`, `POST /imports/{id}/keep` | L15 | The list to tick, and the one tap: `{clientOpId, proposalIds[]}`, each accepted as L12 accepts a memory proposal; a sensitive or contradicting id in it answers `conflict` and keeps none of the call |
+
+### 13.24 The gaps that got a home (R-515 to R-518)
+
+| Name | Lane | What |
+|---|---|---|
+| `registerWikiFeed`, `WikiFeed`, `FeedItem` | L38c | One file for each of `slack`, `telegram`, `text`, `event`; registered only when the lane behind it is merged. `wiki_sources.kind` gains those four and `found`; the row gains `by` |
+| `wiki.<space>` | L38c | Its signed value lists every kind that is read; one offer and one signature for each kind |
+| `readBy: 'model'` on a `Candidate`; the class `read` | L91d | A find from the one reading of R-516. `HeldReason` gains `not_read` |
+| The reading's answer | L91d | `{ kind, quote, day?, amount? }`, closed; kept only when code finds `quote`, `day` and `amount` in the message |
+| `shared/grammar/common-en.json` | L91d | The list of common English words, the same file for the daemon and both apps |
+| `sheet_links`, `sheet_base` | L94 | Content tables: the link of a tracker and a sheet, and each cell's value at the last step |
+| `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`, `source`. No other operation of the tool changes |
+| `SourceKind` `conversation`; `imported_chats` | L15b | Text files of old conversations, and the content table they are stored in; entries of L12's `indexer`, never returned for `purpose: 'auto'` |
+
+### 13.25 Names the next briefs bring (round B, R-519)
+
+Each is added to the schema by its lane, not before.
+
+| Name | Lane | What |
+|---|---|---|
+| `PairingOffer.link` | L35a, L88a | The new Mac's link key and where it can be dialled, inside what `proof` signs (R-519). Enrolment may answer `unreachable` |
+| `notYet` rows `changes` and `imap_labels` of `mail` | L20a, L20b | `label` and `archive` before L20b; labels on an IMAP account |
+| `contacts.same_person` | L21 | internal_write. `a`, `b`. Waits on one `question` card; only the owner's "Yes" joins the two rows |
+| `People.narrow` | L21 | A name with several matches, narrowed by code: the thread, the channel, the last 90 days |
+| The hold `site_rules`; the key `hook.<hook>` made by code | L19b | A watched page that its site closes to programs; a hook's key that nobody types |
+| `file_job.start` and `.status` hold their answer | L50a | Up to 50 seconds, so no request is spent on waiting; `notYet` rows for a kind of L50b, a row that is off, a locked host |
+| `looked[].state` `not_allowed_yet` | L47b | A paired Mac whose switch is off, named once on the card of a search that found too little |
+| `daemon/src/compose/default-style/` | L51a | The look that ships, with no font file |
+| `config.backend: 'dav'`; the descriptor `dav` | L21b | CalDAV and CardDAV with an app-specific password, `signIn: 'key'` (R-520) |
+| `apple.calendar.*`, `apple.contacts.*`; the account kinds `apple_calendar`, `apple_contacts` | L21 | Taken out of the schema and of the tables above in L21's first commit: the Mac's own store is not built (R-520) |
+| `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
+| The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
+| Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |
+| `NoticeCard.opens?`: `{ place, id?, values? }` | L36d, then each lane for its place | What the action `open` of a notice opens, as data that code wrote and no model: `connection_sheet` with the service and the space (L36d), `editor_at` with one rule, limit or grant (L25a), `host_restart` with a time (L85b), `lost_device` with the device (L81b), `card_limits` with the shop and the sum (L83), `vault_item_read` with the item (L84b). An app that does not know a place opens nothing and says so |
+| Helper method `vault.file_text` | L84a | The text of a picture or a file, read with the system's reader; answers text and keeps nothing (R-522) |
+| `POST /secrets/vault` field `sort` | L84a | The body is text as scanned or shared, and the host's `recognise` sorts it into fields before it is sealed (R-522) |
+| View sources `usage`, `health`, `waiting` | L25a | Three more names of the closed list of R-411: money by day, bot and provider under the limits; components with state and next step; what waits by kind and bot, never a body |
+| `shared/grammar/talk.<language>.json` | L26 | The whole messages that set how a device listens and speaks; read by the app, never sent |
 
 ## 14. Installations on one host
 

@@ -1,0 +1,689 @@
+import { stat } from 'node:fs/promises';
+import type { JsonObject, Proof } from '@xinu/proto';
+import type { HomeRepo } from '../../bots/home-repo.ts';
+import { defineFaultPoints, fault, faultAt } from '../../engine/fault.ts';
+import { HealthReports, putNotice } from '../../engine/health.ts';
+import { readAction } from '../../engine/rows.ts';
+import type { ActionPurge, ActionStates } from '../../engine/types.ts';
+import { XinuError } from '../../errors.ts';
+import type { IdPrefix } from '../../ids.ts';
+import type { Logger } from '../../log.ts';
+import type {
+  Clock,
+  EngineControl,
+  ForgetEntry,
+  MemoryLedgerEntry,
+  PlaceItem,
+  PurgeEntry,
+  PurgePlace,
+  Purger,
+  RevocationLedger,
+} from '../../ports.ts';
+import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
+import { STATE, clearState, sharedState } from '../../store/purge.ts';
+import { sentence } from '../../host.ts';
+import { linesGone } from '../forget.ts';
+import { note, noted } from '../ledger.ts';
+import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
+import type { Reader } from '../types.ts';
+import {
+  BLOBS,
+  FOLDERS,
+  HOME,
+  type HomeHit,
+  WHOLE,
+  blobRef,
+  blobsWith,
+  conversations,
+  homeRef,
+  removeBlobs,
+  removeFiles,
+  removeFromHome,
+  searchBlobs,
+  searchFolder,
+  searchHome,
+} from './files.ts';
+import {
+  type Digest,
+  type Others,
+  type RowPlace,
+  filesNamed,
+  removeRows,
+  rowPlaces,
+  rowsOf,
+  searchRows,
+} from './rows.ts';
+import { finderOf } from './texts.ts';
+
+const POINTS = ['record', 'ledger', 'places', 'rows', 'history', 'compact'] as const;
+FAULT: defineFaultPoints('purge', [...POINTS.map((p) => `purge_after_${p}`), 'purge_before_rows_commit']);
+
+const RETRY_MS = 60_000;
+/** Tables whose rows are what the owner knows. Rows elsewhere may be copies of them. */
+const SOURCES: ReadonlySet<string> = new Set(['facts', 'messages', 'actions', 'cards', 'drafts', 'records']);
+/** So many sends of an unknown outcome are named on the card. */
+const SHOWN = 3;
+
+export interface PurgerParts {
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+  newId: (p: IdPrefix) => string;
+  root: string;
+  blobs: () => BlobStore;
+  home: () => HomeRepo;
+  engine: () => EngineControl | null;
+  states: () => ActionStates;
+  actions: () => ActionPurge;
+  others: Omit<Others, 'action'> & { told: (t: Tx, o: { tombstoneId: string; things: number }) => void };
+  revocations: () => RevocationLedger | null;
+}
+/** What a purge of some refs takes, and what else holds the same words. */
+export interface Gathered {
+  named: PlaceItem[];
+  /** Goes with them, whether the owner names it or not. */
+  going: PlaceItem[];
+  elsewhere: (PlaceItem & { place: string })[];
+  match: PurgeMatch;
+  gitObjects: string[];
+}
+/** Beside what every tombstone has: the lines of `home/`, what other places gave, and where the words still stand. */
+interface PurgeMatch extends Match {
+  lines: string[];
+  others: string[];
+  left: string[];
+  keepOldSets?: true;
+}
+/** What the tombstone of an item of the vault has beside its id. */
+const NOTHING: PurgeMatch = { refs: [], keyDigests: [], valueDigests: [], lines: [], others: [], left: [] };
+/** What the card shows (rule 24). */
+export interface PurgeCard {
+  items: (PlaceItem & { goesWith?: true })[];
+  places: (PlaceItem & { place: string })[];
+  clearOnly: string[];
+  notSearched: string[];
+}
+
+/**
+ * Takes things out for good (rules 24 to 27): the rows, what was made from them, the history of `home/` and the bytes on
+ * the disk. The tombstone is written first and holds all that the steps need, so a start goes on where a stop cut it off,
+ * and an older copy of the database gets the same treatment from the line in the ledger.
+ */
+export class DataPurger implements Purger {
+  readonly #p: PurgerParts;
+  readonly #rows: RowPlace[];
+  readonly #given: PurgePlace[] = [];
+  readonly #after: ((t: Tx) => void)[] = [];
+  readonly #health = new HealthReports();
+  #forgets: ((e: ForgetEntry) => Promise<string>) | null = null;
+  #line: Promise<unknown> = Promise.resolve();
+  #timer: { cancel(): void } | null = null;
+  #stopped = false;
+
+  constructor(p: PurgerParts) {
+    this.#p = p;
+    this.#rows = rowPlaces({
+      ...p.others,
+      action: (t, id, tombstoneId) => void p.actions().blank(t, id, tombstoneId),
+    });
+  }
+
+  // -- The places
+
+  place(p: PurgePlace): void {
+    this.#given.push(p);
+  }
+  given(): readonly PurgePlace[] {
+    return this.#given;
+  }
+  /** Runs in a transaction when a purge is done, for what is made from the files of `home/`. */
+  onDone(fn: (t: Tx) => void): void {
+    this.#after.push(fn);
+  }
+  /** Memory's own way to do a forget, or its undo, again. */
+  onForget(fn: (e: ForgetEntry) => Promise<string>): void {
+    this.#forgets = fn;
+  }
+  saw(events: readonly EventRow[]): void {
+    this.#health.saw(events);
+  }
+  /** What the inventory calls content and somebody purges. */
+  names(): string[] {
+    return [
+      ...this.#given.map((p) => p.name),
+      ...this.#rows.map((p) => p.name),
+      // The vectors go with the facts and chunks that they belong to.
+      ...['vectors.v', BLOBS, HOME, STATE, ...FOLDERS.map((f) => f.name), ...WHOLE],
+    ].flatMap((name) => name.split(' '));
+  }
+  /** Those of ours that no other part has taken over. */
+  #mine(): RowPlace[] {
+    const taken = new Set(this.#given.flatMap((p) => p.name.split(' ')));
+    return this.#rows.filter((p) => !p.name.split(' ').some((c) => taken.has(c)));
+  }
+
+  // -- What goes, and what else is there
+
+  async gather(given: readonly string[]): Promise<Gathered> {
+    const { store, blobs, home, root } = this.#p;
+    const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
+    // Waits for the disk, and so lets everything else have its turn.
+    const breath = (): Promise<unknown> => stat(root);
+    const digest = read(digests);
+    const others = new Set<string>();
+    const theirs = new Map<string, PlaceItem>();
+    let refs = [...new Set(given)];
+    for (let size = 0; size !== refs.length;) {
+      size = refs.length;
+      const more = new Set([...refs, ...read((r) => this.#with(r, refs))]);
+      for (const p of this.#given) {
+        const with_ = await p.derived?.(refs);
+        for (const item of with_?.items ?? []) theirs.set(item.ref, item);
+        with_?.digests.forEach((d) => others.add(d));
+      }
+      refs = [...more, ...[...theirs.keys()].filter((x) => !more.has(x))];
+    }
+    const [mine, base, texts] = read((r) => {
+      const rows = this.#mine().flatMap((p) => rowsOf(r, p, refs, digest));
+      return [
+        rows.map((x) => x.item),
+        matchOf(r, refs, { said: false }),
+        rows.flatMap((x) => (x.said === null ? [] : [x.said])),
+      ];
+    });
+    for (const p of this.#given)
+      for (const { item, text } of (await p.read?.(refs)) ?? []) {
+        theirs.set(item.ref, item);
+        texts.push(text);
+      }
+    // What another place says goes with it has no other text than what it shows.
+    texts.push(...[...theirs.values()].map((x) => x.preview));
+
+    const find = finderOf(texts);
+    const found: (PlaceItem & { place: string })[] = [];
+    const add = (place: string, items: readonly PlaceItem[]): void =>
+      void found.push(...items.map((i) => ({ ...i, place })));
+    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
+    for (const p of this.#given)
+      for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
+    const files = await searchBlobs(read, blobs(), find, digest);
+    add(
+      'blobs/',
+      files.flatMap((f) => (f.session ? [] : [f.item])),
+    );
+    for (const f of FOLDERS) add(f.name, await searchFolder(root, f, find, digest));
+    for (const s of sharedState(store())) {
+      const hit = find(s.value);
+      if (hit !== null) add('unsent', [{ ref: s.ref, kind: 'unsent', at: s.at, preview: hit }]);
+    }
+    const lines = await searchHome(
+      home(),
+      texts.flatMap((x) => x.split('\n')),
+      find,
+      digest,
+    );
+    add(
+      'home/',
+      lines.map((h) => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
+    );
+
+    // A session is written again without them, and so are the files that the bots begin with, with their notes here.
+    const notes = found.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
+    const inFiles = read((r) => {
+      const view = home().view(r);
+      const paths = view === null ? [] : linesGone(r, view, refs).map((f) => f.path);
+      return [...paths.map((path) => homeRef(digest, path)), ...notesOf(r, paths, notes)];
+    });
+    refs = [...new Set([...refs, ...files.flatMap((f) => (f.session ? [f.item.ref] : [])), ...inFiles])];
+    const all = new Set(refs);
+    const later = new Set(read((r) => this.#later(r, refs, digest)));
+    const items = [...new Map([...mine, ...theirs.values()].map((i) => [i.ref, i])).values()];
+    const asked = new Set(given);
+    const left = [...new Map(found.map((i) => [i.ref, i])).values()].filter(
+      (i) => !all.has(i.ref) && !later.has(i.ref),
+    );
+    // The owner is shown a message once, and not each copy that goes with it.
+    const sources = left.flatMap((i) => (SOURCES.has(i.place) ? [i.ref] : []));
+    const copies = new Set(
+      read((r) =>
+        sources.length === 0 ? [] : [...this.#with(r, sources), ...this.#later(r, sources, digest)],
+      ),
+    );
+    const goes = lines.filter((h) => all.has(h.ref));
+    return {
+      named: items.filter((i) => asked.has(i.ref)),
+      going: [
+        ...items.filter((i) => !asked.has(i.ref)),
+        ...goes.map((h): PlaceItem => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
+      ],
+      elsewhere: left.filter((i) => SOURCES.has(i.place) || !copies.has(i.ref)),
+      match: {
+        ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
+        ...{ lines: linesOf(goes), others: [...others], left: left.map((i) => i.ref) },
+      },
+      gitObjects: [...new Set(goes.flatMap((h) => h.versions))],
+    };
+  }
+
+  /** Rows of ours that go with these, without the events, which are found when all is known. */
+  #with(r: Reader, refs: readonly string[]): string[] {
+    const ids = JSON.stringify(refs);
+    return this.#mine()
+      .filter((p) => p.goes !== undefined && p.table !== 'events')
+      .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
+      .map((x) => String(x['ref']));
+  }
+  /** Events and files that go with these. */
+  #later(r: Reader, refs: readonly string[], digest: Digest): string[] {
+    const events = this.#rows.find((p) => p.table === 'events');
+    return [
+      ...r
+        .prepare(events?.goes ?? '')
+        .all([JSON.stringify(refs)])
+        .map((x) => String(x['ref'])),
+      ...this.#files(r, refs, digest).map((sha) => blobRef(digest, sha)),
+    ];
+  }
+  #files(r: Reader, refs: readonly string[], digest: Digest): string[] {
+    const ofRows = this.#mine().flatMap((p) =>
+      p.blobs === undefined && p.within === undefined
+        ? []
+        : rowsOf(r, p, refs, digest).flatMap(({ row }) => filesNamed(p, row)),
+    );
+    return blobsWith(r, refs, ofRows);
+  }
+
+  async card(refs: readonly string[]): Promise<PurgeCard> {
+    const g = await this.gather(refs);
+    return {
+      items: [...g.named, ...g.going.map((i) => ({ ...i, goesWith: true as const }))],
+      places: g.elsewhere,
+      clearOnly: [...WHOLE, ...this.#given.filter((p) => p.clearOnly === true).map((p) => p.name)],
+      notSearched: ['binary_files', 'short_values', 'sent_copies', 'sent_folder', 'provider_logs'],
+    };
+  }
+
+  // -- The steps
+
+  /** Step 1, in the caller's transaction. `resume` does the rest, and a start does when a stop came between. */
+  record(
+    t: Tx,
+    g: Gathered,
+    o: { keepOldSets?: boolean; as?: { id: string; at: number; from: PurgeEntry } } = {},
+  ): string {
+    const { clock, newId, states } = this.#p;
+    const id = o.as?.id ?? newId('tmb');
+    const old = o.as === undefined ? null : partsOf(o.as.from);
+    const match: PurgeMatch = {
+      refs: both(g.match.refs, o.as?.from.refs),
+      keyDigests: both(g.match.keyDigests, old?.keyDigests),
+      valueDigests: both(g.match.valueDigests, old?.valueDigests),
+      lines: both(g.match.lines, old?.lines),
+      others: both(g.match.others, old?.others),
+      left: g.match.left,
+      ...(o.keepOldSets === true || o.as?.from.keepOldSets === true ? { keepOldSets: true } : {}),
+    };
+    putTombstone(t, {
+      ...{ id, kind: 'item', match, reason: '', mode: 'purge', at: o.as?.at ?? clock.now() },
+      gitObjects: both(g.gitObjects, o.as?.from.gitObjects),
+    });
+    for (const ref of match.refs) {
+      if (
+        !ref.startsWith('act_') ||
+        t.prepare('SELECT 1 AS n FROM actions WHERE id = ?').get([ref]) === undefined
+      )
+        continue;
+      const { state } = readAction(t, ref);
+      if (state === 'proposed' || state === 'approved') states().supersede(t, ref, 'purged');
+    }
+    this.#note(t, 'purge', id);
+    // The line is in the ledger already.
+    if (o.as !== undefined) this.#note(t, 'purge_ledger', id, '0');
+    return id;
+  }
+
+  /** Records and begins, for the owner's route. */
+  begin(t: Tx, g: Gathered, keepOldSets: boolean): string {
+    if (g.named.length === 0) throw new XinuError('not_found', 'none of these is here');
+    return this.record(t, g, { keepOldSets });
+  }
+
+  /** Ends when the ledger holds the line. What follows goes on by itself. */
+  async written(tombstoneId: string): Promise<void> {
+    const done = this.resume();
+    await Promise.race([done, this.#inLedger(tombstoneId)]);
+    if (!this.#has('purge_ledger', tombstoneId))
+      throw new XinuError('tool_failed', 'the purge waits until it can be written down');
+  }
+  readonly #waiting = new Map<string, () => void>();
+  #inLedger(id: string): Promise<void> {
+    return new Promise((go) => this.#waiting.set(id, go));
+  }
+
+  /** Does what is left of every purge, one after another. It never throws: what fails is tried again. */
+  resume(): Promise<void> {
+    const done = this.#line.then(async () => {
+      for (const id of this.#open()) {
+        if (this.#stopped) return;
+        try {
+          await this.#run(id);
+          this.#report(null);
+        } catch (e) {
+          this.#p.log().error('purge.waits', e, { tombstone: id });
+          this.#report(`A purge is not finished and is tried again: ${sentence(e)}`);
+          this.#timer?.cancel();
+          this.#timer = this.#p.clock.setTimer(RETRY_MS, () => void this.resume());
+          return;
+        } finally {
+          this.#waiting.get(id)?.();
+          this.#waiting.delete(id);
+        }
+      }
+    });
+    this.#line = done.catch(() => undefined);
+    return done;
+  }
+  idle(): Promise<unknown> {
+    return this.#line;
+  }
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    this.#timer?.cancel();
+    await this.#line;
+  }
+
+  async #run(id: string): Promise<{ unresolved: string[] }> {
+    const { store, home, clock, blobs } = this.#p;
+    FAULT: await faultAt('purge_after_record');
+    if (!this.#has('purge_ledger', id)) {
+      const n = (await this.#p.revocations()?.append(this.#entry(id))) ?? 0;
+      store().tx((t) => this.#note(t, 'purge_ledger', id, String(n)));
+    }
+    this.#waiting.get(id)?.();
+    FAULT: await faultAt('purge_after_ledger');
+    if (!this.#has('purge_rows', id)) await this.#removeAll(id);
+    FAULT: await faultAt('purge_after_rows');
+    const { match, objects } = this.#read(id);
+    const digest = store().readTx(digests);
+    const inHome = objects.length > 0 || match.refs.some((x) => /^(?:home|path):/.test(x));
+    if (!this.#has('purge_history', id)) {
+      const noted = (t: Tx): void => this.#note(t, 'purge_history', id);
+      if (inHome && store().readTx((r) => home().view(r)) !== null)
+        await removeFromHome(home(), { refs: match.refs, objects, lines: match.lines, digest }, (t, r) => {
+          const put = t.prepare(
+            'INSERT INTO commit_map (old_commit, new_commit, tombstone_id, created_at) VALUES (?, ?, ?, ?)',
+          );
+          for (const c of r.map) put.run([c.oldCommit, c.newCommit, id, clock.now()]);
+          noted(t);
+        });
+      else store().tx(noted);
+    }
+    FAULT: await faultAt('purge_after_history');
+    const unresolved = this.#unresolved(match.refs);
+    if (this.#has('purge_done', id)) return { unresolved };
+    store().tx((t) => {
+      // A vector whose row is gone says as much as the row did.
+      t.prepare(
+        'DELETE FROM vectors WHERE item NOT IN (SELECT id FROM facts) AND item NOT IN (SELECT id FROM chunks)',
+      ).run();
+      for (const fn of this.#after) fn(t);
+    });
+    // A stop may have come between the rows and their files.
+    blobs().dropOrphans();
+    store().compact();
+    FAULT: await faultAt('purge_after_compact');
+    const left = this.#stillThere(match);
+    store().tx((t) => {
+      putNotice(t, { code: 'purge_done', text: said(match, left, unresolved) });
+      this.#note(t, 'purge_done', id);
+    });
+    return { unresolved };
+  }
+
+  /** Step 3 and the files of step 4: the places of others first, then all of ours in one transaction. */
+  async #removeAll(id: string): Promise<void> {
+    const { store, blobs, engine, root, clock } = this.#p;
+    const { match } = this.#read(id);
+    for (const threadId of store().readTx((r) => conversations(r, match.refs).map((c) => c.threadId)))
+      for (const run of store().readTx((r) =>
+        r
+          .prepare(
+            "SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')",
+          )
+          .all([threadId]),
+      ))
+        engine()?.cancel(String(run['id']), 'purge');
+    for (const p of this.#given) await p.remove(match.refs, id, [...match.others, ...asDigests(match)]);
+    const digest = store().readTx(digests);
+    for (const f of FOLDERS) removeFiles(root, f, match.refs, digest);
+    FAULT: await faultAt('purge_after_places');
+    store().tx((t) => {
+      // What has come to it since the tombstone was written.
+      let refs = match.refs;
+      for (let size = 0; size !== refs.length;) {
+        size = refs.length;
+        refs = [...new Set([...refs, ...this.#with(t, refs)])];
+      }
+      t.prepare('UPDATE tombstones SET match = ? WHERE id = ?').run([JSON.stringify({ ...match, refs }), id]);
+      const files = new Set([
+        ...refs.filter((x) => x.startsWith('blob:')),
+        ...this.#files(t, refs, digest).map((sha) => blobRef(digest, sha)),
+      ]);
+      const about = { tombstoneId: id, now: clock.now(), digest };
+      for (const p of this.#mine()) if (p.table !== 'events') removeRows(t, p, { ...about, refs });
+      removeBlobs(t, blobs(), (sha) => files.has(blobRef(digest, sha)), id);
+      // The last ones, as each change before may have written one more.
+      const events = this.#rows.filter((p) => p.table === 'events');
+      const seqs = [...new Set([...refs, ...this.#later(t, refs, digest)])].filter((x) =>
+        x.startsWith('evt:'),
+      );
+      for (const p of events) removeRows(t, p, { ...about, refs: seqs });
+      this.#withoutTarget(t, refs);
+      clearState(t, refs);
+      const proof = this.#p.revocations()?.proof(id) as Proof | undefined;
+      t.append({
+        type: 'purge.applied',
+        payload: {
+          ...{ n: this.#number(t, id), tombstoneId: id, refs },
+          seqs: seqs.map((x) => Number(x.slice('evt:'.length))).sort((a, b) => a - b),
+          ...(proof === undefined ? {} : { proof }),
+        },
+      });
+      this.#p.others.told(t, { tombstoneId: id, things: refs.length });
+      this.#note(t, 'purge_rows', id);
+      FAULT: fault('purge_before_rows_commit');
+    });
+  }
+
+  /** Cards of other actions say where one went that goes (S4). */
+  #withoutTarget(t: Tx, refs: readonly string[]): void {
+    const gone = new Set(refs);
+    const cards = t
+      .prepare(
+        `SELECT c.id, c.body FROM cards c WHERE EXISTS (SELECT 1 FROM json_each(c.body, '$.earlier') e
+           WHERE e.value ->> 'id' IN (SELECT value FROM json_each(?)))`,
+      )
+      .all([JSON.stringify(refs)]);
+    for (const c of cards) {
+      const body = JSON.parse(String(c['body'])) as JsonObject & { earlier: { id: string; to?: string }[] };
+      if (!body.earlier.some((e) => gone.has(e.id) && e.to !== undefined)) continue;
+      const earlier = body.earlier.map((e) =>
+        gone.has(e.id) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'to')) : e,
+      );
+      t.updateCard(String(c['id']), { body: { ...body, earlier } as never });
+    }
+  }
+
+  // -- What stands in the tombstone
+
+  #read(id: string): { match: PurgeMatch; objects: string[]; at: number } {
+    const row = this.#p
+      .store()
+      .readTx((r) =>
+        r.prepare('SELECT match, git_objects, created_at FROM tombstones WHERE id = ?').get([id]),
+      );
+    if (row === undefined) throw new XinuError('not_found', 'no such purge');
+    const { item, ...match } = JSON.parse(String(row['match'])) as PurgeMatch & { item?: string };
+    return {
+      match: item === undefined ? match : { ...NOTHING, refs: [item] },
+      objects: JSON.parse(String(row['git_objects'] ?? '[]')) as string[],
+      at: Number(row['created_at']),
+    };
+  }
+  #entry(id: string): PurgeEntry {
+    const { match, objects, at } = this.#read(id);
+    return {
+      ...{ v: 1, kind: 'purge', tombstoneId: id, at, refs: match.refs },
+      ...{ digests: [...asDigests(match), ...match.others], gitObjects: objects },
+      keepOldSets: match.keepOldSets === true,
+    };
+  }
+  #number(r: Reader, id: string): number {
+    return Number(
+      r.prepare("SELECT after FROM memory_audit WHERE op = 'purge_ledger' AND target = ?").get([id])?.[
+        'after'
+      ],
+    );
+  }
+  #open(): string[] {
+    return this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          // "Don't keep that" of the vault is done in the transaction that writes its tombstone.
+          `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind <> 'vault_item' AND NOT EXISTS (
+             SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id) ORDER BY created_at, id`,
+        )
+        .all()
+        .map((x) => String(x['id'])),
+    );
+  }
+  #has(op: string, id: string): boolean {
+    return this.#p.store().readTx((r) => noted(r, op, id));
+  }
+  #note(t: Tx, op: string, target: string, after?: string): void {
+    note(t, { op, target, origin: 'owner', ...(after === undefined ? {} : { after }) }, this.#p.clock.now());
+  }
+  #report(why: string | null): void {
+    const state = why === null ? 'ok' : 'degraded';
+    if (!this.#health.is('purge', state))
+      this.#p.store().tx((t) => this.#health.report(t, 'purge', state, why ?? undefined));
+  }
+  /** Sends whose outcome nobody knows: with the text gone only the owner can say what came of them. */
+  #unresolved(refs: readonly string[]): string[] {
+    return this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM actions WHERE state IN ('dispatched', 'unconfirmed')
+             AND id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+        )
+        .all([JSON.stringify(refs)])
+        .map((x) => String(x['id'])),
+    );
+  }
+  /** Of the places that the owner left as they are, those that still have a row. */
+  #stillThere(match: PurgeMatch): string[] {
+    const digest = this.#p.store().readTx(digests);
+    const rows = this.#p
+      .store()
+      .readTx((r) => this.#mine().flatMap((p) => rowsOf(r, p, match.left, digest).map((x) => x.item.ref)));
+    const seen = new Set(rows);
+    const byRow = (ref: string): boolean => this.#mine().some((p) => ref.startsWith(p.ids));
+    return match.left.filter((ref) => seen.has(ref) || !byRow(ref));
+  }
+
+  // -- The ledger
+
+  entries(): (PurgeEntry | ForgetEntry)[] {
+    const rows = this.#p
+      .store()
+      .readTx((r) =>
+        r.prepare('SELECT id, mode, match, created_at FROM tombstones ORDER BY created_at, id').all(),
+      );
+    return rows.map((x) => {
+      const [tombstoneId, at] = [String(x['id']), Number(x['created_at'])];
+      if (x['mode'] === 'purge') return this.#entry(tombstoneId);
+      const { refs } = JSON.parse(String(x['match'])) as Match;
+      return { v: 1, kind: 'forget', tombstoneId, at, refs };
+    });
+  }
+
+  async reapply(
+    e: MemoryLedgerEntry | { refs: string[] },
+  ): Promise<{ tombstoneId: string; remaining: string[]; unresolved: string[] }> {
+    if ('kind' in e && e.kind === 'service_delete') {
+      for (const p of this.#given) await p.dropDeleted?.(e);
+      return { tombstoneId: e.id, remaining: [], unresolved: [] };
+    }
+    if ('kind' in e && e.kind !== 'purge') {
+      if (this.#forgets === null) throw new XinuError('unsupported', 'nobody here can forget');
+      return { tombstoneId: await this.#forgets(e), remaining: [], unresolved: [] };
+    }
+    const from = 'kind' in e ? e : undefined;
+    const there =
+      from !== undefined &&
+      this.#p
+        .store()
+        .readTx((r) => r.prepare('SELECT 1 AS n FROM tombstones WHERE id = ?').get([from.tombstoneId])) !==
+        undefined;
+    const g = there ? null : await this.gather(e.refs);
+    const id =
+      g === null
+        ? (from?.tombstoneId ?? '')
+        : this.#p
+            .store()
+            .tx((t) =>
+              this.record(
+                t,
+                g,
+                from === undefined ? {} : { as: { id: from.tombstoneId, at: from.at, from } },
+              ),
+            );
+    await this.#run(id);
+    const { match } = this.#read(id);
+    return {
+      tombstoneId: id,
+      remaining: match.left.filter((ref) => /^(?:home|path|file|blob):/.test(ref)),
+      unresolved: this.#unresolved(match.refs),
+    };
+  }
+}
+
+/** Those of the named chunks that were read from these files. */
+const notesOf = (r: Reader, paths: readonly string[], ids: readonly string[]): string[] =>
+  r
+    .prepare(
+      `SELECT id FROM chunks WHERE kind IN ('note', 'journal') AND path IN (SELECT value FROM json_each(?))
+         AND id IN (SELECT value FROM json_each(?))`,
+    )
+    .all([JSON.stringify(paths), JSON.stringify(ids)])
+    .map((x) => String(x['id']));
+const linesOf = (hits: readonly HomeHit[]): string[] => [...new Set(hits.flatMap((h) => h.lines))];
+const both = (a: readonly string[], b: readonly string[] = []): string[] => [...new Set([...a, ...b])];
+
+/** The digests of memory itself, as the ledger has them beside those of other places. */
+const asDigests = (m: PurgeMatch): string[] => [
+  ...m.keyDigests.map((d) => `key:${d}`),
+  ...m.valueDigests.map((d) => `value:${d}`),
+  ...m.lines.map((d) => `line:${d}`),
+];
+function partsOf(e: PurgeEntry): Pick<PurgeMatch, 'keyDigests' | 'valueDigests' | 'lines' | 'others'> {
+  const of = (kind: string): string[] =>
+    e.digests.flatMap((d) => (d.startsWith(`${kind}:`) ? [d.slice(kind.length + 1)] : []));
+  return {
+    ...{ keyDigests: of('key'), valueDigests: of('value'), lines: of('line') },
+    others: e.digests.filter((d) => !/^(?:key|value|line):[0-9a-f]+$/.test(d)),
+  };
+}
+
+/** The card at the end. It says what a purge cannot reach, and never that all is gone (S2). */
+function said(match: PurgeMatch, left: readonly string[], unresolved: readonly string[]): string {
+  const more =
+    left.length === 0 ? '' : ' The same words still stand in the places that you left as they are.';
+  const open =
+    unresolved.length === 0
+      ? ''
+      : ` Nobody knows whether ${count(unresolved.length, 'message')} went out: ${unresolved.slice(0, SHOWN).join(', ')}. With the text gone, only you can say.`;
+  const sets = match.keepOldSets === true ? ' You kept the older backups, and they still hold it.' : '';
+  return `Purged from this Mac.${more}${open} Copies that were sent, and what providers keep, stay where they are.${sets}`;
+}
+const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
