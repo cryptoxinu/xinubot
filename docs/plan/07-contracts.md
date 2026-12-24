@@ -1204,6 +1204,34 @@ interface ComputerSource {
 interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
 ```
 
+### 13.15 L17 and L60, a bot's own computer (R-220 to R-226)
+
+Two sources fill `ComputerSource`: `browser`, registered by L17, with the ids `cmp_browser_<space>`; and `mac`,
+registered by L60b, with the ids `cmp_mac_<space>`. The Linux container of L31 is no computer and is on no list. The
+life of a bot's Mac (its checks, start and stop, copies) is the interface `OwnMac` in the brief of L60; no other lane
+calls it.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L60a | helper namespace | `vm` | `precheck(space, op)`, `start(space, by)`, `stop(space, force?)`, `status`, `copy(space, name)`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
+| L60a | routes | `GET /computers/{id}/copies`; `POST /computers/{id}/copies` | The copies of a bot's Mac, each with name, time and run; `{name}` takes one under a name of the owner's, two at most. Going back has no route |
+| L60a | error | `host_busy` | The host has no room for a bot's Mac now. Retryable; nothing was started |
+| L60a | settings | `mac:<space>:enabled`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`; the second holds the date and the sentence of Apple's terms that was shown |
+| L60a | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
+| L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/` |
+| L60b | helper namespace | `vm`, more | The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
+| L60b | device role | `vm` | The helper inside a guest: a device of the kind `node`, paired by the host over the guest's link. It offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| The browser on a shared host | picture scale 1; at most 3 tabs and one open Chrome for a person; closed 2 minutes after its last use, never while the owner looks or holds control; known advertising hosts blocked, with a switch for each site | L17. They replace "Tabs per run; tabs in total" and the 10 minutes after the last lease |
+| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 60 GB | L60a |
+| A bot's Mac: start and stop | starts only at normal memory pressure, with available memory of its size plus 6 GB and 30 GB of free disk (90 GB to create), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy`, tried again every 60 seconds for 30 minutes; hello within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
+| A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
+| A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or

@@ -69,6 +69,9 @@ no automatic login and other workloads under another account. Where an entry say
 | D60 | File jobs by library, checked before they leave; a vendor's app by the owner's hand | owner's instruction; audited |
 | D61 | Apple Passwords through the system's own doors; a kept login on asking, or for what the owner asks or schedules | owner's instruction; audited |
 | D62 | One interface for the view; one holder with a counter; a take is one Face ID | owner's instruction; audited |
+| D70 | A bot's computer: the browser first, then a Mac of its own | measured on the host |
+| D71 | The guest is run by our own code, sees the web only through the proxy, and is driven from inside | measured on the host |
+| D72 | Two guests on a Mac are counted for everybody, and a hosted person gets none | the licence text |
 | D80 | One owner for each installation; a second person gets an installation, never a place in a daemon | new |
 | D81 | The boundary of a hosted installation is the account and volume of D90, with a size limit | new |
 | D82 | A hosted person reaches one port of one shared machine, from a private network of their own | new |
@@ -772,6 +775,11 @@ data, hold a baseline, and change one thing at a time.
 second is a Linux container. The third is a macOS virtual machine, built only if the host has the disk and memory and
 its network traffic can be filtered. The second and the third are each opened only when a real task has failed without
 them (R-126).
+
+**Amended by D70 (R-220 to R-226).** The third layer is no longer optional and no longer part of lane L31. It is the
+bot's Mac, lane L60, built in Phases 5 and 6 after spike E11, because the owner asked for a computer to open, watch and take
+over. The conditions stand: without filtered traffic or without the memory there is no guest, and a missing guest is
+never replaced by the host. The container stays as decided here.
 
 Untrusted code runs only in the container tier. Code is untrusted when it comes from a file labelled untrusted or is a
 third-party build the owner has not approved. Until lane L31 delivers the container tier, such code is refused as
@@ -1769,6 +1777,151 @@ a challenge and nothing more. Nothing is promised about what the system itself m
 
 **Revisit when.** E16 shows that pictures over the socket cannot give a usable view, or a second kind of computer
 cannot fill the interface.
+
+## D70. A bot's computer: the browser first, then a Mac of its own
+
+**Decision (R-220 to R-222).** A bot's computer is what fills `ComputerSource` (R-197). Two kinds are built, in this
+order. **The browser** (Phase 4, in L17): for each space the real Chrome on the host, whose picture comes from Chrome
+itself and whose input goes back down the same pipe. **The bot's Mac** (lane L60, Phases 5 and 6): one macOS guest under
+Apple's Virtualization framework, run by a small program of our own inside Xinu Host, started when a task or the owner
+asks and shut down when idle. A Mac that the owner gives to the bot entirely is a node of L30, whose screen joins
+the view when that lane settles how, and is the way out where a guest does not fit. A Linux desktop is not built as a computer
+to watch. The Linux container of L31 stays what it was: the place for untrusted code, with no screen.
+
+**What a Mac of its own gives that nothing else does.** Mac apps that work with nobody at the Mac and the host locked;
+a whole desktop to watch, not one page; a place to open a file that may be hostile without it touching the host's
+account; a state to go back to when something breaks. The browser gives none of these four.
+
+**The twelve tasks** against which every choice was judged, and how each goes on the chosen design:
+
+| # | Task | On the chosen design |
+|---|---|---|
+| 1 | A long web form with a CAPTCHA | Browser. The run waits, the owner opens the computer, solves it, hands back (D15, R-199) |
+| 2 | A site that wants a sign-in with a second factor | Browser. The owner signs in by hand once; the session stays in that space's profile |
+| 3 | Download a spreadsheet, change it, send it back | Browser for the two ends, the document library for the change (lanes of R-193). The owner sees the page, not the sheet being edited |
+| 4 | Fill, merge and export a PDF | The document library. No computer is needed |
+| 5 | A job only a Mac app's window can do | The bot's Mac, if the app is sold outside the App Store; else the owner's own Mac as a node, attended (R-191) |
+| 6 | Something tied to an Apple Account: an App Store app, a rented film | Not in a guest (Apple's page of 2025-03-18). A second Mac, or the owner |
+| 7 | Two bots at once, one in Work and one in Personal | Two browsers, one for each space. The Mac serves one space |
+| 8 | Three hours overnight on a locked, busy host | Browser: yes. The Mac: yes while the host's memory allows; it never starts into memory pressure |
+| 9 | Open it from the phone on mobile data, take over, hand back | Both kinds, through the one view (R-198, R-199) |
+| 10 | A page or a file that attacks the computer | Browser: Chrome's own sandbox, then the installation's account. The Mac: the attack stays inside the guest, which holds no key and reaches only the proxy |
+| 11 | It breaks, or a risky step is ahead | Browser: clear the profile, sign-ins are lost. The Mac: a copy taken before each run and "Reset" to the state after set-up |
+| 12 | A friend's bot on the same host | A browser of its own in its own installation (R-224). No guest for it |
+
+**What was compared.** M: measured on the host on 2026-12-23, screen locked, lid closed, load 4 to 16, memory pressure
+normal, from a remote session. A: stated by Apple or the maker. E: an estimate. Raw readings are with the owner (R-092).
+
+| | 1. macOS guest | 2. Linux desktop in a light VM | 3. Container with a screen | 4. Chrome on the host | 5. Second session on the host | 6. A second Mac |
+|---|---|---|---|---|---|---|
+| Host locked | Runs (M) | Runs (M) | As 2 | Paints only with three flags (M) | Not offered by public means | Its own session |
+| Memory, awake | 9.4 GB for an 8 GB guest, 5.7 GB for a 4 GB one (M) | 2.9 GB with a browser, for 2 GB (M) | As 2 | 0.9 GB for one instance with one tab (M) | none | none on the host |
+| Memory, idle | 0 when shut down | 0 when stopped | 0 | 0 | none | none |
+| Disk | 29 GB installed, 50 GB at most (M); 15 to 20 GB once for Apple's image (E) | 5.3 GB (M) | As 2 | 6 GB a profile at most | none | none |
+| Cold start | 14 s to a desktop, 23 s with 4 GB (M) | 5 s, browser 3 s more (M) | As 2 | 0.9 s, 5 s the first time (M) | none | always on |
+| Saved state | Failed from a remote session, "permission denied" (M) | The tool refuses (M) | none | not needed | none | not needed |
+| Idle load | 1 to 4 percent of a core (M) | 1 percent (M) | As 2 | 0.1 percent (M) | none | none |
+| Picture and input | In the guest: Screen Sharing answers; a screen grab needs a grant a person clicks (M). From the host: a view in a window, no call for frames (SDK headers) | An X server in the guest | As 2 | Chrome's screencast and input: 100 frames a second, 15 ms from click to picture (M) | none | The same helper as a node |
+| Graphics | Metal through a virtual device (A) | None: no WebGL context, 28 to 74 percent of a core for one animation (M) | As 2 | The Mac's own | none | Its own |
+| Mac apps | Yes, but none from the App Store (A) | No | No | No | Yes | Yes, all |
+| Apple Account | iCloud and Messages can work; no App Store, films, music, Wallet, Find My (A) | No | No | Not used | The account's own | Works |
+| How sites see it | A Mac whose graphics name says "virtual" (E) | An unusual Linux with no graphics: more challenges, some pages fail (E) | As 2 | The same Chrome, Mac and line as a person: fewest challenges (E) | none | As a person's Mac |
+| If a page attacks it | Stays in the guest. With the default network a guest reached the host and the internet directly (M), so the network is ours (D71) | Stays in the guest | As 2 | Chrome's sandbox, then the account | The account | That Mac |
+| Reset and copies | Copy of the disk in under 2 s (E), reset to it | Rebuild | Thrown away each time | Clear the profile | none | Hard |
+| How many | 2 on one Mac, by the framework and the licence | No fixed limit (A) | No fixed limit | 1 for each space | 1 at a time (A) | 1 |
+| Upkeep | Apple's updates inside it, by the owner | A distribution to patch and an image to rebuild | As 2 | Chrome updates itself | none | A Mac |
+| Effort | L | M to L | M | S, inside L17 | not possible | S after L60 |
+
+**Rejected.**
+
+- **A macOS guest as the first and only computer.** It needs lane L29 for the bot's hands, so it cannot come before
+  Phase 6. Awake it holds 9.4 GB, on a host whose other work was seen to fill most of the memory. Nine of the twelve
+  tasks need only a browser. The owner would wait longest for the heaviest part.
+- **A Linux desktop, in a virtual machine or in the container tier.** It runs no Mac app. It costs three times the
+  memory of Chrome on the host for the same page, draws without the graphics chip, and is the kind of machine sites
+  challenge most, and no disguise is allowed (D15). What it adds, separation, the Mac guest adds too. On a Mac a
+  container is the same light virtual machine, so option 3 is option 2 without lasting sign-ins.
+- **Only the browser, for good.** No Mac app, no desktop, no place for a hostile file, nothing to go back to.
+- **A second session or a virtual display on the host.** macOS starts one only for a person who connects with Screen
+  Sharing from another Mac, one at a time, after a setting is switched on. No public call starts one, and the display
+  call that would is private. The installation's own account (R-260) is already the session Chrome and the guest run in.
+- **A second small Mac as the first answer.** It is the best Mac there is for a bot and costs no memory on the host. It
+  also costs money and a place on a desk, which is the owner's choice and not a default. It stays the way out.
+- **The owner's own Mac as the bot's computer.** It is the owner's. A bot works there only while the owner allows it
+  (R-191), and it is not on the list of a bot's computers.
+
+**If the host's memory decides.** The guest's size follows the host: under 24 GB no guest is offered; from 24 GB a guest
+of 4 GB and 2 cores; from 32 GB one of 8 GB and 4 cores; from 64 GB two may be awake at once. On a host of 48 GB that
+is shared with other work, one guest of 8 GB starts only while the memory pressure is normal.
+
+**Weak.** Every figure was taken from a remote session, not from the session the app will run in, and with a ready-made
+image, not our own. Saving a guest's state failed there. No picture of a guest reached a phone. Spike E11 repeats all of
+it in the right session and decides the points of D71. If E11 fails on the picture or on the network, the bot's Mac is
+not built and the owner is told which Mac to buy.
+
+**Revisit when.** E11 fails; Apple lifts the limit of two guests or opens the App Store in a guest; the host changes.
+
+## D71. The guest is run by our own code, sees the web only through the proxy, and is driven from inside
+
+**Decision (R-222, R-223).** Xinu Host carries a small program, `xinu-vm`, that uses Apple's Virtualization framework
+directly. The guest has no network card that leads anywhere but to the daemon's filtering proxy. Its picture and its
+input come from the guest's own side, through the same helper that serves a node, unless E11 shows a better public way.
+
+**What was found** (SDK headers of the framework for macOS 27 and the macOS 27.3 licence, read 2026-12-23; the tools'
+own pages the same day).
+
+- The framework needs one entitlement that a Developer ID build may carry; a widely used tool ships it that way (M).
+  Its network of our own shape (`vmnet`) needs a second entitlement that Apple grants case by case.
+- From macOS 27 the framework creates the guest's first account by itself (`VZMacGuestProvisioningOptions`), which was
+  the one step that tools did by clicking through the set-up screens.
+- A guest's picture has one public outlet on the host, `VZVirtualMachineView`, a view in a window. There is no call
+  that hands out frames. The server that tools use for a picture of the guest is a private part of the framework.
+- A save file "is protected by an encryption key that is tied to the host" and restores only there.
+- **Lume** (MIT, notarised, 18 releases in five months, usage reports on by default, a control port of its own). **Tart**
+  is under a source-available licence, which D32 does not allow in the product. **VirtualBuddy** (BSD) and **UTM**
+  (Apache-2.0) are apps for a person.
+
+**Rejected.**
+
+- **Lume behind an interface,** the default until now. A second signing identity to pin, a release every nine days to
+  follow, reports to switch off, a port to close, and its picture rests on the private server. Our own code is a few
+  hundred lines on calls that Apple documents.
+- **The framework's ordinary shared network.** Measured: the guest reached the internet without the proxy and the
+  host's own services on the gateway address. SEC-075 forbids both.
+- **Proxy settings inside the guest as the only guard.** Whatever takes over the guest removes them.
+- **A picture through the private server,** or through any call Apple does not document.
+- **Shared folders, a shared clipboard or sound.** Each is a path between the guest and the host's account.
+
+**Weak.** Which public channel carries bytes between the host and a guest that has no network card, and which of the
+three ways to a picture holds for weeks without a prompt, are not known. E11 answers both, in a fixed order of
+preference (lane L60).
+
+**Revisit when.** Apple documents a call for a guest's frames, or grants the network entitlement to this app.
+
+## D72. Two guests on a Mac are counted for everybody, and a hosted person gets none
+
+**Decision (R-224).** Every computer belongs to one installation (R-260) and lives in its account and on its volume.
+Only the installation of the Mac's owner may create a macOS guest: one, or two on a host of 64 GB or more. An
+installation the owner hosts for another person has the browser as its computer, and a Mac of that person's own as a
+node if they want Mac apps.
+
+**Why.** The licence of macOS 27.3, section 2B(iii), allows "up to two (2) additional copies or instances" on each Mac
+"you own or control", for "personal, non-commercial use" among other purposes, and says the grant "does not permit you
+to use the virtualized copies or instances ... in connection with service bureau, time-sharing, terminal sharing, relay
+service or other similar types of services". The framework refuses a third running macOS guest on one Mac whoever
+starts it (Apple's engineers, developer forum). Two spaces of the owner already use both. A guest that another person
+watches and drives from afar is close enough to the excluded uses that the plan does not build on it.
+
+**Rejected.**
+
+- **One guest for each person.** It reads the licence in the way most convenient to us, and leaves the owner one
+  space.
+- **A Linux desktop for the hosted person.** D70 gives the reasons against it for anybody.
+- **One guest shared by two spaces or two persons.** Sign-ins, files and the picture of one would lie open to the other.
+
+**Weak.** This is a reading of a licence, and the owner decides (L60 asks once, with the sentence quoted above).
+
+**Revisit when.** Apple's terms change, or the owner has Apple's word in writing.
 
 ## D95. What a remembered thing is decides who knows it
 

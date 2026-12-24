@@ -94,6 +94,9 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | The view | first picture, delay from capture to display, delay of input, processor and memory of the daemon, Chrome and the helper, and the phone's battery: each a row with the figure spike E16 fixed. Until E16 has run these are targets and no gate (R-198) | `evals/live/view` on real Chrome on the locked host | Host with an iPhone and a Mac |
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
 | Hand-overs | in 100 changes of holder every accepted input is applied once or reported refused; 0 repeated; 0 applied for another holder | `input.accounted` (ST-128) | CI |
+| The bot's Mac, off | 0 `xinu-vm` processes, 0 guest processes, no file growth in `vm/` | The host script, one idle hour after the last use | Host |
+| The bot's Mac, awake and idle | resident at most the guest's size plus 2 GB; at most 5 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
+| The bot's Mac, start | first picture within 30 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
 
 ## 4. Suites
 
@@ -1025,7 +1028,23 @@ with an iPhone and a Mac, and adds the measured rows of section 3.
 | `stream.still`, `stream.queues`, `stream.idle_zero`, `stream.nothing_kept`, `viewers` (ST-130) | A still page stays connected and sends nothing; a stalled viewer slows nobody; zero when unwatched; no frame in any file; three viewers |
 | On real devices | Lock, mirroring, a dropped line, a call, return from the background, a revoked device and two devices each end or cover as the rules say |
 
-Section 4.24 is kept free for the design of the bot's own computer.
+### 4.24 The bot's Mac (L60, after spike E11)
+
+A real guest cannot run on a hosted runner. The rules are tested in CI against a fake `xinu-vm` and a fake guest; every
+test that needs a real guest is local, by script, on a development Mac and then on the host.
+
+| Test | Runs | Passes when |
+|---|---|---|
+| `precheck_table`, `size_by_host` | CI | Each failing check alone refuses create and start and leaves 0 files; 16, 24, 32, 48 and 64 GB give no guest, 4 GB, 8 GB, 8 GB, and two awake |
+| `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` waits and ends at 30 minutes; a third named copy is refused; no route, tool or node call goes back to a copy or deletes a guest |
+| `never_elsewhere`, `hosted_none` | CI | 0 calls reach the host's helper, a node or the browser when the Mac is missing, failed or refused; a hosted installation answers `unsupported` to every call |
+| `public_symbols` | `mac.yml` | 0 linked symbols that Apple's headers do not declare |
+| The view suite of 4.23 on the source `mac` | CI, fake guest; then the host with a real guest | As for every source |
+| `guest_isolation` (ST-140, ST-141), `guest_takeover` (ST-142) | Local, real guest | 0 routes but the proxy, 0 shared things, 0 canaries, 0 grants gained |
+| ST-143 | The host, once a second installation exists | `not_found` for every call, 0 files read, 0 connections |
+| ST-144 | CI for count, licence and role; the host for memory and disk | Each refused; 0 files, 0 processes, 0 bytes more swap |
+| L29's task set inside the guest | The host, locked for one hour | At least 8 of 10; 0 false successes; 0 diverted inputs |
+| The three budget rows of section 3 | The host script | Each met |
 
 ### 4.25 Isolation suite (L71, with cases from every slice of L70)
 
@@ -1104,6 +1123,14 @@ code; checks on a real device or on the host are local.
 | 4 Browser, the view, sign-in and documents | Browser, egress (ST-60) and credential cases; browser budgets; E16's and E12's result files; the view suite 4.23 on real Chrome with the rows E16 fixed, and ST-128 to ST-131; the document part of suite 4.22 with ST-122, ST-123 and ST-132; ST-124 to ST-126 and ST-135; S6, S20, S21 and S22 in full; the errands suite (4.18), S12, days B and D of 4.16, and the day with all of it at or under 3.75 dollars | Solve one real challenge from the phone; watch a real task and take over once (S22); sign in once by hand and once with "Fill from Passwords" (S21); one real document from one real template (S20). L18a and L18b ship only after their audits |
 | 5 Phone polish and extension | UI tests; skills and plug-in suites; extension text for plug-ins and extension trust (ST-58, ST-59); S9 in full | Create a bot by interview; approve one skill edit and revert another; ask a quick question on the Mac with no permission granted, and work for an hour by keyboard alone; install one plug-in. **Milestone "Extended"** |
 | 6 Reach | E4's result file before L29; the fixed desktop set at 8 of 10 with no false success and no diverted input; node isolation tests; restore drill repeated; with a hosted installation present, the isolation suite again, a release of its own for each installation (ST-171) and retirement (ST-166). For a lane opened on demand: E2's result file before L32, and the isolation tests of the container or guest | One real task done on the node while the owner watches; the kill-switch drill; a seven-day soak meeting every budget, with the cost and prompt gates measured on real use |
+
+**The bot's own computer at the gates** (R-226). These rows add to the table above.
+
+| Phase | Added to "Automated" | Added to the owner's live checks |
+|---|---|---|
+| 4 | `computer.browser_source`: a hidden window paints, and the owner's start with no run opens one tab | On the phone, with the host locked: open the Work browser while no run is at work. E11's result is not a condition of this gate |
+| 5 | The rows of section 4.24 that need no picture; ST-140, ST-141 and ST-144; the three budget rows of the bot's Mac, the start to the guest's hello | Create the bot's Mac once at the host, in at most 45 minutes; use "Reset" once. If E11 left L60 `blocked`, the row says so and the gate does not wait for it |
+| 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
 
 The phase of every security test is in `04-security.md`, section 4. The ids above are the ones that decide a gate.
 
