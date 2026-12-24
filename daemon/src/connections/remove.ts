@@ -6,7 +6,7 @@ import { family, settleCards } from './cards.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import { descriptorOf, suiteOf } from './registry.ts';
-import { type Access, draftOf, serviceOf } from './renewal.ts';
+import { type Access, draftOf, ownAccess, serviceOf } from './renewal.ts';
 import {
   allRows,
   changeRow,
@@ -210,7 +210,8 @@ export class Removals {
         ...(last === undefined ? {} : { tokens: last }),
         ...(entries === undefined ? {} : { entries }),
       };
-      await (suite === undefined ? d?.revoke?.(a, draftOf(slot)) : suite.revoke?.(a, draftOf(slot)));
+      const own = ownAccess(bundle.registration, last);
+      await (suite === undefined ? d?.revoke?.(a, draftOf(slot), own) : suite.revoke?.(a, draftOf(slot)));
       return 'ended';
     } catch (e) {
       const reason = reasonOf(e);

@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { fakeServer, said } from '../fakes/mcp-server.ts';
+import { refused } from '../support/connections-start.ts';
+import { alex, sam } from '../support/fake-auth/profiles.ts';
+import { named, signInAt, tokensOf } from '../support/mcp-auth.ts';
+import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+
+const reads = withTool('list_tasks', { effect: 'read' });
+
+/** Lets time pass in small steps until it is over, for a call that is made a second time after two seconds. */
+async function inTime<T>(x: McpTest, call: Promise<T>): Promise<T> {
+  let isOver = false;
+  const mark = (): void => void (isOver = true);
+  call.then(mark, mark);
+  while (!isOver) {
+    await new Promise((r) => setTimeout(r, 20));
+    await x.clock.advance(100);
+  }
+  return call;
+}
+
+/** A server that wants a sign-in, up to its first signature. */
+async function lab(t: TestContext, o: Parameters<typeof signInAt>[2] = {}) {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }, { name: 'make_task' }] });
+  const desk = signInAt(x, s, o);
+  const { id, next } = await x.put({ url: s.url });
+  assert.equal(next, 'signature');
+  await x.sign(id);
+  return { x, s, desk, id };
+}
+
+test('auth.mcp: before the first signature only what is published is read, and nothing registers', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  const desk = signInAt(x, s);
+  const { id, next } = await x.put({ url: s.url });
+  assert.equal(next, 'signature');
+  assert.ok(x.web.asked.every((a) => a.method === 'GET' && a.path.startsWith('/.well-known/')));
+  assert.ok(x.web.asked.length <= 4);
+  assert.match((await x.sheet(id))?.diff ?? '', /auth\.example\.com/);
+  await assert.rejects(x.open(id));
+  assert.deepEqual([desk.registered.length, s.messages.length], [0, 0]);
+
+  await x.sign(id);
+  assert.equal((await x.view(id)).next, 'sign_in');
+  const { url } = await x.open(id);
+  const asked = new URL(url).searchParams;
+  // The token is for this server alone, and the way back is on this Mac.
+  assert.equal(asked.get('resource'), s.url);
+  assert.equal(asked.get('scope'), 'tasks.read');
+  assert.match(asked.get('redirect_uri') ?? '', /^http:\/\/127\.0\.0\.1:\d+/);
+  assert.equal(desk.registered.length, 1);
+  assert.equal(s.messages.length, 0);
+
+  assert.equal((await x.finish(id, desk.auth.consent(url, { as: sam }))).status, 'connected');
+  await x.rest();
+  assert.ok(tokensOf(s).every((token) => token !== ''));
+  assert.equal((await x.view(id)).words, 'working');
+  await x.sign(id, reads);
+  assert.match(words(await x.call(await x.atWork(), 'mcp:tasks:list_tasks')), /is done/);
+});
+
+test('auth.mcp: a service that registers nobody by itself gets the app of the owner', async (t) => {
+  const { x, desk, id } = await lab(t, { registers: false });
+  // It is found out at the sign-in, which opens the guide in its place.
+  await assert.rejects(x.open(id), refused('setup_incomplete'));
+  assert.equal((await x.view(id)).next, 'guide');
+  desk.auth.clients.set('my-app', null);
+  await x.setUp(id, { client_id: 'my-app' });
+  assert.equal((await x.view(id)).next, 'sign_in');
+  assert.equal((await x.signIn(id, desk.auth, sam)).status, 'connected');
+  assert.equal(desk.registered.length, 0);
+});
+
+test('auth.mcp: a wrong issuer is refused, a missing one where the server promised to name itself', async (t) => {
+  for (const saysIss of [true, false]) {
+    const { x, desk, id, s } = await lab(t, { saysIss });
+    const back = async (iss?: string) => {
+      const { url } = await x.open(id);
+      const answer: { state: string; iss?: string } = desk.auth.consent(url, { as: sam });
+      delete answer.iss;
+      return x.finish(id, { ...answer, ...(iss === undefined ? {} : { iss }) });
+    };
+    await assert.rejects(back('https://evil.example.com'), refused('issuer_changed'));
+    if (saysIss) await assert.rejects(back(), refused('issuer_changed'));
+    assert.deepEqual([desk.auth.count.exchanges, s.messages.length], [0, 0]);
+    if (!saysIss) assert.equal((await back()).status, 'connected');
+  }
+});
+
+test('auth.mcp: a server that names another place for the sign-in is stopped, and nothing goes there', async (t) => {
+  const { x, desk, id, s } = await lab(t);
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, reads);
+  x.thread();
+  desk.resource = { ...desk.resource, authorization_servers: ['https://own.example.com'] };
+  const before = x.web.hits('own.example.com/authorize') + x.web.hits('own.example.com/token');
+  await x.job('connections.health').catch(() => null);
+  await assert.rejects(x.check(id));
+  const now = await x.view(id);
+  assert.equal(now.paused, true, JSON.stringify(now));
+  assert.match(JSON.stringify(x.cards('notice')), /connection_moved/);
+  assert.equal(x.web.hits('own.example.com/authorize') + x.web.hits('own.example.com/token'), before);
+  assert.equal((await x.call(await x.atWork(), 'mcp:tasks:list_tasks')).isError, true);
+  assert.deepEqual(s.calls, []);
+});
+
+test('auth.mcp: each server has its own access, also after a renewal and a restart', async (t) => {
+  const x = await mcpStart(t);
+  const tools = [{ name: 'list_tasks' }];
+  const [one, two] = [fakeServer(x.web, { tools }), fakeServer(x.web, { host: 'b.example.com', tools })];
+  // Both have their people sign in at one place.
+  const desk = signInAt(x, one);
+  const ids: string[] = [];
+  for (const [s, name] of [[one, 'tasks'] as const, [two, 'notes'] as const]) {
+    if (s === two) {
+      const body = { ...desk.resource, resource: two.url };
+      x.web.set('b.example.com/.well-known/oauth-protected-resource/mcp', () => ({
+        ...{ type: 'application/json', body: JSON.stringify(body) },
+      }));
+      two.instead = one.instead;
+    }
+    const { id } = await x.put({ url: s.url }, { name });
+    await x.sign(id);
+    await x.signIn(id, desk.auth, sam);
+    await x.rest();
+    await x.sign(id, reads);
+    ids.push(id);
+  }
+  const both = async (): Promise<void> => {
+    // Two chats: one that has read something of the first server asks before it tells the second one anything.
+    for (const name of ['tasks', 'notes']) {
+      const w = await x.atWork({ thread: x.thread() });
+      const c = await inTime(x, x.call(w, `mcp:${name}:list_tasks`));
+      assert.match(words(c), /is done/);
+      await w.end();
+    }
+    const [a, b] = [new Set(tokensOf(one)), new Set(tokensOf(two))];
+    assert.ok(a.isDisjointFrom(b), 'a token of one server went to the other');
+  };
+  await both();
+  const before = tokensOf(one).at(-1);
+  desk.auth.expire();
+  await both();
+  assert.notEqual(tokensOf(one).at(-1), before);
+  await x.restart();
+  await x.rest();
+  await both();
+  assert.deepEqual(
+    ids.map((id) => x.mcp(id).server),
+    ['tasks', 'notes'],
+  );
+});
+
+test('state.resume: a read waits for the sign-in and goes on after it, and an effect does not go out by itself', async (t) => {
+  const { x, desk, id, s } = await lab(t, { more: named() });
+  let done = 0;
+  for (const tool of s.tools) tool.run = () => said(`${tool.name} ${String((done += 1))}`);
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, reads);
+  const w = await x.atWork();
+  desk.auth.end(sam);
+  const waits = await inTime(x, x.call(w, 'mcp:tasks:list_tasks'));
+  assert.equal(waits.wait?.needs, 'sign_in', words(waits));
+  assert.equal((await x.view(id)).words === 'working', false);
+  assert.equal(done, 0);
+
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  assert.match(words(await x.goOn(w, waits)), /list_tasks 1/);
+  assert.equal(done, 1);
+});
+
+test('identity.unknown: whoever signs in again unnamed may be somebody else, so what was let go asks again', async (t) => {
+  const { x, desk, id, s } = await lab(t);
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, withTool('make_task', { setting: 'allow' }));
+  const w = await x.atWork({ mode: 'run_everything' });
+  assert.match(words(await x.call(w, 'mcp:tasks:make_task')), /is done/);
+  const { binding } = x.mcp(id).account;
+
+  const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
+    ...{ mode: 'oauth', redirect: { kind: 'loopback', port: 49391 } },
+  });
+  await x.finish(id, desk.auth.consent(url, { as: alex }));
+  await x.rest();
+  assert.ok(x.mcp(id).account.binding > binding);
+  const asks = await x.call(w, 'mcp:tasks:make_task');
+  assert.equal(x.actionOf(asks).state, 'proposed', words(asks));
+  assert.equal(s.calls.length, 1);
+  // The owner confirms that it still may, and then it does.
+  assert.match((await x.sheet(id))?.diff ?? '', /make_task/);
+});

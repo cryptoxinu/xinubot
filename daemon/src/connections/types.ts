@@ -128,6 +128,11 @@ export type Allowed = 'yes' | 'no' | 'unknown';
 export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';
 
 /** One service. A connector registers one of these and has no screen of its own (R-098). */
+/** The registration of this program at one service, and the token that outlives the others. */
+export interface OwnAccess {
+  registration?: Record<string, string>;
+  refresh?: string;
+}
 export interface ConnectionDescriptor {
   id: string;
   name: string;
@@ -152,7 +157,8 @@ export interface ConnectionDescriptor {
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
-  revoke?(a: Account, c: Credentials): Promise<void>;
+  /** Ends the access at the service. `own`: what a service that knows each program by itself wants to see with it. */
+  revoke?(a: Account, c: Credentials, own: OwnAccess): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
@@ -231,8 +237,11 @@ export interface ConnectionSource {
   list(): ConnectionDescriptor[];
   /** Of a row that exists. */
   get(a: Account): Promise<ConnectionDescriptor | null> | ConnectionDescriptor | null;
-  /** For a service that the owner describes by hand. It may ask that service who it is, and writes no row. */
-  begin?(definition: Json, q: { service: string; space: string; label?: string }): Promise<Begun>;
+  /**
+   * It looks at the service before there is a row, and writes none. `definition`: what the owner describes by hand; null
+   * for a service of its own list.
+   */
+  begin?(definition: Json | null, q: { service: string; space: string; label?: string }): Promise<Begun>;
 }
 /** A row that is about to be. */
 export interface Begun {

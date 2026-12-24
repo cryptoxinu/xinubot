@@ -13,6 +13,8 @@ export interface SignInFacts {
   issAdvertised: boolean;
   /** How Xinu Bot becomes known to it: by itself, or as an app that the owner enters there, with or without a secret. */
   registration: 'dynamic' | 'own_app' | 'own_app_secret';
+  /** Where an access is ended, when the issuer has such an address. */
+  revocation?: string;
 }
 
 const MAX_BYTES = 256 * 1024;
@@ -54,7 +56,10 @@ export async function discover(
     throw new XinuError('unsupported', 'the sign-in of this server is not protected against a stolen code', {
       reason: 'not_supported',
     });
+  const revocation = as['revocation_endpoint'];
+  const canEnd = typeof revocation === 'string' && URL.parse(revocation)?.protocol === 'https:';
   return {
+    ...(canEnd ? { revocation } : {}),
     ...{ issuer, resource, scopes: d.oauth?.scopes ?? scopes },
     issAdvertised: as['authorization_response_iss_parameter_supported'] === true,
     registration:

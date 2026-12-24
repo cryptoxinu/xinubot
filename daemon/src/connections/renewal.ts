@@ -12,6 +12,7 @@ import type {
   ConnectionReason,
   Credentials,
   OAuthRequest,
+  OwnAccess,
   SignInLasts,
   Slot,
   Tokens,
@@ -46,6 +47,11 @@ export function draftOf(slot: Slot): Credentials {
     claims: (): JsonObject | null => claimsOf(slot.tokens?.id),
   };
 }
+
+export const ownAccess = (registration?: Record<string, string>, tokens?: Tokens): OwnAccess => ({
+  ...(registration === undefined ? {} : { registration }),
+  ...(tokens?.refresh === undefined ? {} : { refresh: tokens.refresh }),
+});
 
 /** Which service a row stands for, whether as a suite or by itself: its consent, and how long a sign-in lasts there. */
 export async function serviceOf(

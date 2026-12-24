@@ -9,14 +9,13 @@ import type {
   Entry,
   Identity,
   OAuthRequest,
+  OwnAccess,
   Proof,
   SetupGuide,
 } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { ConnectionReason } from '../connections/types.ts';
-import { definitionDigest } from './config.ts';
-import type { Definition } from './config.ts';
-import { type DirectoryEntry, knownOf } from './entry.ts';
+import { type Listed, knownOf } from './entry.ts';
 import { type Server, serverOf } from './rows.ts';
 
 /** What the descriptors of servers ask the hub. */
@@ -30,8 +29,10 @@ export interface HubPart {
   stop(server: string, reason: string): Promise<void>;
   forget(server: string): Promise<void>;
   waits(r: Reader, s: Server): string | null;
-  /** An id for a server of this service, which no other has. */
-  idFor(name: string): string;
+  /** Ends the access where the owner signed in. */
+  revoke(s: Server, c: Credentials, own: OwnAccess): Promise<void>;
+  /** Whether our own list has this service today. */
+  isListed(id: string): boolean;
 }
 
 const can = {
@@ -71,7 +72,12 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
     },
     line(a) {
       const { shown } = stateOf(a);
-      return shown === undefined || shown === a.label ? a.label : `${a.label} (${shown})`;
+      const entry = serverOf(a)?.entry;
+      const more = [
+        ...(shown === undefined || shown === a.label ? [] : [shown]),
+        ...(entry === undefined || hub.isListed(entry.id) ? [] : ['no longer in the list']),
+      ];
+      return more.length === 0 ? a.label : `${a.label} (${more.join(', ')})`;
     },
   };
 }
@@ -103,34 +109,21 @@ export function addressDescriptors(hub: HubPart): ConnectionDescriptor[] {
     { ...both, id: 'mcp_address_open', name: 'Add by address, without a sign-in', aliases, signIn: 'none' },
   ];
 }
-/** A service of our own list, for L36b. */
-export function mcpDescriptor(
-  hub: HubPart,
-  entry: DirectoryEntry,
-  o: { definition: Definition } & Pick<ConnectionDescriptor, 'signIn' | 'group'> &
-    Partial<
-      Pick<ConnectionDescriptor, 'aliases' | 'can' | 'keyPage' | 'removeBy' | 'signInLasts' | 'entries'>
-    >,
-): ConnectionDescriptor {
-  const { definition, ...more } = o;
-  return {
-    ...{ ...common(hub), id: entry.id, name: entry.name },
-    ...(o.signIn === 'oauth' ? { redirect: 'loopback' as const, oauth: () => ({}) } : {}),
-    ...more,
-    config: () =>
-      ({
-        ...{ server: hub.idFor(entry.name), definition, digest: definitionDigest(definition) },
-        entry: knownOf(entry),
-      }) as unknown as JsonObject,
-  };
-}
+/** A service of our own list, as the page offers it. What becomes a row of it is looked at first (`McpHub.begin`). */
+export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor => ({
+  ...{ ...common(hub), id: l.entry.id, name: l.entry.name, group: l.group, signIn: l.signIn },
+  ...(l.signIn === 'oauth' ? { redirect: 'loopback' as const, oauth: () => ({}) } : { entries: [] }),
+  ...(l.aliases === undefined ? {} : { aliases: l.aliases }),
+  ...(l.note === undefined ? {} : { note: l.note }),
+  ...knownOf(l).words,
+});
 
 /** The descriptor of one row, out of nothing but the row, so that it is there whatever our list says today (rule 31). */
 export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor | null {
   const s = serverOf(a);
   if (s === null) return null;
   const { service } = stateOf(a);
-  const d = { ...common(hub), id: service, name: a.label };
+  const d = { ...common(hub), id: service, name: a.label, ...s.entry?.words };
   // Before the owner has signed for the server there is nothing to sign in to.
   if (!hub.mayAsk(s) && stateOf(a).inForce === 0) return { ...d, signIn: 'none' };
   const { signIn, definition, asks = [] } = s;
@@ -140,6 +133,9 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
       ...(signIn.registration === 'dynamic' || definition.oauth?.clientId !== undefined
         ? {}
         : { registration: signIn.registration === 'own_app_secret' ? OWN_APP_SECRET.id : OWN_APP.id }),
+      ...(signIn.revocation === undefined
+        ? {}
+        : { revoke: (_: Account, c: Credentials, own: OwnAccess) => hub.revoke(s, c, own) }),
     };
   if (asks.length > 0) return { ...d, signIn: 'key', entries: asks.map(entryOf) };
   return { ...d, signIn: 'none' };

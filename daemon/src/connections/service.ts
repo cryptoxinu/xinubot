@@ -159,11 +159,12 @@ export class Connections {
     return { ...read, choices };
   }
 
-  /** Before the transaction of the route: what the owner has described by hand is looked at, and nothing is stored. */
+  /** Before the transaction of the route: what has to be looked at is looked at, and nothing is stored. */
   async prepare(q: AccountRequest): Promise<Begun | null> {
-    const { definition, service, space, label, parts, suite } = q;
-    if (definition === undefined) return null;
-    if (parts !== undefined || suite !== undefined)
+    const { definition = null, service, space, label, parts, suite } = q;
+    if (definition === null) {
+      if (suite !== undefined || suiteOf(service) !== undefined) return null;
+    } else if (parts !== undefined || suite !== undefined)
       throw new XinuError('invalid_argument', 'what is described by hand has no parts', {
         field: 'definition',
       });

@@ -6,12 +6,13 @@ import type { DaemonModule } from '../host.ts';
 import { registerSubjectRule } from '../policy/index.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { Store } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { Http } from '../web/http.ts';
 import { ServerIds } from './begin.ts';
 import { McpCalls } from './calls.ts';
-import { OWN_APP, OWN_APP_SECRET, addressDescriptors, descriptorOfRow } from './descriptors.ts';
+import { OWN_APP, OWN_APP_SECRET, descriptorOfRow } from './descriptors.ts';
 import { McpHub } from './hub.ts';
 import { indexText } from './index-text.ts';
 import { linksIn } from './links.ts';
@@ -98,7 +99,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
       hub = made;
       h.provide('mcpHub', made);
       registerConnectionSource('mcp', {
-        list: () => addressDescriptors(made),
+        list: () => made.offered(),
         get: (a) => descriptorOfRow(made, a),
         async begin(definition, q) {
           // Its sheets follow from what is committed, which it hears once it works.
@@ -117,7 +118,8 @@ export function mcpModule(o: McpOptions): DaemonModule {
       h.extend('toolRegistry', (r) => r.addSource(made));
       promptPart(
         'indexes',
-        async (bot, space) => ({ connectors: indexText(await made.servers({ bot, space })) }),
+        // Every word of it is of the owner or of ours, so it makes no chat a foreign one.
+        async (bot, space) => ({ connectors: indexText(await made.servers({ bot, space })), labels: NONE }),
         ['connectors'],
       );
     },

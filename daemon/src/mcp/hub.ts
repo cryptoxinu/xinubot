@@ -3,7 +3,13 @@ import { XinuError } from '../errors.ts';
 import { ConnectionError } from '../connections/oauth.ts';
 import { findRow } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
-import type { Begun, ConnectionReason, Credentials } from '../connections/types.ts';
+import type {
+  Begun,
+  ConnectionDescriptor,
+  ConnectionReason,
+  Credentials,
+  OwnAccess,
+} from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
@@ -16,8 +22,9 @@ import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/type
 import type { Http } from '../web/http.ts';
 import { type Beginning, begin } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
-import type { HubPart } from './descriptors.ts';
+import { type HubPart, addressDescriptors, listedDescriptor } from './descriptors.ts';
 import { discover } from './discovery.ts';
+import type { Listed } from './entry.ts';
 import type { Lists } from './lists.ts';
 import type { LocalServers } from './local.ts';
 import { dropNews, tellOwner } from './notices.ts';
@@ -45,7 +52,7 @@ export interface HubParts extends Omit<Beginning, 'settle'> {
   log: () => Logger;
   audit: () => AuditSink;
   grants: () => Pick<Grants, 'revoke'> | null;
-  connections: () => Pick<Connections, 'use' | 'check' | 'remove'>;
+  connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'remove'>;
   http: Http;
   copies: PinnedCopies;
   locals: LocalServers;
@@ -56,6 +63,7 @@ export interface HubParts extends Omit<Beginning, 'settle'> {
 }
 
 const WORDS = 200;
+const HOUR_MS = 60 * 60_000;
 /** One line of the prompt for one server: what the owner calls it, and one line of ours. */
 export interface ServerLine {
   name: string;
@@ -68,6 +76,9 @@ export class McpHub implements DeferredSource, HubPart {
   readonly timeoutMs = LONGEST_MS;
   readonly #p: HubParts;
   readonly #end = new AbortController();
+  #listed: () => readonly Listed[] = () => [];
+  /** Until when a single sheet stands, by account. */
+  readonly #hours = new Map<string, { cancel(): void }>();
   /** What was begun by a commit and is not over. A stop waits for it. */
   readonly #work = new Set<Promise<void>>();
 
@@ -143,12 +154,29 @@ export class McpHub implements DeferredSource, HubPart {
 
   // -- For Connections
 
-  begin(definition: Json, q: { service: string; space: string; label?: string }): Promise<Begun> {
-    const settle = (t: Tx, s: Server): void => void this.#p.sheets.settle(t, s);
-    return begin({ ...this.#p, settle }, definition, q, this.#end.signal);
+  /** The services that this build knows by itself (L36b). They are read when they are asked for. */
+  directory(list: () => readonly Listed[]): void {
+    this.#listed = list;
   }
-  idFor(name: string): string {
-    return this.#p.ids.free(name);
+  offered(): ConnectionDescriptor[] {
+    return [...addressDescriptors(this), ...this.#listed().map((l) => listedDescriptor(this, l))];
+  }
+  isListed(id: string): boolean {
+    return this.#listed().some((l) => l.entry.id === id);
+  }
+  /** `definition`: null for a service of our own list. */
+  async begin(
+    definition: Json | null,
+    q: { service: string; space: string; label?: string },
+  ): Promise<Begun> {
+    const settle = (t: Tx, s: Server): void => void this.#p.sheets.settle(t, s);
+    const p = { ...this.#p, settle };
+    if (definition !== null) return begin(p, definition, q, this.#end.signal);
+    const listed = this.#listed().find((l) => l.entry.id === q.service);
+    if (listed === undefined)
+      throw new XinuError('invalid_argument', 'this needs the address of a server', { field: 'definition' });
+    const given = { mcpServers: { [listed.entry.id]: listed.server } };
+    return begin(p, given, q, this.#end.signal, listed);
   }
   isSigned(s: Server): boolean {
     return this.#p.store().readTx((r) => isInForce(r, s));
@@ -218,6 +246,29 @@ export class McpHub implements DeferredSource, HubPart {
     if (now === null) return;
     if (now.issuer !== s.signIn.issuer || now.resource !== s.signIn.resource)
       throw new ConnectionError('issuer_changed');
+  }
+
+  /** By RFC 7009: first the token that brings new ones, and then the one in use. */
+  async revoke(s: Server, c: Credentials, own: OwnAccess): Promise<void> {
+    const { definition, signIn } = s;
+    if (signIn?.revocation === undefined || definition.kind !== 'remote') return;
+    const { revocation: url } = signIn;
+    const { client_id: known, client_secret: secret } = own.registration ?? {};
+    const id = definition.oauth?.clientId ?? known;
+    const end = async (token: string, hint: string): Promise<boolean> => {
+      const form = {
+        ...{ token, token_type_hint: hint },
+        ...(id === undefined ? {} : { client_id: id }),
+        ...(secret === undefined || secret === '' ? {} : { client_secret: secret }),
+      };
+      return (await this.#p.connections().ask({ url, form })).status === 200;
+    };
+    const { refresh } = own;
+    if (refresh !== undefined && !(await end(refresh, 'refresh_token')))
+      throw new ConnectionError('server_unreachable');
+    // An issuer need not end this one by itself: without the other it is over soon anyway.
+    if (!(await end(await c.token(), 'access_token')) && refresh === undefined)
+      throw new ConnectionError('server_unreachable');
   }
 
   async catchUp(s: Server): Promise<void> {
@@ -317,14 +368,36 @@ export class McpHub implements DeferredSource, HubPart {
     });
   }
   /** Without `accounts`: every server, as at a start. */
-  settle(accounts?: ReadonlySet<string>, declined: readonly string[] = []): void {
+  settle(accounts?: ReadonlySet<string>, declined: readonly string[] = [], isStart = false): void {
     const { store, sheets } = this.#p;
     store().tx((t) => {
       for (const id of declined) this.#notWanted(t, id);
       const all = allServers(t).filter((s) => accounts?.has(s.id) ?? true);
-      for (const s of all) sheets.settle(t, s);
+      for (const s of all) if (!this.#isGivenUp(t, s, isStart)) sheets.settle(t, s);
       for (const server of this.#orphans(t)) this.#dropSigned(t, server);
     });
+  }
+  /** A sign-in that waits for its one signature is given up after an hour and at a start (rule 4, L36 rule 34). */
+  #isGivenUp(t: Tx, s: Server, isStart: boolean): boolean {
+    const { clock, connections } = this.#p;
+    const at = s.tools?.at;
+    // Once the owner has signed its tools it is theirs, whatever they take back later.
+    const isNew = s.entry !== undefined && s.toolsBinding === undefined && signedServer(t, s.server) === null;
+    if (!isNew || !hasWorked(s) || s.account.state === 'removing' || at === undefined) return false;
+    const left = at + HOUR_MS - clock.now();
+    if (isStart || left <= 0) {
+      connections().remove(t, s.id);
+      return true;
+    }
+    if (!this.#hours.has(s.id))
+      this.#hours.set(
+        s.id,
+        clock.setTimer(left, () => {
+          this.#hours.delete(s.id);
+          this.#begin(() => Promise.resolve(this.settle(new Set([s.id]))));
+        }),
+      );
+    return false;
   }
   /** The owner said no to a server that never was theirs: nothing of it stays (rule 4). */
   #notWanted(t: Tx, proposalId: string): void {
@@ -369,7 +442,7 @@ export class McpHub implements DeferredSource, HubPart {
   // -- At a start, and from the parts below
 
   async start(): Promise<void> {
-    this.settle();
+    this.settle(undefined, [], true);
     await this.tidyCopies();
     const all = this.#p.store().readTx((r) => allServers(r).filter((s) => isInForce(r, s)));
     for (const s of all) {
@@ -435,6 +508,8 @@ export class McpHub implements DeferredSource, HubPart {
   }
   async close(): Promise<void> {
     this.#end.abort();
+    for (const timer of this.#hours.values()) timer.cancel();
+    this.#hours.clear();
     await this.#p.locals.close();
     await this.idle();
   }

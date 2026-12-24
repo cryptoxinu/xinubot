@@ -23,7 +23,7 @@ import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import type { Parts } from './parts.ts';
 import { allGuards, descriptorNamed, descriptorOf, guideOf, suiteOf } from './registry.ts';
-import { type Access, deadlinesOf, draftOf, serviceOf } from './renewal.ts';
+import { type Access, deadlinesOf, draftOf, ownAccess, serviceOf } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import {
   allRows,
@@ -297,7 +297,7 @@ export class Flow {
     openOf(t).afterCommit.push(() => this.#end(rootId));
   }
 
-  async #giveBack(rootId: string, x: Pick<Passed, 'slot' | 'key'>): Promise<void> {
+  async #giveBack(rootId: string, x: Pick<Passed, 'slot' | 'key' | 'registration'>): Promise<void> {
     if (x.slot.tokens === undefined) return;
     try {
       const { root, taken } = this.#p.store().readTx((r) => ({
@@ -308,7 +308,7 @@ export class Flow {
       if (root === null || taken) return;
       const suite = suiteOf(stateOf(root).service);
       const by = suite ?? (await descriptorOf(root));
-      await by?.revoke?.(root, draftOf(x.slot));
+      await by?.revoke?.(root, draftOf(x.slot), ownAccess(x.registration, x.slot.tokens));
     } catch (e) {
       this.#p.log().error('connections.give_back', e, { account: rootId });
     }
@@ -460,7 +460,10 @@ export class Flow {
       if (claim.kind !== 'clear') return this.#ask(attempt, passed, claim);
       return await this.#take(attempt, passed);
     } catch (e) {
-      await this.#giveBack(root.id, { slot, key });
+      await this.#giveBack(root.id, {
+        ...{ slot, key },
+        ...(registration === undefined ? {} : { registration }),
+      });
       throw e;
     }
   }

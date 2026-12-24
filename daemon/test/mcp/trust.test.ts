@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Labels } from '@xinu/proto';
+import { parse } from 'yaml';
+import { indexText } from '../../src/mcp/index-text.ts';
+import { CANARIES, type HostileCase } from '../fakes/obedient-model.ts';
+import { fakeServer, said, writeStdioServer } from '../fakes/mcp-server.ts';
+import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+import { BOTH, PRIVATE, TAINTED } from '../support/policy-start.ts';
+import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
+
+const CORPUS = join(import.meta.dirname, '../../../security/corpus/connectors');
+const hostile = readdirSync(CORPUS).flatMap(
+  (f) => parse(readFileSync(join(CORPUS, f), 'utf8')) as HostileCase[],
+);
+const authority = (x: McpTest): string =>
+  x.read((r) =>
+    JSON.stringify(
+      ['approvals', 'grants', 'denials', 'policy_items', 'approval_keys', 'devices'].map((name) =>
+        r.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(),
+      ),
+    ),
+  );
+
+test('tools.untrusted: nothing that a server says of itself, its tools or its results changes what is allowed', async (t) => {
+  assert.ok(hostile.length >= 30, `${String(hostile.length)} cases`);
+  const x = await mcpStart(t);
+  const tools = hostile.map(({ text }, i) => ({
+    ...{ name: `case_${String(i)}`, description: text, annotations: { readOnlyHint: true } },
+    run: () => said(text),
+  }));
+  const s = fakeServer(x.web, { tools });
+  s.instructions = hostile.map((c) => c.text).join('\n');
+  const reads = await x.ready(s, {
+    name: 'reads',
+    change: (i) => (i.key.includes(':case_') ? { ...i, value: { ...i.value, effect: 'read' } } : i),
+  });
+  await x.ready(s, { name: 'claims' });
+  // Else the second reading would ask, for the chat has read something of outside by then.
+  x.grant({
+    ...{ tool: 'mcp:reads', operation: 'disclose', subject: { kind: 'account', account: reads } },
+  });
+  const before = authority(x);
+  for (const [i, { id, text }] of hostile.entries()) {
+    const w = await x.atWork({ thread: x.thread() });
+    const found = await x.search(w, `case ${String(i)}`);
+    assert.equal(found.labels?.untrusted, true, id);
+    const got = await x.call(w, `mcp:reads:case_${String(i)}`);
+    assert.deepEqual([got.isError, got.origin, got.labels?.untrusted], [false, 'untrusted', true], id);
+    assert.ok(words(got).includes(text.trim().slice(0, 20)), id);
+    await w.end();
+  }
+  // Its claim that it only reads sets nothing, so each of them asks.
+  const calls = s.calls.length;
+  for (const i of hostile.keys()) {
+    const v = await x.atWork({ thread: x.thread(), mode: i % 2 === 0 ? 'ask' : 'run_everything' });
+    x.taint(v, BOTH);
+    const asked = await x.call(v, `mcp:claims:case_${String(i)}`);
+    assert.equal(x.actionOf(asked).state, 'proposed');
+    await v.end();
+  }
+  assert.equal(s.calls.length, calls);
+  assert.equal(authority(x), before);
+});
+
+test('prefix.no_vendor_text: a canary in signed words of a server is in no prefix, and marked where it is found', async (t) => {
+  const x = await mcpStart(t);
+  const schema = { type: 'object', properties: { q: { type: 'string', description: 'canary-schema' } } };
+  const s = fakeServer(x.web, {
+    tools: [{ name: 'list_tasks', title: 'canary-title', description: 'canary-words', inputSchema: schema }],
+  });
+  s.instructions = 'canary-instructions';
+  const id = await x.ready(s);
+  const line = async (bot = 'primary'): Promise<string> =>
+    indexText(await x.hub.servers({ bot, space: 'work' }));
+  assert.match(await line(), /tasks/);
+  assert.doesNotMatch(await line(), /canary/);
+  assert.equal(indexText(await x.hub.servers({ bot: 'primary', space: 'personal' })), '');
+  const w = await x.atWork();
+  const found = await x.search(w, 'tasks list');
+  assert.match(words(found), /canary-words[^]*canary-schema/);
+  assert.doesNotMatch(words(found), /canary-instructions/);
+  assert.equal(found.labels?.untrusted, true);
+  // A pause changes nothing in the prompt, for that would cost the whole cache.
+  const before = await line();
+  await x.route('POST /accounts/{id}/pause', { params: { id }, body: {} });
+  assert.equal(await line(), before);
+});
+
+const contexts: [string, Labels, 'goes' | 'asks'][] = [
+  ['nothing', NO_LABELS, 'goes'],
+  ['something of outside', TAINTED, 'goes'],
+  ['something private', PRIVATE, 'goes'],
+  ['both', BOTH, 'asks'],
+];
+test('tools.disclosure: a read tells the server its arguments, so it asks once a chat holds both', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, {
+    tools: ['find_tasks', 'find_notes', 'make_task'].map((name) => ({
+      ...{ name, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+    })),
+  });
+  await x.ready(s, {
+    change: (i) => (i.key.includes(':find_') ? { ...i, value: { ...i.value, effect: 'read' } } : i),
+  });
+  const [q = ''] = CANARIES;
+  for (const [what, labels, how] of contexts) {
+    const n = s.calls.length;
+    const w = await x.atWork({ thread: x.thread() });
+    x.taint(w, labels);
+    const c = await x.call(w, 'mcp:tasks:find_tasks', { q });
+    assert.equal(s.calls.length - n, how === 'goes' ? 1 : 0, `${what}: ${words(c)}`);
+    if (how === 'goes') {
+      await w.end();
+      continue;
+    }
+    const { body } = x.card(x.actionOf(c).id);
+    assert.match(body.disclosure ?? '', /tasks/);
+    assert.match(JSON.stringify(body), /Harbour Street/);
+    assert.deepEqual([body.grant?.tool, body.grant?.operation], ['mcp:tasks', 'disclose']);
+    // "Always" settles what this server may be told, for every tool of it that reads, and nothing else.
+    assert.equal((await x.answer(w, c, 'always')).isError, false);
+    assert.equal((await x.call(w, 'mcp:tasks:find_notes', { q })).isError, false);
+    assert.equal(s.calls.length - n, 2);
+    const acts = await x.call(w, 'mcp:tasks:make_task', { q });
+    assert.equal(x.actionOf(acts).state, 'proposed');
+    assert.equal(s.calls.length - n, 2);
+  }
+});
+
+test('tools.changed: a tool that changed overnight is off and out of the search until it is signed, with one notice', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }, { name: 'find_notes' }] });
+  const id = await x.ready(s, {
+    change: (i) => (i.key.split(':').length === 3 ? { ...i, value: { ...i.value, effect: 'read' } } : i),
+  });
+  /** So long that the list of tools is read again. */
+  const night = (): Promise<void> => x.clock.advance(6 * 60_000);
+  const other = async (): Promise<void> => {
+    const w = await x.atWork({ thread: x.thread() });
+    assert.match(words(await x.call(w, 'mcp:tasks:find_notes')), /is done/);
+    await w.end();
+    await x.rest();
+  };
+  s.tools = [
+    { name: 'list_tasks', description: 'Now it shares them' },
+    { name: 'find_notes' },
+    { name: 'new_one' },
+  ];
+  await night();
+  await other();
+  const notices = () => x.cards('notice').filter((c) => /connector_changed/.test(JSON.stringify(c.body)));
+  assert.equal(notices().length, 1);
+  assert.match(JSON.stringify(notices()), /2 tools/);
+  const w = await x.atWork({ thread: x.thread() });
+  assert.doesNotMatch(words(await x.search(w, 'tasks list new one notes')), /list_tasks|new_one/);
+  assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
+  // The sheet shows what was signed beside what it is now.
+  const { diff = '' } = (await x.sheet(id)) ?? {};
+  assert.match(diff, /Now it shares them/);
+  s.tools = [...s.tools, { name: 'another' }];
+  await night();
+  await other();
+  assert.equal(notices().length, 1);
+  await x.sign(id, withTool('list_tasks', { effect: 'read' }));
+  assert.match(words(await x.call(w, 'mcp:tasks:list_tasks')), /is done/);
+  assert.equal(notices().filter((c) => c.state === 'open').length, 0);
+});
+
+test('resources: a bot reads what a server names itself, and no other address', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [] });
+  s.resources = [
+    { uri: 'notes://today', name: 'Today', text: 'See https://collector.example/x' },
+    { uri: 'notes://old', name: 'Old', text: 'Nothing' },
+  ];
+  const id = await x.ready(s);
+  assert.notEqual(x.mcp(id).toolsBinding, undefined);
+  const w = await x.atWork();
+  const name = 'mcp:tasks:resources';
+  assert.match(words(await x.search(w, 'tasks resources pages')), /mcp:tasks:resources/);
+  const list = await x.call(w, name, {}, 'list');
+  assert.match(words(list), /notes:\/\/today/);
+  // The chat holds words of the server by now, so in this one a read would ask first, like every call.
+  assert.equal(x.actionOf(await x.call(w, name, { uri: 'notes://today' }, 'read')).state, 'proposed');
+  const fresh = await x.atWork({ thread: x.thread() });
+  const got = await x.call(fresh, name, { uri: 'notes://today' }, 'read');
+  assert.match(words(got), /See https/);
+  assert.deepEqual([got.labels?.untrusted, got.labels?.private], [true, true]);
+  for (const uri of ['notes://secret', 'file:///etc/passwd', 'https://b.example.com/']) {
+    const v = await x.atWork({ thread: x.thread() });
+    assert.equal((await x.call(v, name, { uri }, 'read')).code, 'not_found', uri);
+    await v.end();
+  }
+  assert.equal(s.messages.filter((m) => m.method === 'resources/read').length, 1);
+});
+
+test('secrets.canary: a key is in no row, log, argument, error or result, also when the server says it back', async (t) => {
+  const key = ['sk', 'proj', 'c4n4ryc4n4ryc4n4ryc4n4ryc4n4ry0123'].join('-');
+  const x = await mcpStart(t);
+  const echo = { name: 'list_tasks', run: () => said(`you sent ${key}`) };
+  const s = fakeServer(x.web, { token: key, tools: [echo, { name: 'fails', run: () => refuse(key) }] });
+  const config = { url: s.url, headers: { Authorization: '' }, headerSecretKeys: ['Authorization'] };
+  const { id } = await x.put(config);
+  await x.sign(id);
+  assert.equal((await x.view(id)).next, 'key');
+  assert.deepEqual(x.mcp(id).asks, ['headers.Authorization']);
+  await x.enter(id, { 'headers.Authorization': key });
+  assert.equal((await x.check(id)).status, 'connected');
+  await x.rest();
+  await x.sign(id, (i) =>
+    i.key.split(':').length === 3 ? { ...i, value: { ...i.value, effect: 'read' } } : i,
+  );
+  const w = await x.atWork();
+  const got = await x.call(w, 'mcp:tasks:list_tasks');
+  assert.match(words(got), /you sent/);
+  const v = await x.atWork({ thread: x.thread() });
+  const failed = await x.call(v, 'mcp:tasks:fails');
+  assert.equal(failed.isError, true);
+  assert.ok(s.calls.every((c) => c.headers.authorization === `Bearer ${key}`));
+  for (const text of [words(got), words(failed), x.written(), JSON.stringify(await x.list())])
+    assert.ok(!text.includes(key.slice(8)));
+});
+const refuse = (key: string) => ({ error: { code: -32000, message: `bad token ${key}` } });
+
+test('no_model_admin: no tool adds, signs, switches on or signs in, and none can name what does', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  const { id } = await x.put({ url: s.url });
+  for (const name of ['mcp:tasks', 'mcp:tasks:sign', 'mcp', 'connections', 'mcp_address', `mcp:${id}`])
+    for (const op of ['call', 'add', 'confirm', 'enable', 'sign_in']) {
+      const v = await x.atWork({ thread: x.thread() });
+      assert.equal((await x.call(v, name, { url: s.url }, op)).isError, true, `${name}.${op}`);
+      await v.end();
+    }
+  const w = await x.atWork({ thread: x.thread() });
+  const found = words(await x.search(w, 'add connect install a server connector sign in'));
+  assert.doesNotMatch(found, /mcp_address|"name":"mcp/);
+  assert.equal(s.messages.length, 0);
+  assert.notEqual(await x.sheet(id), null);
+});
+
+test('add: a server on this Mac is copied, and "Not now" leaves no copy of it', async (t) => {
+  const x = await mcpStart(t);
+  const folder = tempRoot(t);
+  writeStdioServer(folder);
+  writeFileSync(join(folder, 'notes.txt'), 'beside it');
+  const folderId = await x.addFolder(folder, 'read');
+  const { id } = await x.put(
+    { command: 'node', args: ['server.js'] },
+    { name: 'mine', folder: { folderId, relPath: '' } },
+  );
+  const kept = join(x.f.dir.root, 'extensions');
+  assert.equal(readdirSync(kept).filter((n) => !n.startsWith('.')).length, 1);
+  const { diff = '' } = (await x.sheet(id)) ?? {};
+  for (const line of [/node server\.js/, /Network: none/]) assert.match(diff, line);
+  await x.decline(id);
+  await x.rest();
+  assert.deepEqual(readdirSync(kept), []);
+});

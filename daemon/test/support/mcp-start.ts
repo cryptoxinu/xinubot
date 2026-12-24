@@ -56,6 +56,8 @@ export interface McpTest extends ConnectionsTest {
   actionOf(c: Called): Action;
   /** The owner answers the card of a call, and the call goes on. */
   answer(w: { ctx: RunContext }, c: Called, decision?: ApprovalDecision): Promise<Called>;
+  /** What a call that waited gives, once what it waited for is there. */
+  goOn(w: { ctx: RunContext }, c: Called): Promise<Called>;
   taint(w: AtWork, more: Partial<Labels>): void;
   addFolder: ReturnType<typeof folderAdder>;
 }
@@ -82,11 +84,16 @@ export async function mcpStart(t: TestContext, o: { wire?: (h: Host) => void } =
     ],
   });
   let calls = 0;
+  const again = c.restart.bind(c);
   const x: McpTest = Object.assign(c, {
     get hub() {
       return c.port('mcpHub');
     },
     addFolder: folderAdder(c),
+    async restart() {
+      await again();
+      await c.f.host?.need('mcp');
+    },
     async rest() {
       for (let i = 0; i < 5; i += 1) {
         await c.clock.advance(0);
@@ -146,7 +153,12 @@ export async function mcpStart(t: TestContext, o: { wire?: (h: Host) => void } =
     },
     async answer(w: { ctx: RunContext }, called: Called, decision: ApprovalDecision = 'once') {
       c.decide(x.actionOf(called).id, decision);
-      const all = await got.executor.resume(w.ctx);
+      return x.goOn(w, called);
+    },
+    async goOn(w: { ctx: RunContext }, called: Called) {
+      const { wait } = called;
+      const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
+      const all = await got.executor.resume({ ...w.ctx, resumed: { ref, by: 'answer' } });
       w.ctx = { ...w.ctx };
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')

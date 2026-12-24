@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
+import { ConnectionError } from '../connections/oauth.ts';
 import type { Begun } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -11,6 +12,7 @@ import type { Folders } from '../tools/paths/folders.ts';
 import type { Http } from '../web/http.ts';
 import { type Place, checkPlace, definitionDigest, readConfig, slugOf } from './config.ts';
 import { type SignInFacts, discover } from './discovery.ts';
+import { type Listed, knownOf } from './entry.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { connectionReason } from './reach.ts';
 import { type Server, type ServerConfig, findServer, keyOf, serverById } from './rows.ts';
@@ -83,6 +85,8 @@ export async function begin(
   given: Json,
   q: { space: string; label?: string },
   signal: AbortSignal,
+  /** The entry of our own list that the owner chose. `given` is its server then, and nothing that anybody pasted. */
+  listed: Listed | null = null,
 ): Promise<Begun> {
   if (!isObject(given)) throw new XinuError('invalid_argument', 'this is no configuration of a server');
   const { folder, ...config } = given;
@@ -95,7 +99,7 @@ export async function begin(
   if (server === undefined || read.length > 1)
     throw new XinuError('invalid_argument', 'servers are added one at a time', { field: 'definition' });
   const { name, definition, asks } = server;
-  const label = (q.label ?? name).slice(0, MAX_LABEL);
+  const label = (q.label ?? listed?.entry.name ?? name).slice(0, MAX_LABEL);
   const id = p.ids.free(name, ...(q.label === undefined ? [] : [q.label]));
   const release = p.ids.hold(id);
   const undo = async (): Promise<void> => {
@@ -109,13 +113,19 @@ export async function begin(
       await p.copies.claim(id);
       ({ digest } = await p.copies.copy(pathOf(p.folders(), definition.folder, q.space), id, definition));
     } else if (asks.length === 0) signIn = await discover(definition, { http: p.http, server: id, signal });
+    // Whoever took the place of the service meanwhile gets nothing, and no other address is tried.
+    if (listed !== null && signIn?.issuer !== listed.entry.issuer)
+      throw new ConnectionError('issuer_changed');
     const row: ServerConfig = {
       ...{ server: id, definition, digest },
       ...(signIn === null ? {} : { signIn }),
       ...(asks.length === 0 ? {} : { asks }),
+      ...(listed === null ? {} : { entry: knownOf(listed) }),
     };
+    const byAddress =
+      signIn !== null ? 'mcp_address' : asks.length > 0 ? 'mcp_address_key' : 'mcp_address_open';
     return {
-      service: signIn !== null ? 'mcp_address' : asks.length > 0 ? 'mcp_address_key' : 'mcp_address_open',
+      service: listed?.entry.id ?? byAddress,
       label,
       config: row as unknown as JsonObject,
       made(t, a) {
