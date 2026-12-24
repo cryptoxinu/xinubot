@@ -12,19 +12,22 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 ## Amended by R-194 and R-195
 
-The three tiers and their two signed switches are replaced. The text below stands except where this section says
-otherwise; where they differ, this section and the rulings win. The brief is revised as a whole before L18a opens.
+The three tiers and their two signed switches are replaced, and a kept login lies in the vault (R-310 onward), which
+also holds the owner's choice for each item: "Always", "Ask me" or "Never". The text below stands except where this
+section says otherwise; where they differ, this section and the rulings win. The brief is revised as a whole before L18a opens.
 
 | In this brief | Becomes |
 |---|---|
 | `cred.tier1`, `cred.tier2`, rules 1 and 27, "each slice ships switched off" | Gone. The audits of L18a and L18b gate the code |
-| `accounts.tier` | `accounts.config.use`: `hand`, `ask` or `self`; `config.category`: `ordinary`, `bank`, `primary_mail`, and `unknown`, which is treated as `bank`; `config.loginUrl`; `config.flow` (the address and field names of the sign-in that worked) |
-| Tier 1 | **L18a.** A fill once, and a kept login on "Ask me each time": rule 2 holds |
-| Tier 2 | **L18b.** "For what I ask or schedule", below. Rules 29 to 31, the helper's own checks and the count a day that survives a crash, stand |
-| Rule 5 | The Apple Account and a password manager's own login are never kept. A bank, the main mail account and an unknown kind are `ask` only |
+| `accounts.tier` | Gone. The owner's choice for the item is the vault's. `accounts.config` holds `loginUrl` and `flow` (the address and field names of the sign-in that worked) |
+| Tier 1 | **L18a.** A signed fill from the sheet, and a kept login on "Ask me": rule 2 holds |
+| Tier 2 | **L18b.** A kept login on "Always", below. Rules 29 to 31, the helper's own checks and the count a day that survives a crash, stand |
+| Rule 5 and every limit on the number or kind of kept logins; any class that must always ask | Gone. Any login can be kept, and each starts at "Ask me" |
+| The account store of this brief, its Keychain items `site.*`, `cred.vault_sync` | Gone from this lane. A kept login lies in the vault (R-310 onward, lanes L80 to L84), which owns kinds of items, how they get in, encryption, which bot may use one and how one is shown. This lane keeps the stage for one fill, the release against a signature, the fill and its binding to the site |
 | The signed acceptance of risk 14; rules 28 to 31's sheet in Settings | One sentence on the first sheet that fills or keeps. A notice for each of the first five releases under `self` |
-| A stored code seed | Only one the owner typed into the secure form. None is taken from a transfer |
+| A stored code seed | The vault's, where it holds one for a login |
 | `cred.account_list` | Names only: no digest of a field leaves the helper |
+| `category`, the rules on it (4, 5, 29) and the answer `category_refused` | Gone: no class of login is refused or set apart |
 | Rule 21, two refusals | One clear refusal by the site stops the account and raises the repair card; the same login is not tried again. An unclear answer is no refusal |
 
 **Staging (L18a).** A login reaches the helper only through a stage, never through `system.secret_put`:
@@ -39,18 +42,16 @@ otherwise; where they differ, this section and the rulings win. The brief is rev
 ```ts
 // OwnerBody kinds, with their cases in the signing vectors
 { kind: 'site_fill'; account: string; origin: string; attempt: string; token: string;
-  keep?: { use: 'ask' | 'self'; bot: string; category: 'ordinary' | 'bank' | 'primary_mail' } }
-{ kind: 'site_keep'; items: { account: string; origin: string; token: string; use: 'ask'; bot: string;
-  category: 'ordinary' }[] }                                             // 1 to 20, from L52b's list
+  keep: boolean }                                // true: the stage is handed to the vault, whose own body is signed with it
 ```
 
-Routes: `POST /accounts/{id}/fill` **K** (`site_fill`); `POST /accounts/keep` **K** (`site_keep`).
+Route: `POST /accounts/{id}/fill` **K** (`site_fill`). Several logins at once go in by the vault's own route.
 
 **Rules added to L18a.**
 
 1. The helper types a staged login only against a `site_fill` signature whose account, address, attempt and token
    are those of the stage. Without one the stage ends unused.
-2. `keep` moves the whole stage into the Keychain only after the sign-in worked. Every other end drops the stage: a
+2. `keep` hands the whole stage to the vault only after the sign-in worked. Every other end drops the stage: a
    cancel, 120 seconds, a crash of either process, a field that failed, a token that does not match. An older kept
    login is replaced only by a stage that was promoted whole.
 3. **Where a fill goes.** Only into the sign-in page stored with the account (`loginUrl`): valid HTTPS, the top
@@ -66,10 +67,12 @@ Routes: `POST /accounts/{id}/fill` **K** (`site_fill`); `POST /accounts/keep` **
    still show it there; that is accepted risk 14.
 7. An account's permission for a bot holds for a session that is still signed in, as it does for a sign-in.
 
-**"For what I ask or schedule" (L18b).**
+**A login on "Always" (L18b).**
 
-8. A release under `self` needs a term the owner signed: the account, the bot, the space, the count a day, an end,
-   and one of two scopes: `owner_named`, or `job` with the job's name, version and digest.
+8. A release without an approval needs the vault's signed choice "Always" for that item and a run that may have the
+   login: one whose scope is `owner_named`, or `job` under a term the owner signed with the job's name, version and
+   digest, the bot, the space, the count a day and an end. Any other run asks, as under "Ask me". "Never" releases
+   nothing.
 9. `owner_named`: at the start of a run code reads the owner's own message that started it and lists the kept logins
    it names, by the account's label, its other names or the site's own name. Words inside a quoted, forwarded or
    attached part do not count. The list is stored with the run before any tool result exists, and nothing later
@@ -77,12 +80,13 @@ Routes: `POST /accounts/{id}/fill` **K** (`site_fill`); `POST /accounts/keep` **
    list.
 10. `job`: the term names one recurring job at one version. A changed job needs a new term. This holds under full
     access too.
-11. The helper checks the term, the account, the address, the flow and the count; that a run was started by the
+11. The helper releases the login. It reads the owner's choice for the item with its signature, and checks the
+    approval or the term, the account, the address, the flow and the count itself; that a run was started by the
     owner and names the account is decided by the daemon and written into the action's facts, which the audit log
     keeps.
 12. The count is kept by the helper, for the owner's day, over renewals of the term and over restarts. The fifth
     release of a day is refused. Revoking a term needs only the device and holds at the next release.
-13. Until L18b has passed its audit, `self` is refused everywhere, whatever a sheet says.
+13. Until L18b has passed its audit, "Always" is treated as "Ask me".
 
 ## Goal
 

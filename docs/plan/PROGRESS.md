@@ -105,17 +105,17 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 
 ## Phase 4: browser, the view, sign-in and documents
 
-E11 must be `done` before L54, and E12 before L52a. L54 and L17 are built and gated together.
+E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and gated together.
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| E11 | The view, measured on real Chrome | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L54. May run as soon as E3 is done. Needs the host, an iPhone and a Mac for about an hour |
+| E16 | The view, measured on real Chrome | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L54. May run as soon as E3 is done. Needs the host, an iPhone and a Mac for about an hour |
 | L54 | The view of a bot's computer | todo | | | | | |  | | First in the phase, built and gated together with L17. Moves to Phase 3 with it if the E5 condition holds |
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds. The browser is the first computer of the view; this lane builds no view of its own |
-| L18a | Credential broker: a signed fill and "Ask me each time" | todo | | | | | | | | Ships only after its audit. Its brief is revised as a whole before it opens (R-194, R-195) |
+| L18a | Credential broker: a signed fill and "Ask me" | todo | | | | | | | | Ships only after its audit. Its brief is revised as a whole before it opens; a kept login lies in the vault (R-194, R-195) |
 | E12 | The system's doors to Apple Passwords | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L52a. Needs the owner for 30 minutes with an iPhone and a Mac, and logins made for the test |
-| L52a | The owner's passwords: fill once, keep, repair | todo | | | | | |  | | No file is ever read |
-| L18b | Credential broker: "For what I ask or schedule" and codes | todo | | | | | | | | Ships only after its own audit; until then the choice is refused |
+| L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
+| L18b | Credential broker: a login on "Always", and codes | todo | | | | | | | | Ships only after its own audit; until then "Always" is treated as "Ask me" |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
 | L43a | Money: views | todo | | | | | | | | A provider spike first |
@@ -182,7 +182,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 9 | Nothing to sign apart: accepted risk 14 (`04-security.md`, section 6), that a password passes through the daemon while it is typed into a page, is one sentence on the first sheet that fills or keeps a login (R-194) | L18a, L52a |
 | 10 | For each of the container tier, the macOS guest and the vendor runtimes: a real task that failed without it. For the guest also whether Apple's licence terms allow this use on this Mac | L31, E2, L32 |
 | 11 | A person's reading of each vendor's current terms, with the date | E2, L32 |
-| 12 | For each login a bot may keep: the tick "Keep it" and one Face ID, with "Ask me each time" or "For what I ask or schedule" (R-195). A mailbox or chat as the source of an account's codes is named on a sheet of its own | L18b, L52a |
+| 12 | For each kept login the owner wants used without asking: the choice "Always" in the vault (R-195). A mailbox or chat as the source of an account's codes is named on a sheet of its own | L18b, the vault |
 | 13 | A review of 30 drafts on the phone, five for each of six audiences, once at each of two gates. For channels not connected yet, pasted samples are needed first | The Phase 2 gate and the Phase 3 gate |
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
@@ -192,7 +192,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 19 | Whether the owner's X account is connected for posting, and on which access of the service | L44 |
 | 20 | Whether a vendor's terms for the owner's plan clearly allow another program to drive its app (Acrobat, Office). A question for the owner and the vendor; until there is a clear yes those rows stay switched off and the owner uses the app by hand | L50b (R-192) |
 | 21 | 30 minutes with an iPhone and a Mac, and logins made for the test in Passwords | E12 |
-| 22 | An hour with the host, an iPhone and a Mac for the measurement of the view; half an hour with the host for the file jobs | E11, E10 |
+| 22 | An hour with the host, an iPhone and a Mac for the measurement of the view; half an hour with the host for the file jobs | E16, E10 |
 | 23 | The pass through "Permissions" on the host, once with a watch; and one template of the owner's, confirmed once | L53; L51a |
 
 ## Notes for the next session

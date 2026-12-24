@@ -30,7 +30,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
 | `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
-| `lanes/` | One brief per spike (E1 to E7, E10 to E12, E14) and per lane (L00 to L38, and those added since), each complete on its own. The slices of a lane share its brief |
+| `lanes/` | One brief per spike (E1 to E7, E10, E12, E14, E16) and per lane (L00 to L38, and those added since), each complete on its own. The slices of a lane share its brief |
 | `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |
 | `CHANGES.md` | Change requests against the plan and their rulings |
 
@@ -81,7 +81,7 @@ The builder's first message is: "Read `docs/plan/README.md` and `docs/build/PROG
 using `docs/plan/06-verification.md` section 7, and write your findings to `docs/build/audits/Lxx.md`."
 
 The first work is lane L00 (scaffold, CI and the leak checks), then the Phase 0 spikes E1, E3, E5, E6 and E7. E5 and
-parts of E3, E6 and E7 need the owner. E10 waits for Phase 3, E11 and E12 for Phase 4, E4 for Phase 6, and E2 for a real need after it.
+parts of E3, E6 and E7 need the owner. E10 waits for Phase 3, E16 and E12 for Phase 4, E4 for Phase 6, and E2 for a real need after it.
 
 ## How this plan was made
 

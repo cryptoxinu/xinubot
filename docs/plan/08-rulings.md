@@ -15,7 +15,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 
 | Phase | Name | Lanes | What the owner can do at the end |
 |---|---|---|---|
-| 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate; nor are E10, E11 and E12, which run before their lanes in Phases 3 and 4. |
+| 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate; nor are E10, E16 and E12, which run before their lanes in Phases 3 and 4. |
 | 1 | Core | L01 to L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
 | 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. Nightly backup and a proven restore exist before the first real account is connected. |
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
@@ -1753,14 +1753,14 @@ is used: no script, no keychain, no private call, no extension in the bot's Chro
 | Way | What the owner does | What it gives |
 |---|---|---|
 | **By hand** | Signs in themselves, in the view of the bot's browser | Nothing is stored. The session is reused |
-| **Fill once** | On the sign-in card the app shows two fields of its own; the system's picker fills them; "Sign in" is one Face ID of ours | That login is typed into the site's own sign-in page and then dropped. Nothing is kept |
-| **Keep** | Ticks "Keep it", which is unticked every time, and chooses how it may be used (R-195), under the same Face ID | The login is stored in the helper's own Keychain |
+| **Fill from Passwords** | On the sign-in card the app shows two fields of its own; the system's picker fills them; "Sign in" is one Face ID of ours | That login is typed into the site's own sign-in page |
+| **Keep** | Nothing more: "Keep it" is ticked by itself, and the same Face ID covers it. The owner unticks it for a login that should not be kept | The login goes into the vault (R-310 onward), which keeps and encrypts it. It starts at "Ask me" |
 | **Bring over** | In Passwords, sends chosen entries to Xinu Bot | Several at once; built only if spike E12 shows that the system sends the chosen entries and no others |
 
 - **How a login travels.** The helper takes it into memory only, for one device, account, address and attempt, and
   answers with a token that says nothing about the value. It types it only against the owner's signature for that one
-  fill. Keeping it is signed in the same gesture and moves the whole login into the Keychain at once; a cancel, a
-  crash, a time-out or a missing part drops all of it and leaves an older stored login as it was. A device with no
+  fill. Keeping it is signed in the same gesture and hands the whole login to the vault at once, after the sign-in
+  worked; a cancel, a crash, a time-out or a missing part drops all of it and leaves an older kept login as it was. A device with no
   approval key can only sign in by hand.
 - **Where it is typed.** Only on the sign-in page stored with the account: valid HTTPS, the top document, a visible
   field, a form that sends to the same address. A form in two steps is filled step by step under the same checks.
@@ -1769,35 +1769,46 @@ is used: no script, no keychain, no private call, no extension in the bot's Chro
   its page can show it to whoever looks at that page next. So a tab stays covered after a fill until it shows a new
   page that code has checked, or it is closed and its known address opened again.
 - **No file.** An export of Passwords to a file is plain text. The app reads none and has no command that opens one.
-- **If "Bring over" cannot be built,** logins are kept one at a time with "Keep", which needs no file.
-- **Passkeys, second factors and master accounts stay with the owner.** No passkey, code seed or recovery key is taken
-  over. The Apple Account and a password manager's own login are never stored. A code is typed by the owner on the
-  card, or read from the one mailbox or chat the owner named for that account on a sheet of its own (L18b).
+- **Kept without being told.** The owner asked that what they give the bot is saved without their saying so. So a
+  login filled from the sheet is kept unless the owner unticks "Keep it" for that fill. A password the owner types by
+  hand in the view is not seen by anything of ours (R-199) and so is not kept.
+- **If "Bring over" cannot be built,** logins are kept one at a time by the fill, which needs no file.
+- **What is kept is the vault's.** The owner may have the bot keep anything they give it. Which kinds of thing are
+  kept, how they are encrypted, which bot may use one and how one is shown after Face ID are the rules of the vault
+  (R-310 onward). This rule has no store of its own and sets no limit on the number or the kind of kept logins. It
+  keeps three things: how Apple Passwords is reached, how a login is typed into a page and bound to its site, and
+  the sign-in card.
+- **A code** is typed by the owner on the card, read from the one mailbox or chat the owner named for that account on
+  a sheet of its own (L18b), or taken from the vault where the vault holds one for that login. A passkey cannot be
+  typed into a page, so no fill uses one.
 - The bot never creates an account and never creates, changes or resets a password or a passkey.
 
-**R-195. Two ways to use a kept login.** This replaces the stages of R-064 and its two signed switches.
+**R-195. How a kept login is used.** This replaces the stages of R-064 and its two signed switches. A kept login lies
+in the vault, and the vault holds the owner's choice for each item: "Always", "Ask me" or "Never". Every item starts at
+"Ask me", whatever it is. This rule adds no choice of its own and no class of login that may not be kept or must
+always ask. It says what each choice means at a sign-in, and what holds under all of them.
 
-| Choice | Behaviour |
+| The owner's choice | At a sign-in |
 |---|---|
-| **Ask me each time** | Every fill is one signed approval of that sign-in, good for 5 minutes |
-| **For what I ask or schedule** | The bot signs in without asking, but only in a run that the owner started with a message that names this account or its site, or in a recurring job for which the owner signed the use of this login. At most 4 times a day; each of the first five is shown |
+| **Never** | No bot is given the login. The owner signs in by hand |
+| **Ask me** | Every fill is one signed approval of that sign-in, good for 5 minutes |
+| **Always** | The bot signs in without asking, in a run that may have this login (point 1). At most 4 times a day; each of the first five is shown |
 
-1. **Decided before anything from outside is read.** At the start of a run code looks at the owner's own message, or
-   at the signed job, and fixes which kept logins this run may use. Nothing a tool returns can add one. A run started
-   by an incoming message, a watcher, another bot or a page has none: there a sign-in is a card. Text in a page or a
-   mail never gives this authority, and the bot's own words about what the owner said count for nothing.
+1. **No login from outside words.** Under "Always" a run may have a login only if the owner started the run with a
+   message that names the account or its site, or the run is a recurring job for which the owner signed the use of
+   this login. Code fixes this at the start of the run, before anything from outside is read; nothing a tool returns
+   adds one. A run started by an incoming message, a watcher, another bot or a page has none: there "Always" asks, as
+   "Ask me" does. Text in a page or a mail never gives a login, and the bot's own words about what the owner said
+   count for nothing.
 2. **A recurring job** names its logins in a term the owner signs once for that job: the account, the bot, the space,
    the job and its revision, the count a day and an end. This holds under full access too, where the job itself needs
    no signature. A changed job is a new term.
-3. **What the sheet offers.** Where the owner chose full access, as R-163 defines it and R-265 checks it, the second
-   choice is ticked when "Keep it" is ticked; otherwise the first. This rule defines no access of its own, and the
-   choice for a kept login is itself a signed setting of R-265. A bank and the main mail account have "Ask me each time" only, each on a sheet of its own,
-   and are never set as part of a list. A login whose kind code does not know is treated as a bank.
-4. **Counted where it is released.** The helper counts each release in the day, over renewals, and refuses the fifth.
-   Revoking needs only the device and holds at the next release.
-5. **What stays as it was:** the model has one tool, `sign_in(account)`; the helper checks the owner's signature
-   itself; a clear refusal by the site stops the account and raises one repair card, and code does not try that
-   login a second time.
+3. **Bound to its site.** Whatever the choice, a login is typed only where R-194 says.
+4. **Enforced where it is released.** The helper reads the owner's choice for the item with its signature (R-265),
+   checks the approval or the term itself, counts each release in the day, over renewals and restarts, and refuses
+   the fifth. A changed choice holds at the next release.
+5. **What stays as it was:** the model has one tool, `sign_in(account)`; a clear refusal by the site stops the
+   account and raises one repair card, and code does not try that login a second time.
 6. What remains is accepted risk 30.
 
 **R-196. "Everything on" is full access: what it turns on, and how macOS is walked through it.** There is one switch,
@@ -1833,14 +1844,15 @@ together, on real Chrome. Other computers are decided under R-220 onward.
 
 1. **"Computer"** is one screen in both apps: each computer with its name, the bot at work, the task in a sentence and
    a small picture. A small picture is a short subscription like any other: it exists only while the list is on
-   screen, and it counts as a viewer.
+   screen, and it counts as a viewer. A computer that must start first shows "Starting" with the time its source
+   names, which can be 30 seconds for a computer that was off.
 2. **Beside the picture:** the task, the present step, what comes next, the bot's cursor drawn by the app, Pause, Stop
    and "Take over". The step is a label that code draws. The site's address is sent by code beside each frame and
    drawn by the app, so that no picture can fake it.
 3. **The stream.** One capture is shared by all viewers. Each viewer has a short queue; a frame that a newer one
    overtook is dropped. A viewer that is silent for 10 seconds is cut. "Last steps" keeps 20 small pictures, at most
    30 kB each.
-4. **The figures are set by measurement.** Spike E11 measures real Chrome on the locked host: text, photos, typing, a
+4. **The figures are set by measurement.** Spike E16 measures real Chrome on the locked host: text, photos, typing, a
    still page, the list alone, one and two viewers of different speed and a third that stalls. It records size,
    legibility, bytes, frames shown, the delay from capture to display, input delay, processor and memory of the
    daemon, Chrome and the helper apart, and the phone's energy. Its results fix the gates of lane L54. The targets

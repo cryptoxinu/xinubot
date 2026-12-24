@@ -625,7 +625,7 @@ The answer is built in steps. A block is final, and a grant can only turn an ord
 - a new or changed automation, a new bot, enabling a script, installing an extension, raising a limit, a purge;
 - a permanent delete, a delete of more than 20 items, a shell command that code cannot judge, and a desktop action that
   sends, deletes, submits or confirms;
-- release of a kept login under "Ask me each time".
+- release of a kept login under "Ask me".
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -756,8 +756,8 @@ counted in the transaction that dispatches the act.
   | Way | How it works | Available |
   |---|---|---|
   | By hand | The owner signs in themselves in the view of the bot's browser, and the session is reused. The bot never holds the password | With the browser itself |
-  | Fill once | The app shows two fields of its own; the system's picker fills them from Apple Passwords; "Sign in" is one Face ID for that one fill. The login is held in the helper's memory, typed into the stored sign-in page and dropped | Lanes L18a and L52a |
-  | A kept login | Kept only with the owner's tick "Keep it", under the same Face ID, after the sign-in worked. "Ask me each time": one approval for each fill. "For what I ask or schedule": without asking, in a run the owner started by naming the account, or in a recurring job whose use of it the owner signed; four times a day | After the audits of L18a and L18b |
+  | Fill from Passwords | The app shows two fields of its own; the system's picker fills them from Apple Passwords; "Sign in" is one Face ID for that one fill. The login is held in the helper's memory and typed into the stored sign-in page. "Keep it" is ticked by itself: after a sign-in that worked the login goes into the vault | Lanes L18a and L52a |
+  | A kept login | It lies in the vault (R-310 onward) with the owner's choice for it. "Ask me", where every item starts: one approval for each fill. "Always": without asking, in a run the owner started by naming the account, or in a recurring job whose use of it the owner signed; four times a day. "Never": no bot is given it | After the audits of L18a and L18b |
 
 - **How a fill works.** The helper looks up the secret and releases it only against a valid signed authority, to one
   small module in `xinud`. That module checks that the page's top-level origin matches the origin stored with the
@@ -783,8 +783,8 @@ counted in the transaction that dispatches the act.
 - **Apple Passwords** has no interface a program may read, and nothing reads it: no script, no keychain, no extension
   in the bot's Chrome, no exported file. It is tied in through the system's own doors, each started by the owner: the
   picker into the app's own fields, and Apple's transfer of chosen entries. A bot never creates, changes or resets a
-  password or a passkey. The Apple Account and a password manager's login are never kept; a bank and the main mail
-  account always ask; passkeys and second factors stay with the owner. What is promised is that no model, log or
+  password or a passkey. What is kept, of which kinds, how it is encrypted and how the owner chooses its use
+  is the vault's (R-310 onward); the broker keeps no store and sets no kind of login apart. What is promised is that no model, log or
   picture of ours is given a password. The site itself receives it.
 
 ## 10. Reaching the world, in order of preference
@@ -854,7 +854,7 @@ one Face ID, used once, and lives while the app is in front; in the same step th
 small picture stop. A challenge that waits can be solved without a Face ID. After a lost line the take goes on only
 with proof, and no timer ever gives control to the bot. "I'm done" first checks that nothing private is left on the
 page; then the bot is told the site and the owner's own line, and must look again before it acts. The figures of the
-stream are set by a measurement on real Chrome (spike E11).
+stream are set by a measurement on real Chrome (spike E16).
 
 **Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (a
 second Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
@@ -950,7 +950,7 @@ tier exists.
 | Helper idle memory | at or under 60 MB |
 | Start | ready to serve within 3 seconds, also when a module hangs |
 | File jobs | median fixture job at most 20 processor-seconds; worker at or under 300 MB; nothing called 2 seconds after Stop; nothing running with no job queued |
-| The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E11 |
+| The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E16 |
 | Hand-overs | in 100, every accepted input applied once or reported refused; none repeated, none for another holder |
 | Idle model calls and child processes | zero |
 | Fixed prefix (tools + system) | at or under 7,000 tokens; at most 20 always-loaded tools |
