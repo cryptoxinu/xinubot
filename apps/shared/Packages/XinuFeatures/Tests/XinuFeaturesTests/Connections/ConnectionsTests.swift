@@ -380,7 +380,8 @@ typealias Seen = FakeDaemon.Seen
       Issue.record("something else is signed")
       return
     }
-    #expect(policy.pendingId == "prp_1")
+    let asked = try #require(scene.demo.connections.turn { $0.rules.pending.last })
+    #expect(policy.pendingId == asked.pendingId && asked.says(policy.diffDigest))
     try await scene.workspace.submit(body, reason: "Confirm")
     await scene.model.load()
     #expect(flow.row?.words == .working)

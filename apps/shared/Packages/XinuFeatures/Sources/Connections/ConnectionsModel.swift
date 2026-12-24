@@ -13,6 +13,7 @@ protocol ConnectionsHost: AnyObject, Sendable {
   var canApprove: Bool { get }
   var now: @Sendable () -> Date { get }
   func connections() async throws -> AccountsAnswer
+  func policy() async throws -> PolicyNow
   func connectionChanges() async -> AsyncStream<Void>
   func botNames() async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue
@@ -84,8 +85,13 @@ final class ConnectionsModel {
 
   func row(_ id: AccountId?) -> ConnectionView? { answer?.accounts.first { $0.id == id } }
   func service(_ id: String?) -> ServiceView? { answer?.services.first { $0.id == id } }
+  func row(ruledBy thing: String?) -> ConnectionView? {
+    thing.flatMap { thing in answer?.accounts.first { $0.settings == thing } }
+  }
+  /// What the row says of itself comes before what the list says of its service.
+  func service(of row: ConnectionView?) -> ServiceView? { row?.own ?? service(row?.service) }
   /// A connection may outlive the part of the app that knew its service.
-  func name(_ row: ConnectionView) -> String { service(row.service)?.name ?? row.label }
+  func name(_ row: ConnectionView) -> String { service(of: row)?.name ?? row.label }
 }
 
 extension Mutation {

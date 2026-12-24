@@ -91,7 +91,8 @@ struct SigningPage: View {
           now: workspace.now)
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
-    case .owner(let body, let change): OwnerPage(request: body, change: change)
+    case .owner(let body, let change, let connector):
+      OwnerPage(request: body, change: change, connector: connector)
     }
   }
 }
@@ -289,11 +290,16 @@ private struct RenewalPage: View {
 private struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
+  let connector: ChangeText?
 
   var body: some View {
-    SheetQuestion(question: OwnerWords.title(request) + "?")
+    if let connector {
+      ConnectorPage(text: connector)
+    } else {
+      SheetQuestion(question: OwnerWords.title(request) + "?")
+    }
     Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
-    if let change { DiffView(diff: change).padding(.top, Space.s) }
+    if connector == nil, let change { DiffView(diff: change).padding(.top, Space.s) }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
@@ -411,7 +417,7 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .owner(let body, _): return OwnerWords.act(body)
+    case .owner(let body, _, _): return OwnerWords.act(body)
     case .loading, .refused: return "One moment"
     }
   }

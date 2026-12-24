@@ -16,6 +16,9 @@ struct DetailPage: View {
           title: Text(verbatim: row.label).exactly(),
           line: Text(verbatim: "\(flow.name) · \(Words.space(row.space))").exactly())
         Say(ConnectionWords.state(row, flow), colour: Tint.ink)
+        if row.pendingId != nil, row.words == .working {
+          Say(ConnectionWords.toolsWait, font: Letters.second)
+        }
         if row.words != .removing { facts(row) }
       } else {
         ComingRows("Loading this connection")
@@ -134,6 +137,13 @@ private struct DetailActs: View {
         Help(flow: flow, act: flow.act(for: reason))
       } else if row.words == .needsYou || endsSoon {
         Help(flow: flow, act: .signIn)
+      }
+      if row.settings != nil, !row.paused, row.words == .working {
+        if row.pendingId != nil {
+          BigPill("Look at its tools", id: "connection.tools") { await flow.lookAtTools() }
+        } else {
+          BigPill("Tools", .pale, id: "connection.tools") { await flow.lookAtTools() }
+        }
       }
       ButtonRow {
         if row.paused {

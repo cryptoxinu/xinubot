@@ -19,10 +19,12 @@ struct ConnectionSheet: View {
 
   @ViewBuilder private var page: some View {
     switch flow.page {
+    case .service(AddByAddress.service): AddByAddress(flow: flow)
     case .service: if let service = flow.service { ServicePage(flow: flow, service: service) }
     case .detail: DetailPage(flow: flow)
     case .guide: GuidePage(flow: flow)
     case .key: KeyPage(flow: flow)
+    case .tools: ToolsPage(flow: flow)
     case .waiting: WaitingPage(name: flow.name)
     case .choice(let asked): ChoicePage(flow: flow, asked: asked)
     case .connected(let account, let item):

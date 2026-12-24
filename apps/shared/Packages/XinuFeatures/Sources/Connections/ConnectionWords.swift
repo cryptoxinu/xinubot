@@ -75,6 +75,10 @@ enum ConnectionWords {
   // MARK: How it is
 
   static let notFinished = "Not finished. Nothing is connected yet."
+  static let unreadable =
+    "What your Mac wants you to sign does not match its own description. Nothing was signed."
+  static func noTools(_ s: String) -> String { "\(s) has no tools that a bot could use." }
+  static let toolsWait = "Its new tools stay off until you have looked at them."
   static let tooLong = "That took too long, so Xinu Bot did not use it."
   static let notHeard =
     "Your bot’s computer did not answer. Xinu Bot cannot tell yet whether this worked."

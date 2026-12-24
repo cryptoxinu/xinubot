@@ -90,4 +90,34 @@ final class ConnectionsUITests: DemoCase {
     comesToRest("guide.open")
     shot("guide")
   }
+
+  /// A server that no list has: its address, what it is, and then what each of its tools may do.
+  private func addsAServer() {
+    begin(["XINU_OPEN": "connections"])
+    reach("service.mcp_address")
+    comesToRest("address.words")
+    tap("address.words")
+    app.typeText("mcp.garden.example/mcp")
+    shot("address")
+    reach("address.personal")
+    comesToRest("signing.sheet")
+    shot("server")
+  }
+
+  func testAddsAServerByItsAddress() { addsAServer() }
+  func testAddsAServerByItsAddressLargest() {
+    look = "largest"
+    addsAServer()
+  }
+
+  /// The old and the new words of a tool that changed stand below each other, before and on the sheet that signs.
+  func testLooksAtAToolThatChanged() {
+    begin(["XINU_OPEN": "connections"])
+    tap("repair.acc_tasks")
+    comesToRest("tools.sign")
+    shot("tools")
+    tap("tools.sign")
+    comesToRest("signing.sheet")
+    shot("signing-tools")
+  }
 }

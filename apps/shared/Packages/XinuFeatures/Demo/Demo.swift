@@ -128,7 +128,10 @@
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
       if scenario == .scene("connections") {
-        connections.turn { $0.rows = DemoConnections.several(now: Date()) }
+        connections.turn {
+          $0.rows = DemoConnections.several(now: Date())
+          DemoConnections.withTasks(&$0)
+        }
       }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
