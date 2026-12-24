@@ -5,7 +5,9 @@ import XinuPlatform
 /// What the system says about the app and the lock of the phone.
 final class PhoneSession: SessionGuard {
   let events: AsyncStream<SessionEvent>
-  private let watching: [Task<Void, Never>]
+  /// Set once and only read again at the end.
+  nonisolated(unsafe) private let observers: [any NSObjectProtocol]
+  private let watching: Task<Void, Never>
 
   @MainActor init() {
     let (events, continuation) = AsyncStream<SessionEvent>.makeStream()
@@ -20,17 +22,16 @@ final class PhoneSession: SessionGuard {
       (UITextView.textDidChangeNotification, .input),
       (UITextField.textDidChangeNotification, .input),
     ]
-    watching =
-      names.map { name, event in
-        let notices = NotificationCenter.default.notifications(named: name).map { _ in event }
-        return Task { for await event in notices { continuation.yield(event) } }
-      } + [
-        Task {
-          let windows = NotificationCenter.default
-            .notifications(named: UIWindow.didBecomeKeyNotification).map { _ in }
-          for await _ in windows { Self.watchTouches { continuation.yield(.input) } }
-        }
-      ]
+    // Told on the spot and one after the other. With a task for each name "active" can overtake "inactive", and the
+    // cover stays down.
+    let center = NotificationCenter.default
+    observers = names.map { name, event in
+      center.addObserver(forName: name, object: nil, queue: nil) { _ in continuation.yield(event) }
+    }
+    watching = Task {
+      let windows = center.notifications(named: UIWindow.didBecomeKeyNotification).map { _ in }
+      for await _ in windows { Self.watchTouches { continuation.yield(.input) } }
+    }
   }
 
   /// The windows of the app, each once. A window that is there already becomes the key one again.
@@ -43,7 +44,10 @@ final class PhoneSession: SessionGuard {
     }
   }
 
-  deinit { for task in watching { task.cancel() } }
+  deinit {
+    watching.cancel()
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+  }
 
   /// Face ID, or the passcode of the phone when the face is not recognised. It opens the app and signs nothing.
   func authenticateOwner(reason: String) async -> Bool {
