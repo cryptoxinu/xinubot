@@ -16,7 +16,7 @@ export const googleGuide: SetupGuide = {
   ownedBy: 'personal_account',
   serves: 'several_accounts',
   minutes: 15,
-  place: "Google's developer console",
+  place: 'Google’s developer console',
   steps: [
     {
       kind: 'open',

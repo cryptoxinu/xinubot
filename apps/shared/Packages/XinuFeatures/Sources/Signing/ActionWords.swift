@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import XinuProtocol
 
 /// What an action does, in words made here from its tool, operation and target. A bot's own description never gets on
@@ -16,7 +17,7 @@ enum ActionWords {
     case ("web_search", _): return "Search the web"
     case ("browser", "act"): return "Act on a website"
     case ("browser", "download"): return "Download a file"
-    case ("sign_in", _): return "Use a saved sign-in"
+    case ("sign_in", _): return "Sign in"
     case ("mail", "label"): return "Label mail"
     case ("mail", "archive"): return "Archive mail"
     case ("calendar", "create"): return "Create an event"
@@ -55,6 +56,89 @@ enum ActionWords {
     return "Do “\(content.operation)” with “\(content.tool)”"
   }
 
+  /// "Send this mail?"
+  static func question(_ content: ActionContent) -> String {
+    let words = title(content)
+    // The name of an add-on's tool stays as it is.
+    guard !words.contains("“"), let article = words.firstRange(of: /\ban?\b/) else {
+      return words + "?"
+    }
+    return words.replacingCharacters(in: article, with: "this") + "?"
+  }
+
+  /// What stands on the button that signs it.
+  static func act(_ content: ActionContent) -> String {
+    switch (content.tool, content.operation) {
+    case ("draft_message", "send"):
+      if content.target["to"] != nil { return "Send mail" }
+      return content.target["participants"] != nil ? "Send text" : "Send message"
+    case ("files_write", "write"): return "Write file"
+    case ("files_write", "edit"): return "Change file"
+    case ("files_write", "move"): return "Move file"
+    case ("files_write", "trash"): return "Put in the Trash"
+    case ("shell", "run"): return "Run once"
+    case ("web_fetch", "fetch"): return "Open once"
+    case ("web_search", _): return "Search once"
+    case ("browser", "download"): return "Download"
+    case ("sign_in", _): return "Sign in once"
+    case ("mail", "label"): return "Label mail"
+    case ("mail", "archive"): return "Archive mail"
+    case ("calendar", "create"): return "Create event"
+    case ("calendar", "update"): return "Change event"
+    case ("calendar", "delete"): return "Delete event"
+    case ("calendar", "respond"): return "Answer invitation"
+    case ("slack", "react"): return "React"
+    case ("slack", "delete_own"): return "Delete message"
+    case ("reminders", "create"): return "Create reminder"
+    case ("reminders", "update"): return "Change reminder"
+    case ("notes", "create"): return "Create note"
+    case ("notes", "append"): return "Add to note"
+    case ("schedule", "create"): return "Create automation"
+    case ("schedule", "update"): return "Change automation"
+    case ("schedule", "enable"): return "Switch on"
+    case ("bot_admin", "create"): return "Create bot"
+    default: return "Do this once"
+    }
+  }
+
+  static func symbol(_ content: ActionContent) -> String {
+    switch content.tool {
+    case "draft_message", "mail": content.target["to"] == nil ? "bubble" : "envelope"
+    case "files_write": "doc"
+    case "shell": "terminal"
+    case "sign_in": "key.horizontal"
+    case "calendar": "calendar"
+    case "reminders": "checklist"
+    case "notes": "note.text"
+    case "schedule": "repeat"
+    case "computer": "display"
+    case "browser", "web_fetch", "web_search": "globe"
+    default: "bolt"
+    }
+  }
+
+  /// Where it happens or whom it reaches: the line right below the question. `key` is the field that this line says
+  /// already, or nil when the field says more, such as the rest of an address.
+  static func place(_ target: JSONObject) -> (words: String, key: String?)? {
+    for key in ["to", "participants", "conversation", "chat"] {
+      if let words = target[key].flatMap(value) { return (words, key) }
+    }
+    for key in ["origin", "url"] {
+      guard case .string(let address)? = target[key], let host = URL(string: address)?.host()
+      else { continue }
+      return (host, address == "https://\(host)" ? key : nil)
+    }
+    for key in ["path", "calendar", "list", "folder"] {
+      if let words = target[key].flatMap(value) { return (words, key) }
+    }
+    return nil
+  }
+
+  /// "Create an event" inside a sentence.
+  static func inSentence(_ words: String) -> String {
+    words.prefix(1).lowercased() + words.dropFirst()
+  }
+
   struct Field: Equatable, Identifiable {
     let id: String
     let name: String
@@ -63,7 +147,7 @@ enum ActionWords {
 
   private static let names: [(key: String, name: String)] = [
     ("to", "To"), ("cc", "Copy"), ("bcc", "Hidden copy"), ("participants", "To"),
-    ("conversation", "Conversation"), ("chat", "Chat"), ("subject", "Subject"), ("url", "Address"),
+    ("conversation", "In"), ("chat", "Chat"), ("subject", "Subject"), ("url", "Address"),
     ("origin", "Website"), ("path", "File"), ("from", "From"), ("command", "Command"),
     ("title", "Title"), ("start", "Start"), ("end", "End"), ("attendees", "Guests"),
     ("calendar", "Calendar"), ("location", "Place"), ("list", "List"), ("folder", "Folder"),
@@ -141,7 +225,7 @@ enum ActionWords {
     return lines.flatMap { $0.isEmpty ? nil : $0.joined(separator: "\n") }
   }
 
-  static func machine(_ name: String) -> String { name == "host" ? "Your Mac" : name }
+  static func machine(_ name: String) -> String { name == "host" ? "your Mac" : name }
 
   /// Hosts in the target, to warn about look-alike letters.
   static func hosts(_ target: JSONObject) -> [String] {

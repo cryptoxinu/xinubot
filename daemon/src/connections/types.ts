@@ -223,6 +223,8 @@ export type SignInAnswer =
       choiceId: string;
       why: 'space' | 'other_account';
       shown: string;
+      /** The space where this account is connected already. Without it, it only looks like one of the other space. */
+      takenIn?: string;
       until: number;
       choices: Choice[];
     };

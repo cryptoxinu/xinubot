@@ -81,6 +81,9 @@
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
+    /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
+    public var beside:
+      (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
@@ -109,6 +112,7 @@
     public var missed: [MissedEntry] = []
     public private(set) var threads: [ThreadRecord] = []
     public private(set) var messages: [MessageRecord] = []
+    private var messageIds: Set<MessageId> = []
     public private(set) var cards: [CardRecord] = []
     public var bots: [BotRecord] = []
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
@@ -240,7 +244,7 @@
     public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
 
     public func add(message: MessageRecord) {
-      messages.removeAll { $0.id == message.id }
+      if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
       messages.append(message)
       append(.messageCreated(MessageCreated(message: message)), in: message.threadId)
     }
@@ -401,6 +405,8 @@
     private func answer(
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
+      let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
+      if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
       let number = { (name: String) in
@@ -911,7 +917,12 @@
 
   public final class FakeWay: Sendable {
     private let state = Mutex(
-      (path: PathState.open, watchers: [AsyncStream<PathState>.Continuation]()))
+      (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
+    /// As over mobile data.
+    public var isCostly: Bool {
+      get { state.withLock { $0.isCostly } }
+      set { state.withLock { $0.isCostly = newValue } }
+    }
     var path: PathState { state.withLock { $0.path } }
     var changes: AsyncStream<PathState> {
       let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
@@ -931,7 +942,14 @@
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
     var pathChanges: AsyncStream<PathState> { daemon.way.changes }
-    func send(_ request: WireRequest) async throws -> WireAnswer { try await daemon.take(request) }
+    var isCostly: Bool { daemon.way.isCostly }
+    func send(_ request: WireRequest) async throws -> WireAnswer {
+      let answer = try await daemon.take(request)
+      if let limit = request.largestAnswer, answer.body.count > limit {
+        throw AnswerTooLarge(size: answer.body.count)
+      }
+      return answer
+    }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
   }
 

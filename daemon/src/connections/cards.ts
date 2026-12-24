@@ -4,7 +4,7 @@ import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { allRows, changeRow, findRow, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionReason, ConnectionState } from './types.ts';
-import { manyNeedYou } from './words.ts';
+import { manyNeedYou, nameOf } from './words.ts';
 
 const MANY = 'connections_need_you';
 /** More than this at once are one notice that opens the page (rule 20). */
@@ -32,6 +32,9 @@ function troubleOf(t: Tx, a: Account, now: number): Trouble | null {
   if (a.state === 'needs_sign_in') return c.reason === 'admin_must_approve' ? null : (c.reason ?? 'expired');
   return c.deadlines.some((d) => d.at - AHEAD_MS <= now) ? 'ahead' : null;
 }
+/** When a sign-in that still works ends. */
+const endOf = (a: Account, of: Trouble): { ahead?: number } =>
+  of === 'ahead' ? { ahead: Math.min(...stateOf(a).deadlines.map((d) => d.at)) } : {};
 const reasonOn = (of: Trouble): ConnectionReason => (of === 'ahead' ? 'expired' : of);
 
 function openNotice(t: Tx): { id: string; text: string } | null {
@@ -89,7 +92,7 @@ export function settleCards(t: Tx, clock: Clock): void {
   for (const { a, of } of wanting) {
     const told = a.connection?.told;
     if (told?.of === of) continue;
-    const body = { accountId: a.id, reason: reasonOn(of) };
+    const body = { accountId: a.id, reason: reasonOn(of), name: nameOf(a), ...endOf(a, of) };
     if (isOpen(t, told?.card ?? null)) {
       t.updateCard(told?.card ?? '', { body });
       tell(t, clock, a, of, told?.card ?? null);

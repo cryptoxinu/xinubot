@@ -17,7 +17,10 @@ test('choice.space: an account of the firm in Personal is asked for once, and mo
   for (const choice of ['move', 'keep'] as const) {
     const { id } = await x.add('google');
     const q = asked(await x.signIn(id, x.auth.google, samAtWork));
-    assert.deepEqual([q.why, q.shown, q.choices], ['space', samAtWork.email, ['move', 'keep', 'cancel']]);
+    assert.deepEqual(
+      [q.why, q.shown, q.takenIn, q.choices],
+      ['space', samAtWork.email, undefined, ['move', 'keep', 'cancel']],
+    );
     const v = await x.view(id);
     assert.deepEqual(
       [v.words, v.next, v.deadlines.map((d) => d.kind)],
@@ -69,7 +72,7 @@ test('choice.other_space: moving a connection keeps one of the two at work, and 
   const old = await x.connect('google', x.auth.google, sam, { space: 'personal' });
   const { id } = await x.add('google', { space: 'work' });
   const kept = asked(await x.signIn(id, x.auth.google, sam));
-  assert.equal(kept.why, 'space');
+  assert.deepEqual([kept.why, kept.takenIn], ['space', 'personal']);
   assert.deepEqual(await x.finish(id, { choiceId: kept.choiceId, choice: 'keep' }), { status: 'connected' });
   assert.equal(x.row(id)['id'], undefined);
   assert.equal((await x.view(old.id)).words, 'working');

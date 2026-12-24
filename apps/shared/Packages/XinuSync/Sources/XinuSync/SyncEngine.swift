@@ -52,6 +52,7 @@ public actor SyncEngine {
   /// Something new came or went over this connection, so it was worth making.
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
+  private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
@@ -95,6 +96,18 @@ public actor SyncEngine {
   var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+
+  /// Says that a connection changed. Which one it was is read again with all others.
+  func connectionChanges() -> AsyncStream<Void> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    onConnections[id] = continuation
+    continuation.onTermination = { [weak self] _ in Task { await self?.forgetConnections(id) } }
+    return stream
+  }
+
+  private func forgetConnections(_ id: UUID) { onConnections[id] = nil }
 
   // MARK: Life
 
@@ -476,6 +489,7 @@ public actor SyncEngine {
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
       case .botChanged: await readBots()
+      case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
       }
@@ -607,10 +621,15 @@ public actor SyncEngine {
   }
 
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
-  func read(_ path: String) async throws -> Data {
+  func read(_ path: String, isUnasked: Bool = false) async throws -> Data {
     guard isLive else { throw TransportError.hostSilent }
-    return try await daemon.send("GET", path)
+    let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
+    return try await daemon.send("GET", path, atMost: isUnasked ? limit : nil)
   }
+
+  /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.
+  static let largestUnasked = 25_000_000
+  static let largestUnaskedCostly = 5_000_000
 
   static func split(_ route: String) -> (method: String, path: String) {
     let parts = route.split(separator: " ", maxSplits: 1).map(String.init)

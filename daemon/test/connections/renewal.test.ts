@@ -66,7 +66,7 @@ test('deadline.rotation, expiry.ahead: a renewal moves the end, and a card comes
   await x.port('connections').tidy();
   assert.deepEqual(
     openCards(x).map((c) => c.body),
-    [{ accountId: v.id, reason: 'expired' }],
+    [{ accountId: v.id, reason: 'expired', name: 'Slack', ahead: (await x.view(v.id)).deadlines[0]?.at }],
   );
   assert.equal((await x.view(v.id)).words, 'working');
   x.auth.slack.down = false;

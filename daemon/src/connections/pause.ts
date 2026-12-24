@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { dropPauseItem } from '../policy/account-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
-import { dropSettings } from '../policy/setting-rows.ts';
 import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import type { Calls } from './calls.ts';
@@ -38,12 +38,8 @@ export class Pauses {
           if (!a.paused || a.state === 'removing')
             throw new XinuError('conflict', 'this account is not paused');
         },
-        // The row holds the flag. An item that stayed would say "not paused" of a row that is paused again.
         after: (t, items) => {
-          dropSettings(
-            t,
-            items.map(({ key }) => key),
-          );
+          for (const { key } of items) dropPauseItem(t, key);
         },
       },
       PAUSE_PREFIX,

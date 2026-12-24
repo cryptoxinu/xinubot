@@ -1,6 +1,7 @@
 #if DEBUG
+  import XinuCardsTesting
+  import Look
   import Foundation
-  import XinuCards
   import XinuProtocol
   import XinuSigning
   import XinuVerify
@@ -35,6 +36,9 @@
     public static let longText = String(
       repeating: "The quay is open until late, and the last boat goes at half past nine. ",
       count: 16)
+    /// More parts than a talk shows of one card.
+    public static let manyParts = (1...9).map { "Stop \($0): the boat waits ten minutes." }
+      .joined(separator: "\n\n")
     /// Marks that reverse the reading order, stand nowhere, or look like another letter.
     public static let trickText =
       "Pay \u{202E}000,1\u{202C} to p\u{0430}yments\u{200B} \u{2066}now\u{2069}\u{E0041}"
@@ -137,10 +141,10 @@
 
     public func action(
       tool: String = "draft_message", operation: String = "send", target: JSONObject? = nil,
-      payload: String = draftText
+      payload: String = draftText, bot: Slug = "poppy"
     ) -> ActionContent {
       ActionContent(
-        tool: tool, operation: operation, bot: "sage", space: "personal", machine: "host",
+        tool: tool, operation: operation, bot: bot, space: "personal", machine: "host",
         binding: 1, target: target ?? Self.object(Self.mail), payloadSha256: sha256Hex(payload))
     }
 
@@ -214,8 +218,16 @@
           pinnedUntil: at(minutes: 9)))
     }
 
+    public static let lostConnection = CardRecord.Body.signIn(
+      SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "me@example.com", reason: "expired"))
+
+    /// A change of the rules that waits for the owner's signature.
+    public static let rules = OwnerBody.policy(
+      OwnerPolicy(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        diffDigest: sha256Hex(diff), policyVersion: 3))
 
     public static let diff = """
       - Prefers a window seat
@@ -272,6 +284,7 @@
         return [
           Self.text("Both fit your dates."), Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
+          Self.text(Self.manyParts),
         ]
       case .question:
         return [
@@ -346,6 +359,8 @@
       case .signIn:
         return [
           Self.signIn, .signIn(SignInCard(accountId: word, reason: long)),
+          Self.lostConnection, .signIn(SignInCard(accountId: word, reason: long, name: trick)),
+          .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "", ahead: 0)),
           .signIn(SignInCard(accountId: "", reason: "")),
           .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
         ]

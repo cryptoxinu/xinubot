@@ -71,6 +71,8 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
+  /** Xinu Host, with the vault that it keeps. */
+  mac: FakeHelper;
   /** The log. */
   lines: string[];
   /** A phone that is paired, and holds an approval key. */
@@ -87,11 +89,11 @@ export interface WholeDaemon {
   /** The yes of the owner on the phone, for the one action that waits, or for the card shown. Gives the run of the first. */
   approve(shown?: ApprovalCard): Promise<string>;
   /**
-   * Goes on in a process of its own, started by `main.ts` on the same data, port and keys, which a test can kill. The
-   * daemon before it has ended, so `host` and `store` are of no more use. A daemon keeps its database to itself: `rows`,
-   * and what is made of it, work again when the process has ended. Until then the phone sees what there is.
+   * Goes on in a process of its own, started by `main.ts` or by `main`, on the same data, port and keys, which a test can
+   * kill. The daemon before it has ended, so `host` and `store` are of no more use. A daemon keeps its database to itself:
+   * `rows`, and what is made of it, work again when the process has ended. Until then the phone sees what there is.
    */
-  asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
+  asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
 }
 
 /**
@@ -118,8 +120,8 @@ export async function wholeDaemon(
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
-    /** The module of this name is not there. */
-    without?: string;
+    /** The modules of these names are not there. */
+    without?: string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
@@ -157,6 +159,7 @@ export async function wholeDaemon(
       ...o.secrets,
     },
   });
+  let { secrets } = mac;
   let link!: HelperLink;
 
   let store!: OpenedStore;
@@ -183,7 +186,7 @@ export async function wholeDaemon(
     ...{ clock, log },
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
-        .filter((e) => e.module.name !== o.without)
+        .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => ({ ...e, module: o.swap?.(e.module, root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
@@ -244,7 +247,7 @@ export async function wholeDaemon(
     await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, lines, phone, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, rows },
     later: (ms) => void (passed += ms),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
@@ -271,12 +274,14 @@ export async function wholeDaemon(
       await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']));
       return String(card['run_id']);
     },
-    async asProcess(env = {}) {
+    async asProcess(env = {}, main) {
       await stop();
       const d = await startDaemon(t, {
-        ...{ data: root, port, env },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
+        ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets) },
       });
+      // The Keychain outlives each of them.
+      ({ secrets } = d.helper);
       // Its gateway listens before any module begins to work.
       await d.logged('module.ready');
       return d;

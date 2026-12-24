@@ -1,11 +1,14 @@
 import Foundation
+import Look
 import SwiftUI
 import Testing
 import XinuProtocol
+import XinuSeal
 import XinuStore
 import XinuSync
 
 @testable import XinuCards
+@testable import XinuCardsTesting
 
 // A kind, a part and a surface that only this test target knows. Nothing in the framework was changed for them.
 private struct SampleModule: CardModule {
@@ -42,7 +45,7 @@ private struct SealThief: CardModule {
   static func model(_ card: CardRecord) throws -> String { try SampleModule.model(card) }
   static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
   static func row(_ model: String, _ context: CardContext) -> some View {
-    Text(model).padding().background(Tint.seal)
+    Text(model).padding().background(SealTint.seal)
   }
   static func detail(_ model: String, _ context: CardContext) -> some View { Text(model) }
 }
@@ -56,8 +59,20 @@ private struct Intruder: CardModule {
   }
   static func row(_ model: String, _ context: CardContext) -> some View {
     Text(model).background(alignment: .topLeading) {
-      Tint.seal.frame(width: 60, height: 20).offset(y: 40)
+      SealTint.seal.frame(width: 60, height: 20).offset(y: 40)
     }
+  }
+  static func detail(_ model: String, _ context: CardContext) -> some View { row(model, context) }
+}
+
+/// It brings its own shape, with a line and a shadow.
+private struct ShapedSample: CardModule {
+  static let kind = CardKind.notice
+  static let look = CardLook.bare
+  static func model(_ card: CardRecord) throws -> String { try SampleModule.model(card) }
+  static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
+  static func row(_ model: String, _ context: CardContext) -> some View {
+    Text(model).padding().ground(.card)
   }
   static func detail(_ model: String, _ context: CardContext) -> some View { row(model, context) }
 }
@@ -183,13 +198,13 @@ private func notice(
   }
 
   private func draw<M: CardModule>(
-    _ module: M.Type, _ look: CardHarness.Look, isBounded: Bool = true
+    _ module: M.Type, _ look: CardHarness.Look, isBounded: Bool = true, around: CGFloat = 0
   ) -> CGImage? {
     var frame = CardFrame(
       card: notice(), status: CardStatus(), bot: BotFace(slug: "sage", name: "Sage"),
       stage: Stage(host: HarnessHost(), catalog: Catalog([.card(module)])), fullScreen: look.full)
     frame.isBounded = isBounded
-    return CardHarness.picture(frame, look)
+    return CardHarness.picture(frame.padding(around), look)
   }
 
   @Test(arguments: [false, true]) func aModuleDrawsInItsBoxOnly(full: Bool) throws {
@@ -197,6 +212,13 @@ private func notice(
     let loose = try #require(draw(Intruder.self, look, isBounded: false))
     #expect(CardHarness.hasSealColour(loose), "without the box it lies over the foot")
     #expect(!CardHarness.hasSealColour(try #require(draw(Intruder.self, look))))
+  }
+
+  @Test func theBoxLeavesAShapeItsLineAndItsShadow() throws {
+    let look = CardHarness.Look(scheme: .light, size: .large, full: false)
+    let loose = try #require(draw(ShapedSample.self, look, isBounded: false, around: Space.page))
+    let boxed = try #require(draw(ShapedSample.self, look, around: Space.page))
+    #expect(boxed.dataProvider?.data == loose.dataProvider?.data)
   }
 
   @Test func aModuleOfNestedPartsLearnsItsBox() throws {
@@ -260,6 +282,21 @@ private func notice(
     #expect(Words.disabled(now, CardStatus(link: .noInternet)) != nil)
     #expect(Words.disabled(now, CardStatus(link: .live)) == nil)
     #expect(Words.disabled(.answer(.init(action: "ack")), CardStatus(link: .noInternet)) == nil)
+  }
+
+  /// The card does not say how the owner decided, and what was refused was not done.
+  @Test func whatWasAskedIsAnsweredAndNeverDone() throws {
+    let samples: [CardRecord.Body] = [
+      .question(QuestionCard(prompt: "Shall I?", options: ["Yes", "No"], allowFreeText: false)),
+      .signIn(SignInCard(accountId: "me@example.com", reason: "expired")),
+      .grantRenewal(GrantRenewalCard(grants: [], dueAt: 0)),
+    ]
+    for body in samples {
+      var card = notice(state: .resolved)
+      card.body = body
+      #expect(Words.done(card) == "Answered")
+    }
+    #expect(Words.done(notice(state: .resolved)) == "Done")
   }
 
   @Test func theHarnessFindsFaultsAndPassesGoodCards() {

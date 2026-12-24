@@ -1,0 +1,129 @@
+import SwiftUI
+import Testing
+
+@testable import Look
+
+/// The parts of the look beside the pictures of them in `Pictures`.
+@MainActor @Suite struct PictureTests {
+  /// Text on the Mac has one size.
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  private let poppy = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+  private let mara = BotFace(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine)
+  private let ledger = BotFace(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf)
+
+  private func expectAlike(_ problems: [String]) {
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  @Test func everyShapeInEveryColour() {
+    let sheet = Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+      ForEach(AvatarColour.allCases, id: \.self) { colour in
+        GridRow {
+          ForEach(AvatarShape.allCases, id: \.self) { shape in
+            Avatar(BotFace(slug: "a", name: "A", shape: shape, colour: colour), size: 28)
+          }
+        }
+      }
+    }
+    expectAlike(LookPicture.check(sheet.padding(8), "avatars", width: nil))
+  }
+
+  @Test func everyPose() {
+    let sheet = Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+      ForEach([AvatarShape.egg, .spark, .bloom, .tent], id: \.self) { shape in
+        GridRow {
+          ForEach(AvatarState.allCases, id: \.self) { state in
+            Avatar(
+              BotFace(slug: "a", name: "A", shape: shape, colour: .sky), state: state, size: 72)
+          }
+        }
+      }
+    }
+    expectAlike(LookPicture.check(sheet.padding(14), "poses", width: nil))
+  }
+
+  @Test func everySize() {
+    let row = HStack(spacing: 12) {
+      ForEach([20, 28, 48, 72, 96], id: \.self) { size in Avatar(poppy, size: CGFloat(size)) }
+    }
+    expectAlike(LookPicture.check(row.padding(12), "sizes", width: nil))
+  }
+
+  @Test(arguments: Self.sizes) func buttons(size: DynamicTypeSize) {
+    let page = VStack(alignment: .leading, spacing: 12) {
+      Pill("Send", id: "a") {}
+      Pill("Edit", .pale, id: "b") {}
+      Pill("Stop", .danger, size: .small, id: "c") {}
+      Pill("Sign in with Face ID", symbol: "faceid", size: .large, id: "d") {}
+      WordButton("Not now", id: "e") {}
+      HStack {
+        RoundButton("Back", "chevron.left", id: "f") {}
+        RoundButton("Close", "xmark", place: .flat, id: "g") {}
+        NamePill(mara, state: .working, line: "Comparing 3 shops", id: "h") {}
+      }
+      NamePill(poppy, title: "Trip to Utrecht", state: .idle, id: "k") {}
+      ButtonRow(spacing: 24) {
+        QuietAction(.undo, id: "l") {}
+        QuietAction(.stop, id: "m") {}
+        QuietAction(to: Text(verbatim: "All 14 rows"), id: "n") {}
+      }
+      ThreePills(["Always", "Ask me", "Never"], picked: 1, id: "i") { _ in }
+      NeedPill(count: 3, bots: [poppy, mara, ledger], id: "j") {}
+    }
+    expectAlike(
+      LookPicture.check(
+        page.padding(20), "buttons-\(size == .large ? "usual" : "largest")", size: size))
+  }
+
+  @Test(arguments: Self.sizes) func rows(size: DynamicTypeSize) {
+    let page = VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("Logins", note: "Bots may use")
+      ListRow(Text(verbatim: "Northbank"), line: Text(verbatim: "customer 7700…")) {
+        VaultFace(.letter("N", 0x1F4FA8))
+      } end: {
+        Text(verbatim: "Ask me")
+      }
+      ListRow(Text(verbatim: "Visa"), line: Text(verbatim: "ending 1111")) {
+        VaultFace(.card)
+      } end: {
+        Text(verbatim: "Always")
+      }
+      HStack {
+        VaultFace(.paper)
+        VaultFace(.code)
+        VaultFace(.form)
+        FileTile(name: "invoice.pdf", mime: "application/pdf")
+        SiteIcon("shop.example")
+        Tile("envelope")
+        Tag("Best")
+      }
+      StepRow(Text(verbatim: "Opened the shop"), .done, bot: poppy)
+      StepRow(Text(verbatim: "Reading the prices"), .now, bot: poppy)
+      StepRow(Text(verbatim: "Telling you"), .toCome, bot: poppy)
+      PlaceRow("Northern Market", words: Text(verbatim: "Sign in"), mark: .needsOwner, bot: poppy)
+      ComparisonRow(
+        option: "Night train", source: "rail.example", total: "84 EUR", onTop: "+ 6 seat",
+        isPick: true)
+      FactRow(Text(verbatim: "Card")) { Text(verbatim: "Visa ending 1111") }
+      ProgressBar(0.6)
+    }
+    expectAlike(
+      LookPicture.check(
+        page.padding(20), "rows-\(size == .large ? "usual" : "largest")", size: size))
+  }
+
+  @Test(arguments: Self.sizes) func talk(size: DynamicTypeSize) {
+    let page = VStack(alignment: .leading, spacing: 12) {
+      TalkSide(isOwner: true) { Bubble("Can you find a quiet train to Utrecht?", from: .owner) }
+      TalkSide(isOwner: false) { Bubble("Yes. Two of them leave before nine.", from: .bot) }
+      ProgressLine(poppy, state: .working, words: "Reading the timetable")
+      EventLine(Text(verbatim: "Poppy may now read your calendar"), symbol: "calendar")
+      FootLine(Text(verbatim: "Not sent"), isDanger: true) { FootButton("Send again", id: "a") {} }
+    }
+    expectAlike(
+      LookPicture.check(
+        page.padding(12), "talk-\(size == .large ? "usual" : "largest")", size: size))
+  }
+}

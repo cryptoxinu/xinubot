@@ -34,7 +34,8 @@ private final class PhoneConsent: NSObject, ASWebAuthenticationPresentationConte
         }
       }
       session.presentationContextProvider = self
-      session.prefersEphemeralWebBrowserSession = true
+      // Whoever is signed in to the service in Safari only has to say yes, and types no password.
+      session.prefersEphemeralWebBrowserSession = false
       self.session = session
       session.start()
     }

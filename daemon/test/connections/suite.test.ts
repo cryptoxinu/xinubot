@@ -17,7 +17,7 @@ test('suite.one_consent: one entry, one consent for the parts that are on, one b
   const google = services.filter((s) => /google|mail|calendar/i.test(s.name) && s.id !== 'imap');
   assert.deepEqual(
     google.map((s) => [s.id, s.name, s.setup, s.minutes, s.place]),
-    [['google', 'Google', 'once', 15, "Google's developer console"]],
+    [['google', 'Google', 'once', 15, 'Google’s developer console']],
   );
   assert.deepEqual(
     google[0]?.parts?.map((p) => p.name),

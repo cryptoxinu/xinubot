@@ -18,7 +18,8 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
   const turns = task.traces[trace === 'missing_tool' ? 'golden' : trace];
   const d = await wholeDaemon(t, turns, {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { without: 'web' } : {}),
+    // The sign-ins ask the services through the dialer of the web, so they go with it.
+    ...(trace === 'missing_tool' ? { without: ['web', 'connections'] } : {}),
   });
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));

@@ -214,6 +214,11 @@ public final class Workspace {
       Mutation(kind: .cancel, route: "POST /runs/\(run)/cancel", threadId: thread))
   }
 
+  /// The system's own sign-in window. The app sees only the address that it comes back with.
+  public func consent(_ url: URL, callbackScheme: String) async throws -> URL {
+    try await links.consent(url, callbackScheme: callbackScheme)
+  }
+
   /// The card was in front of the owner for a second.
   public func seen(_ card: CardRecord) async {
     _ = try? await engine.now(
@@ -228,8 +233,17 @@ public final class Workspace {
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
   @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: false)
+  }
+
+  /// The same for what a screen shows by itself. A large file waits for the tap of the owner: `AnswerTooLarge`.
+  @concurrent nonisolated public func unaskedBlob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: true)
+  }
+
+  private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
-    let data = try await engine.read("/blobs/\(sha)")
+    let data = try await engine.read("/blobs/\(sha)", isUnasked: isUnasked)
     guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
     try? store.keepSeenFile(data, as: sha)
     return data
