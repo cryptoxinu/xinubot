@@ -11,12 +11,15 @@ import type {
   VaultScope,
 } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
+import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import { checkSigned } from '../policy/keys.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { noItem, openVersions, writeSettled } from './items.ts';
+
+FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 type Signed = Extract<OwnerBody, { kind: 'vault_choice' }>;

@@ -210,6 +210,7 @@ export class FakeVault {
         const { item, version } = envelope;
         if (envelope.installation !== this.installation) return { item, version };
         const old = this.#open(envelope, hostWrap);
+        if (this.chosen.get(item)?.choice === 'always') this.chosen.delete(item);
         const key = randomBytes(32);
         const name = `${envelope.item} ${envelope.version}`;
         if (this.#undo.delete(name)) this.#hold(envelope.item, envelope.version, key);

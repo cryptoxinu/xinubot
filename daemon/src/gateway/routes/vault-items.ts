@@ -10,6 +10,7 @@ import type {
   VaultItemAnswer,
   VaultItemsAnswer,
 } from '@xinu/proto';
+import { fault } from '../../engine/fault.ts';
 import { XinuError } from '../../errors.ts';
 import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
@@ -152,7 +153,10 @@ export function mountVaultItems(p: Parts): void {
         noteNarrower(t, want);
         return want;
       });
-      return { want, held: await helper.call('vault.choose', want.call) };
+      FAULT: fault('vault.choice_noted');
+      const held = await helper.call('vault.choose', want.call);
+      FAULT: fault('vault.choice_held');
+      return { want, held };
     },
     handle(t, _, c, prepared) {
       const { want, held } = prepared as Chosen;

@@ -145,7 +145,8 @@
             "proposal",
             "grant_renewal",
             "notice",
-            "model_picker"
+            "model_picker",
+            "secret_form"
           ],
           "mark": "metadata"
         },

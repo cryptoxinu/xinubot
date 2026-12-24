@@ -1,5 +1,6 @@
 import type { OwnerBody, OwnerSigned, VaultChip } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -7,6 +8,8 @@ import type { Tx } from '../store/index.ts';
 import { keptInFiles } from './files.ts';
 import { type Rename, keptWords, leftOpen, rename, writeSettled } from './items.ts';
 import { dropDevice, dropSetup, inUse, noteSetup } from './setup.ts';
+
+FAULT: defineFaultPoints('vault_setup', ['vault.setup_noted', 'vault.setup_held']);
 
 type Setup = Extract<OwnerBody, { kind: 'vault_setup' }>;
 export interface VaultPort {
@@ -87,6 +90,7 @@ export function vaultModule(): DaemonModule {
     const helper = host.optional('helper');
     if (helper === null) throw away();
     host.store.tx((t) => noteSetup(t, body, host.clock));
+    FAULT: fault('vault.setup_noted');
     let ownerPub: string | undefined;
     try {
       ({ ownerPub } = await helper.call('vault.setup', { owner: signed }));
@@ -96,6 +100,7 @@ export function vaultModule(): DaemonModule {
       throw e;
     }
     if (ownerPub !== body.ownerPub) throw away();
+    FAULT: fault('vault.setup_held');
     host.store.tx((t) => inUse(t, body.ownerPub, { ...parts(), by: body.deviceId }));
   }
 
@@ -104,6 +109,7 @@ export function vaultModule(): DaemonModule {
     const { ownerPub } = (await host.optional('helper')?.call('vault.keys', {})) ?? {};
     if (ownerPub === undefined) return;
     const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
+    if (how === 'new') host.log.info('vault.key_found', {});
     if (how === 'lost') {
       host.log.error('vault.key_without_device', new Error('no device here opens the vault'));
       host.store.tx((t) => health.report(t, 'vault_key', 'degraded', NOBODY_OPENS));

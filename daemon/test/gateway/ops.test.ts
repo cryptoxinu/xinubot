@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ROUTES, type JsonObject, type RouteId } from '@xinu/proto';
+import { type JsonObject, type OwnerSigned, ROUTES, type RouteId } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Budget } from '../../src/engine/types.ts';
 import { mountTransient } from '../../src/gateway/mount.ts';
@@ -12,6 +12,7 @@ import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { sealFor } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
 /** All that a request can change, but the stored answers. */
@@ -29,6 +30,7 @@ const effects = (g: FakeGateway): unknown => [
     'vault_items',
     'vault_versions',
     'vault_takes',
+    'vault_keys',
   ].map((table) => g.rows(`SELECT * FROM ${table}`)),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
@@ -110,6 +112,29 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/vault/items/${item?.id}/forget`, {}];
     },
   };
+  const signedBy = (authority: OwnerSigned): JsonObject => ({
+    authority: authority as unknown as JsonObject,
+  });
+  const vault: typeof cases = {
+    'POST /vault/setup': () => {
+      const wrap = { deviceId: phone.id, vaultPub: x.chip.pub, wrap: sealFor(x.chip.pub, x.owner.secret) };
+      const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps: [wrap] });
+      return Promise.resolve(['/vault/setup', signedBy(setup)]);
+    },
+    'POST /vault/device': () => {
+      const its = { forDevice: mac.id, vaultPub: x.chip.pub, wrap: sealFor(x.chip.pub, x.owner.secret) };
+      return Promise.resolve(['/vault/device', signedBy(phone.own({ kind: 'vault_device', ...its }))]);
+    },
+    'POST /secrets/vault': () => {
+      const item = { kind: 'key', space: 'personal', fields: [{ name: 'key', value: 'under the blue pot' }] };
+      return Promise.resolve(['/secrets/vault', { item }]);
+    },
+    'POST /vault/items/{id}/choice': async () => {
+      const item = x.items().find((i) => i.kind === 'key')?.id ?? '';
+      return [`/vault/items/${item}/choice`, signedBy(await x.signChoice(item, 'always'))];
+    },
+  };
+  Object.assign(cases, vault);
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(
     (id) => ROUTES[id].mutation && !ROUTES[id].transient && routes.get(id) !== undefined,
   );

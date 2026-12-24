@@ -66,7 +66,8 @@ test('thread.private_to: no other device gets a word of it, and none may answer'
       const path = ROUTES[id].path.replace(/\{(\w+)\}/g, (_, name: string) => places[name] ?? '');
       const answer = await d.raw('GET', `${path}${query}`);
       assert.ok(!answer.bytes.toString().includes(canary), `${d.kind} ${id}`);
-      if (path !== ROUTES[id].path) assert.equal(answer.status, 404, id);
+      const isClosed = d.kind === 'cli' && id === 'GET /vault/items/{id}/envelope';
+      if (path !== ROUTES[id].path) assert.equal(answer.status, isClosed ? 403 : 404, id);
     }
     await d.sync();
     await d.snapshot(0);
