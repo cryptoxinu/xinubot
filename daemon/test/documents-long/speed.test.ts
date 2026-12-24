@@ -25,7 +25,12 @@ const table = (): Buffer =>
   ]);
 
 /** Rule 11 of L45, on the build machine: each reading is of a new process, and the owner talks to the bot meanwhile. */
-async function measured(t: TestContext, args: JsonObject, mostMs: number): Promise<void> {
+async function measured(
+  t: TestContext,
+  args: JsonObject,
+  mostMs: number,
+  [name, bytes]: [string, Buffer] = ['orders.xlsx', table()],
+): Promise<void> {
   const its: { host?: Host } = {};
   const real = async (): Promise<SandboxRunner> => {
     const host = its.host ?? assert.fail('not started');
@@ -54,7 +59,7 @@ async function measured(t: TestContext, args: JsonObject, mostMs: number): Promi
   );
   its.host = d.host;
   watch(d.script);
-  const run = await sends(d.phone, await d.thread(), 'What is in it?', 'orders.xlsx', table());
+  const run = await sends(d.phone, await d.thread(), 'What is in it?', name, bytes);
   const other = await d.thread();
   let [slowest, asked, isOver] = [0, 0, false];
   const end = d.settled(run).finally(() => (isOver = true));
@@ -111,4 +116,38 @@ test(
       },
       2000,
     ),
+);
+
+test(
+  'question K18: the mean order by country, top five, of 400,000 rows is right, and the parser stays below its limits',
+  ON_MAC,
+  async (t) => {
+    const countries = Array.from({ length: 12 }, (_, i) => `Country ${i}`);
+    const all = countries.map(() => ({ cents: 0, count: 0 }));
+    const lines = ['Order,Country,Amount'];
+    for (let i = 0; i < 400_000; i++) {
+      const at = (i * 7) % 12;
+      const cents = 1000 + ((i * 7_919) % 90_000) + at * 100;
+      const of = all[at] ?? assert.fail();
+      of.cents += cents;
+      of.count++;
+      lines.push(`${i},Country ${at},${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`);
+    }
+    const best = all
+      .map(({ cents, count }, i) => ({ country: `Country ${i}`, mean: cents / count / 100 }))
+      .sort((a, b) => b.mean - a.mean)
+      .slice(0, 5);
+    const query = {
+      ...{ table: 'Sheet1!A1:C400001', totals: 'keep', groupBy: ['Country'], limit: 5 },
+      measures: [{ fn: 'avg', column: 'Amount', as: 'mean' }],
+      sort: [{ field: 'mean', dir: 'desc' }],
+    };
+    await measured(t, { op: 'query', query }, 30_000, ['orders.csv', Buffer.from(lines.join('\n'))]);
+    const [, rows = assert.fail()] = /"rows":(\[\[.*?\]\])/.exec(seen()) ?? [];
+    const got = JSON.parse(rows) as [string, { n: string }][];
+    assert.deepEqual(
+      got.map(([country, mean]) => [country, Number(mean.n).toFixed(6)]),
+      best.map((b) => [b.country, b.mean.toFixed(6)]),
+    );
+  },
 );

@@ -27,7 +27,7 @@ export const watch = (script: ScriptedProvider): void => {
 };
 /** The path by which the conversation names the file that came. */
 export const pathIn = (all: string): string =>
-  /in\/[\w.-]+\.(?:xlsx|pdf)/.exec(all)?.[0] ?? assert.fail(all.slice(-500));
+  /in\/[\w.-]+\.(?:xlsx|csv|pdf)/.exec(all)?.[0] ?? assert.fail(all.slice(-500));
 
 /** The owner sends a message with a file from the phone. Gives its run. */
 export async function sends(
