@@ -21,6 +21,7 @@ import {
   resultPart,
   tokensOf,
   userEntry,
+  withoutRules,
   withoutState,
 } from './history.ts';
 import type { ContextLimits } from './limits.ts';
@@ -162,7 +163,7 @@ export class Compactor {
     if (!has || o.background === null) return;
     const { chain, info } = o.background;
     const words = userEntry(noted('order', FLUSH_WORDS, NONE));
-    let entries = [...o.history.map(withoutState), ...o.next, words];
+    let entries = [...o.history.map(withoutState).map(withoutRules), ...o.next, words];
     const size =
       tokensOf(withoutPictures(entries)) +
       Object.values(o.prefix.tokens).reduce((n, t) => n + t, FLUSH_OUTPUT);

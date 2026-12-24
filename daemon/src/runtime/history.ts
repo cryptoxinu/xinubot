@@ -27,6 +27,8 @@ export type PartKind =
   | 'notes'
   /** The time, what is recalled and what is open. */
   | 'volatile'
+  /** The owner's rules for this job: never shortened, and never given to who writes the notes of a compaction. */
+  | 'rules'
   /** News from code: a helper that has ended, a call that waited. */
   | 'told'
   /** What such a call has brought. */
@@ -166,9 +168,9 @@ export const forModel = (entries: readonly Entry[]): CanonicalMessage[] =>
     ...(mark === true ? { cacheMark: true } : {}),
   }));
 
-export const tokensOf = (entries: readonly Entry[], but?: PartKind): number =>
+export const tokensOf = (entries: readonly Entry[], ...but: PartKind[]): number =>
   entries.reduce(
-    (n, e) => n + e.parts.reduce((k, p) => k + (p.kind === but ? 0 : blockTokens(inWords(p))), 0),
+    (n, e) => n + e.parts.reduce((k, p) => k + (but.includes(p.kind) ? 0 : blockTokens(inWords(p))), 0),
     0,
   );
 
@@ -213,7 +215,7 @@ export const beginsRun = (e: Entry): boolean =>
 
 /** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
 const REFUSED: ReadonlySet<PartKind> = new Set([
-  ...(['owner', 'file', 'described', 'task', 'volatile', 'nudge', 'go_on'] as const),
+  ...(['owner', 'file', 'described', 'task', 'volatile', 'rules', 'nudge', 'go_on'] as const),
 ]);
 /**
  * The conversation without what a run had read when it ended with `context_too_long`: whatever stands behind its last
@@ -245,16 +247,19 @@ export function joined(entries: readonly Entry[], parts: readonly Part[]): Entry
   return [...entries.slice(0, -1), { ...last, parts: [...last.parts, ...parts] }];
 }
 
-/** The input of a step with its volatile text, which comes after any results and before the owner's words. */
-export function withVolatile(input: readonly Entry[], volatile: Part | null): Entry[] {
-  if (volatile === null) return [...input];
+/** The input of a step with its volatile texts, which come after any results and before the owner's words. */
+export function withVolatile(input: readonly Entry[], volatile: readonly Part[]): Entry[] {
+  if (volatile.length === 0) return [...input];
   const [first, ...rest] = input;
-  if (first === undefined) return [userEntry(volatile)];
+  if (first === undefined) return [userEntry(...volatile)];
   const at = first.parts.findLastIndex((p) => p.kind === 'result') + 1;
-  return [{ ...first, parts: [...first.parts.slice(0, at), volatile, ...first.parts.slice(at)] }, ...rest];
+  return [{ ...first, parts: [...first.parts.slice(0, at), ...volatile, ...first.parts.slice(at)] }, ...rest];
 }
-export const withoutVolatile = (e: Entry): Entry =>
-  has(e, 'volatile') ? { ...e, parts: e.parts.filter((p) => p.kind !== 'volatile') } : e;
+const without = (e: Entry, ...kinds: PartKind[]): Entry =>
+  has(e, ...kinds) ? { ...e, parts: e.parts.filter((p) => !kinds.includes(p.kind)) } : e;
+export const withoutVolatile = (e: Entry): Entry => without(e, 'volatile', 'rules');
+/** As who shortens a conversation gets it: the rules for a job are held by code and by nobody's notes (R-376). */
+export const withoutRules = (e: Entry): Entry => without(e, 'rules');
 
 /** The entries without what holds for one request alone, as they are stored. */
 export const bare = ({ role, parts, at, run, stopped }: Entry): Entry => ({

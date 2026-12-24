@@ -22,6 +22,7 @@ import {
   plainText,
   textPart,
   userEntry,
+  withoutRules,
 } from './history.ts';
 import type { ContextLimits } from './limits.ts';
 import { type Notes, lineCount, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
@@ -217,7 +218,7 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
   const noted = `Already noted:\n${earlier === '' ? 'nothing yet' : earlier}`;
   const room = Math.floor(info.contextTokens * FULL) - textTokens(LOG_WORDS) - textTokens(noted);
   if (room <= 0) return null;
-  const text = `${noted}\n\nThe part of the conversation that goes now:\n\n${transcript(o.old, room)}\n\nThe conversation ends here. Write only the new lines now.`;
+  const text = `${noted}\n\nThe part of the conversation that goes now:\n\n${transcript(o.old.map(withoutRules), room)}\n\nThe conversation ends here. Write only the new lines now.`;
   const order = textPart('order', text, labelsOf([...o.old, ...(o.session.opening?.entries ?? [])]));
   const { signal, end } = deadline(p.clock, o.ctx, LOG_MS);
   try {

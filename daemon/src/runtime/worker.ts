@@ -1,18 +1,18 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
-import { withDeadline } from '../clock.ts';
 import type { ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
 import type { IdPrefix } from '../ids.ts';
-import { clockLine, volatileBlock } from '../prompt/volatile.ts';
+import { NO_RULES } from '../prompt/built-in-sources.ts';
+import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, isGone } from './context.ts';
-import { type Entry, type Part, UNKNOWN, labelsOf, textPart, userEntry } from './history.ts';
+import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
 import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
@@ -24,8 +24,6 @@ import type { AgentRuntime, RuntimeEvent } from './types.ts';
 
 /** So long after its last request a conversation starts afresh (rule 35). */
 const QUIET_MS = 30 * 60_000;
-/** Recall keeps to its own 150 ms. This is no wait for it, only the end of one by a module that hangs. */
-const RECALL_MS = 5_000;
 
 export interface WorkerParts extends OpeningParts {
   executor: Executor;
@@ -59,6 +57,7 @@ export class Worker implements RunWorker {
         code: known ? e.code : 'provider_error',
         message: known ? e.message : errorFields(e).error,
         retryable: false,
+        ...(known && e.details !== undefined ? { details: e.details } : {}),
       });
     }
   }
@@ -101,7 +100,9 @@ export class Worker implements RunWorker {
       let begun = tail?.runId === run.id;
       for (;;) {
         const input = reader.next(begun);
-        const volatile = begun ? null : await this.#volatile(run, input);
+        // A purge can have taken them from a run at work, and its rules hold to its end.
+        const there = begun && history.some((e) => e.run === run.id && has(e, 'volatile'));
+        const volatile = there ? [] : await this.#volatile(run, input);
         const turn = runtime.send({
           ...{ runId: run.id, volatile, input, attended: run.attended, run: ctx },
           look: () => reader.look(),
@@ -169,9 +170,9 @@ export class Worker implements RunWorker {
   #ended(screen: Screen | null, { code, message, details }: ErrorBody): RunOutcome {
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
-    const own = code === 'provider_not_allowed' || details?.['maxChars'] !== undefined;
-    screen?.say(own ? message : (TOLD[code] ?? FAILED));
     const reason = details?.['reason'];
+    const own = code === 'provider_not_allowed' || details?.['maxChars'] !== undefined || reason === NO_RULES;
+    screen?.say(own ? message : (TOLD[code] ?? FAILED));
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
@@ -259,20 +260,15 @@ export class Worker implements RunWorker {
     return { entries, earlier: null, about, gone: true };
   }
 
-  async #volatile(run: Run, input: readonly Entry[]): Promise<Part> {
-    const { clock, store, sources, log, redactor } = this.#p;
+  /** What changes from run to run, as it is sent on every step of this one. */
+  async #volatile(run: Run, input: readonly Entry[]): Promise<Part[]> {
+    const { clock, store, sources, redactor } = this.#p;
     const now = clockLine(clock.now(), store().readTx(ownerZone));
-    try {
-      const late = (): Error => new XinuError('timeout', 'recall took too long');
-      const asked = sources().volatile({ runId: run.id, input });
-      const { recall, openLoops, labels = UNKNOWN } = await withDeadline(clock, RECALL_MS, asked, late);
-      // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
-      const { text } = redactor().redact(volatileBlock({ now, recall, openLoops }), 'store');
-      return textPart('volatile', text, labels);
-    } catch (e) {
-      log().error('runtime.volatile', e, { run: run.id });
-      return textPart('volatile', volatileBlock({ now, recall: '', openLoops: '' }), NONE);
-    }
+    const { labels = UNKNOWN, ...given } = await sources().volatile({ runId: run.id, input });
+    // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
+    return volatileTexts({ now, ...given }).map(({ kind, text }) =>
+      textPart(kind, redactor().redact(text, 'store').text, labels),
+    );
   }
 }
 
