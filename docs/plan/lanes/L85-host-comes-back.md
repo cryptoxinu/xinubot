@@ -1,0 +1,165 @@
+# L85. The host stays up, and comes back
+
+| | |
+|---|---|
+| Phase | L85a: 0. L85b: 2 |
+| Size | L85a: S. L85b: M |
+| Needs | L85a: E6. L85b: L85a, L08, L09b |
+| Unblocks | The Phase 2 gate; journeys OJ1 and OJ11 to OJ13 |
+| Branch | `lane/L85a-host-measured`, `lane/L85b-host-comes-back` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+The owner uses the bot from elsewhere, and nobody sits at the host. The host is a laptop that is locked, with its lid
+closed, with disk encryption and no automatic login. When this lane is done the Mac stays awake by settings that code
+checks, a power cut is carried by the battery and said before it ends, a restart is one signed act that every device
+knows about, and the plan says truthfully which sign-ins a restart needs and from where they can be made.
+
+## Slices
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L85a, measured on the host | 0 | E6 | 1 to 7 | first list | none: a measurement | "Gate, L85a" |
+| L85b, the build | 2 | L85a, L08, L09b | 8 to 20 | second list | the table | "Gate, L85b" |
+
+## Read first
+
+- `08-rulings.md` R-332 (this lane), R-331 point 11, R-122 (the quiet notice and "Dates"), R-260 (the account and the
+  volume), R-118 ("Set up"), R-343 points 5 and 7
+- `04-security.md` SEC-018, SEC-340, SEC-341; ST-217 and ST-218; section 5.2, the rows on a restart
+- `02-architecture.md` sections 3.2 and 15
+- `07-contracts.md` section 13.17; section 8, `system.*`
+- `06-verification.md` section 4.27, OJ1 and OJ11 to OJ13
+- "Interfaces" of L08 (`system.*`, Health, the supervisor), L09b ("Set up", the quiet notice), L03 (pause)
+- `lanes/E6-packaging.md`, its result file; `lanes/E14-data-volume.md`, its result file, for the unlock of the volume
+
+## In scope
+
+- **L85a.** A measurement on the real host and a result file. No product code.
+- **L85b.** The readiness rows and their walk; the keep-awake assertion; the battery steps; "Restart the Mac"; the
+  guide for the administrator's restart and the sign-ins; the expected time on every device.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| The way from the apps to the daemon | spike E22 and the lanes it names (R-331) |
+| Automatic login, a stored password for the disk or an account, a root service of ours that signs anybody in | nobody (SEC-018, R-332 point 7) |
+| A change of a system setting by our code | nobody: each row names the setting and the owner changes it |
+| The update of our own apps | L86 |
+| The restart of a hosted installation's account alone | L70a (`xinu-install stop`, `start`) |
+
+## Interfaces
+
+**Result file of L85a:** `docs/plan/spike-results/L85a.md`, one page: yes or no with a figure for each question, the
+settings found to hold, the door for a sign-in from elsewhere or "none", the versions of macOS used. No host name,
+account name, address or serial number.
+
+**Helper, `system.*`** (L08's namespace; these operations are new, read-only except the last):
+
+| Operation | Returns |
+|---|---|
+| `system.readiness` | `{ rows: { id, ok, value, want, since }[] }` for the ids `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
+| `system.power` | `{ onMains, percent, minutesLeft? }`, and an event when it changes by 5 points or crosses 20 or 10 |
+| `system.keep_awake` | holds or drops the system's assertion; held while the daemon runs |
+
+**Routes.** `GET /health` gains the rows above (it takes rows it does not know, R-343 point 7).
+`POST /host/restart/prepare` `{ expectedBackAt }`, device and approval key: pauses with that time and answers when
+the daemon is ready to stop. Event `host.restarting` `{ expectedBackAt }`. No route restarts the Mac.
+
+**Card** `host_restart`: the steps for the administrator, the expected time, and after the return what was missed.
+
+## Behaviour
+
+### L85a: measured on the host
+
+Each step has the owner's go-ahead. Existing settings are written down first and put back at the end unless the owner
+keeps the new ones.
+
+| Rule | |
+|---|---|
+| 1 | **Awake.** With the lid closed, locked, on mains and no display: which power settings keep the Mac from sleeping for 24 hours, by the system's own power log. The same with a display or a display plug, if the first fails. Record the idle power draw. |
+| 2 | **Restart after a power failure.** With `autorestart` on: pull mains with the battery near empty in a controlled test, or note that it could not be tried on this model and why. |
+| 3 | **The authenticated restart.** As an administrator: `fdesetup authrestart`. Is the disk open afterwards, what does the login window show, which system services answer before anybody signs in. |
+| 4 | **A sign-in from elsewhere.** From a Mac on another network: reach the login window through the system's own screen sharing over a network service that starts at boot, sign in the installation's account and a second test account, lock the screen, disconnect. Do both sessions stay signed in behind the lock, and does Xinu Host start in each. Record what had to be switched on for it. |
+| 5 | **A cold start.** With the disk locked: unlock over the system's remote login with the password, from a second device on the same network (`apple_ssh_and_filevault`). Does the Mac then reach the login window of rule 4. |
+| 6 | **Times.** From the restart to the login window, to each sign-in, to the daemon's first answer. |
+| 7 | **The result** names the rows of rule 8 that hold on this host and the door for R-332 point 4, or "none". An open question, or a step cut short, is a no. |
+
+### L85b: the build
+
+| Rule | |
+|---|---|
+| 8 | **Readiness rows** are read by the helper from the system's own tools and shown in Health with one sentence and the setting's place: mains and battery; sleep on mains off; the lid and display state L85a found; restart after a power failure; automatic installing of macOS updates off; the clock within 30 seconds; the door for a sign-in from elsewhere, on or "none". |
+| 9 | A row that is wrong raises one `notice` and stays in Health. It is read again at each start and each hour, with no process kept for it. Nothing is changed for the owner. |
+| 10 | **"Set up"** gains the row `host`, after `permissions`: it walks the wrong rows one at a time and is done when all are right or the owner said "leave it" to one, which Health then shows as chosen. |
+| 11 | **Awake.** The helper holds the system's keep-awake assertion from the daemon's start to its stop, and says in Health when the system refused it. |
+| 12 | **On battery.** The daemon goes on. Under 20 percent: no new background work, one `notice`. Under 10 percent: pause with `expectedBackAt` empty, wait for dispatches in flight, and the event `host.low_power` to every device. Back on mains above 15 percent: the earlier state returns. |
+| 13 | **"Restart the Mac"** is an act in both apps, signed with the approval key. The daemon pauses with the expected time (10 minutes ahead unless the owner sets another), waits up to 30 seconds for dispatches in flight, parks runs as a pause does (L03, rule 18), emits `host.restarting`, and shows the card `host_restart`. |
+| 14 | **The restart itself is the administrator's hand:** the card gives the one command and says where it is typed, at the Mac or through the door of L85a. No bot, tool, route, schedule or node can restart the Mac, and the daemon never holds an administrator's password. |
+| 15 | **Every device knows.** `nextExpectedAt` is the expected time, so the phone's quiet notice fires 10 minutes after it (R-122). The app shows "The Mac is restarting. Back about [time]." and the outbox holds. |
+| 16 | **After the return** the first event names the gap. Missed runs follow L19a's rule; in-flight actions are `unconfirmed` (L03). One card says what was missed and that nothing was sent twice. |
+| 17 | **A restart nobody planned** is seen from the boot time (04, section 5.2). The same card, with "The Mac restarted by itself at [time]". |
+| 18 | **A hosted installation** gets the same event from its own daemon when the operator used `xinu-install stop` with a time. After a restart the operator signs in that account too (R-342); Health of the operator's installation shows "waits for a sign-in" for it from the registry's status file, and nothing more. |
+| 19 | **The guide.** `docs/operations/host-restart.md`: the readiness settings, a planned restart, the sign-ins, a cold start, each in numbered steps with what the screen shows. The card and "Set up" open the same text. |
+| 20 | **If L85a found no door,** the rows and the acts are built the same; the card says "Someone has to sign in at the Mac", and the gate records it. |
+
+## Files
+
+```
+L85a  docs/plan/spike-results/L85a.md
+L85b  apps/mac/Packages/Helper/Sources/System/{Readiness,Power,KeepAwake}.swift
+      daemon/src/host/{readiness,power,restart}.ts   daemon/src/gateway/routes/host.ts
+      apps/shared/Packages/*/Sources/Host/ (the rows, the act, the card; iPhone and Mac)
+      proto/schema/ (the names of 13.17)   docs/operations/host-restart.md   daemon/test/host/
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `readiness.rows` | integration, macOS | Each setting wrong in turn: its row, one notice, no second notice while it stays wrong; right again: the row clears |
+| `power.steps` | integration | A scripted battery from 100 to 5 and back: the line at 20, pause and `host.low_power` at 10, the return above 15; 0 effects lost or doubled (ST-217) |
+| `restart.prepare` | integration | A signed act pauses with the time, waits for a dispatch in flight, emits `host.restarting`; the device key alone, a bot, a tool, the CLI and a node are refused (ST-218) |
+| `restart.known` | integration, UI | Both apps show the time; the quiet notice is set to 10 minutes after it; the outbox holds and sends once after the return |
+| `restart.return` | integration | Planned and unplanned: the gap is named, missed runs folded, in-flight actions `unconfirmed`, 0 second sends |
+| `restart.hosted` | integration | A hosted daemon gets its own event; the operator's Health shows the fixed words and no content |
+| `journey.OJ11`, `journey.OJ12` | journey | The hermetic parts of section 4.27 |
+
+## Gate
+
+**Gate, L85a:** the result file answers rules 1 to 6 with yes or no and a figure, and names the rows and the door.
+
+**Gate, L85b**
+
+| Passes when |
+|---|
+| `pnpm test:area host` and `pnpm check` are green |
+| `restart.prepare`: 0 restarts started by anything but the owner's signed act; 0 accepted messages lost in 100 planned stops |
+| On the host, with the owner: OJ11, OJ12 and OJ13 pass, OJ12 from another network when L85a found a door |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-340 | Rules 13 and 14 |
+| SEC-341 | Rules 4, 8 and 20; the door is the system's own, for an administrator only |
+| SEC-018 | Out of scope, rows 2 and 3 |
+
+## Audit notes
+
+1. Try to start a restart from a bot, a skill, an automation, a node and the CLI.
+2. Read every row's text for a host name, an account name or an address.
+3. Kill the daemon between pause and `host.restarting`, and after it.
+4. Leave the door of rule 4 on and scan the host from a device that is not the owner's.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| The expected time of a restart | 10 minutes ahead; the owner may set up to 2 hours |
+| The battery marks | 20 and 10 percent, back at 15 |
+| The clock | within 30 seconds of the time the daemon reads from two providers' answers; no request is made for it alone |
+| Sources | Apple's manual pages `pmset` (`autorestart`), `fdesetup` (`authrestart`) and `apple_ssh_and_filevault`, read on macOS 27 on 2026-12-23; the vendor's table of what runs before login, https://tailscale.com/kb/1065/macos-variants, read 2026-12-23. If the host behaves otherwise in L85a, the measurement wins |

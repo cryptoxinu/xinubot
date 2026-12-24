@@ -1212,6 +1212,46 @@ Defaults that come with them:
 | A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
 | A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |
 
+### 13.17 L85 to L87 and the changes of R-330 to R-343
+
+Names that wait for their lane, as the rest of this section. Those of R-343 are taken in by the lanes in work.
+
+| Lane | Kind | Name | Holds |
+|---|---|---|---|
+| L02, L09a, L08 | interfaces | `Listener` (daemon), `Transport` (apps) | The one seam for the way to the host: the gateway accepts connections from `Listener`, the apps dial through `Transport`; no other code names a maker. The daemon's key is checked inside it in every installation (R-331, R-343) |
+| L02, L09a | greeting | `protocol: { min, max }` in `POST /hello` and the first frame | The range each side speaks (R-334) |
+| L02 | errors | `client_too_old`, `daemon_too_old` | With the version to reach; the mirror, the outbox, Deny and Stop stay usable. The first is no longer a hosted installation's alone |
+| L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
+| L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338) |
+| L03, L08 | pause | `expectedBackAt` on pause; `nextExpectedAt` to devices | A planned stop that says when it is back (R-332) |
+| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339) |
+| L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
+| L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
+| L85b | "Set up" row | `host` | After `permissions` |
+| L86 | routes, events | `GET /update`, `POST /update/start`, `POST /update/back`; `update.state` | Signed with an `OwnerBody` of kind `release` or `rollback` |
+| L86 | helper | `system.update.verify`, `install`, `back` | The helper checks the signed body itself (SEC-291) |
+| L87 | tables | `run_legs`, `wishes` | Content, by the labels of the run's thread |
+| L87 | events, tool, route | `run.leg`; `run.waits` with `needs: limit` and a reason; tool `wish`; `GET /wishes` | One line for each leg; the list "Wishes" |
+| L41a | manifest | `Step.trigger.kind = manual`; `Step.expects`; `Use.operation` with `POST`, `path`, `kind: query`; `System.feeds` | Rules 44 to 47 of L41's brief |
+| L41a | errors | `stale_result`, `empty_result` | Reasons of a failed occurrence |
+| L41a, L07 | toolchain | the environment `base` in `toolchain.json`; packages digest `base` | Asked about nowhere (R-336) |
+| L41b | page blocks | `picture`, `section` | Rule 50 of L41's brief |
+| L11 | `BOT.yaml` | `avatar: { symbol, colour }` or `{ picture: <blob digest> }` | A picture is scaled and stripped by the helper and stored in the bot's folder (R-340) |
+| L70b | record, setting | `backup.destination: operator` or `own`; `release.keep_current` | R-342, points 1 and 3 |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| A leg; the deadline of long work | 50 steps; 8 hours, at most 24 | L87 |
+| Children of long work | 2 at a time, 6 for each leg, depth 1 | L87 |
+| Battery marks | no new background work under 20 percent; pause under 10; back above 15 | L85b |
+| The quiet notice after a planned stop | 10 minutes after `nextExpectedAt` | L85b |
+| Ages that work together | apps two releases behind the daemon; a daemon one release either side of an app | L86 |
+| Going back by itself | after 2 minutes without a good health check, only when no migration ran | L86 |
+| A body of a `query` line; a feed | 16 KB; 20 MB a file, 30 files | L41a |
+| A `picture` block | PNG, 2 MB | L41b |
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or

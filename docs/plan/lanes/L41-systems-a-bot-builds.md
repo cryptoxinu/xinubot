@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Phase | L41a: 3. L41b: 5 |
+| Phase | L41a: 3. L41b: 4 (R-341) |
 | Size | L41a: L. L41b: M |
-| Needs | L41a: L07, L11, L16, L19a, L24, L42c. L41b: L41a, L25a, L35b |
+| Needs | L41a: L07, L11, L16, L19a, L24, L42c. L41b: L41a, L09b, L35a |
 | Unblocks | L41a: L43b |
 | Branch | `lane/L41a-systems`, `lane/L41b-pages` |
 
@@ -22,14 +22,15 @@ it, roll it back and remove it.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L41a, systems | 3 | L07, L11, L16, L19a, L24, L42c | 1 to 36 | first list | first table | "Gate, L41a" |
-| L41b, pages and small apps | 5 | L41a, L25a, L35b | 37 to 43 | second list | second table | "Gate, L41b" |
+| L41a, systems | 3 | L07, L11, L16, L19a, L24, L42c | 1 to 36, 44 to 49 | first list | first table | "Gate, L41a" |
+| L41b, pages and small apps | 4 | L41a, L09b, L35a | 37 to 43, 50 | second list | second table | "Gate, L41b" |
 
 Until L41b is merged a system shows itself through cards: text, a table, a file.
 
 ## Read first
 
-- `08-rulings.md` R-280 to R-284 (this lane); R-153 to R-157 and R-163 (what is free, the mandate, full access);
+- `08-rulings.md` R-280 to R-284 (this lane); R-335 to R-337 (the one path, the base kit, a request that asks,
+  `expects`, feeds); R-153 to R-157 and R-163 (what is free, the mandate, full access);
   R-165 to R-168 (jobs); R-067 (untrusted code); R-270 (what a bot makes loads nothing from outside)
 - `03-decisions.md` D24, D31, D45, D47; `04-security.md` SEC-197 to SEC-199, SEC-077, SEC-083, SEC-084, SEC-192,
   SEC-296; ST-90 to ST-92; accepted risk 25
@@ -38,7 +39,7 @@ Until L41b is merged a system shows itself through cards: text, a table, a file.
 - "Interfaces" of L07 (`SandboxRunner`, `Workspace`, `Folders`), L11 (`home/`, commits), L16 (`fetchPage`,
   `AddressRecord`, `GuardedDialer`), L19a (`registerJob`, `Automations`, `JobOutput`, rule 59), L24 (`writeRecord`,
   the object key), L42 (`Mandates.bind`, `onStop`, the free test, `EffectFacts`), L03 (storage quotas), L12
-  (`PurgePlace`), L34 (what a backup holds); for L41b: L25a (screens), L35a (the parity test)
+  (`PurgePlace`), L34 (what a backup holds); for L41b: L09b and L35a (the shared screens, the parity test)
 
 ## In scope
 
@@ -78,6 +79,7 @@ interface System {                                       // system.json; unknown
   steps: Step[];                                         // 1 to 12
   inputs: string[];                                      // whole addresses the daemon fetches; at most 20
   uses: Use[];                                           // requests the code works out; only under a sheet; at most 16
+  feeds?: string[];                                      // names a job may deliver into (rule 47); at most 4
   reads: { trackers: string[]; folders: string[] };      // of its space
   writes: { trackers: string[] };                        // never on the free path
   diskMb: number;                                        // 500 by default, 5,000 at most
@@ -86,10 +88,12 @@ interface System {                                       // system.json; unknown
   pages: string[];                                       // L41b, at most 8
   provenance: 'bot' | 'user' | 'template' | 'imported' }
 interface Use { name: string; origin: string;            // exact https origin
-  operation: { method: 'GET'; pathPrefix: string };      // a read, and nothing else
+  operation: { method: 'GET'; pathPrefix: string }       // a read
+    | { method: 'POST'; path: string; kind: 'query' };   // one exact path, a body of at most 16 KB (rule 46)
   credential?: { secret: string; place: { header: string; prefix?: string } | { query: string } } }
 interface Step { name: string; run: string[][];          // 1 to 6 commands, argument lists, run in order
-  trigger: Trigger | { kind: 'form'; page: string; form: string };       // Trigger of L19
+  trigger: Trigger | { kind: 'form'; page: string; form: string } | { kind: 'manual' };   // Trigger of L19
+  expects?: { maxAgeHours?: number; minRows?: number; minMarks?: number; minBytes?: number };   // rule 45
   timeoutSeconds?: number; memoryMb?: number;            // 300, 1,024; at most 1,800, 4,096
   delivery: 'none' | 'inbox' | 'push' | 'brief'; priority?: 'low' | 'normal' | 'high';
   judge?: { prompt: string; tools: string[]; budget: { perRunMicro: number; perDayMicro: number } } }
@@ -113,7 +117,7 @@ type Health = { state: 'ok' | 'late' | 'failing' | 'held' | 'paused' | 'stopped'
 ```
 
 **The request pipe.** A step has no socket. Its one channel is a pipe to the daemon, which the kit wraps:
-`fetch(use, path, query)` returns the path of a file with the body. The daemon makes the request through L16's
+`fetch(use, path, query, body?)` returns the path of a file with the body; `body` only for a line of kind `query`. The daemon makes the request through L16's
 `GuardedDialer` and answers `refused` with the reason for anything a `Use` does not allow.
 
 **Tool `system`** (deferred). `bot` is always the calling bot.
@@ -148,7 +152,9 @@ type Block = { kind: 'text'; text: string } | { kind: 'stat'; label: string; val
   | { kind: 'chart'; type: 'line' | 'bar'; x: string[]; series: { name: string; values: number[] }[] }  // 5 by 2,000
   | { kind: 'list'; items: { title: string; detail?: string }[] }
   | { kind: 'form'; name: string; step: string; submit: string; fields: Field[] }   // at most 8 fields
-  | { kind: 'button'; step: string; label: string; confirm?: true };
+  | { kind: 'button'; step: string; label: string; confirm?: true }
+  | { kind: 'picture'; file: string; alt: string }                                  // a PNG under out/, at most 2 MB
+  | { kind: 'section'; title: string; blocks: Block[]; folded?: boolean };          // one level deep
 type Field = { name: string; label: string; type: 'text' | 'number' | 'date' | 'choice' | 'toggle';
   choices?: string[]; required?: boolean };                                          // text at most 500 characters
 ```
@@ -233,6 +239,18 @@ type Field = { name: string; label: string; type: 'text' | 'number' | 'date' | '
 | 42 | **Offline.** The last page is kept in the app's sealed store. A form waits in the outbox and is subject to rule 38 when it arrives. |
 | 43 | **Labels and charts.** A page carries the labels of its system and is purged with it. Charts are drawn by the platform's chart views; a series over the limits is refused, not thinned. |
 
+### From the walk of the owner's journeys (R-335 to R-337)
+
+| Rule | |
+|---|---|
+| 44 | **A step by hand.** A step with the trigger `manual` has no occurrence of its own: it runs from `run_step`, the screen "Systems" or a button, once for each `client op id`. A system may have only such steps; it is then a kept tool of the owner's, versioned and tested like any other, and R-280's "a single check is no system" does not refuse it. Before a run ends, code the bot called ready is either proposed as a system or handed over as a file; the workspace sweep never holds the only copy (R-335). |
+| 45 | **`expects`.** After a step wrote its result and before the commit of rule 14, code checks it: `asOf` not older than `maxAgeHours`, at least `minRows` rows, `minMarks` marks, `minBytes` over its files. A miss ends the occurrence `failed` with `stale_result` or `empty_result` and commits nothing, so health and repair (rules 31, 32) see it. `propose` refuses a version whose fetching step, a step that calls `fetch` for a `Use`, states no `expects` (R-337). |
+| 46 | **A request that asks.** For a line with `POST` the daemon sends the step's body, at most 16 KB, to that exact path, with `Content-Type` from a short fixed list, after the redactor's outward check, and counts it among the 2,000 of rule 18. The sheet shows the line with its sentence (R-336). A line cannot be both; no other method exists. |
+| 47 | **Feeds.** A job of the scheduler under a mandate may name `{ system, feed }` as its delivery. Code then copies the job's one result file into `in/feeds/<feed>/<occurrence>` of that system as `untrusted` data: at most 20 MB, the last 30 kept, counted against `diskMb`. A step reads the folder; no command may name a file there as a program (rule 4's check covers it). The system's sheet names each feed and the job's sheet names the system (R-337). |
+| 48 | **The base kit.** `toolchain.json` also pins the environment `base`: every wheel with its digest, proved in CI to meet rule 3 on the day of the release. A system whose packages are all in `base` has the packages digest `base` and needs no line for packages on its sheet; a free system may use it. L07's shell mounts the same environment read-only (R-336). |
+| 49 | **Packages in a run.** `system.resolve` also serves L07's shell: one card for every wheel a run wants beyond `base`, one answer for that bot and those digests. L07's rule 17 keeps the test "used before" and asks once for the whole set. |
+| 50 | **Two more blocks** (L41b). `picture` shows a PNG that the step wrote under `out/`; code checks the type by its bytes, the size and that it holds no text chunk with an address, and the app draws it with no link. `section` groups blocks under a title, one level deep, and counts its blocks against the 40. |
+
 ## Files
 
 ```
@@ -258,6 +276,9 @@ L41b  daemon/src/systems/pages.ts   apps/shared/Packages/ (blocks, "Systems", fo
 | `step.limits`, `step.sleeps` | integration, macOS | Each limit ends `failed` with its name and no process left. 5 systems, none due, for an hour: 0 child processes, 0 model requests |
 | `step.scheduler` | integration | Steps are L19a jobs: one at a time, a wait of at most 10 minutes on a busy host, five missed firings as one run with `missed` 5, a firing past its window `skipped` and reported, a stopped queued step never launched |
 | `result.shapes`, `result.labels` | unit | Each field at and over its limit. Labels for a system that fetches, reads a tracker, reads a folder; the same labels on its logs and on a repair run |
+| `step.manual`, `step.expects` | integration | A system with only `manual` steps is kept and runs once for each op id. A result older than `maxAgeHours`, with too few rows, marks or bytes: `failed` with its reason, nothing committed, health `failing` at the third, one repair; a fetching step with no `expects`: no version (ST-224) |
+| `requests.query`, `feeds.in` | integration, macOS | A `POST` to another path, a body of 16 KB and 1 byte, a second method: refused; the body passes the outward redactor (ST-223). A job's file arrives in the feed as `untrusted`, the 31st removes the first, a command that names it as a program makes no version (ST-224) |
+| `kit.base` | integration, macOS | A byte changed in a wheel of `base`: not installed. A system inside `base`: 0 questions for packages. The shell: one card for five wheels beyond it (ST-222) |
 | `judge.wake` | integration | No `judge`: 0 model requests in 30 days of the three examples. With one: one run only on `wake`, inside its budget; a wake for nothing is counted |
 | `book.orders`, `book.days` | integration | An id twice, an instrument off the list, each of the three numbers; a fill before its order. Days by digest: across a repair (0 again), a rollback and a restart |
 | `book.checks`, `book.words` | integration | A system that peeks one day ahead, one with no cost, one with today's universe on past days: no version. "expected return" in a text: `failed`; the fixed line is added after the check and does not trip it |
@@ -287,14 +308,15 @@ L41b  daemon/src/systems/pages.ts   apps/shared/Packages/ (blocks, "Systems", fo
 | `step.commit`: 0 changes to `keep/` from a step that did not end with a valid result |
 | `pnpm evals --journey S14`: 1 ask, then 0, and the work finished. `idle.still_day` with the three examples installed: 0 model requests |
 
-**Gate, L41b:** `pnpm test:area systems` and the parity test green; `page.no_outside`: 0 requests; day A in full, with
-its page: 0 asks.
+**Gate, L41b:** `pnpm test:area systems` and the parity test green; `page.no_outside`: 0 requests, a `picture` with an
+address inside refused; day A in full, with its page: 0 asks; OJ24 on both apps.
 
 ## Security requirements
 
 | Id | How |
 |---|---|
 | SEC-197 | Rules 5, 6, 11, 18 to 21 |
+| SEC-344 to SEC-346 | Rules 46 to 49; rule 47 |
 | SEC-198 | Rules 3, 4, 9, 12 |
 | SEC-199, SEC-296 | Rules 16, 37 to 40 |
 | SEC-077, SEC-083, SEC-084 | Rules 4, 11, 12 |
