@@ -1,5 +1,5 @@
 import type { Json, JsonObject, Mode } from '@xinu/proto';
-import { stringify } from 'yaml';
+import { isMap, stringify } from 'yaml';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
 import { NotPlain, plainDocument } from '../plain-yaml.ts';
@@ -287,6 +287,8 @@ export function withModels(text: string, role: ModelRole, choice: OwnChoice | nu
   if (share !== null) set(['model', 'balanced', role], share);
   else if (left[role] !== undefined)
     set(Object.keys(left).length === 1 ? ['model', 'balanced'] : ['model', 'balanced', role], null);
+  const models = doc.getIn(['model']);
+  if (isMap(models) && models.items.length === 0) doc.deleteIn(['model']);
   const written = doc.toString({ lineWidth: 0 });
   readBot(written);
   return written;

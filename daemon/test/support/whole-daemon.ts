@@ -72,6 +72,8 @@ export interface WholeDaemon {
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
   /** A new thread, made as an app makes one. */
   thread(): Promise<string>;
+  /** So much time has passed at once. Timers that were set before go on as they are. */
+  later(ms: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
@@ -102,7 +104,12 @@ export async function wholeDaemon(
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
-  const clock = systemClock;
+  let passed = 0;
+  const clock: Clock = {
+    now: () => systemClock.now() + passed,
+    elapsed: () => systemClock.elapsed() + passed,
+    setTimer: (ms, fn) => systemClock.setTimer(ms, fn),
+  };
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
@@ -189,6 +196,7 @@ export async function wholeDaemon(
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, lines, phone, rows },
+    later: (ms) => void (passed += ms),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;

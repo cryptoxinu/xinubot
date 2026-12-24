@@ -74,7 +74,10 @@ export function read(message: string): Said | null {
   return change(said, false);
 }
 
-const anyOf = (rest: string): Said => ({ ...parts(rest), kind: 'change', target: 'any', onlyName: false });
+function anyOf(rest: string): Said {
+  const { scope, role } = parts(rest);
+  return { kind: 'change', scope, role, target: 'any', onlyName: false };
+}
 
 /** Takes who and what it is for off the end, in whatever order they stand. */
 function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space' | 'everyone'; role: Role } {
