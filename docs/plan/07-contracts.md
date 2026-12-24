@@ -708,6 +708,26 @@ interface ActionStates {                                 // the only writer of a
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void;   // from unconfirmed
 }
 function registerSystemJob(name: string, schedule: string, fn: () => Promise<void>): void;   // L03; L19a adopts it
+// Runs that other runs begin (L14, CHANGES 465 to 469). `runs.link` says how one came: `consult`, `spawn` and `handoff`,
+// or `result` and `report`, the news of a child or a task that ended when nobody was at work in the thread. The first two
+// are below their parent: they share its root and its money and end with it. A hand-off has a root of its own.
+interface LinkedRunsPort {                               // port `linkedRuns`; NewLinkedRun is written by code alone
+  begin(t: Tx, n: NewLinkedRun): string;                 // one step begins at most one run, by a unique index
+  left(r: Reader, runId: string): number;                // the root's limit, less what is spent and still promised
+  tell(t: Tx, runId: string, input: InputEvent): void;   // `child`, `task` or `peer`: an input, or a run of its own
+  answerLater(t: Tx, runId: string): void;               // the call goes on; the end comes as an input
+  cancelIn(t: Tx, runId: string, by: string): void;      // the run and all below it, in the caller's transaction
+  cancelTree(rootId: string, by: string): Promise<{ runs: number }> }          // within 2 seconds
+function setLinkHooks(h: { starts(t: Tx, run: Run): string | null; ended(t: Tx, run: Run): void }): void;
+// runtime/  What a run that another one began is asked, what an input tells of given work, and the line of rule 41.
+function registerLinkedInput(l: LinkedInput): void;
+// bots/delegation/  For a part that is no tool. Each call belongs to a step and gives the ToolResult of that step.
+interface Delegation {                                   // port `delegation`
+  consult: { begin; end; answer };  spawn: { begin; check; message; stop };  handoff: { facts; run };
+  cancelTree(rootId: string, by: string): Promise<{ runs: number }> }
+// port `taskBlock`, optional, for L89b (R-376): the plan and the owner's rules of a taught task, for a child of its run.
+// null: this run follows none. It throws when it cannot tell, and then `spawn_task` is refused.
+type TaskBlock = (runId: string) => string | null;
 // memory/
 interface Retriever { search(q: RecallQuery): Promise<RecallItem[]>; }      // one: words and vectors (R-290)
 interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Array[]>; wake(): void; model: number }
@@ -984,7 +1004,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Check of a new Chrome version | 5 seconds. Out of time: once more with 30 seconds. A wrong answer switches off at once (SEC-072) |
 | Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
 | Notice at the first paid search call | 1 a day for each provider |
-| Children at a time; children in total for a root; depth | 2; 6; 1 |
+| Children at a time; children in total for a root; depth; tasks handed on for a root | 2; 6; 1; 6 |
 | Runtime-lane sessions | 2 |
 | Run limits | 50 steps, 3 identical calls in a row, 5 failures in a row |
 | Supervisor limit | 5 starts in 10 minutes, then stay down and notify |
