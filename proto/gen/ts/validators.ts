@@ -32905,7 +32905,7 @@ return errors === 0;
 }
 
 const checkProposalResolveAnswer = validate874;
-const schema289 = {"type":"object","additionalProperties":false,"required":["proposal"],"properties":{"proposal":{"$ref":"#/$defs/ProposalRecord"},"commit":{"type":"string"}}};
+const schema289 = {"type":"object","additionalProperties":false,"required":["proposal"],"properties":{"proposal":{"$ref":"#/$defs/ProposalRecord"},"commit":{"type":"string"},"pendingId":{"type":"string"}}};
 
 function validate874(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -32920,7 +32920,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "proposal") || (key0 === "commit"))){
+if(!(((key0 === "proposal") || (key0 === "commit")) || (key0 === "pendingId"))){
 validate874.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -32949,6 +32949,19 @@ var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.pendingId !== undefined){
+const _errs5 = errors;
+if(typeof data.pendingId !== "string"){
+validate874.errors = [{instancePath:instancePath+"/pendingId",schemaPath:"#/properties/pendingId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

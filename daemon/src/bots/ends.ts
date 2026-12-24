@@ -10,6 +10,7 @@ import type { Tx } from '../store/index.ts';
 import type { idMaker } from '../ids.ts';
 import { readBot, withRights } from './bot-file.ts';
 import type { Edits } from './edits.ts';
+import { botOf, kindOf } from './home-paths.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from './home-repo.ts';
 import { itemsBetween, rightKey, rightsOf } from './rights.ts';
 import type { Bot, Roster } from './roster.ts';
@@ -111,7 +112,11 @@ export class Ends {
       if (has === true) return idsOf(this.remove(t, slug, actor, changeId));
       return this.#bringBack(t, slug, before, actor, changeId);
     }
-    const { files } = home.inverse(t, commitOrChangeId);
+    // What a bot knew in a space stays when it leaves it (rule 25), also when joining it is taken back.
+    const { files } = home.inverse(
+      ...([t, commitOrChangeId] as const),
+      (path) => kindOf(path) === 'memory' && slugs.includes(botOf(path) ?? ''),
+    );
     const [only, ...others] = files;
     const [slug] = slugs;
     if (only?.text != null && others.length === 0 && slug !== undefined && only.path === fileOf(slug)) {

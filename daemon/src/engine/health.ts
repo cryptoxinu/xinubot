@@ -1,4 +1,5 @@
 import type { NoticeAction } from '@xinu/proto';
+import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { actionsWhere } from './rows.ts';
 import type { Action, Labels } from './types.ts';
@@ -34,14 +35,17 @@ export class HealthReports {
   }
 }
 
-/** The thread for a notice that no run caused: the newest of the primary bot, else the newest. */
-export function noticeThread(t: Pick<Tx, 'prepare'>): string | null {
+/**
+ * The thread for a card that no run caused, one that every device sees: the newest of the primary bot, else the newest.
+ * `space`: for a card with text of that space, which stands in no thread of the other. Null when there is none.
+ */
+export function noticeThread(t: Pick<Tx, 'prepare'>, space?: string): string | null {
   const row = t
     .prepare(
-      `SELECT id FROM threads WHERE archived_at IS NULL AND private_to IS NULL
-       ORDER BY bot = 'primary' DESC, id DESC LIMIT 1`,
+      `SELECT id FROM threads WHERE archived_at IS NULL AND private_to IS NULL AND space = ifnull(?, space)
+       ORDER BY bot = ? DESC, id DESC LIMIT 1`,
     )
-    .get();
+    .get([space ?? null, primaryOf(t)]);
   return row === undefined ? null : String(row['id']);
 }
 

@@ -4,10 +4,10 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAX_BOTS_BYTES } from '../gateway/cuts.ts';
 import type { BotList } from '../gateway/ports.ts';
-import { FIRST_BOT } from '../policy/settings.ts';
+import { FIRST_BOT, primaryOf } from '../policy/settings.ts';
 import { type BotFile, type Look, readBot } from './bot-file.ts';
 import type { HomeRepo, HomeView } from './home-repo.ts';
-import { type Rights, primaryOf, rightsOf } from './rights.ts';
+import { type Rights, rightsOf } from './rights.ts';
 
 export interface Bot {
   slug: string;

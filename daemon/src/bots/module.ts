@@ -2,7 +2,9 @@ import { statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ProposalRecord } from '@xinu/proto';
 import { HealthReports } from '../engine/health.ts';
+import { markCancelled } from '../engine/fence.ts';
 import { registerSystemJob } from '../engine/registry.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
@@ -104,6 +106,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   const rights = new RightsChange({
     ...{ home: repo, roster },
     isDeferred: (name) => tools().some((t) => t.name === name && t.load === 'deferred'),
+    endRuns: stopRuns,
   });
   const outside = new OutsideEdits({ store, home, edits, proposals: queue });
   const imports = new Imports({ store, blobs, redactor, clock, log, newId });
@@ -125,7 +128,9 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   home.onChange((t, _, { commit, paths }) => {
     for (const path of paths) {
       const bot = /^bots\/([^/]+)\/BOT\.yaml$/.exec(path)?.[1];
-      if (bot !== undefined) t.append({ type: 'bot.changed', payload: { bot, path, commit } });
+      if (bot === undefined) continue;
+      t.append({ type: 'bot.changed', payload: { bot, path, commit } });
+      stopRuns(t);
     }
   });
   rights.register();
@@ -163,16 +168,26 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     });
   }
 
-  /** The runs of a bot that was put away or removed end. */
+  /** The runs that go on for a bot that was put away or removed, or in a space that it has left, and why they end. */
+  function runsWithoutRight(r: Reader): { id: string; reason: string }[] {
+    const bots = new Map(roster.all(r).map((b) => [b.slug, b]));
+    return r
+      .prepare("SELECT id, bot, space FROM runs WHERE state IN ('queued', 'running', 'needs_owner')")
+      .all()
+      .flatMap((x) => {
+        const bot = bots.get(String(x['bot']));
+        if (bot?.state === 'active' && bot.rights.spaces.includes(String(x['space']))) return [];
+        const reason =
+          bot === undefined ? 'bot_removed' : bot.state === 'archived' ? 'archived' : 'left_space';
+        return [{ id: String(x['id']), reason }];
+      });
+  }
+  /** Together with the change: none of them starts anything more, whatever happens before `endRuns` has ended them. */
+  function stopRuns(t: Tx): void {
+    for (const { id, reason } of runsWithoutRight(t)) markCancelled(t, id, reason);
+  }
   function endRuns(): void {
-    const runs = store().readTx((r) => {
-      const active = new Set(roster.all(r).flatMap((b) => (b.state === 'active' ? [b.slug] : [])));
-      return r
-        .prepare("SELECT id, bot FROM runs WHERE state IN ('queued', 'running', 'needs_owner')")
-        .all()
-        .filter((x) => !active.has(String(x['bot'])));
-    });
-    for (const { id } of runs) h.port('engine').cancel(String(id), 'system');
+    for (const { id, reason } of store().readTx(runsWithoutRight)) h.port('engine').cancel(id, reason);
   }
 
   /** Follows each commit of the database, whoever made it. Each part is done again at the next start. */
@@ -210,6 +225,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
       s.tx((t: Tx) => {
         seed(t, home);
         rights.copy(t, system);
+        policy().offerAgain(t);
       });
       home.show();
       look();

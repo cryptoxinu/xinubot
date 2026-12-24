@@ -86,8 +86,15 @@ export interface HomeRepo {
   history(path: string, limit: number): Promise<LoggedChange[]>;
   lastChange(r: Reader, path: string): LoggedChange | null;
   revert(commitOrChangeId: string, actor: Actor): Promise<CommitInfo>;
-  /** What taking a change back would write now, and the change. `conflict` when a later one touched the same lines. */
-  inverse(r: Reader, commitOrChangeId: string): { change: LoggedChange; files: HomeFile[] };
+  /**
+   * What taking a change back would write now, and the change. `conflict` when a later one touched the same lines.
+   * `stays`: files that the change made and that are not taken away with it.
+   */
+  inverse(
+    r: Reader,
+    commitOrChangeId: string,
+    stays?: (path: string) => boolean,
+  ): { change: LoggedChange; files: HomeFile[] };
   /** A change with `home/` as it was before and after it. */
   sides(
     r: Reader,
@@ -294,7 +301,11 @@ export class Home implements HomeRepo {
     });
   }
 
-  inverse(r: Reader, commitOrChangeId: string): { change: LoggedChange; files: HomeFile[] } {
+  inverse(
+    r: Reader,
+    commitOrChangeId: string,
+    stays: (path: string) => boolean = () => false,
+  ): { change: LoggedChange; files: HomeFile[] } {
     const { objects } = this.#git;
     const change = findChange(r, commitOrChangeId);
     const head = headOf(r);
@@ -307,7 +318,7 @@ export class Home implements HomeRepo {
     const files: HomeFile[] = [];
     for (const [path, { before, after }] of treeDiff(objects, readCommit(objects, parent).tree, tree)) {
       const current = blobAt(objects, now, path);
-      if (current === before) continue;
+      if (current === before || (before === null && stays(path))) continue;
       if (current === after) {
         files.push({ path, text: text(before) });
         continue;

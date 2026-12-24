@@ -55,7 +55,12 @@ export interface Accepted {
 /** Puts one kind in force, in the transaction in which the owner accepts. What it throws leaves the proposal open. */
 export interface ProposalApplier {
   kind: ProposalKind;
-  apply(t: Tx, p: Proposal, o: Accepted): { commit?: string };
+  apply(t: Tx, p: Proposal, o: Accepted): Taken;
+}
+/** `pendingId`: what gives a bot more was split off, and does not hold before the owner signs that change too. */
+export interface Taken {
+  commit?: string;
+  pendingId?: string;
 }
 export type Resolve = Omit<Accepted, 'deviceId'> & { decision: 'accept' | 'reject' };
 
@@ -184,7 +189,7 @@ export class ProposalQueue implements Proposals {
   }
 
   /** The answer of the owner, from the queue or from the card. */
-  resolve(t: Tx, id: string, q: Resolve, c: CallContext): { proposal: ProposalRecord; commit?: string } {
+  resolve(t: Tx, id: string, q: Resolve, c: CallContext): { proposal: ProposalRecord } & Taken {
     const p = this.find(t, id);
     if (p === null) throw new XinuError('not_found', 'no such proposal');
     if (p.state !== 'open')
@@ -220,7 +225,7 @@ export class ProposalQueue implements Proposals {
       ...(authority === undefined ? {} : { authority }),
     });
     this.#settle(t, id, 'accepted', c.deviceId);
-    return { proposal: this.#record(t, id), ...(done.commit === undefined ? {} : { commit: done.commit }) };
+    return { ...done, proposal: this.#record(t, id) };
   }
 
   lapse(t: Tx, id: string): void {

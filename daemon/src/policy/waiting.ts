@@ -33,9 +33,18 @@ export interface FileChange {
   policyVersion: number;
 }
 
+/** What bots had before their signatures ended, asked for as one change: at which epoch of the data it was. */
+export interface Again {
+  epoch: number;
+}
+const AGAIN =
+  'These bots had this before. Its signatures have ended, so it does not count: sign once to give it back.';
+export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): string =>
+  textOf([...(w.again === undefined ? [] : [[AGAIN]]), ...itemTexts(r, w.items)]);
+
 /** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
 export type Waiting =
-  | { of: 'items'; items: SettingItem[]; policyVersion: number }
+  | { of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again }
   | { of: 'folder'; item: FolderItem }
   | ({ of: 'grant' } & NewGrant)
   | FileChange;

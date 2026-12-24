@@ -1,7 +1,7 @@
 import type { AutomationRef, Json, OwnerSigned, PolicyPendingAnswer, SignedAuthority } from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { type Reader, meta } from '../engine/rows.ts';
+import { type Reader, epochOf, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -14,10 +14,9 @@ import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { applierOf, changeRuleOf } from './registries.ts';
-import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
+import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
-  diffOf,
   folderDiff,
   folderItem,
   grantText,
@@ -34,6 +33,7 @@ import {
   fileText,
   grantsOf,
   itemsOf,
+  itemsText,
   shownLines,
   targetOf,
 } from './waiting.ts';
@@ -76,18 +76,23 @@ export class PolicyChanges {
     }
     const items = settingItems(given).map((i) => wholeEntry(t, i));
     checkItems(t, items);
-    const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
+    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t) };
     if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
     const automations = this.#affected(t, items);
     return {
-      ...this.#keep(t, waiting, diffOf(t, items)),
+      ...this.#keep(t, waiting, itemsText(t, waiting)),
       ...(automations.length === 0 ? {} : { automations }),
     };
   }
 
   /** A space that is kept on this Mac gives nobody more, so it holds at once (R-266). Off again is signed. */
-  #keepHere(t: Tx, waiting: Waiting, items: readonly SettingItem[], deviceId: string): PolicyPendingAnswer {
-    const { pendingId, diff, diffDigest } = this.#keep(t, waiting, diffOf(t, items));
+  #keepHere(
+    t: Tx,
+    waiting: Extract<Waiting, { of: 'items' }>,
+    items: readonly SettingItem[],
+    deviceId: string,
+  ): PolicyPendingAnswer {
+    const { pendingId, diff, diffDigest } = this.#keep(t, waiting, itemsText(t, waiting));
     for (const item of items) this.#apply(t, item, deviceId, null);
     const version = policyVersion(t) + 1;
     this.#bump(t, version);
@@ -104,6 +109,38 @@ export class PolicyChanges {
   #lapseShown(t: Tx): void {
     for (const { id, w } of this.#waitingRows(t))
       if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
+    this.offerAgain(t);
+  }
+
+  /**
+   * After a restore, or when a key has ended: what bots had by signatures that no longer count, all of them in one change
+   * that is signed once. It is asked for until the owner signs or declines it.
+   */
+  offerAgain(t: Tx): void {
+    const [epoch, version] = [epochOf(t), policyVersion(t)];
+    const ended = endedRights(t);
+    const items = ended.filter((i) => isStillFit(t, i, ended));
+    let isAsked = false;
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (w.of !== 'items' || w.again === undefined) continue;
+      const stands = w.policyVersion === version && w.again.epoch === epoch && sameJson(w.items, items);
+      if (stands) isAsked = true;
+      else this.#settle(t, id, 'lapsed', null);
+    }
+    if (isAsked || items.length === 0 || this.#wasDeclined(t, items, epoch)) return;
+    const waiting = { of: 'items' as const, items, policyVersion: version, again: { epoch } };
+    this.#keep(t, waiting, itemsText(t, waiting));
+  }
+  #wasDeclined(t: Tx, items: readonly SettingItem[], epoch: number): boolean {
+    const declined = t
+      .prepare(
+        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected'
+           AND json_extract(source, '$.again.epoch') = ?`,
+      )
+      .all([epoch])
+      .map((x) => JSON.parse(String(x['source'])) as Waiting)
+      .flatMap(itemsOf);
+    return items.every((i) => declined.some((d) => sameJson(d, i)));
   }
 
   /** What a file on the disk asks for now, in the place of what it asked for before. */
@@ -147,7 +184,8 @@ export class PolicyChanges {
     if (t.clean(diff) !== diff || t.clean(source) !== source)
       throw new XinuError('invalid_argument', 'a rule holds no secret');
     // What was changed on the disk could have been changed by any program.
-    const [origin, tainted] = waiting.of === 'file' ? ['untrusted', 1] : ['owner', 0];
+    const [origin, tainted] =
+      waiting.of === 'file' ? ['untrusted', 1] : ['again' in waiting ? 'system' : 'owner', 0];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -176,7 +214,7 @@ export class PolicyChanges {
         policyVersion: version,
       });
     const diff = String(row['diff']);
-    const text = waiting.of === 'file' ? fileText(t, waiting) : diffOf(t, waiting.items);
+    const text = waiting.of === 'file' ? fileText(t, waiting) : itemsText(t, waiting);
     if (body.diffDigest !== sha256Hex(diff) || diff !== text)
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
     const items = itemsOf(waiting);
@@ -307,11 +345,11 @@ export class PolicyChanges {
     });
   }
 
-  /** What nobody has confirmed for a week is asked for again when it is still wanted. An edited file still stands. */
+  /** What nobody has confirmed for a week is asked for again when it is still wanted. Some of it still stands. */
   sweep(t: Tx): void {
     const old = this.#o.clock.now() - KEEP_MS;
     for (const { id, w, createdAt } of this.#waitingRows(t))
-      if (w.of !== 'file' && createdAt <= old) this.#settle(t, id, 'lapsed', null);
+      if (w.of !== 'file' && !('again' in w) && createdAt <= old) this.#settle(t, id, 'lapsed', null);
   }
 
   #waitingRows(r: Reader): { id: string; w: Waiting; diff: string; createdAt: number }[] {
@@ -398,7 +436,17 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
-  for (const i of items) changeRuleOf(i.kind)?.check?.(t, i);
+  for (const i of items) changeRuleOf(i.kind)?.check?.(t, i, items);
+}
+/** What it names may be gone since, and then nobody can sign it. */
+function isStillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): boolean {
+  try {
+    changeRuleOf(item.kind)?.check?.(t, item, all);
+    return true;
+  } catch (e) {
+    if (e instanceof XinuError) return false;
+    throw e;
+  }
 }
 
 function grantIdOf(s: SignedAuthority): string {

@@ -91,11 +91,11 @@ export const applierOfFiles = (
   kind,
   apply(t, p, accepted) {
     const files = textsNow(t, o.home(), p, accepted.editedText);
-    const { commit } = o.edits.apply(t, {
+    const { commit, pendingId } = o.edits.apply(t, {
       ...{ verb: 'accept', origin: originOf(p, accepted), proposalId: p.id },
       actor: { kind: 'owner', deviceId: accepted.deviceId },
       files: kind === 'skill' || kind === 'automation' ? files.map(switchedOff) : files,
     });
-    return commit === undefined ? {} : { commit };
+    return { ...(commit === undefined ? {} : { commit }), ...(pendingId === undefined ? {} : { pendingId }) };
   },
 });

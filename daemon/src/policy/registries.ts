@@ -23,8 +23,8 @@ export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thin
 
 /** What the owner of a kind of items asks of a change as a whole. */
 export interface ChangeRule {
-  /** Refuses an item before the owner is asked, and again before it comes into force. */
-  check?(t: Tx, item: ChangedItem): void;
+  /** Refuses an item before the owner is asked, and again before it comes into force. `all`: those of the same change. */
+  check?(t: Tx, item: ChangedItem, all: readonly ChangedItem[]): void;
   /** Once, after all items of the change are in force. */
   after?(t: Tx, items: readonly ChangedItem[], deviceId: string): void;
 }
