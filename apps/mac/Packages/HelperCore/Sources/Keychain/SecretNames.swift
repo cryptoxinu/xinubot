@@ -14,7 +14,8 @@ public enum SecretName: Equatable, Sendable {
       let parts = name.split(separator: ".", omittingEmptySubsequences: false)
       guard parts.count >= 2, parts.dropFirst().allSatisfy(Self.isId) else { return nil }
       switch (parts[0], parts.count) {
-      case ("provider", 2): self = .provider
+      // The key of a provider, or of one of several profiles with it.
+      case ("provider", 2), ("provider", 3): self = .provider
       case ("hook", 2): self = .hook
       case ("connector", 2): self = .connector
       case ("mcp", 2): self = .mcp
