@@ -1506,13 +1506,13 @@
       "x-exactlyOne": ["part", "group"]
     },
     "HouseActOutcome": {
-      "description": "confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first.",
+      "description": "confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.",
       "type": "object",
       "additionalProperties": false,
       "required": ["part", "result", "at"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
-        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced"] },
+        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced", "failed"] },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "words": { "type": "string", "maxLength": 300 }
       }
@@ -2275,6 +2275,13 @@
       "approvalKey": ["house_remove"],
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "$ref": "#/$defs/HouseGoneAnswer" }
+    },
+    "POST /house/parts/{id}/no-heat": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_no_heat"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
     },
     "PATCH /house/parts/{id}": {
       "auth": "device",

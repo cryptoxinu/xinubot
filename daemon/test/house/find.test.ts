@@ -193,7 +193,8 @@ test('house.find: names of Bonjour are held up to the same limit, and those that
   );
   await clock.advance(1);
   const says = (name: string): void => {
-    const [type, whole] = ['_shelly._tcp.local', `${name}._shelly._tcp.local`];
+    const type = ['_shelly._tcp', 'local'].join('.');
+    const whole = `${name}.${type}`;
     const base = { ttl: Seconds(120), recordClass: DnsRecordClass.IN };
     const data = DnsCodec.encode({
       messageType: DnsMessageType.Response,

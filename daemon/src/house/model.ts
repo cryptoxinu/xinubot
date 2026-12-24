@@ -100,6 +100,10 @@ export function isWhatWasAsked(ability: Ability, asked: Value, told: Value): boo
   return asked === told;
 }
 
+/** Whether a device says that it tried and did not get there. Every other word may still be on the way to it. */
+export const isFailure = (ability: Ability, told: Value): boolean =>
+  (ability === 'lock' && told === 'jammed') || (ability === 'vacuum' && told === 'stuck');
+
 /** What the state says while an act is under way: the value asked for, in the form in which it is told. */
 export function asTold(ability: Ability, asked: Value, before: Value | undefined): Value {
   const was = isObject(before) ? before : {};

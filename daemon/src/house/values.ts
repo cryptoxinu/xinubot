@@ -20,6 +20,8 @@ const STEPS: Readonly<Record<string, (was: number, by: number) => boolean>> = {
 const QUIET_MS = 10 * 60_000;
 /** What a sensor says yes or no to. */
 const TURNS = ['motion', 'contact', 'leak', 'smoke', 'gas'];
+const WARNS = ['contact', 'leak', 'smoke', 'gas'];
+const WATCHED: ReadonlySet<Kind> = new Set<Kind>(['lock', 'garage', 'gate', 'alarm', 'siren', 'valve']);
 
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -59,6 +61,12 @@ export function newsOf(
   });
   return isMoved ? 'number' : null;
 }
+/** What nobody may miss one change of, however often it comes: a way in, an alarm, and what warns of fire, gas or water. */
+export function isNeverLeftOut(kind: Kind, ability: Ability, was: Value | undefined, next: Value): boolean {
+  if (ability === 'lock' || WATCHED.has(kind)) return true;
+  if (ability !== 'sensor' || !isObject(next)) return false;
+  return WARNS.some((n) => (isObject(was) ? was : {})[n] !== next[n]);
+}
 const isShut = (v: JsonObject): boolean | undefined =>
   typeof v['position'] === 'number' ? v['position'] === 0 : undefined;
 
@@ -84,16 +92,17 @@ export interface LogRow {
   at: number;
   tTap?: number;
   tIn?: number;
+  leftOut?: number;
 }
 export function writeLog(t: Tx, l: LogRow): number {
   const row = t
     .prepare(
-      `INSERT INTO house_log (at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?1) RETURNING id`,
+      `INSERT INTO house_log (at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1) RETURNING id`,
     )
     .get([
       ...[l.at, l.part, l.ability, l.from === null ? null : JSON.stringify(l.from), JSON.stringify(l.to)],
-      ...[l.cause, l.tTap ?? null, l.tIn ?? null, l.result],
+      ...[l.cause, l.tTap ?? null, l.tIn ?? null, l.result, l.leftOut ?? null],
     ]);
   return Number(row?.['id']);
 }

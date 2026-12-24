@@ -115,7 +115,8 @@ test('house.talk: "Turn everything off but the hall", with a thing named "everyt
   await h.clock.advance(10);
   const power = [1, 2, 3, 4, 7].map((n) => h.part(n)?.state[0]?.value);
   assert.deepEqual(power, ['off', 'on', 'off', 'on', 'off']);
-  assert.deepEqual(acts(h.driver), ['act power "off"', 'act power "off"']);
+  // The shelf seems dark already and is asked too: what is known of it may be old (HS-18).
+  assert.deepEqual(acts(h.driver), Array(3).fill('act power "off"'));
   const { line } = h.last().body;
   assert.match(line, /Left as they are: .*Hall/);
   assert.match(line, /Fish tank/);

@@ -1,4 +1,4 @@
-import type { HouseKind, HouseState } from '@xinu/proto';
+import type { HouseKind, HouseSetting, HouseState } from '@xinu/proto';
 import type { Candidate, HouseFault } from '@xinu/proto/house';
 import { type Ability, type Value, stateOf } from './model.ts';
 import type { End } from './results.ts';
@@ -51,20 +51,44 @@ const thing = (name: string, kind: HouseKind): string =>
     ? `The ${name[0]?.toLowerCase()}${name.slice(1)}`
     : name;
 
+/** The same in the middle of a sentence. */
+const thingIn = (name: string, kind: HouseKind): string => thing(name, kind).replace(/^The /, 'the ');
+
+/** One thing that is asked of a part. `isSafer`: what it is then stands only on its own word (`classes.ts`). */
+export interface Wish {
+  name: string;
+  kind: HouseKind;
+  ability: Ability;
+  value: Value;
+  isSafer: boolean;
+}
+type Deed = Pick<Wish, 'kind' | 'ability' | 'value'>;
+const isArming = ({ kind, value }: Deed): boolean => kind === 'alarm' && value !== 'off';
+const isClosing = ({ kind, ability }: Deed): boolean => ability === 'cover' || kind === 'valve';
+/** While something of this kind is on its way: never that it is there. */
+const underWay = (what: string, d: Deed): string => {
+  const doing =
+    d.ability === 'lock' ? 'Locking' : isArming(d) ? 'Arming' : isClosing(d) ? 'Closing' : 'Switching off';
+  return `${doing} ${what} ...`;
+};
+export const isAsked = (w: Omit<Wish, 'isSafer'>): string => underWay(thingIn(w.name, w.kind), w);
+export const areAsked = (of: readonly { name: string; kind: HouseKind }[], d: Deed): string => {
+  const [first] = of;
+  return of.length === 1 && first !== undefined ? isAsked({ ...d, ...first }) : underWay(together(of), d);
+};
+const wouldBe = (d: Deed): string =>
+  d.ability === 'lock' ? 'locked' : isArming(d) ? 'armed' : isClosing(d) ? 'closed' : 'off';
+
 /** An act that was not done, or not yet as far as anybody knows. Null for one that was. */
-export function didNot(
-  name: string,
-  kind: HouseKind,
-  ability: Ability,
-  value: Value,
-  result: End = 'no_answer',
-  isQuiet = false,
-): string | null {
+export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): string | null {
+  const { name, kind, ability, value } = w;
   if (result === 'confirmed') return null;
   if (result === 'replaced') return `${name}: something else was asked of it since.`;
+  if (result === 'failed')
+    return ability === 'lock' ? `${thing(name, kind)} is jammed. It did not lock.` : `${name} is stuck.`;
   if (isQuiet) return `${name} did not take back its old ${ability === 'level' ? 'brightness' : 'colour'}.`;
   if (result === 'refused') return `${name} did not take that.`;
-  if (ability === 'lock' && value === 'locked') return `${thing(name, kind)} did not lock.`;
+  if (w.isSafer) return `${thing(name, kind)} did not say that it is ${wouldBe(w)}.`;
   if (ability === 'cover' && value === 0) return `${thing(name, kind)} did not close.`;
   return noAnswer(name);
 }
@@ -142,9 +166,9 @@ export const saved = (
   isAgain: boolean,
 ): string =>
   `${isAgain ? 'Saved anew' : 'Saved'}: ${name}, with ${together(of)} as ${of.length === 1 ? 'it is' : 'they are'} now.`;
-/** What a plug runs decides whether it may be switched on with a tap (R-476). */
+/** What a plug, or a lamp, runs decides whether it may be switched on with a tap (R-476). */
 export const guardedNow = (name: string): string =>
-  `Because of what it runs, ${name} goes on only with your signature from now on. I can still switch it off.`;
+  `Because of what it runs, ${name} goes on only with your signature from now on. I can still switch it off. If what it runs does not heat, say "It does not heat" on its page and sign that.`;
 export const noLonger = (name: string, meant: readonly string[]): string =>
   `${name} no longer means ${meant.join(' or ')}.`;
 export const NOTHING_TO_SAVE =
@@ -169,15 +193,19 @@ interface Said {
   kind: HouseKind;
   state: HouseState[];
   reach: string;
+  asked?: HouseSetting;
 }
 /** The one sentence above the rooms: how much is on, the door, and then what is wrong, or how warm it is. */
 export function sentence(parts: readonly Said[], on: number): string {
   const said = [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
-  const locks = parts.filter((p) => p.kind === 'lock');
-  const lockOf = (p: Said): Value | undefined => stateOf(p.state, 'lock')?.value;
-  const open = locks.find((p) => lockOf(p) === 'jammed') ?? locks.find((p) => lockOf(p) === 'unlocked');
-  const door = open ?? locks.find((p) => lockOf(p) === 'locked');
-  if (door !== undefined) said.push(`${thing(door.name, door.kind)} is ${lockOf(door) as string}.`);
+  const lockOf = (p: Said): Value | undefined =>
+    p.kind === 'lock' ? stateOf(p.state, 'lock')?.value : undefined;
+  const still = parts.filter((p) => p.asked === undefined);
+  const is = (what: string): Said | undefined => still.find((p) => lockOf(p) === what);
+  const asked = parts.find((p) => p.asked !== undefined);
+  const door = is('jammed') ?? asked ?? is('unlocked') ?? is('locked');
+  if (door?.asked !== undefined) said.push(isAsked({ ...door, ...door.asked }));
+  else if (door !== undefined) said.push(`${thing(door.name, door.kind)} is ${lockOf(door) as string}.`);
   const silent = parts.filter((p) => p.reach === 'no_answer');
   const [first] = silent;
   if (first !== undefined)

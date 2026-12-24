@@ -66,6 +66,18 @@ export class Edits {
     changedPart(t, id);
     return edited(said);
   }
+  /** His signed word on one thing, by the name that he read: what it runs does not heat. The way back of `heats`. */
+  doesNotHeat(t: Tx, id: string, name: string): void {
+    const row = readPart(t, id);
+    if (row === null) throw new XinuError('not_found', 'no such part in the house');
+    if (row.name !== name) throw new XinuError('conflict', 'this thing has another name now');
+    // What he once said it runs would say the opposite.
+    const isOver = row.runs !== undefined && needsSignature(row.kind, row.runs);
+    t.prepare('UPDATE house_parts SET limits = ?, class_floor = NULL, runs = ? WHERE id = ?').run([
+      ...[JSON.stringify({ ...row.limits, heats: undefined }), isOver ? null : (row.runs ?? null), id],
+    ]);
+    changedPart(t, id);
+  }
   #move(t: Tx, device: string, { room, newRoom }: Pick<HousePartPatch, 'room' | 'newRoom'>): string[] {
     const o = { now: this.#o.clock.now(), newId: this.#o.newId };
     const id = newRoom === undefined ? (room ?? null) : roomNamed(t, nameOf(newRoom), o).id;

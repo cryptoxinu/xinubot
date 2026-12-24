@@ -2873,7 +2873,7 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first.
+/// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.
 public struct HouseActOutcome: Codable, Sendable, Equatable {
   public var part: PartId
   public var result: Result
@@ -2894,9 +2894,10 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
     case refused
     case away
     case replaced
+    case failed
     case unknown(String)
 
-    public static let known: [Self] = [.confirmed, .sent, .noAnswer, .refused, .away, .replaced]
+    public static let known: [Self] = [.confirmed, .sent, .noAnswer, .refused, .away, .replaced, .failed]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2906,6 +2907,7 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
       case "refused": self = .refused
       case "away": self = .away
       case "replaced": self = .replaced
+      case "failed": self = .failed
       default: self = .unknown(rawValue)
       }
     }
@@ -2918,6 +2920,7 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
       case .refused: "refused"
       case .away: "away"
       case .replaced: "replaced"
+      case .failed: "failed"
       case .unknown(let value): value
       }
     }
@@ -3262,6 +3265,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/parts/{id}/no-heat", auth: .device, approvalKey: ["house_no_heat"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rooms/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

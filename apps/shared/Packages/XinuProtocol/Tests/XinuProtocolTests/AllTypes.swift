@@ -77,6 +77,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "OwnerAutomation": OwnerAutomation.self,
   "OwnerPurge": OwnerPurge.self,
   "OwnerHouseRemove": OwnerHouseRemove.self,
+  "OwnerHouseNoHeat": OwnerHouseNoHeat.self,
   "OwnerResume": OwnerResume.self,
   "OwnerFolder": OwnerFolder.self,
   "OwnerResolve": OwnerResolve.self,

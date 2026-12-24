@@ -93,6 +93,26 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   };
   assert.deepEqual([part.id, part.state.find((s) => s.ability === 'power')?.value], [one.id, 'on']);
 
+  // What he says a plug runs can guard it. Only his signature takes that back, for this part and under its name.
+  await change('PATCH', `/house/parts/${two.id}`, { runs: 'Heater' });
+  const heats = async () => (await view(d)).parts.find((p) => p.id === two.id)?.limits.heats;
+  assert.equal(await heats(), true);
+  await change('PATCH', `/house/parts/${two.id}`, { runs: 'Lamp' });
+  assert.equal(await heats(), true, 'another word for it takes nothing back');
+  const cold = (part: string, name: string) =>
+    change('POST', `/house/parts/${two.id}/no-heat`, {
+      authority: d.phone.own({ kind: 'house_no_heat', part, name }) as unknown as JsonObject,
+    });
+  await assert.rejects(
+    change('POST', `/house/parts/${two.id}/no-heat`),
+    /invalid_argument|approval|signature/,
+  );
+  await assert.rejects(cold(one.id, 'Tall one'), /approval_mismatch/);
+  await assert.rejects(cold(two.id, 'Another'), /conflict/);
+  assert.equal(await heats(), true);
+  await cold(two.id, 'Tall one');
+  assert.equal(await heats(), undefined);
+
   // What cannot be is refused by its code, and nothing happens.
   const nobody = `prt_${'0'.repeat(26)}`;
   const wrong: [string, string, JsonObject, RegExp][] = [

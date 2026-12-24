@@ -141,7 +141,9 @@ CREATE TABLE house_log (
   t_in INTEGER,
   t_out INTEGER,
   t_ack INTEGER,
-  result TEXT NOT NULL CHECK (result IN ('told', 'sent', 'confirmed', 'no_answer', 'refused', 'replaced')),
+  result TEXT NOT NULL CHECK (result IN ('told', 'sent', 'confirmed', 'no_answer', 'refused', 'replaced', 'failed')),
+  -- Turns of the same minute before this one that have no row of their own.
+  left_out INTEGER,
   -- The card that says what came of it. No foreign key: a card can go first, and its table is made anew now and then.
   card_id TEXT,
   created_at INTEGER NOT NULL

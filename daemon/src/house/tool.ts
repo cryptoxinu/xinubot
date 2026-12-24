@@ -1,4 +1,4 @@
-import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { HouseSetting, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
@@ -11,7 +11,7 @@ import { taintIn } from '../policy/card-words.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import type { Target } from './acts.ts';
 import { labelsOf } from './cards.ts';
-import { classOf } from './classes.ts';
+import { classOf, isSafer } from './classes.ts';
 import { languageOf } from './commands.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
@@ -20,7 +20,7 @@ import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
 import { type PartRow, readGroups, readPart, readParts, readRooms } from './rows.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
-import { refusal, saying, showsOnly } from './words.ts';
+import { refusal, saying, showsOnly, wouldDo } from './words.ts';
 
 const NAME = 'house';
 /** What is heard comes within this after a question. */
@@ -115,7 +115,16 @@ export function houseTool(p: HouseToolParts): Tool {
     const rows = targets.map((x) => ({ ...x, row: readPart(r, x.part) }));
     const names = [...new Set(rows.map((x) => x.row?.name ?? ''))];
     const [first] = targets;
-    const what = first === undefined ? '' : `${names.join(', ')}: ${saying(first.ability, first.value)}`;
+    const isWatched = rows.some(
+      (x) => x.row !== null && isSafer(x.row.kind, x.ability, x.value, x.row.limits),
+    );
+    // Of a lock it says what is wished, and nothing that reads as if it were so.
+    const what =
+      first === undefined
+        ? ''
+        : isWatched
+          ? wouldDo(names.join(', '), first.ability, first.value)
+          : `${names.join(', ')}: ${saying(first.ability, first.value)}`;
     return {
       what,
       parts: rows.map(({ part, ability, value, row }) => ({
@@ -206,7 +215,7 @@ export function houseTool(p: HouseToolParts): Tool {
           ...{ place: view.place, line: view.line },
           rooms: view.rooms.map((x) => ({ id: x.id, name: x.name })),
           groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
-          parts: rows.map((x) => brief(x, view.asOf)),
+          parts: rows.map((x) => brief(x, view.asOf, view.parts.find((p) => p.id === x.id)?.asked)),
         },
         labelsOf(
           rows,
@@ -224,13 +233,16 @@ export function houseTool(p: HouseToolParts): Tool {
         around === undefined ? [0, Number.MAX_SAFE_INTEGER] : [around - AROUND_MS, around + AROUND_MS];
       const log = r
         .prepare(
-          `SELECT at, ability, value_from, value_to, cause, result FROM house_log
+          `SELECT at, ability, value_from, value_to, cause, result, left_out FROM house_log
            WHERE part_id = ? AND at BETWEEN ? AND ? ORDER BY at DESC, id DESC LIMIT ?`,
         )
         .all([part, from, to, MOST_LOG]);
       const changes = log.map((l) => ({
         ...{ at: Number(l['at']), ability: String(l['ability']), result: String(l['result']) },
-        ...{ from: parsed(l['value_from']), to: parsed(l['value_to']), by: byOf(String(l['cause'])) },
+        ...{ from: parsed(l['value_from']), by: byOf(String(l['cause'])) },
+        // What was only asked for is no state that it had.
+        ...{ [SO.has(String(l['result'])) ? 'to' : 'asked']: parsed(l['value_to']) },
+        ...(l['left_out'] === null ? {} : { turnsBeforeItLeftOut: Number(l['left_out']) }),
       }));
       return answer({ part: row.name, reach: row.reach, changes }, labelsOf([row]));
     });
@@ -350,12 +362,13 @@ const answer = (value: JsonObject, labels: Labels): ToolResult => ({
 });
 const parsed = (v: unknown): Value => (typeof v === 'string' ? (JSON.parse(v) as Value) : null);
 
-function brief(p: PartRow, now: number): JsonObject {
+function brief(p: PartRow, now: number, asked?: HouseSetting): JsonObject {
   return {
     ...{ id: p.id, name: p.name, kind: p.kind, class: p.class, reach: p.reach },
     ...(p.room === undefined ? {} : { room: p.room }),
     ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
     ...(p.leaveAlone ? { leaveAlone: true } : {}),
+    ...(asked === undefined ? {} : { asked: { ability: asked.ability, value: asked.value } }),
     abilities: p.abilities,
     state: Object.fromEntries(
       p.state.map((s) => [
@@ -365,6 +378,8 @@ function brief(p: PartRow, now: number): JsonObject {
     ),
   };
 }
+/** How a row of the log ended when the thing was so. */
+const SO: ReadonlySet<string> = new Set(['told', 'confirmed']);
 const byOf = (cause: string): string => {
   const [who] = cause.split(':');
   const said: Record<string, string> = {

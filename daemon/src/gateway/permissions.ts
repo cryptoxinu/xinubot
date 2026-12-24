@@ -127,6 +127,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'DELETE /house/devices/{id}': 'write',
   'POST /house/scenes': 'write',
   'POST /house/remove': 'key',
+  'POST /house/parts/{id}/no-heat': 'key',
   'PATCH /house/parts/{id}': 'write',
   'PATCH /house/rooms/{id}': 'write',
   'PATCH /house/groups/{id}': 'write',
