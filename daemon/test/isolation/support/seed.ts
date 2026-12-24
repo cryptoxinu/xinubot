@@ -55,24 +55,40 @@ export function seedRows(i: Installation, inv = inventory()): void {
   i.seeded.push(...found(i, i.mark, inv).values());
 }
 
-function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
+type Cell = string | number | Uint8Array | null;
+interface Reference {
+  table: string;
+  from: string;
+  /** Null when the key names no column: then it is the place `seq` in the primary key. */
+  to: string | null;
+  seq: number;
+}
+
+export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
   const there = new Set(tablesIn(db));
-  const ids = new Map<string, string>();
+  const first = new Map<string, Record<string, Cell>>();
   let n = 0;
-  /** One row, and before it the rows that it points to. Gives its id. */
-  const add = (table: string, more: Record<string, string | null> = {}): string => {
+  /** What a column holds that points to a row: the cell of the first row there, so a key of two columns fits too. */
+  const pointedAt = ({ table, to, seq }: Reference): Cell => {
+    const row = first.get(table) ?? add(table);
+    const keys = db.prepare('SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk').all(table);
+    return row[to ?? String(keys[seq]?.['name'])] ?? null;
+  };
+  /** One row, and before it the rows that it points to. Gives the row as the store keeps it. */
+  const add = (table: string, more: Record<string, string | null> = {}): Record<string, Cell> => {
     const columns = inv.tables[table] ?? {};
     const sql = String(
       (db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(table) as { sql: string }).sql,
     );
-    const refs = db.prepare(`PRAGMA foreign_key_list("${table}")`).all() as { table: string; from: string }[];
-    const row: Record<string, string | number | null> = Object.fromEntries(
+    const refs = db.prepare(`PRAGMA foreign_key_list("${table}")`).all() as unknown as Reference[];
+    const row: Record<string, Cell> = Object.fromEntries(
       Object.entries(columns).flatMap(([name, c]) => {
         const set = more[name] ?? SETTLED[table]?.[name];
         if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
         const ref = refs.find((r) => r.from === name);
-        if (ref !== undefined) return [[name, ids.get(ref.table) ?? add(ref.table)]];
+        if (ref !== undefined) return [[name, pointedAt(ref)]];
         const text = formOf(mark, n++);
+        if (c.type === 'blob') return [[name, Buffer.from(text)]];
         if (c.mark === 'content')
           return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
         if (c.optional === true) return [];
@@ -88,16 +104,17 @@ function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
       }),
     );
     const names = Object.keys(row);
-    db.prepare(
-      `INSERT INTO "${table}" (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
-    ).run(...Object.values(row));
-    const id = String(row['id'] ?? '');
-    if (!ids.has(table)) ids.set(table, id);
-    return id;
+    const kept = db
+      .prepare(
+        `INSERT INTO "${table}" (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')}) RETURNING *`,
+      )
+      .get(...Object.values(row)) as Record<string, Cell>;
+    if (!first.has(table)) first.set(table, kept);
+    return kept;
   };
   for (const [table, columns] of Object.entries(inv.tables)) {
     const holds = Object.values(columns).some((c) => c.mark === 'content');
-    if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !ids.has(table)) add(table);
+    if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !first.has(table)) add(table);
   }
   add('wiki_sources', { kind: 'added', text: null, blob: formOf(mark, 0) });
   // No code writes these mirrors yet, except the one of the messages.
