@@ -174,9 +174,11 @@ struct StageLayer: ViewModifier {
       } message: { problem in
         Text(problem)
       }
-      .cover(item: signing) { item in
+      .sheet(item: signing) { item in
         SigningSheet(
-          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning)
+          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning
+        )
+        .sheetLook()
       }
   }
 

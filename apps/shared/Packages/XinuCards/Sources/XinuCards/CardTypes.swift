@@ -61,6 +61,8 @@ public struct SurfaceContext {
 public struct CardStatus: Sendable, Equatable {
   public var state: CardState
   public var outbox: OutboxState?
+  /// The answer in the outbox, to send it again or to drop it.
+  public var answer: String?
   public var link: LinkState
   public var draft: DraftState?
   public var action: ActionState?
@@ -70,12 +72,14 @@ public struct CardStatus: Sendable, Equatable {
   public var now: Date
 
   public init(
-    state: CardState = .open, outbox: OutboxState? = nil, link: LinkState = .live,
+    state: CardState = .open, outbox: OutboxState? = nil, answer: String? = nil,
+    link: LinkState = .live,
     draft: DraftState? = nil, action: ActionState? = nil, refusal: ErrorCode? = nil,
     canApprove: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
+    self.answer = answer
     self.link = link
     self.draft = draft
     self.action = action

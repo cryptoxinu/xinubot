@@ -73,6 +73,24 @@ public struct GroupLabel: View {
   }
 }
 
+/// Facts below each other, with a line between two of them.
+public struct Facts<Rows: View>: View {
+  private let rows: Rows
+
+  public init(@ViewBuilder rows: () -> Rows) { self.rows = rows() }
+
+  public var body: some View {
+    VStack(spacing: 0) {
+      Group(subviews: rows) { all in
+        ForEach(all) { row in
+          if row.id != all.first?.id { Hairline() }
+          row
+        }
+      }
+    }
+  }
+}
+
 /// A fact on a card or a sheet: what it is, and beside it the fact.
 public struct FactRow<Value: View>: View {
   private let label: Text

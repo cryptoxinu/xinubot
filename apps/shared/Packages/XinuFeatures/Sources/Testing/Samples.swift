@@ -119,10 +119,10 @@
 
     public func action(
       tool: String = "draft_message", operation: String = "send", target: JSONObject? = nil,
-      payload: String = draftText
+      payload: String = draftText, bot: Slug = "poppy"
     ) -> ActionContent {
       ActionContent(
-        tool: tool, operation: operation, bot: "poppy", space: "personal", machine: "host",
+        tool: tool, operation: operation, bot: bot, space: "personal", machine: "host",
         binding: 1, target: target ?? Self.object(Self.mail), payloadSha256: sha256Hex(payload))
     }
 

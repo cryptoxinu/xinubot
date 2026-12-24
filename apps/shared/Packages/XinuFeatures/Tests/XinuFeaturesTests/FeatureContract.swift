@@ -49,9 +49,12 @@ import XinuCards
     }
   }
 
-  /// The mark stands on the signing sheet and on the row that points to it.
+  /// The mark stands in one line, for the signing sheet and for the row that points to it.
   @Test func onlyTheSheetAndItsRowWearTheMark() throws {
     for file in try sources("XinuFeatures/Sources") where file.text.contains("XinuSeal") {
+      #expect(file.name == "SignedParts.swift")
+    }
+    for file in try sources("XinuFeatures/Sources") where file.text.contains("SealLine(") {
       #expect(["SigningSheet.swift", "ApprovalModule.swift"].contains(file.name), "\(file.name)")
     }
   }

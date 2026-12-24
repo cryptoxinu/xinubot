@@ -10,6 +10,7 @@
     case name = "sample.name"
     case bot = "sample.bot"
     case you = "sample.you"
+    case lookAlike = "sample.lookalike"
 
     @MainActor @ViewBuilder public var view: some View {
       switch self {
@@ -23,6 +24,17 @@
         }
       case .bot: SampleBot()
       case .you: SampleYou()
+      case .lookAlike:
+        Tint.canvas.ignoresSafeArea().sheet(isPresented: .constant(true)) {
+          LookAlikeSheet(
+            name: "Northbank", asking: "northbenk.example", belongs: "northbank.example",
+            story:
+              "One letter differs. A mail sent Ledger there. Your login has not left the vault."
+          ) {
+          } insist: {
+          }
+          .sheetLook()
+        }
       }
     }
 

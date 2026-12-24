@@ -88,6 +88,19 @@ import XinuSync
     }
   }
 
+  /// Nothing that waited through a new pairing goes by itself, and nothing gets stuck.
+  @Test func aHeldAnswerIsSentAgainOrDropped() async {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let status = CardStatus(outbox: .held, answer: "one")
+    let card = samples.card(samples.approval())
+    #expect(catalog.actions(card, status).isEmpty)
+    #expect(Words.status(card, status, thisDevice: nil) != nil)
+    await stage.settle("one", sendsAgain: true)
+    await stage.settle("two", sendsAgain: false)
+    #expect(host.resent == ["one"] && host.dropped == ["two"])
+  }
+
   @Test func timesOfATripAreThoseOfThePlace() {
     #expect(
       LocalTime.range(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))

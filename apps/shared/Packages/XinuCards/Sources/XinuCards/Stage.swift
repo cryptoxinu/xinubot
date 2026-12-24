@@ -10,6 +10,9 @@ public protocol StageHost: AnyObject {
   var link: LinkState { get }
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
+  /// An answer from before the last pairing: it goes only when the owner says so once more.
+  func resend(_ answer: String) async throws
+  func drop(_ answer: String) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
   func blob(_ sha: Sha256) async throws -> Data
   /// A file of its own for the viewer of the system, for as long as that is open.
@@ -19,6 +22,8 @@ public protocol StageHost: AnyObject {
 
 extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func resend(_ answer: String) async throws { try await outbox.resend(answer) }
+  public func drop(_ answer: String) async throws { try await outbox.discard(answer) }
   public func viewerCopy(_ data: Data, named name: String) throws -> URL {
     try store.viewerCopy(data, named: name)
   }
@@ -76,6 +81,12 @@ public final class Stage {
     do { try await run(effect, card: card) } catch is CancellationError {} catch {
       problem = Words.problem(error)
     }
+  }
+
+  func settle(_ answer: String, sendsAgain: Bool) async {
+    do {
+      if sendsAgain { try await host.resend(answer) } else { try await host.drop(answer) }
+    } catch { problem = Words.problem(error) }
   }
 
   private func run(_ effect: ActionEffect, card: CardRecord?) async throws {

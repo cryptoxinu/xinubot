@@ -130,7 +130,7 @@ enum Timeline {
       default: nil
       }
     return CardStatus(
-      state: card.state, outbox: item?.state, link: link, draft: draft?.state,
+      state: card.state, outbox: item?.state, answer: item?.id, link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
       canApprove: canApprove, now: now)
   }

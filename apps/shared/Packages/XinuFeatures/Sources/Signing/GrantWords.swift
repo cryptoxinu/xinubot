@@ -28,16 +28,43 @@ enum GrantWords {
     }
   }
 
-  static func lines(_ grant: GrantBody, bot: String?, now: Date) -> [String] {
-    var lines = [
-      "\(what(grant)) \(subject(grant.subject))",
-      "Only \(bot ?? grant.bot), in \(Words.space(grant.space))",
-      grant.scope == .task
-        ? "For this task only" : "Until \(Words.moment(Date(millis: grant.notAfter), now: now))",
+  /// "Always do this at shop.example?"
+  static func question(_ content: ActionContent, _ subject: Subject) -> String {
+    if case .site = subject {
+      return always(subject).replacing("Always", with: "Always do this", maxReplacements: 1) + "?"
+    }
+    return "Always \(ActionWords.inSentence(ActionWords.title(content)))?"
+  }
+
+  /// The line on the sheet that leads to the whole permission.
+  static func always(_ subject: Subject) -> String {
+    switch subject {
+    case .contact(let contact): "Always to \(contact.handle)"
+    case .conversation: "Always in this conversation"
+    case .site(let site): "Always at \(URL(string: site.origin)?.host() ?? site.origin)"
+    case .folder: "Always in this folder"
+    case .command(let command): "Always for “\(command.prefix.joined(separator: " "))”"
+    case .account(let account): "Always with \(account.account)"
+    case .app(let app): "Always in \(app.bundleId)"
+    }
+  }
+
+  /// Everything that a permission says, each with its name.
+  static func fields(_ grant: GrantBody, bot: String?, now: Date) -> [ActionWords.Field] {
+    let place = subject(grant.subject)
+    let uses = grant.maxUses.map { $0 == 1 ? "Once" : "\($0) times" }
+    let pairs: [(String, String?)] = [
+      ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
+      ("What", what(grant)), ("Where", place.prefix(1).uppercased() + place.dropFirst()),
+      (
+        "Until",
+        grant.scope == .task
+          ? "This task ends" : Words.moment(Date(millis: grant.notAfter), now: now)
+      ), ("At most", uses), ("Code from", grant.codeSource),
     ]
-    if let uses = grant.maxUses { lines.append(uses == 1 ? "Once" : "At most \(uses) times") }
-    if let source = grant.codeSource { lines.append("Code from \(source)") }
-    return lines
+    return pairs.compactMap { name, value in
+      value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
   }
 
   static func sentence(_ kind: GrantSwitch) -> String {

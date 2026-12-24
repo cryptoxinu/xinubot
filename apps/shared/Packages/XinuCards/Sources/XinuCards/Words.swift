@@ -54,6 +54,13 @@ public enum Words {
     return "\(time) left"
   }
 
+  /// "4:12 left" in the last ten minutes, before that as the short form.
+  public static func countdown(until end: Date, now: Date) -> String? {
+    let left = end.timeIntervalSince(now)
+    guard left > 0, left < 10 * 60 else { return timeLeft(until: end, now: now, isShort: true) }
+    return "\(Duration.seconds(left.rounded(.down)).formatted(.time(pattern: .minuteSecond))) left"
+  }
+
   /// The hour today, and the day too when it was earlier.
   public static func moment(_ date: Date, now: Date) -> String {
     let calendar = Calendar.current
@@ -154,7 +161,7 @@ public enum Words {
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
     case .held:
-      return "Your answer is from before you paired again. Send it again below the thread."
+      return "Your answer is from before you paired again."
     case .accepted where status.state == .open: return "Answer sent"
     case .expired where status.state == .open:
       return "Your answer was not sent in time. Nothing was done."

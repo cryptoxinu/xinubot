@@ -71,7 +71,7 @@ struct InboxScreen: View {
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, link: model.workspace.link,
+      state: card.state, outbox: item?.state, answer: item?.id, link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       now: model.workspace.now())
   }
@@ -83,7 +83,7 @@ struct InboxScreen: View {
     if passed[card.id] != nil {
       HStack(spacing: Space.ten) {
         Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
-        Text("\(NeedWords.question(card)) Not now.").font(Letters.message)
+        Text("\(NeedWords.whole(card)) Not now.").font(Letters.message)
           .foregroundStyle(Tint.text2).lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
         WordButton("Undo", .ink, id: "inbox.undo") { take(back: card) }
@@ -182,7 +182,7 @@ struct InboxScreen: View {
         let again = stage.catalog.actions(card, status(card)).first {
           ["ask_again", "reopen"].contains($0.id)
         }
-        ListRow(Text(verbatim: NeedWords.question(card)), line: Text(verbatim: ending(card))) {
+        ListRow(Text(verbatim: NeedWords.whole(card)), line: Text(verbatim: ending(card))) {
           Avatar(model.face(of: card.threadId), size: Size.Avatar.list)
         } end: {
           if let again {

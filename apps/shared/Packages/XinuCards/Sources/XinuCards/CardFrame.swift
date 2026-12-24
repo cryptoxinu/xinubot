@@ -74,10 +74,23 @@ public struct CardFrame: View {
       status.state == .open && card.kind != "approval"
       ? card.endsAt.flatMap { Words.timeLeft(until: Date(millis: $0), now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
-    if !words.isEmpty {
+    if status.outbox == .held, let answer = status.answer {
+      FootLine(Text(words.joined(separator: " · "))) {
+        HStack(spacing: Space.l) {
+          FootButton("Send again", id: "card.resend") { settle(answer, sendsAgain: true) }
+          FootButton("Drop", id: "card.drop") { settle(answer, sendsAgain: false) }
+        }
+      }
+    } else if !words.isEmpty {
       Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
+  }
+}
+
+extension CardFrame {
+  private func settle(_ answer: String, sendsAgain: Bool) {
+    Task { await stage.settle(answer, sendsAgain: sendsAgain) }
   }
 }
 

@@ -136,7 +136,7 @@ public final class RosterModel {
 
   func line(_ entry: Entry) -> Line {
     if let card = entry.needs.first {
-      return Line(words: NeedWords.question(card), rank: .needs)
+      return Line(words: NeedWords.whole(card), rank: .needs)
     }
     let rank: Line.Rank = entry.isUnread ? .unread : .plain
     if workspace.link.isLive, let run = entry.run {

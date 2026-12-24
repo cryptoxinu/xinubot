@@ -172,6 +172,8 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    public private(set) var resent: [String] = []
+    public private(set) var dropped: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
@@ -182,6 +184,9 @@
       if let failure { throw failure }
       queued.append(mutation)
     }
+
+    public func resend(_ answer: String) async throws { resent.append(answer) }
+    public func drop(_ answer: String) async throws { dropped.append(answer) }
 
     public func now(_ mutation: Mutation) async throws -> JSONValue {
       if let failure { throw failure }
