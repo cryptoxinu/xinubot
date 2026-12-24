@@ -493,7 +493,7 @@ figcaption b{color:var(--ink)}
 .k-stat.big .v{font-size:54px;line-height:58px;letter-spacing:-1.5px}
 .k-stats{display:grid;gap:12px}
 .k-ring{position:relative;display:inline-grid;place-items:center;flex:none}
-.k-ring svg{position:absolute;inset:0}
+.k-ring>svg{position:absolute;inset:0}
 .k-ring b{position:relative;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .k-bar{height:6px;border-radius:3px;background:var(--fill);overflow:hidden}
 .k-bar i{display:block;height:100%;border-radius:3px;background:var(--bot)}
@@ -654,9 +654,9 @@ figcaption b{color:var(--ink)}
 .k-tier{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:.5px solid var(--hair)}
 .k-tier:first-child{border-top:0;padding-top:0}
 .k-tier .tl{width:40px;height:40px;border-radius:11px;background:var(--fill-soft);display:grid;place-items:center;font-size:17px;font-weight:600;flex:none}
-.k-tier .tl.s{background:var(--bot);color:var(--on-bot)}
-.k-tier .tl.a{background:color-mix(in srgb,var(--bot) 42%,transparent)}
-.k-tier .tl.b{background:color-mix(in srgb,var(--bot) 20%,transparent)}
+.k-tier .tl.tier-s{background:var(--bot);color:var(--on-bot)}
+.k-tier .tl.tier-a{background:color-mix(in srgb,var(--bot) 42%,transparent)}
+.k-tier .tl.tier-b{background:color-mix(in srgb,var(--bot) 20%,transparent)}
 .k-tier .k-chips{padding:2px 0;overflow:visible;flex:1}
 .k-tok{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px 0 9px;border-radius:18px;background:var(--raised);box-shadow:var(--sh-card);font-size:15px;font-weight:500;white-space:nowrap}
 .k-tok.lift{box-shadow:var(--sh-pop);transform:rotate(-4deg) translate(8px,-10px);position:relative;z-index:2}
@@ -707,6 +707,7 @@ figcaption b{color:var(--ink)}
 .k-st.no{color:var(--danger)}
 .k-more.p0{padding-left:0}
 .cmp.tight td{padding:6px 0 6px 12px}
+.cmp.roomy td{padding:12px 0 12px 12px}
 .cmp tr.gh td{border-top:0;padding:16px 0 4px;font-size:14px;font-weight:600;text-align:left}
 .cmp tr.gh+tr td{border-top:0}
 .cmp td .q{color:var(--text2);font-weight:400}
@@ -995,6 +996,8 @@ const mpin=(k,st,on)=>`<div class="mpin${on?' on':''}${st==='needs'?' need':''}"
    Nothing below sets a size, a colour or a distance from the data: the data names things, the kit decides how they look. */
 I.minus='M6 12h12';
 I.grip='F'+[9,15].map(x=>[7,12,17].map(y=>`M${x-1.4} ${y}a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0Z`).join('')).join('');
+I.widget='M4.500 4.500h6v6h-6ZM13.500 4.500h6v6h-6ZM4.500 13.500h6v6h-6ZM13.500 13.500h6v6h-6Z';
+I.bot='M12 3.500c4.700 0 8 3.300 8 8.300 0 5-3.300 8.700-8 8.700s-8-3.700-8-8.700c0-5 3.300-8.300 8-8.300ZM9.800 10.200v3.400M14.200 10.200v3.400';
 I.undo='M9 7 4.500 11.500 9 16M5 11.500h9a5 5 0 0 1 0 10h-2';
 const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
 /* What stands on the bot's colour is white only where that reads at 3 to 1; otherwise it is ink. */
@@ -1030,8 +1033,8 @@ function kChart(o){
       if(se.end)s+=`<circle cx="${pw}" cy="${Y(se.v[n-1])}" r="3.5" fill="${col(se.tone)}"/>`;}
   });
   if(o.goal)s+=`<line x1="0" x2="${pw}" y1="${Y(o.goal.v)}" y2="${Y(o.goal.v)}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
-  if(o.scrub){const i=o.scrub.i,x=+X(i).toFixed(1),y=Y(o.series[0].v[i]),cw=o.scrub.w||104,cx=Math.max(0,Math.min(pw-cw,x-cw/2));
-    s+=`<line x1="${x}" x2="${x}" y1="${padT+34}" y2="${Y(mn)}" stroke="var(--faint)" stroke-width="1"/><circle cx="${x}" cy="${y}" r="5" fill="var(--bot)" stroke="var(--raised)" stroke-width="2"/><g class="call"><rect x="${cx}" y="${padT-6}" width="${cw}" height="38" rx="10"/><text x="${cx+10}" y="${padT+9}">${o.scrub.t}</text><text class="b" x="${cx+10}" y="${padT+25}">${o.scrub.v}</text></g>`;}
+  if(o.scrub){const i=o.scrub.i,x=+X(i).toFixed(1),y=Y(o.series[0].v[i]),cw=o.scrub.w||104,cx=Math.max(0,Math.min(pw-cw,x-cw/2)),cy=o.scrub.y??padT-6;
+    s+=`<line x1="${x}" x2="${x}" y1="${cy+40}" y2="${Y(mn)}" stroke="var(--faint)" stroke-width="1"/><circle cx="${x}" cy="${y}" r="5" fill="var(--bot)" stroke="var(--raised)" stroke-width="2"/><g class="call"><rect x="${cx}" y="${cy}" width="${cw}" height="38" rx="10"/><text x="${cx+10}" y="${cy+15}">${o.scrub.t}</text><text class="b" x="${cx+10}" y="${cy+31}">${o.scrub.v}</text></g>`;}
   return s+'</svg>';
 }
 const kSpark=(v,w=52,h=22,tone)=>{const mn=Math.min(...v),mx=Math.max(...v);return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="flex:none;overflow:visible"><path d="${v.map((y,i)=>`${i?'L':'M'}${(i*w/(v.length-1)).toFixed(1)} ${(h-2-(y-mn)/(mx-mn||1)*(h-4)).toFixed(1)}`).join('')}" fill="none" stroke="${tone||'var(--bot)'}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;};
@@ -1147,20 +1150,20 @@ section('b2','2 · Today','The calendar and the reminders in one view. A tick is
 </script>
 <script>
 /* ═════════ 3 · A tracker ═════════ */
-const HEAD={2:2,5:4,9:1,11:3},SLEEP=[7.2,6.9,7.5,6.8,5.4,7.1,7.4,5.1,6.8,7.3,7.0,7.0,7.2,4.9];
+const HEAD={2:4,5:4,9:4,11:4},SLEEP=[7.2,6.9,7.5,6.8,5.4,7.1,7.4,5.1,6.8,7.3,7.0,7.0,7.2,4.9];
 const trkLead=kStat({cls:'lead big',v:'4',u:'headaches this month',c:'Three came after a night under 6 hours.'});
 const trkMonth=kMonth({first:0,days:31,level:HEAD,today:11});
 const sleepChart=(w,h)=>kChart({w,h,type:'bar',series:[{v:SLEEP}],hi:[4,7,11,13],tk:[0,3,6,9],goal:{v:6},fmt:v=>v?v+' h':'',x:[{i:0,t:'26 Feb'},{i:7,t:'5 Mar'},{i:13,t:'Today',a:'end'}]});
 const sleepKey=`<div class="k-key"><span><i></i>The night before a headache</span><span><i class="f"></i>Other nights</span></div>`;
 const trkLog=`${kSlider('How bad','6 of 10',60)}${kGrp(kH('What came before'),kChips([['Short night','on'],'Screen late',['Stress','on'],'No lunch','Weather','Wine'],true))}`;
 const trkLast=[['Today','6 of 10','Short night, stress','4 h 50'],['Tue 9 March','3 of 10','Weather','7 h 00'],['Fri 5 March','7 of 10','Short night, no lunch','5 h 05'],['Tue 2 March','5 of 10','Short night','5 h 25']].map(r=>kRow({h:`${r[0]} · ${r[1]}`,d:r[2],end:kVal(r[3],'slept'),cls:'sm'})).join('');
-section('b3','3 · A tracker','Said once in the talk, kept as rows, and drawn so that the pattern shows by itself. The month is a grid whose tint is the strength; the bars are the nights before, with the bad ones at full colour. The bars at full colour have their key under the chart. Logging is a slider and a few chips, written straight to the tracker with no model; a form that would write a row that exists says so. Blocks: stat, calendar as a month, chart, slider, choice, list.',()=>[
+section('b3','3 · A tracker','Said once in the talk, kept as rows, and drawn so that the pattern shows by itself. The month is a grid with one colour for a day with a headache, so the four can be counted; the bars are the nights before, with the bad ones at full colour. The bars at full colour have their key under the chart. Logging is a slider and a few chips, written straight to the tracker with no model; a form that would write a row that exists says so. Blocks: stat, calendar as a month, chart, slider, choice, list.',()=>[
   phone('3a','Told in passing. The answer is short, the card shows the month, and “Undo” takes the entry back',`${nav({bot:'coach'})}<div class="chat end">${me('Headache again. About a 6. Slept badly.')}${bot('Logged for today: 6 of 10, after 4 h 50 of sleep.')}
     ${kCard('coach','Headaches','March',`${trkLead}${trkMonth}${kActs(kW('Undo',1),'<span class="pill soft">Open</span>')}`)}</div>${comp('Coach')}`),
   phone('3b','The page: the month, and the nights before each one',kPage('coach','Headaches',`${trkLead}${trkMonth}${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128)+sleepKey)}`,{ask:'Ask Coach about this'})),
   phone('3c','Further down. Today is logged already, so the form says so and changes that row; “Add another” starts an empty one',kPage('coach','Headaches',`${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128)+sleepKey)}${kGrp(kH('Today’s entry','Add another',true),trkLog)}<div class="pill big">Save the change</div>${kGrp(kH('Last ones','4'),trkLast)}`,{ask:'Ask Coach about this'})),
   win('3d','Mac: three months at a glance, the chart, and the log beside them',kMPage('coach','Headaches','11 entries since January',
-    `${trkLead}<div class="k-3">${[['January',4,31,{6:2,14:1,15:3,27:2}],['February',0,28,{3:1,11:3,19:2}],['March',0,31,HEAD]].map(m=>`<div><div class="nm">${m[0]}</div>${kMonth({first:m[1],days:m[2],level:m[3],today:m[0]==='March'?11:99})}</div>`).join('')}</div>
+    `${trkLead}<div class="k-3">${[['January',4,31,{6:4,14:4,15:4,27:4}],['February',0,28,{3:4,11:4,19:4}],['March',0,31,HEAD]].map(m=>`<div><div class="nm">${m[0]}</div>${kMonth({first:m[1],days:m[2],level:m[3],today:m[0]==='March'?11:99})}</div>`).join('')}</div>
     ${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(520,170)+sleepKey)}`,
     `${kGrp(kH('Today’s entry','Add another',true),trkLog)}${kActs('<span class="pill">Save the change</span>')}${kGrp(kH('Last ones','4'),trkLast)}`,{ask:'Ask Coach about this'})),
 ]);
@@ -1241,45 +1244,46 @@ section('b5','5 · A table plan','The first of the odd ones: who sits where. The
 <script>
 /* ═════════ 6 · A tier list ═════════ */
 const kTier=(l,items,cls='')=>`<div class="k-tier"><span class="tl ${cls}">${l}</span><div class="k-chips wrap">${items.map(i=>`<span class="k-tok${i[2]?' '+i[2]:''}"><span>${i[0]}</span><span>${i[1]}</span></span>`).join('')}</div></div>`;
-const TIERS=(drag)=>`<div>${kTier('S',[['🔥','Forno Example'],['🍕','Lupa']].concat(drag?[['🧀','Red Oven','ghost']]:[]),'s')}${kTier('A',[['🌿','Dough and Co'],['🧄','Nonna’s Corner']].concat(drag?[['🧀','Red Oven','lift']]:[['🧀','Red Oven']]),'a')}${kTier('B',[['🍅','Slice Yard'],['🫒','Mila'],['🌶️','Crust']],'b')}${kTier('C',[['🥫','Pronto 24']])}</div>`;
+const TIERS=(drag)=>`<div>${kTier('S',[['🔥','Forno Example'],['🍕','Lupa']].concat(drag?[['🧀','Red Oven','ghost']]:[]),'tier-s')}${kTier('A',[['🌿','Dough and Co'],['🧄','Nonna’s Corner']].concat(drag?[['🧀','Red Oven','lift']]:[['🧀','Red Oven']]),'tier-a')}${kTier('B',[['🍅','Slice Yard'],['🫒','Mila'],['🌶️','Crust']],'tier-b')}${kTier('C',[['🥫','Pronto 24']])}</div>`;
 const untried=kChips(['Tavola Nord','Il Forno Due','Pizza Lab'],true);
 section('b6','6 · A tier list','A board: lanes that hold tokens, moved with a finger. The order is the owner’s and is kept on the device and at home; the bot reads it the next time it suggests where to eat. The top lane is the one in full colour. Blocks: board, choice, list.',()=>[
   phone('6a','Made from the places the owner already rated in passing',`${nav({bot:'mara'})}<div class="chat end">${me('Rank the pizza places we tried this year.')}${bot('From what you said after each visit. Move anything I got wrong.')}
     ${kCard('mara','Pizza in town','9 places',`${TIERS(false)}${kActs(kW('Keep',1),'<span class="pill soft">Open</span>')}`)}</div>${comp('Mara')}`),
   phone('6b','A token in flight to the top lane; its old place stays marked until it lands',kPage('mara','Pizza in town',`${TIERS(true)}${kGrp(kH('Not tried yet','3'),untried)}
-    <div class="k-list">${kRow({lead:kEm('🔥'),h:'Forno Example',d:'Four visits. “Best crust in town,” in May',end:kVal('S','since May'),cls:'sm'})}${kRow({lead:kEm('🧀'),h:'Red Oven',d:'Two visits. Up from B in October',end:kVal('A','moving'),cls:'sm'})}</div>`,{ask:'Tell Mara about a new place'})),
+    <div class="k-list">${kRow({lead:kEm('🔥'),h:'Forno Example',d:'Four visits. “Best crust in town.”',end:kVal('S','since May'),cls:'sm'})}${kRow({lead:kEm('🧀'),h:'Red Oven',d:'Two visits. Up from B in October',end:kVal('A','moving'),cls:'sm'})}</div>`,{ask:'Tell Mara about a new place'})),
   win('6c','Mac: the board, and beside it why each place stands where it does',kMPage('mara','Pizza in town','9 places, 3 not tried',
     `${TIERS(false)}${kGrp(kH('Not tried yet','3'),untried)}`,
-    `${kStats([{l:'Visits this year',v:'17'},{l:'Most often',v:'Lupa',c:'6 times'}])}${kGrp(kH('What you said'),[['🔥','Forno Example','“Best crust in town.”','May'],['🍕','Lupa','“Always the same, always good.”','August'],['🧀','Red Oven','“Much better with the new oven.”','October'],['🥫','Pronto 24','“Only when everything else is shut.”','March']].map(r=>kRow({lead:kEm(r[0]),h:r[1],d:r[2],end:`<span class="s13 t2">${r[3]}</span>`})).join(''))}`,{ask:'Tell Mara about a new place'})),
+    `${kStats([{l:'Visits this year',v:'22'},{l:'Most often',v:'Lupa',c:'6 times'}])}${kGrp(kH('What you said'),[['🔥','Forno Example','“Best crust in town.”','May'],['🍕','Lupa','“Always the same, always good.”','August'],['🧀','Red Oven','“Much better with the new oven.”','October'],['🥫','Pronto 24','“Only when everything else is shut.”','March']].map(r=>kRow({lead:kEm(r[0]),h:r[1],d:r[2],end:`<span class="s13 t2">${r[3]}</span>`})).join(''))}`,{ask:'Tell Mara about a new place'})),
 ]);
 
 /* ═════════ 7 · A sourdough log ═════════ */
-const loaf=(w,h)=>`<svg viewBox="0 0 240 150" preserveAspectRatio="xMidYMid slice" width="${w}" height="${h}" style="display:block"><defs><linearGradient id="lf1" x2="0" y2="1"><stop stop-color="#f6ead6"/><stop offset="1" stop-color="#ead4ae"/></linearGradient><radialGradient id="lf2" cx=".4" cy=".3"><stop stop-color="#e0a763"/><stop offset="1" stop-color="#a8642a"/></radialGradient></defs><rect width="240" height="150" fill="url(#lf1)"/><rect y="112" width="240" height="38" fill="#c9a877"/><ellipse cx="104" cy="118" rx="70" ry="8" opacity=".14"/><ellipse cx="104" cy="88" rx="66" ry="36" fill="url(#lf2)"/><path d="M62 80c18-16 60-20 84-4M70 94c20-14 52-16 70-6M84 104c14-8 34-9 46-4" fill="none" stroke="#f7e6c4" stroke-width="3.500" stroke-linecap="round"/><rect x="186" y="62" width="34" height="56" rx="6" fill="#fff" opacity=".55"/><rect x="186" y="84" width="34" height="34" rx="6" fill="#efe2c4"/><circle cx="196" cy="96" r="2.500" fill="#fff"/><circle cx="208" cy="104" r="2" fill="#fff"/><circle cx="202" cy="90" r="1.500" fill="#fff"/><rect x="184" y="58" width="38" height="6" rx="3" fill="#b9853f"/></svg>`;
+const loaf=(w,h)=>`<svg viewBox="0 0 240 150" preserveAspectRatio="xMidYMid slice" width="${w}" height="${h}" style="display:block"><defs><linearGradient id="lf1" x2="0" y2="1"><stop stop-color="#f6ead6"/><stop offset="1" stop-color="#ead4ae"/></linearGradient><radialGradient id="lf2" cx=".42" cy=".34"><stop stop-color="#fdf6e4"/><stop offset="1" stop-color="#ead8b0"/></radialGradient></defs><rect width="240" height="150" fill="url(#lf1)"/><rect y="112" width="240" height="38" fill="#c9a877"/><ellipse cx="104" cy="135" rx="60" ry="7" opacity=".16"/><path d="M30 78C32 114 62 137 104 137s72-23 74-59Z" fill="#e3e8ec"/><ellipse cx="104" cy="78" rx="74" ry="26" fill="#f8f9fa"/><ellipse cx="104" cy="79" rx="67" ry="21" fill="#c9d0d6"/><ellipse cx="104" cy="84" rx="60" ry="16" fill="url(#lf2)"/><path d="M64 83c12-8 30-9 40-1M108 79c12-5 26-3 34 5" fill="none" stroke="#d8c08c" stroke-width="2.400" stroke-linecap="round"/>${[[84,91,3.2],[121,90,4],[98,75,2.4],[140,84,2.6],[70,88,2]].map(b=>`<circle cx="${b[0]}" cy="${b[1]}" r="${b[2]}" fill="#fefaee" stroke="#d8c08c" stroke-width="1"/>`).join('')}<rect x="186" y="62" width="34" height="56" rx="6" fill="#fff" opacity=".55"/><rect x="186" y="84" width="34" height="34" rx="6" fill="#efe2c4"/><circle cx="196" cy="96" r="2.500" fill="#fff"/><circle cx="208" cy="104" r="2" fill="#fff"/><circle cx="202" cy="90" r="1.500" fill="#fff"/><rect x="184" y="58" width="38" height="6" rx="3" fill="#b9853f"/></svg>`;
 const kPic=(svg,lb='',cls='')=>`<div class="k-pic ${cls}">${svg}${lb?`<span class="lb" style="left:10px">${lb}</span>`:''}</div>`;
 const kTimer=(p,v,l)=>`<div class="k-timer">${kRing(p,52,5,ic('pause',18,2))}<div class="grow"><div class="v">${v}</div><div class="l">${l}</div></div>${kW('Skip')}</div>`;
 const RISE=[1,1.02,1.08,1.2,1.38,1.6,1.82,2.0,2.1,2.08,1.98],RISE0=[1,1.01,1.04,1.1,1.2,1.34,1.5,1.66,1.78,1.84,1.8];
-const riseChart=(w,h)=>kChart({w,h,type:'area',series:[{v:RISE,end:0},{v:RISE0,tone:'quiet'}],tk:[1,1.5,2,2.5],fmt:v=>v.toFixed(1)+'×',x:[{i:0,t:'8:00',a:'start'},{i:4,t:'10:00'},{i:8,t:'12:00'},{i:10,t:'13:00',a:'end'}],scrub:{i:8,t:'12:00 · peak',v:'2.1 times',w:104}});
+const riseChart=(w,h)=>kChart({w,h,type:'area',series:[{v:RISE,end:0},{v:RISE0,tone:'quiet'}],padT:40,tk:[1,1.5,2,2.5],fmt:v=>v.toFixed(1)+'×',x:[{i:0,t:'8:00',a:'start'},{i:4,t:'10:00'},{i:8,t:'12:00'},{i:10,t:'13:00',a:'end'}],scrub:{i:8,t:'12:00 · peak',v:'2.1×',w:104,y:0}});
 const BAKE=[{tm:'8:00',h:'Fed the starter',d:'1 to 2 to 2, at 26°',st:'done'},{tm:'13:10',h:'Mixed the dough',d:'500 g flour, 75% water',st:'done'},{tm:'14:30',h:'Second fold',d:'Your photo: good bubbles',st:'done'},{tm:'15:10',h:'Third fold',d:'Wet hands, four sides',st:'now'},{tm:'15:50',h:'Fourth fold'},{tm:'17:30',h:'Shape, then into the fridge'},{tm:'Sat',h:'Bake at 8:00',d:'250°, lid on for 25 minutes'}];
 section('b7','7 · A sourdough log','Something nobody built a widget for. A photo, a few numbers, a timer and a timeline are enough: the picture leads, the timer runs on the device and rings without the app being open, and the chart sets this bake against the last one. Blocks: media, timer, stat, timeline, chart.',()=>[
   phone('7a','A photo comes in; the answer sets the next timer',`${nav({bot:'pantry'})}<div class="chat end"><div class="photo" style="height:150px">${loaf(232,150)}</div>${me('After the second fold.').replace(' gap','')}${bot('Good bubbles. Third fold in 40 minutes. The timer is set.')}
     ${kCard('pantry','Bake 7','14:46',`${kTimer(.42,'24:10','until the third fold')}${tripTl(BAKE.slice(2,5),'pantry')}${kActs(kW('Last bake',1),'<span class="pill soft">The log</span>')}`)}</div>${comp('Pantry')}`),
   phone('7b','The log: the picture leads, then the timer and the day',kPage('pantry','Bake 7',`${kPic(loaf(353,170),'After the second fold · 14:32')}${kTimer(.42,'24:10','until the third fold')}${tripTl(BAKE,'pantry')}`,{ask:'Tell Pantry how it went'})),
-  phone('7c','Further down: the starter against last time, and the numbers of this bake',kPage('pantry','Bake 7',`${kGrp(kH('The starter’s rise','against bake 6'),riseChart(353,150))}${kStats([{l:'Peak',v:'2.1×',c:'after 4 hours'},{l:'Dough',v:'26°'},{l:'Water',v:'75%'}])}
+  phone('7c','Further down: the starter against last time, and the numbers of this bake',kPage('pantry','Bake 7',`${kGrp(kH('The starter’s rise','against bake 6'),riseChart(353,170))}${kStats([{l:'Peak',v:'2.1×',c:'after 4 hours'},{l:'Dough',v:'26°'},{l:'Water',v:'75%'}])}
     ${kGrp(kH('Earlier bakes','6'),[['Bake 6','Sat 6 March','Dense. Proved too cold','1.8×'],['Bake 5','Sun 28 Feb','Open crumb, your best','2.2×'],['Bake 4','Sat 20 Feb','Over-proved','2.4×']].map(b=>kRow({h:b[0],d:`${b[1]} · ${b[2]}`,end:kVal(b[3],'peak'),cls:'sm'})).join('')+'<div class="k-more p0">3 more: bakes 1 to 3'+ic('fwd',13,2.400)+'</div>')}`,{ask:'Tell Pantry how it went'})),
 ]);
 
 /* ═════════ 8 · A decision with sliders ═════════ */
 const PUMPS=[['Nordwind 8','9,400 EUR','38 dB','610 EUR a year',86],['Brisa 6','8,100 EUR','44 dB','700 EUR a year',74],['Tarn Eco','11,200 EUR','35 dB','560 EUR a year',71],['Volta M','7,300 EUR','49 dB','820 EUR a year',58]];
-const pumpRow=(p,i,sm)=>kRow({lead:`<span class="tm" style="width:16px">${i+1}</span>`,h:p[0]+(i?'':'<span class="tag">Pick</span>'),d:`${p[1]} · ${p[2]} · ${p[3]}`,end:`<span class="k-score">${kBar(p[4]/100)}<b>${p[4]}</b></span>`,cls:sm?'sm':''});
-const weigh=`${kSlider('Price','matters a lot',78)}${kSlider('Quiet','matters',55)}${kSlider('Cost to run','matters most',92)}${kSlider('Looks','hardly',14)}`;
+/* The yearly cost is the value the bot marked as deciding. Where the row is narrow it stands at the end, whole, and the meter gives way. */
+const pumpRow=(p,i,card)=>kRow({lead:`<span class="tm" style="width:16px">${i+1}</span>`,h:p[0]+(i?'':'<span class="tag">Pick</span>'),d:card?`${p[1]} · ${p[2]}`:`${p[1]} · ${p[2]} · ${p[3]}`,end:card?kVal(p[3].replace(' a year',''),'a year'):`<span class="k-score">${kBar(p[4]/100)}<b>${p[4]}</b></span>`,cls:card?'sm':''});
+const weigh=`${kSlider('Price','matters a lot',78)}${kSlider('Quiet','matters',55)}${kSlider('Cost to run','matters most',92)}`;
 const pumpLead=kStat({cls:'lead',l:'Fits what matters to you best',v:'Nordwind 8',c:'86 of 100. Cheapest to run after Tarn Eco, and 1,800 EUR less.'});
 section('b8','8 · A decision with sliders','The bot gathered the facts once. What matters is the owner’s to say, and moving a slider ranks the four again on the spot: the scores are worked out by the app from the numbers in the view, with no model and no wait. Blocks: stat, slider, list with a meter, table.',()=>[
   phone('8a','The result of a comparison, as it reads on a phone',`${nav({bot:'scout'})}<div class="chat end">${me('Which heat pump should we take?')}${bot('By what you told me matters. Open it to weigh things yourself.')}
-    ${kCard('scout','Four heat pumps','8:05',`${pumpLead}<div class="k-list">${PUMPS.slice(0,3).map((p,i)=>pumpRow(p,i,1)).join('')}<div class="k-more" style="padding-left:28px">1 more: Volta M, at 58${ic('fwd',13,2.400)}</div></div>${kActs(kW('Sources',1),'<span class="pill soft">Weigh it</span>')}`)}</div>${comp('Scout')}`),
-  phone('8b','The page: four sliders, and the order follows the thumb',kPage('scout','Four heat pumps',`${pumpLead}${kGrp(kH('What matters','Reset',true),weigh)}${kGrp(kH('In this order'),PUMPS.map((p,i)=>pumpRow(p,i,1)).join(''))}`,{ask:'Ask Scout about one of them'})),
+    ${kCard('scout','Four heat pumps','8:05',`${pumpLead}<div class="k-list">${PUMPS.slice(0,3).map((p,i)=>pumpRow(p,i,1)).join('')}<div class="k-more" style="padding-left:28px">1 more: Volta M, 820 EUR a year${ic('fwd',13,2.400)}</div></div>${kActs(kW('Sources',1),'<span class="pill soft">Weigh it</span>')}`)}</div>${comp('Scout')}`),
+  phone('8b','The page: three sliders, and the order follows the thumb',kPage('scout','Four heat pumps',`${pumpLead}${kGrp(kH('What matters','Reset',true),weigh)}${kGrp(kH('In this order'),PUMPS.map((p,i)=>pumpRow(p,i)).join(''))}`,{ask:'Ask Scout about one of them'})),
   win('8c','Mac: the weights at the left, every fact at the right',kMPage('scout','Four heat pumps','seen today, 7:40 to 8:05',
     `${pumpLead}${kGrp(kH('What matters','Reset',true),weigh)}`,
-    `${kGrp(kH('In this order'),`<table class="cmp"><tr><th></th><th style="width:74px">Price</th><th style="width:52px">Noise</th><th style="width:66px">A year</th><th style="width:44px">Fit</th></tr>${PUMPS.map((p,i)=>`<tr><td><b>${p[0]}</b>${i?'':'<span class="tag">Pick</span>'}<small>${['A+++ · 7 years’ cover','A++ · 5 years’ cover','A+++ · 10 years’ cover','A+ · 2 years’ cover'][i]}</small></td><td>${p[1].replace(' EUR','')}</td><td>${p[2]}</td><td>${p[3].replace(' EUR a year','')}</td><td class="tot">${p[4]}</td></tr>`).join('')}</table>`)}
+    `${kGrp(kH('In this order'),`<table class="cmp roomy"><tr><th></th><th style="width:74px">Price</th><th style="width:52px">Noise</th><th style="width:66px">A year</th><th style="width:44px">Fit</th></tr>${PUMPS.map((p,i)=>`<tr><td><b>${p[0]}</b>${i?'':'<span class="tag">Pick</span>'}<small>${['A+++ · 7 years’ cover','A++ · 5 years’ cover','A+++ · 10 years’ cover','A+ · 2 years’ cover'][i]}</small></td><td>${p[1].replace(' EUR','')}</td><td>${p[2]}</td><td>${p[3].replace(' EUR a year','')}</td><td class="tot">${p[4]}</td></tr>`).join('')}</table>`)}
     <div class="k-text">Prices in EUR with fitting, from four offers Scout read this morning. Noise at one metre.</div>${kActs(kW('Sources',1),'<span class="pill">Ask Nordwind for a date</span>')}`,{ask:'Ask Scout about one of them',cols:'440px 1fr'})),
 ]);
 
@@ -1315,13 +1319,13 @@ const runRow=(r,bot)=>kRow({lead:kMark(r[0],bot),h:r[1],d:r[0]==='need'?`<span c
 const RUN1=[['done','Larkwing, with your points','Done · 2 award seats'],['done','Fares, every airline','Done · 7 fares'],['now','Rondo','Looking'],['need','Wayline','Needs you: sign in','Sign in'],['next','Kestrel','Next']];
 const RUN2=[['done','Larkwing, with your points','Done · 2 award seats'],['done','Fares, every airline','Done · 7 fares'],['done','Rondo','Done · 3 cars with your code'],['done','Wayline','Done · 2 cars with your code'],['no','Kestrel','Not checked: it refused your code today']];
 const runCard=(rows,sub,p,acts)=>kCard('atlas','Trip search',sub,`<div class="k-text" style="margin-top:-8px">Lisbon, 12 to 19 March</div>${kBar(p)}<div class="k-list">${rows.map(r=>runRow(r,'atlas')).join('')}</div>${acts}`);
-const pickMsg='<b>Fly Larkwing on points and take the Rondo car.</b> That is 145 EUR under the cheapest fare, and Rondo is 40 EUR under Wayline with your code.';
+const pickMsg='<b>Fly Larkwing on points and take the Rondo car.</b> You pay 96 EUR and 42,000 points; the cheapest fare is 241 EUR. Rondo is 40 EUR under Wayline with your code.';
 const FL=[['Larkwing, on points','direct','9:49','42,000 pts','96','42,000 pts + 96',1],['Larkwing, on points','via Porto','9:49','38,000 pts','131','38,000 pts + 131'],['Meseta Air, basic','one stop','9:50','241','in it','241'],['Meseta Air, economy','one stop','9:50','279','in it','279'],['Larkwing, economy','direct','9:50','318','in it','318'],['Tagus Wings, economy','direct','9:51','334','in it','334'],['Meseta Air, flexible','one stop','9:50','356','in it','356'],['Larkwing, flexible','direct','9:50','402','in it','402'],['Tagus Wings, flexible','direct','9:51','421','in it','421']];
 const CARS=[['Rondo, compact','code ••42','9:52','198','14','212',1],['Rondo, automatic','code ••42','9:52','226','14','240'],['Wayline, compact','code ••17','9:53','240','12','252'],['Rondo, estate','code ••42','9:52','251','14','265'],['Wayline, estate','code ••17','9:53','289','12','301']];
-const cmpRow=(r,eur=' EUR')=>kRow({h:r[0]+(r[6]?'<span class="tag">Pick</span>':''),d:`${r[1].startsWith('code')?'Your '+r[1]+' taken':r[1][0].toUpperCase()+r[1].slice(1)} · seen ${r[2]}`,end:r[3].includes('pts')?kVal(r[3],`and ${r[4]} EUR`):kVal(r[5]+eur,r[4]==='in it'?'':`${r[3]} + ${r[4]} fees`),cls:'sm'});
+const cmpRow=(r,eur=' EUR')=>kRow({h:r[0]+(r[6]?'<span class="tag">Pick</span>':''),d:`${r[1].startsWith('code')?'With your '+r[1]:r[1][0].toUpperCase()+r[1].slice(1)} · seen ${r[2]}`,end:r[3].includes('pts')?kVal(r[3],`and ${r[4]} EUR`):kVal(r[5]+eur,r[4]==='in it'?'':`${r[3]} + ${r[4]} fees`),cls:'sm'});
 const kMoreP=t=>`<div class="k-more p0">${t}${ic('fwd',13,2.400)}</div>`;
 const notChecked=`<div class="k-list">${kRow({lead:`<div class="tile sm" style="color:var(--danger)">${ic('warn',18,1.800)}</div>`,h:'Not checked: Kestrel refused your code today.',cls:'sm',wrap:1})}</div>`;
-const cmpCard=kCard('atlas','Trip search','14 rows · 9:53',`${kGrp(kH('Flights, return','9'),[FL[0],FL[2],FL[4]].map(r=>cmpRow(r)).join('')+kMoreP('6 more: one on points, five fares to 421 EUR'))}${kGrp(kH('Cars, 7 days','5'),[CARS[0],CARS[2]].map(r=>cmpRow(r)).join('')+kMoreP('3 more, from 240 to 301 EUR'))}${notChecked}${kActs(kW('Search again',1),'<span class="pill soft">All 14 rows</span>')}`);
+const cmpCard=kCard('atlas','Trip search','14 rows · 9:53',`${kGrp(kH('Flights, return','9'),[FL[0],FL[2]].map(r=>cmpRow(r)).join('')+kMoreP('7 more: one on points, six fares to 421 EUR'))}${kGrp(kH('Cars, 7 days','5'),[CARS[0],CARS[2]].map(r=>cmpRow(r)).join('')+kMoreP('3 more, from 240 to 301 EUR'))}${notChecked}${kActs(kW('Search again',1),'<span class="pill soft">All 14 rows</span>')}`);
 const cmpTable=`<table class="cmp tight"><tr><th></th><th style="width:44px">Seen</th><th style="width:86px">Price</th><th style="width:44px">Fees</th><th style="width:128px">Total, EUR</th></tr>
   <tr class="gh"><td colspan="5">Flights, return <span class="q">· 9</span></td></tr>${FL.map(r=>`<tr><td><b>${r[0]}</b>${r[6]?'<span class="tag">Pick</span>':''} <span class="q">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td class="tot">${r[5]}</td></tr>`).join('')}
   <tr class="gh"><td colspan="5">Cars, 7 days <span class="q">· 5</span></td></tr>${CARS.map(r=>`<tr><td><b>${r[0]}</b>${r[6]?'<span class="tag">Pick</span>':''} <span class="q">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td class="tot">${r[5]}</td></tr>`).join('')}</table>`;
@@ -1357,24 +1361,24 @@ section('b11','11 · Every size and every state','The bot sends one view. The ap
   phone('11c','Waiting: the frame stands at once and the bot works where the answer will be. Old data says how old, and offers one try',`${nav({bot:'ledger',state:'working'})}<div class="chat end">${me('How are my paper picks doing?')}
     ${kCard('ledger','Paper picks','',`<div>${sk('92px',13)}${sk('190px',34,8)}${sk('150px',13,8)}</div><div class="k-sk" style="height:96px;border-radius:14px"></div><div class="k-state">${av('ledger',24,'working')}<span>Reading today’s prices</span></div>`)}
     ${stamp('Later, in the tunnel')}
-    ${kCard('ledger','Paper picks','as of 9:12',`${stockLead}<div class="k-state">${ic('wifioff',16,1.800)}<span>Three hours old. Home does not answer.</span>${kW('Try now')}</div>`)}</div>${comp('Ledger')}`),
+    ${kCard('ledger','Paper picks','as of 9:12',`${stockLead}<div class="k-state">${ic('wifioff',16,1.800)}<span>29 minutes old.<br>Can’t reach your Mac.</span>${kW('Try now')}</div>`)}</div>${comp('Ledger')}`),
   phone('11d','Nothing yet, a part that is wrong, and a tick made without a connection',`${nav({bot:'egg'})}<div class="chat end">
     ${kCard('coach','Runs','new',`<div class="k-empty">${av('coach',44)}<b>Nothing here yet</b><span>Tell Coach after a run, or log one by hand.</span></div>${kActs('<span class="pill soft">Log a run</span>')}`)}
-    ${kCard('ledger','Spending in February','8:02',`${kStat({cls:'lead',v:'1,284.30',u:'EUR',c:'96 EUR less than in January'})}<div class="k-off">${ic('warn',17,1.800)}<span>The split by shop is left out: its parts came to 104% of the sum. <b style="color:var(--ink);font-weight:500">Ledger is asked to mend it.</b></span></div>`)}
+    ${kCard('ledger','Spending in February','8:02',`${kStat({cls:'lead',v:'1,284.30',u:'EUR',c:'96 EUR less than in January'})}<div class="k-off">${ic('warn',17,1.800)}<span>The split by shop didn’t add up. <b style="display:block;color:var(--ink);font-weight:500">Ledger is checking it.</b></span></div>`)}
     ${kCard('egg','Due today','1 of 2 done',`<div class="k-list">${kRow({lead:kTick(true),h:'Renew the parking permit',d:`<span style="display:inline-flex;align-items:center;gap:5px">${ic('wifioff',14,1.800)}Ticked here. Waiting to send</span>`,done:1,cls:'sm'})}${kRow({lead:kTick(false),h:'Call the landlord about the heating',d:'<span class="late">Was due at 9:00</span>',cls:'sm'})}</div>`)}</div>${comp('Poppy')}`),
 ]);
 
 /* ═════════ 12 · Keeping what you like ═════════ */
 const mi=(i,t,d='',c='')=>`<div class="mi ${c}">${ic(i,19,1.800)}<div><div>${t}</div>${d?`<small>${d}</small>`:''}</div></div>`;
-const keepMenu=`<div class="menu kmenu">${mi('pin','Pin to Coach','At the top of your talk with Coach')}${mi('home','Put on Home','Among your bots, always up to date')}${mi('display','Add a widget','Shown how on the Home Screen')}${mi('person','Share with a bot','Pantry and Poppy may read it')}<hr>${mi('wand','Simpler')}${mi('clock','Earlier versions','3 kept')}<hr>${mi('trash','Remove','','d')}</div>`;
+const keepMenu=`<div class="menu kmenu">${mi('pin','Pin to Coach','At the top of your talk with Coach')}${mi('home','Put on Home','Among your bots, always up to date')}${mi('widget','Add a widget','Shown how on the Home Screen')}${mi('bot','Share with a bot','Pantry and Poppy may read it')}<hr>${mi('wand','Simpler')}${mi('clock','Earlier versions','2 kept')}<hr>${mi('trash','Remove','','d')}</div>`;
 const kTile=(bot,t,v,c,extra='')=>`<div class="k-kt" style="--bot:${COL[BOT[bot].c]}"><div class="hd">${av(bot,22)}<span class="cut">${t}</span></div>${extra}<div class="v"${extra?' style="margin-top:6px"':''}>${v}</div><div class="c">${c}</div></div>`;
 const verRow=(h,d,end)=>kRow({h,d,end});
 section('b12','12 · Keeping what you like','A view he likes stays. “Keep” pins it; from the menu it goes to the bot, to Home or to a widget, and it can be made simpler or put back as it was. A kept view is a small app: it has a name, opens by itself, keeps itself up to date without a model, and other bots may read it if he says so. Versions change how things are shown, never what was logged.',()=>[
   phone('12a','The menu of a view, said in words',`${kPage('coach','Headaches',`${trkLead}${trkMonth}${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128)+sleepKey)}`,{ask:'Ask Coach about this'})}${keepMenu}`),
   phone('12b','Home: kept views stand between the pinned bots and the rest, each showing its lead',`${nav({left:rb('person'),right:['search','plus']})}
-    <div class="page"><div class="pins">${pinb('egg','Your day, two due')}${pinb('mara','The usual is ordered')}${pinb('post','Three letters scanned')}</div>
+    <div class="page"><div class="pins">${pinb('egg','Your day, two due')}${pinb('mara','Order placed')}${pinb('post','Letters scanned')}</div>
     <div class="group" style="padding-top:14px">Kept<span>4</span></div>
-    <div class="k-kept">${kTile('egg','Today','10:00','Stand-up · 2 due')}${kTile('ledger','Paper picks','10,412.60','Up 4.1%',`<div style="margin-top:auto">${kSpark(PV.filter((_,i)=>i%4===0),118,24)}</div>`)}${kTile('atlas','Lisbon','Rondo desk','Now · one night open')}</div>
+    <div class="k-kept">${kTile('egg','Today','10:00','Stand-up · 2 due')}${kTile('ledger','Paper picks','10,412.60','Up 4.1%',`<div style="margin-top:auto">${kSpark(PV.filter((_,i)=>i%4===0),118,24)}</div>`)}${kTile('atlas','Lisbon','Tomorrow','Taxi at 5:40')}</div>
     <div style="height:10px"></div>${['coach','ledger','atlas','scout','pantry'].map(k=>rrow(k,LINES[k][0],LINES[k][1])).join('')}</div><div class="fade-end" style="height:60px"></div>`),
   phone('12c','Earlier versions. Bringing one back changes the view and leaves every entry as it is',`${kPage('coach','Headaches',`${trkLead}${trkMonth}`,{ask:'Ask Coach about this'})}<div class="dim"></div><div class="sheet"><div class="grab"></div>
     <div style="font-size:22px;line-height:28px;font-weight:600">Earlier versions</div><div class="s13 t2" style="margin-top:4px">Your entries are the same in every one. Only how they are shown changes.</div>
