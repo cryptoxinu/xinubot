@@ -1,0 +1,300 @@
+import CryptoKit
+import Foundation
+import HelperTestSupport
+import Testing
+import XinuProtocol
+import XinuSigning
+
+@testable import HelperCore
+
+private func itemId(_ n: Int) -> String { "itm_" + String(format: "%026d", n) }
+
+/// The helper with a vault, and a daemon that keeps what it is answered.
+private struct Bench {
+  let host = SoftwareHostKey()
+  let vault = MemoryVault()
+  let clock = TestClock()
+  let owner = P256.KeyAgreement.PrivateKey()
+  let sealer: VaultSealer
+  init() { sealer = VaultSealer(host: host, vault: vault, clock: clock) }
+
+  func setUp() throws {
+    try vault.write(VaultSealer.ownerName, owner.publicKey.x963Representation)
+  }
+  func seal(
+    _ fields: [(String, String)], item: Int = 1, kind: String = "login", said: [String] = ["a / b"],
+    known: [VaultKnown] = [], space: String = "personal"
+  ) async throws -> VaultSealed {
+    let list = fields.map { name, value in
+      JSONValue.object([
+        "name": .string(name), "secret": .bool(!["site", "user"].contains(name)),
+        "value": .string(value), "ending": .bool(name == "number"),
+      ])
+    }
+    let one: JSONObject = [
+      "item": .string(itemId(item)), "kind": .string(kind), "fields": .array(list),
+      "said": .array(said.map { .string($0) }), "known": try jsonValue(known),
+    ]
+    let answer = try await sealer.handle(
+      .vaultSeal,
+      .object(["op": .string("op-1"), "space": .string(space), "items": .array([.object(one)])]))
+    return try #require(try fromJSON(VaultSealResult.self, answer).items.first)
+  }
+  func known(_ s: VaultSealed, named: Bool = true, newest: Int? = nil) throws -> VaultKnown {
+    VaultKnown(
+      envelope: try #require(s.envelope), hostWrap: s.hostWrap, newest: newest ?? s.version,
+      named: named)
+  }
+  func values(_ s: VaultSealed) throws -> [String: String] {
+    let e = try #require(s.envelope)
+    return try values(
+      e, try VaultBox.unwrap(try #require(s.hostWrap), with: host, VaultBox.header(e)))
+  }
+  func values(_ e: VaultEnvelope, _ key: SymmetricKey) throws -> [String: String] {
+    Dictionary(
+      uniqueKeysWithValues: try VaultBox.open(e, key).map { ($0.name, try $0.value.text()) })
+  }
+  /// As a device of the owner does it.
+  func ownerKey(_ e: VaultEnvelope) throws -> SymmetricKey {
+    let wrap = try #require(e.owner)
+    var recipient = try HPKE.Recipient(
+      privateKey: owner, ciphersuite: .P256_SHA256_AES_GCM_256, info: VaultBox.wrapInfo,
+      encapsulatedKey: try #require(bytes(ofBase64url: wrap.encapsulated)))
+    return SymmetricKey(
+      data: try recipient.open(
+        try #require(bytes(ofBase64url: wrap.sealed)), authenticating: VaultBox.header(e)))
+  }
+  func putBack(_ e: VaultEnvelope, _ said: String, op: String = "op-9") async throws -> [String] {
+    let answer = try await sealer.handle(
+      .vaultPutBack,
+      .object(["op": .string(op), "envelope": try jsonValue(e), "said": .string(said)]))
+    return try fromJSON(VaultPutBackResult.self, answer).said
+  }
+}
+
+private let login = [("site", "shop.example"), ("user", "sam"), ("password", "made-Up-9")]
+
+@Suite("vault.seal") struct VaultSealTests {
+  @Test func aNewItemOpensWithTheKeyOfThisMacAlone() async throws {
+    let b = Bench()
+    let s = try await b.seal(login)
+    #expect(s.how == .new && s.version == 1 && s.item == itemId(1))
+    #expect(try b.values(s) == ["site": "shop.example", "user": "sam", "password": "made-Up-9"])
+    let e = try #require(s.envelope)
+    #expect(e.owner == nil)
+    #expect(throws: HelperFailure.self) {
+      try VaultBox.unwrap(s.hostWrap!, with: SoftwareHostKey(), VaultBox.header(e))
+    }
+    let text = String(decoding: try JSONEncoder().encode(s), as: UTF8.self)
+    #expect(!text.contains("made-Up-9"))
+  }
+
+  @Test func everythingBesideTheValueIsBound() async throws {
+    let b = Bench()
+    let s = try await b.seal(login)
+    let e = try #require(s.envelope)
+    let key = try VaultBox.unwrap(s.hostWrap!, with: b.host, VaultBox.header(e))
+    var others = [e, e, e, e, e, e]
+    others[0].item = itemId(2)
+    others[1].version = 2
+    others[2].space = "work"
+    others[3].kind = .note
+    others[4].fields[2].name = "user name"
+    others[5].fields[2].secret = false
+    for other in others {
+      #expect(throws: HelperFailure.self) { try VaultBox.open(other, key) }
+      #expect(throws: HelperFailure.self) {
+        try VaultBox.unwrap(s.hostWrap!, with: b.host, VaultBox.header(other))
+      }
+      #expect(throws: HelperFailure.self) {
+        try VaultBox.openSaid(s.said, key, VaultBox.header(other))
+      }
+    }
+  }
+
+  @Test func onlyALongNumberShowsItsEnd() async throws {
+    let b = Bench()
+    let long = try await b.seal([("number", "4111111111111111")], kind: "card")
+    #expect(long.ending == "1111")
+    let short = try await b.seal([("number", "4471820")], kind: "membership")
+    #expect(short.ending == nil)
+    #expect(try await b.seal(login).ending == nil)
+  }
+
+  @Test func theSameAgainMakesNoVersion() async throws {
+    let b = Bench()
+    let first = try await b.seal(login)
+    let again = try await b.seal(login, item: 2, said: ["again"], known: [b.known(first)])
+    #expect(again.how == .same && again.item == first.item && again.version == 1)
+    #expect(again.envelope == nil && again.hostWrap == nil)
+    #expect(try await b.putBack(first.envelope!, again.said) == ["again"])
+  }
+
+  @Test func anotherValueIsANewVersionAndLeavesTheRestAlone() async throws {
+    let b = Bench()
+    let first = try await b.seal(login + [("seed", "JBSWY3DP")])
+    let new = [("site", "shop.example"), ("user", "sam"), ("password", "made-Up-10")]
+    let second = try await b.seal(new, item: 2, known: [b.known(first, newest: 4)])
+    #expect(second.how == .version && second.item == first.item && second.version == 5)
+    #expect(try b.values(second)["password"] == "made-Up-10")
+    #expect(try b.values(second)["seed"] == "JBSWY3DP")
+  }
+
+  @Test func aNumberThatOnlyEndsAlikeIsAnotherItem() async throws {
+    let b = Bench()
+    let first = try await b.seal([("number", "4111111111111111")], kind: "card")
+    let other = try await b.seal(
+      [("number", "4000000000001111")], item: 2, kind: "card", known: [b.known(first, named: false)]
+    )
+    #expect(other.how == .new && other.item == itemId(2))
+    let more = try await b.seal(
+      [("number", "4111111111111111"), ("code", "123")], item: 3, kind: "card",
+      known: [b.known(first, named: false)])
+    #expect(more.how == .version && more.item == first.item)
+    #expect(try b.values(more) == ["number": "4111111111111111", "code": "123"])
+  }
+
+  @Test func whatThisMacCannotOpenGetsAPendingVersion() async throws {
+    let b = Bench()
+    try b.setUp()
+    let first = try await b.seal(login)
+    #expect(first.hostWrap == nil)
+    #expect(try b.values(first.envelope!, b.ownerKey(first.envelope!))["password"] == "made-Up-9")
+    let again = try await b.seal(login, item: 2, known: [b.known(first)])
+    #expect(again.how == .pending && again.version == 2 && again.hostWrap == nil)
+    #expect(try b.values(again.envelope!, b.ownerKey(again.envelope!))["password"] == "made-Up-9")
+  }
+
+  @Test func anItemOnAlwaysKeepsTheWayInForThisMac() async throws {
+    let b = Bench()
+    try b.setUp()
+    let first = try await b.seal(login)
+    let e = first.envelope!
+    let known = VaultKnown(
+      envelope: e,
+      hostWrap: try VaultBox.wrap(
+        b.ownerKey(e), to: b.host.publicKey(), VaultBox.header(e)), newest: 1, named: true)
+    let new = [("site", "shop.example"), ("user", "sam"), ("password", "made-Up-10")]
+    let second = try await b.seal(new, known: [known])
+    #expect(second.how == .version && second.hostWrap != nil && second.envelope?.owner != nil)
+  }
+
+  @Test func aDamagedItemKeepsNothingFromBeingSaved() async throws {
+    let b = Bench()
+    var known = try b.known(try await b.seal(login))
+    known.envelope.sealed = base64url(Data(repeating: 7, count: 80))
+    #expect(try await b.seal(login, item: 2, known: [known]).how == .new)
+  }
+
+  @Test func aFieldHasALimitAndAnItemHasFields() async throws {
+    let b = Bench()
+    let most = String(repeating: "x", count: 65_536)
+    #expect(try await b.seal([("text", most)], kind: "note").how == .new)
+    #expect(
+      await lateCode { try await b.seal([("text", most + "x")], kind: "note") } == .invalidArgument)
+    #expect(await lateCode { try await b.seal([]) } == .invalidArgument)
+    #expect(await lateCode { try await b.seal([("a", "1"), ("a", "2")]) } == .invalidArgument)
+  }
+}
+
+@Suite("vault.undo") struct VaultUndoTests {
+  @Test func theOwnersWordsComeBackOnceForTenMinutes() async throws {
+    let b = Bench()
+    let words = "sam / made-Up-9 \u{1F511}\r\n"
+    let s = try await b.seal(login, said: [words, "made-Up-9"])
+    let e = s.envelope!
+    #expect(try await b.putBack(e, s.said) == [words, "made-Up-9"])
+    // The same operation, when its answer was lost; another one is too late.
+    #expect(try await b.putBack(e, s.said) == [words, "made-Up-9"])
+    #expect(await lateCode { try await b.putBack(e, s.said, op: "op-10") } == .needsDevice)
+
+    let other = try await b.seal(login, item: 2)
+    b.clock.advance(599)
+    #expect(try await b.putBack(other.envelope!, other.said).count == 1)
+    b.clock.advance(1)
+    #expect(await lateCode { try await b.putBack(other.envelope!, other.said) } == .needsDevice)
+    #expect(b.sealer.undo.count == 0)
+  }
+
+  @Test func theKeyIsGoneWithoutACall() async throws {
+    let b = Bench()
+    _ = try await b.seal(login)
+    let undo = b.sealer.undo
+    await until { b.clock.sleepers == 1 }
+    b.clock.advance(600)
+    await until { undo.count == 0 }
+  }
+
+  @Test func forgetAndARestartEndIt() async throws {
+    let b = Bench()
+    let s = try await b.seal(login)
+    _ = try await b.sealer.handle(.vaultForget, .object(["item": .string(s.item)]))
+    #expect(await lateCode { try await b.putBack(s.envelope!, s.said) } == .needsDevice)
+    let t = try await b.seal(login)
+    let fresh = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
+    #expect(throws: HelperFailure.self) {
+      try fresh.undo.open(t.said, of: t.envelope!, for: "op-9")
+    }
+  }
+}
+
+@Suite("vault.settle") struct VaultSettleTests {
+  @Test func provisionalItemsAreSealedAgainForTheOwnerAlone() async throws {
+    let b = Bench()
+    let s = try await b.seal(login)
+    let params = JSONValue.object([
+      "items": .array([
+        .object([
+          "envelope": try jsonValue(s.envelope!), "hostWrap": try jsonValue(s.hostWrap!),
+          "said": .array([.string(s.said)]),
+        ])
+      ])
+    ])
+    #expect(await lateCode { try await b.sealer.handle(.vaultSettle, params) } == .needsDevice)
+    try b.setUp()
+    let settled = try #require(
+      try fromJSON(VaultSettleResult.self, try await b.sealer.handle(.vaultSettle, params)).items
+        .first)
+    let e = settled.envelope
+    #expect(try b.values(e, b.ownerKey(e))["password"] == "made-Up-9")
+    // The way in of this Mac opened the old key only.
+    let old = try VaultBox.unwrap(s.hostWrap!, with: b.host, VaultBox.header(e))
+    #expect(throws: HelperFailure.self) { try VaultBox.open(e, old) }
+    // The 10 minutes go on.
+    #expect(try await b.putBack(e, settled.said[0]) == ["a / b"])
+  }
+}
+
+@Suite("vault.channel") struct VaultChannelTests {
+  @Test func itNeedsNoSwitchAndItsNamesAreNoSecretsOfOthers() async throws {
+    let b = Bench()
+    let host = try TestHost(handlers: ["vault": b.sealer])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let answer = try await wire.call("vault.forget", .object(["item": .string(itemId(1))]))
+    #expect(answer.object("result")["ok"] == .bool(true))
+    for name in ["vault.host", "vault.owner_pub", "vault.recovery_pub", "vault.counts"] {
+      try host.vault.write(name, Data("x".utf8))
+      #expect(code { try host.secrets.get(name) } == .policyBlocked)
+      #expect(code { try host.secrets.put(name, .string("y")) } == .policyBlocked)
+      #expect(code { try host.secrets.store(name, "{}") } == .policyBlocked)
+      #expect(code { try host.secrets.delete(name) } == .policyBlocked)
+    }
+    #expect(try host.secrets.list().isEmpty)
+    await wire.close()
+  }
+
+  @Test(.enabled(if: SecureEnclave.isAvailable)) func theEnclaveKeyServesTheSameScheme() throws {
+    let vault = MemoryVault()
+    let header = VaultBox.header(
+      item: itemId(1), version: 1, space: "personal", kind: .note, fields: [])
+    let key = SymmetricKey(size: .bits256)
+    let wrap = try VaultBox.wrap(key, to: EnclaveHostKey(vault: vault).publicKey(), header)
+    // Another start of the helper finds the same key by its handle.
+    let again = EnclaveHostKey(vault: vault)
+    #expect(try VaultBox.unwrap(wrap, with: again, header) == key)
+    #expect(throws: HelperFailure.self) {
+      try VaultBox.unwrap(wrap, with: again, header + Data([0]))
+    }
+  }
+}

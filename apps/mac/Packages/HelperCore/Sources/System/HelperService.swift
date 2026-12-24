@@ -162,7 +162,10 @@ final class HelperSession: Sendable {
     let name = method.rawValue
     let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
     if namespace == "system" { return try await system(method, params) }
-    guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    // The vault takes in what the owner gives from the first start, so it has no switch.
+    guard namespace == "vault" || service.switches.isOn(namespace) else {
+      throw switchedOff(namespace)
+    }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
     }

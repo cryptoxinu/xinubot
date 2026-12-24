@@ -86,6 +86,9 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `outward_text` | `id`, `root_id` (the run a task began with), `step_id`, `origin`, `how`, `characters`, `learned_from?`: what a task sent to one site, counted and never kept as text. `how` is `given` (written by the model itself to a site that a page gave), `named` (the same to a site that the owner named), `chosen` (sent through a page), or `learned` (an address taken unchanged from outside, counted as one, with its source in `learned_from`: the origin of the page, the id of the mail, message or file, `search`, `owner` or `unknown`). Gone when the task has ended |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
+| `vault_items` | `id` (`itm_`), `space`, `kind`, `title`, `person?`, `places` (json), `bots` (json), `hint` (json: `VaultHint`), `plain` (json: the plain fields), `version` (the one in force), `choice` (always, ask, never), `choice_body?`, `choice_key_id?`, `choice_signature?`, `card_limit?` (json), `state` (in_force, provisional, pending_same, removed), `origin` (owner, sheet, import, scan, received, caught), `seen_by?` (json), `readable?` (json), `created_at`, `updated_at`. Section 13.16 |
+| `vault_versions` | `item_id`, `version`, `envelope` (json), `host_wrap?` (json), `blob?`, `fields` (json: names, no value), `created_at`. Ten versions an item |
+| `vault_takes` | `source` (the message or card), `item_id`, `version`, `how` (new, version, same, pending), `said` (the owner's words that the stand-in replaced, sealed under the key of that version), `created_at` |
 | `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `profile?` (the sign-in, an id of `accounts`), `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`, `assumed_free_micro?` (what a request refused before any answer would have cost; its `cost_micro` is 0). The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
 | `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `provider?`, `model?`, `profile?`, `request_bytes?`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` and the hold's own provider, model and profile (R-070) |
 | `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`, `endpoint?` (the base address a catalogue price was stated for: it counts only while the slug has that address), `checked_at?` (when a catalogue price was last seen at its source, changed or not; the only column that is written again; one older than 180 days counts no more). The price version told with a cost is the owner's row and the catalogue's together, since a price can take its parts from both. A price of zero exists only with source `owner` (R-117) |
@@ -202,6 +205,7 @@ revoked, since its signature no longer checks.
 | Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
+| Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `vault_takes.said` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 
 ## 3. Events
@@ -240,6 +244,9 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
 | `system.paused`, `system.resumed` | `by`; on `system.paused` also `nextExpectedAt?`, when the Mac is expected back after a planned stop (R-332). The event comes once more when that time comes or changes while the pause stands |
 | `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
+| `vault.saved` | chip (item, kind, title, hint), `version`, `how` (new, version, same, pending), `messageId?` or `cardId?`, `blockIndex?`, `range?`. Never a value |
+| `vault.changed` | chip, `version` |
+| `vault.removed` | `item`, `why` (put_back, forgotten) |
 
 **Run states.** Active: `queued`, `running`, `needs_owner`. Terminal: `succeeded`, `nothing_to_do`, `failed`,
 `cancelled`, `outcome_unknown`, `out_of_budget`. A terminal state never changes.
@@ -338,6 +345,9 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
 | `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
+| `POST /vault/items/{id}/put-back` | "Undo save": `{messageId}` or `{cardId}`. The owner's words stand there again, marked `kept_plain`, what that message did to the item is taken back, and the turn runs again. For 10 minutes; afterwards `needs_device` |
+| `POST /vault/items/{id}/forget` | "Don't keep that": a purge of the item. Its stand-ins stay as markers |
+| `POST /vault/save` | "Save this": a whole message as a `note`, one that is stored (`messageId`) or one that is sent with the request (`message`) |
 | `GET /devices` | Paired and revoked devices with kind, state, `revokedAt?`, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from the scanned `PairingOffer` of a phone or a Mac, signed by any enrolled approval key (R-333). The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
@@ -768,6 +778,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 |---|---|
 | `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `pairing_cancel(pairingId)` (the daemon has ended that attempt, so its window closes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
 | `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
+| `vault` | `seal`, `put_back`, `forget`, `settle`. No switch: it is on from the first start. Section 13.16 |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
 | `apple.reminders` | `list`, `get`, `create`, `update`, `changes_since` |
@@ -793,8 +804,7 @@ chat and attachments come from `content.target`. It holds the approval public ke
 `verifyAndConsume` makes the same checks first. Mail and Slack sends are verified by `xinud` only. The helper learns of
 a revocation only from the daemon.
 
-**The vault** adds the namespace `vault` to the helper when lane L80 lands; its operations and names are in section
-13.16. The `cred` namespace keeps the stage of one fill and loses its own store (13.12).
+**The vault** has the namespace `vault`; its operations and names are in section 13.16. The `cred` namespace keeps the stage of one fill and loses its own store (13.12).
 
 **Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>` or, for one of several profiles,
 `provider.<slug>.<account id>`, `hook.<hook>`, `connector.<account id>`,
@@ -831,7 +841,7 @@ components and states.
 `accounting_failed`, `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`,
 `context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`, `vault_unavailable`, `intake_missed`, `needs_device`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
 `client_too_old` and `daemon_too_old` carry `details: { protocol, reach }`: the daemon's range, and the version that the

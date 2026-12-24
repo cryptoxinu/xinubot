@@ -152,6 +152,13 @@
       "maxLength": 30,
       "examples": ["fld_01JZ0000000000000000000000"]
     },
+    "ItemId": {
+      "description": "One thing in the vault.",
+      "type": "string",
+      "pattern": "^itm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["itm_01JZ0000000000000000000000"]
+    },
     "Slug": {
       "description": "A bot, space, voice, automation, skill or tracker.",
       "type": "string",
@@ -257,7 +264,10 @@
         "sandbox_unavailable",
         "unsupported",
         "client_too_old",
-        "daemon_too_old"
+        "daemon_too_old",
+        "vault_unavailable",
+        "intake_missed",
+        "needs_device"
       ]
     },
     "ErrorBody": {
