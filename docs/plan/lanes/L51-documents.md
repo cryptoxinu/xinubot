@@ -20,7 +20,7 @@ the start date" changes that field and nothing else. The owner signs; the bot ne
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L51a, compose to PDF: templates, fields, checks, versions | 4 | L11, L24, L45b, L50a | 1 to 26 | all but those below | first table | "Gate, L51a" |
+| L51a, compose to PDF: templates, fields, checks, versions | 4 | L11, L24, L45b, L50a | 1 to 26, 35 | all but those below | first table | "Gate, L51a" |
 | L51b, Word templates, decks, forms, the returned signed file | 5 | L51a | 27 to 34 | `compose/{word,deck,form,returned}.ts`, the `sign_request` card | second table | "Gate, L51b" |
 
 L51a starts with one real artifact, a contract of two pages, taken through build, check, card, a field update,
@@ -38,6 +38,28 @@ Only these. Do not load the rest of the plan.
 - "Interfaces" of L05 (`Tool`, picture blocks), L07 (zones), L09a (the card frame), L11 (`home/` and its commits), L24
   (`readRecord`, a record's revision), L45 (`doc.read`, `doc.create`, `doc.edit` with `fill`, `doc.pdf`,
   `doc_files`), L50 (`docs.start` with `print`, `render` and `read`; drafts)
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of compose is built. L24, L45b and L50a are not merged | `PROGRESS.md` | L51a opens when they are. The tool `document`, the two tables and the cards `document` and `sign_request` are added to the schema by this lane; the card kinds are a closed list today |
+| Files under `home/` are written through one port, each change a commit | `daemon/src/bots/home-repo.ts` (`homeRepo`) | The style and the templates are written through it; this lane opens no file of `home/` by itself |
+| A change of a file in `home/` that a bot proposes is a proposal of the kind `home_edit`, accepted by the owner with one tap | `daemon/src/bots/proposals.ts`, `proto/schema/store.json` (`proposals.kind`) | Rules 3 and 35: a new template and a new look are such proposals. No new kind and no screen of settings |
+| A tool can wait for the owner's answer to a question and gets it back in code | `daemon/src/tools/types.ts` (`ToolResult.wait`, `Tool.resume`) | Rule 35: the one question for a sender block that nothing holds yet |
+| What cannot be done says so by itself | `daemon/src/tools/types.ts` (`Unsupported`) | A kind of L51b asked for in L51a answers a `notYet` row with lane `L51b`, as L50's rule 34 does |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| One document of his own for each template, and one tap on the card that shows its fields and fixed text (rule 3) | When he first wants that kind from his own form | The kind is made without a template: no fixed text, the look of rule 35 |
+| Who the sender is, in one sentence, once for a space | At the first document that has a sender block | The block is left out and the card says so |
+| A document whose look his own should follow, and the files of a font that the host does not have | Only if he wants his own look | The look that ships |
+| His signature, on paper or in the app he signs with | When a document needs it | The place stays empty. The bot never signs |
+| One real document from one real template at the gate | Once | The gate stays open |
 
 ## In scope
 
@@ -163,6 +185,20 @@ cost; open, compare with the version before, restore, "Give me the file".
     as any send does.
 26. With the module off the tool answers `tool_failed`.
 
+35. **The look needs no form.** Three things, in this order.
+    - A look ships in `daemon/src/compose/default-style/`: the page, the margins, the sizes and the date and number
+      forms of the host's region, with the fonts every host has and no font file. A space without a `house.yaml`
+      uses it, so the first letter needs nothing from the owner.
+    - What a style holds of the owner himself (the sender block, a logo) is a field like any other, with a source.
+      When a document needs one that nothing holds, `start` asks once, in one `question` card ("Who is the sender on
+      your letters?"), and proposes the answer for `house.yaml` as a `home_edit` that he accepts with one tap. With
+      no answer the block is left out and the card of the document says so.
+    - "Make them look like this one": code measures a document of his through L45's reader (page size, margins,
+      the font and size of the text and of each level of heading, the colour of the headings) and proposes the
+      style file the same way. A font the host does not have is named, with the nearest it has; nothing is
+      fetched, and rule 8's `font_replaced` still fails a build that names a font without its file.
+    No screen lists fonts, margins or colours.
+
 ### L51b
 27. **A Word template** of the owner has marks for its fields; everything else in it is fixed. `start` with it fills
     the marks through L45's `fill`, which keeps every other part by bytes. Checks: every mark was filled; every part
@@ -194,6 +230,8 @@ apps/shared/Packages/XinuFeatures/Sources/Documents/{DocumentCard,SignRequestCar
 
 | Test | Level | Proves |
 |---|---|---|
+| `look.ships`, `look.sender_once`, `look.from_document` | integration | Rule 35: a space with no style builds a letter that passes all nine checks. A sender block that nothing holds: one question, one proposal, and the second letter asks nothing; no answer: no block, and the card says so. A fixture document measured: the proposed style has its page, margins, fonts and sizes; a font the host lacks is named and not fetched |
+| `daemon.document` | whole daemon | The daemon as `modules.ts` starts it, with this module, a fixture tracker and the helper fake. He writes "write Dana a letter that confirms the start date": one `document` card whose date equals the tracker's cell, with the look that ships. "Change the start date to 3 March" changes that field and nothing else, as a new version. "Give me the file" puts exactly the shown version into the folder under a new name. A planted figure that no source holds stops the build with `unsourced_figure` and nothing is called finished |
 | `artifact.contract` | journey | The two-page contract: built, nine checks, card, one field update, delivered by digest, restored |
 | `fields.from_source` | integration | Each kind of source gives its value; a quote not in its source is refused; no model output is ever a value |
 | `field.place` | integration | A value that stands elsewhere on the page and not at its place fails; a wrong form of a date fails |
@@ -214,6 +252,7 @@ apps/shared/Packages/XinuFeatures/Sources/Documents/{DocumentCard,SignRequestCar
 | `word.fill_bytes` | integration | Every part outside the marks has its digest; a mark left over fails; a template with a part that loads is refused |
 | `returned.compare` | integration | A returned file with only a mark in the place reports nothing else; one with a changed clause shows it; a mark by anyone passes without a word on validity |
 | `returned.no_effect` | integration | A returned file causes no send, submission or approval |
+| `daemon.signed_back` | whole daemon | The daemon as `modules.ts` starts it, with this module and the helper fake. He gives a Word template of his own and writes "write the offer for the fixture client on my template"; the file has every fixed part byte for byte and the fields filled from the tracker; he gives back a signed copy, and one card says "nothing else changed"; a second copy with one changed sum names that change; neither copy caused a send, and no operation wrote a signature field |
 
 ## Gate
 

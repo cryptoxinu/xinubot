@@ -9,6 +9,7 @@ import type { ModuleEntry } from './host.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
@@ -53,6 +54,8 @@ export const modules = (o: {
   { module: delegationModule({ dir: o.dir }) },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
+  // A switch on the wall and its tile stay in step while the bots are paused.
+  { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
