@@ -6,6 +6,8 @@ export interface Proc {
   started: string;
   /** Resident memory, in bytes. */
   memory: number;
+  /** Processor time so far, in milliseconds. */
+  cpu: number;
 }
 
 /** What the keeper tells the daemon: how many processes the account has, and which are the job's. */
