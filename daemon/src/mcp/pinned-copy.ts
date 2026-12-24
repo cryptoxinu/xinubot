@@ -1,5 +1,5 @@
-import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, open, opendir, rename, rm, rmdir } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { chmod, lstat, mkdir, open, opendir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { Json } from '@xinu/proto';
@@ -9,6 +9,7 @@ import type { Definition } from './config.ts';
 
 export const COPY_LIMITS = { files: 2000, fileBytes: 10_000_000, allBytes: 50_000_000 };
 const MAX_DEPTH = 32;
+const CLAIM = '.server';
 const CHUNK = 1 << 16;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -91,6 +92,19 @@ export class PinnedCopies {
     }
   }
 
+  /** Marks the place of a server, so that what a crash leaves of it is known from what other parts keep here. */
+  async claim(id: string): Promise<void> {
+    if (!ID.test(id)) return wrong('this names no copy');
+    this.#room();
+    await mkdir(join(this.#folder, id), { recursive: true, mode: 0o700 });
+    await writeFile(join(this.#folder, id, CLAIM), '', { mode: 0o600 });
+  }
+  /** The ids of all servers that have a place here. */
+  async claimed(): Promise<string[]> {
+    const names = await readdir(this.#folder).catch(() => []);
+    return names.filter((id) => ID.test(id) && existsSync(join(this.#folder, id, CLAIM)));
+  }
+
   /** Deletes the copies of a server, all but `keep`. */
   async remove(id: string, keep?: string): Promise<void> {
     if (!ID.test(id)) return;
@@ -99,7 +113,7 @@ export class PinnedCopies {
     const all = await opendir(home).catch(() => null);
     if (all === null) return;
     for await (const e of all)
-      if (e.name !== keep) await rm(join(home, e.name), { recursive: true, force: true });
+      if (e.name !== keep && e.name !== CLAIM) await rm(join(home, e.name), { recursive: true, force: true });
   }
 }
 

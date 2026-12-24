@@ -1,0 +1,445 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import { ConnectionError } from '../connections/oauth.ts';
+import { findRow } from '../connections/rows.ts';
+import type { Connections } from '../connections/service.ts';
+import type { Begun, ConnectionReason, Credentials } from '../connections/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
+import type { Logger } from '../log.ts';
+import { dropSettings, settingKeysOf } from '../policy/index.ts';
+import type { Grants } from '../policy/types.ts';
+import { toolsOf } from '../policy/settings.ts';
+import type { AuditSink, Clock } from '../ports.ts';
+import { type EventRow, type Tx, openOf } from '../store/index.ts';
+import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/types.ts';
+import type { Http } from '../web/http.ts';
+import { type Beginning, begin } from './begin.ts';
+import { LONGEST_MS, type McpCalls } from './calls.ts';
+import type { HubPart } from './descriptors.ts';
+import { discover } from './discovery.ts';
+import type { Lists } from './lists.ts';
+import type { LocalServers } from './local.ts';
+import { dropNews, tellOwner } from './notices.ts';
+import type { PinnedCopies } from './pinned-copy.ts';
+import { type Reach, connectionReason } from './reach.ts';
+import { Challenge } from './remote.ts';
+import {
+  type Server,
+  allServers,
+  changeServer,
+  findServer,
+  hasWorked,
+  isInForce,
+  keyOf,
+  openTool,
+  serverById,
+  signedServer,
+  signedTool,
+} from './rows.ts';
+import type { Sheets } from './sheets.ts';
+import { MAX_DESCRIPTION, RESOURCES, plainWords, shownSchema } from './tools.ts';
+
+export interface HubParts extends Omit<Beginning, 'settle'> {
+  clock: Clock;
+  log: () => Logger;
+  audit: () => AuditSink;
+  grants: () => Pick<Grants, 'revoke'> | null;
+  connections: () => Pick<Connections, 'use' | 'check' | 'remove'>;
+  http: Http;
+  copies: PinnedCopies;
+  locals: LocalServers;
+  reach: Reach;
+  lists: Lists;
+  sheets: Sheets;
+  calls: McpCalls;
+}
+
+const WORDS = 200;
+/** One line of the prompt for one server: what the owner calls it, and one line of ours. */
+export interface ServerLine {
+  name: string;
+  summary: string;
+}
+
+/** Everything of the servers that the owner has added: what is signed, what is asked of them, and what bots find of it. */
+export class McpHub implements DeferredSource, HubPart {
+  readonly pattern = 'mcp:*';
+  readonly timeoutMs = LONGEST_MS;
+  readonly #p: HubParts;
+  readonly #end = new AbortController();
+  /** What was begun by a commit and is not over. A stop waits for it. */
+  readonly #work = new Set<Promise<void>>();
+
+  constructor(p: HubParts) {
+    this.#p = p;
+  }
+
+  // -- For bots
+
+  search(_q: string, ctx: ToolContext): Promise<FoundTool[]> {
+    return Promise.resolve(
+      this.#p.store().readTx((r) =>
+        allServers(r, ctx.space).flatMap((s) => {
+          if (s.account.state === 'removing' || !isInForce(r, s)) return [];
+          const tools = (s.tools?.list ?? []).flatMap((x) => {
+            const open = openTool(r, s, x.name);
+            if (open === null) return [];
+            const { signed, offered } = open;
+            const ours = s.entry?.tools.find((e) => e.name === x.name && e.toolDigest === x.digest);
+            const theirs = signed.description === '' ? '' : `: ${cut(signed.description)}`;
+            return [
+              {
+                ...{ name: keyOf(s.server, x.name), operation: 'call', vendorText: ours === undefined },
+                description: `${s.label}. ${signed.localSummary}${theirs}`,
+                parameters: shownSchema(ours?.schema ?? offered.schema),
+              },
+            ];
+          });
+          return [...tools, ...this.#published(s)];
+        }),
+      ),
+    );
+  }
+  #published(s: Server): FoundTool[] {
+    if (s.tools?.hasResources !== true || s.toolsBinding === undefined) return [];
+    const name = keyOf(s.server, RESOURCES);
+    const what = `${s.label} resources: files and pages that it publishes`;
+    const address = { type: 'object', properties: { uri: { type: 'string' } }, required: ['uri'] };
+    return [
+      { name, operation: 'list', description: `${what}, as a list`, parameters: {}, vendorText: false },
+      {
+        name,
+        operation: 'read',
+        description: `${what}, one of them`,
+        parameters: address,
+        vendorText: false,
+      },
+    ];
+  }
+  resolve(name: string, ctx: ToolContext): Promise<Tool | null> {
+    return Promise.resolve(this.#p.calls.resolve(name, ctx));
+  }
+  precheck(a: Action): Promise<void> {
+    return this.#p.calls.precheck(a);
+  }
+
+  /** The servers of one space that this bot may use, by the names that the owner gave them (rule 18). */
+  servers({ bot, space }: { bot: string; space: string }): Promise<ServerLine[]> {
+    return Promise.resolve(
+      this.#p.store().readTx((r) => {
+        const list = toolsOf(r, bot);
+        return allServers(r, space).flatMap((s) => {
+          const signed = signedServer(r, s.server);
+          const isOn = signed !== null && s.account.state !== 'removing' && isInForce(r, s);
+          const key = keyOf(s.server);
+          const mayUse = list === null || list.some((x) => x === '*' || x === key || x.startsWith(`${key}:`));
+          if (!isOn || !mayUse || s.toolsBinding === undefined) return [];
+          return [{ name: plainWords(s.label, 40), summary: signed.localSummary }];
+        });
+      }),
+    );
+  }
+
+  // -- For Connections
+
+  begin(definition: Json, q: { service: string; space: string; label?: string }): Promise<Begun> {
+    const settle = (t: Tx, s: Server): void => void this.#p.sheets.settle(t, s);
+    return begin({ ...this.#p, settle }, definition, q, this.#end.signal);
+  }
+  idFor(name: string): string {
+    return this.#p.ids.free(name);
+  }
+  isSigned(s: Server): boolean {
+    return this.#p.store().readTx((r) => isInForce(r, s));
+  }
+  mayAsk(s: Server): boolean {
+    return this.#p.store().readTx((r) => this.#p.sheets.mayAsk(r, s));
+  }
+  waits(r: Reader, s: Server): string | null {
+    return this.#p.sheets.waiting(r, s);
+  }
+
+  /** Asks for the list of tools with what is being tried. Gives how many there are. */
+  async prove(s: Server, c: Credentials): Promise<number> {
+    if (!this.mayAsk(s)) throw new ConnectionError('setup_incomplete');
+    // The owner looks at it now, so whatever kept it from starting is over.
+    this.#p.locals.forgive(s.server);
+    try {
+      return (await this.#refresh(s, c, this.#end.signal))?.tools?.list.length ?? 0;
+    } catch (e) {
+      if (e instanceof Challenge && s.signIn === undefined) {
+        await this.#wantsSignIn(s, e.metadata);
+        throw new ConnectionError((s.asks ?? []).length > 0 ? 'key_rejected' : 'setup_incomplete');
+      }
+      throw connectionReason(e) ?? e;
+    }
+  }
+  /** It said that nobody has to sign in, and now it wants that. The owner is shown where, before anything goes there. */
+  async #wantsSignIn(s: Server, named: string | null): Promise<void> {
+    if (s.definition.kind !== 'remote' || (s.asks ?? []).length > 0) return;
+    const parts = { http: this.#p.http, server: s.server, signal: this.#end.signal };
+    const signIn = await discover(s.definition, parts, named);
+    if (signIn === null) return;
+    this.#p.reach.forget(s.server);
+    this.#p.store().tx((t) => {
+      if (findRow(t, s.id) !== null)
+        changeServer(t, this.#p.clock, s.id, { signIn, tools: undefined, toolsBinding: undefined });
+    });
+  }
+
+  async health(s: Server, c: Credentials): Promise<ConnectionReason | null> {
+    // What nobody has signed is not asked, and a server that was switched off is well.
+    if (!this.isSigned(s)) return null;
+    if (s.definition.kind === 'local') {
+      // It has a sheet and a card of its own, and no sign-in would make it better.
+      await this.#isIntact(s);
+      return null;
+    }
+    try {
+      if (s.signIn !== undefined && s.definition.oauth?.issuer === undefined) await this.#sameIssuer(s);
+      await this.#refresh(s, c, this.#end.signal);
+      return null;
+    } catch (e) {
+      if (e instanceof Challenge && s.signIn === undefined) {
+        await this.#wantsSignIn(s, e.metadata);
+        return (s.asks ?? []).length > 0 ? 'key_rejected' : 'setup_incomplete';
+      }
+      const met = connectionReason(e);
+      if (met === null) throw e;
+      return met.reason;
+    }
+  }
+  /** Where the owner signs in is what they have signed, whatever the server publishes later (rule 16). */
+  async #sameIssuer(s: Server): Promise<void> {
+    if (s.definition.kind !== 'remote' || s.signIn === undefined) return;
+    const parts = { http: this.#p.http, server: s.server, signal: this.#end.signal };
+    const now = await discover(s.definition, parts);
+    if (now === null) return;
+    if (now.issuer !== s.signIn.issuer || now.resource !== s.signIn.resource)
+      throw new ConnectionError('issuer_changed');
+  }
+
+  async catchUp(s: Server): Promise<void> {
+    // A sign-in has just read the list. A pause and a stop have marked it as old.
+    if (!this.isSigned(s) || !this.#p.lists.isStale(s.server)) return;
+    await this.#p
+      .connections()
+      .use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), this.#end.signal);
+  }
+  async #refresh(s: Server, c: Credentials, signal: AbortSignal): Promise<Server | null> {
+    const { reach, lists } = this.#p;
+    // The next use of a new account begins from nothing.
+    reach.forget(s.server);
+    return reach.use(s, c, { signal }, (client) => lists.refresh(s, client, { signal }));
+  }
+
+  async stop(server: string, reason: string): Promise<void> {
+    this.#p.lists.flag(server);
+    this.#p.reach.forget(server);
+    this.#p.calls.forget(server);
+    await this.#p.locals.stop(server, reason);
+  }
+  /** Rule 26: nothing of it stays, but for its name in a list of a bot, which gives nothing by itself. */
+  async forget(server: string): Promise<void> {
+    await this.stop(server, 'removed');
+    this.#p.store().tx((t) => this.#dropSigned(t, server));
+    await this.#p.copies.remove(server);
+  }
+  #dropSigned(t: Tx, server: string): void {
+    const key = keyOf(server);
+    this.#p.changes().offer(t, key, []);
+    dropNews(t, server);
+    dropSettings(t, settingKeysOf(t, key));
+    const grants = t
+      .prepare(
+        `SELECT id FROM grants WHERE state <> 'revoked' AND (tool = ? OR substr(tool, 1, ?) = ?) ORDER BY id`,
+      )
+      .all([key, key.length + 1, `${key}:`]);
+    for (const { id } of grants) this.#p.grants()?.revoke(t, String(id), 'connector_removed');
+    this.#audit(t, server, 'removed');
+  }
+
+  // -- What follows from a change
+
+  /** In the transaction in which the owner has signed something of these servers. */
+  signed(t: Tx, servers: readonly { server: string; tools: string[] }[], deviceId: string): void {
+    for (const { server, tools } of servers) {
+      const s = findServer(t, server);
+      if (s === null) continue;
+      const i = signedServer(t, server);
+      this.#audit(t, server, i?.enabled === false ? 'off' : 'signed', { tools: tools.length, deviceId });
+      if (i?.enabled === false) {
+        openOf(t).afterCommit.push(() => this.#begin(() => this.stop(server, 'off')));
+        continue;
+      }
+      if (!isInForce(t, s)) continue;
+      if (s.tools !== undefined && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
+        changeServer(t, this.#p.clock, s.id, { toolsBinding: s.account.binding });
+      const isReady = s.signIn === undefined && (s.asks ?? []).length === 0 && !hasWorked(s);
+      if (isReady) openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
+    }
+  }
+  /** What the owner had let go for the account before is confirmed for this one, all of it (rule 32). */
+  #isAllConfirmed(r: Reader, s: Server, now: readonly string[]): boolean {
+    return (s.tools?.list ?? []).every(
+      (x) => now.includes(x.name) || signedTool(r, s.server, x.name)?.setting !== 'allow',
+    );
+  }
+  /** A server that wants neither a sign-in nor a key is there once it is signed. */
+  async #connect(accountId: string, deviceId: string): Promise<void> {
+    try {
+      await this.#p.connections().check(accountId, { deviceId, clientOpId: `mcp.${accountId}` });
+    } catch (e) {
+      // The row says what is wrong, and the owner can try again there.
+      if (!(e instanceof XinuError)) throw e;
+      this.#p.log().info('mcp.connect', { account: accountId, code: e.code });
+    }
+  }
+
+  /** What was committed: a sheet is always what is wanted now. */
+  saw(events: readonly EventRow[]): void {
+    const accounts = new Set<string>();
+    const declined: string[] = [];
+    let isAll = false;
+    for (const { type, payload } of events) {
+      if (type === 'connection.changed') accounts.add((payload as { accountId: string }).accountId);
+      if (type === 'bot.changed') isAll = true;
+      if (type !== 'proposal.resolved') continue;
+      const { id, state } = (payload as { proposal: { id: string; state: string } }).proposal;
+      isAll = true;
+      if (state === 'rejected') declined.push(id);
+    }
+    if (!isAll && accounts.size === 0) return;
+    this.#begin(() => {
+      this.settle(isAll ? undefined : accounts, declined);
+      return this.#tidyFiles(accounts);
+    });
+  }
+  /** Without `accounts`: every server, as at a start. */
+  settle(accounts?: ReadonlySet<string>, declined: readonly string[] = []): void {
+    const { store, sheets } = this.#p;
+    store().tx((t) => {
+      for (const id of declined) this.#notWanted(t, id);
+      const all = allServers(t).filter((s) => accounts?.has(s.id) ?? true);
+      for (const s of all) sheets.settle(t, s);
+      for (const server of this.#orphans(t)) this.#dropSigned(t, server);
+    });
+  }
+  /** The owner said no to a server that never was theirs: nothing of it stays (rule 4). */
+  #notWanted(t: Tx, proposalId: string): void {
+    const row = t.prepare('SELECT source FROM proposals WHERE id = ?').get([proposalId]);
+    const { about } = JSON.parse(String(row?.['source'] ?? '{}')) as { about?: unknown };
+    const server = typeof about === 'string' && about.startsWith('mcp:') ? about.slice(4) : null;
+    const s = server === null ? null : findServer(t, server);
+    if (s === null || s.account.state === 'removing' || signedServer(t, s.server) !== null) return;
+    this.#p.connections().remove(t, s.id);
+  }
+  /** Servers of which something is signed and that have no row. */
+  #orphans(t: Tx): string[] {
+    const named = t
+      .prepare(
+        "SELECT DISTINCT key FROM policy_items WHERE kind = 'thing_setting' AND substr(key, 1, 4) = 'mcp:'",
+      )
+      .all()
+      .map((x) => String(x['key']).split(':')[1] ?? '');
+    const offered = t
+      .prepare(
+        `SELECT json_extract(source, '$.about') AS about FROM proposals
+         WHERE kind = 'rule' AND state = 'open' AND json_extract(source, '$.about') LIKE 'mcp:%'`,
+      )
+      .all()
+      .map((x) => String(x['about']).slice(4));
+    return [...new Set([...named, ...offered])].filter(
+      (server) => server !== '' && findServer(t, server) === null,
+    );
+  }
+  /** The copies of rows that went without a removal, as one that nobody finished. */
+  async #tidyFiles(accounts: ReadonlySet<string>): Promise<void> {
+    const isGone = this.#p.store().readTx((r) => [...accounts].some((id) => findRow(r, id) === null));
+    if (isGone) await this.tidyCopies();
+  }
+  async tidyCopies(): Promise<void> {
+    for (const server of await this.#p.copies.claimed()) {
+      const isKnown = this.#p.store().readTx((r) => findServer(r, server) !== null);
+      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server);
+    }
+  }
+
+  // -- At a start, and from the parts below
+
+  async start(): Promise<void> {
+    this.settle();
+    await this.tidyCopies();
+    const all = this.#p.store().readTx((r) => allServers(r).filter((s) => isInForce(r, s)));
+    for (const s of all) {
+      if (this.#end.signal.aborted) return;
+      if (s.account.state === 'removing') continue;
+      if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
+      // A crash can have come between the signature and the first connection.
+      const isReady = s.signIn === undefined && (s.asks ?? []).length === 0 && !hasWorked(s);
+      if (isReady && !s.account.paused) this.#begin(() => this.#connect(s.id, 'host'));
+    }
+  }
+  /** Rule 8. What was signed is these files and no others. */
+  async #isIntact(s: Server): Promise<boolean> {
+    if (s.spoiled === true) return false;
+    const isSame = await this.#p.copies.check(s.server, s.digest, s.definition);
+    if (!isSame) this.spoiled(s);
+    return isSame;
+  }
+  spoiled(s: Server): void {
+    this.#p.store().tx((t) => {
+      const now = serverById(t, s.id);
+      if (now === null || now.spoiled === true) return;
+      changeServer(t, this.#p.clock, s.id, { spoiled: true });
+      const text = `The files of ${s.label} on this Mac are not those that you signed, so it is off. Remove it and add it again.`;
+      tellOwner(t, this.#p.clock, s, 'connector_files_changed', text);
+      this.#audit(t, s.server, 'files_changed');
+    });
+    this.#begin(() => this.stop(s.server, 'files_changed'));
+  }
+  stoppedByItself(server: string, why: 'failed_starts' | 'bad_protocol'): void {
+    this.#p.store().tx((t) => {
+      const s = findServer(t, server);
+      if (s === null) return;
+      const what =
+        why === 'failed_starts' ? 'did not start three times' : 'answered in a way that cannot be read';
+      const text = `${s.label} ${what}, so Xinu Bot lets it rest for ten minutes.`;
+      tellOwner(t, this.#p.clock, s, 'connector_stopped', text);
+      this.#audit(t, server, 'rests', { why });
+    });
+  }
+  changed(server: string): void {
+    this.#p.lists.flag(server);
+  }
+  noted(server: string, what: string, details: Record<string, string> = {}): void {
+    this.#p.store().tx((t) => this.#audit(t, server, what, details));
+  }
+  #audit(t: Tx, server: string, what: string, more: JsonObject = {}): void {
+    this.#p.audit().append(t, { kind: 'extension', body: { server, what, ...more } });
+  }
+
+  #begin(fn: () => Promise<void>): void {
+    if (this.#end.signal.aborted) return;
+    const work = Promise.try(fn)
+      .catch((e: unknown) => {
+        if (!this.#end.signal.aborted) this.#p.log().error('mcp.work', e);
+      })
+      .finally(() => this.#work.delete(work));
+    this.#work.add(work);
+  }
+  /** Until everything that a change has begun is over. */
+  async idle(): Promise<void> {
+    while (this.#work.size > 0) await Promise.all(this.#work);
+  }
+  async close(): Promise<void> {
+    this.#end.abort();
+    await this.#p.locals.close();
+    await this.idle();
+  }
+}
+const cut = (text: string): string => {
+  const line = text.slice(0, MAX_DESCRIPTION).replaceAll(/\s+/g, ' ').trim();
+  return line.length > WORDS ? `${line.slice(0, WORDS - 1).trimEnd()}…` : line;
+};

@@ -20,6 +20,8 @@ export interface ReachParts {
   folders: () => Folders;
   /** The data folder, which no server sees. */
   data: string;
+  /** The server says that its tools are not what they were. */
+  onChanged: (server: string) => void;
   /** The files of its copy are not those that were signed. */
   onSpoiled: (s: Server) => void;
 }
@@ -76,6 +78,9 @@ export class Reach {
       ...(o.runId === undefined ? {} : { runId: o.runId }),
       ...(before === undefined ? {} : { session: before.session }),
     });
+    line.onNotice = (method) => {
+      if (method === 'notifications/tools/list_changed') this.#p.onChanged(s.server);
+    };
     const client = new McpClient(line, before?.met);
     await client.connect({ signal: o.signal, timeoutMs: definition.startupTimeoutSec * 1000 });
     const { met } = client;

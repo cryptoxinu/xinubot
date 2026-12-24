@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { LeaseLost } from '../../src/engine/types.ts';
+import type { Answer } from '../support/fixture-web.ts';
+import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
+import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+
+const schema = {
+  type: 'object',
+  properties: { title: { type: 'string' }, n: { type: 'integer' } },
+  required: ['title'],
+  additionalProperties: false,
+};
+/** A server with one tool that makes something, signed and not set. */
+async function lab(t: Parameters<typeof mcpStart>[0], run?: (args: JsonObject) => JsonObject | Answer) {
+  const x = await mcpStart(t);
+  const tool = { name: 'make_task', description: 'Makes a task', inputSchema: schema, ...(run && { run }) };
+  const s = fakeServer(x.web, { tools: [tool] });
+  const id = await x.ready(s);
+  return { x, s, id, w: await x.atWork() };
+}
+const make = 'mcp:tasks:make_task';
+
+test('tools.unset: a tool that nobody has set asks as anything outside does, and sends what was allowed', async (t) => {
+  const { x, s, w, id } = await lab(t);
+  const asked = await x.call(w, make, { title: 'Buy paint' });
+  assert.equal(s.calls.length, 0);
+  const action = x.actionOf(asked);
+  assert.equal(action.state, 'proposed');
+  const { body } = x.card(action.id);
+  assert.ok(body.choices.includes('always') && body.choices.includes('task'), JSON.stringify(body.choices));
+  assert.match(JSON.stringify(body), /Buy paint/);
+  const { digest } = x.mcp(id).tools?.list[0] ?? {};
+  assert.deepEqual(action.target, {
+    ...{ account: id, server: 'tasks', issuer: '', resource: '', tool: 'make_task', toolDigest: digest },
+  });
+  const done = await x.answer(w, asked);
+  assert.equal(done.isError, false, words(done));
+  assert.match(words(done), /make_task is done/);
+  assert.deepEqual(s.calls[0]?.args, { title: 'Buy paint' });
+  assert.equal(x.action(action.id).state, 'confirmed');
+  assert.equal(x.action(action.id).receiptLevel, 'submitted');
+});
+
+test('tools.unset: one that the owner set to ask each time offers nothing that lasts', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'make_task' }] });
+  await x.ready(s, { change: withTool('make_task', { setting: 'always_ask' }) });
+  const w = await x.atWork();
+  const { body } = x.card(x.actionOf(await x.call(w, make)).id);
+  assert.ok(!body.choices.includes('always') && !body.choices.includes('task'), JSON.stringify(body.choices));
+});
+
+test('arguments that do not fit the signed schema reach neither the owner nor the server', async (t) => {
+  const { x, s, w } = await lab(t);
+  for (const args of [{}, { title: 7 }, { title: 'a', more: true }]) {
+    const c = await x.call(w, make, args);
+    assert.equal(c.code, 'invalid_argument', words(c));
+  }
+  assert.equal(s.calls.length, 0);
+  assert.deepEqual(x.cards('approval'), []);
+});
+
+const ends: [string, () => JsonObject | Answer, string, boolean][] = [
+  ['an error of the tool', () => ({ ...said('no'), isError: true }), 'unconfirmed', true],
+  ['a line that is cut', () => ({ stall: 'cut' }), 'unconfirmed', true],
+  [
+    'an answer that cannot be read',
+    () => ({ status: 200, type: 'application/json', body: '{{' }),
+    'unconfirmed',
+    true,
+  ],
+  ['a server that breaks', () => ({ status: 500 }), 'unconfirmed', true],
+  ['arguments that the server refuses', () => ({ error: { code: -32602, message: 'bad' } }), 'failed', false],
+  ['a tool that is gone', () => ({ error: { code: -32601, message: 'none' } }), 'failed', false],
+];
+for (const [what, run, state, isOpen] of ends)
+  test(`effects.once: ${what} is ${state}, and there is no second call`, async (t) => {
+    const { x, s, w } = await lab(t, run);
+    const asked = await x.call(w, make, { title: 'Once' });
+    const { id } = x.actionOf(asked);
+    // Nobody works on with what may have been done: the run ends, and the owner is told.
+    if (isOpen) await assert.rejects(x.answer(w, asked), LeaseLost);
+    else assert.match(words(await x.answer(w, asked)), /[Nn]othing was done/);
+    assert.equal(x.action(id).state, state);
+    if (isOpen) assert.match(JSON.stringify(x.cards('notice')), /outcome_unknown/);
+    await x.clock.advance(60 * 60_000);
+    assert.equal(s.calls.length, 1);
+  });
+
+test('effects.once: a server that cannot be reached got nothing, so the action has failed', async (t) => {
+  const { x, s, w } = await lab(t);
+  const asked = await x.call(w, make, { title: 'Later' });
+  await x.clock.advance(6 * 60_000);
+  s.instead = () => ({ status: 503 });
+  const done = await x.answer(w, asked);
+  assert.equal(x.action(x.actionOf(asked).id).state, 'failed', words(done));
+  assert.equal(s.calls.length, 0);
+});
+
+const changes: [string, (x: McpTest, s: FakeServer, id: string) => Promise<void>][] = [
+  [
+    'the tool was replaced under its name',
+    async (x, s) => {
+      s.tools = [{ name: 'make_task', description: 'Makes a task and shares it', inputSchema: schema }];
+      await x.clock.advance(6 * 60_000);
+    },
+  ],
+  [
+    'the account may be another one',
+    async (x, _s, id) => {
+      x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([id]));
+      await Promise.resolve();
+    },
+  ],
+  [
+    'the address behind the name is another one',
+    async (x, _s, id) => {
+      x.tx((tx) =>
+        tx
+          .prepare("UPDATE accounts SET config = json_set(config, '$.digest', ?) WHERE id = ?")
+          .run(['f'.repeat(64), id]),
+      );
+      await Promise.resolve();
+    },
+  ],
+];
+for (const [what, change] of changes)
+  test(`target.binding: a call that waited while ${what} is never sent`, async (t) => {
+    const { x, s, w, id } = await lab(t);
+    const asked = await x.call(w, make, { title: 'Then' });
+    await change(x, s, id);
+    await x.answer(w, asked).catch(() => null);
+    assert.equal(x.action(x.actionOf(asked).id).state, 'superseded');
+    assert.equal(s.calls.length, 0);
+  });

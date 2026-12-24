@@ -11,8 +11,8 @@ export interface SignInFacts {
   scopes: string[];
   /** The issuer says that it names itself in each answer. */
   issAdvertised: boolean;
-  /** Ways by which Xinu Bot can become known to it. The owner's own app is always one. */
-  registration: 'dynamic' | 'own_app';
+  /** How Xinu Bot becomes known to it: by itself, or as an app that the owner enters there, with or without a secret. */
+  registration: 'dynamic' | 'own_app' | 'own_app_secret';
 }
 
 const MAX_BYTES = 256 * 1024;
@@ -60,8 +60,15 @@ export async function discover(
     registration:
       d.oauth?.clientId === undefined && typeof as['registration_endpoint'] === 'string'
         ? 'dynamic'
-        : 'own_app',
+        : wantsSecret(as)
+          ? 'own_app_secret'
+          : 'own_app',
   };
+}
+/** It says how a program proves who it is, and "not at all" is not among it. */
+function wantsSecret(as: JsonObject): boolean {
+  const methods = texts(as['token_endpoint_auth_methods_supported']);
+  return methods.length > 0 && !methods.includes('none');
 }
 
 const changed = (why: string): XinuError =>

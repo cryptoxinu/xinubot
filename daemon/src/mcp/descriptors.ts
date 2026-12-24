@@ -1,0 +1,198 @@
+import type { JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { LOOPBACK_PORTS } from '../connections/oauth.ts';
+import { stateOf } from '../connections/rows.ts';
+import type {
+  Account,
+  ConnectionDescriptor,
+  Credentials,
+  Entry,
+  Identity,
+  OAuthRequest,
+  Proof,
+  SetupGuide,
+} from '../connections/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { ConnectionReason } from '../connections/types.ts';
+import { definitionDigest } from './config.ts';
+import type { Definition } from './config.ts';
+import { type DirectoryEntry, knownOf } from './entry.ts';
+import { type Server, serverOf } from './rows.ts';
+
+/** What the descriptors of servers ask the hub. */
+export interface HubPart {
+  isSigned(s: Server): boolean;
+  /** Whether a sign-in may begin: the server is signed, or our own list knows it well enough. */
+  mayAsk(s: Server): boolean;
+  prove(s: Server, c: Credentials): Promise<number>;
+  health(s: Server, c: Credentials): Promise<ConnectionReason | null>;
+  catchUp(s: Server): Promise<void>;
+  stop(server: string, reason: string): Promise<void>;
+  forget(server: string): Promise<void>;
+  waits(r: Reader, s: Server): string | null;
+  /** An id for a server of this service, which no other has. */
+  idFor(name: string): string;
+}
+
+const can = {
+  reads: ['What its tools read for you'],
+  asks: ['Whatever its tools do for you, each as you signed it'],
+};
+const REMOVE_BY = 'On the page of the service, under connected apps or API keys';
+
+/** What the rows of all servers have in common, whichever way they were added. */
+function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signIn'> {
+  const of = <T>(a: Account, fn: (s: Server) => Promise<T>, none: T): Promise<T> => {
+    const s = serverOf(a);
+    return s === null ? Promise.resolve(none) : fn(s);
+  };
+  return {
+    ...{ group: 'other', accountKind: 'mcp', route: 'mcp', can, removeBy: REMOVE_BY },
+    async proof(a, c): Promise<Proof> {
+      const s = serverOf(a);
+      const n = s === null ? 0 : await hub.prove(s, c);
+      const who = personOf(c.claims());
+      return { account: who?.shown ?? a.label, item: `${String(n)} ${n === 1 ? 'tool' : 'tools'}` };
+    },
+    identity(a, c): Promise<Identity | null> {
+      const [s, who] = [serverOf(a), personOf(c.claims())];
+      if (s === null || who === null) return Promise.resolve(null);
+      // One person at one server is one connection; the same person at another server is another.
+      const service = `mcp:${sha256Hex(s.signIn?.resource ?? s.server).slice(0, 16)}`;
+      return Promise.resolve({ service, ...who });
+    },
+    health: (a, c) => of(a, (s) => hub.health(s, c), 'not_supported'),
+    catchUp: (a) => of(a, (s) => hub.catchUp(s), undefined),
+    stop: (a, reason) => of(a, (s) => hub.stop(s.server, reason), undefined),
+    forget: (a) => of(a, (s) => hub.forget(s.server), undefined),
+    waits(r, a) {
+      const s = serverOf(a);
+      return s === null ? null : hub.waits(r, s);
+    },
+    line(a) {
+      const { shown } = stateOf(a);
+      return shown === undefined || shown === a.label ? a.label : `${a.label} (${shown})`;
+    },
+  };
+}
+/** A name counts only with whoever gave it, for two places can call two people the same. */
+function personOf(claims: JsonObject | null): Pick<Identity, 'principal' | 'tenant' | 'shown'> | null {
+  const { iss, sub, email, preferred_username: name } = claims ?? {};
+  if (typeof iss !== 'string' || typeof sub !== 'string' || sub === '') return null;
+  const shown = [email, name].find((x): x is string => typeof x === 'string' && x !== '');
+  return { principal: sub, tenant: iss, shown: shown ?? 'The person who signed in' };
+}
+
+/** The three ways in which a server that nobody knows is offered. A row gets the one that fits it by itself. */
+export function addressDescriptors(hub: HubPart): ConnectionDescriptor[] {
+  const both = common(hub);
+  const aliases = ['mcp', 'connector', 'server', 'add by address'];
+  return [
+    {
+      ...{ ...both, id: 'mcp_address', name: 'Add by address', aliases },
+      ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}) },
+    },
+    {
+      ...both,
+      id: 'mcp_address_key',
+      name: 'Add by address, with a key',
+      aliases,
+      signIn: 'key',
+      entries: [],
+    },
+    { ...both, id: 'mcp_address_open', name: 'Add by address, without a sign-in', aliases, signIn: 'none' },
+  ];
+}
+/** A service of our own list, for L36b. */
+export function mcpDescriptor(
+  hub: HubPart,
+  entry: DirectoryEntry,
+  o: { definition: Definition } & Pick<ConnectionDescriptor, 'signIn' | 'group'> &
+    Partial<
+      Pick<ConnectionDescriptor, 'aliases' | 'can' | 'keyPage' | 'removeBy' | 'signInLasts' | 'entries'>
+    >,
+): ConnectionDescriptor {
+  const { definition, ...more } = o;
+  return {
+    ...{ ...common(hub), id: entry.id, name: entry.name },
+    ...(o.signIn === 'oauth' ? { redirect: 'loopback' as const, oauth: () => ({}) } : {}),
+    ...more,
+    config: () =>
+      ({
+        ...{ server: hub.idFor(entry.name), definition, digest: definitionDigest(definition) },
+        entry: knownOf(entry),
+      }) as unknown as JsonObject,
+  };
+}
+
+/** The descriptor of one row, out of nothing but the row, so that it is there whatever our list says today (rule 31). */
+export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor | null {
+  const s = serverOf(a);
+  if (s === null) return null;
+  const { service } = stateOf(a);
+  const d = { ...common(hub), id: service, name: a.label };
+  // Before the owner has signed for the server there is nothing to sign in to.
+  if (!hub.mayAsk(s) && stateOf(a).inForce === 0) return { ...d, signIn: 'none' };
+  const { signIn, definition, asks = [] } = s;
+  if (signIn !== undefined && definition.kind === 'remote')
+    return {
+      ...{ ...d, signIn: 'oauth', redirect: 'loopback', oauth: () => requestOf(s) },
+      ...(signIn.registration === 'dynamic' || definition.oauth?.clientId !== undefined
+        ? {}
+        : { registration: signIn.registration === 'own_app_secret' ? OWN_APP_SECRET.id : OWN_APP.id }),
+    };
+  if (asks.length > 0) return { ...d, signIn: 'key', entries: asks.map(entryOf) };
+  return { ...d, signIn: 'none' };
+}
+function requestOf(s: Server): OAuthRequest {
+  if (s.signIn === undefined || s.definition.kind !== 'remote') return {};
+  const { issuer, resource, scopes, issAdvertised, registration } = s.signIn;
+  const { clientId } = s.definition.oauth ?? {};
+  return {
+    ...{ issuer, resource, scopes, issAdvertised },
+    client:
+      clientId !== undefined
+        ? { kind: 'metadata_document', url: clientId }
+        : { kind: registration === 'dynamic' ? 'dynamic' : 'own_app' },
+  };
+}
+/** `env.NAME` or `headers.Name`, as the bundle keeps it. */
+const entryOf = (name: string): Entry => ({
+  ...{ name, secret: true },
+  label: name.replace(/^(?:env|headers)\./, ''),
+});
+
+const ADDRESSES = LOOPBACK_PORTS.map((port) => `http://127.0.0.1:${String(port)}`).join('\n');
+const ownApp = (id: string, hasSecret: boolean): SetupGuide => ({
+  ...{ id, name: 'Your own app', ownedBy: 'organisation', serves: 'one_account', minutes: 10 },
+  place: 'the developer page of the service',
+  steps: [
+    {
+      ...{ kind: 'copy', value: ADDRESSES },
+      say: 'Make an app on the developer page of the service. It asks where to send you back: give it these addresses.',
+    },
+    {
+      kind: 'enter',
+      entry: 'client_id',
+      secret: false,
+      say: 'Copy the client ID of that app and paste it here.',
+    },
+    ...(hasSecret
+      ? [
+          {
+            ...{ kind: 'enter' as const, entry: 'client_secret', secret: true },
+            say: 'Copy the client secret of that app and paste it here.',
+          },
+        ]
+      : []),
+    { kind: 'check', run: 'registration', say: 'Xinu Bot keeps them for this connection alone.' },
+  ],
+  check: (entered) =>
+    Promise.resolve(
+      /^[\x21-\x7e]{1,512}$/.test(entered['client_id'] ?? '')
+        ? null
+        : 'This is not a client ID. Copy it once more.',
+    ),
+});
+export const OWN_APP = ownApp('mcp_own_app', false);
+export const OWN_APP_SECRET = ownApp('mcp_own_app_secret', true);

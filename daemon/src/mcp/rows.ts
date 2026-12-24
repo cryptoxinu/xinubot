@@ -98,7 +98,12 @@ export const serverById = (r: Reader, accountId: string): Server | null => {
 };
 
 /** The one way in which this lane writes into a row. What the rest of the row says stays. */
-export function changeServer(t: Tx, clock: Clock, accountId: string, p: Partial<ServerConfig>): void {
+export function changeServer(
+  t: Tx,
+  clock: Clock,
+  accountId: string,
+  p: { [K in keyof ServerConfig]?: ServerConfig[K] | undefined },
+): void {
   changeRow(t, clock, accountId, { config: p as unknown as JsonObject });
 }
 

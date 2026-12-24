@@ -72,7 +72,9 @@ function settingOf(r: Reader, name: string): Setting {
   const at = partsOfKey(name);
   const s = at === null ? null : findServer(r, at.server);
   if (at === null || at.tool === null || s === null || !isInForce(r, s)) return 'block';
-  if (at.tool === RESOURCES) return s.tools?.hasResources === true ? 'allow' : 'block';
+  // With its tools the owner signs that what it publishes may be read.
+  if (at.tool === RESOURCES)
+    return s.tools?.hasResources === true && s.toolsBinding !== undefined ? 'allow' : 'block';
   const open = openTool(r, s, at.tool);
   if (open === null) return 'block';
   const { setting = 'allow' } = open.signed;
@@ -130,6 +132,7 @@ function words(r: Reader, { key, value }: ChangedItem): string[] {
   if (at.tool === null)
     return [
       ...(s.definition.kind === 'local' ? localWords(r, s.definition) : remoteWords(s, s.definition)),
+      ...(s.tools?.hasResources === true ? ['It publishes things that a bot can read'] : []),
       ...(s.tools?.leftOut ?? []).map((x) => `Left out: ${x.name}, because ${x.why}`),
     ];
   const tool = s.tools?.list.find((x) => x.name === at.tool);

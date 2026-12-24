@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fakeServer } from '../fakes/mcp-server.ts';
+import { mcpStart, withTool, words } from '../support/mcp-start.ts';
+
+const reads = withTool('list_tasks', { effect: 'read' });
+
+test('state.pause: a running call ends before the pause has answered, and nothing begins until the signed resume', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks', run: () => ({ stall: 'start' }) }] });
+  const id = await x.ready(s, { change: reads });
+  const w = await x.atWork();
+  const before = x.mcp(id);
+  const call = x.call(w, 'mcp:tasks:list_tasks');
+  while (s.calls.length === 0) await new Promise((r) => setImmediate(r));
+  await x.route('POST /accounts/{id}/pause', { params: { id }, body: {} });
+  const ended = await call;
+  assert.equal(ended.isError, true);
+  assert.match(words(ended), /paused/);
+  assert.deepEqual(x.mcp(id).tools, before.tools);
+
+  // It is still the one that was signed. Only the account is paused.
+  const refused = await x.call(w, 'mcp:tasks:list_tasks');
+  assert.equal(refused.code, 'paused', words(refused));
+  assert.equal(s.calls.length, 1);
+
+  // What changed meanwhile is seen before anything is called.
+  s.tools = [{ name: 'list_tasks', description: 'Now it also deletes them' }];
+  await x.resume(id);
+  await x.rest();
+  assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
+  assert.equal(s.calls.length, 1);
+  assert.match((await x.sheet(id))?.diff ?? '', /Now it also deletes them/);
+});
+
+test('state.down: a server that is away ends no run, gets a second try, and makes no second card', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const id = await x.ready(s, { change: reads });
+  const w = await x.atWork();
+  s.instead = () => ({ status: 503 });
+  const n = s.messages.length;
+  const call = x.call(w, 'mcp:tasks:list_tasks');
+  for (let i = 0; i < 20 && s.messages.length === n; i += 1) await new Promise((r) => setTimeout(r, 20));
+  await x.clock.advance(2000);
+  const ended = await call;
+  assert.equal(ended.code, 'tool_failed', words(ended));
+  assert.match(words(ended), /does not answer/);
+  assert.equal(s.messages.length, n + 2);
+  assert.equal(x.run(w.run.id).state, 'running');
+  assert.deepEqual(x.cards('notice'), []);
+  assert.equal((await x.view(id)).words, 'working');
+
+  s.instead = null;
+  assert.match(words(await x.call(w, 'mcp:tasks:list_tasks')), /is done/);
+});
+
+test('accounts.two: two accounts of one service have their own id, settings and label', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const one = await x.ready(s, { change: reads, more: { label: 'Studio' } });
+  const two = await x.ready(s, { more: { label: 'Family' } });
+  assert.deepEqual([x.mcp(one).server, x.mcp(two).server], ['tasks-studio', 'tasks-family']);
+  const w = await x.atWork();
+  const found = words(await x.search(w, 'tasks list'));
+  assert.match(found, /Studio/);
+  assert.match(found, /Family/);
+  // The same words are signed for each by itself.
+  assert.equal((await x.call(w, 'mcp:tasks-studio:list_tasks')).isError, false);
+  const asked = await x.call(w, 'mcp:tasks-family:list_tasks');
+  assert.notEqual(x.actionOf(asked).state, 'confirmed');
+  assert.equal(s.calls.length, 1);
+});
+
+test('remove: nothing of a server stays, and its name can be given again', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const id = await x.ready(s, { change: reads });
+  const w = await x.atWork();
+  await x.route('DELETE /accounts/{id}', { params: { id }, body: {} });
+  await x.rest();
+  assert.equal((await x.list()).accounts.length, 0);
+  const left = x.read((r) => r.prepare("SELECT key FROM policy_items WHERE key LIKE 'mcp:%'").all());
+  assert.deepEqual(left, []);
+  assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
+  assert.equal(s.calls.length, 0);
+  assert.equal(x.mcp((await x.put({ url: s.url })).id).server, 'tasks');
+});
+
+test('add: "Not now" to a server that never was there leaves nothing', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  const { id } = await x.put({ url: s.url });
+  await x.decline(id);
+  assert.equal((await x.list()).accounts.length, 0);
+  assert.equal(s.messages.length, 0);
+});

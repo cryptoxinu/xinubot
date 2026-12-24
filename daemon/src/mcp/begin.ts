@@ -1,0 +1,147 @@
+import { join } from 'node:path';
+import type { Json, JsonObject } from '@xinu/proto';
+import type { Begun } from '../connections/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { PolicyChanges } from '../policy/changes.ts';
+import { settingKeysOf } from '../policy/index.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { Folders } from '../tools/paths/folders.ts';
+import type { Http } from '../web/http.ts';
+import { type Place, checkPlace, definitionDigest, readConfig, slugOf } from './config.ts';
+import { type SignInFacts, discover } from './discovery.ts';
+import type { PinnedCopies } from './pinned-copy.ts';
+import { connectionReason } from './reach.ts';
+import { type Server, type ServerConfig, findServer, keyOf, serverById } from './rows.ts';
+
+const MAX_LABEL = 60;
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The ids of servers: made of what the owner calls each, never the id of something else, and never changed. */
+export class ServerIds {
+  readonly #store: () => Store;
+  /** Of servers that are being looked at and have no row yet. */
+  readonly #begun = new Set<string>();
+
+  constructor(store: () => Store) {
+    this.#store = store;
+  }
+  isTaken(r: Reader, id: string): boolean {
+    const key = keyOf(id);
+    return (
+      findServer(r, id) !== null ||
+      settingKeysOf(r, key).length > 0 ||
+      settingKeysOf(r, `extension:${id}`).length > 0 ||
+      // A bot that was given the one of before would have this one as well.
+      itemsInForce(r, 'bot_permission').some(
+        (i) =>
+          Array.isArray(i.value) &&
+          i.value.some((x) => x === key || (typeof x === 'string' && x.startsWith(`${key}:`))),
+      )
+    );
+  }
+  isBegun(id: string): boolean {
+    return this.#begun.has(id);
+  }
+  free(...names: string[]): string {
+    const slug = slugOf(...names);
+    return this.#store().readTx((r) => {
+      for (let n = 1; ; n += 1) {
+        const end = n === 1 ? '' : `-${String(n)}`;
+        const id = `${slug.slice(0, 64 - end.length).replace(/-+$/, '')}${end}`;
+        if (!this.#begun.has(id) && !this.isTaken(r, id)) return id;
+      }
+    });
+  }
+  /** Nobody else gets it until the end of this is called. */
+  hold(id: string): () => void {
+    this.#begun.add(id);
+    return () => void this.#begun.delete(id);
+  }
+}
+
+export interface Beginning {
+  store: () => Store;
+  ids: ServerIds;
+  http: Http;
+  copies: PinnedCopies;
+  folders: () => Folders;
+  changes: () => Pick<PolicyChanges, 'offer' | 'offered'>;
+  /** Whether this text looks like a secret, whatever it is called. */
+  isSecret: (value: string) => boolean;
+  /** Offers the first sheet of a server, in the transaction that makes its row. */
+  settle: (t: Tx, s: Server) => void;
+}
+
+/**
+ * What the owner has pasted, as a row that is about to be. A folder is copied and nothing in it runs; of an address only
+ * the published metadata is read, without a token. The first sheet is offered together with the row.
+ */
+export async function begin(
+  p: Beginning,
+  given: Json,
+  q: { space: string; label?: string },
+  signal: AbortSignal,
+): Promise<Begun> {
+  if (!isObject(given)) throw new XinuError('invalid_argument', 'this is no configuration of a server');
+  const { folder, ...config } = given;
+  const place = folder === undefined ? undefined : checkPlace(folder);
+  const read = readConfig(config, {
+    isSecret: p.isSecret,
+    ...(place === undefined ? {} : { folder: place }),
+  });
+  const [server] = read;
+  if (server === undefined || read.length > 1)
+    throw new XinuError('invalid_argument', 'servers are added one at a time', { field: 'definition' });
+  const { name, definition, asks } = server;
+  const label = (q.label ?? name).slice(0, MAX_LABEL);
+  const id = p.ids.free(name, ...(q.label === undefined ? [] : [q.label]));
+  const release = p.ids.hold(id);
+  const undo = async (): Promise<void> => {
+    await p.copies.remove(id);
+    release();
+  };
+  try {
+    let digest = definitionDigest(definition);
+    let signIn: SignInFacts | null = null;
+    if (definition.kind === 'local') {
+      await p.copies.claim(id);
+      ({ digest } = await p.copies.copy(pathOf(p.folders(), definition.folder, q.space), id, definition));
+    } else if (asks.length === 0) signIn = await discover(definition, { http: p.http, server: id, signal });
+    const row: ServerConfig = {
+      ...{ server: id, definition, digest },
+      ...(signIn === null ? {} : { signIn }),
+      ...(asks.length === 0 ? {} : { asks }),
+    };
+    return {
+      service: signIn !== null ? 'mcp_address' : asks.length > 0 ? 'mcp_address_key' : 'mcp_address_open',
+      label,
+      config: row as unknown as JsonObject,
+      made(t, a) {
+        // Its own row has the id by now, and nobody else may.
+        const all = t
+          .prepare(
+            "SELECT count(*) AS n FROM accounts WHERE kind = 'mcp' AND json_extract(config, '$.server') = ?",
+          )
+          .get([id]);
+        const s = serverById(t, a.id);
+        if (Number(all?.['n']) !== 1 || s === null || settingKeysOf(t, keyOf(id)).length > 0)
+          throw new XinuError('conflict', 'this name was given away meanwhile. Try again');
+        p.settle(t, s);
+        release();
+      },
+      undo,
+    };
+  } catch (e) {
+    await undo();
+    throw connectionReason(e) ?? e;
+  }
+}
+/** The real folder behind a place that the owner has opened in this space. */
+function pathOf(folders: Folders, { folderId, relPath }: Place, space: string): string {
+  const folder = folders.list(space).find((f) => f.id === folderId);
+  if (folder === undefined)
+    throw new XinuError('not_found', 'this folder is not open in this space', { field: 'folder' });
+  return join(folder.path, relPath);
+}
