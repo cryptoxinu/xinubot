@@ -674,6 +674,26 @@ private struct OfferCase {
     #expect(c.host.state.now.devices.isEmpty)
   }
 
+  /// The no of the new device can overtake the answer that names the attempt.
+  @Test func aCancelBeforeTheOfferHasItsNameOpensNoWindow() async throws {
+    let c = try OfferCase()
+    let (offers, id, own) = (c.host.service.offers, c.app.id, try c.host.ownPub)
+    let (clock, digits) = (
+      c.host.clock, sixDigits(daemonPub: own, signPub: c.app.signPub)!
+    )
+    c.host.daemon.on(.daemonPairingOffer) { _ in
+      await offers.cancelled("another")
+      await offers.cancelled("offer-1")
+      return try jsonValue(
+        PairingOpened(
+          pairingId: "offer-1", deviceId: id, daemonPub: own, sixDigits: digits,
+          expiresAt: clock.millis() + 120_000))
+    }
+    #expect(await c.take(try c.offer()) == .refused)
+    #expect(c.questions == 0)
+    #expect(c.host.state.now.devices.isEmpty)
+  }
+
   /// Once the daemon has written the device, both hold it, whatever happens to the one who waits.
   @Test func whatTheDaemonHasWrittenIsWrittenHere() async throws {
     let c = try OfferCase()

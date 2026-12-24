@@ -2948,6 +2948,39 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
+/** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. */
+export interface PolicyRule {
+  kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission";
+  key: string;
+  value: Json;
+  signed: OwnerSigned;
+  diff?: string;
+  action?: ActionContent;
+}
+
+/** current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here. */
+export interface PolicyVerdict {
+  verdict: "current" | "old" | "refused";
+}
+
+/** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body. */
+export interface KnownRule {
+  kind: string;
+  key: string;
+  epoch: number;
+  revision: number;
+  digest: string;
+  removed: boolean;
+}
+
+/** What Xinu Host remembers outside the reach of the daemon: the rules in force, and the grants, keys and devices that have ended. */
+export interface PolicyKnown {
+  rules: KnownRule[];
+  grants: string[];
+  keys: string[];
+  devices: string[];
+}
+
 export interface CredentialEntry {
   accountId: AccountId;
   fields: string[];
@@ -3745,6 +3778,8 @@ export interface HelperParams {
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
   "system.device_enrol": DeviceEnrolParams;
+  "system.policy_known": Nothing;
+  "system.policy_seen": PolicyRule;
   "cred.account_list": Nothing;
   "cred.release_for_fill": SignedParams;
   "cred.otp_latest": CodeParams;
@@ -3824,6 +3859,8 @@ export interface HelperResults {
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;
   "system.device_enrol": StoredResult;
+  "system.policy_known": PolicyKnown;
+  "system.policy_seen": PolicyVerdict;
   "cred.account_list": CredentialList;
   "cred.release_for_fill": FillResult;
   "cred.otp_latest": CodeResult;

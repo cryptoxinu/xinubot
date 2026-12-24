@@ -24,6 +24,8 @@ public actor OfferDesk {
     let answer: Task<String?, Never>
     /// The daemon's name for it, once it has one.
     var pairingId: PairingId?
+    /// What the daemon ended before it had answered with that name.
+    var ended: Set<PairingId> = []
   }
   private var asking: Asking?
   /// Offers seen, by id, until they would be too old in any case.
@@ -72,7 +74,12 @@ public actor OfferDesk {
 
   /// The daemon has ended this one, so its question closes.
   func cancelled(_ id: PairingId) async {
-    guard let asking, asking.pairingId == id else { return }
+    guard let asking else { return }
+    guard let own = asking.pairingId else {
+      self.asking?.ended.insert(id)
+      return
+    }
+    guard own == id else { return }
     asking.answer.cancel()
     _ = await asking.answer.value
   }
@@ -85,6 +92,7 @@ public actor OfferDesk {
       let opened: PairingOpened = try? await daemon.call(
         .daemonPairingOffer, PairingOfferParams(offer: offer))
     else { return nil }
+    if asking?.ended.contains(opened.pairingId) == true { return nil }
     asking?.pairingId = opened.pairingId
     return await agree(offer, secret, opened, daemon)
   }

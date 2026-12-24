@@ -31,6 +31,16 @@ public struct HelperState: Codable, Sendable, Equatable {
     public var followed = false
   }
 
+  public struct SignedRule: Codable, Sendable, Equatable {
+    public var epoch: Int
+    public var revision: Int
+    /// The digest of the signed body.
+    public var digest: String
+    public var removed: Bool
+    /// The bodies without a version that were in force here, with their end, so that none of them comes back.
+    public var begun: [String: Int]?
+  }
+
   public var epoch: Int?
   public var devices: [String: Device] = [:]
   /// By key id. A record is never removed once the key was active, so no id comes back.
@@ -47,6 +57,9 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// The version of the app under which each permission was last seen to be there.
   public var lastGood: [String: String] = [:]
   public var bootTime: Int?
+
+  /// The newest that the owner signed for each rule of the policy, by its kind and key.
+  public var policyRules: [String: SignedRule]?
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?

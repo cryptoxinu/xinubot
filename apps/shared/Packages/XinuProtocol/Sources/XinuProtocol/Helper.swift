@@ -476,6 +476,128 @@ public struct DeviceEnrolParams: Codable, Sendable, Equatable {
   }
 }
 
+/// A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval.
+public struct PolicyRule: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var key: String
+  public var value: JSONValue
+  public var signed: OwnerSigned
+  public var diff: String?
+  public var action: ActionContent?
+
+  public init(kind: Kind, key: String, value: JSONValue, signed: OwnerSigned, diff: String? = nil, action: ActionContent? = nil) {
+    self.kind = kind
+    self.key = key
+    self.value = value
+    self.signed = signed
+    self.diff = diff
+    self.action = action
+  }
+
+  public enum Kind: OpenEnum {
+    case thingSetting
+    case textRule
+    case limit
+    case providerEntry
+    case botPermission
+    case unknown(String)
+
+    public static let known: [Self] = [.thingSetting, .textRule, .limit, .providerEntry, .botPermission]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "thing_setting": self = .thingSetting
+      case "text_rule": self = .textRule
+      case "limit": self = .limit
+      case "provider_entry": self = .providerEntry
+      case "bot_permission": self = .botPermission
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .thingSetting: "thing_setting"
+      case .textRule: "text_rule"
+      case .limit: "limit"
+      case .providerEntry: "provider_entry"
+      case .botPermission: "bot_permission"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here.
+public struct PolicyVerdict: Codable, Sendable, Equatable {
+  public var verdict: Verdict
+
+  public init(verdict: Verdict) {
+    self.verdict = verdict
+  }
+
+  public enum Verdict: OpenEnum {
+    case current
+    case old
+    case refused
+    case unknown(String)
+
+    public static let known: [Self] = [.current, .old, .refused]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "current": self = .current
+      case "old": self = .old
+      case "refused": self = .refused
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .current: "current"
+      case .old: "old"
+      case .refused: "refused"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body.
+public struct KnownRule: Codable, Sendable, Equatable {
+  public var kind: String
+  public var key: String
+  public var epoch: Int
+  public var revision: Int
+  public var digest: String
+  public var removed: Bool
+
+  public init(kind: String, key: String, epoch: Int, revision: Int, digest: String, removed: Bool) {
+    self.kind = kind
+    self.key = key
+    self.epoch = epoch
+    self.revision = revision
+    self.digest = digest
+    self.removed = removed
+  }
+}
+
+/// What Xinu Host remembers outside the reach of the daemon: the rules in force, and the grants, keys and devices that have ended.
+public struct PolicyKnown: Codable, Sendable, Equatable {
+  public var rules: [KnownRule]
+  public var grants: [String]
+  public var keys: [String]
+  public var devices: [String]
+
+  public init(rules: [KnownRule], grants: [String], keys: [String], devices: [String]) {
+    self.rules = rules
+    self.grants = grants
+    self.keys = keys
+    self.devices = devices
+  }
+}
+
 public struct CredentialEntry: Codable, Sendable, Equatable {
   public var accountId: AccountId
   public var fields: [String]
@@ -1727,6 +1849,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"
   case systemDeviceEnrol = "system.device_enrol"
+  case systemPolicyKnown = "system.policy_known"
+  case systemPolicySeen = "system.policy_seen"
   case credAccountList = "cred.account_list"
   case credReleaseForFill = "cred.release_for_fill"
   case credOtpLatest = "cred.otp_latest"
