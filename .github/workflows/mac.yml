@@ -118,6 +118,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm --filter @xinu/daemon test
+      - run: pnpm test:area isolation-long
 
   mac:
     if: always()
