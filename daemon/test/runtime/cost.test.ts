@@ -40,9 +40,10 @@ const sizeOf = (p: Pick<Prefix, 'tools' | 'system'>): number => toolTokens(p.too
 
 async function lab(t: TestContext, shape: Shape, more: ScriptEvent[] = []) {
   let n = 0;
-  const sizes = shape.requests.slice(1).map((r) => r.adds);
+  /** What each call of the tool will bring, in the order of the script. */
+  const sizes: number[] = [];
   const look = fakeTool('look', {
-    read: { does: () => words(text(sizes[n++ % sizes.length] ?? 0, `page${n}`)) },
+    read: { does: () => words(text(sizes.shift() ?? assert.fail('no such call'), `page${++n}`)) },
   });
   let fill = 0;
   const x = await loopLab(t, [], {
@@ -73,16 +74,17 @@ async function lab(t: TestContext, shape: Shape, more: ScriptEvent[] = []) {
   await x.ask(first, 'measure');
   fill = shape.prefix - sizeOf((await x.context(first)).session.prefix) + AROUND;
 
-  const turn = (): Turn[] =>
-    shape.requests.map(({ writes }, i) => {
-      if (i === shape.requests.length - 1) return says(text(writes, 'answer'), more);
+  const turn = (requests: Shape['requests']): Turn[] =>
+    requests.map(({ writes }, i) => {
+      if (i === requests.length - 1) return says(text(writes, 'answer'), more);
       const call = calls({ name: 'look', args: { op: 'read', text: text(writes, 'because') } });
       return { events: [...more, ...call.events] };
     });
   let asked = 0;
-  const ask = async (thread: string): Promise<string> => {
-    x.script.add(...turn());
-    const run = await x.ask(thread, text(shape.requests[0]?.adds ?? 0, `ask${++asked}`));
+  const ask = async (thread: string, requests = shape.requests): Promise<string> => {
+    x.script.add(...turn(requests));
+    sizes.push(...requests.slice(1).map((r) => r.adds));
+    const run = await x.ask(thread, text(requests[0]?.adds ?? 0, `ask${++asked}`));
     assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
     x.script.check();
     return run;
@@ -96,7 +98,7 @@ async function lab(t: TestContext, shape: Shape, more: ScriptEvent[] = []) {
     }
     return runs;
   };
-  return { x, burst };
+  return { x, ask, burst };
 }
 const NOTHING = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
@@ -162,8 +164,9 @@ test('cache.share_on_fake: a provider that does not count is reported as unknown
   assert.equal(cacheShare([]), 'unknown');
 });
 
-test('cost.chat_share: the chat of the normal day', async (t) => {
-  const { x, burst } = await lab(t, day);
+/** The chat of the normal day, and after some of its sessions one turn more. */
+async function playDay(t: TestContext, more?: { sessions: string[]; requests: Shape['requests'] }) {
+  const { x, ask, burst } = await lab(t, day);
   const threads = new Map<string, string>();
   for (const { thread } of day.sessions) if (!threads.has(thread)) threads.set(thread, x.thread());
   // The day before, so that every session of the day opens with a digest and two exchanges.
@@ -176,20 +179,49 @@ test('cost.chat_share: the chat of the normal day', async (t) => {
   const midnight = x.clock.now();
   for (const { at: time, thread, bursts } of day.sessions) {
     await x.clock.advance(Math.max(0, midnight + at(time) - x.clock.now()));
+    const id = threads.get(thread) ?? assert.fail(thread);
     for (const [i, turns] of bursts.entries()) {
       if (i > 0) await x.clock.advance(20 * MINUTE - 2 * 40_000);
-      await burst(threads.get(thread) ?? '', turns);
+      await burst(id, turns);
+    }
+    if (more?.sessions.includes(time) === true) {
+      await x.clock.advance(40_000);
+      await ask(id, more.requests);
     }
   }
-  const used = rows(x, midnight);
+  const sessions = [...threads.values()].flatMap((id) => x.sessions(id));
+  return { used: rows(x, midnight), sessions, midnight };
+}
+
+test('cost.chat_share, cost.day_plus: the chat of the normal day, and what two edits of a workbook add to it', async (t) => {
+  const { used, sessions, midnight } = await playDay(t);
   const cost = dollars(used);
   const share = cacheShare(used);
   console.log(`the chat of a normal day: $${cost.toFixed(2)}, cache share ${String(share).slice(0, 4)}`);
   sayMetric(t, 'cost.day_chat', cost);
   assert.equal(new Set(used.map((u) => u.runId)).size, 40);
   assert.equal(used.length, 120);
-  const sessions = [...threads.values()].flatMap((id) => x.sessions(id));
   assert.equal(sessions.filter((s) => Number(s['started_at']) >= midnight).length, 10);
   assert.ok(sessions.every((s) => s['reason'] !== 'compaction'));
   assert.ok(cost <= 2, String(cost));
+
+  const { requests, short, long } = day.edits;
+  const editsIn = async (at: string[]) => {
+    const plus = await playDay(t, { sessions: at, requests });
+    const compacted = plus.sessions.filter((s) => s['reason'] === 'compaction').length;
+    const each = (dollars(plus.used) - cost) / at.length;
+    return { each, more: plus.used.length - used.length, compacted };
+  };
+  const inShort = await editsIn(short);
+  const inLong = await editsIn(long);
+  console.log(`an edit adds $${inShort.each.toFixed(3)}, in a long session $${inLong.each.toFixed(3)}`);
+  sayMetric(t, 'cost.day_plus.edit', inShort.each, short.length);
+  sayMetric(t, 'cost.day_plus.edit_long', inLong.each, long.length);
+  assert.deepEqual([inShort.more, inShort.compacted], [short.length * requests.length, 0]);
+  assert.ok(inShort.each > 0 && inShort.each <= 0.05, String(inShort.each));
+  assert.equal(
+    inLong.compacted,
+    long.length,
+    'the next turn of such a session is dear, whatever it is about',
+  );
 });
