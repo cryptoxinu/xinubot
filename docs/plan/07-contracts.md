@@ -419,7 +419,7 @@ frame, without actions; that is never an error (entry 347).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `undo_all`, `keep`, `raise`, `open` | engine | those listed; `ack` always. The notice `files_changed` keeps `undo` and `undo_all` after its "OK", for as long as the versions are kept, and it counts in no badge (L42a) |
-| `model_picker` | `role` (talk, write_out, background, vision), `scope` (the place that is chosen for), `title`, `current` (which model answers now, and why), `options[]` (`{ref, label}`, only what the space may use), `actions[]` from `set` and `change_for_everyone`, `change?` (a change for everyone that waits for a yes: `id`, `digest`, `lines[]`, one for each bot) | engine | `{action: 'set', ref}`; `{action: 'change_for_everyone', ref}`, which shows the change on the same card; `{action: 'change_for_everyone'}` on a card with `change`, the yes. The owner can also say it in the talk (L40, R-148) |
+| `model_picker` | `role` (talk, write_out, background, vision), `scope` (the place that is chosen for), `title`, `current` (which model answers now, and why), `options[]` (`{ref, label}`, only what the space may use), `actions[]` from `set` and `change_for_everyone`, `wish?` (the one of the options that the owner has named, marked), `change?` (a change for everyone that waits for a yes: `id`, `digest`, `lines[]`, one for each bot) | engine; for a bot through `send_card.model`, which gives only the wish and no text of the card | `{action: 'set', ref}`; `{action: 'change_for_everyone', ref}`, which shows the change on the same card; `{action: 'change_for_everyone'}` on a card with `change`, the yes. The owner can also say it in the talk (L40, R-148) |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -445,7 +445,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | Tool | Load | Effect of each operation | Labels | Lane |
 |---|---|---|---|---|
 | `ask_owner` | A | internal_write: `ask` | none | L07 |
-| `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest` | none | L07 |
+| `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest`, `model` | none | L07; `model` L40 |
 | `draft_message` | A | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |

@@ -466,6 +466,10 @@
         "current": { "type": "string" },
         "options": { "type": "array", "items": { "$ref": "#/$defs/PickerOption" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/ModelPickerAction" } },
+        "wish": {
+          "description": "The one of the options that the owner has named, shown as chosen. Nothing holds before their tap.",
+          "$ref": "#/$defs/ModelRef"
+        },
         "change": { "$ref": "#/$defs/ModelPickerChange" }
       }
     }
