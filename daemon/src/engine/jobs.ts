@@ -101,6 +101,11 @@ export class SystemJobs {
         failed = true;
         e.log.error('engine.job', error, { job: name });
       }
+      const last = e.store.readTx((r) =>
+        r.prepare('SELECT last_result, failure_count FROM system_jobs WHERE name = ?').get([name]),
+      );
+      // A job of every minute that ends as it did before would write the same row all day, with nobody there.
+      if (!failed && last?.['last_result'] === 'done' && last['failure_count'] === 0) return;
       e.store.tx((t) => {
         t.prepare(
           `UPDATE system_jobs SET last_result = ?, failure_count = CASE WHEN ? THEN failure_count + 1 ELSE 0 END

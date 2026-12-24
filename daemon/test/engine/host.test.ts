@@ -211,6 +211,14 @@ test('jobs.registry', async (t) => {
     ['job.five', 'ok'],
   ]);
 
+  // Its due time is the one thing that it has to write; the end that it had before is there already.
+  const changes = (): number =>
+    Number(x.f.store?.readTx((r) => r.prepare('SELECT total_changes() AS n').get([]))?.['n']);
+  const [written, times] = [changes(), ran.length];
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual([changes() - written, ran.length - times], [1, 1]);
+
   const zone = 'Europe/Berlin';
   const at = (s: string): number => Temporal.PlainDateTime.from(s).toZonedDateTime(zone).epochMilliseconds;
   const due = (schedule: string, now: string): string =>
