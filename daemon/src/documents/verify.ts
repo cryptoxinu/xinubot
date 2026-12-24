@@ -251,7 +251,9 @@ export async function verifyBook(o: {
     const now = after[i] ?? p;
     const cell = now.grid.find(now.row, now.column);
     const value = now.holds?.value(cell) ?? now.grid.value(cell);
-    if (!isAsked(value, p.cell.value, isText))
+    // In a text file the letters are the value, whatever a column of them is taken for.
+    const isWritten = isText && typeof p.cell.value === 'string' && now.grid.textOf(cell) === p.cell.value;
+    if (!isWritten && !isAsked(value, p.cell.value, isText))
       throw failed(`${p.cell.sheet}!${p.cell.ref} does not read back as it was asked for`);
     return { ...lineOf(p.grid, p.row, p.column, p.table), after: short(now.grid.shown(cell), 200) };
   });

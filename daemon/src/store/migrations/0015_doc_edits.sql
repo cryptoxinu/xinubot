@@ -20,7 +20,7 @@ CREATE TABLE doc_edits (
   -- The bytes before, of a file in a workspace. Those of a folder of the owner lie with `kept_files`.
   earlier TEXT,
   undone_by TEXT,
-  -- After it nothing is left to undo, and of the row only the digests stay.
+  -- After it nothing is left to undo, and of the row only ids, digests and days stay: `path` is empty then.
   not_after INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 ) STRICT;

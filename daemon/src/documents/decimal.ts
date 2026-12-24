@@ -37,6 +37,7 @@ export const add = (a: Decimal, b: Decimal): Decimal =>
       ? { c: a.c + b.c * ten(a.e - b.e), e: a.e }
       : { c: a.c * ten(b.e - a.e) + b.c, e: b.e };
 
+export const multiply = (a: Decimal, b: Decimal): Decimal => ({ c: a.c * b.c, e: a.e + b.e });
 export const negate = (a: Decimal): Decimal => ({ c: -a.c, e: a.e });
 export const magnitude = (a: Decimal): Decimal => (a.c < 0n ? negate(a) : a);
 
@@ -60,6 +61,10 @@ export function toDigits(a: Decimal, digits: number): Decimal {
   const c = divided(a.c, ten(over));
   return a.e >= over ? { c, e: a.e - over } : { c: c * ten(over - a.e), e: 0 };
 }
+
+/** To so many places behind the point at most, half away from zero. */
+export const toPlaces = (a: Decimal, places: number): Decimal =>
+  a.e <= places ? a : { c: divided(a.c, ten(a.e - places)), e: places };
 
 /** Exact where it ends, else with 20 digits that count. */
 export function average(sum: Decimal, count: number): Decimal {

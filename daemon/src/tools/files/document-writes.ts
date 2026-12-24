@@ -79,6 +79,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       ? []
       : ['', 'Addresses in it:', ...addresses.slice(0, 50).map((x) => `- ${shownAs(x)}`)]),
     ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
+    ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
     ...list('stale', 'Typed numbers that may not fit any more:'),
     ...list('notes', 'Note:'),
     ...(kind === 'in_place'
@@ -130,9 +131,12 @@ const cellText = (v: NewCell): string => {
 
 export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Promise<ToolResult> =>
   provably(ctx, async () => {
-    const { answer, path, tag, labels, origin } = await editor.run(ask, ctx);
+    const { answer, path, tag, labels, origin, isSeen } = await editor.run(ask, ctx);
     return {
       ...{ origin, labels, content: facts(answer) },
-      receipt: { level: 'read_back', at: ctx.clock.now(), ref: { path, sha256: tag } },
+      receipt: {
+        ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
+        ref: { path, sha256: tag },
+      },
     };
   });

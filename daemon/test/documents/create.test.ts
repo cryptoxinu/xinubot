@@ -201,7 +201,7 @@ describe('create.offline', () => {
 
 describe('values.untrusted', () => {
   const sheets = [
-    { name: 'A', columns: [{ name: 'a' }], rows: [['=cmd|"/c calc"!A1'], ['+1'], ['@x'], ['-2']] },
+    { name: 'A', columns: [{ name: 'a' }], rows: [['=cmd|"/c calc"!A1'], ['+a1'], ['@x'], ['-b2']] },
   ];
 
   it('text of a page that starts like a formula is text in a workbook, and closed off in a CSV file', async () => {

@@ -688,14 +688,21 @@ export function* files(
         changes: [set('A1', n(6))],
         derived: { 'Data!B1': '?', 'Data!C1': '?', 'Data!E1': 12 },
       },
-      { edit: 'text', changes: [set('D1', 'other')], derived: {} },
+      // Nobody can say what such a function reads, so it hangs on every cell.
+      { edit: 'text', changes: [set('D1', 'other')], derived: { 'Data!B1': '?', 'Data!C1': '?' } },
     ],
     'fixed',
   );
   yield one(
     'unknown-elsewhere.xlsx',
     unknown(true),
-    [{ edit: 'number', changes: [set('A1', n(6))], derived: { 'Data!E1': 12 } }],
+    [
+      {
+        edit: 'number',
+        changes: [set('A1', n(6))],
+        derived: { 'Data!B1': '?', 'Data!C1': '?', 'Data!E1': 12 },
+      },
+    ],
     'extra',
   );
 

@@ -8,7 +8,7 @@ import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { sha256 } from '../tools/files/hash.ts';
-import { saysKept } from '../tools/files/kept.ts';
+import { type Seen, saysKept } from '../tools/files/kept.ts';
 import { type FileParts, isFree, joined, nameOf, writable } from '../tools/files/parts.ts';
 import { mayStayUnasked } from '../tools/files/unasked-document.ts';
 import { isDigest } from '../tools/files/read.ts';
@@ -73,6 +73,8 @@ export interface Edited {
   tag: string;
   labels: Labels;
   origin: Origin;
+  /** Whether the new bytes were read at their place afterwards. */
+  isSeen: boolean;
 }
 
 /**
@@ -106,6 +108,11 @@ const NOT_CHECKED =
   'edited workbooks have not been checked by hand in Excel and Numbers yet, so the change is in a copy and the file itself stays as it is';
 /** Plans that wait for their run, so that a file is not worked out twice within one call. */
 const MOST_PLANS = 2;
+/** Bytes of all plans that wait. A larger one is worked out again when it runs. */
+const MOST_WAITING = 64 * 1024 * 1024;
+const sizeOf = ({ next, old }: Plan): number => next.length + (old?.data.length ?? 0);
+const UNSEEN =
+  'it was written, but the file could not be read again afterwards, so nobody has seen that it is whole';
 
 type Written = Omit<Worked, 'made'> & { made: Buffer; tag: string };
 /** What becomes of a file once it is known, without the place that it goes to. */
@@ -147,7 +154,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if ('to' in ask) return zoneOf(ask.to) !== 'workspace';
     if (ask.op === 'undo') {
       const row = this.#p.journal.read(ask.editId, ctx.threadId);
-      return row !== null && zoneOf(row.path) === 'folder_write';
+      return row !== null && row.path !== '' && zoneOf(row.path) === 'folder_write';
     }
     // What lies in a folder that is open for reading alone comes into the workspace as a copy.
     return zoneOf(ask.path) !== 'workspace' && zoneOf(ask.path) !== 'folder_read';
@@ -156,8 +163,14 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   async plan(ask: EditAsk, ctx: ToolContext): Promise<Plan> {
     const key = this.#keyOf(ask, ctx);
     const plan = await this.#make(ask, ctx).catch(told);
+    this.#plans.delete(key);
     this.#plans.set(key, plan);
-    for (const old of [...this.#plans.keys()].slice(0, -MOST_PLANS)) this.#plans.delete(old);
+    // The newest that fit stay.
+    let size = 0;
+    [...this.#plans].reverse().forEach(([k, waiting], i) => {
+      size += sizeOf(waiting);
+      if (i >= MOST_PLANS || size > MOST_WAITING) this.#plans.delete(k);
+    });
     return plan;
   }
 
@@ -250,13 +263,13 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       )
     )
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
-    const { notUpdated, asText, diff, counts, stale, notFound, left, fields, notes } = done.answer;
+    const { diff, counts, stale, notUpdated, sends, asText, notFound, left, fields, notes } = done.answer;
     const lines = linesOf(diff ?? fields);
     const draft: Draft = {
       ...{ next: done.made, tag: done.tag, beforeTag, lines },
       labels: joined([context, ...known.map((k) => k.labels)]),
       origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
-      told: filled({ counts, notUpdated, stale, asText, notFound, left, notes }),
+      told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes }),
       ownFlag:
         (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) ||
         this.#p.journal.isOurFlag(beforeTag),
@@ -298,6 +311,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const { journal } = this.#p;
     const row = journal.read(editId, ctx.threadId);
     if (row === null) throw new XinuError('not_found', 'there is no such edit in this conversation');
+    if (row.path === '') throw notKept();
     if (row.kind !== 'in_place')
       throw new XinuError(
         'invalid_argument',
@@ -347,7 +361,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
     }
-    throw new XinuError('not_found', 'the version before this edit is not kept any more');
+    throw notKept();
   }
 
   async #placed(
@@ -360,7 +374,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
 
   async #judge(
-    plan: Pick<Plan, 'at' | 'old' | 'next' | 'labels'>,
+    plan: Pick<Plan, 'at' | 'old' | 'next' | 'labels' | 'told'>,
     ask: EditAsk,
     ctx: ToolContext,
   ): Promise<Pick<Plan, 'keeps' | 'isUnasked' | 'labels'>> {
@@ -368,7 +382,11 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const labels = joined([plan.labels, p.labels(ctx.threadId)]);
     if (plan.at.zone !== 'folder_write') return { keeps: true, isUnasked: false, labels };
     const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
-    const isUnasked = keeps && (await mayStayUnasked(p, { ...plan, labels, texts: textsIn(ask) }, ctx));
+    // The new values would go to a service as soon as somebody opens the file.
+    const isUnasked =
+      keeps &&
+      plan.told['sends'] === undefined &&
+      (await mayStayUnasked(p, { ...plan, labels, texts: textsIn(ask) }, ctx));
     return { keeps, isUnasked, labels };
   }
 
@@ -440,6 +458,20 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     ).name;
     const kind = extname(name);
     const stem = firstBytes(basename(name, kind), 180);
+    // The owner has allowed one name. It stays, also when the day is another one by now.
+    const allowed = ctx.approved?.target['path'];
+    if (typeof allowed === 'string') {
+      const [head, tail] = [`${stem} (${word} `, `)${kind}`];
+      const named = basename(allowed);
+      const isOne =
+        named.startsWith(head) &&
+        named.endsWith(tail) &&
+        /^\d{4}-\d\d-\d\d(?: \d+)?$/.test(named.slice(head.length, -tail.length));
+      if (isOne && !isThere(allowed)) {
+        const copy = writable(p, isBeside ? join(dirname(at.real), named) : named, ctx.runId);
+        if (copy.real === allowed) return copy;
+      }
+    }
     for (let n = 1; ; n++) {
       const file = `${stem} (${word} ${day}${n === 1 ? '' : ` ${n}`})${kind}`;
       const copy = writable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId);
@@ -491,8 +523,9 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     FAULT: await faultAt('doc_after_row');
     let state: Exclude<EditState, 'staged' | 'undone'> = 'settled';
     let { at, why } = plan;
+    let seen: Seen = 'unseen';
     try {
-      const seen = await this.#put(plan, at, ctx);
+      seen = await this.#put(plan, at, ctx);
       FAULT: await faultAt('doc_written');
       if (seen === 'crossed') {
         state = 'overwritten';
@@ -516,15 +549,19 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         );
         journal.turnsToCopy(id, at.real);
         FAULT: await faultAt('doc_to_copy');
-        await this.#put({ ...plan, old: null }, at, ctx);
+        seen = await this.#put({ ...plan, old: null }, at, ctx);
       } catch (e) {
         await journal.settle(id, digestAt);
         throw e;
       }
     }
     FAULT: await faultAt('doc_before_end');
-    journal.end(id, state);
-    if (plan.undoes !== undefined && state === 'settled') journal.undone(plan.undoes, id);
+    const isSeen = seen !== 'unseen';
+    if (!isSeen) why = why === undefined ? UNSEEN : `${why}; ${UNSEEN}`;
+    // Of a file that nobody can read now, a later look says what became of it.
+    if (isSeen || state !== 'settled') journal.end(id, state);
+    else journal.letGo(id);
+    if (plan.undoes !== undefined && isSeen && state === 'settled') journal.undone(plan.undoes, id);
     const isCopy = plan.kind === 'copy' || state !== 'settled';
     const answer: JsonObject = {
       ...{ editId: id, state: state === 'settled' ? (isCopy ? 'copy' : 'done') : state },
@@ -533,11 +570,11 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...(plan.lines.length === 0 ? {} : { diff: shown(plan.lines) }),
       ...plan.told,
     };
-    return { answer, path: at.real, tag: plan.tag, labels: plan.labels, origin: plan.origin };
+    return { answer, path: at.real, tag: plan.tag, labels: plan.labels, origin: plan.origin, isSeen };
   }
 
   /** Writes the new bytes. In a folder of the owner through the keeper alone. */
-  async #put(plan: Plan, at: Resolved, ctx: ToolContext): Promise<'written' | 'crossed'> {
+  async #put(plan: Plan, at: Resolved, ctx: ToolContext): Promise<Seen> {
     const p = this.#p.files();
     const { next, tag, old, labels } = plan;
     if (at.inWorkspace !== undefined) {
@@ -555,11 +592,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       await p.kept.write(change);
       return 'written';
     }
-    const seen = await p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
-    return seen === 'crossed' ? 'crossed' : 'written';
+    return p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
   }
 
   tidy(): Promise<void> {
+    // One that is still wanted is worked out again.
+    this.#plans.clear();
     return this.#p.journal.tidy(digestAt);
   }
 }
@@ -573,6 +611,8 @@ const sourceOf = (name: string, bytes: Uint8Array): Source => ({
 });
 const built = ({ made, tag, answer }: Written): Built => ({ bytes: made, sha256: tag, told: answer });
 
+const notKept = (): XinuError =>
+  new XinuError('not_found', 'the version before this edit is not kept any more');
 const changedSince = (): XinuError =>
   new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
 /** The words of a file that was not read, and of one that was, for whoever has asked. */
@@ -642,6 +682,7 @@ const shown = (lines: readonly DiffLine[]): Json => lines.slice(0, MOST_SHOWN) a
 const isThere = (real: string): boolean => lstatSync(real, { throwIfNoEntry: false }) !== undefined;
 /** What stands at the place of an edit: its digest, null for nothing, and undefined when nobody can say it. */
 async function digestAt({ path }: { path: string }): Promise<string | null | undefined> {
+  if (path === '') return undefined;
   try {
     if (statSync(dirname(path), { throwIfNoEntry: false }) === undefined) return undefined;
     return (await present(path))?.sha256 ?? null;

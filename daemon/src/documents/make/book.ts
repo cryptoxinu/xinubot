@@ -1,3 +1,4 @@
+import { isRun } from '../../tools/files/formulas.ts';
 import { type Decimal, ZERO, add, average, compare, format, parse, scaled } from '../decimal.ts';
 import { wrong } from '../limits.ts';
 import { checkText, digitsOf, serialOf } from '../patch/workbook.ts';
@@ -418,7 +419,7 @@ export function makeCsv(sheets: readonly NewSheet[], o: { isUntrusted: boolean }
     let text = plainOf(v);
     if (typeof v === 'string') {
       checkText(v, sheet.name);
-      if (o.isUntrusted && /^[=+\-@\t\r]/.test(v)) text = `'${v}`;
+      if (o.isUntrusted && isRun(v)) text = `'${v}`;
       else if (v.startsWith('=')) throw wrong('a CSV file holds no formula');
     }
     return /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;

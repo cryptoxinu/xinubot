@@ -1,4 +1,15 @@
-import { type Decimal, add, compare, format, isClose, magnitude, negate, parse, slackOf } from './decimal.ts';
+import {
+  type Decimal,
+  add,
+  compare,
+  format,
+  isClose,
+  magnitude,
+  multiply,
+  negate,
+  parse,
+  slackOf,
+} from './decimal.ts';
 import type { Placed } from './fit.ts';
 import { placeText, refOf } from './refs.ts';
 import type { Table } from './tables.ts';
@@ -38,7 +49,6 @@ export function staleBeside(placed: readonly Placed[]): string[] {
   return [...out];
 }
 
-const times = (a: Decimal, b: Decimal): Decimal => ({ c: a.c * b.c, e: a.e + b.e });
 /** Whether a typed figure is this one, rounded to as many places as it has. */
 function isRounded(typed: Decimal, exact: Decimal): boolean {
   const off = magnitude(add(typed, negate(exact)));
@@ -48,7 +58,7 @@ function isRounded(typed: Decimal, exact: Decimal): boolean {
   );
 }
 const WAYS: [how: string, make: (a: Decimal, b: Decimal) => Decimal][] = [
-  ['times', times],
+  ['times', multiply],
   ['plus', add],
   ['minus', (a, b) => add(a, negate(b))],
   ['taken from', (a, b) => add(b, negate(a))],

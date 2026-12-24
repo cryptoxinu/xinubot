@@ -3,6 +3,7 @@ import type { OneCell } from '../edits.ts';
 import type { CellValue } from '../types.ts';
 import { type Format, formatOf } from '../formats.ts';
 import { letterOf } from '../refs.ts';
+import { type WaysOut, waysOutOf } from './functions.ts';
 import { notUpdatedOf } from './shown-elsewhere.ts';
 import { type Area, type Names, type NamedTable, areaOf, dependants, holds } from './references.ts';
 import { type Scanned, cellKey, prefixOf, scan } from './scan.ts';
@@ -33,6 +34,10 @@ export interface Patched {
   notUpdated: string[];
   /** Texts that begin like a formula and were stored as texts. */
   asText: string[];
+  /** Formulas that hand the new values to a service or a program when the app works them out. */
+  sends: string[];
+  /** What stands beside a changed cell and was left as it is: a link, a rule for its values. */
+  notes: string[];
 }
 
 /** What the workbook says of its sheets, names and tables. */
@@ -43,6 +48,7 @@ export interface Main {
   sheets: { name: string; link: Link | undefined }[];
   known: Names;
   blocked: { area: Area; why: string }[];
+  waysOut: WaysOut;
 }
 
 const decoded = (tag: string, name: string): string => plain(utf8(attribute(tag, name) ?? ''));
@@ -70,7 +76,13 @@ function readMain(parts: Parts): Main {
       plain(utf8(body)),
     );
   }
-  const main: Main = { part, text, prefix: p, sheets, known, blocked: [] };
+  const texts = new Map<string, string>();
+  for (const [id, said] of known.names) {
+    const name = id.replace(/^\d+!/, '');
+    texts.set(name, `${texts.get(name) ?? ''} ${said}`);
+  }
+  const waysOut = waysOutOf({ names: texts, programs: programsIn(parts, text, links) });
+  const main: Main = { part, text, prefix: p, sheets, known, blocked: [], waysOut };
   sheets.forEach(({ link }, index) => {
     for (const l of link === undefined ? [] : parts.links(link.part)) {
       if (l.type === 'table') readTable(parts.text(l.part), index, main);
@@ -78,6 +90,16 @@ function readMain(parts: Parts): Main {
     }
   });
   return main;
+}
+
+/** The numbers of the links that lead to a running program and not to a file. */
+function programsIn(parts: Parts, text: string, links: readonly Link[]): Set<number> {
+  const out = new Set<number>();
+  [...text.matchAll(/<(?:\w+:)?externalReference\s([^>]*)>/g)].forEach(([, a = ''], i) => {
+    const link = links.find((l) => l.id === attribute(a, '[\\w]+:id'));
+    if (link !== undefined && /<(?:\w+:)?(?:dde|ole)Link[\s>]/.test(parts.text(link.part))) out.add(i + 1);
+  });
+  return out;
 }
 
 function readTable(text: string, index: number, { known, blocked }: Main): void {
@@ -244,7 +266,12 @@ export function patchWorkbook(
   const sheets = main.sheets.map(({ name, link }, index) => {
     if (link?.type !== 'worksheet') return undefined;
     const rows = new Set(targets.filter((t) => t.at.sheet === index).map((t) => t.at.top));
-    return scan({ index, name, part: link.part, text: parts.text(link.part) }, main.known, rows);
+    return scan(
+      { index, name, part: link.part, text: parts.text(link.part) },
+      main.known,
+      rows,
+      main.waysOut,
+    );
   });
 
   const spans = new Map<string, Span<SpanKind>[]>();
@@ -278,7 +305,11 @@ export function patchWorkbook(
     const areas = [...found].filter((f) => f.sheet === sheet.index).map((f) => f.out);
     if (areas.length > 0) clear(sheet, areas, put, derived);
   }
-  if (derived.length > 0) flag(main, calc, (span) => put(main.part, span));
+  const notUpdated = notUpdatedOf(parts, main, [
+    ...targets.map((t) => t.at),
+    ...[...found].map((f) => f.out),
+  ]);
+  if (found.size > 0 || notUpdated.length > 0) flag(main, calc, (span) => put(main.part, span));
 
   const manifest: ChangedSpan<SpanKind>[] = [];
   const next = new Map<string, Buffer>();
@@ -290,7 +321,13 @@ export function patchWorkbook(
   }
   return {
     ...{ bytes: replaceParts(parts.zip, next), manifest, derived },
-    notUpdated: notUpdatedOf(parts, main, [...targets.map((t) => t.at), ...[...found].map((f) => f.out)]),
+    notUpdated,
+    sends: [...found]
+      .sort((a, b) => a.sheet - b.sheet || a.row - b.row || a.column - b.column)
+      .flatMap(({ sheet, row, column, waysOut }) =>
+        waysOut.map((way) => `${main.sheets[sheet]?.name ?? ''}!${letterOf(column)}${row} (${way})`),
+      ),
+    notes: targets.flatMap((t) => besideCell(sheets[t.at.sheet], t)),
     asText: targets.flatMap((t) =>
       typeof t.value === 'string' && t.value.startsWith('=') ? [`${t.sheet}!${t.ref}`] : [],
     ),
@@ -317,7 +354,8 @@ function setCell(
     throw needsApp(`a formula that fills several cells fills ${ref}`);
   if (sheet.formulas.some((f) => f.row === row && f.column === column))
     throw needsApp(`${ref} holds a formula, and a value in its place would end it`);
-  for (const [, range = ''] of text.matchAll(new RegExp(`<${p}mergeCell\\s+ref="([^"]*)"`, 'g'))) {
+  for (const [, a = ''] of text.matchAll(new RegExp(`<${p}mergeCell\\s([^>]*)>`, 'g'))) {
+    const range = attribute(a, 'ref') ?? '';
     const m = areaOf(index, range);
     if (m !== null && holds(m, index, row, column) && (m.top !== row || m.left !== column))
       throw needsApp(`${ref} is part of the merged cells ${range}. Set ${letterOf(m.left)}${m.top}`);
@@ -354,6 +392,39 @@ function setCell(
   const from = line.cells.find((c) => c.column > column)?.from ?? line.end;
   const made = `<${p}c r="${t.ref}"${style === undefined ? '' : ` s="${style}"`}${type}>${body}</${p}c>`;
   put(sheet.part, { from, to: from, text: bytesOf(made), kind: 'cell' });
+}
+
+/** What the sheet holds for this cell beside its value. It stays as it is, and whoever asked may not know of it. */
+function besideCell(sheet: Scanned | undefined, { at, ref }: Target): string[] {
+  if (sheet === undefined) return [];
+  const { text, name, index } = sheet;
+  const isIn = (ranges: string): boolean =>
+    ranges
+      .trim()
+      .split(/\s+/)
+      .some((r) => {
+        const area = areaOf(index, r);
+        return area !== null && holds(area, index, at.top, at.left);
+      });
+  const out: string[] = [];
+  const rules = [
+    ...[...text.matchAll(/<(?:\w+:)?dataValidation\s([^>]*)>/g)].map(
+      ([, a = '']) => attribute(a, 'sqref') ?? '',
+    ),
+    // Newer rules stand at the end of the sheet and have their cells in an element.
+    ...[
+      ...text.matchAll(
+        /<(?:\w+:)?dataValidation\s[^>]*>(?:(?!<\/(?:\w+:)?dataValidation>)[^])*?<(?:\w+:)?sqref>([^<]*)</g,
+      ),
+    ].map(([, cells = '']) => cells),
+  ];
+  if (rules.some(isIn))
+    out.push(`${name}!${ref} has a rule for what may stand in it, and the new value was not held against it`);
+  const links = [...text.matchAll(/<(?:\w+:)?hyperlink\s([^>]*)>/g)].map(
+    ([, a = '']) => attribute(a, 'ref') ?? '',
+  );
+  if (links.some(isIn)) out.push(`${name}!${ref} is a link and still leads to where it led before`);
+  return out;
 }
 
 /** Takes away the stored value and its type from the cells of these areas. The formula and the format stay. */

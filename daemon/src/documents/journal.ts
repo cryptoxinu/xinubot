@@ -98,6 +98,11 @@ export class EditJournal {
     this.#busy.delete(id);
   }
 
+  /** Written, and nobody can see it now: `tidy` looks again. */
+  letGo(id: string): void {
+    this.#busy.delete(id);
+  }
+
   /** One that another edit has taken back. */
   undone(id: string, by: string): void {
     this.#p
@@ -151,18 +156,21 @@ export class EditJournal {
     return row === undefined ? null : rowOf(row);
   }
 
-  /** Edits that a stop has left open, and what is older than anybody was promised. */
+  /**
+   * Edits that a stop has left open, and what is older than anybody was promised: of such an edit only ids, digests and
+   * days stay.
+   */
   async tidy(digestAt: (row: EditRow) => Promise<string | null | undefined>): Promise<void> {
     const { clock, store } = this.#p;
     const open = store().readTx((r) => r.prepare("SELECT * FROM doc_edits WHERE state = 'staged'").all());
     for (const { id } of open.map(rowOf)) if (!this.#busy.has(id)) await this.settle(id, digestAt);
     store().tx((t) => {
       const old = t
-        .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND (diff <> '[]' OR earlier IS NOT NULL)")
+        .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
         .all([clock.now()]);
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
-        t.prepare("UPDATE doc_edits SET diff = '[]' WHERE id = ?").run([id]);
+        t.prepare("UPDATE doc_edits SET diff = '[]', path = '', labels = '{}' WHERE id = ?").run([id]);
       }
       const gone = t
         .prepare('SELECT id FROM doc_edits WHERE thread_id NOT IN (SELECT id FROM threads)')

@@ -94,8 +94,8 @@ async function write(change: Change, read: Read): Promise<Done> {
     case 'cells': {
       if (!('book' in file))
         throw new DocFault('unsupported', `this is a ${kind} file and has no cells. Use the tool doc`);
-      const { bytes, stated, notUpdated, asText } = await editBook(old.bytes, file.book, change);
-      return { kind, answer: json({ notUpdated, asText }), made: bytes, stated };
+      const { bytes, stated, ...told } = await editBook(old.bytes, file.book, change);
+      return { kind, answer: json(told), made: bytes, stated };
     }
     case 'text': {
       of(['docx', 'pptx'], 'Only the text of a .docx or .pptx is changed; for a plain text use files_write');
@@ -173,8 +173,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       return { kind, answer: json(told) };
     }
     case 'fill':
-      await checkFilled(old.bytes, next.bytes, change.fields);
-      await checkFields(old.bytes, next.bytes, change.fields);
+      await checkFields(old.bytes, next.bytes, await checkFilled(old.bytes, next.bytes, change.fields));
       return { kind, answer: {} };
     case 'pages':
       await checkPages(docOf(nextFile), [

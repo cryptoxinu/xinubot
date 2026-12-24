@@ -18,6 +18,8 @@ export interface EditedBook {
   stated: Stated;
   notUpdated: string[];
   asText: string[];
+  sends: string[];
+  notes: string[];
 }
 
 /** Sets cells of a workbook or a text file, once every value fits the column that it goes to (rules 15, 16 and 23). */
@@ -30,8 +32,8 @@ export async function editBook(
   for (const p of placed) checkFit(p);
   const cells = placed.map((p) => p.cell);
   if (book.fields !== undefined) {
-    const { asText, manifest, ...made } = patchCsv(bytes, book, placed, o);
-    return { ...made, stated: { cells, manifest, derived: [] }, notUpdated: [], asText };
+    const { manifest, ...made } = patchCsv(bytes, book, placed, o);
+    return { ...made, stated: { cells, manifest, derived: [] }, notUpdated: [], sends: [] };
   }
   const { manifest, derived, ...made } = patchWorkbook(bytes, cells, o);
   return { ...made, stated: { cells, manifest, derived } };

@@ -121,7 +121,7 @@ test('manifest.bytes: a writer that does more than it says is caught', async () 
   const now = '<c r="B3"><v>7.5</v></c>';
   old.set(sheet, Buffer.from(text.replace('<c r="B3"><v>2</v></c>', now), 'latin1'));
   const forgot: Patched = {
-    ...{ bytes: writeZip([...old]), derived: [], notUpdated: [], asText: [] },
+    ...{ bytes: writeZip([...old]), derived: [], notUpdated: [], asText: [], sends: [], notes: [] },
     manifest: [{ part: sheet, was: [at, at + 22], now: [at, at + now.length], kind: 'cell' }],
   };
   await assert.rejects(verified(other.bytes, forgot, cells), /would show a sum that is old/);

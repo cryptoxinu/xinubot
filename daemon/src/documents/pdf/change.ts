@@ -14,6 +14,7 @@ import { DocFault, broken, needsApp, wrong } from '../limits.ts';
 import { fontFile } from '../make/fonts.ts';
 import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
+import { type Calculated, calculatesInXfa, workOut } from './calculate.ts';
 import { leaveOut } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import type { OwnersPart } from './owners-fields.ts';
@@ -74,6 +75,7 @@ export async function fillPdf(
     );
   const isAdded = staysWhole(l, pdf, bytes, signatures);
   if (!isAdded && signatures.certified?.isSeen === true) throw needsApp(SIGNED);
+  const hasOlder = !isAdded && calculatesInXfa(l, pdf);
   if (!isAdded) {
     pdf = await loaded(l, bytes, false);
     if (pdf.getForm().getFields().length === 0)
@@ -142,6 +144,23 @@ export async function fillPdf(
     if (field instanceof l.PDFTextField || field instanceof l.PDFDropdown || field instanceof l.PDFOptionList)
       field.updateAppearances(wide);
   }
+  const calculated = workOut(l, pdf, values);
+  for (const { name, value, shown } of calculated.worked) {
+    keep(name, 'DA');
+    keep(name, 'Ff');
+    const field = form.getTextField(name);
+    const before = field.getText() ?? '';
+    // Drawn as the form shows it, and held as the bare number that a viewer calculates with.
+    const isShown = canWrite(latin, shown) && shown.length <= (field.getMaxLength() ?? Infinity);
+    const seen = isShown ? shown : value;
+    field.setText(seen);
+    if (!fits(l, form, name, seen, latin)) notes.push(tooLong(name));
+    if (!isKept) keep(name, 'DA');
+    field.updateAppearances(latin);
+    field.acroField.setValue(l.PDFHexString.fromText(value));
+    fields.push({ name, before, after: value });
+  }
+  notes.push(...saysOf(calculated, hasOlder));
   for (const { name } of fields) {
     const field = form.getField(name);
     if (field.needsAppearancesUpdate()) field.defaultUpdateAppearances(latin);
@@ -167,6 +186,33 @@ export async function fillPdf(
     ],
     ...{ fields, notes },
   };
+}
+const HOW = { SUM: 'the sum', PRD: 'the product', AVG: 'the average', MIN: 'the least', MAX: 'the greatest' };
+const named = (names: readonly string[]): string =>
+  `${names
+    .slice(0, MOST_NAMES)
+    .map((n) => `"${short(n, 80)}"`)
+    .join(', ')}${names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : ''}`;
+/** What became of the fields that the form works out itself. */
+function saysOf({ worked, not, set: given }: Calculated, hasOlder: boolean): string[] {
+  return [
+    ...worked.map(
+      ({ name, how, count }) => `Worked out again: "${short(name, 80)}", ${HOW[how]} of ${count} fields.`,
+    ),
+    ...(not.length === 0
+      ? []
+      : [
+          `Not worked out again: ${named(not)}. A script of the form does that, and none is run here, so what stands there may be old. A program for PDF works it out, or give the value here.`,
+        ]),
+    ...(given.length === 0
+      ? []
+      : [`The form works out ${named(given)} itself, so a program for PDF may put its own value there.`]),
+    ...(hasOlder
+      ? [
+          'The form had scripts that work out fields in Adobe\u2019s programs. They are not in the copy, so look at its totals.',
+        ]
+      : []),
+  ];
 }
 const isOwners = (name: string, part: OwnersPart): string =>
   `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, which only the owner fills in. Fill in the others without it`;

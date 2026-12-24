@@ -1,4 +1,5 @@
-import { broken, needsApp } from '../limits.ts';
+import { DocFault, broken, needsApp } from '../limits.ts';
+import type { WaysOut } from './functions.ts';
 import {
   type Area,
   type Formula,
@@ -11,7 +12,6 @@ import {
   written,
 } from './references.ts';
 import { attribute } from './zip.ts';
-import { DocFault } from '../limits.ts';
 
 /** One `<c>` element in the text of its sheet. */
 export interface CellAt {
@@ -66,6 +66,7 @@ export function scan(
   o: { index: number; name: string; part: string; text: string },
   known: Names,
   wanted: ReadonlySet<number>,
+  waysOut: WaysOut,
 ): Scanned {
   const { text, index } = o;
   const p = prefixOf(text, 'worksheet');
@@ -76,7 +77,7 @@ export function scan(
   };
   const start = text.indexOf(`<${p}sheetData`);
   if (start < 0) return sheet;
-  const masters = new Map<string, Pick<Formula, 'reads' | 'row' | 'column'>>();
+  const masters = new Map<string, Pick<Formula, 'reads' | 'row' | 'column' | 'waysOut'>>();
   const tag = new RegExp(`<${p}(row|c)(?=[\\s/>])([^>]*)>|</${p}(row|sheetData)>`, 'g');
   const formulaTag = new RegExp(`<${p}f(?=[\\s/>])([^>]*)>`, 'g');
   const close = `</${p}c>`;
@@ -95,18 +96,20 @@ export function scan(
     const body = tagged.endsWith('/') ? '' : written(text.slice(from, text.indexOf(`</${p}f>`, from)));
     const group = attribute(tagged, 'si') ?? '';
     const formula: Formula = {
-      ...{ sheet: index, row, column, reads: [], down: 0, along: 0 },
+      ...{ sheet: index, row, column, reads: [], down: 0, along: 0, waysOut: [] },
       out: { sheet: index, top: row, left: column, bottom: row, right: column },
     };
     if (kind === 'shared' && body === '') {
       const master = masters.get(group);
       if (master === undefined) throw broken('a shared formula has no first cell');
       formula.reads = master.reads;
+      formula.waysOut = master.waysOut;
       formula.down = row - master.row;
       formula.along = column - master.column;
     } else {
       formula.reads = readsOf(body, index, known);
-      if (kind === 'shared') masters.set(group, { reads: formula.reads, row, column });
+      formula.waysOut = waysOut(body);
+      if (kind === 'shared') masters.set(group, { ...formula });
     }
     if (kind === 'array') {
       const area = areaOf(index, attribute(tagged, 'ref') ?? '');

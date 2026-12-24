@@ -1,3 +1,4 @@
+import { plainNameOf, readsWhatItNames } from './functions.ts';
 import { plain, utf8 } from './zip.ts';
 
 export const MAX_ROW = 1_048_576;
@@ -69,8 +70,6 @@ const NEXT = new RegExp(
   'uy',
 );
 const CONSTANT = /^(?:TRUE|FALSE)$/i;
-/** They read cells that no formula names. */
-const ANYWHERE = new Set(['INDIRECT', 'OFFSET']);
 
 function referenceOf(sheet: number, text: string): Reference {
   const [a = '', b = a] = text.split(':');
@@ -148,8 +147,11 @@ export function references(
         all: sheets === 'outside' ? [] : sheets.map((s) => referenceOf(s, cells)),
       });
     else if (call !== undefined) {
-      const plainName = call.toUpperCase().replace(/^(?:_XLFN\.|_XLWS\.)+/, '');
-      if (ANYWHERE.has(plainName)) unbounded();
+      const plainName = plainNameOf(call);
+      if (sheets === 'outside') unbounded();
+      // A function that the workbook has by a name of its own reads what its text names. A parameter is a value here.
+      if (!readsWhatItNames(plainName) && !plainName.startsWith('_XLPM.'))
+        tokens.push(nameOf(call, undefined, (sheets as number[])[0] ?? sheet, known, seen));
       tokens.push({ is: 'open', name: plainName });
     } else if (name !== undefined)
       tokens.push(
@@ -230,6 +232,8 @@ export interface Formula {
   /** How far it stands from the first cell of a formula that several cells share. */
   down: number;
   along: number;
+  /** The ways on which it hands what it reads to the outside. */
+  waysOut: readonly string[];
   /** The cells that it fills. */
   out: Area;
 }

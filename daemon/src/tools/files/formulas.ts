@@ -84,9 +84,15 @@ function isNumber(table: string, start: number, end: number): boolean {
   if (at - end > MAX_NUMBER) return false;
   const c = table.charCodeAt(at);
   if (at < table.length && !endsCell(c)) return false;
-  const cell = table.slice(start, end).trim();
-  return NUMBER.test(cell) || FIGURES.test(cell);
+  return isFigure(table.slice(start, end));
 }
+/** Whether a text is figures alone, as `-4.50`, `+44 20 7946 0001` or a lone `-`: no program makes a formula of it. */
+export function isFigure(text: string): boolean {
+  const cell = text.trim();
+  return cell.length <= MAX_NUMBER && (NUMBER.test(cell) || FIGURES.test(cell));
+}
+/** Whether a spreadsheet that opens a text file would take this cell for a formula and run it. */
+export const isRun = (cell: string): boolean => /^[=+\-@\t\r]/.test(cell) && !isFigure(cell);
 
 /** Where the formula ends, or null when that is in doubt: at the start of a line, with quotes or an open bracket. */
 function endOf(table: string, start: number, sign: number): number | null {

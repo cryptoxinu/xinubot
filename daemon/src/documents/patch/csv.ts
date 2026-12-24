@@ -1,5 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 import { dateText } from '../dates.ts';
+import { isRun } from '../../tools/files/formulas.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
 import { format, parse, scaled } from '../decimal.ts';
 import type { DateOrder } from '../types.ts';
@@ -110,8 +111,10 @@ function dayLike(value: string, like: string, order: DateOrder): string | null {
   return parts[order].join(sign);
 }
 
+/** Rows of a column that are asked how it writes its values. */
+const MOST_ALIKE = 500;
 /** The text of a field for this value, written as the values around it are. */
-function textFor(p: Placed, formulasAsText: boolean): string {
+function textFor(p: Placed, formulasAsText: boolean, notes: string[]): string {
   const { cell, holds, grid, table } = p;
   const { value } = cell;
   const ref = cell.ref;
@@ -120,20 +123,19 @@ function textFor(p: Placed, formulasAsText: boolean): string {
     if (!value.isWellFormed() || value.includes('\0'))
       throw wrong(`the new text of ${ref} has signs that no file can hold`);
     // A spreadsheet would take such a text for a formula and run it.
-    if (!/^[=+\-@\t\r]/.test(value)) return value;
+    if (!isRun(value)) return value;
     if (formulasAsText) return `'${value}`;
-    throw needsApp(`the new value of ${ref} is a formula, and a text file holds none`);
+    throw needsApp(
+      value.startsWith('=')
+        ? `the new value of ${ref} is a formula, and a text file holds none`
+        : `the new value of ${ref} begins with "${/^\s/.test(value) ? 'a tab' : value[0]}", and a spreadsheet that opens this text file would take it for a formula. Give it with another first sign`,
+    );
   }
   const rule = holds?.rule ?? null;
-  const like = ((): string => {
-    const own = grid.textOf(grid.find(p.row, p.column));
-    if (own !== null) return own;
-    for (const at of table?.rows ?? []) {
-      const text = grid.textOf(grid.findIn(at, p.column));
-      if (text !== null) return text;
-    }
-    return '';
-  })();
+  const column = (table?.rows ?? [])
+    .slice(0, MOST_ALIKE)
+    .flatMap((at) => grid.textOf(grid.findIn(at, p.column)) ?? []);
+  const like = grid.textOf(grid.find(p.row, p.column)) ?? column[0] ?? '';
   if (typeof value === 'boolean') {
     const isUpper = /^[A-Z]+$/.test(like);
     const isGerman = /^(?:wahr|falsch)$/i.test(like);
@@ -145,12 +147,10 @@ function textFor(p: Placed, formulasAsText: boolean): string {
         : word;
   }
   if ('n' in value)
-    return numberFor(
-      value.n,
-      like,
-      ref,
-      rule !== null && rule !== 'bool' && 'decimal' in rule ? rule.decimal : null,
-    );
+    return numberFor(value.n, like, {
+      ...{ ref, column, notes },
+      decimal: rule !== null && rule !== 'bool' && 'decimal' in rule ? rule.decimal : null,
+    });
   const day = 'date' in value ? value.date : value.datetime;
   if (dateText(day) === null) throw wrong(`${ref}: there is no such day`);
   const made =
@@ -165,7 +165,26 @@ function textFor(p: Placed, formulasAsText: boolean): string {
     );
   return made;
 }
-function numberFor(n: string, like: string, ref: string, decimal: '.' | ',' | null): string {
+/** A number as people write it: brackets or a sign, what stands before it, the figures, what stands behind them. */
+const LOOK =
+  /^(?<open>\()?(?<sign>[+\-−]?)(?<before>[^\d.,+\-−()]*)(?<inner>[+\-−]?)(?<core>(?:\d[\d.,'’ \u00a0\u202f]*)?\d|[.,]\d+)(?<after>[^\d.,+\-−()]*)(?<last>[−-]?)\)?$/u;
+const lookOf = (text: string): Partial<Record<string, string>> | undefined => LOOK.exec(text.trim())?.groups;
+/** The sign between groups of three in such figures: none for `1234`, null for `12`, which does not say it. */
+function groupedBy(core: string, decimal: '.' | ',' | null): string | null {
+  const whole = decimal === null ? core : (core.split(decimal)[0] ?? '');
+  return /^\d{1,3}([.,'’ \u00a0\u202f])\d{3}/.exec(whole)?.[1] ?? (whole.length > 3 ? '' : null);
+}
+
+/**
+ * The number as the old one was written: its currency or percent sign, its places behind the mark, the sign between
+ * thousands, and brackets for less than nothing. What the old cell does not show, the rest of its column may.
+ */
+function numberFor(
+  n: string,
+  like: string,
+  o: { ref: string; decimal: '.' | ',' | null; column: readonly string[]; notes: string[] },
+): string {
+  const { ref, decimal } = o;
   const value = parse(n);
   if (value === null) throw wrong(`the new value of ${ref} is no number`);
   const isPercent = like.trim().endsWith('%');
@@ -174,10 +193,35 @@ function numberFor(n: string, like: string, ref: string, decimal: '.' | ',' | nu
     throw wrong(
       `${ref}: the numbers of this column do not say what their decimal mark is. Give the new one as a text`,
     );
-  const written = decimal === ',' ? digits.replace('.', ',') : digits;
-  // What stands beside the number stays: a currency, a percent sign. A sign in it would mean something else.
-  const around = /^([^\d.,+\-−()]*)[\d.,'’ \u00a0\u202f]*\d([^\d.,+\-−()]*)$/u.exec(like);
-  return around === null ? written : `${around[1]}${written}${around[2]}`;
+  const look = like === '' ? {} : lookOf(like);
+  const isLess = digits.startsWith('-');
+  let [whole = '', part = ''] = digits.replace('-', '').split('.');
+  if (look === undefined) {
+    const plainly = `${isLess ? '-' : ''}${whole}${part === '' ? '' : `${decimal ?? '.'}${part}`}`;
+    o.notes.push(`${ref} is written as ${plainly}, without the look that "${like.slice(0, 40)}" had`);
+    return plainly;
+  }
+  const { open, before = '', core = '', after = '', last = '' } = look;
+  const looks = o.column.map(lookOf);
+  const cores = [core, ...looks.map((x) => x?.['core'] ?? '')];
+  const by = whole.length < 4 ? null : cores.map((c) => groupedBy(c, decimal)).find((x) => x !== null);
+  const places = decimal === null ? 0 : (core.split(decimal)[1]?.length ?? 0);
+  const isMoney = /[\p{L}\p{Sc}]/u.test(before + after) || open !== undefined || places === 2;
+  if (isMoney && !isPercent) part = part.padEnd(places, '0');
+  if (by != null && by !== '') whole = whole.replaceAll(/\B(?=(?:\d{3})+$)/g, by);
+  const written = `${before}${whole}${part === '' ? '' : `${decimal ?? '.'}${part}`}${after}`;
+  if (!isLess) return written;
+  // As the old one says it, and else as the first number below nothing in the column.
+  const kind = (x: Partial<Record<string, string>> | undefined): 'brackets' | 'last' | 'first' | undefined =>
+    x?.['open'] !== undefined
+      ? 'brackets'
+      : x?.['last']
+        ? 'last'
+        : x?.['sign'] || x?.['inner']
+          ? 'first'
+          : undefined;
+  const as = kind(look) ?? looks.map(kind).find((k) => k !== undefined);
+  return as === 'brackets' ? `(${written})` : as === 'last' ? `${written}${last || '-'}` : `-${written}`;
 }
 
 /** Writes values into the fields of a text file. Everything else stays: encoding, quotes, marks and line ends. */
@@ -190,6 +234,7 @@ export function patchCsv(
   bytes: Buffer;
   manifest: { part: string; was: [number, number]; now: [number, number]; kind: 'cell' }[];
   asText: string[];
+  notes: string[];
 } {
   const units = unitsOf(bytes);
   const { mark, skip } = book.fields ?? { mark: ',', skip: 0 };
@@ -198,6 +243,7 @@ export function patchCsv(
   const out: Buffer[] = [];
   const manifest: { part: string; was: [number, number]; now: [number, number]; kind: 'cell' }[] = [];
   const asText: string[] = [];
+  const notes: string[] = [];
   let [at, size] = [0, 0];
   const push = (part: Buffer): void => {
     out.push(part);
@@ -206,7 +252,7 @@ export function patchCsv(
   for (const p of sorted) {
     const field = lines.get(p.row)?.[p.column - 1];
     if (field === undefined) throw needsApp(`the file holds no field ${p.cell.ref}: its line ends before it`);
-    const text = textFor(p, o.formulasAsText);
+    const text = textFor(p, o.formulasAsText, notes);
     if (text !== p.cell.value && typeof p.cell.value === 'string')
       asText.push(`${p.cell.sheet}!${p.cell.ref}`);
     const needsQuotes = field.isQuoted || text.includes(mark) || /["\r\n]|^\s|\s$/.test(text);
@@ -223,5 +269,5 @@ export function patchCsv(
     at = to;
   }
   push(bytes.subarray(at));
-  return { bytes: Buffer.concat(out), manifest, asText };
+  return { bytes: Buffer.concat(out), manifest, asText, notes };
 }

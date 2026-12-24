@@ -1,6 +1,7 @@
 import type { PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { DocFault } from '../limits.ts';
 import type { FieldValues } from './change.ts';
+import { workOut } from './calculate.ts';
 import { leavable } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
@@ -13,9 +14,10 @@ const OF_FIELD = ['V', 'AP', 'AS', 'I'];
 
 /**
  * Holds the filled form against the old one, object by object from the catalog and from the trailer on. Beside the
- * fields that were named only that may be gone which belongs to the signature of the publisher and to the older form.
+ * fields that were named only that may be gone which belongs to the signature of the publisher and to the older form. Gives
+ * the value of every field that had to change: those that were named, and those that the form works out from them.
  */
-export async function checkFilled(old: Buffer, next: Buffer, fields: FieldValues): Promise<void> {
+export async function checkFilled(old: Buffer, next: Buffer, fields: FieldValues): Promise<FieldValues> {
   const l = await library();
   const [a, b] = [await loaded(l, old, false), await loaded(l, next, false)];
   const was = signaturesIn(l, a, old);
@@ -35,12 +37,17 @@ export async function checkFilled(old: Buffer, next: Buffer, fields: FieldValues
         if (key !== 'SigFlags' && d.has(l.PDFName.of(key))) throw failed(`${key} is left in it`);
   }
   const form = a.getForm();
-  for (const name of Object.keys(fields)) {
+  const all = {
+    ...Object.fromEntries(workOut(l, a, fields).worked.map(({ name, value }) => [name, value])),
+    ...fields,
+  };
+  for (const name of Object.keys(all)) {
     const { acroField } = form.getField(name);
     for (const { dict } of [acroField, ...acroField.getWidgets()])
       free.set(dict, [...(free.get(dict) ?? []), ...OF_FIELD, ...(isKept ? [] : ['DA'])]);
   }
   same(l, a, b, free);
+  return all;
 }
 
 /** That nothing of a signature came into a new file of pages. */

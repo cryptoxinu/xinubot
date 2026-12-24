@@ -13,6 +13,7 @@ const text = (raw: string): string => plain(utf8(raw)).replaceAll(/\s+/g, ' ').t
 /** Charts and pivot tables that keep a picture of a changed cell: they show old numbers until the app draws them anew. */
 export function notUpdatedOf(parts: Parts, main: Main, changed: readonly Area[]): string[] {
   const out: string[] = [];
+  let hasOldPivot = false;
   const isTouched = (areas: readonly Area[] | null): boolean =>
     areas === null || areas.some((a) => changed.some((c) => meets(a, c)));
   main.sheets.forEach(({ name, link }, index) => {
@@ -38,10 +39,16 @@ export function notUpdatedOf(parts: Parts, main: Main, changed: readonly Area[])
         cache === undefined ? undefined : /<(?:\w+:)?worksheetSource\s([^>]*)>/.exec(parts.text(cache))?.[1];
       // From an outside source, or one that nobody can read here: our cells are not in it.
       if (source === undefined) continue;
-      if (isTouched(sourceOf(source, main)))
-        out.push(`the pivot table "${text(attribute(pivot, 'name') ?? '')}" on "${name}"`);
+      if (!isTouched(sourceOf(source, main))) continue;
+      hasOldPivot = true;
+      out.push(`the pivot table "${text(attribute(pivot, 'name') ?? '')}" on "${name}"`);
     }
   });
+  // They read what the pivot table shows, which is old until it is refreshed.
+  if (hasOldPivot)
+    for (const { name, link } of main.sheets)
+      if (link !== undefined && /\bGETPIVOTDATA\(/i.test(parts.text(link.part)))
+        out.push(`the formulas with GETPIVOTDATA on "${name}"`);
   return [...new Set(out)];
 }
 
