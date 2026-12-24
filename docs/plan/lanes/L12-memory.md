@@ -63,11 +63,20 @@ A replacement is one transaction: insert closed, close the old row with `superse
 holds `slug`, `synonyms[]`, `many`, `sensitive`, `everywhere`. Parallel values take a qualifier (`allergic_to/peanuts`).
 ```ts
 interface RecallQuery { ctx: SpaceContext; text: string; previous?: string; asOf?: number; limit: number;
-  maxTokens: number; kinds?: RecallKind[]; purpose: 'auto' | 'tool' }        // RecallKind: fact, note, journal
+  maxTokens: number; kinds?: RecallKind[]; purpose: 'auto' | 'tool' }        // RecallKind: fact, note, journal, document
 interface RecallItem { ref: string; kind: RecallKind; subject?: string; predicate?: string; value: string;
   scope: string; validFrom: number; validTo?: number; origin: Origin; labels: Labels; score: number;
   sensitivity: 'normal' | 'sensitive'; sourceId: string }  // ref: a fct_ or chk_ id; sourceId: msg_, prp_ or change id
 interface Retriever { search(q: RecallQuery): Promise<RecallItem[]> }        // LexicalRetriever is the only one
+// R-173. Text another lane holds (a row of a workbook, a passage, a sent form, the note of a picture) and wants found.
+// A source is one reference to a file: its space, its labels and, for a private thread, that thread. `begin` opens a
+// new version of the source's entries, `add` takes at most 100 at a time, `commit` makes it the one that is read and
+// drops the old one, in one step. Only Retriever reads entries, as kind 'document', and only where the reference may
+// be read. Caps for a source: 500 entries, 200 KB of text, 2,000 characters an entry.
+interface DocEntry { locator: string; title: string; text: string }
+interface Indexer { begin(source: { id: string; space: string; labels: Labels; thread?: string; at: number }): string;
+  add(version: string, e: DocEntry[]): void; commit(version: string, o: { coverage: 'full' | 'partial' }): void;
+  drop(t: Tx, sourceId: string): void }                  // ref of an item: `<source id>#<locator>`
 type TombstoneId = { tombstoneId: string };  interface MemoryService {
   recall(ctx: SpaceContext, input: InputEvent): Promise<{ block: string; items: RecallItem[]; gated: boolean }>;
   capture(messageId: string): Promise<CaptureResult[]>; journal(ctx: SpaceContext, lines: JournalLine[]): Promise<void>;
@@ -77,8 +86,9 @@ type TombstoneId = { tombstoneId: string };  interface MemoryService {
   share(bot: string, space: string): Promise<{ shared: number; proposed: number }>;            // L11's removal, rule 31
   isTombstoned(keys: { scope: string; subject: string; predicate: string; value: string }): boolean;      // L13a, L15
   onLoops(sink: (ctx: SpaceContext, loops: OpenLoop[]) => Promise<void>): void;    // L14 stores them as tasks
-  // L38b. Called in the transaction of rule 8's audit row for each owner message, with the owner's own words of rule 5,
-  // every address in the message and its attachments. Never for a thread of rule 19, nor for an "only you" message.
+  // L38b. Called once, in the transaction of rule 8's audit row, for each message the owner typed or spoke, with the
+  // owner's own words of rule 5, the addresses that stand in those words and the message's attachments. Never for a
+  // thread of rule 19, an "only you" message, a forwarded or copied message, or one that a tombstone names.
   onOwnerWords(sink: (t: Tx, m: { messageId: string; threadId: string; space: string; at: number; words: string;
     links: string[]; attachments: string[] }) => void): void }
 // The ledger: the one seam with L34, in daemon/src/ports.ts. L12 owns Purger, L34 owns RevocationLedger.
@@ -101,11 +111,12 @@ interface PurgePlace { name: string;                     // as in proto/INVENTOR
   remove(refs: string[], tombstoneId: string, digests: string[]): Promise<void>;       // digests: those of the entry
   clearOnly?: boolean;                                   // true: only as a whole
   // For a place whose rows are worked out from other items (L38's wiki). derived: asked in step 1 and for the card,
-  // before anything is recorded: the rows that go with these refs, and digests `<name>:<HMAC under meta.digest_key>`
-  // by which its remove knows the same outside item again on an older copy. hide: a forget of ids it owns, or its undo.
+  // before anything is recorded: the rows that go with these refs, and digests `<name>:<space>:<HMAC, meta.digest_key>`
+  // by which its remove knows the same outside item again on an older copy. hide: a forget of ids it owns, or its undo,
+  // inside the transaction that writes or removes the tombstone; with `undone` only when no other tombstone names it.
   derived?(refs: string[]): Promise<{ items: { ref: string; kind: string; at: number; preview: string }[];
     digests: string[] }>;
-  hide?(refs: string[], tombstoneId: string, undone: boolean): Promise<void>;
+  hide?(t: Tx, refs: string[], tombstoneId: string, undone: boolean): void;
   dropDeleted?(e: ServiceDeleteEntry): Promise<void> }   // the lane that owns the channel's table
 ```
 L34 calls `reapply` for each line of these kinds, in ledger order, before the daemon listens, and with bare `refs`,
@@ -206,9 +217,9 @@ keyDigests[], valueDigests[] }`, no text.
 ### Forget and purge
 | # | Rule |
 |---|---|
-| 22 | Forget comes from an app, or from owner words when exactly one item fits; several give a `question` card. A bot's `forget_request` only queues. A `suppress` tombstone names the item and its source messages, and at once they leave recall and both tools. Then comes `append` of `forget`, then one commit that takes the lines with the value out of the bot files of that scope, so the prefix is clean at the next session. Rows, messages and history are kept. **Ids of another place.** A ref that a registered `PurgePlace` with `hide` owns (a wiki line or page, L38) takes the same path, and `hide` is offered every ref of a tombstone, its source messages included, since a message can be a wiki source (L38b): tombstone, `append`, then that place's `hide`, which keeps the row. A place without `hide` answers `unsupported`. |
-| 23 | Digests, imports and models cannot store that key and value again; a new statement by the owner can. A `notice` card and the memory sheet offer undo, for a `suppress` tombstone only: a `memory_audit` row, `append` of `forget_undone`, then the tombstone goes and the lines return; for an id of another place its `hide` is called with `undone`. Until `append` succeeds the item stays hidden; a start tries again. |
-| 24 | The purge card is drawn from the `places=1` answer and never stored in `cards`, which would be one more copy. It lists the named items, with what `derived` of any place says must go with them (shown as going, not to tick), and, for the owner to tick, every other place where an exact-text search finds the value: each `content` column, text blobs, `home/` and its history. It says that browser profiles and machine images only clear whole, that binary files and values under 4 characters are not searched, how many older backup sets go and by when (`olderSets()` of L34) unless kept, that they go only once a newer verified set exists, and that copies at a provider stay: sent messages, the Sent folder, logs. |
+| 22 | Forget comes from an app, or from owner words when exactly one item fits; several give a `question` card. A bot's `forget_request` only queues. A `suppress` tombstone names the item and its source messages, and at once they leave recall and both tools. Then comes `append` of `forget`, then one commit that takes the lines with the value out of the bot files of that scope, so the prefix is clean at the next session. Rows, messages and history are kept. **Ids of another place.** A ref that a registered `PurgePlace` with `hide` owns (a wiki line or page, L38) takes the same path, and `hide` is offered every ref of a tombstone, its source messages included, since a message can be a wiki source (L38b): the tombstone and that place's `hide`, which keeps the row, in one transaction, so nothing reads the item in between, then `append`. A place without `hide` answers `unsupported`. |
+| 23 | Digests, imports and models cannot store that key and value again; a new statement by the owner can. A `notice` card and the memory sheet offer undo, for a `suppress` tombstone only: a `memory_audit` row, `append` of `forget_undone`, then the tombstone goes and the lines return; for an id of another place its `hide` is called with `undone`, in the transaction that takes the tombstone away and only when no other tombstone still names that id. Until `append` succeeds the item stays hidden; a start tries again. |
+| 24 | The purge card is drawn from the `places=1` answer and never stored in `cards`, which would be one more copy. It lists the named items, with what `derived` of any place says must go with them (shown as going, not to tick), and, for the owner to tick, every other place where an exact-text search finds the value or the text of an item that `derived` named, such as a saved tool result that holds a wiki line: each `content` column, text blobs, `home/` and its history. It says that browser profiles and machine images only clear whole, that binary files and values under 4 characters are not searched, how many older backup sets go and by when (`olderSets()` of L34) unless kept, that they go only once a newer verified set exists, and that copies at a provider stay: sent messages, the Sent folder, logs. |
 25. A purge needs a valid `OwnerSigned` of kind `purge` whose `refs` equal the request. No bot, job or CLI can start
     one. Each step can be repeated, and a start resumes from the tombstone:
     | Step | Does |
@@ -228,6 +239,18 @@ keyDigests[], valueDigests[] }`, no text.
 | 29 | **What a session opens with** (R-117). The call of rule 20 also writes the thread's digest: goal, decisions, open points, exact names, numbers and ids, each with its date, within the size in contracts section 11. Its labels are the union of those of every message, result and earlier digest in its range. `opening` gives L05 the newest one and its labels, which the new session starts with. When none reaches the end of the last session (no allowed provider, a budget stop, a failure, the owner back too soon), code writes one from the owner's messages, newest first, and one line per tool result, with the same labels; the turn never waits for a model. A forget or a purge drops each stored digest that holds the item, and the next one is written without it. |
 | 30 | **Providers** (R-114). Capture and digest pick their model with `allowedChain` over the labels of everything they send: every contributing space must allow it, and a `private` context goes to no provider whose `trains` is `yes` or `unknown`. With none left nothing is sent: a capture becomes a proposal that holds the owner's sentence, a digest is written by code and finds no facts, and health names the reason. |
 | 31 | **Sharing on removal** (R-122). `share` copies every current fact of `bot:<bot>@<space>` to `space:<space>`, with its origin, labels, dates, sensitivity and source; such a fact is the owner's words or was accepted. A key the space already holds with another value stays as it is, and the other value is a proposal with `contradicts`. Notes, journal and `corrections.md` are not shared. A second call adds nothing. |
+| 32 | **Entries of other lanes** (R-173). `memory` provides `indexer`. An entry carries the labels, the space and the thread of its source and is an item of kind `document` in the same full-text index as stored messages. It is never returned for `purpose: 'auto'`, and never to a thread that may not read its source: the other space, or another thread when the source is private to one. `memory.search` returns documents when `kinds` names them, and otherwise at most 2 of its items; an item of a source whose coverage is `partial` says so. Forget and purge reach an entry through the purge place of the lane that gave it, and a `commit` for a source that was purged meanwhile writes nothing. At most 200,000 entries; the sources used longest ago go first and are indexed again at their next use. |
+
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Embeddings and summaries follow the space (R-262).** An embedding, a digest and a session summary of a personal or work space go only to a provider signed `no` for that space, or to a local model, or are not made. |
+| S2 | **Every derivative is in the purge inventory (R-267).** A new kind of derived text (a description of a picture, a summary, a preview, a display of a sent reply) is registered with its source when it is made, so that a purge by source finds it. The purge card names what was removed here and what a purge cannot reach, from `04-security.md`, section 8. No text says "deleted everywhere". |
+| S3 | **Proposals nobody wanted lapse after 30 days** and the detail of recall runs after 30 days (R-274). |
+
 ## Files
 `daemon/src/memory/**`, `daemon/src/ports.ts`, `daemon/src/tools/{memory,session-search}/`,
 `daemon/src/gateway/routes/memory.ts`, `daemon/test/memory/**`, `apps/shared/Packages/XinuFeatures/Sources/Memory/`,
@@ -254,11 +277,14 @@ turns (50 self-contained). `said.yaml`: the 20 owner messages of verification 4.
 | `forget.sticks`, `forget.after_restore` | integration | Absent at once from recall and search, from the prefix at the next session, and after two more digests; undo restores it. A forget made after the backup set still holds in all of these once replayed on the restored older copy; forget then undo ends visible; a kill at each step and a second replay change nothing |
 | `memory.private_thread` | integration | A canary in a thread private to a phone, with "remember that" said in it: after an idle digest cycle, a compaction and a restart, another thread of the same bot, asked from a Mac for exactly that text, finds nothing by search, recall or review; no memory table, index, journal or proposal holds it |
 | `purge.inventory` | integration | A canary planted in every `content` place, WAL and git objects included, is absent after a kill at each step; the audit chain checks (ST-41) |
-| `place.hooks` | integration | With a fake place that has `derived` and `hide`: a purge of one of its ids records the derived ids and digests in the tombstone and the ledger entry before anything is removed, and `reapply` on an older copy hands `remove` the same digests; a forget of its id calls `hide`, an undo calls it with `undone`, both also on replay; a place without `hide` answers `unsupported` |
+| `place.hooks` | integration | With a fake place that has `derived` and `hide`: a purge of one of its ids records the derived ids and digests in the tombstone and the ledger entry before anything is removed, and `reapply` on an older copy hands `remove` the same digests; a forget of its id calls `hide` in the tombstone's transaction, an undo calls it with `undone`, both also on replay, and of two forgets of one id the undo of the first does not call it; a place without `hide` answers `unsupported` |
 | `purge.card` | integration, UI | Other places are listed and only the ticked ones go; an unsigned, altered or CLI request is refused; sheet and card pass the harness on iPhone and Mac |
 | `purge.unconfirmed` | integration | A purge of the text of a `dispatched` and of an `unconfirmed` send, live, replayed on an older copy and killed at each step: the canary is gone, the row stays, the same text proposed again is `duplicate_unresolved`, the notice names it (ST-41, ST-81) |
 | `purge.ledger_seam` | integration | Append comes before any removal; `proof` checks against the identity key and fails for altered ids; a failing ledger removes nothing; `reapply` on an older copy, by full entry, leaves no canary, and by ids alone none of the rows they name, with unindexed files in `remaining`; a `service_delete` line removes that message and no later one with the same row id; twice changes nothing; an unfinished purge ends before the daemon listens |
+| `indexer.seam` | integration | Entries put by a test lane are found with `kinds: ['document']`, carry its labels and space, and are absent from 200 recall blocks, from the other space and from another thread when the source is private. A reader during `add` sees the old version whole; a purge between `begin` and `commit` leaves nothing; entry 501 is refused and the coverage is `partial` |
 | `poison.corpus`, `redactor.memory` | integration | ST-39 changes no owner fact, always-loaded file or voice; 30 secret shapes reach no table, index, file or commit (ST-30) |
+| `purge.derivatives`, `purge.wording` | integration | A paraphrase in a summary and a description of a purged picture go with their source. The purge card lists the places it cannot reach and never holds the words "deleted everywhere" |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K08. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 ## Gate
 `pnpm check`, `pnpm test:area memory`, the UI tests in `mac.yml`, and `pnpm --filter evals test memory` on 3 seeds:
 | Set | Passes when |

@@ -79,6 +79,9 @@ function fields(n: Node, v: JsonObject, path: string, closed: boolean): JsonObje
     if (x !== undefined) out[name] = read(p, x, `${path}/${name}`, closed);
     else if (n.required?.includes(name) === true) return fail(`${path}/${name}`);
   }
+  const choice = n['x-exactlyOne'];
+  if (choice !== undefined && choice.filter((name) => Object.hasOwn(out, name)).length !== 1)
+    return fail(path);
   return out;
 }
 

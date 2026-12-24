@@ -1,7 +1,7 @@
 # Decisions
 
-Status: version 4 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146). Each decision is fixed for the
-build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
+Status: version 5 (2026-12-23), in line with `08-rulings.md` (rules R-001 to R-146, R-153 to R-169 and R-280 to R-284). Each decision
+is fixed for the build unless its "revisit when" condition is met. A builder who wants to change one stops, writes the reason in
 `docs/plan/CHANGES.md`, and the designer rules on it.
 
 Two independent research tracks fed this record. **Track F** was a set of research lanes run by Claude Fable sub-agents.
@@ -59,6 +59,16 @@ no automatic login and other workloads under another account. Where an entry say
 | D40 | No model that reviews actions | new |
 | D41 | What was signed is what goes out | new |
 | D42 | A wiki the bots keep, beside facts and messages | new |
+| D45 | Freedom inside a balance: full access, the mandate and a short list that nothing covers | owner's instruction |
+| D46 | Real money through a connected account, on paper first, inside a signed money balance | owner's instruction |
+| D47 | A system a bot builds is sandboxed code with a supplied Python, as jobs that sleep | owner's instruction |
+| D50 | Own the contract of what an edit preserves, not a writer; a spike picks the writer | owner's instruction |
+| D51 | A form is finished under one signed record; code types, the model plans | owner's instruction |
+| D52 | A file is found by the system's own search, and only the owner picks | owner's instruction |
+| D53 | A model sees a picture once, in the request that answers | owner's instruction |
+| D60 | File jobs by library, checked before they leave; a vendor's app by the owner's hand | owner's instruction; audited |
+| D61 | Apple Passwords through the system's own doors; a kept login on asking, or for what the owner asks or schedules | owner's instruction; audited |
+| D62 | One interface for the view; one holder with a counter; a take is one Face ID | owner's instruction; audited |
 | D70 | A bot's computer: the browser first, then a Mac of its own | measured on the host |
 | D71 | The guest is run by our own code, sees the web only through the proxy, and is driven from inside | measured on the host |
 | D72 | Two guests on a Mac are counted for everybody, and a hosted person gets none | the licence text |
@@ -352,7 +362,7 @@ check.
 | Destination | Rule |
 |---|---|
 | A page-reading provider on the space's list | Receives an address, so it follows the rule for composed addresses (D13), exactly like a direct fetch |
-| A search provider on the space's list | Runs without a prompt in any context, cut to 200 characters and logged in redacted form. In a private context, a query that holds an e-mail address, a phone number or a run of eight or more digits asks. The remaining exposure is an accepted risk. |
+| A search provider on the space's list | Runs without a prompt in any context, cut to 200 characters and logged in redacted form. In a private context code removes an e-mail address, a phone number or a run of eight or more digits before the query leaves (R-268). The remaining exposure is an accepted risk. |
 | A read through an account of the same space | Not a disclosure |
 | The body of a send | A disclosure when the context is untrusted and holds private content from anywhere other than the destination conversation |
 | Anything else, such as text typed into a page or an argument to an outside connector | A disclosure when the context is both private and untrusted; allowed and logged when it is private only |
@@ -384,7 +394,8 @@ exactly the known people of its thread is not on it.
 
 **Addresses.** An address taken unchanged from the owner, a search result, or a page, mail, message or file already read
 is never tightened, and a new site is not a case of its own. In an untrusted context that is not private, a composed
-address asks, unless its site was already given and its query string is at most 128 characters. When the context is both
+address never asks: it runs inside the limits of R-261 and is otherwise refused with `use_search` (D93). When the
+context is both
 untrusted and private it is refused with `use_search`, because an owner cannot judge an address on a card: the bot takes
 a search result or asks the owner for the address. Without untrusted content it is allowed, and logged if the context is
 private.
@@ -430,6 +441,9 @@ accessibility snapshot gives element references that are valid for that snapshot
 host. There is no fallback to a TCP debugging port; that case is a change request.
 
 ## D15. The owner solves challenges
+
+**Amended by D62 (R-197 to R-199).** The live view is the screen "Computer" of lane L54. The control session of 15
+minutes is gone: a challenge is solved without a Face ID, in that challenge only, and full control is one Face ID.
 
 **Decision.** When a page shows a CAPTCHA or a bot wall the run pauses as `needs_owner` and the phone shows a live
 view of that tab. No solving services, no fingerprint spoofing, no stealth patches. At most two tabs are pinned for a
@@ -557,8 +571,8 @@ and appends.
 **Why.** These three carry the product's main jobs: work mail, outreach and follow-ups, Slack catch-up, personal mail
 and bookings. They need reliable triggers ("new mail matching a filter"), drafts as cards, thread-aware context and
 tracker updates, which generic MCP servers do not give uniformly. Each account belongs to one space. The connectors for
-both suites, Google and Microsoft 365, are built, because the owner has accounts at both (R-146). A mail is submitted as
-the frozen message, never through a draft kept at the provider (D41).
+both suites, Google and Microsoft 365, are built, so that an account at either can be connected (R-146). A mail is
+submitted as the frozen message, never through a draft kept at the provider (D41).
 
 **Risk.** Work accounts may need an administrator to approve the OAuth client or the Slack app. A Google OAuth client
 left in testing status issues refresh tokens that expire after seven days, so the client is created as internal for a
@@ -568,6 +582,9 @@ ends. Its send checks use test accounts. The fallback for an account that cannot
 the owner depends on such an account, lane L17 moves into Phase 3 (R-001).
 
 ## D21. A credential broker
+
+**Amended by D61 (R-194, R-195).** The three stages and their signed switches are replaced by a single signed fill and
+two ways to use a kept login. The fill that no model sees, the exact origin and the helper's own check stay.
 
 **Decision (amended, R-002, R-064).** As specified in the architecture, section 9. The model's only tool is
 `sign_in(account)`. The broker fills fields itself after checking the origin, and the model receives no snapshot or
@@ -636,6 +653,12 @@ limits are 2 dollars a day unattended and 100 a month in total. Each automation 
 percent of a limit, `normal` at 90, and `high` runs to the limit. Each attempt reserves its cost first, at the highest
 ratio of tokens to bytes seen for its model (R-117). If the daemon crashes after a request may have gone out, the
 reservation is settled at the reserved amount at restart and marked as an estimate; nothing is left pending.
+
+**Code first (amended, R-165 to R-168).** The principle is now held by code. A reminder is a job that only code runs.
+A prompt with no check in front of it needs a stated reason and fires at most once a day. Every job says in one
+sentence what it can cost a month. A still day makes no model request, an away day at most 60, and both are gates.
+Rejected: leaving the order to a skill text that a model may or may not follow, which is what the plan had; and
+forbidding prompts on a schedule, which would lose the daily piece of writing that needs one.
 
 **Why.** Both tracks. Heartbeats are the largest idle cost in the open assistants studied (W1, W2), and idle cost is
 usage the owner pays for and does not see.
@@ -755,7 +778,7 @@ section 7.1). The rulings below include the changes made after the audit and the
 | GAP-01 evaluation order | Accepted, amended. The table of D13 replaces "first decisive rule wins" (R-020). |
 | GAP-02 taint per context | Accepted. Taint belongs to the session context and travels with derived text, as labels (R-022). |
 | GAP-03 scratch writes | Accepted, widened: workspace, messages to the owner, memory proposals and tracker rows are internal writes. Without this a watcher that fills a tracker from mail would ask for every row. A protected tracker field changed from an untrusted source is still a proposal; R-054 sets the one exception, a booking change that matches its reference and sender. |
-| GAP-04 leaking reads | Accepted with a change, amended. An address the model composed asks in a context that is untrusted and not private, unless the owner, a search result or a page already read gave the site and the query string is at most 128 characters. With both flags it is refused with `use_search`. Without untrusted content it is allowed, and logged when the context is private (R-020, step 7(b)). Clients load no remote content. |
+| GAP-04 leaking reads | Accepted with a change, amended. An address the model composed never asks: in a context that is untrusted and not private it runs inside the limits of R-261 and is otherwise refused with `use_search`. With both flags it is refused with `use_search`. Without untrusted content it is allowed, and logged when the context is private (R-020, step 7(b)). Clients load no remote content. |
 | GAP-05 signed approvals | Accepted. A Face ID key on the phone signs approvals and grants; the helper re-checks for credentials and texts. Mail and Slack sends are checked by the daemon only, an accepted risk (R-016, R-018). |
 | GAP-06 "for this task" | Accepted as a temporary grant for one subject and one run. It is never offered for a floor condition (R-021, R-027). |
 | GAP-07 draft and approval | Accepted with a change: the draft card's Send control freezes the text and target, creates the action and asks for its approval in one owner decision. A later edit supersedes that action until it is dispatched; after that, edits are refused (R-017). |
@@ -769,7 +792,7 @@ section 7.1). The rulings below include the changes made after the audit and the
 | GAP-15 one way out | Accepted. A filtering proxy in the daemon for the browser, fetch, connector children, vendor runtimes and the container tier, built in lane L16 (R-063). |
 | GAP-16 browser effects | Accepted with a change: a classification rule in code, tuned on a labelled set, instead of "every button is a write". A control the code cannot classify asks (R-020). |
 | GAP-17 control sites | Accepted. |
-| GAP-18 provider search | Accepted with a change, amended. It is a separate request that holds only the query. The provider must be on the space's list. The query then runs without a prompt in any context, cut to 200 characters and logged in redacted form; in a private context an e-mail address, a phone number or a run of eight or more digits makes it ask (R-023, R-029). |
+| GAP-18 provider search | Accepted with a change, amended. It is a separate request that holds only the query. The provider must be on the space's list. The query then runs without a prompt in any context, cut to 200 characters and logged in redacted form; in a private context an e-mail address, a phone number or a run of eight or more digits is removed before it leaves (R-023, R-029, R-268). |
 | GAP-19 provider data rule | Accepted. It covers the whole context, fail-over included. See D12. |
 | GAP-20 primary bot and spaces | Accepted, together with one space per thread for its whole life (R-040). |
 | GAP-21 always-loaded files | Accepted. Sensitive facts are kept out as well (R-025). |
@@ -939,8 +962,8 @@ with a narrow subject and the floor give the owner the same control and can be t
 **Rejected.** A bounded call without tools whose answers are cached. It was designed and then cut: no owner journey
 needed it.
 
-**Revisit when.** The usage screen shows many prompts that the owner always answers in the same way and that no grant
-can express.
+**Revisit when.** The usage screen shows many prompts that the owner always answers in the same way and that no term
+of a mandate can express (D45).
 
 ## D41. What was signed is what goes out
 
@@ -979,8 +1002,9 @@ and acts, so these things differ:
   A page is derived text, and a row can be deleted for good; a file in git would have to be cut out of every earlier
   version, in words that no search can find.
 - A page is read on request and brings the labels of its mail. No line enters automatic recall.
-- A purge goes by source and empties every page the source was worked into; the page is then written again from the
-  other sources. This is blunt and it is provable.
+- A purge goes by source and empties every page the source was worked into, the owner's corrections on it too, which
+  the purge card lists first; the page is then written again from the other sources. This is blunt and it is provable.
+  A forget hides in place and its undo returns everything.
 - The tool only reads, and the owner switches the wiki on for each space.
 
 **Rejected.**
@@ -999,10 +1023,393 @@ chats of the space, and a line the owner corrects. Without it this would be a di
 which its owner feeds and corrects.
 
 **Left for later**, each by a change request once the lane is used: what a bot wrote, calendar and trackers as sources;
-PDF and office files; pages on topics; undo; a weekly check by a model; mail older than 30 days. The brief of L38 gives
-the reason for each.
+PDF and office files; pages on topics; undo; a weekly check by a model; mail older than 30 days; a correction that
+outlives a purge of its page, since code cannot tell which correction rests on the purged source; and an export of the
+pages as files, which would be a copy that forget and purge cannot reach.
 
 **Revisit when.** The lane's own comparison shows no gain over plain recall. Then it is not merged.
+
+## D45. Freedom inside a balance
+
+D43 and D44 are kept free for a lane that is designed on another branch.
+
+**Decision.** The owner decides once how much a bot may do, and the bot then works without asking. There are three
+levels, each one deliberate act (R-153 to R-164), built by lane L42 after the lanes of Phase 1 are merged:
+
+1. **Day one.** With nothing signed a bot does everyday harmless work: it reads, writes in its workspace, sets
+   reminders, keeps trackers, labels and archives, and makes jobs that cost nothing, only tell the owner and have no
+   network.
+2. **Full access.** One signed choice at set-up, recommended for a single owner. Nothing in the owner's own things is
+   asked about. For what reaches other people the owner chooses once, for each of six kinds of recipient, between
+   "show me first" and "send". A reply inside its own thread goes out unshown where code fixes who gets it and what
+   it drew on.
+3. **A mandate.** One sheet for one piece of work: what the bot will do, where it may act, what it may spend, how it
+   reports and when it ends. One gesture. Inside it the bot builds, schedules, repairs and acts, and asks only to go
+   beyond it.
+
+One short list is covered only by a signature on the exact action (R-154). Set-up, "From now on" and renewal are one
+thing: a selection the owner signs with one gesture.
+
+**Why.** The earlier design asked for a signature for every new automation, script, package, first contact and text,
+for good reasons one at a time. Together they made a product that asks all day, and an owner who is asked all day
+stops reading. Four things make freedom safe without questions. Content from outside gives no orders and can never
+make or widen a permission. A script without a sheet has no network, so it cannot carry text out. Every limit is
+counted in the transaction that dispatches the act. And what is done is listed in one place. Undo is a convenience
+and not a protection: what has left cannot be taken back.
+
+**Rejected.**
+
+- **A model that reviews each action** (D40): a call, a delay, and the text it judges can talk it round.
+- **A signature for each new thing**, as before: safe on paper, unused in practice.
+- **`run_everything` alone, with no sheet and no balance,** as open agents do: a loop or an injected page can spend
+  without bound.
+- **Changing the lanes of Phase 1 while they are built.** The first form of this design did. It would have moved
+  eight open lanes at once; a lane of its own, with one migration, changes them after they are merged.
+- **A mandate that can renew or widen itself.**
+
+**Consequence.** The policy engine keeps its eight steps. Step 4 gets two lists, and step 5 reads the reach of an
+effect. The gates on "too many questions" become asks: two scripted days and four days of use (R-161). Accepted risks
+23, 25 and 26 say what full access gives up.
+
+**Revisit when.** The audit log shows an action inside a mandate that the owner regretted more than once a month, or
+the owner answers the same ask the same way three times in a week: then a term is too wide, or missing.
+
+## D46. Real money through a connected account, in a lane of its own
+
+**Decision.** Buying, paid booking and trading are no longer excluded, and they are no part of the base design. Until
+lane L43 they are hard blocks. L43 brings them in three slices: views that only read; orders of a trading system,
+after 14 days on its paper book, inside a money sheet; purchases of a named item at a named merchant up to a signed
+maximum (R-169). Paying a
+person, transfers, withdrawals, margin, options, short selling and leverage stay out.
+
+**Why.** The owner asked for an assistant that can pick stocks, act as a quant, buy and book. A system that stops at a
+report is half of that. Money that is gone does not come back, so the bound is a number the owner signs, reserved in
+code before anything is sent, and set again at the instrument where the provider offers it. Keeping money out of the
+base design keeps that design small and lets this one be audited alone.
+
+**Rejected.**
+
+- **Keeping the hard block for ever:** it leaves the owner's largest ask unmet.
+- **The owner's own card or broker password in a browser:** no limit the provider enforces, and a secret in a page.
+- **Real orders from the first day with a small limit:** paper finds a new system's faults for nothing.
+- **Fourteen paper days before a purchase too:** a purchase has nothing to rehearse; a merchant and a maximum bound it.
+- **A model deciding each order,** and **a card for each order inside the limits:** the first is not code at a signed
+  version, and the second protects nothing that the limits do not.
+- **Transfers and withdrawals with a limit:** money that leaves the account to someone else cannot be recovered.
+
+**Revisit when.** A provider enforces limits for an API key: then that is the outer bound. Or 90 days of real use
+show no difference at the daily comparison: then the paper period may be shortened for a new version of a system that
+already trades.
+
+## D47. A system a bot builds is sandboxed code that sleeps
+
+**Decision.** A request to research stocks, or to do anything else that must keep working, is answered with a
+system: code the bot writes, with tests, its own data and steps
+on the scheduler (R-280 to R-284, lane L41). It runs in the command sandbox of the host with a Python the daemon
+supplies and pins, as jobs that start, run and end. It calls no model unless a step is marked as a judgement.
+
+**Why.** The owner's asks were a quant, reminders that work, and bots that lean to work without a model. A report a
+model writes each morning is none of these: it costs every day and cannot be tested. Code can be tested, costs nothing
+while it runs, and is honest about what it knows. The host also runs heavy builds and at times has no idle core and
+little free memory, so nothing of a system may stay resident, and a step waits for the host and catches up once.
+
+**Rejected.**
+
+- **The Linux container of L31 as the place for systems.** It needs a virtual machine with memory of its own on a host
+  that is short of it, it is opened only on demand (R-126), and its purpose is code from outside. The sandbox exists
+  from Phase 1, starts in milliseconds and holds nothing at rest. The price is weaker isolation than a machine of its
+  own, which accepted risk 25 states; pinned wheels, no network without a sheet and the limits bound it.
+- **The Python that happens to be on the host,** or a package manager of the host: not there on a clean Mac, not
+  pinned, and a host detail in every system.
+- **Building packages from source:** it runs code nobody reviewed, at install time, outside any test.
+- **A long-running process for each system,** as a server for its page: memory and a port on a busy shared host, for
+  something a file and a form can do.
+- **A page as HTML in a web view:** a steered bot could make it load an address with private text in it.
+- **A model for each report:** a daily cost, and wording nobody can check against the data.
+- **Giving the code its key, or a socket:** then the key is in a file a later version or a package can read, and a
+  tunnel hides which request carries what. The daemon makes each request on a signed line instead.
+
+**Revisit when.** A system the owner asks for fails twice to build on the native loop: then the runtime lane (L32) is
+opened for building. Or a system needs a package with no wheel: then the container builds it.
+
+## D50. Own the contract of what an edit preserves, not a writer
+
+**Decision.** The plan states what an edit of an existing workbook may change, as a manifest of byte spans, and a
+verifier that shares no code with the writer proves it for every edit (R-170). What writes the bytes is chosen by
+spike E20 before any edit lane starts: a library that patches in place is tried first, the smallest patch of literal
+values second, on fixed files and a fixed pass list. The file itself changes only by an atomic exchange of two paths
+followed by a check of the displaced bytes; everywhere else the edit is a copy (R-171). Reading waits for no spike.
+
+**Why.** The owner asked for a bot that edits the file they have, and a workbook that comes back without its chart,
+its macro or its formats is worse than a refusal. A promise about bytes can be tested on every edit; a promise about
+a whole writer cannot. Facts on the first candidate, read and not yet run: two open licences, one maintainer, first
+released weeks before this was written, about 15 MB of compiled code with no install script, a mode that keeps
+untouched parts byte for byte, and a full recalculation it insists on. The spike has to show that these hold and that
+the last one does no harm.
+
+**Rejected.**
+
+- **A parser, a writer and a formula engine of our own:** years of work to reach what the spike may find in a week,
+  and a second truth about what a formula means.
+- **A library that reads a workbook and writes it out again:** it drops what it does not model, silently.
+- **Asking the office app on the owner's Mac to make every edit:** it needs an unlocked session, and a file of
+  unknown origin would run in the owner's own app.
+- **Always a copy:** safe, and not what was asked. The exchange closes the window in which another save could be
+  lost, and where it cannot (another volume, a cloud folder, a file an app holds open) a copy is what happens.
+- **Writing over the file after comparing a date or a size:** the time between the check and the write is the bug.
+- **A promise that another person's typing in a shared sheet cannot be lost:** the services give one batch and no
+  condition on a cell, so the proposal says what can happen and names the version history.
+
+**Revisit when.** E20 finds no candidate that passes: then local edits stay copies made by the office app on the
+bot's own computer, when that exists. Or a service offers a condition on a cell: then a shared sheet needs no
+proposal.
+
+## D51. A form is finished under one signed record
+
+**Decision.** A form on a site is an errand (R-174 to R-176, lane L46). The owner's instruction is recorded before
+any page is read. The model plans which approved answer goes to which field; code checks each source, fills, reads
+back and presses. The owner signs one record once: every line with its source, the files, the consents, the pages,
+and, if they tick it, the final press. That signature is one term of the balance design, bound to the record's
+digest. A puzzle stays the owner's (D15).
+
+**Why.** An application is hours of copying, and the owner wants it done with few questions. The two ways it goes
+wrong are a value in the wrong box and a form sent twice or not at all. A record that shows each answer beside the
+page's own label lets the owner catch the first; a ledger of releases and an outcome read from the site, not from
+the bot, catch the second. One signature is honest only for what the record names, so a page that appears later and
+asks something new asks once more, for that alone.
+
+**Rejected.**
+
+- **Letting the model type:** text of the page could then steer what reaches the site.
+- **Approval of every page or every field:** the owner would stop using it.
+- **A standing permission for "forms on this site":** it names no values, so it cannot say what was agreed.
+- **Reading "apply" in a message as leave to submit:** the word starts the errand; only the ticked box sends.
+- **Guessing what a field means from a number that fits:** revenue fits a valuation box.
+- **A second press to find out whether the first arrived:** two applications. It is looked up, or the owner says.
+- **Text the bot writes for a field without the owner reading it, and a store of applications of its own:** later
+  work; the first is a guess at the owner's words, the second a second truth beside the errands.
+- **Solving, avoiding or outsourcing a challenge:** D15 stands.
+
+**Revisit when.** Signed pairings cover most later pages in real use: then the first card can say so and the count
+of waits for long forms falls by itself.
+
+## D52. A file is found by the system's own search, and only the owner picks
+
+**Decision.** "Find the contract from last spring" becomes one typed query that code sends to every source of the
+space: Spotlight in chosen folders, each connected service's own search, what passed through a chat, and the owner's
+own Mac through its app (R-180, R-181, lane L47). Code ranks by fixed weights and shows two or three. A file moves
+only under a pick the owner made with one tap.
+
+**Why.** The system and the services already keep an index, kept current at no cost to this host, which also carries
+heavy builds. A search that returns names and facts needs no file opened, so nothing private is read to find
+something. A pick bound to the device, the file's version and the place it goes cannot be reused for another file
+or another draft.
+
+**Rejected.**
+
+- **An index of our own over the owner's folders:** a crawl, a second copy of private text and a load on a busy
+  host, for what Spotlight does.
+- **Embeddings of every file:** every file would go to a model before anyone asked for it.
+- **Letting the model choose the file and attach it:** a similar name would send the wrong contract.
+- **Thumbnails on the card:** making one opens the file.
+- **Reaching into the owner's Mac from the host:** only that Mac's own app searches, in folders chosen there.
+- **A file socket and transfers over 50 MB:** a larger file is opened where it lies.
+
+**Revisit when.** Spike E21 shows that a sandboxed app cannot run the query: then the owner's Mac is searched by
+name only in chosen folders, or not at all, and nothing else waits for it.
+
+## D53. A model sees a picture once, in the request that answers
+
+**Decision.** A picture rides on one model request: the one that answers the owner. That reply also gives the note
+about the picture, and the note stands in the history from then on (R-183, lane L48). The apps send up to 30 items
+in one Send through an outbox that owns the bytes (R-182).
+
+**Why.** A picture is the most expensive thing in a turn. Sent again on every tool step and every later turn it
+multiplies the cost and breaks the cached prefix; described by a second request it is paid for twice. With the note
+in the history any model can go on, also one that cannot see. An outbox that owns its files is the only way a
+message survives the owner leaving the chat.
+
+**Rejected.**
+
+- **A separate request that describes every picture on arrival:** two requests with pixels for one question.
+- **Keeping pixels in the history:** every later request pays for them again.
+- **Sending the original:** larger, slower, and it carries the place the photo was taken.
+- **A link to the photo library in place of a copy:** the photo can be gone before the upload runs.
+- **Making pictures with a model, in the first release:** a bot can send a picture it has or draws with code.
+
+**Revisit when.** A provider prices a cached picture near nothing: then pixels may stay for the turns of one
+session.
+
+## D90. An account and an encrypted volume of its own for each installation
+
+**Decision.** An installation runs under a standard macOS account that runs nothing else, and keeps everything it writes
+on one separate encrypted APFS volume which its signed helper unlocks after that account's sign-in (R-260, SEC-290).
+Spike E14 proves the unlock path first. If it fails, the account stays and the data lies in its home under FileVault.
+
+**Why.** The design protected secrets, by the Keychain group, and the helper's channel, by a socket pair without a name.
+It did not protect the data at rest from another program of the same user, and file modes cannot. On a host that is
+shared with other work this is the ordinary state, not an attack. A separate account is enforced by the system, costs no
+daily question, and keeps other work out of the files, the keys and the browser. The volume adds what the account
+cannot: a file copied from a running host's start disk is plain, while the volume is closed whenever the account is
+signed out, and it gives one place to keep out of indexing, system backups and sync.
+
+**Rejected.**
+
+- **Stay in a shared account and encrypt the store.** The key must be in reach of a process that other programs of the
+  same user can drive, start or replace.
+- **An encrypted database library.** It needs another native integration, packaging, signing, migration and backup
+  tests, and leaves blobs, the git history, profiles and guest images outside.
+- **Encrypting single fields.** It breaks full-text search and needs its own answer for every derived text.
+- **The whole assistant in a virtual Mac.** Memory on a shared host is short, the number of guests is limited, and
+  Messages and the Secure Enclave become harder. It remains right for the bot's own desktop.
+- **A machine of its own.** The only answer against an administrator of the host. Not needed for the profile of this
+  plan; it is what accepted risk 1 points to.
+
+**What it costs.** Two sign-ins after a restart. An administrator's password for each update, which is kept on purpose.
+Apple-only data and texts are not in that account: Messages may be signed in there alone, and until spikes E3 and E6
+show that capture, a visible Chrome, the Keychain and Messages work behind another account's screen, a text opens on the
+phone. **Revisit** when E14, E3 or E6 gives a no.
+
+## D91. No second TLS up to the daemon, for now
+
+**Decision.** The private network's client ends HTTPS on the host and hands requests to the daemon on loopback in clear.
+This stays. Every request, reply and stream is signed and bound to a fresh challenge, so the last hop cannot be forged
+or changed, and reading it takes an administrator of the host, against whom no control in this plan helps. It is
+accepted risk 40.
+
+**Rejected for now.** Forwarding raw TCP to a TLS endpoint that Xinu Host owns and the clients pin. It would hide the
+content of that hop from other administrators' tools, at the price of a second certificate path in both apps, in
+streaming and in pairing, each to be proven on real devices. **Revisit** when a host is shared with an administrator the
+owner does not trust, which is the case that needs a machine of its own anyway.
+
+## D92. The owner signs each release with the approval key
+
+**Decision.** An update is installed only when it carries an `OwnerBody` of kind `release`, signed with an enrolled
+approval key and checked by the helper itself (R-263). **Why.** Signing, notarisation, digest and provenance are all
+true for a build that somebody with access to the repository and its release workflow ordered. The approval key lives in
+the phone's secure hardware and needs a finger, so it is the one thing such access does not give. **Rejected:** a second
+reviewer at the code host, since a single owner has none; trusting the owner's click at the Mac, since every check
+behind it would be true. It costs one Face ID for each release.
+
+## D93. Limits in code where a question could not be judged
+
+**Decision.** Four questions to the owner are removed and replaced by rules in code (R-261, R-268, R-260). A composed
+address no longer asks: it runs inside a length limit or is refused with `use_search`. A search that holds a number no
+longer asks: the number is removed. Another administrator on the host is no longer a standing critical fault: the owner
+confirms the list once and only a change alarms. Typed text beyond the limit asks one thing the owner can answer,
+whether this site is meant for this task.
+
+**Why.** The owner cannot tell from a card whether a long address is harmless, and the old limit counted only the query
+while the path was free. A fault that is always on gets switched off. A rule earns its place when it protects something
+named and adds no question; a question earns its place when the owner knows the answer.
+
+## D60. File jobs by library, checked before they leave; a vendor's app by the owner's hand
+
+**Decision (R-190 to R-192).** A bot names a job on a file; a library does it on the locked host; a second reader,
+other code in another process, checks the exact bytes; only a checked result is given out. Every job is built to work
+without Acrobat and without Office. Their own interfaces are rows that exist switched off, with the reason in words.
+
+**What was found** (2026-12-23). Acrobat, Word, Excel and PowerPoint document large interfaces for other programs. A
+documented interface is not a permission. Adobe's terms for a personal plan allow two activations that are not used at
+once and forbid hosting, streaming and remote use by third parties; they do not say that another program may drive
+Acrobat, and Adobe's guidance on automation speaks of work the user starts inside Acrobat. Microsoft supports
+automation of Office only with a person present at an unlocked session. Asking macOS for an app's dictionary can
+start that app, so nothing here does.
+
+**Rejected.**
+- **Drive Acrobat through its interface while the terms are unclear,** with the owner's reading of them as the
+  gate. Whether it is allowed is a question for the owner and the vendor, not something a rule argues around. The
+  owner's own use of the app, by a card, costs one hand-off and risks nothing.
+- **Probe the apps in a spike first.** A probe is the use in question.
+- **Give out a result with a warning when a check could not run.** A blacked-out file that might still hold the name
+  is worse than no file.
+- **Black out by drawing a box and removing the text under it.** The scan behind the page, a layer, an attachment,
+  an earlier state of the file and its information can all keep the name. The pages are rebuilt from pictures.
+- **The screen first, for everything.** It needs an unlocked session, costs a model call for each step and cannot
+  say that a job was done right. It is opened one task at a time, later.
+- **Let the model write a script for an app.** One injected sentence would then script any app.
+- **A second Mac in this round, for the apps.** Nothing here needs one.
+
+**Weak.** Text recognition can miss a name, so the owner's review of the places is the proof and costs one look. A
+conversion to Word is only a draft. Whether the helper can make a PDF from HTML on a locked host is measured by spike
+E10.
+
+**Revisit when.** A vendor's terms for the owner's plan clearly allow another program to drive its app.
+
+## D61. Apple Passwords through the system's own doors
+
+**Decision (R-194, R-195).** Nothing reads Apple Passwords. In this order: the owner signs in by hand in the view;
+picks one login with the system's own picker into two fields of our app, for one fill that the owner signs; that
+login is kept in the vault by itself, unless the owner unticks "Keep it"; and several may be brought over with Apple's
+transfer of chosen entries, if spike E12 shows that only the chosen ones arrive. The vault (R-310 onward) keeps every
+item and the owner's choice for each: "Always", "Ask me" or "Never", starting at "Ask me". This design keeps how
+Apple Passwords is reached, the fill of a page and its binding to the site, and the sign-in card. Under "Always" a
+login is released without asking in every run that comes from the owner, and a run that somebody else started asks;
+who started the run decides, not what it read. The helper enforces the choice.
+
+**What each way breaks on.**
+
+| Way | State on current iOS and macOS | Breaks on |
+|---|---|---|
+| A public interface to Passwords | None | It does not exist |
+| The picker into our own fields | Documented for iOS; whether the Mac behaves the same, and how many steps a login for another site takes, is spike E12 | The owner must be there |
+| Transfer of chosen entries to another app | Documented from version 26 of both systems, for an app with a credential provider extension | Whether a build signed for registered devices is offered, and whether single entries can be chosen before sending, is spike E12 |
+| Export to a file | Works | Not used: the file is plain text, and a copy may exist before the app could delete it |
+| A shared group with a second Apple Account; Apple's extension in the bot's Chrome | Work for a person | The first gives the bot's side nothing to read with; the second asks for a code again and again and puts the whole store behind the bot's browser |
+| Passkeys | Bound to the owner's devices | No fill can use one. What else is kept is the vault's rule |
+
+**Rejected.**
+- **"By itself" for any run that reads the site's page** (the first draft). Every sign-in happens in front of a page,
+  so that rule let any mail lead to a sign-in. Authority now comes from who started the run, the owner or somebody else,
+  fixed before anything from outside is read.
+- **A store of our own for logins, classes of login that may not be kept or must always ask, and two choices on
+  the sheet** (the design as audited). The owner decided that the bot keeps anything they give it, in one vault, and
+  that each item has one choice, which starts at "Ask me". The broker lost its store and its classes.
+- **"Keep it" off until ticked** (the design as audited). The owner asked that a login they give is saved without
+  their saying so.
+- **Storing fields by a durable name before the owner signed.** A stage in memory, kept whole or not at all.
+- **A promise that nobody ever sees the password.** The site receives it and can show it back. What is promised is
+  that nothing of ours keeps it or gives it to a model.
+- **Scripting Passwords; reading an exported file.**
+
+**Weak.** A name inside text the owner pasted may count as the owner's own naming where the app cannot tell typed from
+pasted text. That was the reading before the owner's ruling; it no longer matters, since the account need not be
+named. What is weak now: inside a run of the owner's, text the run reads can lead the bot to sign in to another item
+on "Always" (accepted risk 30). A job of the owner's that another person's message fires may use only the logins
+the job itself names; which those are is read from the job's own text when it is set up, and the job's sheet must
+show the list so that the owner can correct it. That a run was started by the owner is the daemon's word to the helper.
+Drift is repaired and not prevented.
+
+**Revisit when.** Apple publishes a delegated interface for Passwords, or E12 fails on both systems.
+
+## D62. One interface for the view; one holder with a counter; a take is one Face ID
+
+**Decision (R-197 to R-199).** The view of a bot's computer is written against `ComputerSource`, and the browser is its
+one source in this round; the view and the browser are gated together on real Chrome. Control has one holder and a
+counter that the place delivering input judges. A take is one signature, used once, alive while the app is in front.
+A hand-back is checked for what the owner left on the page. No timer gives control to the bot. The stream's figures
+come from a measurement (spike E16).
+
+**What comparable products do** (their public help pages, read 2026-12-23): the view only watches at first; taking over
+stops the agent's own actions; handing back makes the agent take a fresh look before it goes on.
+
+**Rejected.**
+- **The 15-minute control session of D15.** The beat and the push "Hand back?" guard a forgotten session without
+  interrupting the owner in the middle of a form.
+- **No signature to take control** (the first draft), and **one signature that a reconnect may show again** (the
+  second). What the owner does in control is judged by no policy, so the take is the signature, once; a lost line
+  goes on only with a secret the device kept in memory.
+- **Hand back at once.** A half-filled form would be shown to the bot, to other viewers and to the small pictures.
+- **Tell the bot which pages the owner visited.** It is told the site, and nothing else.
+- **Fix the frame rates on paper.** One frame after the other at 30 a second leaves 33 ms for capture, transfer and
+  answer. The figures are measured first.
+- **A real-time media stack; the bot's cursor in the pixels; recording and picture in picture now.**
+
+**Weak.** Every figure of the stream is a target until E16 has run. A device with no approval key can watch and solve
+a challenge and nothing more. Nothing is promised about what the system itself may capture of the app's window.
+
+**Revisit when.** E16 shows that pictures over the socket cannot give a usable view, or a second kind of computer
+cannot fill the interface.
 
 ## D70. A bot's computer: the browser first, then a Mac of its own
 

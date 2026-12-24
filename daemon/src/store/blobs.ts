@@ -51,8 +51,8 @@ export class FileBlobStore implements BlobStore {
   readonly #dir: string;
   readonly #store: () => Store;
   readonly #clock: Clock;
-  /** Files of committed transactions that could not be given their name yet, by digest. */
-  readonly #unnamed = new Map<string, string>();
+  /** Files of committed transactions that have no name yet, by digest. The same bytes can wait more than once. */
+  readonly #unnamed = new Map<string, Set<string>>();
 
   constructor(o: { dir: string; store: () => Store; clock: Clock }) {
     this.#dir = o.dir;
@@ -112,9 +112,8 @@ export class FileBlobStore implements BlobStore {
     // Set before the first byte: a write that fails half-way ends in a rollback too.
     tx.afterRollback.push(() => rmSync(temporary, { force: true }));
     tx.afterCommit.push(() => {
-      this.#unnamed.set(sha256, temporary);
-      this.#settle(temporary, sha256);
-      this.#unnamed.delete(sha256);
+      this.#unnamed.set(sha256, (this.#unnamed.get(sha256) ?? new Set()).add(temporary));
+      this.#nameAll(sha256);
     });
     try {
       const file = openSync(temporary, 'wx', 0o600);
@@ -138,15 +137,23 @@ export class FileBlobStore implements BlobStore {
     this.#flushFolder();
   }
 
+  #nameAll(sha256: string): void {
+    const waiting = this.#unnamed.get(sha256);
+    if (waiting === undefined) return;
+    for (const temporary of waiting) {
+      this.#settle(temporary, sha256);
+      waiting.delete(temporary);
+    }
+    this.#unnamed.delete(sha256);
+  }
+
   /**
    * Tries again to name a file whose transaction has committed. The commit stands whatever happens here, so a failure
    * says that the file is there and cannot be used yet, not that it is unknown.
    */
   #finish(sha256: string): void {
-    const temporary = this.#unnamed.get(sha256);
-    if (temporary === undefined) return;
     try {
-      this.#settle(temporary, sha256);
+      this.#nameAll(sha256);
     } catch (e) {
       const known = diskError(e);
       if (known instanceof XinuError) throw known;
@@ -155,7 +162,6 @@ export class FileBlobStore implements BlobStore {
         'the file is stored but could not be put in its place yet. Try again',
       );
     }
-    this.#unnamed.delete(sha256);
   }
 
   #flushFolder(): void {

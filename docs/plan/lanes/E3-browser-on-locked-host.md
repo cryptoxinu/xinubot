@@ -24,7 +24,7 @@ Agree on these before the first host step.
   24-hour run.
 - Locking the Mac, closing the lid, and opening the live view on the phone on mobile data.
 - Starting one packet capture on the development Mac, which asks for the administrator password.
-- A yes or no to one planned reboot of the host, agreed with its other users and shared with E6.
+- A yes or no to one planned reboot of the host, agreed with anyone else who uses it and shared with E6.
 - Approval of the push.
 
 ## Questions
@@ -41,6 +41,7 @@ Agree on these before the first host step.
 | Q8 | How does a page open in an empty context beside a space's profile, with none of its cookies? | `empty_context` |
 | Q9 | Can the identity a site shows be read before anything else on it? | `identity` |
 | Q10 | Does a five-second check catch a Chrome update that breaks the control? | `update_check` |
+| Q11 | Does all of this hold when Chrome runs in the installation's own standard account (R-260), signed in behind the lock, while another account is at the screen? Four parts: the pages render and can be driven; a screenshot and a live-view frame are not blank; the profile and the Chrome program are reached by that account alone; the same after a restart and that account's sign-in | `other_session` |
 
 macOS refuses synthetic input to native apps while it is locked. Browser control goes through CDP (the Chrome DevTools
 Protocol) and should not need the screen, but this is unproven. If it fails, the browser rungs of the web ladder do not
@@ -135,8 +136,8 @@ and facts for L17. Raw readings of the host (load, disk, memory series, timings)
     ids. Read `tailscale serve status` first, leave its entries unchanged and never enable public access.
 19. **No evasion.** No stealth package, changed user agent, hidden automation flag, fingerprint change or challenge
     solver. If a public page shows a challenge, record it and leave.
-20. Stop if free disk drops below 10 GB, this Chrome passes 4 GB, or the owner reports trouble for other users. Spending
-    is 0 dollars.
+20. Stop if free disk drops below 10 GB, this Chrome passes 4 GB, or the owner reports trouble for other work on the
+    host. Spending is 0 dollars.
 21. **Empty context.** Try two ways in turn: a new browser context over the same pipe beside the persistent profile,
     then a second Chrome with a temporary profile that is deleted at the end. Set a cookie, local storage, a service
     worker and a cached page for one fixture site in the space's profile. The empty context must show none of them, use
@@ -196,6 +197,7 @@ docs/plan/spike-results/E3.md
 | `identity` | dev Mac | The right person passes; another person, and no name, stop before any page text is returned |
 | `update_check` | dev Mac | A good version passes within 5 seconds; a planted failure and a hang switch the browser off and name the version |
 | `live_view` | host, phone | One tab is seen and controlled on mobile data while the host is locked |
+| `other_session` | host, with an administrator once | Q11: `drive`, one screenshot and `live_view` again with Chrome in the installation's account and another account at the screen, then locked, then after a restart. Chrome belongs to root or to that account (SEC-017), and a third account can read neither the profile nor a frame. Each part has a yes or a no; a no is a row of `04-security.md`, section 5.1, and the browser stays off in that state |
 
 ## Gate
 

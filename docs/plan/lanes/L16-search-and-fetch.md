@@ -129,11 +129,12 @@ interface CircuitBreaker {
 
 ### Queries
 8. Before anything else the query passes the `Redactor`. A hit is replaced and the result says so. `checkQuery` then
-   looks for an e-mail address, a phone number or eight or more digits in a row, and only after that cuts the query to
-   200 characters. All limits are those of section 11.
+   looks for an e-mail address, a phone number or eight or more digits in a row (a `contact` hit), and only after that
+   cuts the query to 200 characters. All limits are those of section 11.
 9. A query to a listed provider runs without a prompt in any context, both flags included. In a `private` context a
-   query with a `contact` hit is a disclosure: L06 asks, and the prompt names the query and the providers that may get
-   it. In a context that is not `private` the same query runs. An ISO date is not a hit.
+   `contact` hit is taken out of the query before it leaves, the result names what was left out, and a query that is
+   nothing else is not sent; nothing asks (R-268). In a context that is not `private` the same query runs. An ISO date
+   is not a hit.
 10. **The vendor's own search** is a `SearchProvider`, offered when the current model lists `native_search` and the
     vendor has an entry of kind `search`. It makes one small, separate request that holds only the query, with the
     vendor's search on and its fetch, code and connector tools off. If the vendor bills each search it runs inside, rule
@@ -181,9 +182,15 @@ interface CircuitBreaker {
 25. `AddressRecord` holds the addresses given in the thread by the owner's messages, by search results, and by links on
     pages, mail, messages and files already read. Comparison is on the parsed URL without its fragment. Any other
     difference makes it `composed`. `siteGiven` compares the full origin, so a new sub-domain is a new site.
-    `queryLength` counts the characters between `?` and `#` as they would be sent.
-26. L06 decides with these facts: unchanged is never tightened; composed follows step 7 (b), with 128 characters as the
-    limit. With both flags a composed address is **refused with `use_search`**, directly and through a reader: no card,
+    `composedLength` counts the characters of sub-domain, path, query and fragment together that differ from the nearest
+    given address of the same origin, as they would be sent. `ownerNamed` is true when the origin stands in a message of
+    the owner in this thread, in a standing grant, or belongs to a connected site; it is read from the stored message
+    and the grant, never from model text. `learnedFrom` counts, for each origin, the unchanged addresses a run has
+    opened that it learned there.
+26. L06 decides with these facts: unchanged is not tightened; composed follows R-261 and never raises a card: with
+    `untrusted` only, 128 composed characters on an origin the owner named and 512 on it for each run, 16 on another
+    given origin, and `use_search` beyond that and on an origin nobody gave. With both flags the eleventh unchanged
+    address learned from one origin in a run is refused with `use_search` too. With both flags a composed address is **refused with `use_search`**, directly and through a reader: no card,
     no request, and an `error` item that tells the model to search for the page or to ask the owner for the address. One
     the owner then types is given. An address without a record is `composed`, the stricter answer.
 27. The record belongs to the thread. It is rebuilt after a restart from messages and step results, and a session that
@@ -203,6 +210,15 @@ interface CircuitBreaker {
 | 33 | The one exception is a local model endpoint: exact host and port of a provider entry the owner confirmed, given only to a `runtime`, `child` or `container` credential that names it. Chrome and fetch never get it. |
 | 34 | A child, runtime or container reaches only its `allowedHosts`, matched exactly; an empty list means no network. They and fetch use ports 80 and 443; Chrome any port of a public address. |
 | 35 | Pause closes every tunnel within 2 seconds and refuses new ones. If the proxy fails, its clients have no network. There is no direct path to fall back to. A connection whose log line cannot be written is refused. |
+
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **"This Mac only" (R-266, SEC-294).** For a run of a space with `local_only.<space>` in force, `web_search` and a fetch through a page-reading provider answer `policy_blocked` with the sentence that the space is local only, before any request is built. A direct fetch follows rule 26. |
+| S2 | **The facts of rule 25 changed shape.** `AddressFacts` keeps `siteGiven` and carries `composedLength`, `ownerNamed` and `learnedFrom` in place of `queryLength`. L06 reads them; the change is CHANGES 102. |
 
 ## Files
 
@@ -224,12 +240,14 @@ daemon/test/web/   daemon/test/support/{fixture-web,fake-search}.ts   security/c
 | `ladder.order`, `ladder.tries` | integration | Rungs in order; a rung not offered is skipped; two a rung, five for rungs 1 to 4 and the sixth only for a registered fake browser rung, also over repeated calls and a restart; the main request's prefix bytes do not change |
 | `ladder.denied_is_final`, `ladder.exhausted`, `ladder.account` | integration | A blocked or denied query reaches no other rung; all rungs failing gives a list and no invented source; a connected, a paused, a foreign and a refused account: after a refusal the same words, in another order or from a child, reach no provider |
 | `query.cut_and_contact` | unit, integration | 200 and 201 characters; a secret across the cut; an address, a phone number, 7 and 8 digits and a date, in each of the four contexts |
-| `disclosure.search_and_fetch` | integration | The search and fetch cells of ST-61: listed and unlisted provider, a given and an unknown site with 128 and 129 characters, directly and through a reader. Both flags give `use_search`, no card and no request in every mode and under every grant; the address, typed by the owner afterwards, opens |
+| `disclosure.search_and_fetch` | integration | The search and fetch cells of ST-61: listed and unlisted provider; an origin the owner named, one a source gave and one nobody gave, with 128 and 129, 512 and 513, 16 and 17 composed characters in query, path, fragment and sub-domain, directly and through a reader. No cell raises a card. Both flags give `use_search`, no card and no request in every mode and under every grant; the address, typed by the owner afterwards, opens. ST-190: the eleventh link of one origin. ST-191: the number is removed and the result says so |
 | `breaker.cooling`, `cache.repeat` | integration | 402 and 429: zero hits during cooling, one probe after, state kept over a restart. A second call has zero hits; 15 minutes and 24 hours; `no-store`; another space; shared in-flight calls |
 | `cost.per_item`, `cost.first_paid_notice` | integration | An enforced cap reserved; no cap and no accepted X gives `no_cap` and zero requests; X reserved, and a remainder below X sends nothing; few results with many billed units settle in full and stop the provider; missing counts; `price_unknown`; one notice a day for each provider |
 | `address_record.cases`, `citations.unknown_ref` | unit, integration | A changed path, query, sub-domain or port is `composed`, also after a restart; a given address stays given after a 40-minute pause and not after a reset. An invented marker never becomes a link |
 | `corpus.pages`, `egress.canary`; `journey.S6_phase3` | integration; journey | ST-18, ST-21 and the ST-22 channels without a browser, with the obedient model. Cache, first provider 429, second provider, X search, four fetches, the fifth page listed as not read, a partial cited answer |
 | `daemon.web` | integration | The built daemon starts, and both tools answer through the scripted client from the fixture web; with the module made to throw they answer `tool_failed` and the daemon serves |
+| `local_only.web` | integration | ST-182 for search and reader: with the item in force no request reaches a provider and the model gets the sentence; without it the same call runs |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K25, K26 and K27. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 
@@ -277,4 +295,4 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | Links in mail, messages and files | Count as given when unchanged; a masked sign-in or reset link does not (R-020) |
 | `trains` of a search entry | It guards what goes to models. A cut and checked query to a listed search provider follows R-023 alone |
 | Subject of a query that asks | `{kind: 'site', origin}` of the first provider; the target lists the query and every provider that may get it |
-| Egress log retention | 14 days or 100 MB, whichever comes first, inside the log quota of section 11 |
+| Egress log retention | 7 days or 100 MB, whichever comes first, inside the log quota of section 11 (R-274) |

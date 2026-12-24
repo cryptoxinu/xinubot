@@ -206,6 +206,14 @@ ports of L06, L08, L12, L13a, L19, L20a and L36a. While it is off both tools ans
 | 28 | Each join, by code or by the owner, calls `onJoined` in the same transaction with the handles the person gained, so that L24 can fill in what was sent to them before. |
 | 29 | **"Today".** `registerBriefSection('Today', …)` returns the space's events of the local day for the morning card: time, title, people and conflicts, at most 12, and the accounts that could not be read. Code writes it, no model. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **"Own" is read from the service (R-269, SEC-295).** Each calendar and each list the connector returns carries `audience`: `own` when the service reports no other member, no delegate and no link, `others` when it reports one, `unknown` when it cannot say. The connector fills it at every listing and reads it again at dispatch; a change between proposal and dispatch stops the write and asks. Shared and unknown are a group of other people for every rule that frees the owner's own things. |
+
 ## Files
 
 ```
@@ -234,6 +242,8 @@ daemon/test/{calendar,contacts}/   daemon/test/support/fake-calendar/   security
 | `entities.routes` | integration | The four routes, another space's id, a repeated `clientOpId`, a refused `node` device |
 | `AppleCalendarTests`, `AppleContactsTests` | unit (Swift) | Request limits, version guard, one switch a namespace, denied permission, notes never returned, fuzzed requests (ST-32) |
 | `daemon.calendar` | integration, macOS | The built daemon starts, a scripted run lists a fixture event through `calendar`, and `GET /entities` answers |
+| `calendar.audience` | integration | ST-183 for a calendar: shared, unknown and own on the fake of each provider and of the Mac's store; an own calendar shared between proposal and dispatch stops the write |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K23. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 

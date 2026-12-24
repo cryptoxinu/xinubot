@@ -667,6 +667,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
   }
 
   public enum Name: OpenEnum {
+    case host
     case pair
     case limits
     case modelKey
@@ -676,10 +677,11 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.pair, .limits, .modelKey, .ask, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
+      case "host": self = .host
       case "pair": self = .pair
       case "limits": self = .limits
       case "model_key": self = .modelKey
@@ -693,6 +695,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
 
     public var rawValue: String {
       switch self {
+      case .host: "host"
       case .pair: "pair"
       case .limits: "limits"
       case .modelKey: "model_key"
@@ -1305,6 +1308,9 @@ public struct TrackerEditRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Whatever the sender of a hook posts.
+public typealias HookRequest = JSONValue
+
 public struct WikiQuery: Codable, Sendable, Equatable {
   public var kind: String?
   public var q: String?
@@ -1315,52 +1321,137 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// entityId for a person; title with domains for a company; title with aliases for a project or trip.
-public struct WikiPageRequest: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public var kind: Kind
-  public var entityId: EntityId?
-  public var title: String?
-  public var domains: [String]?
-  public var aliases: [String]?
+public enum WikiPageRequest: Codable, Sendable, Equatable {
+  case person(WikiPersonPage)
+  case company(WikiCompanyPage)
+  case project(WikiProjectPage)
+  case trip(WikiTripPage)
+  case unknown(String, JSONValue)
 
-  public init(clientOpId: ClientOpId, kind: Kind, entityId: EntityId? = nil, title: String? = nil, domains: [String]? = nil, aliases: [String]? = nil) {
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "person": self = .person(try WikiPersonPage(from: decoder))
+    case "company": self = .company(try WikiCompanyPage(from: decoder))
+    case "project": self = .project(try WikiProjectPage(from: decoder))
+    case "trip": self = .trip(try WikiTripPage(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .person(let value): try value.encode(to: encoder)
+    case .company(let value): try value.encode(to: encoder)
+    case .project(let value): try value.encode(to: encoder)
+    case .trip(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
+public struct WikiPersonPage: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public let kind: String
+  public var entityId: EntityId
+
+  public init(clientOpId: ClientOpId, entityId: EntityId) {
     self.clientOpId = clientOpId
-    self.kind = kind
+    self.kind = "person"
     self.entityId = entityId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, kind, entityId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "person", "kind")
+    self.entityId = try values.decode(EntityId.self, forKey: .entityId)
+  }
+}
+
+public struct WikiCompanyPage: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public let kind: String
+  public var title: String
+  public var domains: [String]
+
+  public init(clientOpId: ClientOpId, title: String, domains: [String]) {
+    self.clientOpId = clientOpId
+    self.kind = "company"
     self.title = title
     self.domains = domains
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, kind, title, domains
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "company", "kind")
+    self.title = try values.decode(String.self, forKey: .title)
+    self.domains = try values.decode([String].self, forKey: .domains)
+  }
+}
+
+public struct WikiProjectPage: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public let kind: String
+  public var title: String
+  public var aliases: [String]?
+
+  public init(clientOpId: ClientOpId, title: String, aliases: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.kind = "project"
+    self.title = title
     self.aliases = aliases
   }
 
-  public enum Kind: OpenEnum {
-    case person
-    case company
-    case project
-    case trip
-    case unknown(String)
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, kind, title, aliases
+  }
 
-    public static let known: [Self] = [.person, .company, .project, .trip]
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "project", "kind")
+    self.title = try values.decode(String.self, forKey: .title)
+    self.aliases = try values.decodeIfPresent([String].self, forKey: .aliases)
+  }
+}
 
-    public init(rawValue: String) {
-      switch rawValue {
-      case "person": self = .person
-      case "company": self = .company
-      case "project": self = .project
-      case "trip": self = .trip
-      default: self = .unknown(rawValue)
-      }
-    }
+public struct WikiTripPage: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public let kind: String
+  public var title: String
+  public var aliases: [String]?
 
-    public var rawValue: String {
-      switch self {
-      case .person: "person"
-      case .company: "company"
-      case .project: "project"
-      case .trip: "trip"
-      case .unknown(let value): value
-      }
-    }
+  public init(clientOpId: ClientOpId, title: String, aliases: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.kind = "trip"
+    self.title = title
+    self.aliases = aliases
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, kind, title, aliases
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "trip", "kind")
+    self.title = try values.decode(String.self, forKey: .title)
+    self.aliases = try values.decodeIfPresent([String].self, forKey: .aliases)
   }
 }
 
@@ -1372,7 +1463,6 @@ public struct WikiPageAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// One of blob, url or source.
 public struct WikiSourceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var pages: [WikiPageId]?
@@ -1386,6 +1476,20 @@ public struct WikiSourceRequest: Codable, Sendable, Equatable {
     self.blob = blob
     self.url = url
     self.source = source
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, pages, blob, url, source
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.pages = try values.decodeIfPresent([WikiPageId].self, forKey: .pages)
+    self.blob = try values.decodeIfPresent(Sha256.self, forKey: .blob)
+    self.url = try values.decodeIfPresent(String.self, forKey: .url)
+    self.source = try values.decodeIfPresent(WikiSourceId.self, forKey: .source)
+    try decoder.require([self.blob != nil, self.url != nil, self.source != nil].count { $0 } == 1, "not exactly one of blob, url, source")
   }
 }
 

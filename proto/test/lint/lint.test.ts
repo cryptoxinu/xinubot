@@ -43,6 +43,17 @@ test('each rule on types refuses its case', () => {
     ['field-name', common(object({ snake_case: { type: 'string' } }))],
     ['ref-unknown', common({ $ref: '#/$defs/Nowhere' })],
     ['ref-cycle', common(object({ next: { $ref: '#/$defs/Extra' } }))],
+    ['choice', common(object({ a: { type: 'string' } }, { 'x-exactlyOne': ['a', 'gone'] }))],
+    ['choice', common(object({ a: { type: 'string' } }, { 'x-exactlyOne': ['a'] }))],
+    [
+      'choice',
+      common(
+        object(
+          { a: { type: 'string' }, b: { type: 'string' } },
+          { required: ['a'], 'x-exactlyOne': ['a', 'b'] },
+        ),
+      ),
+    ],
     ['array-without-items', common({ type: 'array' })],
     ['enum-values', common({ type: 'string', enum: ['a', 'a'] })],
     ['pattern-invalid', common({ type: 'string', pattern: '^($', examples: ['x'] })],
@@ -74,6 +85,7 @@ test('each rule on routes, cards and tables refuses its case', () => {
     ['route-auth', route('GET /snapshot', 'auth', 'anyone')],
     ['route-method', route('GET /snapshot', 'mutation', true)],
     ['mutation-client-op', route('POST /threads', 'mutation', false)],
+    ['mutation-client-op', withChange(['routes', '$defs', 'WikiTripPage', 'required'], ['kind', 'title'])],
     ['route-approval-key', route('POST /threads', 'approvalKey', ['wish'])],
     ['request-unbounded', route('POST /hooks/{hook}', 'request', { 'x-json': true })],
     ['request-unbounded', route('POST /hooks/{hook}', 'request', { $ref: 'common.json#/$defs/JsonObject' })],
