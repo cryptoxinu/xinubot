@@ -247,7 +247,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
-| `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key |
+| `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key, and with it `entry?`, the whole line of the ledger as a `ClientEntry` (section 7). A client keeps that line, and hands it in after a restore (entry 344) |
 | `device.enrolled` | device; `signedBy?`, the id of the approval key that let it in, absent when that was done at Xinu Host. Sent after `device.changed` at every enrolment, a new key of a known device included. It goes to every device but the one it is about, which gets `withheld` (R-333) |
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
 | `automation.changed` | bot, slug, version, approved version, enabled, holds |
@@ -295,7 +295,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 
 | Route | Purpose |
 |---|---|
-| `GET /snapshot?ledger=<n>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ..., next}`: current threads, bots, inbox, open cards and owner state, as one cut in parts of about 1 MB; `next` names the following part, asked for with `?part=<next>`, and is `null` in the last one ("What a client may count as read", below). `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
+| `GET /snapshot?ledger=<n>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ..., next}`: current threads, bots, inbox, open cards, the runs that have not ended and owner state, as one cut in parts of about 1 MB; `next` names the following part, asked for with `?part=<next>`, and is `null` in the last one ("What a client may count as read", below). `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
 | `GET /sync?after=<seq>&epoch=<n>` | Page of events after a cursor, at most 500 and about 1 MB, with `next`, `more` and `nextExpectedAt`, the time of the next delivery the phone may expect (R-122), or `snapshot_required`. A client whose `epoch` differs discards its mirror of the data first and keeps its outbox. Outbox items made under the earlier epoch are shown and go only when the owner taps them; a decision is never sent again |
 | `POST /sync/ledger` | `{entries[]}`, each a `ClientEntry` (section 7): the ledger entries a re-paired client holds, an empty list included; a `cli` device hands in an empty one. The daemon applies the union, also from a client that pairs later, and only entries whose proof checks against its present or a former key. Answers `{applied[], open[]}`: an entry whose proof cannot be checked is `open`, never merged. Until this call every other route answers that client `conflict` (R-044, R-112) |
 | `GET /state?after=<stateSeq>` | `{stateSeq, entries[], more}`: owner state changed after a counter value, about 1 MB a page; `after=0` gives all |
@@ -387,7 +387,9 @@ here", so it moves only when that is true, and always in the local transaction t
    it; the events of the gap do not count.
 4. **Snapshot.** The client asks for `?ledger=<n>`, then for `?part=<next>` until `next` is `null`. Every part repeats
    `epoch`, `seq`, `stateSeq`, `ledgerN`, `nextExpectedAt` and `inbox`; the lists are to be joined. The entries of
-   `missed` come first. Only with the last part does it store the snapshot and set both cursors, to `seq` and
+   `missed` come first. `runs` holds a `SnapshotRun` for each run that has not ended: the thread, the start, and the run as
+   `run.state` tells it, so that a phone that comes back sees what is at work and can stop it (entry 345). Only with the
+   last part does it store the snapshot and set both cursors, to `seq` and
    `stateSeq`, in one transaction (R-133); parts of an unfinished one are thrown away, and nothing of them is shown. A
    part may be asked for again. The daemon keeps no copy: a part is read when it is asked for and holds nothing that is
    newer than the cut, but a thread, message or card that **changed** since comes as it is now, and a card that was
@@ -403,7 +405,7 @@ here", so it moves only when that is true, and always in the local transaction t
 
 ## 5. Cards
 
-`{id, threadId, runId?, kind, state, body, createdBy}` where `createdBy` is `bot` or `engine`. **States** (R-082):
+`{id, threadId, runId?, kind, state, body, createdBy, fallback?}` where `createdBy` is `bot` or `engine`. **States** (R-082):
 `open`, `resolved`, `expired`, `superseded`, `dismissed`, and `lost`, which only a `challenge` can reach. A resolved
 card carries `resolvedBy` and `resolvedAt`, and every client shows them (R-096). The first **final** answer wins, for a
 `digest` for each item. A `draft` card stays open, whatever is signed on it, until its draft is `sent`, `discarded` or
@@ -411,6 +413,9 @@ card carries `resolvedBy` and `resolvedAt`, and every client shows them (R-096).
 it was given on. An expired card takes one answer, `reopen` on a `draft` or `ask_again` on an `approval`, and that makes
 a fresh card (R-129). A `draft` card with `settles` stays open until that hand-off or action is settled, whatever became
 of its draft (R-144).
+
+`fallback` is plain text that code made from the body. An app draws a kind it does not know as this text in the usual
+frame, without actions; that is never an error (entry 347).
 
 | Kind | Body | Created by | Owner actions |
 |---|---|---|---|
@@ -539,7 +544,7 @@ type Subject =                                                               // 
   | { kind: 'site'; origin: string } | { kind: 'folder'; folderId: string }  // a row of the folders table
   | { kind: 'command'; prefix: string[] } | { kind: 'account'; account: string }
   | { kind: 'app'; bundleId: string; nodeId: string };                       // nodeId: 'host' or a device id
-type Attachment = { name: string; sha256: string };
+type Attachment = { name: string; sha256: string; size?: number };           // size in bytes, signed with the rest (entry 346)
 type MailRef = { account: string; threadId: string; messageId: string };     // the service's ids are unique per account
 type ThreadRef = ({ channel: 'mail' } & MailRef)                             // what a reply answers, R-138
   | { channel: 'slack'; account: string; conversation: string; threadTs?: string; ts: string }

@@ -222,6 +222,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "HelloAnswer": HelloAnswer.self,
   "MissedEntry": MissedEntry.self,
   "SnapshotQuery": SnapshotQuery.self,
+  "SnapshotRun": SnapshotRun.self,
   "Snapshot": Snapshot.self,
   "SyncQuery": SyncQuery.self,
   "SyncPage": SyncPage.self,
