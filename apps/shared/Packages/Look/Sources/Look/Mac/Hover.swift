@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// A row, a pin or a symbol of the Mac: a pale ground under the pointer, a darker one while it is the open one, and the
 /// system's focus ring along its own corners.
@@ -40,7 +41,7 @@ public struct HoverStyle: ButtonStyle {
       configuration.label
         .background(ground, in: outline)
         .contentShape(outline)
-        .contentShape(.focusEffect, outline)
+        .focusShape(outline)
         .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
         .onHover { isOver = $0 }
         .animation(Motion.unless(reduceMotion), value: isOver)

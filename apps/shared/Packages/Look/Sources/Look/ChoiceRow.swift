@@ -71,7 +71,7 @@ extension View {
     if Compat.isPhone {
       self
     } else {
-      contentShape(.focusEffect, .rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
+      focusShape(.rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
         .contentShape(.interaction, .rect)
         .focusable()
         .onKeyPress(characters: .letters, phases: .down) { press in

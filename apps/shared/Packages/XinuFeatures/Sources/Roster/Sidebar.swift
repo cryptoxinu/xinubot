@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuSync
 
@@ -91,7 +92,7 @@ struct Sidebar: View {
     .padding(.horizontal, Space.m)
     .frame(height: Size.Mac.top)
     .contentShape(.rect)
-    .gesture(WindowDragGesture())
+    .dragsWindow()
   }
 
   /// The hidden ones are found here and nowhere else.

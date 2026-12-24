@@ -54,7 +54,7 @@ struct MacShell: View {
       if id == nil, desk.isInTalk { desk.write() }
     }
     .onChange(of: firstWithTalk?.id, initial: true) { openFirst() }
-    .onExitCommand { leave() }
+    .onEscape { leave() }
   }
 
   private var firstWithTalk: RosterModel.Entry? {

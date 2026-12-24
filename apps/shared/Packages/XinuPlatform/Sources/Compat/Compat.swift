@@ -149,6 +149,33 @@ extension View {
     #endif
   }
 
+  /// The corners of the system's focus ring, which only a Mac draws.
+  @ViewBuilder public func focusShape(_ shape: some Shape) -> some View {
+    #if os(iOS)
+      self
+    #else
+      contentShape(.focusEffect, shape)
+    #endif
+  }
+
+  /// The Escape key of a Mac.
+  @ViewBuilder public func onEscape(_ act: @escaping () -> Void) -> some View {
+    #if os(iOS)
+      self
+    #else
+      onExitCommand(perform: act)
+    #endif
+  }
+
+  /// Moves the window of a Mac, as its title bar would.
+  @ViewBuilder public func dragsWindow() -> some View {
+    #if os(iOS)
+      self
+    #else
+      gesture(WindowDragGesture())
+    #endif
+  }
+
   /// Over everything on the iPhone; a sheet of its own on the Mac.
   @ViewBuilder public func cover<Item: Identifiable, Content: View>(
     item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content
