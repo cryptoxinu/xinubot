@@ -33,7 +33,11 @@
         "state": { "$ref": "#/$defs/CardState" },
         "createdBy": { "type": "string", "enum": ["bot", "engine"] },
         "resolvedBy": { "$ref": "common.json#/$defs/DeviceId" },
-        "resolvedAt": { "$ref": "common.json#/$defs/Millis" }
+        "resolvedAt": { "$ref": "common.json#/$defs/Millis" },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that code made from the body, for an app that does not know the kind yet. Never needed to understand a kind it knows."
+        }
       }
     },
     "TextCard": {
@@ -199,7 +203,19 @@
       "required": ["label", "state"],
       "properties": {
         "label": { "type": "string" },
-        "state": { "type": "string", "enum": ["todo", "doing", "done", "failed"] }
+        "state": { "type": "string", "enum": ["todo", "waiting", "doing", "done", "failed", "skipped"] },
+        "note": { "type": "string" },
+        "action": { "$ref": "#/$defs/StepAction" }
+      }
+    },
+    "StepAction": {
+      "description": "The one button of a step (R-378). Each is made by the app itself; url stands with open_link only, and the app shows where it leads (SEC-109).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["sign_in", "open_computer", "open_link"] },
+        "url": { "type": "string" }
       }
     },
     "ProgressCard": {

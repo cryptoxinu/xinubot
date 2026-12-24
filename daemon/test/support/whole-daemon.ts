@@ -83,12 +83,17 @@ export interface WholeDaemon {
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
  * speaks a vendor's format and plays a script; `modelClock` is what its pauses wait for. `name`: where the pairing code
- * says the daemon is, when that is not its own port.
+ * says the daemon is, when that is not its own port. `rules`: registers what the policy knows of the tools of the test.
  */
 export async function wholeDaemon(
   t: TestContext,
   turns: Turn[],
-  o: { tools?: Tool[]; modelClock?: Clock; name?: (port: number) => Promise<string> } = {},
+  o: {
+    tools?: Tool[];
+    rules?: () => void;
+    modelClock?: Clock;
+    name?: (port: number) => Promise<string>;
+  } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
   const dir = dataDir(root);
@@ -125,6 +130,7 @@ export async function wholeDaemon(
           registerFacts(tool.name, '*', []);
         }
       });
+      o.rules?.();
     },
   });
   const running = await start({
