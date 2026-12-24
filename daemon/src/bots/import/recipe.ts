@@ -6,7 +6,7 @@ import type { BlobStore, Store } from '../../store/index.ts';
 import { queueRecipe } from '../bot-proposals.ts';
 import { MAX_NAME, isLine } from '../bot-file.ts';
 import type { Home } from '../home-repo.ts';
-import { isSlug, isSpace } from '../names.ts';
+import { isBotSlug, isSpace } from '../names.ts';
 import type { Makers } from '../new-bot.ts';
 import type { Proposals } from '../proposals.ts';
 import { MAX_RECIPE_BYTES, type Skipped, folderOf, readRecipe } from '../recipe.ts';
@@ -30,7 +30,7 @@ function inputOf(body: JsonObject): RecipeInput {
     throw new XinuError('invalid_argument', `${field} is missing or wrong`, { field });
   };
   if (Object.keys(body).some((k) => !KEYS.includes(k))) wrong('input');
-  if (!isSlug(slug)) return wrong('slug');
+  if (!isBotSlug(slug)) return wrong('slug');
   if (name !== undefined && !(typeof name === 'string' && isLine(name, MAX_NAME))) return wrong('name');
   if (!Array.isArray(spaces) || spaces.length === 0 || new Set(spaces).size < spaces.length)
     return wrong('spaces');

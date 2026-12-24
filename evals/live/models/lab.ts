@@ -123,9 +123,7 @@ export async function liveLab(
   };
   profile(own, 0);
   const book = new PriceBook(() => store, clock);
-  const entry = { slug, kind: 'model', dataClasses: ['public'], trains: 'unknown', models: [] };
   store.tx((tx) => {
-    signed(tx, { kind: 'provider_entry', key: `personal/${slug}`, value: entry, at: clock.now() });
     for (const [model, [input, output]] of Object.entries(spec.prices ?? {})) {
       const micro = { input: Math.round(input * 1_000_000), output: Math.round(output * 1_000_000) };
       const free = input === 0 ? { cached: 0, write: 0 } : {};
@@ -160,6 +158,14 @@ export async function liveLab(
     else if (spec.roles?.[role] !== undefined)
       throw new XinuError('not_found', `${slug} does not list the model ${spec.roles[role]} for ${role}`);
   }
+  // An entry allows the models that it names. A probe may ask for any that the provider lists.
+  const entry = {
+    ...{ slug, kind: 'model', dataClasses: ['public'], trains: 'unknown' },
+    models: models.map((m) => ({ model: m.model, role: 'fallback' })),
+  };
+  store.tx((tx) => {
+    signed(tx, { kind: 'provider_entry', key: `personal/${slug}`, value: entry, at: clock.now() });
+  });
   profile(strange, 1);
 
   const under = new Map<string, { bytes: number; model: string }>();

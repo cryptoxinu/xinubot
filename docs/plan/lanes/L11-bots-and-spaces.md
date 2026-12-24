@@ -153,8 +153,11 @@ whose `tools[]` names `bot_admin.create` and `bot_admin.propose_edit`. The soul 
 more than a few steps goes to a child (R-122).
 
 **Hook:** `onBotCreated(t: Tx, e: { actionId, slug, spaces, recipeBlob? })` runs in the transaction that records the
-outcome of `create`; L27 uses it. **Port `automationDigests`**, provided by L19a and empty until then: `affected(bot, {
-tools, mode }): AutomationRef[]`, the approved automations with the digest each would have, and `approve(t: Tx, refs)`.
+outcome of `create`; L27 uses it. `onBotRemoved(t: Tx, e: { slug, spaces })` runs in the one that removes a bot,
+with the spaces it worked in until then; a listener that throws leaves the bot in place (L92a). **Kept for the house:**
+no bot has the short name `house`, and `home/house/` is no folder of this lane, which leaves it alone.
+**Port `automationDigests`**, provided by L19a and empty until then: `affected(bot, { tools, mode }): AutomationRef[]`,
+the approved automations with the digest each would have, and `approve(t: Tx, refs)`.
 
 **Daemon module** (R-101): `bots`, not core. It provides `homeRepo`, `spaceContext`, `proposals` and `importers`, gives
 its parts of L05's `PromptSources` through `promptPart` in `wire`, and requires the ports of L01, L02, L05 and L06 under

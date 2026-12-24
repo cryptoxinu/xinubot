@@ -14,7 +14,7 @@ import { parsed } from '../../bots/import/recipe.ts';
 import { textOf } from '../../bots/import/registry.ts';
 import { requireOwnName } from '../../bots/like-names.ts';
 import { COLOURS, SHAPES } from '../../bots/look.ts';
-import { isSlug, isSpace } from '../../bots/names.ts';
+import { isBotSlug, isSpace } from '../../bots/names.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
@@ -159,7 +159,7 @@ export function botAdmin(o: BotAdminParts): Tool {
   /** The folder that a call asks for, and whether it came from a file of somebody else. */
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
     const { slug, spaces } = args;
-    if (!isSlug(slug)) wrong('slug', 'is no short name');
+    if (!isBotSlug(slug)) wrong('slug', 'is no short name');
     if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
     const { bot } = folderOf(await recipeFor(args, ctx), {
       slug,

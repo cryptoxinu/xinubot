@@ -23,6 +23,8 @@ export type HomeKind =
   | 'automation';
 
 const SLUG = '[a-z0-9][a-z0-9-]{0,63}';
+/** The name `house` is kept for the house (`isBotSlug`). */
+const BOT = `(?!house/)${SLUG}`;
 const NAME = '[A-Za-z0-9_][A-Za-z0-9._-]{0,99}';
 const BELOW = `(?:${NAME}/){0,4}${NAME}`;
 /** Limits in Unicode code points (contracts, section 10). A file without one of its own has the last. */
@@ -38,14 +40,14 @@ const KINDS: readonly [HomeKind, string, number?][] = [
   ['space_note', `spaces/${SLUG}/notes/${NAME}\\.md`],
   ['tracker', `spaces/${SLUG}/trackers/${SLUG}\\.yaml`],
   ['wiki', `spaces/${SLUG}/wiki/WIKI\\.md`, 2000],
-  ['bot', `bots/${SLUG}/BOT\\.yaml`],
-  ['soul', `bots/${SLUG}/SOUL\\.md`, 2000],
-  ['memory', `bots/${SLUG}/memory/${SLUG}/MEMORY\\.md`, 2200],
-  ['corrections', `bots/${SLUG}/corrections\\.md`],
-  ['note', `bots/${SLUG}/notes/${NAME}\\.md`],
-  ['journal', `bots/${SLUG}/journal/\\d{4}-\\d{2}-\\d{2}\\.md`],
-  ['skill', `(?:bots/${SLUG}/)?skills/${SLUG}/${BELOW}`],
-  ['automation', `bots/${SLUG}/automations/${SLUG}/${BELOW}`],
+  ['bot', `bots/${BOT}/BOT\\.yaml`],
+  ['soul', `bots/${BOT}/SOUL\\.md`, 2000],
+  ['memory', `bots/${BOT}/memory/${SLUG}/MEMORY\\.md`, 2200],
+  ['corrections', `bots/${BOT}/corrections\\.md`],
+  ['note', `bots/${BOT}/notes/${NAME}\\.md`],
+  ['journal', `bots/${BOT}/journal/\\d{4}-\\d{2}-\\d{2}\\.md`],
+  ['skill', `(?:bots/${BOT}/)?skills/${SLUG}/${BELOW}`],
+  ['automation', `bots/${BOT}/automations/${SLUG}/${BELOW}`],
 ];
 const TABLE = KINDS.map(([kind, form, cap]) => ({ kind, form: new RegExp(`^${form}$`), cap }));
 /** The folders that hold such files. `rules/` belongs to the policy engine, whose copy of the policy it is. */
