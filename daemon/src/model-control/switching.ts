@@ -10,7 +10,7 @@
  * reason, so L04 sends it no request (no second hop) and returns to the first choice on its own once a reset passes
  * (no flapping). The policy filter still runs after this, on every attempt.
  */
-import type { Choice, ChainOrder, ContextPolicy, ModelRef, ProfileState, Skipped } from './contracts.ts';
+import type { Choice, ChainOrder, ContextPolicy, ModelRef, ProfileState, Skipped } from '../models/types.ts';
 import { refLabel } from './labels.ts';
 
 export interface SwitchDeps {
@@ -95,7 +95,7 @@ export interface BalancedDeps extends SwitchDeps {
 /** A profile's room in a single comparable unit, or `undefined` when the provider reports nothing (unknown stays unknown). */
 function room(st: ProfileState | undefined): { unit: 'tokens' | 'micro'; value: number } | undefined {
   if (st === undefined) return undefined;
-  if (st.quota?.tokensLeft !== undefined) return { unit: 'tokens', value: st.quota.tokensLeft };
+  if (st.quota?.tokens?.left !== undefined) return { unit: 'tokens', value: st.quota.tokens.left };
   // Shared credit caps the personal balance: the effective room is the smaller of the two.
   const personal = st.creditLeftMicro;
   const shared = st.sharedCreditLeftMicro;

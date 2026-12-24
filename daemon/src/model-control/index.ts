@@ -3,9 +3,10 @@
  * which profile and why, from narrow scope to wide; the Fixed and Balanced switching orders registered with L04's
  * `modelControl.orderChain`; change for everyone with preview and undo; the per-vendor switch matrix; the usage view;
  * and the CLI and `/model` card presentation. It reuses L04's profiles, chain, breakers, prices and usage; it copies
- * none of them. See `contracts.ts` for the stand-in that is deleted when L04/L05/L06/L11 merge.
+ * none of them. The types it consumes are L04's (`../models/types.ts`) and L03's (`../engine/usage.ts`); the types it
+ * owns are in `./types.ts`.
  */
-export * from './contracts.ts';
+export * from './types.ts';
 export { resolve, selectionAt, type ResolveInput, type ResolveDeps } from './resolver.ts';
 export { fixedOrder, balancedOrder, switchReason, type SwitchDeps, type BalancedDeps } from './switching.ts';
 export {

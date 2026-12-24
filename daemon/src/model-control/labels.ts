@@ -1,5 +1,6 @@
 /** Human-readable labels for the reason strings and the picker card. No secret or id of a login appears here. */
-import type { ModelRef, Role, ScopeKind } from './contracts.ts';
+import type { ModelRef } from '../models/types.ts';
+import type { Role, ScopeKind } from './types.ts';
 
 export const refLabel = (ref: ModelRef): string =>
   ref.profile === undefined

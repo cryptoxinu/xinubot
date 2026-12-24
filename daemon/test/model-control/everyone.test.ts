@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ModelRef, Selection } from '../../src/model-control/contracts.ts';
+import type { ModelRef } from '../../src/models/types.ts';
+import type { Selection } from '../../src/model-control/types.ts';
 import { applyEveryone, previewEveryone } from '../../src/model-control/everyone.ts';
 import { InMemorySelectionStore, StaleRevision } from '../../src/model-control/store.ts';
 

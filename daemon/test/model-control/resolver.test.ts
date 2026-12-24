@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ContextPolicy, ModelRef } from '../../src/model-control/contracts.ts';
+import type { ContextPolicy, ModelRef } from '../../src/models/types.ts';
 import { resolve } from '../../src/model-control/resolver.ts';
 import { InMemorySelectionStore } from '../../src/model-control/store.ts';
 import {

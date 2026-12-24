@@ -7,8 +7,9 @@
  * **revision-checked**, and its inverse writes touch only the rows the apply touched, so a later edit of another bot
  * is never clobbered.
  */
-import type { ModelRef, Role, Selection } from './contracts.ts';
+import type { ModelRef } from '../models/types.ts';
 import { selectionAt } from './resolver.ts';
+import type { Role, Selection } from './types.ts';
 import type { SelectionStore, SelectionWrite } from './store.ts';
 
 export interface BotChange {

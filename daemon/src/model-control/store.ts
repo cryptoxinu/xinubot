@@ -8,7 +8,7 @@
  * previewed on, and refused if the store moved on (L40-A7). `apply` is all-or-nothing and returns the inverse writes,
  * so an undo touches only the rows the apply touched.
  */
-import type { Role, ScopeKind, Selection } from './contracts.ts';
+import type { Role, ScopeKind, Selection } from './types.ts';
 
 export interface ScopeKey {
   kind: ScopeKind;

@@ -4,8 +4,9 @@
  * framework are added when that lane is present (L40-CR). No secret or login token is ever shown: profiles are named by
  * provider and profile id and their state only.
  */
-import type { ProfileState, Resolved } from './contracts.ts';
+import type { ProfileState } from '../models/types.ts';
 import { refLabel } from './labels.ts';
+import type { Resolved } from './types.ts';
 import type { ProfileUsage } from './usage-view.ts';
 
 /** Micro-dollars to a plain dollar string, e.g. 1_234_500 -> "$1.23". */
@@ -15,8 +16,8 @@ export function renderProfiles(profiles: ProfileState[]): string[] {
   if (profiles.length === 0) return ['No provider profiles are set up.'];
   return profiles.map((p) => {
     const left =
-      p.quota?.tokensLeft !== undefined
-        ? `${p.quota.tokensLeft} tokens left`
+      p.quota?.tokens?.left !== undefined
+        ? `${p.quota.tokens.left} tokens left`
         : p.creditLeftMicro !== undefined
           ? `${formatMicro(p.creditLeftMicro)} credit left`
           : 'no limit reported';
@@ -38,8 +39,8 @@ export function renderUsage(view: ProfileUsage[]): string[] {
   if (view.length === 0) return ['No usage to show.'];
   return view.map((u) => {
     const left =
-      u.quota?.tokensLeft !== undefined
-        ? `${u.quota.tokensLeft} tokens left`
+      u.quota?.tokens?.left !== undefined
+        ? `${u.quota.tokens.left} tokens left`
         : u.creditLeftMicro !== undefined
           ? `${formatMicro(u.creditLeftMicro)} credit left`
           : 'no limit reported';

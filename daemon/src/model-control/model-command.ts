@@ -3,8 +3,9 @@
  * allows to a plain card body; the card framework (L09a) renders it and the ordinary approval path carries its actions
  * (ST-10, ST-33). It lists only providers the space's policy allows, so the picker never offers a forbidden one.
  */
-import type { ModelRef, Resolved, Role, ScopeKind } from './contracts.ts';
+import type { ModelRef } from '../models/types.ts';
 import { refLabel, roleLabel, scopeLabel } from './labels.ts';
+import type { Resolved, Role, ScopeKind } from './types.ts';
 
 export interface PickerOption {
   ref: ModelRef;

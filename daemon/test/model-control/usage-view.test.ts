@@ -3,15 +3,15 @@ import { test } from 'node:test';
 import { usageView } from '../../src/model-control/usage-view.ts';
 import { FakeModelControl, fakeUsage, profileState } from '../support/fake-model-control.ts';
 
-const today = { from: 0, to: 100 };
-const month = { from: 0, to: 1000 };
+const today = { name: '2027-01-15', from: 0, to: 100 };
+const month = { name: '2027-01', from: 0, to: 1000 };
 
 test('model-control.usage: shows per-profile room and reset, per-provider cost, and no per-profile cost', () => {
   const control = new FakeModelControl([
     profileState({
       provider: 'anthropic',
       profile: 'plan',
-      quota: { tokensLeft: 500, resetsAt: 9000, seenAt: 0 },
+      quota: { tokens: { left: 500, resetsAt: 9000 }, seenAt: 0 },
     }),
     profileState({
       provider: 'ambient',
@@ -24,7 +24,7 @@ test('model-control.usage: shows per-profile room and reset, per-provider cost, 
   ]);
   const view = usageView({
     control,
-    usage: fakeUsage({ anthropic: 1_500_000, ambient: 3_000_000 }),
+    providerCost: fakeUsage({ anthropic: 1_500_000, ambient: 3_000_000 }),
     today,
     month,
   });
@@ -32,7 +32,7 @@ test('model-control.usage: shows per-profile room and reset, per-provider cost, 
   assert.equal(view.length, 2);
   const [a, b] = view;
   assert.equal(a!.provider, 'anthropic');
-  assert.equal(a!.quota?.tokensLeft, 500);
+  assert.equal(a!.quota?.tokens?.left, 500);
   assert.equal(a!.providerCostTodayMicro, 1_500_000);
   assert.equal(a!.perProfileCost, 'not_available');
   assert.equal(b!.state, 'cooling');
@@ -54,11 +54,9 @@ test('model-control.usage: reads a provider cost once per period, not once per p
   ]);
   const view = usageView({
     control,
-    usage: {
-      costForProvider: () => {
-        calls += 1;
-        return 10;
-      },
+    providerCost: () => {
+      calls += 1;
+      return 10;
     },
     today,
     month,

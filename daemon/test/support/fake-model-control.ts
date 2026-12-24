@@ -15,8 +15,8 @@ import type {
   ModelRef,
   ProfileState,
   Skipped,
-  UsageReader,
-} from '../../src/model-control/contracts.ts';
+} from '../../src/models/types.ts';
+import type { ProviderCost } from '../../src/model-control/usage-view.ts';
 
 /** A profile-state literal with sensible defaults; `usable` follows `state` unless set. */
 export function profileState(p: {
@@ -110,9 +110,11 @@ export const allowProviders =
 export const allowUnlessRestricted: AllowedChain = (chain, p: ContextPolicy) =>
   p.dataClass === 'restricted' ? [] : chain;
 
-export const fakeUsage = (byProvider: Record<string, number>): UsageReader => ({
-  costForProvider: (provider: string) => byProvider[provider] ?? 0,
-});
+/** A settled-cost adapter whose per-provider total a test sets; the period is ignored. */
+export const fakeUsage =
+  (byProvider: Record<string, number>): ProviderCost =>
+  (provider: string) =>
+    byProvider[provider] ?? 0;
 
 /** Normalize a `ChainOrder` return into `{refs, skipped}` for assertions. */
 export function orderResult(

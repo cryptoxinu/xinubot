@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ContextPolicy, ModelRef } from '../../src/model-control/contracts.ts';
+import type { ContextPolicy, ModelRef } from '../../src/models/types.ts';
 import { balancedOrder, fixedOrder, type SwitchDeps } from '../../src/model-control/switching.ts';
 import { FakeModelControl, orderResult, profileState } from '../support/fake-model-control.ts';
 
@@ -68,8 +68,8 @@ test('model-control.switching.balanced: the profile with the most comparable roo
   const a = ref('anthropic', 'sonnet', 'a1');
   const b = ref('openai', 'gpt', 'o1');
   const control = new FakeModelControl([
-    profileState({ provider: 'anthropic', profile: 'a1', quota: { tokensLeft: 100, seenAt: 0 } }),
-    profileState({ provider: 'openai', profile: 'o1', quota: { tokensLeft: 9000, seenAt: 0 } }),
+    profileState({ provider: 'anthropic', profile: 'a1', quota: { tokens: { left: 100 }, seenAt: 0 } }),
+    profileState({ provider: 'openai', profile: 'o1', quota: { tokens: { left: 9000 }, seenAt: 0 } }),
   ]);
   assert.deepEqual(
     orderResult(balancedOrder(deps(control))([a, b], req)).refs,
@@ -83,8 +83,8 @@ test('model-control.switching.balanced: a difference inside the tie band keeps i
   const b = ref('openai', 'gpt', 'o1');
   const snap = (left: number, right: number) =>
     new FakeModelControl([
-      profileState({ provider: 'anthropic', profile: 'a1', quota: { tokensLeft: left, seenAt: 0 } }),
-      profileState({ provider: 'openai', profile: 'o1', quota: { tokensLeft: right, seenAt: 0 } }),
+      profileState({ provider: 'anthropic', profile: 'a1', quota: { tokens: { left }, seenAt: 0 } }),
+      profileState({ provider: 'openai', profile: 'o1', quota: { tokens: { left: right }, seenAt: 0 } }),
     ]);
   // 100 vs 101 and back: ~1% apart, well inside the default 10% band, so the input order (a first) holds both ways.
   assert.deepEqual(orderResult(balancedOrder(deps(snap(100, 101)))([a, b], req)).refs, [a, b]);
@@ -96,7 +96,7 @@ test('model-control.switching.balanced: an unknown room is not treated as the mo
   const high = ref('anthropic', 'sonnet', 'a1');
   const unknown = ref('openai', 'gpt', 'o1');
   const control = new FakeModelControl([
-    profileState({ provider: 'anthropic', profile: 'a1', quota: { tokensLeft: 9000, seenAt: 0 } }),
+    profileState({ provider: 'anthropic', profile: 'a1', quota: { tokens: { left: 9000 }, seenAt: 0 } }),
     profileState({ provider: 'openai', profile: 'o1' }), // reports nothing
   ]);
   // The known-high profile is first; the unknown keeps its place rather than jumping ahead as if it were unlimited.
@@ -124,7 +124,7 @@ test('model-control.switching.balanced: a profile at or below the floor is moved
   const full = ref('openai', 'gpt', 'o1');
   const control = new FakeModelControl([
     profileState({ provider: 'ambient', profile: 'am1', creditLeftMicro: 500 }),
-    profileState({ provider: 'openai', profile: 'o1', quota: { tokensLeft: 50, seenAt: 0 } }),
+    profileState({ provider: 'openai', profile: 'o1', quota: { tokens: { left: 50 }, seenAt: 0 } }),
   ]);
   const out = orderResult(balancedOrder({ ...deps(control), floorMicro: 1000 })([near, full], req));
   assert.deepEqual(

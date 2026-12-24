@@ -14,19 +14,15 @@
  * choice, whose ids are L04's catalogue. For the `vision` role with no vision choice set, it falls back to the `talk`
  * choice but keeps only models L04 says can see images.
  */
-import {
-  type AllowedChain,
-  type ContextPolicy,
-  type ModelControl,
-  type ModelRef,
-  type Resolved,
-  type Role,
-  SCOPE_ORDER,
-  type ScopeKind,
-  type Selection,
-  type Skipped,
-} from './contracts.ts';
+import type {
+  AllowedChain,
+  ContextPolicy,
+  ModelControl,
+  ModelRef,
+  Skipped,
+} from '../models/types.ts';
 import { refLabel, roleLabel, scopeLabel } from './labels.ts';
+import { type Resolved, type Role, SCOPE_ORDER, type ScopeKind, type Selection } from './types.ts';
 import type { SelectionStore } from './store.ts';
 
 export interface ResolveInput {

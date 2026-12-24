@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ModelRef, Resolved } from '../../src/model-control/contracts.ts';
+import type { ModelRef } from '../../src/models/types.ts';
+import type { Resolved } from '../../src/model-control/types.ts';
 import { formatMicro, renderProfiles, renderResolved, renderUsage } from '../../src/model-control/cli.ts';
 import { modelPickerCard } from '../../src/model-control/model-command.ts';
 import { profileState } from '../support/fake-model-control.ts';
