@@ -3049,7 +3049,7 @@ the stored message and makes no second item. No state exists in which the messag
 | `xinu.db`, `blobs/` | For each item: title, kind, space, places, bots, the hint, the choice with its signature, the use log; the envelope. A scan or a file is a sealed blob |
 | The helper's Keychain | The host key's handle, the public halves, the count of releases |
 | The daemon's memory | A value in the moment it is taken in, and in the moment it is used, in one module each |
-| A phone or a Mac client | Titles, kinds and hints in its sealed mirror. No value and no envelope, unless the owner switched "Keep on this device" on for an item; then its envelope, which only that device's Face ID opens |
+| A phone or a Mac client | Titles, kinds and hints in its sealed mirror. No value and no envelope, unless the owner switched "Available offline" on for an item; then its envelope, which only that device's Face ID opens |
 | A backup set | What `xinu.db` holds, sealed once more under the recovery key. Host wraps are in it and open nothing on another Mac |
 | Logs, events, audit rows, memory, the index, `home/`, crash text, notices | The item's id and title at most. Never a value, never a hint beyond the title |
 
@@ -3238,17 +3238,18 @@ the shared packages, under the rules of L09, L25 and L35.
 
 | Screen | Holds |
 |---|---|
-| **Vault** | Back, search and "Add". Two parts, "Items" and "Send forms", on iPhone and Mac alike; "Send forms" has one line that says what it is: "Whether a bot may press the last button of a form on a site." A list grouped by kind; each row: icon, title, hint, and the choice as one word and nothing more. Limits and dates stand on the item, not in the list |
-| **An item** | Title and fields, secret ones as dots with "Show"; a card's date and limits; the choice; the bots; the places; "Used 3 times, last by ... on ..."; history; "Keep on this device"; "Let bots see the password"; "Remove" |
-| **The approval card** | A heading that says the act: "Sign in to First Example Bank?", "Pay 18.40 EUR?", "Send the Wi-Fi password to Kim?". Then the place, which is the fact that matters: the domain in bold, at the size of body text or larger, without "https://" and without a path unless the path is what tells two places apart; the whole address is one tap away. Then what, who and why. "Allow once"; a second button that names what it covers and for whom; "Not now" |
-| **The chip** | In the sentence, where the value stood: icon, title, the item's own user name or hint, "saved". For a pair, the name and the sign between name and value are part of what the chip replaces. A tap opens two lines: "Open item", and "Put back as text", which says under it: "Shows the text in the chat again and removes it from the vault." |
-| **Shown after Face ID** | The value, large and readable in groups, "Copy", a line that counts 60 seconds down |
+| **Vault** | Back, search and "Add". Two parts, "Items" and "Send forms", on iPhone and Mac alike; "Send forms" has one line that says what it is: "Can bots submit forms for you?", and each of its rows opens a screen of its own with the three choices. A list grouped by kind, headed "Bots may use" over the choices; each row: icon, title, hint, and the choice as one word and nothing more. Limits and dates stand on the item, not in the list |
+| **An item** | Title and fields, secret ones as dots with "Show"; a card's date and limits; the choice; the bots; the places; "Used 3 times, last by ... on ..."; history; "Available offline", with "Off: needs a connection to open."; "Let bots see the password"; "Remove" as the last line |
+| **The approval card** | A heading that says the act: "Sign in to First Example Bank?", "Pay 18.40 EUR?", "Send the Wi-Fi password to Kim?". Then the place, which is the fact that matters: the domain in bold, at the size of body text or larger, without "https://" and without a path unless the path is what tells two places apart; the whole address is one tap away. Then what, who and why. The main button names the act: "Sign in once", "Pay 18.40 EUR", and "Allow once" where no verb fits; a second button names what "Always" covers, with every limit and for whom; "Not now". Changing what "Always" covers is a line of its own below, never inside a button, so that a near miss grants nothing |
+| **The chip** | In the sentence, where the value stood: icon, what was saved ("Netflix password", "Visa ending 1111") and "Saved", in the full colour of the text. For a pair, the name and the sign between name and value are part of what the chip replaces. A tap opens two lines: "Open item", and "Undo save", which says under it: "Removes it from the vault and shows it in chat again." |
+| **Shown after Face ID** | The value, large and readable in groups, "Copy", a line that counts 60 seconds down, "Only you can see this." |
 
 1. **One short line for each choice,** made from the item, under the control:
    "Always": "Mara signs in at netflix.com without asking."; for a card, "Mara pays at shop.example without asking,
    up to 100 EUR a purchase."; for a thing without a site, "Mara can send it to Kim without asking."
-   "Ask me": "You approve each use."
-   "Never": "No bot can use it."
+   "Ask me": "Mara asks each time."
+   "Never": "Only you can open this. Bots can't use it."
+   An item shows all three lines, so that the owner knows a choice before making it.
 2. **A button says what it covers.** Never "Always for this". "Always at bank.example"; "Always at shop.example, up
    to 100 EUR"; "Always in the job Landlord portal". Who it is for stands beside it.
 3. **Figures agree.** A card's "this month" is the sum of its paid and pending rows of that month as the log beside
@@ -3298,7 +3299,7 @@ written: a secret is never a fact, and memory holds a pointer.
 | L81 | 2 | The owner key and set-up, the list, an item, showing after Face ID, the choice, the masked form, backup, restore, a lost device |
 | L82 | 4, with L17 and L18 | `vault use` to a page, a service, a command and a person; the helper's check of each release; the approval card whose button names what "Always" covers; the log; scrubbing |
 | L83 | 4, after L82 and L46b | The checkout gate |
-| L84 | 5 | Camera, pictures and files in chat, the share sheet, imports, "Keep" for a received secret, "Let bots see the password", "Keep on this device" |
+| L84 | 5 | Camera, pictures and files in chat, the share sheet, imports, "Keep" for a received secret, "Let bots see the password", "Available offline" |
 
 No real account is connected and no real secret is asked for before L80a, L80b and L81a have passed their audits and the
 canary test has passed once on the real host and the real phone (SEC-150 gains this condition).

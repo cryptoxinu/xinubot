@@ -37,7 +37,7 @@ Only these. Do not load the rest of the plan.
 ## In scope
 
 - **L81a.** The device's vault key and the owner key; `vault_setup` and `vault_choice`; the screens of R-326 for
-  iPhone and Mac; showing after Face ID; copy; the composer's lock and the `secret_form` card; "Keep on this device".
+  iPhone and Mac; showing after Face ID; copy; the composer's lock and the `secret_form` card; "Available offline".
 - **L81b.** The vault in a backup set; restore; "Always" after a restore; a revoked device; "Change the vault's key".
 
 ## Out of scope
@@ -118,7 +118,7 @@ forms": three segments, one sentence under them that changes with the segment, a
 15. A card's number is shown in groups of four, a code seed as the six digits it gives now, with the seed behind a
     second "Show".
 16. The card a bot raises with `show` (R-320) is the same view, opened from chat.
-17. "Keep on this device", off for every item, stores the item's envelope and the wrap in the sealed mirror; a purge
+17. "Available offline", off for every item, stores the item's envelope and the wrap in the sealed mirror; a purge
     and a revocation remove them.
 
 ### L81a: the choice
