@@ -1,0 +1,213 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuProtocol
+import XinuSync
+
+/// What bots may do without asking: for every bot, or for one of them. It is turned on with a signature and taken back
+/// with one tap.
+struct AccessPage: View {
+  let bot: Slug?
+  let roster: RosterModel
+  let stage: Stage
+  let go: (Place) -> Void
+
+  private var access: AccessModel { roster.access }
+  private var face: BotFace? { bot.flatMap { roster.entry($0)?.face } }
+  private var isFull: Bool { access.isFull(bot) }
+
+  var body: some View {
+    SidePage("Full access", id: "access") {
+      AccessContent(bot: bot, roster: roster, go: go, ask: ask)
+    } buttons: {
+      buttons
+    }
+    // The sheet is closed again, so what was signed may hold now.
+    .task(id: stage.signing?.id) { await access.load() }
+  }
+
+  // MARK: Acts
+
+  @ViewBuilder private var buttons: some View {
+    if access.rules != nil {
+      if isFull {
+        if access.hasNews(bot) {
+          Pill("See what is new", size: .large, id: "access.news") {
+            // The older choice may be that of every bot.
+            ask { try await access.turnOn(access.choice(bot) == nil ? nil : bot) }
+          }
+        }
+        Pill("Ask first again", .pale, size: .large, id: "access.off") {
+          ask { try await access.askFirst(bot) }
+        }
+      } else if access.manifest != nil {
+        Pill(size: .large, id: "access.on") {
+          ask { try await access.turnOn(bot) }
+        } words: {
+          Text(face.map { "Turn on for \($0.name)" } ?? "Turn on full access")
+        }
+      }
+    }
+  }
+
+  private func ask(_ change: @escaping @MainActor () async throws -> OwnerBody?) {
+    Task {
+      do {
+        if let body = try await change() { await stage.perform(.sign(.owner(body)), card: nil) }
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+}
+
+/// What holds now, and what can be said otherwise in the same words.
+struct AccessContent: View {
+  let bot: Slug?
+  let roster: RosterModel
+  let go: (Place) -> Void
+  let ask: (@escaping @MainActor () async throws -> OwnerBody?) -> Void
+
+  private var access: AccessModel { roster.access }
+  private var face: BotFace? { bot.flatMap { roster.entry($0)?.face } }
+  private var isFull: Bool { access.isFull(bot) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Hero(
+        face ?? roster.pinned.first?.face ?? .app, state: isFull ? .done : .idle, title: title,
+        line: line)
+      if access.rules != nil {
+        if let bot { follows(bot) }
+        if isFull { people } else if access.manifest != nil { offer }
+        if bot == nil, !access.own.isEmpty { ownChoices }
+        always
+      }
+    }
+  }
+
+  // MARK: What holds
+
+  private var title: Text {
+    guard access.rules != nil else { return Text("One moment") }
+    if let face {
+      return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
+    }
+    return isFull ? Text("Bots work without asking") : Text("Bots ask first")
+  }
+
+  private var line: Text? {
+    guard access.rules != nil else { return nil }
+    if isFull {
+      return access.hasNews(bot)
+        ? Text("This version can do more. What is new asks until you turn it on.")
+        : Text("Your own things need no question, also when you are away.")
+    }
+    return access.manifest == nil
+      ? Text("Full access comes with a newer version of Xinu Host.")
+      : Text("You see each change of your things before it is made.")
+  }
+
+  private func follows(_ bot: Slug) -> some View {
+    Sentence {
+      Text(verbatim: face?.name ?? bot).font(Letters.lead.medium).foregroundStyle(Tint.ink)
+      InlinePill(
+        access.choice(bot) == nil
+          ? "does as every bot" : isFull ? "has full access" : "always asks first",
+        id: "access.own"
+      ) {
+        if access.choice(bot) != nil {
+          Button("does as every bot") { ask { try await access.followEvery(bot) } }
+        }
+        if !isFull || access.choice(bot) == nil, access.manifest != nil {
+          Button("has full access") { ask { try await access.turnOn(bot) } }
+        }
+        if access.choice(bot) != .askFirst {
+          Button("always asks first") { ask { try await access.askFirst(bot) } }
+        }
+      }
+    }
+    .padding(.horizontal, Space.page).padding(.top, Space.xl)
+  }
+
+  // MARK: Messages
+
+  private var people: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("Messages your bots write")
+      VStack(alignment: .leading, spacing: 0) {
+        ForEach(PeopleKind.shown, id: \.self) { kind in
+          let sends = access.sends(to: kind)
+          Sentence {
+            Text(Self.words(kind)).font(Letters.message).foregroundStyle(Tint.ink)
+            InlinePill(sends ? "send" : "show me first", id: "access.\(kind.key)") {
+              Button(sends ? "show me first" : "send") {
+                ask { try await access.set(kind, sends: !sends) }
+              }
+            }
+          }
+        }
+      }
+      .padding(.horizontal, Space.page)
+      if bot != nil {
+        Text("This holds for every bot.").font(Letters.small).foregroundStyle(Tint.text2)
+          .padding(.horizontal, Space.page).padding(.top, Space.xs)
+      }
+    }
+    .padding(.top, Space.m)
+  }
+
+  private static func words(_ kind: PeopleKind) -> LocalizedStringKey {
+    switch kind {
+    case .known: "To people you have written to:"
+    case .wroteFirst: "To people who wrote to you first:"
+    case .new: "To new people:"
+    case .group: "To groups and lists:"
+    case .everybody: "Anything public:"
+    case .site: "To sites and services:"
+    }
+  }
+
+  private var ownChoices: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("With a choice of their own")
+      ForEach(access.own.compactMap { roster.entry($0) }) { entry in
+        Button {
+          go(.access(entry.id))
+        } label: {
+          ListRow(
+            Text(verbatim: entry.face.name),
+            line: Text(access.isFull(entry.id) ? "Full access" : "Asks first")
+          ) {
+            Avatar(entry.face, size: Size.Avatar.list)
+          }
+        }
+        .buttonStyle(RowStyle()).accessibilityIdentifier("access.bot.\(entry.id)")
+      }
+    }
+    .padding(.top, Space.m)
+  }
+
+  private var offer: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("With full access")
+      Text(
+        "Your own files, chats and tools need no question, also when you are away. Mail goes out by itself only to people you have written to. You sign once, and one tap takes it back."
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      .padding(.horizontal, Space.page)
+    }
+    .padding(.top, Space.m)
+  }
+
+  private var always: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("Always yours")
+      Text(
+        "Spending money, new accounts, deleting for good, locks and doors at home, and whatever a web page or a mail from outside asks for. A bot shows you these first, with any choice on this page."
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      .padding(.horizontal, Space.page)
+    }
+    .padding(.top, Space.m)
+    .accessibilityIdentifier("access.always")
+  }
+}

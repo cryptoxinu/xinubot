@@ -1,0 +1,86 @@
+import Look
+import SwiftUI
+import XinuCards
+
+/// The text of a change of the rules, as the daemon wrote it and as it gets signed.
+enum ChangeWords {
+  enum Line: Equatable {
+    case heading(String)
+    case point(String)
+    case plain(String)
+    /// The setting itself, letter by letter: `thing_setting full_access: … -> …`.
+    case exact(String)
+  }
+
+  /// It turns full access on, for every bot or for one.
+  static func isFullAccess(_ text: String) -> Bool {
+    text.split(separator: "\n").contains { $0.hasPrefix("Full access for ") }
+  }
+
+  /// Lines that came and went, against sentences.
+  static func isDiff(_ text: String) -> Bool {
+    text.split(separator: "\n").contains { line in
+      ["+", "-", "@@"].contains { line.hasPrefix($0) }
+    }
+  }
+
+  /// Such as `thing_setting send.known: not set -> "send" (loosens)`.
+  private static func isSetting(_ line: String) -> Bool {
+    let kind = line.prefix { $0 != " " }
+    return line.contains(" -> ") && kind.allSatisfy { $0 == "_" || ("a"..."z").contains($0) }
+  }
+
+  static func lines(_ text: String) -> [Line] {
+    text.split(separator: "\n").map(String.init).map {
+      if isSetting($0) { return .exact($0) }
+      if $0.hasPrefix("• ") { return .point(String($0.dropFirst(2))) }
+      return $0.hasSuffix(":") ? .heading($0) : .plain($0)
+    }
+  }
+}
+
+/// Every line of a change: sentences and points in their order, and the settings themselves below them. What was added and
+/// removed is drawn as such.
+struct ChangeText: View {
+  let text: String
+
+  var body: some View {
+    if ChangeWords.isDiff(text) {
+      DiffView(diff: text)
+    } else {
+      let lines = ChangeWords.lines(text)
+      let settings = lines.compactMap { if case .exact(let words) = $0 { words } else { nil } }
+      VStack(alignment: .leading, spacing: Space.s) {
+        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+          switch line {
+          case .heading(let words):
+            whole(words).font(Letters.second.semibold).padding(.top, Space.s)
+              .accessibilityAddTraits(.isHeader)
+          case .point(let words):
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+              Text(verbatim: "•").accessibilityHidden(true)
+              whole(words)
+            }
+            .font(Letters.second)
+          case .plain(let words): whole(words).font(Letters.second)
+          case .exact: EmptyView()
+          }
+        }
+        if !settings.isEmpty {
+          Text("The same, letter by letter").font(Letters.small.semibold).padding(.top, Space.s)
+            .accessibilityAddTraits(.isHeader)
+          ForEach(Array(settings.enumerated()), id: \.offset) { _, words in
+            whole(words).font(Letters.codeSmall).foregroundStyle(Tint.text2)
+          }
+        }
+      }
+      .foregroundStyle(Tint.ink)
+      .accessibilityElement(children: .contain).accessibilityIdentifier("signing.change")
+    }
+  }
+
+  private func whole(_ words: String) -> some View {
+    Text(MarkedText.attributed(words)).exactly().fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}

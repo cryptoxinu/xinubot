@@ -47,7 +47,7 @@ struct SigningSheet: View {
     .transition(reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing))
     .tint(Tint.ink)
     .interactiveDismissDisabled(model.isSigning)
-    .task { await model.run() }
+    .task(id: workspace.link.isLive) { await model.run() }
     #if DEBUG
       .onChange(of: model.approval != nil, initial: true) { _, isThere in
         guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
@@ -268,14 +268,14 @@ private struct RenewalPage: View {
   }
 }
 
-private struct OwnerPage: View {
+struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
 
   var body: some View {
-    SheetQuestion(question: OwnerWords.title(request) + "?")
+    SheetQuestion(question: OwnerWords.title(request, change) + "?")
     Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
-    if let change { DiffView(diff: change).padding(.top, Space.s) }
+    if let change { ChangeText(text: change).padding(.top, Space.s) }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
@@ -377,7 +377,7 @@ private struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .owner(let body, _): return OwnerWords.act(body)
+    case .owner(let body, let change): return OwnerWords.act(body, change)
     case .loading, .refused: return "One moment"
     }
   }

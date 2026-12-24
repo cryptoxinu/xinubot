@@ -42,6 +42,7 @@ struct BotPage: View {
       .padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
+    .task(id: model.workspace.link.isLive) { await model.access.load() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("bot.page")
   }
 
@@ -60,7 +61,13 @@ struct BotPage: View {
           Avatar(entry.face, state: model.state(entry), size: Size.Avatar.sentence)
         }
       }
+      PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
     }
+  }
+
+  private var mayDo: String {
+    if model.access.rules == nil { return "One moment" }
+    return model.access.isFull(bot) ? "Full access" : "Asks first"
   }
 
   private func now(_ entry: RosterModel.Entry) -> String {

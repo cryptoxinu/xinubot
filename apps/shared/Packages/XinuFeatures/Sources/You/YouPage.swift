@@ -20,6 +20,9 @@ struct YouPage: View {
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
           }
+          PageCard(
+            "hand.raised", "What bots may do", line: access, id: "you.access"
+          ) { go(.access(nil)) }
           PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
             "faceid", "This \(Compat.deviceWord)", line: device,
@@ -30,6 +33,12 @@ struct YouPage: View {
       .padding(.top, Space.xxl).padding(.bottom, Space.xl)
     }
     .accessibilityIdentifier("you")
+    .task(id: workspace.link.isLive) { await roster.access.load() }
+  }
+
+  private var access: String {
+    if roster.access.rules == nil { return "One moment" }
+    return roster.access.isFull(nil) ? "Full access" : "They ask first"
   }
 
   private var needs: String {

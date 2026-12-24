@@ -95,6 +95,8 @@ final class SigningModel {
         if !approval.choices.contains(choice) { choice = .once }
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
+    // Its text comes from the rules, and not from the card.
+    case .owner(.policy): return
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
@@ -126,13 +128,36 @@ final class SigningModel {
       content = .decision(approval, differences: [])
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
+    case .owner(.policy(let policy)): await showRule(policy)
     case .owner(let body): content = .owner(body, change: change(of: body))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
           draft: draft, rev: rev, text: text, target: target)
-        content = .decision(approval, differences: differences)
+        show(.decision(approval, differences: differences))
       } catch { content = .refused(Words.problem(error)) }
+    }
+  }
+
+  /// A change of the rules, with the text that the daemon keeps for it. Without that text, or with another one, nobody
+  /// could say what gets signed.
+  private func showRule(_ asked: OwnerPolicy) async {
+    do {
+      let waiting = try await workspace.rules().pending
+      guard let change = waiting.first(where: { $0.pendingId == asked.pendingId }) else {
+        return refuse("This change was answered already, or it is no longer asked.")
+      }
+      guard change.diffDigest == asked.diffDigest, sha256Hex(change.diff) == asked.diffDigest,
+        let version = change.policyVersion
+      else { return refuse("The text of this change is not the one that would be signed.") }
+      var body = asked
+      body.policyVersion = version
+      body.automations = change.automations
+      // The short page before this one was read to its end by itself.
+      show(.owner(.policy(body), change: change.diff))
+    } catch {
+      // The sheet can open before the link is up. It reads the text when the link comes.
+      if workspace.link.isLive, !Task.isCancelled { refuse(Words.problem(error)) }
     }
   }
 
@@ -189,8 +214,10 @@ final class SigningModel {
     case .renewal(let grants): return !grants.isEmpty
     case .owner(let body, let change):
       // A suggestion whose text is not the one that gets signed cannot be shown, so it cannot be signed.
-      if case .proposal = body { return change != nil }
-      return true
+      switch body {
+      case .proposal, .policy: return change != nil
+      default: return true
+      }
     case .loading, .refused: return false
     }
   }
@@ -223,9 +250,9 @@ final class SigningModel {
         guard let card else { return }
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
-      case .owner(let body, _):
+      case .owner(let body, let change):
         try await workspace.submit(
-          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+          body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
       case .loading, .refused: return
       }
     }

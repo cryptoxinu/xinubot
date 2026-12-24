@@ -94,7 +94,7 @@ struct SidePage<Content: View, Buttons: View>: View {
       }
       .padding(.bottom, Space.tight)
     }
-    .safeAreaInset(edge: .bottom) {
+    .safeAreaBar(edge: .bottom) {
       if !textSize.isAccessibilitySize { StepButtons { buttons } }
     }
     .background(Tint.canvas)

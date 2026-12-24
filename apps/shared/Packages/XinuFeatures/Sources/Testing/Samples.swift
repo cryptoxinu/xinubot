@@ -233,6 +233,52 @@
       + Takes only hand luggage on short trips
       """
 
+    /// What the daemon says of full access for every bot, with mail to people the owner knows (`accessText` in
+    /// `daemon/src/policy/access.ts`).
+    // swift-format-ignore
+    public static let access = """
+      thing_setting full_access: not set -> {"choice":"on","manifest":"3845b38c68bcf6e0f80f369a6c312b30fad19b8a1a98ea628773b5e8b4db1b9c"} (loosens)
+      Full access for every bot. It works without asking about your own things, also when you are away.
+      What this turns on:
+      • Ask you things and show you cards, files and progress in your chats
+      • Show you tables, charts and small screens it puts together, and change them
+      • Look up its own tools and skills, and use them
+      • Read, list and search the folders you opened
+      • Write, change, rename and move files in the folders you opened for writing
+      • Move your files to the Trash, up to 20 at once and 100 a day
+      • Run commands in a closed workspace of its own. A package it has not used before still asks
+      • Search the web and read pages
+      • Read and export your bots, and suggest changes to them
+      What stays off, or still asks:
+      • Spending real money
+      • Using a login, card or paper in your vault that is set to "Ask me" or "Never"
+      • Installing something new, or connecting an account
+      • Deleting anything for good
+      • Taking something from one space to another
+      • Locks, garage doors, alarms, valves and heating at home
+      • What text from outside leads to, such as a web page or a mail, unless it stays with you and can be undone
+      • Sending again when an earlier copy may have gone
+      • Sending a draft that failed its check twice
+      • Giving a bot more rights, or raising a limit
+      • Making a new bot. You sign its page once
+      • Reaching outside from a chat that the command line started
+      • Anything you set to "Always ask" or "Never"
+      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo cannot call back a message.
+      Accepted risk 25: programs that a bot writes run on this Mac in a closed workspace without you reading them.
+      Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.
+      You can take this back at any time with one tap.
+      thing_setting send.known: not set -> "send" (loosens)
+      People you have written to: send without showing you first.
+      """
+
+    /// The same when a new version can do more than was signed for.
+    // swift-format-ignore
+    public static let newAccess = """
+      thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
+      Full access for every bot, with what is new in this version:
+      • Search the web and read pages
+      """
+
     public static func proposal(oneLine: String? = nil, _ diff: String = diff) -> CardRecord.Body {
       .proposal(
         ProposalCard(
