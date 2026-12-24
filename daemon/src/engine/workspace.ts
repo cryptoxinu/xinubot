@@ -85,6 +85,8 @@ export class RunWorkspaces implements Workspace {
   readonly #quarantine: string;
   readonly #blobs: () => BlobStore;
   readonly #store: () => Store;
+  /** The digest of each file that `untrusted` has read, by run and path, for as long as its state stays the same. */
+  readonly #read = new Map<string, Map<string, { state: string; digest: string }>>();
 
   constructor(o: { dataRoot: string; blobs: () => BlobStore; store: () => Store }) {
     this.#folder = join(o.dataRoot, 'workspaces');
@@ -187,7 +189,7 @@ export class RunWorkspaces implements Workspace {
 
   labelsOf(runId: string, relPath: string): FileRecord {
     const digest = sha256(readFileSync(join(this.#root(runId), relPath)));
-    const found = this.#records(runId).find((r) => r.relPath === relPath && r.sha256 === digest);
+    const found = byBytes(this.#records(runId)).get(keyOf({ relPath, sha256: digest }));
     return found ?? { relPath, sha256: digest, ...UNKNOWN };
   }
 
@@ -209,11 +211,12 @@ export class RunWorkspaces implements Workspace {
     if (records.length === 0) return;
     const root = this.#root(runId);
     const paths = new Set(records.map((r) => r.relPath));
+    const newer = byBytes(records);
     const kept = this.#records(runId).filter((old) => {
       if (!existsSync(join(root, old.relPath))) return false;
       if (!paths.has(old.relPath)) return true;
       const now = sha256(readFileSync(join(root, old.relPath)));
-      return old.sha256 === now && !records.some((r) => r.relPath === old.relPath && r.sha256 === now);
+      return old.sha256 === now && !newer.has(keyOf(old));
     });
     writeWhole(join(root, RECORD), Buffer.from(JSON.stringify([...kept, ...records])));
   }
@@ -255,9 +258,20 @@ export class RunWorkspaces implements Workspace {
   }
 
   untrusted(runId: string): string[] {
-    return plainFiles(this.#root(runId)).filter((path) => {
+    const root = this.#root(runId);
+    const known = byBytes(this.#records(runId));
+    const before = this.#read.get(runId);
+    const now = new Map<string, { state: string; digest: string }>();
+    this.#read.set(runId, now);
+    return plainFiles(root).filter((relPath) => {
       try {
-        return this.labelsOf(runId, path).origin === 'untrusted';
+        const path = join(root, relPath);
+        // The state is taken first: a change in between shows itself at the next look.
+        const state = stateOf(lstatSync(path, { bigint: true }));
+        const old = before?.get(relPath);
+        const digest = old?.state === state ? old.digest : sha256(readFileSync(path));
+        now.set(relPath, { state, digest });
+        return (known.get(keyOf({ relPath, sha256: digest })) ?? UNKNOWN).origin === 'untrusted';
       } catch {
         return true;
       }
@@ -270,6 +284,7 @@ export class RunWorkspaces implements Workspace {
   }
 
   remove(runId: string): Promise<void> {
+    this.#read.delete(runId);
     // One that is closed goes with a later sweep.
     if (existsSync(join(this.#folder, `${runId}${HELD}`))) return Promise.resolve();
     const root = this.#root(runId);
@@ -297,6 +312,11 @@ function plainFiles(root: string): string[] {
   // A job can put a link in the place of an area as well.
   return AREAS.filter((a) => isFolder(join(root, a))).flatMap(inside);
 }
+
+const keyOf = (r: Pick<FileRecord, 'relPath' | 'sha256'>): string => `${r.sha256} ${r.relPath}`;
+/** Of two records of the same bytes at the same place the first one counts. */
+const byBytes = (records: readonly FileRecord[]): Map<string, FileRecord> =>
+  new Map(records.toReversed().map((r) => [keyOf(r), r]));
 
 const isFolder = (path: string): boolean =>
   lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;

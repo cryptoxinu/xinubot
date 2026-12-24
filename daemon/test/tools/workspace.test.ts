@@ -6,6 +6,7 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -125,4 +126,25 @@ test('workspace.sweep_keeps_what_a_link_leads_to', async (t) => {
   await ws.remove(RUN);
   assert.ok(!existsSync(files));
   assert.ok(existsSync(join(outside, 'kept')));
+});
+
+/** Before every command all files are looked at. The record is read once for all of them and not once for each. */
+test('file_labels.many_files', async (t) => {
+  const { ws, files } = lab(t);
+  await ws.open(RUN);
+  const before = ws.look(RUN);
+  for (let n = 0; n < 3000; n++) put(join(files, `f${n}`), String(n));
+  await ws.noteChanged(RUN, before, { origin: 'agent', labels: NO_LABELS });
+  put(join(files, 'f7'), 'changed since');
+  const began = process.cpuUsage();
+  assert.deepEqual(ws.untrusted(RUN), ['files/f7']);
+  const { user, system } = process.cpuUsage(began);
+  assert.ok(user + system < 3_000_000, `${(user + system) / 1e6} s of the processor`);
+  // What is remembered of a file does not outlive a change, also one of the same length with its old time set again.
+  const { atime, mtime } = statSync(join(files, 'f1000'));
+  put(join(files, 'f1000'), '0001');
+  utimesSync(join(files, 'f1000'), atime, mtime);
+  assert.deepEqual(ws.untrusted(RUN).sort(), ['files/f1000', 'files/f7']);
+  put(join(files, 'f7'), '7');
+  assert.deepEqual(ws.untrusted(RUN), ['files/f1000']);
 });
