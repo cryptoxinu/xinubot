@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TextChange } from '../../src/documents/edits.ts';
+import { DocFault } from '../../src/documents/limits.ts';
+import { Package } from '../../src/documents/package.ts';
+import { open } from '../../src/documents/parse.ts';
+import { type PatchedText, patchText } from '../../src/documents/patch/text.ts';
+import type { Doc } from '../../src/documents/text.ts';
+import { verifyText } from '../../src/documents/verify-text.ts';
+import { packageSide } from '../../src/documents/verify.ts';
+import { makeDeck, makeWord, para, run, table } from '../fixtures/workbooks/docs.ts';
+import { writeZip } from '../fixtures/workbooks/zip.ts';
+import { readFile } from './support/books.ts';
+
+const docOf = async (bytes: Buffer): Promise<Doc> => {
+  const opened = await open(bytes, 'a.docx');
+  return 'doc' in opened ? opened.doc : assert.fail('it is a text');
+};
+/** Changes a file and has the change checked. Gives the file with what was told of it. */
+async function change(
+  old: Buffer,
+  asked: TextChange,
+  o: { isUntracked?: boolean; spoil?: (b: Buffer) => Promise<Buffer> } = {},
+): Promise<PatchedText> {
+  const made = patchText(old, asked, { isUntracked: o.isUntracked === true });
+  const bytes = o.spoil === undefined ? made.bytes : await o.spoil(made.bytes);
+  await verifyText({
+    ...{ old: await docOf(old), next: await docOf(bytes), change: asked, manifest: made.manifest },
+    sides: { old: packageSide(await Package.open(old)), next: packageSide(await Package.open(bytes)) },
+  });
+  return made;
+}
+const textOf = async (bytes: Buffer): Promise<string> => (await readFile(bytes, { part: 'text' })).text ?? '';
+const partOf = async (bytes: Buffer, name: string): Promise<string> =>
+  Buffer.concat(await Array.fromAsync((await Package.open(bytes)).stream(name))).toString('utf8');
+const refused = (work: Promise<unknown>, words: RegExp, code: string): Promise<void> =>
+  assert.rejects(work, (e) => {
+    assert.ok(e instanceof DocFault, String(e));
+    assert.match(e.message, words);
+    assert.equal(e.code, code, e.message);
+    return true;
+  });
+
+const TRACKED = `<w:ins w:id="1" w:author="Ada">${run('new words')}</w:ins><w:del w:id="2" w:author="Ada"><w:r><w:delText>old words</w:delText></w:r></w:del>`;
+const LETTER = makeWord({
+  body: [
+    para('The offer', 'Titel'),
+    `<w:p>${run('The price is ')}<w:commentRangeStart w:id="0"/>${run('12', '<w:b/>')}${run('00', '<w:i/>')}${run(' euro')}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>${run(' &amp;'.replace('&amp;', '&') + ' more')}</w:p>`,
+    `<w:p>${run('We agreed on ')}${TRACKED}${run(' in May')}</w:p>`,
+    table([
+      ['Item', 'Price'],
+      ['Lamp', '20'],
+      ['Chair', '20'],
+    ]),
+    para('Greetings from {{ Name }}'),
+  ].join(''),
+  comments: `<w:comment w:id="0" w:author="Ada"><w:p>${run('Is this still right?')}</w:p></w:comment>`,
+  header: para('Draft of March'),
+  footnotes: `<w:footnote w:id="1">${para('See the list')}</w:footnote>`,
+});
+
+test('docx.replace: a text over three runs, with comments and tracked changes equal and no other byte changed', async () => {
+  const made = await change(LETTER, {
+    edits: [
+      { find: 'price is 1200 euro', replace: 'price is 950 euro' },
+      { find: 'Draft of March', replace: 'Draft of April' },
+      { find: '20', replace: '25', in: 't1r2' },
+      { find: 'the list', replace: 'list <A> & B', in: 'fn1' },
+    ],
+  });
+  const text = await textOf(made.bytes);
+  assert.match(text, /The price is 950 euro & more/);
+  assert.match(text, /\[t1r2\] \| Lamp \| 25 \|/);
+  assert.match(text, /\[t1r3\] \| Chair \| 20 \|/);
+  assert.match(text, /\[header1\] Draft of April/);
+  assert.match(text, /\[fn1\] See list <A> & B/);
+  assert.match(text, /We agreed on \[\+new words\+\]\[-old words-\] in May/);
+  const comments = await readFile(made.bytes, { part: 'comments' });
+  assert.equal(comments.text, '[p2] Ada: Is this still right?');
+  // The first of the runs keeps the new words with its looks, and the comment still goes around its place.
+  const xml = await partOf(made.bytes, 'word/document.xml');
+  assert.match(xml, /The price is 950 euro<\/w:t><\/w:r><w:commentRangeStart/);
+  assert.equal(
+    await partOf(made.bytes, 'word/comments.xml'),
+    await partOf(LETTER, 'word/comments.xml'),
+    'the comments',
+  );
+  assert.deepEqual(made.diff[0], {
+    ...{ sheet: '', ref: 'p2' },
+    ...{ before: 'The price is 1200 euro & more', after: 'The price is 950 euro & more' },
+  });
+  // The same change gives the same bytes.
+  assert.ok(
+    patchText(LETTER, { edits: [{ find: 'May', replace: 'June' }] }, { isUntracked: false }).bytes.equals(
+      patchText(LETTER, { edits: [{ find: 'May', replace: 'June' }] }, { isUntracked: false }).bytes,
+    ),
+  );
+});
+
+test('docx.replace: a line break and a tab in the new text, and a paragraph that is emptied', async () => {
+  const made = await change(LETTER, {
+    edits: [
+      { find: 'The offer', replace: 'The offer\nof\tMay' },
+      { find: 'Greetings from {{ Name }}', replace: '' },
+    ],
+  });
+  const text = await textOf(made.bytes);
+  assert.match(text, /\[p1\] # The offer\nof\tMay/);
+  assert.doesNotMatch(text, /Greetings/);
+});
+
+test('docx.replace: what is not clear, not there or not ours to change is refused with a reason', async () => {
+  const one = (find: string, more: { in?: string } = {}): TextChange => ({
+    edits: [{ find, replace: 'x', ...more }],
+  });
+  await refused(change(LETTER, one('20')), /stands there 3 times: p2, t1r2, t1r3/, 'invalid_argument');
+  await refused(change(LETTER, one('Sofa')), /does not stand in the document/, 'not_found');
+  await refused(change(LETTER, one('Lamp', { in: 'p99' })), /no place "p99"/, 'not_found');
+  await refused(change(LETTER, one('old words')), /does not stand/, 'not_found');
+  await refused(
+    change(LETTER, { edits: ['price', 'The price'].map((find) => ({ find, replace: 'x' })) }),
+    /overlaps/,
+    'invalid_argument',
+  );
+
+  const field = (instruction: string, result: string): string =>
+    `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>${instruction}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(result)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  const dated = makeWord({ body: `<w:p>${run('On ')}${field('DATE \\@ "d"', '24 December')}</w:p>` });
+  await refused(change(dated, one('24')), /works this text out itself/, 'needs_app');
+  assert.match(await textOf((await change(dated, one('On'))).bytes), /x 24 December/);
+  const typed = makeWord({ body: `<w:p>${field('FORMTEXT', 'your name')}</w:p>` });
+  assert.match(await textOf((await change(typed, one('your name'))).bytes), /\] x/);
+  const bound = makeWord({
+    body: `<w:sdt><w:sdtPr><w:dataBinding w:xpath="/a"/></w:sdtPr><w:sdtContent>${para('Bound')}</w:sdtContent></w:sdt>`,
+  });
+  await refused(change(bound, one('Bound')), /comes from data in the file/, 'needs_app');
+});
+
+const withSettings = (settings: string): Buffer => makeWord({ body: para('One text'), settings });
+
+test('docx.replace: a file that is protected, signed or records its changes stays as it is', async () => {
+  const edit: TextChange = { edits: [{ find: 'One', replace: 'Two' }] };
+  await refused(
+    change(withSettings('<w:documentProtection w:edit="readOnly" w:enforcement="1"/>'), edit),
+    /protected/,
+    'needs_app',
+  );
+  const tracked = withSettings('<w:trackRevisions/>');
+  await refused(change(tracked, edit), /records its changes/, 'needs_app');
+  await change(tracked, edit, { isUntracked: true });
+  await change(withSettings('<w:trackRevisions w:val="0"/>'), edit);
+  const signed = makeWord({ body: para('One text'), parts: [['_xmlsignatures/sig1.xml', '<a/>']] });
+  await refused(change(signed, edit), /signed/, 'needs_app');
+});
+
+test('docx.replace: a text box that stands twice in the file gets the new text in both', async () => {
+  const box = (text: string): string => `<w:txbxContent>${para(text)}</w:txbxContent>`;
+  const file = makeWord({
+    body: `<w:p><w:r><mc:AlternateContent xmlns:mc="mc"><mc:Choice Requires="wps">${box('Call us')}</mc:Choice><mc:Fallback>${box('Call us')}</mc:Fallback></mc:AlternateContent></w:r></w:p>${para('End')}`,
+  });
+  const made = await change(file, { edits: [{ find: 'Call', replace: 'Write to' }] });
+  assert.equal((await partOf(made.bytes, 'word/document.xml')).match(/Write to us/g)?.length, 2);
+});
+
+test('docx.fill: every mark gets its value, and those that were not found are named', async () => {
+  const file = makeWord({
+    body: [
+      `<w:p>${run('Dear {{')}${run('first', '<w:b/>')}${run('_name}}, on {{day}}')}</w:p>`,
+      table([['{{day}}', '{{ Sum }}']]),
+      para('{{open}}'),
+    ].join(''),
+  });
+  const made = await change(file, {
+    fill: { First_Name: 'Ada {{day}}', day: '1 May', sum: '5 & 6', other: 'x' },
+  });
+  const text = await textOf(made.bytes);
+  // A value that looks like a mark stays what it is.
+  assert.match(text, /\[p1\] Dear Ada \{\{day\}\}, on 1 May/);
+  assert.match(text, /\| 1 May \| 5 & 6 \|/);
+  assert.deepEqual([made.notFound, made.left], [['other'], ['open']]);
+  await refused(change(file, { fill: { nothing: 'x' } }), /It has: first_name, day, Sum, open/, 'not_found');
+});
+
+test('docx.replace: a table of contents and a sum that go stale are named', async () => {
+  const contents = `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC \\o "1-3"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run('Terms 1')}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+  const file = makeWord({ body: contents + para('The terms', 'berschrift1') + para('Words') });
+  const told = async (find: string): Promise<string[]> =>
+    (await change(file, { edits: [{ find, replace: 'x' }] })).notUpdated;
+  assert.deepEqual(await told('The terms'), ['the table of contents']);
+  assert.deepEqual(await told('Words'), []);
+});
+
+test('docx.replace: a slide and its notes', async () => {
+  const deck = makeDeck([
+    { title: 'Plan', lines: ['Grow by 5 %'], notes: 'Say it slowly' },
+    { title: 'Plan', rows: [['2024', '7']] },
+  ]);
+  const made = await change(deck, {
+    edits: [
+      { find: '5 %', replace: '6 %' },
+      { find: 'slowly', replace: 'twice' },
+      { find: 'Plan', replace: 'Numbers', in: 'slide 2' },
+    ],
+  });
+  const text = await textOf(made.bytes);
+  assert.match(text, /\[slide 1\] Plan\nGrow by 6 %\nNotes: Say it twice/);
+  assert.match(text, /\[slide 2\] Numbers\n\| 2024 \| 7 \|/);
+});
+
+test('docx.replace: a writer that does more than it says is caught', async () => {
+  const spoil =
+    (part: string, from: string, to: string) =>
+    async (bytes: Buffer): Promise<Buffer> => {
+      const p = await Package.open(bytes);
+      const parts: [string, Buffer][] = [];
+      for (const name of p.names) {
+        const data = Buffer.concat(await Array.fromAsync(p.stream(name)));
+        parts.push([name, name === part ? Buffer.from(data.toString().replace(from, to)) : data]);
+      }
+      return writeZip(parts);
+    };
+  const edit: TextChange = { edits: [{ find: 'The offer', replace: 'An offer' }] };
+  for (const [part, from, to, words] of [
+    ['word/document.xml', 'Chair', 'Choir', /document\.xml differs/],
+    ['word/comments.xml', 'still', 'stall', /comments\.xml differs/],
+    ['word/document.xml', 'An offer', 'No offer', /does not read back/],
+    ['word/document.xml', 'An offer', '<a/>ffer', /that is no text/],
+  ] as const)
+    await refused(change(LETTER, edit, { spoil: spoil(part, from, to) }), words, 'tool_failed');
+});

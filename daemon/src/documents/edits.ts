@@ -43,3 +43,7 @@ export interface DiffLine {
   /** Its value hangs on a changed cell and was taken away. The app works it out when it opens the file. */
   derived?: 'value_removed';
 }
+
+/** What changes in a Word file or a deck: texts that stand there once, or marks of the form `{{name}}` (rule 25). */
+export type TextChange =
+  { edits: { find: string; replace: string; in?: string }[] } | { fill: Record<string, string> };
