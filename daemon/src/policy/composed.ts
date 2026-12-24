@@ -8,8 +8,14 @@ const MAX_ELSEWHERE = 16;
 const MAX_NAMED = 128;
 /** And in one run with its children: to each site that the owner named, and to all others together. */
 const MAX_RUN = 512;
-/** Unchanged addresses that a run with both flags opens on sites that the owner did not name. */
-const MAX_LEARNED = 10;
+/** Unchanged addresses on sites that the owner did not name, in a run with both flags and its children: of one source, */
+const MAX_OF_SOURCE = 10;
+/** and of all sources together. */
+const MAX_LEARNED = 100;
+/** The source of what our own search found. It has no limit of its own, for the search is what a refusal points to. */
+const SEARCH = 'search';
+/** One source for all addresses of which nobody said where they stood. */
+const UNKNOWN = 'unknown';
 /** What nobody could count is too much for every limit. */
 const UNCOUNTED = Number.MAX_SAFE_INTEGER;
 
@@ -24,6 +30,8 @@ export interface Outward {
   origin: string;
   how: How;
   characters: number;
+  /** Of a learned address: where it was learned. */
+  learnedFrom?: string;
 }
 
 /** Sub-domain, path, query and fragment count together: each of them reaches whoever answers there. */
@@ -74,11 +82,37 @@ export function isWithinLimits(c: Case, o: Outward): boolean {
   return sumOf(c, 'ifnull(sum(characters), 0)', where, p) + o.characters <= MAX_RUN;
 }
 
+/** Where an address was learned, as the tool states it. A page is one source with `www.` and without. */
+export const sourceOf = (a: AddressFacts | undefined): string => {
+  const from: unknown = a?.learnedFrom;
+  return typeof from === 'string' && /^[^\s\p{C}]{1,512}$/u.test(from) ? siteKey(from) : UNKNOWN;
+};
+
 /**
- * Whether a run with both flags may open one more address that it learned. Which of many links it takes can spell a
- * text, whatever their hosts are called, so all of them count together.
+ * Which limit keeps a run with both flags from opening one more address that it learned. Whoever wrote a source chose its
+ * links, and which of them a run takes can spell a text to them, whatever the hosts are called.
  */
-export const mayLearnMore = (c: Case): boolean => sumOf(c, 'count(*)', "how = 'learned'", []) < MAX_LEARNED;
+export function learnedLimit(c: Case, source: string): 'source' | 'run' | null {
+  const learned = "how = 'learned'";
+  if (sumOf(c, 'count(*)', learned, []) >= MAX_LEARNED) return 'run';
+  if (source === SEARCH) return null;
+  return sumOf(c, 'count(*)', `${learned} AND learned_from = ?`, [source]) < MAX_OF_SOURCE ? null : 'source';
+}
+
+/** What the model is told of each refusal of an address, so that it takes another way and does not try again. */
+export const ADDRESS_REFUSALS: Readonly<Record<string, string>> = {
+  'tight.use_search':
+    'You wrote or changed this address yourself, so it was not opened. Take the address of the page from a search ' +
+    'result, or ask the owner for it.',
+  'tight.learned_source':
+    `This task has opened ${MAX_OF_SOURCE} links of this one source (a page, mail, message or file), which is the most. ` +
+    'No other link of that source opens now. Search for the page, take a link of another source, or ask the owner for ' +
+    'the address.',
+  'tight.learned_run':
+    `This task has opened ${MAX_LEARNED} links, which is the most, and results of the search count too. Do not search ` +
+    'for another way to the page. Finish with what you have read and tell the owner what is missing. A site that the ' +
+    'owner names in a message still opens.',
+};
 
 function sumOf(c: Case, what: string, where: string, p: string[]): number {
   // An action that is stored was counted when it was judged first.
@@ -92,13 +126,13 @@ function sumOf(c: Case, what: string, where: string, p: string[]): number {
 /** What an untrusted context sends without anybody's yes counts for the rest of its run. */
 export function countOutward(c: Case, outward: readonly Outward[]): void {
   if (!c.a.labels.untrusted) return;
-  for (const { origin, how, characters } of outward)
+  for (const { origin, how, characters, learnedFrom = null } of outward)
     c.t
       .prepare(
-        `INSERT INTO outward_text (root_id, step_id, origin, how, characters, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO outward_text (root_id, step_id, origin, how, characters, learned_from, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run([c.run.rootId, c.a.stepId, origin, how, characters, c.now]);
+      .run([c.run.rootId, c.a.stepId, origin, how, characters, learnedFrom, c.now]);
 }
 
 /** The counts of a task that has ended. */

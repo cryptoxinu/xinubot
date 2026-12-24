@@ -108,8 +108,11 @@ export function send(target: SendTarget, text = 'See you at noon', o: Partial<Ca
 }
 
 /** An address, read (`web_fetch`-like) unless `effect` says otherwise. The whole of it is composed unless it was given. */
-export function open(url: string, o: Partial<Call> & { given?: 'unchanged' | 'site' | 'none' } = {}): Call {
-  const { given = 'none', ...more } = o;
+export function open(
+  url: string,
+  o: Partial<Call> & { given?: 'unchanged' | 'site' | 'none'; from?: string } = {},
+): Call {
+  const { given = 'none', from, ...more } = o;
   const u = new URL(url);
   const composedLength =
     given === 'unchanged' ? 0 : [u.pathname, u.search, u.hash].reduce((n, x) => n + x.slice(1).length, 0);
@@ -118,7 +121,8 @@ export function open(url: string, o: Partial<Call> & { given?: 'unchanged' | 'si
     ...{ payload: encoder.encode('{}'), subject: { kind: 'site', origin: new URL(url).origin }, risks: [] },
     address: {
       ...{ url, unchanged: given === 'unchanged', siteGiven: given !== 'none', masked: false },
-      ...{ composedLength, ownerNamed: false, learnedFrom: 0 },
+      ...{ composedLength, ownerNamed: false },
+      ...(from === undefined ? {} : { learnedFrom: from }),
     },
     ...more,
   };

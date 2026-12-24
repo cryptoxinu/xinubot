@@ -11,7 +11,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
 import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
 import { noteLimit } from './flood.ts';
-import { countOutward } from './composed.ts';
+import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import { repliedToRule } from './registries.ts';
@@ -123,10 +123,14 @@ export class StoredPolicy implements Policy {
 
   refusalCode(d: Decision): ErrorCode {
     const has = (id: string): boolean => d.rules.some((r) => r.ruleId === id);
-    if (has('tight.use_search')) return 'use_search';
+    if (this.refusalText(d) !== null) return 'use_search';
     if (has('setting.local_only')) return 'provider_not_allowed';
     if (has('dup.unresolved')) return 'duplicate_unresolved';
     return has('account.paused') ? 'paused' : 'policy_blocked';
+  }
+
+  refusalText(d: Decision): string | null {
+    return d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
   }
 
   authority(actionId: string): SignedAuthority | null {

@@ -39,6 +39,21 @@ async function named(t: TestContext, ...blocks: (string | MessageBlock[])[]) {
   return x;
 }
 
+/** A run that this one began, with its own thread. */
+function childOf(p: PolicyTest, parent: { id: string }): ReturnType<PolicyTest['run']> {
+  const [child, thread] = [p.newId('run'), p.thread()];
+  p.tx((t) =>
+    t
+      .prepare(
+        `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,
+           budget_micro, spent_micro, generation, created_at)
+         VALUES (?, ?, ?, ?, 'primary', 'work', 'delegation', 'ask', 1, 'needs_owner', '', 'native', 0, 0, 0, 0)`,
+      )
+      .run([child, parent.id, parent.id, thread]),
+  );
+  return p.run(child);
+}
+
 test('address.composed', async (t) => {
   await t.test('the four contexts by part and length', async (t) => {
     const { p, judge } = await named(t, 'Look at shop.example for me');
@@ -119,37 +134,107 @@ test('address.composed', async (t) => {
     assert.notEqual(said(await judge(odd, TAINTED)), 'allow');
   });
 
-  await t.test('with both flags the choice among given addresses is counted', async (t) => {
+  await t.test('with both flags the choice among given addresses is counted by its source', async (t) => {
     const { p, w, judge } = await named(t, 'Look at shop.example for me');
-    const go = async (url: string, given: 'unchanged' | 'site' = 'unchanged'): Promise<string> =>
-      said(await judge(open(url, { given }), BOTH));
-    // Many links, or many hosts of one collector, or both in turn: which of them is taken can spell a text.
-    const learned = [
-      ...['a', 'b', 'c', 'd'].map((x) => [`https://links.example/${x}`, 'unchanged'] as const),
-      ...['b00', 'b01', 'b02'].map((x) => [`https://${x}.collector.example/`, 'site'] as const),
-      ...['x', 'y', 'z'].map((x) => [`https://${x}.example/${a(64)}`, 'unchanged'] as const),
-    ];
-    for (const [url, given] of learned) assert.equal(await go(url, given), 'allow', url);
-    for (const url of ['https://links.example/a', 'https://bff.collector.example/', 'https://new.example/'])
-      assert.equal(await go(url), 'tight.use_search', url);
-    assert.equal(await go('https://b03.collector.example/', 'site'), 'tight.use_search');
-    // The owner chose this one, so nobody else's text did. Nothing composed goes there.
-    assert.equal(await go(`${NAMED}/${a(40)}`), 'allow');
-    assert.equal(await go(`${NAMED}/`, 'site'), 'allow');
-    assert.equal(await go(`${NAMED}/a`, 'site'), 'tight.use_search');
-    assert.deepEqual(
-      logged(p).map(([, how, n]) => [how, n]),
-      learned.map(() => ['learned', 0]),
+    const go = async (url: string, from?: string, given: 'unchanged' | 'site' = 'unchanged') =>
+      said(await judge(open(url, { given, ...(from === undefined ? {} : { from }) }), BOTH));
+    const page = 'https://links.example';
+    const count = (): number => logged(p).length;
+
+    await t.test('ten links of one page, whatever their sites, and then those of another', async () => {
+      forget(p);
+      for (let i = 0; i < 5; i++) assert.equal(await go(`${page}/${i}`, page), 'allow');
+      for (let i = 0; i < 3; i++)
+        assert.equal(await go(`https://b${i}.evil.example/`, page, 'site'), 'allow');
+      // A page is one source with `www.` and without.
+      for (const x of ['x', 'y'])
+        assert.equal(await go(`https://${x}.example/`, 'https://www.links.example'), 'allow');
+      for (const url of [`${page}/0`, 'https://new.example/'])
+        assert.equal(await go(url, page), 'tight.learned_source', url);
+      assert.equal(await go('https://b3.evil.example/', page, 'site'), 'tight.learned_source');
+      assert.equal(await go('https://new.example/', 'https://other.example'), 'allow');
+    });
+
+    await t.test('links of one mail to 26 hosts stop at ten', async () => {
+      forget(p);
+      const answers: string[] = [];
+      for (const x of 'abcdefghijklmnopqrstuvwxyz')
+        answers.push(await go(`https://${x}.example/`, 'mail:m-1'));
+      assert.deepEqual(
+        answers,
+        answers.map((_, i) => (i < 10 ? 'allow' : 'tight.learned_source')),
+      );
+      assert.equal(answers.length, 26);
+      assert.equal(await go('https://k.example/', 'mail:m-2'), 'allow');
+    });
+
+    await t.test(
+      'a source that nobody stated, or that is none, is one with all others of that kind',
+      async () => {
+        forget(p);
+        const odd = [undefined, 'unknown', '', ' ', 'a b', 'a\n', 'x'.repeat(513), 7 as unknown as string];
+        for (let i = 0; i < 10; i++) assert.equal(await go(`https://s${i}.example/`, odd[i % 8]), 'allow');
+        for (const from of odd) assert.equal(await go('https://new.example/', from), 'tight.learned_source');
+        // What the tool says of the owner is no proof, so it is a source like another.
+        for (let i = 0; i < 10; i++) assert.equal(await go(`https://s${i}.example/`, 'owner'), 'allow');
+        assert.equal(await go('https://new.example/', 'owner'), 'tight.learned_source');
+      },
     );
+
+    await t.test('forty results of the search, and a hundred of all sources', async () => {
+      forget(p);
+      for (let i = 0; i < 40; i++)
+        assert.equal(await go(`https://r${i}.example/a`, 'search'), 'allow', `${i}`);
+      for (let i = 0; i < 60; i++)
+        assert.equal(await go(`https://l${i}.example/`, `https://p${i % 6}.example`), 'allow', `${i}`);
+      assert.equal(count(), 100);
+      for (const from of ['search', 'https://new.example', 'https://p1.example', undefined])
+        assert.equal(await go('https://new.example/', from), 'tight.learned_run', from);
+      // The owner chose this one, so nobody else's text did. Nothing composed goes there.
+      assert.equal(await go(`${NAMED}/${a(40)}`, 'https://p1.example'), 'allow');
+      assert.equal(await go(`${NAMED}/`, undefined, 'site'), 'allow');
+      assert.equal(await go(`${NAMED}/a`, undefined, 'site'), 'tight.use_search');
+      assert.equal(count(), 100);
+    });
+
+    await t.test('a child counts with its parent, both ways', async () => {
+      forget(p);
+      const child = childOf(p, w.run);
+      const below = async (url: string, from: string): Promise<string> =>
+        said(await p.judge({ run: child }, open(url, { given: 'unchanged', from }), { labels: BOTH }));
+      for (let i = 0; i < 6; i++) assert.equal(await go(`${page}/${i}`, page), 'allow');
+      for (let i = 6; i < 10; i++) assert.equal(await below(`${page}/${i}`, page), 'allow');
+      assert.equal(await below(`${page}/10`, page), 'tight.learned_source');
+      assert.equal(await go(`${page}/10`, page), 'tight.learned_source');
+      for (let i = 0; i < 90; i++) assert.equal(await below(`https://r${i}.example/`, 'search'), 'allow');
+      assert.equal(await go('https://new.example/', 'search'), 'tight.learned_run');
+      assert.equal(await below('https://new.example/', 'search'), 'tight.learned_run');
+    });
+
+    await t.test('each refusal tells the model which limit it met', async () => {
+      const refusal = async (url: string, from: string, given: 'unchanged' | 'site' = 'unchanged') => {
+        const d = await judge(open(url, { given, from }), BOTH);
+        assert.equal(p.port('policy').refusalCode(d), 'use_search');
+        return p.port('policy').refusalText(d) ?? '';
+      };
+      forget(p);
+      assert.match(await refusal(`${page}/a`, page, 'site'), /^You wrote or changed this address/);
+      for (let i = 0; i < 10; i++) await go(`${page}/${i}`, page);
+      assert.match(await refusal(`${page}/a`, page), /^This task has opened 10 links of this one source/);
+      for (let i = 0; i < 90; i++) await go(`https://r${i}.example/`, 'search');
+      assert.match(await refusal(`${page}/a`, page), /^This task has opened 100 links/);
+      assert.equal(p.port('policy').refusalText(await judge(open(`${NAMED}/`), BOTH)), null);
+    });
+
     // Without both flags nothing is counted, and another run of the owner begins again.
-    assert.equal(said(await judge(open('https://new.example/', { given: 'unchanged' }), TAINTED)), 'allow');
-    assert.equal(said(await judge(open('https://new.example/', { given: 'unchanged' }), PRIVATE)), 'allow');
+    const before = count();
+    for (const labels of [TAINTED, PRIVATE])
+      assert.equal(said(await judge(open('https://new.example/', { given: 'unchanged' }), labels)), 'allow');
+    assert.equal(count(), before);
     await w.end();
     const next = await p.atWork();
-    const again = await p.judge(next.ctx, open('https://new.example/', { given: 'unchanged' }), {
-      labels: BOTH,
-    });
-    assert.equal(again.answer, 'allow');
+    const again = open('https://new.example/', { given: 'unchanged', from: page });
+    assert.equal((await p.judge(next.ctx, again, { labels: BOTH })).answer, 'allow');
     assert.deepEqual([p.cards('approval'), p.events('approval.requested')], [[], []]);
   });
 
@@ -167,18 +252,9 @@ test('address.composed', async (t) => {
       assert.equal(await go(open(`https://e${i}.example/${a(16)}`, { given: 'site' })), 'allow');
     assert.equal(await go(open('https://last.example/a', { given: 'site' })), 'tight.use_search');
     // A child begins with what its parent has left.
-    const [child, thread] = [p.newId('run'), p.thread()];
-    p.tx((t) =>
-      t
-        .prepare(
-          `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,
-             budget_micro, spent_micro, generation, created_at)
-           VALUES (?, ?, ?, ?, 'primary', 'work', 'delegation', 'ask', 1, 'needs_owner', '', 'native', 0, 0, 0, 0)`,
-        )
-        .run([child, w.run.id, w.run.id, thread]),
-    );
+    const child = childOf(p, w.run);
     const below = async (url: string): Promise<string> =>
-      said(await p.judge({ run: p.run(child) }, open(url), { labels: TAINTED }));
+      said(await p.judge({ run: child }, open(url), { labels: TAINTED }));
     assert.equal(await below(`${NAMED}/a`), 'tight.use_search');
     assert.equal(await below(`https://news.example/${a(128)}`), 'allow', 'named where the task began');
   });

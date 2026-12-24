@@ -1,10 +1,11 @@
 import type { Case } from './case.ts';
-import { type Outward, composedIn, isWithinLimits, mayLearnMore, typedInto } from './composed.ts';
+import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
 import { answerFor } from './named-sites.ts';
 import { neededFacts } from './registries.ts';
 
-export type AddressAnswer = 'none' | 'logged' | 'use_search' | 'masked';
+/** `learned_source` and `learned_run`: which of the two limits of learned addresses is reached. */
+export type AddressAnswer = 'none' | 'logged' | 'use_search' | 'learned_source' | 'learned_run' | 'masked';
 export interface Tight {
   untrusted: boolean;
   address: AddressAnswer;
@@ -50,8 +51,10 @@ function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } 
   if (labels.private) {
     if (!isTold) return { answer: 'use_search', outward: composed };
     if (composed.how === 'named') return { answer: 'none', outward: null };
-    const learned: Outward = { ...composed, how: 'learned', characters: 0 };
-    return { answer: mayLearnMore(c) ? 'logged' : 'use_search', outward: learned };
+    const learnedFrom = sourceOf(address);
+    const limit = learnedLimit(c, learnedFrom);
+    const learned: Outward = { ...composed, how: 'learned', characters: 0, learnedFrom };
+    return { answer: limit === null ? 'logged' : `learned_${limit}`, outward: learned };
   }
   if (isTold) return { answer: 'none', outward: null };
   return { answer: isWithinLimits(c, composed) ? 'logged' : 'use_search', outward: composed };

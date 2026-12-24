@@ -24,6 +24,8 @@ CREATE TABLE outward_text (
   origin TEXT NOT NULL,
   how TEXT NOT NULL CHECK (how IN ('named', 'given', 'chosen', 'learned')),
   characters INTEGER NOT NULL CHECK (characters >= 0),
+  -- Where a learned address stood: an origin, an id, or `search`.
+  learned_from TEXT CHECK ((learned_from IS NOT NULL) = (how = 'learned')),
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX outward_text_by_task ON outward_text (root_id);

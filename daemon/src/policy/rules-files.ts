@@ -12,7 +12,7 @@ import {
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { parseDocument, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -33,21 +33,16 @@ import {
   keepState,
   readState,
 } from './file-state.ts';
+import { type Entry, GRANT_FIELDS, LIST, Unusable, entriesIn, entry, onLine } from './rules-text.ts';
 import { itemsInForce } from './signed-items.ts';
 import { FILE_KINDS, mintFrom, settingItem, wholeEntry } from './staging.ts';
 import type { FileLine } from './waiting.ts';
 
 const HEAD =
   '# A copy to read. What counts is in the database: a change made here waits until you confirm it in the app.\n';
-const LIST = { 'rules.yaml': 'items', 'grants.yaml': 'grants' } as const;
 const MAX_BYTES = 1024 * 1024;
 /** What one change shows (R-143). The rest follows when these have their answer. */
 const MAX_LINES = 20;
-const GRANT_ID = /^grt_[0-9A-Z]{26}$/;
-const GRANT_FIELDS = [
-  ...['tool', 'operation', 'subject', 'bot', 'space', 'codeSource', 'coversTainted', 'coversDisclosure'],
-];
-
 export interface RulesFileParts {
   store: () => Store;
   clock: Clock;
@@ -57,15 +52,6 @@ export interface RulesFileParts {
   newId: ReturnType<typeof idMaker>;
   /** `home/rules` in the data folder. */
   folder: string;
-}
-
-class Unusable extends Error {}
-
-/** One entry of a file, or the same of the database. */
-interface Entry {
-  key: string;
-  digest: string;
-  content: JsonObject;
 }
 
 /**
@@ -141,8 +127,10 @@ export class RulesFiles {
     for (const e of there) {
       const current = now.get(e.key);
       if (!isOpen(e.key, e.digest) || current?.digest === e.digest) continue;
-      const line =
-        file === 'rules.yaml' ? this.#itemLine(t, e, base, current) : this.#grantLine(t, e, base, current);
+      const isItem = file === 'rules.yaml';
+      const line = onLine(isItem ? e.valueLine : e.line, () =>
+        isItem ? this.#itemLine(t, e, base, current) : this.#grantLine(t, e, base, current),
+      );
       if (line !== null) lines.push(line);
     }
     const keys = new Set(there.map((e) => e.key));
@@ -230,56 +218,6 @@ function readFile(path: string): string | null {
   return readFileSync(path, 'utf8');
 }
 
-/** Plain data only: no aliases, no tags and no key twice. */
-function parse(text: string): JsonObject {
-  const doc = parseDocument(text, { schema: 'core', uniqueKeys: true, version: '1.2' });
-  if (doc.errors.length > 0 || doc.warnings.length > 0) throw new Unusable('it is no plain YAML');
-  let v: unknown;
-  try {
-    v = doc.toJS({ maxAliasCount: 0 });
-  } catch {
-    throw new Unusable('it is no plain YAML');
-  }
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Unusable('it holds no list');
-  return v as JsonObject;
-}
-
-function entriesIn(file: RulesFile, text: string): Entry[] {
-  const v = parse(text);
-  const list = v[LIST[file]] ?? [];
-  if (Object.keys(v).some((k) => k !== LIST[file]) || !Array.isArray(list))
-    throw new Unusable('it holds no list');
-  const entries = list.flatMap((x) => {
-    if (typeof x !== 'object' || x === null || Array.isArray(x)) throw new Unusable('an entry is no entry');
-    return file === 'rules.yaml' ? itemIn(x) : [grantIn(x)];
-  });
-  if (new Set(entries.map((e) => e.key)).size < entries.length) throw new Unusable('an entry is there twice');
-  return entries;
-}
-
-/** An item without a value is one that is gone. */
-function itemIn(x: JsonObject): Entry[] {
-  const { key, value = null } = x;
-  const kind = FILE_KINDS.find((k) => k === x['kind']);
-  if (
-    kind === undefined ||
-    typeof key !== 'string' ||
-    Object.keys(x).some((k) => !['kind', 'key', 'value'].includes(k))
-  )
-    throw new Unusable('an entry is none that a file can change');
-  return value === null ? [] : [entry(`${kind} ${key}`, { kind, key, value })];
-}
-
-function grantIn(x: JsonObject): Entry {
-  if (Object.keys(x).some((k) => !['id', 'state', 'until', ...GRANT_FIELDS].includes(k)))
-    throw new Unusable('an entry is no grant');
-  if (x['id'] === undefined) return entry(`new ${digestOf(x)}`, x);
-  if (typeof x['id'] !== 'string' || !GRANT_ID.test(x['id']))
-    throw new Unusable('an entry has no id of a grant');
-  return entry(x['id'], x);
-}
-
-const entry = (key: string, content: JsonObject): Entry => ({ key, digest: digestOf(content), content });
 const digests = (all: readonly Entry[]): Written['entries'] =>
   Object.fromEntries(all.map((e) => [e.key, e.digest]));
 function isSame(written: Written['entries'], now: readonly Entry[]): boolean {

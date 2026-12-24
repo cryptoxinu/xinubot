@@ -17,7 +17,7 @@ import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } 
 const MAX_ITEMS = 20;
 
 /** One form for every key, so that none can write a second line into the text that the owner signs. */
-const ANY_KEY = /^[\w:.*/@+-]{1,512}$/;
+export const ITEM_KEY = /^[\w:.*/@+-]{1,512}$/;
 /** Kinds that a file on the disk may change. */
 export const FILE_KINDS = ['thing_setting', 'bot_permission', 'provider_entry'] as const;
 /** `denial`: takes one "Never" back, by its id. */
@@ -61,7 +61,7 @@ export function settingItem(v: Json): SettingItem {
   if (!isObject(v) || Object.keys(v).sort().join() !== 'key,kind,value') return wrong('this is no item');
   const { kind, key, value } = v;
   const known = ITEM_KINDS.find((k) => k === kind);
-  if (known === undefined || typeof key !== 'string' || !ANY_KEY.test(key) || value === undefined)
+  if (known === undefined || typeof key !== 'string' || !ITEM_KEY.test(key) || value === undefined)
     return wrong('this is no item');
   checkValue(known, key, value);
   // Off is how a space begins, so no row has to go on saying it.

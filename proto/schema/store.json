@@ -513,6 +513,7 @@
         "origin": { "type": "text", "mark": "content" },
         "how": { "type": "text", "values": ["named", "given", "chosen", "learned"], "mark": "metadata" },
         "characters": { "type": "integer", "mark": "metadata" },
+        "learned_from": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

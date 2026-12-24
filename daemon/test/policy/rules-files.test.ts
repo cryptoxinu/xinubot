@@ -202,6 +202,32 @@ test('files.unreadable', async (t) => {
     assert.equal(unreadable(p).length, 1);
     assert.match(unreadable(p)[0]?.body['text'] as string, /rules\/rules\.yaml .* cannot be used/);
   }
+  // The notice says where, and what is wrong there.
+  const item = (key: string, value: string, more = ''): string =>
+    `  - kind: thing_setting\n    key: '${key}'\n    value: ${value}\n${more}`;
+  const first = `items:\n${item(SEND, 'block')}`;
+  const wrong: [string, string][] = [
+    [first + item(OTHER, 'sometimes'), 'line 7: a setting is allow, always_ask or block'],
+    [`${first}    note: x\n`, 'line 5: an entry has only kind, key and value'],
+    [`${first}  - kind: limit\n    key: day\n`, 'line 5: a file cannot change an entry of this kind'],
+    ['items:\n  - kind: thing_setting\n    value: block\n', 'line 2: the entry has no key'],
+    [first + item(SEND, 'allow'), 'line 5: this entry is there twice'],
+    [`${first}  - just words\n`, 'line 5: this is no entry'],
+    [`${first}more: 1\n`, 'line 5: the file holds only the list "items"'],
+    ['items: all\n', 'line 1: "items" is no list'],
+    ['# mine\n- a\n', 'line 2: the file holds only the list "items"'],
+    [`${first}    key: other\n`, 'line 5: a name is there twice'],
+    ['items:\n  - kind: "thing\n', 'line 3: a sign is missing, such as a quote, a bracket or a colon'],
+    ['items:\n\t- kind: x\n', 'line 2: a tab stands where only spaces may'],
+    [first.replaceAll("'", ''), 'line 3: a word that begins with "*" needs quotes'],
+    [`items:\n${item('x', '!own y')}`, 'line 4: a tag is not allowed here'],
+  ];
+  for (const [bad, why] of wrong) {
+    writeFileSync(path('rules'), bad);
+    await look();
+    const said = unreadable(p)[0]?.body['text'] as string;
+    assert.ok(said.includes(`cannot be used: ${why}. The rules are as they were.`), `${bad}\n${said}`);
+  }
   assert.deepEqual(await waiting(p), []);
   // Once the owner has read the notice it does not come back for the same text.
   p.tx((t) => t.updateCard(unreadable(p)[0]?.id ?? '', { state: 'resolved', resolvedBy: p.phone.deviceId }));

@@ -47,8 +47,12 @@ export interface AddressFacts {
   composedLength: number;
   /** What the tool found of who named the site. The policy looks for itself and never relies on it. */
   ownerNamed: boolean;
-  /** How many unchanged addresses of this origin the run has opened, for the record. The policy counts for itself. */
-  learnedFrom: number;
+  /**
+   * Where the address, or the nearest given one, was learned: the origin of the page, a stable id of the mail, message or
+   * file that held it, `search` for a result of our own search, or `owner`. Never what a page or the model says of it.
+   * Missing, it is one source with all others that nobody stated.
+   */
+  learnedFrom?: string;
   masked: boolean;
 }
 /** The facts without which an operation cannot be judged (rule 32). A missing one counts as the strictest. */
@@ -192,6 +196,8 @@ export interface PolicyEngine extends DispatchGate {
 export interface Policy extends PolicyEngine {
   /** What the caller hands the model for a block. */
   refusalCode(d: Decision): ErrorCode;
+  /** The words for the model beside that code, where the code alone does not say which way is left; else null. */
+  refusalText(d: Decision): string | null;
   /**
    * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
    * after it was proposed. A decision is checked against the last offer.

@@ -42,8 +42,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const fromCli = c.external && isFromCli(c.t, c.run);
   const tight = tightenersOf(c);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  if (tight.address === 'use_search')
-    return blockedBy({ step: 7, ruleId: 'tight.use_search' }, tight.outward);
+  if (tight.address !== 'none' && tight.address !== 'logged')
+    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
   const floor = floorOf(c);
