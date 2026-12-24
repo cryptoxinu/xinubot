@@ -212,7 +212,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#plan = {
       model: first.model,
       profile,
-      systemPrompt: systemPromptOf(spec.prefix),
+      // The system prompt leaves for the provider, so it passes the same outbound filter as native (N6, rule 11).
+      systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider').text,
       loginDir: this.#deps.loginDir(profile),
       workDir: this.#deps.workDir(spec.threadId),
     };
@@ -302,6 +303,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
     const turn = this.#begin(input, ctx);
+    // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
+    // more now that those labels are known, before any prompt leaves (audit N6).
+    const after = admit(this.#factsFor(ctx), this.#deps.admit);
+    if (!after.ok) {
+      this.#close(turn, 'failed', null);
+      yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', after.reason) };
+      return;
+    }
     const reserved = this.#reserve(turn);
     if (reserved !== null) {
       this.#close(turn, 'failed', null);
@@ -377,6 +386,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
       executor: spec.tools,
       redactor: this.#deps.redactor,
       mayTrain: this.#deps.trains(plan.profile) !== 'no',
+      // A result's own labels decide whether this provider may see it, under the same filter admission uses (N6).
+      maySee: (labels: Labels | undefined): boolean => {
+        if (labels === undefined) return true;
+        const policy = contextPolicy(labels, ctx.run.space);
+        return this.#deps.admit
+          .allowed(spec.chain, policy)
+          .some((r) => r.provider === this.#deps.admit.subscriptionProvider);
+      },
       nextCallId: () => `${ctx.run.id}:plan:${(this.#callNo += 1)}`,
       onStarted: (callId: string, name: string, summary: string) =>
         this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary }),
@@ -669,13 +686,22 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   async *#drain(turn: Turn): AsyncGenerator<RuntimeEvent> {
     const queue = this.#queue;
+    let toolRan = false;
     for await (const e of queue.drain()) {
       if (e.type === 'text' && !e.done) turn.said += e.text;
+      if (e.type === 'tool') toolRan = true;
       if (e.type === 'usage') {
         turn.usage = e.usage;
         turn.cost = e.costMicro;
       }
       if (e.type === 'done' || e.type === 'waiting') {
+        // A clean finish with neither words nor a tool call is an empty answer, not a success: fail it as native
+        // does (N7). A turn that used a tool did work, so it is not empty even when it added no closing words.
+        if (e.type === 'done' && e.reason === 'end' && turn.said.trim() === '' && !toolRan) {
+          this.#close(turn, 'failed', null);
+          yield this.#emptyAnswer();
+          return;
+        }
         const errored = e.type === 'done' && e.reason === 'error';
         const status: 'done' | 'failed' = errored ? 'failed' : 'done';
         // The reason follows the native lane: end on a clean finish, tool_calls when the owner is awaited, none on a stop.
@@ -689,10 +715,29 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       yield e;
     }
-    // The stream ended with no terminal frame (EOF or stop): keep what was said, then end the turn.
-    this.#close(turn, 'done', null);
-    if (turn.said.trim() !== '') yield { type: 'answer' };
-    yield { type: 'done', reason: this.#cancelled ? 'interrupted' : 'end' };
+    // The stream ended with no terminal frame. A stop is an interruption; anything else is a broken turn, never a
+    // success — no result frame means the answer did not complete (N7).
+    if (this.#cancelled) {
+      this.#close(turn, 'done', null);
+      if (turn.said.trim() !== '') yield { type: 'answer' };
+      yield { type: 'done', reason: 'interrupted' };
+      return;
+    }
+    this.#close(turn, 'failed', null);
+    yield {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_error', 'the answer did not complete', { reason: 'no_result' }),
+    };
+  }
+
+  /** The terminal for a turn that ended cleanly but said nothing (parity with native's empty-answer failure). */
+  #emptyAnswer(): Terminal {
+    return {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_error', 'the answer was empty', { reason: 'empty_answer' }),
+    };
   }
 
   /** Settle the budget and store the step's answer, so a crash changes nothing of what follows from it. */

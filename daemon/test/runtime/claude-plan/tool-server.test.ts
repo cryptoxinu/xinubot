@@ -38,12 +38,17 @@ function wire(onCall: (c: unknown, stepId: string) => Called, over: Partial<Tool
     executor,
     redactor,
     mayTrain: false,
+    maySee: () => true,
     nextCallId: () => `c-${(n += 1)}`,
     onStarted: (callId, name, summary) => started.push({ callId, name, summary }),
     onFinished: (r) => finished.push(r),
     ...over,
   };
   const { server, expected } = buildToolServer(descriptors(['files', 'tool_search']), host);
+  // buildToolServer redacts each tool's description and parameters at the provider
+  // boundary (N6); forget those build-time marks so per-call assertions below count
+  // only the redaction of the call's own result.
+  redactor.places.length = 0;
   return { server, expected, started, finished, redactor, executor };
 }
 
@@ -96,6 +101,17 @@ test('a private result is allowed through when the provider does not train', asy
   const out = await server.tools[0]!.handler({ operation: 'read', args: {} });
   assert.deepEqual(out, { content: [{ type: 'text', text: '[provider]secret' }] });
   assert.equal(finished[0]?.outcome, 'ok');
+});
+
+test('a result the space policy forbids this provider is withheld, not returned (N6)', async () => {
+  const { server, finished, redactor } = wire((_, stepId) => okCalled(stepId, 'secret'), {
+    maySee: () => false,
+  });
+  const out = await server.tools[0]!.handler({ operation: 'read', args: {} });
+  assert.equal(out.isError, true);
+  assert.deepEqual(out.content, [{ type: 'text', text: 'provider_not_allowed' }]);
+  assert.equal(finished[0]?.privateWithheld, true);
+  assert.deepEqual(redactor.places, [], 'a withheld result is never redacted and returned');
 });
 
 test('a policy block is returned as an error, not thrown', async () => {

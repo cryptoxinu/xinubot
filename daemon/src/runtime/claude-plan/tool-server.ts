@@ -10,7 +10,7 @@
  * (`targetOf`/`fieldsOf` in tools/outcome.ts), and gives the call a stable id made from the run and a per-session
  * counter (ruling 2a), so a retry of the same model turn is the same call.
  */
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import type { RunContext } from '../../engine/types.ts';
 import type { Redactor } from '../../ports.ts';
 import { plainText } from '../history.ts';
@@ -47,6 +47,8 @@ export interface ToolHost {
   redactor: Redactor;
   /** True when the provider may train, so a private result must not be returned (R-114). */
   mayTrain: boolean;
+  /** Whether a result with these labels may go to this provider under the space policy, checked per result (N6). */
+  maySee(labels: Labels | undefined): boolean;
   /** A stable id for this call, made from the run and the running number of the call (ruling 2a). */
   nextCallId(): string;
   onStarted(callId: string, name: string, summary: string): void;
@@ -114,6 +116,11 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
       host.onFinished({ callId, name: tool, outcome: 'denied', summary, privateWithheld: true });
       return errorResult('provider_not_allowed');
     }
+    // A result the space policy does not allow this provider to see is withheld now, not only on the next run (N6).
+    if (!host.maySee(called.labels)) {
+      host.onFinished({ callId, name: tool, outcome: 'denied', summary, privateWithheld: true });
+      return errorResult('provider_not_allowed');
+    }
     host.onFinished({ callId, name: tool, outcome: 'ok', summary });
     const { text } = host.redactor.redact(plainText(called.content), 'provider');
     return okResult(text);
@@ -125,10 +132,12 @@ export function buildToolServer(
   tools: readonly ToolDescriptor[],
   host: ToolHost,
 ): { server: SdkMcpServerConfig; expected: string[] } {
+  // Descriptions and parameter schemas leave for the provider, so they pass the same outbound filter as the native
+  // lane's tool schemas (models/outbound.ts: redact text, redactJson parameters) — rule 11 / audit N6.
   const sdkTools: SdkTool[] = tools.map((t) => ({
     name: t.name,
-    description: t.description,
-    inputSchema: t.parameters,
+    description: host.redactor.redact(t.description, 'provider').text,
+    inputSchema: host.redactor.redactJson(t.parameters, 'provider').value as JsonObject,
     handler: makeHandler(host, t.name),
     // Every Xinu tool reaches the gate and then the executor; none is read-only-known in advance, so it is marked
     // destructive so the host classifier cannot approve it in our place (SDK annotation note).
