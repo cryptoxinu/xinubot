@@ -351,6 +351,19 @@ test('fetch.not_shown: the bot hears of what it does not see, of a sign-in page 
     body: `<title>W</title><nav>${menu}</nav><div id="a"></div><footer>Copyright 2026</footer><script src="/a.js"></script>`,
   });
   assert.equal((await open(x, w, at('/weather'))).pages[0]?.['reason'], 'needs_script');
+  // The same menu in a plain element: links with long addresses are no text.
+  const links = (words: string, length: number): string =>
+    Array.from({ length }, (_, i) => `<a href="/${'long/'.repeat(9)}${i}">${words} ${i}</a>`).join(' ');
+  const bare = (words: string, length: number): string =>
+    `<title>W</title><div class="menu">${links(words, length)}</div><div id="root"></div><script src="/a.js"></script>`;
+  x.web.set('/menu', { body: bare('T', 7) });
+  assert.equal((await open(x, w, at('/menu'))).pages[0]?.['reason'], 'needs_script');
+  x.web.set('/wide', { body: bare('Weather of the town with number', 14) });
+  const wide = (await open(x, w, at('/wide'))).pages[0];
+  assert.deepEqual(
+    [wide?.['status'], noteOf(wide)],
+    ['ok', 'little text: the rest may come only in a browser'],
+  );
   x.web.set('/news', {
     body: page('News', LONG).replace(
       '<title>',

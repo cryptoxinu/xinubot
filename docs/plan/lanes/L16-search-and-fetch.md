@@ -186,7 +186,8 @@ interface CircuitBreaker {
     CSV, and PDF up to 50 pages, checked against the first bytes. Anything else is `unsupported`.
 21. Extraction runs in processes of its own, at most two, with 256 MB of heap, 640 MB in all and 10 seconds a page, by
     turns between the runs. On macOS the sandbox of L07 gives them no network and nothing to write to, and its keeper
-    ends them with the daemon. One that dies is an answer for its page alone. A page with more than 60,000 elements is
+    ends them with the daemon. One that dies is an answer for its page alone; when its keeper was lost, the page is read
+    once more in a new one. An answer over 16 MB, or a line that nobody asked for, ends the process. A page with more than 60,000 elements is
     refused as too large (measured: the costliest form ran out of memory at 90,000). Each ends after 30 idle seconds.
     It drops scripts, comments and hidden elements and keeps link addresses. What stands in the foot and beside the
     article follows as "At the edge of the page", and `note` says about how many words are not shown.
@@ -272,7 +273,7 @@ differ.
 ```
 daemon/src/tools/web/{search-tool,fetch-tool}.ts
 daemon/src/web/{types,registry,ladder,query-check,breaker,cache,address-record,citations}.ts
-daemon/src/web/providers/{model,free,paid,xai}.ts   daemon/src/web/fetch/{pipeline,extractor,page-process,page-reader,readable,markdown,pdf,reader,signals}.ts
+daemon/src/web/providers/{model,free,paid,xai}.ts   daemon/src/web/fetch/{pipeline,extractor,page-process,page-reader,readable,tags,markdown,pdf,reader,signals}.ts
 daemon/src/web/egress/{proxy,dialer,addresses,log}.ts
 daemon/test/web/   daemon/test/support/{fixture-web,fake-search}.ts   security/corpus/page/   evals/test/journey-s6/
 ```

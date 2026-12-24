@@ -21,7 +21,8 @@ async function answer({ kind, charset, url }: ExtractJob, bytes: Uint8Array): Pr
     return { failed: e instanceof Error && e.message === 'too many elements' ? 'too_large' : 'broken' };
   }
 }
-const say = (a: ExtractAnswer | { ready: true }): void => void process.stdout.write(`${JSON.stringify(a)}\n`);
+const say = (a: (ExtractAnswer & { id: string }) | { ready: true }): void =>
+  void process.stdout.write(`${JSON.stringify(a)}\n`);
 
 say({ ready: true });
 let waiting: Buffer[] = [];
@@ -40,7 +41,8 @@ for await (const chunk of process.stdin) {
   }
   // The next job comes only after the answer, so nothing stands behind these bytes.
   if (size < job.size) continue;
+  const { id } = job;
   const a = await answer(job, Uint8Array.from(Buffer.concat(waiting)));
   [waiting, size, job] = [[], 0, null];
-  say('read' in a ? { read: { ...a.read, text: a.read.text.slice(0, MOST_TEXT) } } : a);
+  say('read' in a ? { id, read: { ...a.read, text: a.read.text.slice(0, MOST_TEXT) } } : { ...a, id });
 }

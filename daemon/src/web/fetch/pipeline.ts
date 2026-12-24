@@ -25,6 +25,8 @@ const START = 65_536;
 /** So many words that nobody is shown are worth a word: fewer are labels. */
 const MANY_HIDDEN = 5;
 const MANY_BESIDE = 50;
+const FEW_WORDS = 20;
+const LITTLE = 'little text: the rest may come only in a browser';
 /** A page with a field for a password and more text than this has let us in. */
 const SHORT = 1500;
 
@@ -231,16 +233,21 @@ export class PageFetcher {
         ttl,
       };
     }
-    if (text.length >= ENOUGH) {
+    // With scripts, addresses alone say nothing of whether the text is there.
+    const size = scripts === 0 ? text.length : withoutAddresses(text).length;
+    if (size >= ENOUGH) {
       return {
-        page: noted(...(payers ? ['the site says that the whole text is for subscribers'] : [])),
+        page: noted(
+          ...(payers ? ['the site says that the whole text is for subscribers'] : []),
+          ...(scripts > 0 && isOnlyLinks(text) ? [LITTLE] : []),
+        ),
         ttl,
       };
     }
     // A short page that needs nothing else is a short page.
     if (scripts === 0) return text === '' ? { unread: 'refused' } : { page: noted(), ttl };
     const more = (await o.reader?.(finalUrl, o.signal)) ?? null;
-    if (more !== null && more.text.length > text.length)
+    if (more !== null && withoutAddresses(more.text).length > size)
       return {
         page: {
           ...page,
@@ -252,8 +259,8 @@ export class PageFetcher {
         ttl,
       };
     if (payers) return { unread: 'paywall' };
-    if (text.length < ENOUGH / 4) return { unread: 'needs_script' };
-    return { page: noted('little text: the rest may come only in a browser'), ttl };
+    if (size < ENOUGH / 4) return { unread: 'needs_script' };
+    return { page: noted(LITTLE), ttl };
   }
 
   /** A site that asked for rest gets it, whichever page is wanted; one page that is out of order rests alone. */
@@ -290,6 +297,15 @@ function notesOf({ hidden = 0, beside = 0, signIn, text }: Read): string[] {
     ...(signIn === true && text.length < SHORT ? ['this is a sign-in page'] : []),
     ...(left.length === 0 ? [] : [`Not shown: ${left.join(' and ')}`]),
   ];
+}
+
+const withoutAddresses = (text: string): string => text.replaceAll(/\]\([^()\s]*\)/g, ']');
+/** Hardly a word stands outside the links: the menu of a page whose text is not there yet, or a list of links. */
+export function isOnlyLinks(text: string): boolean {
+  const outside = text.replaceAll(/\[[^[\]]*\]\([^()\s]*\)/g, ' ');
+  const word = /[\p{L}\p{N}]+/gu;
+  for (let n = 0; n < FEW_WORDS; n++) if (!word.test(outside)) return true;
+  return false;
 }
 
 const isRedirect = (status: number): boolean => [301, 302, 303, 307, 308].includes(status);
