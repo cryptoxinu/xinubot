@@ -300,6 +300,45 @@ test('probe.controls: each control shows its own effect, or is refused by its na
   }
 });
 
+test('probe.refusals: a clear refusal of the control counts, and one of other words is shown and not guessed at', async (t) => {
+  const refused = (message: string): Turn => ({ events: [{ error: { code: 'invalid_argument', message } }] });
+  const run = async (id: string, message: string) => {
+    const raw = (x: string): Turn | undefined => (x === id ? refused(message) : undefined);
+    const { report, complete, key } = await single(t, 'openai', { parts: ['study'], raw });
+    const seen = String(report.rows.find((x) => x.id === 'K01')?.seen?.[id]);
+    return { seen, result: resultOf(report, 'K01'), done: complete(), key };
+  };
+  for (const [id, message] of [
+    ['choice.any', 'This model does not support mandatory tool use.'],
+    ['choice.named', 'You cannot require a function call on this model.'],
+    ['choice.any', 'Forced tools are unsupported.'],
+    ['choice.any', 'Required tool calls are not available with this model.'],
+    ['choice.none', "Unsupported value: 'tool_choice' does not support 'none' with this model."],
+    ['temperature', '`temperature` is deprecated for this model.'],
+  ] as const) {
+    const { seen, result, done } = await run(id, message);
+    assert.match(seen, /^refused: 400 .*, names the control$/, message);
+    assert.deepEqual([result, done], ['recorded', true], message);
+  }
+  for (const [id, message] of [
+    ['choice.any', 'Invalid value.'],
+    ['choice.any', 'This model does not support tools.'],
+    ['choice.any', "Missing required parameter: 'tools[0].function.name'."],
+    ['choice.any', 'This model is not available. See the page on tool_choice.'],
+    ['choice.any', 'The request was not understood, names the control'],
+    ['temperature', 'You cannot require a function call on this model.'],
+  ] as const) {
+    const { seen, result, done } = await run(id, message);
+    assert.ok(seen.includes('unknown, look at it') && seen.includes(message), seen);
+    assert.deepEqual([result, done], ['incomplete', false], message);
+  }
+  // The words are the vendor's: they stay short, on one line, and without anything that could be a key.
+  const long = `Odd\nrequest ${'k'.repeat(48)} ${'and so on '.repeat(60)}`;
+  const { seen } = await run('choice.any', long);
+  assert.ok(seen.includes('Odd request') && !seen.includes('kkkk') && !seen.includes('\n'), seen);
+  assert.ok(seen.length < 400);
+});
+
 test('probe.subcases: the release looks at what each case saw, and not only at the word beside it', async (t) => {
   const { report, complete } = await single(t, 'openai', { parts: ['study'] });
   assert.equal(complete(), true);

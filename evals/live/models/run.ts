@@ -17,7 +17,7 @@ const ATTEMPTS = 3;
  * or the server lacks what the case needs. `pending`: another lane owns the call, and its result comes from there.
  */
 type Result = 'pass' | 'fail' | 'incomplete' | 'unsupported' | 'recorded' | 'not run' | 'pending';
-/** What is kept: ids, results, numbers and codes. No prompt, no answer, no header. */
+/** What is kept: ids, results, numbers and codes. No prompt, no answer, no header. A refusal of K01 that nobody could read has its words. */
 export interface Row {
   provider: string;
   role: Role;

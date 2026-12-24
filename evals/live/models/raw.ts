@@ -159,8 +159,21 @@ const ANSWERED = 'accepted, answered';
 const CALLED = 'accepted, called the tool';
 const NAMED = ', names the control';
 
-/** The words by which a vendor's refusal shows that it speaks of the control, and not of the request in general. */
-const CHOICE = /tool[_ ]?(choice|config)|function[_ ]?calling|\bforc(e|es|ed|ing)\b/i;
+/**
+ * The words by which a vendor's refusal shows that it speaks of the control, and not of the request in general: the name
+ * of the field, or a tool that is forced. That a model has no tools at all says nothing about a choice between them.
+ */
+const TOOL = '(?:tools?|functions?)';
+const MUST = '(?:forc(?:e|es|ed|ing)|mandatory|compulsory|requir(?:e|es|ed|ing))';
+const CHOICE = new RegExp(
+  [
+    'tool[_ ]?(?:choice|config)|function[_ ]?calling',
+    `\\b(?:forc(?:e|es|ed|ing)|mandatory|compulsory)\\b.{0,40}\\b${TOOL}\\b`,
+    `\\b${MUST} (?:(?:a|an|any|the|one|specific) )*${TOOL}[ _-]?(?:calls?|use|usage)\\b`,
+    `\\b${TOOL}[ _-]?(?:calls?|use|usage)\\b.{0,20}\\b(?:be )?(?:forced|mandatory|compulsory|required)\\b`,
+  ].join('|'),
+  'i',
+);
 const REASONING = /thinking|reasoning/i;
 function controlsOf(a: Ask): RegExp[] {
   return [
@@ -171,6 +184,34 @@ function controlsOf(a: Ask): RegExp[] {
     ...(a.marks === undefined ? [] : [/cache_control|cache (mark|breakpoint|block)/i]),
   ];
 }
+/** That something is not possible or not allowed. */
+const DENIED =
+  /\b(not|cannot|can't|doesn't|isn't|unsupported|unavailable|incompatible|deprecated|disallowed|forbidden|only|must|invalid value|maximum|at most|too many|exceeds?)\b/i;
+
+/** What a vendor's error says, and the field that it names. */
+function wordsOf(body: string): { message: string; field: string } {
+  try {
+    const e = objOf(objOf(JSON.parse(body))['error']);
+    const [message, field] = [e['message'], e['param']].map((v) => (typeof v === 'string' ? v : ''));
+    if (message) return { message, field: field ?? '' };
+  } catch {
+    // Not in the usual form: all of it is looked at.
+  }
+  return { message: body, field: '' };
+}
+/** One sentence names the control and denies it. */
+const names = (a: Ask, { message, field }: ReturnType<typeof wordsOf>): boolean =>
+  message
+    .split(/[.!?;]\s+/)
+    .some((s) => DENIED.test(s) && controlsOf(a).some((control) => control.test(`${field}: ${s}`)));
+
+/** The vendor's own words for a person to read: short, on one line, without the key or anything else that long. */
+const shown = (message: string, key: string | null): string =>
+  (key === null ? message : message.replaceAll(key, '…'))
+    .replace(/[\w-]{24,}/g, '…')
+    .replace(/[\s\p{C}]+/gu, ' ')
+    .trim()
+    .slice(0, 240);
 
 /**
  * Whether what was heard shows what this request was made for: a forced tool was called, a forbidden one was not, any
@@ -246,8 +287,11 @@ export async function askRaw(lab: LiveLab, m: ModelInfo, a: Ask): Promise<Heard>
       if (unbilled(SHIPPED, lab.spec, { status: res.status })) cost = 0;
       else if (assumedFree(res.status)) [cost, free] = [0, worst.micro];
       const { code } = classify({ status: res.status, headers: res.headers, body: text }, 0);
-      const named = code === 'invalid_argument' && controlsOf(a).some((words) => words.test(text));
-      return told(`refused: ${res.status} ${shortCode(text)}${named ? NAMED : ''}`);
+      const refusal = `refused: ${res.status} ${shortCode(text)}`;
+      if (code !== 'invalid_argument') return told(refusal);
+      const said = wordsOf(text);
+      if (names(a, said)) return told(`${refusal}${NAMED}`);
+      return told(`${refusal}, unknown, look at it: "${shown(said.message, lab.key)}"`);
     }
     if (/"type"\s*:\s*"error"|"error"\s*:\s*\{/.test(text))
       return told(`refused in the stream: ${shortCode(text)}`);
