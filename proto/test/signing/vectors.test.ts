@@ -22,6 +22,7 @@ const KINDS: Record<string, SignedKind[]> = {
   OwnerBody: [
     ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
     ...(['release', 'device'] as const),
+    ...(['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey'] as const),
   ],
 };
 
