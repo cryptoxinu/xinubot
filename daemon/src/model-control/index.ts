@@ -17,14 +17,6 @@ export {
   type PreviewDeps,
   type Undo,
 } from './everyone.ts';
-export {
-  switchPolicy,
-  type ProfileKind,
-  type SwitchEnd,
-  type SwitchReason,
-  type SwitchPolicy,
-  type SwitchDecision,
-} from './matrix.ts';
 export { usageView, type ProfileUsage } from './usage-view.ts';
 export {
   InMemorySelectionStore,

@@ -7,6 +7,7 @@ import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
+import { switchPolicy } from './switch-policy.ts';
 import {
   type Choice,
   type ContentBlock,
@@ -28,6 +29,11 @@ export interface Target {
 }
 /** An entry that nothing stands against. One of a plan is run by the vendor's own program, and never asked here. */
 type Open<P extends Profile> = Omit<Target, 'key' | 'profile'> & { profile: P };
+/** A sign-in that was left, or would be, because its limit is reached. */
+export interface Limited {
+  profile: Profile;
+  until: number;
+}
 /** The level asked for, or the nearest one below that the model has; without one below, its lowest. */
 export function effortFor(has: readonly Effort[], wanted: Effort): Effort | null {
   const rank = (e: Effort): number => EFFORTS.indexOf(e);
@@ -147,15 +153,35 @@ export class Chain {
     }
   }
 
+  /** Those of these entries whose limit is reached. */
+  limited(refs: readonly ModelRef[]): Limited[] {
+    return refs.flatMap((ref) => {
+      const profile = this.#o.profiles.find(ref);
+      const until = profile === null ? null : this.#o.breakers.limited(profile);
+      return profile === null || until === null ? [] : [{ profile, until }];
+    });
+  }
+  /** Why this entry may not take over from those that have reached their limit (R-148). */
+  barred(limited: readonly Limited[], { ref, profile }: Open<Profile>): Skipped | null {
+    for (const from of limited) {
+      const { policy, reason = '' } = switchPolicy(from.profile, profile, 'limit');
+      if (policy !== 'automatic') return { ref, why: 'limit', detail: reason, until: from.until };
+    }
+    return null;
+  }
+
   /** The chain with every profile written out. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[] {
     const all = this.#o.profiles.read().profiles;
+    const limited: Limited[] = [];
     return chain.flatMap((c) => {
       const own = all.filter((p) => c.profile === undefined && p.provider === c.provider);
       const refs = own.length === 0 ? [c] : own.map((p) => ({ ...c, profile: p.profile }));
       return refs.map((asked): Choice => {
         const seen = this.look(asked, policy);
-        return 'why' in seen ? { ref: seen.ref, skipped: seen } : { ref: seen.ref };
+        const skipped = 'why' in seen ? seen : this.barred(limited, seen);
+        limited.push(...this.limited([seen.ref]));
+        return { ref: seen.ref, ...(skipped === null ? {} : { skipped }) };
       });
     });
   }

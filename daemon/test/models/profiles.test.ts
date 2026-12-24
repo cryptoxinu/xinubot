@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ContentBlock, Effort, ModelRef } from '../../src/models/types.ts';
 import { effortFor } from '../../src/models/chain.ts';
-import { sharesAllowance } from '../../src/models/profiles.ts';
+import { sharesAllowance } from '../../src/models/switch-policy.ts';
 import { type Lab, errorOf, refOf, textOf, until, user } from '../support/model-lab.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
@@ -31,13 +31,16 @@ test('profiles.default: without a profile the first one in use answers, with its
   assert.equal(lab.gate.before_[1]?.ref.profile, second);
 });
 
-test('profiles.quota: an empty account moves to the next profile, and no entry on it is tried again', async (t) => {
+test('profiles.quota: an empty account moves to the next profile with a limit of its own, and no entry on it is tried again', async (t) => {
   const lab = await twoProviders(t, [
     fails({ code: 'provider_quota' }),
     says('from the second'),
     says('two', 'main'),
   ]);
-  const second = lab.profile('one', 'anthropic', { models: [settings('strong'), settings('other')] });
+  const second = lab.profile('one', 'anthropic', {
+    ...{ models: [settings('strong'), settings('other')], allowance: 'own' },
+  });
+  lab.name(lab.first, 'team');
   await lab.ready();
   const chain = [at(ONE, lab.first), at({ ...ONE, model: 'strong' }, lab.first), at(ONE, second), TWO];
   const events = await lab.ask({ chain });
@@ -54,7 +57,8 @@ test('profiles.quota: an empty account moves to the next profile, and no entry o
 
 test('profiles.rate_limit: a limit cools the profile; an outage cools the vendor for all its profiles', async (t) => {
   const lab = await twoProviders(t, [fails({ code: 'provider_capacity' }), says('second')]);
-  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')], allowance: 'own' });
+  lab.name(lab.first, 'team');
   await lab.ready();
   const both = [at(ONE, lab.first), at(ONE, second)];
   assert.equal(textOf(await lab.ask({ chain: both })), 'second');

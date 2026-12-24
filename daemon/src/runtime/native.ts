@@ -447,7 +447,7 @@ export class NativeRuntime implements AgentRuntime {
     const { input, ctx } = turn;
     const { prefix, session, spec } = this.#here();
     return yield* ask(this.#p, {
-      ...{ ctx, chain: o.chain, signal: ctx.signal },
+      ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
       keep: (t) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.

@@ -170,6 +170,8 @@ export class FallbackClient implements ModelClient {
     const job: Job = { req, clean, check, pictures: new Map(), signal };
     const { refs, left } = this.#ordered(req);
     const passed: Skipped[] = [];
+    /** Those that were left because a limit was reached, before this request and in it. */
+    const limited = this.#o.chain.limited([...(req.left ?? []), ...left.map((s) => s.ref)]);
     const codes = new Map<Skipped, ErrorCode>();
     const asked = new Set<string>();
     let attempt = 0;
@@ -199,6 +201,11 @@ export class FallbackClient implements ModelClient {
         asked.add(nameOf(target.ref));
         if ('why' in target) {
           passed.push(target);
+          break;
+        }
+        const barred = first ? this.#o.chain.barred(limited, target) : null;
+        if (barred !== null) {
+          passed.push(barred);
           break;
         }
         const { ref, profile } = target;
@@ -242,6 +249,7 @@ export class FallbackClient implements ModelClient {
         this.#o.log().info('models.wait', { provider: ref.provider, profile: profile.profile, ms: wait });
         await this.#pause(wait, signal);
       }
+      limited.push(...this.#o.chain.limited(passed.slice(-1).map((s) => s.ref)));
     }
     const { code, detail, ...rest } = this.#o.chain.exhausted([...passed, ...left], codes, req);
     yield failed(code, detail, rest);

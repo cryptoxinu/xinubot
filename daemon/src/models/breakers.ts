@@ -60,6 +60,13 @@ export class Breakers {
     }).reduce<Hold | null>((last, h) => (last === null || h.until > last.until ? h : last), null);
   }
 
+  /** Until when a limit of the profile itself holds it back, whatever else does. Null: none does. */
+  limited(p: Profile): number | null {
+    const now = this.#clock.now();
+    const until = Math.max(...(['limit', 'quota'] as const).map((c) => this.#row(keyOf(p, c))?.until ?? 0));
+    return until > now ? until : null;
+  }
+
   /** Whether nothing stands against the profile itself. */
   clean(p: Profile): boolean {
     const now = this.#clock.now();

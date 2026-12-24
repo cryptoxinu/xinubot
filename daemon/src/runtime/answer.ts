@@ -39,6 +39,8 @@ export interface AnswerParts {
 export interface Question {
   ctx: RunContext;
   chain: ModelRef[];
+  /** What this step has left before, so that no limit is gone around. */
+  left?: readonly ModelRef[];
   /**
    * Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the whole of what
    * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
@@ -223,7 +225,16 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   let end: { ref: ModelRef; reason: Extract<Answer, { kind: 'answer' }>['reason'] } | null = null;
   try {
     const messages = forModel(entries);
-    const request = { ...q.request, chain, policy, messages, cacheTtl: 'short', attempts: gate } as const;
+    const left = q.left ?? [];
+    const request = {
+      ...q.request,
+      chain,
+      left,
+      policy,
+      messages,
+      cacheTtl: 'short',
+      attempts: gate,
+    } as const;
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
         pieces.text(e.index, e.text, e.done);

@@ -140,7 +140,8 @@ export interface Skipped {
   /** With its profile, when there is one. */
   ref: ModelRef;
   /**
-   * `limit` and `left_out` come from the part that orders the chain; `too_long` is a request that does not fit into the
+   * `limit` is one that would go around the limit of an entry before it (R-148); `left_out` comes from the part that
+   * orders the chain; `too_long` is a request that does not fit into the
    * window of this model; `failed` is a request that went wrong.
    */
   why:
@@ -163,6 +164,8 @@ export interface Skipped {
 
 export interface ModelRequest {
   chain: ModelRef[];
+  /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
+  left?: readonly ModelRef[];
   policy: ContextPolicy;
   tools: ToolSchema[];
   system: SystemBlock[];
