@@ -10,6 +10,8 @@ public struct RoomsPage: View {
   private let bot: String?
   private let talk: () -> Void
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
+  @State private var fieldHeight: CGFloat = 0
 
   /// `bot` keeps the house. `talk` leads to the talk with it.
   public init(model: RoomsModel, bot: String?, talk: @escaping () -> Void) {
@@ -19,7 +21,7 @@ public struct RoomsPage: View {
   }
 
   public var body: some View {
-    ScrollView { RoomsList(model: model).padding(.bottom, Self.foot) }
+    ScrollView { RoomsList(model: model).padding(.bottom, foot) }
       .accessibilityIdentifier("rooms")
       .overlay(alignment: .bottom) { if bot != nil { field } }
       .opensUnderTile(model)
@@ -49,16 +51,26 @@ public struct RoomsPage: View {
   }
 
   private var field: some View {
-    FieldButton("Tell \(bot ?? "") what to do at home", id: "rooms.talk", action: talk)
+    FieldButton(words, id: "rooms.talk", action: talk)
       .padding(.horizontal, Space.composer).padding(.bottom, Space.composer)
       .frame(maxWidth: Size.column)
       .frame(maxWidth: .infinity)
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: {
+        fieldHeight = $0
+      }
       .background(alignment: .bottom) { FlowFade() }
       .ignoresSafeArea(.container, edges: .bottom)
   }
 
-  /// The last line stands clear of the field.
-  private static var foot: CGFloat { Size.keyboard + Space.composer }
+  /// The largest letters leave the page more room than the whole sentence would.
+  private var words: String {
+    textSize.isAccessibilitySize ? "Tell \(bot ?? "")" : "Tell \(bot ?? "") what to do at home"
+  }
+
+  /// The last line stands clear of the field, however high its words make it.
+  private var foot: CGFloat { max(Size.keyboard + Space.composer, fieldHeight + Space.l) }
 }
 
 /// The sentence and the rooms, without the bars around them.

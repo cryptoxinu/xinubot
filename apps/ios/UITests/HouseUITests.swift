@@ -135,6 +135,17 @@ final class HouseUITests: DemoCase {
     seeText("60 things in 12 rooms")
   }
 
+  /// The field at the foot grows with the letters, and the end of the page stays above it.
+  func testTheEndOfThePageIsClearOfTheFieldAtTheLargestLetters() {
+    app.launchArguments = Self.largestText
+    rooms()
+    for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+    comesToRest("rooms.count")
+    XCTAssertLessThanOrEqual(see("rooms.count").frame.maxY, see("rooms.talk").frame.minY)
+    XCTAssertLessThanOrEqual(see("tile.Garage door").frame.maxY, see("rooms.talk").frame.minY)
+    picture("light-largest-house-end")
+  }
+
   /// Rule 99: what acts is 44 on both sides, and stands 12 from the next that acts, or 20 when one is a plain word.
   func testWhatActsIsLargeEnoughAndStandsApart() { actsAreLargeAndApart([]) }
   func testWhatActsStandsApartAtTheLargestLetters() { actsAreLargeAndApart(Self.largestText) }
