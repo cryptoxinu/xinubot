@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { DnsCodec, DnsMessageType, DnsRecordClass, DnsRecordType, Seconds } from '@matter/general';
 import type { Candidate } from '@xinu/proto/house';
 import { silentThing } from '../../../fakes/house/index.ts';
-import { type Running, runningHouse } from './support/program.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { Finder, MOST } from '../../src/house/local/finder.ts';
+import { dialedSigns } from '../../src/house/local/signs.ts';
+import type { Datagram, DatagramSocket, LocalDialer, Sign } from '../../src/house/ports.ts';
+import { type Running, lines, runningHouse } from './support/program.ts';
 
 const last = (r: Running): Candidate[] => {
   const all = new Map<string, Candidate>();
@@ -107,4 +112,107 @@ test('house.find: what is ours is known, and what says goodbye is gone', async (
   await r.event('candidate', (e) => e.candidate.key === 'shelly:shelly-1' && e.gone === true);
   // Our own controller is on the network as well, and is ours.
   assert.ok(last(r).every((c) => c.known));
+});
+
+/** Who answers the search with one new name after the other. */
+const answerOf = (n: number): Datagram => ({
+  ...{ address: '127.0.0.1', port: 1900 },
+  data: Buffer.from(
+    [
+      'HTTP/1.1 200 OK',
+      `USN: uuid:flood-${n}::upnp:rootdevice`,
+      'LOCATION: http://127.0.0.1:9/x',
+      '',
+      '',
+    ].join('\r\n'),
+  ),
+});
+
+test('house.find: a flood of 20,000 names is one limit for what is held, listed and read, and a few reads at a time', async () => {
+  const clock = new FakeClock();
+  let hear: Record<string, (d: Datagram) => void> = {};
+  let [open, most, dials] = [0, 0, 0];
+  const waiting: (() => void)[] = [];
+  const dialer: LocalDialer = {
+    own: () => [],
+    udp: (to) =>
+      Promise.resolve({
+        ...{ port: 1, family: 4, send: () => Promise.resolve(), close: () => Promise.resolve() },
+        onDatagram: (fn: (d: Datagram) => void) => {
+          hear = { ...hear, [to]: fn };
+          return () => undefined;
+        },
+      } satisfies DatagramSocket),
+    connect: () => {
+      dials += 1;
+      most = Math.max(most, (open += 1));
+      return new Promise((_, reject) => {
+        waiting.push(() => {
+          open -= 1;
+          reject(new Error('it says nothing'));
+        });
+      });
+    },
+  };
+  const finder = new Finder({
+    ...{ dialer, clock, drivers: [], signs: dialedSigns({ dialer, clock, log: lines() }) },
+    tell: { candidate: () => undefined, heard: () => undefined },
+  });
+  finder.start();
+  finder.search();
+  await clock.advance(1);
+  for (let n = 0; n < 20_000; n++) hear['ssdp']?.(answerOf(n));
+  assert.equal(open, 8);
+  while (waiting.length > 0) {
+    waiting.shift()?.();
+    await clock.advance(0);
+  }
+  assert.deepEqual([dials, most], [MOST, 8]);
+  finder.stop();
+});
+
+test('house.find: names of Bonjour are held up to the same limit, and those that ran out make room', async () => {
+  const clock = new FakeClock();
+  let hear: (d: Datagram) => void = () => undefined;
+  const dialer: LocalDialer = {
+    own: () => [],
+    connect: () => Promise.reject(new Error('nothing is dialled here')),
+    udp: (to) =>
+      Promise.resolve({
+        ...{ port: 1, family: 4, send: () => Promise.resolve(), close: () => Promise.resolve() },
+        onDatagram: (fn: (d: Datagram) => void) => {
+          if (to === 'mdns') hear = fn;
+          return () => undefined;
+        },
+      } satisfies DatagramSocket),
+  };
+  const signs: Sign[] = [];
+  const close = dialedSigns({ dialer, clock, log: lines() }).open(
+    [{ name: 'shelly', bonjour: '_shelly._tcp' }],
+    (s) => void signs.push(s),
+  );
+  await clock.advance(1);
+  const says = (name: string): void => {
+    const [type, whole] = ['_shelly._tcp.local', `${name}._shelly._tcp.local`];
+    const base = { ttl: Seconds(120), recordClass: DnsRecordClass.IN };
+    const data = DnsCodec.encode({
+      messageType: DnsMessageType.Response,
+      answers: [
+        { ...base, name: type, recordType: DnsRecordType.PTR, value: whole },
+        {
+          ...{ ...base, name: whole, recordType: DnsRecordType.SRV },
+          value: { priority: 0, weight: 0, port: 80, target: `${name}.local` },
+        },
+      ],
+    }) as Uint8Array;
+    hear({ data, address: '127.0.0.1', port: 5353 });
+  };
+  for (let n = 0; n < 2_000; n++) says(`flood-${n}`);
+  assert.equal(signs.length, MOST);
+  says('late');
+  assert.equal(signs.length, MOST);
+  await clock.advance(130_000);
+  says('after');
+  assert.deepEqual([signs.at(-1)?.name, signs.filter((s) => s.gone === true).length], ['after', MOST]);
+  close();
 });

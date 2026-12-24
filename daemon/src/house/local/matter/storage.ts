@@ -1,8 +1,6 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { MemoryStorageDriver, type SupportedStorageTypes, fromJson, toJson } from '@matter/general';
 import type { Clock } from '../../../ports.ts';
-import { ownFolder } from '../folder.ts';
+import { type Found, KeptFile } from '../kept.ts';
 import { FABRIC_SECRET, type SecretSide } from '../../ports.ts';
 
 type Contexts = Record<string, Record<string, SupportedStorageTypes>>;
@@ -16,14 +14,20 @@ const isPlain = (context: string): boolean =>
   /^(nodes(\.|$)|events$)/.test(context) ||
   /^root(\.(basicInformation|network|controller|descriptor|parts)(\.|$)|$)/.test(context);
 
-/** Changes that come together are written together, and a report of a lamp does not write to the disk each time. */
-const WRITE_MS = 5_000;
+/**
+ * What devices report is written together, once a minute at most: after a crash each of them is asked anyway. What may
+ * not be lost, an adding or a removal, is written at once.
+ */
+const WRITE_MS = 60_000;
 
 const FILE = 'matter.json';
 
 /** matter.js's own storage, held in memory: the keys go to the helper by name, the rest to one file in `house/`. */
 export class MatterStorage {
   readonly #o: { dir: string; secrets: SecretSide; clock: Clock };
+  readonly #file: KeptFile;
+  /** How the file was found at the start. `gone`: it knows no device, and the keys for them are not used again. */
+  #found: Found = 'whole';
   readonly #spaces = new Map<string, Space>();
   #written = { plain: '', secret: '' };
   #timer: { cancel(): void } | null = null;
@@ -31,6 +35,10 @@ export class MatterStorage {
 
   private constructor(o: { dir: string; secrets: SecretSide; clock: Clock }) {
     this.#o = o;
+    this.#file = new KeptFile(o.dir, FILE);
+  }
+  get found(): Found {
+    return this.#found;
   }
 
   static async open(o: { dir: string; secrets: SecretSide; clock: Clock }): Promise<MatterStorage> {
@@ -39,11 +47,17 @@ export class MatterStorage {
     // Without the keys nothing here is of use, so what a file still says is not believed.
     if (secret === null || secret.byteLength === 0) return s;
     const keys = Buffer.from(secret).toString('utf8');
-    const plain = readOr(join(o.dir, FILE), '{}');
-    for (const text of [plain, keys])
-      for (const [name, contexts] of Object.entries(fromJson(text) as unknown as Spaces))
-        Object.assign(s.space(name).data, contexts);
-    s.#written = { plain, secret: keys };
+    const { value, found } = s.#file.read((text) => ({ text, spaces: spacesIn(text) }));
+    s.#found = value === null ? 'gone' : found;
+    // A key for devices that nobody knows any more is of no use, and a device would refuse to be added with it again.
+    if (value === null) {
+      await s.forget();
+      return s;
+    }
+    for (const spaces of [value.spaces, spacesIn(keys)])
+      for (const [name, contexts] of Object.entries(spaces)) Object.assign(s.space(name).data, contexts);
+    s.#written = { plain: found === 'whole' ? value.text : '', secret: keys };
+    if (found === 'copy') await s.flush();
     return s;
   }
 
@@ -73,11 +87,7 @@ export class MatterStorage {
     }
     const plain = this.#part(isPlain);
     if (plain === this.#written.plain) return;
-    if (!ownFolder(this.#o.dir)) return;
-    const path = join(this.#o.dir, FILE);
-    writeFileSync(`${path}.new`, plain, { mode: 0o600 });
-    renameSync(`${path}.new`, path);
-    this.#written.plain = plain;
+    if (this.#file.write(plain)) this.#written.plain = plain;
   }
 
   #part(wanted: (context: string) => boolean): string {
@@ -100,7 +110,7 @@ export class MatterStorage {
     this.#spaces.clear();
     // What nothing is written as: else the end of the program would write it.
     this.#written = { plain: '{}', secret: '{}' };
-    rmSync(join(this.#o.dir, FILE), { force: true });
+    this.#file.remove();
     await this.#o.secrets.secretStore(FABRIC_SECRET, new Uint8Array());
   }
 }
@@ -137,11 +147,9 @@ class Space extends MemoryStorageDriver {
   }
 }
 
-function readOr(path: string, otherwise: string): string {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return otherwise;
-    throw e;
-  }
+function spacesIn(text: string): Spaces {
+  const spaces = fromJson(text) as unknown;
+  if (typeof spaces !== 'object' || spaces === null || Array.isArray(spaces))
+    throw new TypeError('this is no storage');
+  return spaces as Spaces;
 }

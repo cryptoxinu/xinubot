@@ -1,9 +1,7 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { DeviceId, HouseLinkId, PartId } from '@xinu/proto';
 import { idMaker } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
-import { ownFolder } from './folder.ts';
+import { type Found, KeptFile } from './kept.ts';
 
 interface Known {
   link?: HouseLinkId;
@@ -17,16 +15,21 @@ interface Known {
  * this program; the id does, and it stays the same over every restart. The file holds no key and no address.
  */
 export class Things {
-  readonly #path: string;
-  readonly #dir: string;
+  readonly #file: KeptFile;
   readonly #newId: ReturnType<typeof idMaker>;
-  readonly #known: Record<string, Known>;
+  /** How the file was found at the start. */
+  readonly found: Found;
+  #known: Record<string, Known>;
 
   constructor(o: { dir: string; clock: Clock }) {
-    this.#dir = o.dir;
-    this.#path = join(o.dir, 'things.json');
+    this.#file = new KeptFile(o.dir, 'things.json');
     this.#newId = idMaker(o.clock);
-    this.#known = read(this.#path);
+    const { value, found } = this.#file.read(knownIn);
+    this.#known = value ?? {};
+    this.found = found;
+    // Said once: from here on it is whole again.
+    if (found === 'copy') this.#save();
+    else if (found === 'gone') this.clear();
   }
 
   #of(owner: string): Known {
@@ -70,18 +73,21 @@ export class Things {
     this.#save();
   }
 
+  /** Nothing that was held is held any more. A device that comes back is another one. */
+  clear(): void {
+    this.#known = {};
+    this.#file.remove();
+  }
+
   #save(): void {
-    if (!ownFolder(this.#dir)) return;
-    writeFileSync(`${this.#path}.new`, JSON.stringify(this.#known), { mode: 0o600 });
-    renameSync(`${this.#path}.new`, this.#path);
+    if (Object.keys(this.#known).length === 0) this.#file.remove();
+    else this.#file.write(JSON.stringify(this.#known));
   }
 }
 
-function read(path: string): Record<string, Known> {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, Known>;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw e;
-  }
+function knownIn(text: string): Record<string, Known> {
+  const known = JSON.parse(text) as Record<string, Known> | null;
+  if (typeof known !== 'object' || known === null || Array.isArray(known))
+    throw new TypeError('this is no list of things');
+  return known;
 }
