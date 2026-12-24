@@ -91,7 +91,7 @@ test('free.items', async (t) => {
     const stated = new Set(listFacts().map((f) => f.tool));
     for (const tool of new Set(FREE_OPERATIONS.map((o) => o.split('.')[0] ?? ''))) {
       assert.ok(stated.has(tool), tool);
-      if (tool !== 'files_write') assert.notEqual(storeAccessRule(tool), undefined, tool);
+      assert.notEqual(storeAccessRule(tool), undefined, tool);
     }
     const y = await stores(t, { reader: false });
     const w = await y.p.atWork();

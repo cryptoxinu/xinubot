@@ -95,7 +95,10 @@ export function filesWriteTool(p: FileParts): Tool {
       };
     }
     const c = await planChange(p, args as WriteArgs | EditArgs, ctx);
-    return { ...common, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) };
+    return {
+      ...{ ...common, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      ...(c.isKept ? { reach: 'own' as const, keepsEarlier: true } : {}),
+    };
   }
 
   const operations = Object.fromEntries(

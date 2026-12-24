@@ -6,6 +6,7 @@ import type { ApprovalDecision, JsonObject, Labels, Origin } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import type { Action, RunContext } from '../../src/engine/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import type { IsLocal } from '../../src/tools/files/local-volume.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
@@ -94,7 +95,11 @@ export const refusedWith = (c: Called, code: string, why: RegExp): void => {
 /** The five tools as the daemon runs them: real store, engine, policy, signatures and executor. Only the Trash is ours. */
 export async function coreTools(
   t: TestContext,
-  { wire, ...shell }: ShellTestParts & { wire?: (h: Host) => void } = {},
+  {
+    wire,
+    isLocal = () => Promise.resolve(true),
+    ...shell
+  }: ShellTestParts & { wire?: (h: Host) => void; isLocal?: IsLocal } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const owner = ownerRoot(t);
@@ -113,7 +118,7 @@ export async function coreTools(
     },
     {
       tools: ({ root }) => [
-        coreToolsModule({ folder: root, toTrash }),
+        coreToolsModule({ folder: root, toTrash, isLocal }),
         onRealTime(coreShellModule({ folder: root, ...shell })),
       ],
     },

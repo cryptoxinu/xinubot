@@ -1,14 +1,18 @@
 import { onArchive, registerSystemJob } from '../engine/module.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
+import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
-import { onPolicyConfirm, registerFacts, registerSubjectRule } from '../policy/index.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import { onPolicyConfirm, registerFacts, registerStoreAccess, registerSubjectRule } from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import { filesWriteTool, folderSubjects } from './files/files-write.ts';
 import { filesTool } from './files/files.ts';
-import type { FileParts } from './files/parts.ts';
+import { CHANGED, KeptFiles } from './files/kept.ts';
+import { type IsLocal, fileAccess, macVolumes } from './files/local-volume.ts';
+import { type FileParts, textAt } from './files/parts.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
@@ -30,7 +34,13 @@ declare module '../host.ts' {
 const AGE_MS = 7 * 24 * 60 * 60_000;
 
 /** Files, cards and questions: what every bot can do without leaving its conversation. The shell is a module of its own. */
-export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): DaemonModule {
+export function coreToolsModule(o: {
+  folder: string;
+  toTrash?: ToTrash;
+  /** For tests: whether a file lies on a disk of this Mac. */
+  isLocal?: IsLocal;
+}): DaemonModule {
+  let kept: KeptFiles | null = null;
   return {
     name: 'core-tools',
     core: false,
@@ -45,8 +55,14 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
         ...{ dataRoot: o.folder, layers: (space) => folders.layers(space) },
         spaceOf: (runId) => read((r) => readRun(r, runId).space),
       });
+      const toTrash = o.toTrash ?? macTrash();
+      const keeper = new KeptFiles({
+        ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
+        ...{ folders, guard, toTrash },
+      });
+      kept = keeper;
       const parts: FileParts = {
-        ...{ guard, folders, workspaces, toTrash: o.toTrash ?? macTrash(), store: () => h.store },
+        ...{ guard, folders, workspaces, toTrash, kept: keeper, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         room: () => h.port('quotas').assertRoom('files'),
       };
@@ -65,20 +81,34 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
       for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
+      const isLocal = o.isLocal ?? macVolumes();
+      registerStoreAccess('files_write', (target) => {
+        const folder = folders.list().find((f) => f.id === textAt(target, 'folderId'));
+        if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
+        return fileAccess(textAt(target, 'path'), folder.label, isLocal);
+      });
+      onNoticeAction(CHANGED, (t, card, action) => {
+        if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+        keeper.undo(t, card.id);
+      });
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>
         workspaces.sweep((id) => isKept(read, h.clock.now(), id)),
       );
       registerSystemJob('core-tools.upkeep', 'every@10m', () =>
-        Promise.try(() =>
+        Promise.try(() => {
           h.store.tx((t) => {
             closeQuestions(t);
             folders.tellMoved(t);
-          }),
-        ),
+            keeper.expire(t);
+          });
+          return keeper.resume();
+        }),
       );
     },
+    work: () => kept?.resume() ?? Promise.resolve(),
+    stop: () => kept?.stop() ?? Promise.resolve(),
   };
 }
 

@@ -6,7 +6,9 @@ import type { ToolContext, ToolResult } from '../types.ts';
 import { type Edit, applyEdits, diffOf } from './edit.ts';
 import { sha256 } from './hash.ts';
 import { isPage, withoutOutward } from './outward.ts';
+import { saysKept } from './kept.ts';
 import { type FileParts, bytes, facts, joined, nameOf, writable } from './parts.ts';
+import { isPlainDocument } from './plain-document.ts';
 import { textOf } from './read.ts';
 import { present, replaceFile, requireUnchanged } from './safe-write.ts';
 
@@ -33,6 +35,9 @@ export interface Change {
   /** What the owner reads. */
   diff: string;
   record: Pick<FileRecord, 'origin' | 'labels'>;
+  /** In a folder of the owner: what stands there, and whether it is kept when this is written (L42a rule 7). */
+  before: { data: Uint8Array; sha256: string } | null;
+  isKept: boolean;
 }
 
 export async function planChange(
@@ -61,11 +66,13 @@ export async function planChange(
       ? withoutOutward(made.text)
       : { text: made.text, removed: 0 };
   const next = bytes(cleaned.text);
+  const file = { path: at.real, before: now, next, untrusted: labels.untrusted };
   return {
     ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next), removed: cleaned.removed },
     ...('replacements' in made ? { replacements: made.replacements } : {}),
     diff:
       now !== null && before === null ? 'It replaces a file that is no text.' : diffOf(before, cleaned.text),
+    ...{ before: now, isKept: at.zone === 'folder_write' && isPlainDocument(file) },
     // A stranger's file stays one, whatever part of it is edited.
     record: { labels, origin: 'edits' in args && was?.origin === 'untrusted' ? 'untrusted' : 'agent' },
   };
@@ -75,7 +82,7 @@ export const targetOfChange = (p: FileParts, c: Change, space: string): JsonObje
   const folder = p.folders.list(space).find((f) => f.id === c.at.folderId);
   return {
     ...{ path: c.at.real, folderId: c.at.folderId ?? '', relPath: relativeTo(folder?.path, c.at.real) },
-    ...{ oldSha256: c.old, newSha256: c.sha256 },
+    ...{ oldSha256: c.old, newSha256: c.sha256, keepsEarlier: c.isKept },
   };
 };
 const relativeTo = (root: string | undefined, real: string): string =>
@@ -98,10 +105,22 @@ export async function makeChange(
       'conflict',
       `${args.path} is not what it was when this was allowed. Read it again; nothing was changed`,
     );
+  // It may have read a stranger's text since, or the file may have become a program.
+  if (saysKept(allowed) && !c.isKept)
+    throw new XinuError(
+      'conflict',
+      `${args.path} was allowed because it can be taken back, which does not hold for it any more. Try again; nothing was changed`,
+    );
   p.room();
   if (c.at.inWorkspace !== undefined)
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
-  await replaceFile(c.at.real, c.next, { old: c.old, folders: true });
+  const { real: path, folderId } = c.at;
+  if (saysKept(allowed) && folderId !== undefined && c.old !== c.sha256)
+    await p.kept.replace({
+      ...{ runId: ctx.runId, space: ctx.space, folderId, path },
+      ...{ old: c.before, next: c.next },
+    });
+  else await replaceFile(path, c.next, { old: c.old, folders: true });
   return {
     origin: 'system',
     content: facts({
