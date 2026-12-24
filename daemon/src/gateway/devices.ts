@@ -230,7 +230,7 @@ export class Devices implements DeviceService {
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
-    this.#newcomers().left(t);
+    this.#newcomers().left(t, { id: deviceId, by });
   }
 
   /**

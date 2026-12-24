@@ -1,52 +1,21 @@
 import assert from 'node:assert/strict';
 import { type IncomingMessage, request } from 'node:http';
-import { type TestContext, test } from 'node:test';
-import type { CardRecord } from '@xinu/proto';
+import { test } from 'node:test';
 import { sha256Hex } from '@xinu/proto/signing';
-import { type Paired, paired } from '../support/paired.ts';
-import { type ScriptedDevice, until } from '../support/scripted-client.ts';
-
-type NoticeRecord = Extract<CardRecord, { kind: 'notice' }>;
-const NOT_ME = { action: 'not_me' };
-const ACK = { action: 'ack' };
-
-const inbox = async (d: ScriptedDevice): Promise<{ cards: NoticeRecord[]; badge: number }> => {
-  const { cards, badge } = await d.call('GET', '/inbox');
-  return {
-    cards: (cards as unknown as CardRecord[]).filter((c): c is NoticeRecord => c.kind === 'notice'),
-    badge: badge as number,
-  };
-};
-/** The devices that this one is asked about. */
-const asked = async (d: ScriptedDevice): Promise<(string | undefined)[]> =>
-  (await inbox(d)).cards.map((c) => c.body.device?.id);
-const cardOf = (p: Paired, about: ScriptedDevice): string => {
-  const [row] = p.g.rows(
-    "SELECT id FROM cards WHERE json_extract(body, '$.device.id') = ? ORDER BY rowid DESC LIMIT 1",
-    about.id,
-  );
-  return String(row?.['id']);
-};
-const cardState = (p: Paired, id: string): unknown[] => {
-  const [row] = p.g.rows('SELECT state, resolved_by FROM cards WHERE id = ?', id);
-  return [row?.['state'], row?.['resolved_by']];
-};
-const isOut = async (d: ScriptedDevice, name = d.kind): Promise<void> =>
-  assert.rejects(d.call('GET', '/inbox'), { code: 'device_revoked' }, name);
-/** Another device lets this one in through its offer. */
-async function letIn(p: Paired, by: ScriptedDevice, kind: 'phone' | 'mac', name?: string) {
-  const d = p.clients.device(kind);
-  d.daemonPub = p.g.identity.publicKey;
-  await by.enrol(d.offer({ approve: true, ...(name === undefined ? {} : { name }) }));
-  await d.wait();
-  await d.call('GET', '/inbox');
-  return d;
-}
-const withThread = async (t: TestContext): Promise<Paired> => {
-  const p = await paired(t);
-  p.g.thread();
-  return p;
-};
+import {
+  ACK,
+  NOT_ME,
+  type NoticeRecord,
+  asked,
+  cardOf,
+  cardState,
+  inbox,
+  isOut,
+  letIn,
+  withThread,
+} from '../support/newcomers.ts';
+import { paired } from '../support/paired.ts';
+import { until } from '../support/scripted-client.ts';
 
 test('newcomer.card: shown to those that were there, in every place, and to the new one in none', async (t) => {
   const p = await withThread(t);
@@ -60,7 +29,7 @@ test('newcomer.card: shown to those that were there, in every place, and to the 
     code: 'device_enrolled',
     text: '“A Mac” can now use Xinu Bot. “A phone” let it in. If that was not you, say so here, and it is out at once.',
     actions: ['ack', 'not_me'],
-    device: { id: mac.id, shownTo: [phone.id] },
+    device: { id: mac.id, shownTo: [phone.id], letInBy: phone.id },
   });
   assert.equal(badge, 1);
   await until(() => phone.applied().some((e) => e.type === 'card.created'), 'the card on the stream');
@@ -171,11 +140,14 @@ test('newcomer.chain: what a stranger let in goes with it, and it cannot choose 
   const first = cardOf(p, stranger);
   const helper = await letIn(p, stranger, 'phone', 'S2');
   const third = await letIn(p, helper, 'mac', 'S3');
-  // It takes away the question about its own helper, and is let in once more by it.
-  await stranger.answer(cardOf(p, helper), ACK);
+  // It cannot say OK to its own helper, nor lose the question about itself by being let in once more, or by leaving.
+  const second = cardOf(p, helper);
+  await assert.rejects(stranger.answer(second, ACK), { code: 'policy_blocked' });
   await helper.enrol(stranger.offer({ approve: true }));
   assert.equal(cardOf(p, stranger), first);
-  assert.deepEqual(cardState(p, first), ['open', null]);
+  await stranger.change('POST', `/devices/${stranger.id}/revoke`);
+  for (const card of [first, second]) assert.deepEqual(cardState(p, card), ['open', null]);
+  assert.deepEqual((await asked(phone)).toSorted(), [stranger.id, helper.id, third.id].toSorted());
 
   await own.answer(first, NOT_ME);
   for (const [name, d] of Object.entries({ stranger, helper, third })) await isOut(d, name as 'mac');

@@ -870,14 +870,16 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
-/// The device that a notice is about. Only those in `shownTo` get the notice, and answer it.
+/// The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none.
 public struct NoticeDevice: Codable, Sendable, Equatable {
   public var id: DeviceId
   public var shownTo: [DeviceId]
+  public var letInBy: DeviceId?
 
-  public init(id: DeviceId, shownTo: [DeviceId]) {
+  public init(id: DeviceId, shownTo: [DeviceId], letInBy: DeviceId? = nil) {
     self.id = id
     self.shownTo = shownTo
+    self.letInBy = letInBy
   }
 }
 

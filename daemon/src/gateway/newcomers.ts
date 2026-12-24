@@ -49,19 +49,69 @@ export class Newcomers {
     if (!others.some((o) => o['kind'] === 'phone' || o['kind'] === 'mac')) return;
     this.#ask(t, {
       ...{ code: ENROLLED, text: wordsOf(d, this.#devices.find(t, by), isNew), actions: ['ack', 'not_me'] },
-      device: { id, shownTo: others.map((o) => String(o['id'])) },
+      device: { id, shownTo: others.map((o) => String(o['id'])), ...(by === 'host' ? {} : { letInBy: by }) },
     });
   }
 
-  /** In the transaction that ends a device: nobody is asked about it any more, nor asks where nobody is left to ask. */
-  left(t: Tx): void {
-    const isIn = (id: string): boolean => this.#devices.find(t, id)?.revoked === false;
-    const stands = (n: Notice): boolean =>
-      (n.code !== ENROLLED || isIn(n.device.id)) && n.device.shownTo.some(isIn);
+  /**
+   * In the transaction that ends a device: nobody is asked about it any more, nor asks where nobody is left to ask. The
+   * question stays when the device ended itself, or one did that is asked about too: a stranger could else go before the
+   * owner looks, and leave behind what it had begun and let in.
+   */
+  left(t: Tx, { id, by }: { id: string; by: string }): void {
+    const isIn = (one: string): boolean => this.#devices.find(t, one)?.revoked === false;
+    const isOver = by !== id && !this.#isAsked(t, by);
+    this.#drop(t, (n) => (isOver && n.device.id === id) || !n.device.shownTo.some(isIn));
+  }
+
+  #drop(t: Tx, isOver: (n: Notice) => boolean): void {
     for (const { id, notice } of openNotices(t))
-      if (!stands(notice)) t.updateCard(id, { state: 'superseded' });
+      if (isOver(notice)) t.updateCard(id, { state: 'superseded' });
     const owed = this.#owed(t);
-    if (!owed.every(stands)) this.#owe(t, owed.filter(stands));
+    if (owed.some(isOver))
+      this.#owe(
+        t,
+        owed.filter((n) => !isOver(n)),
+      );
+  }
+
+  /** Whether the owner has not answered yet whether this device is theirs. */
+  #isAsked(r: Reader, id: string): boolean {
+    return this.#asked(r).some((n) => n.code === ENROLLED && n.device.id === id);
+  }
+
+  /** Throws unless an OK of this device settles the notice for all the others that are asked. */
+  vouches(r: Reader, about: Notice['device'], c: Pick<CallContext, 'deviceId' | 'kind'>): void {
+    const no = (why: string): never => {
+      throw new XinuError('policy_blocked', why);
+    };
+    // A command line can take a device's rights away. That it was the owner is said on an app.
+    if (c.kind === 'cli') no('say on a phone or a Mac that this was you');
+    if (this.#isAsked(r, c.deviceId))
+      no('say first, on a device that was there before, that this one is yours');
+    const isOther = (id: string): boolean => {
+      const d = id === c.deviceId ? null : this.#devices.find(r, id);
+      return d?.revoked === false && ['phone', 'mac'].includes(d.kind) && !this.#isAsked(r, id);
+    };
+    // Whoever holds this device could let in another one with it, and answer for everybody.
+    if (about.letInBy === c.deviceId && about.shownTo.some(isOther))
+      no('it came in through this device, so say on another one that this was you');
+  }
+
+  /**
+   * Throws when a device that the owner is still asked about would end one of those that are asked, or its approval key:
+   * a program is quicker than a person. One that was paired at Xinu Host may, or an owner whose only phone is lost would
+   * be locked out.
+   */
+  mayEnd(r: Reader, by: string, id: string): void {
+    const about = this.#asked(r).find((n) => n.code === ENROLLED && n.device.id === by);
+    if (about?.device.shownTo.includes(id) !== true) return;
+    const row = r.prepare('SELECT let_in_by FROM devices WHERE id = ?').get([by]);
+    if (row?.['let_in_by'] === null) return;
+    throw new XinuError(
+      'policy_blocked',
+      'say first, on a device that was there before, that this one is yours',
+    );
   }
 
   /**
@@ -72,6 +122,7 @@ export class Newcomers {
   notMe(t: Tx, card: CardRecord, c: Pick<CallContext, 'deviceId'>): 'stays' {
     const device = card.kind === 'notice' ? card.body.device : undefined;
     if (device === undefined) throw new XinuError('invalid_argument', 'the card is about no device');
+    this.mayEnd(t, c.deviceId, device.id);
     // First, so that the card says who answered it, and not only that its device is gone.
     t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
     const strangers = t
@@ -86,6 +137,8 @@ export class Newcomers {
       .map((s) => String(s['id']));
     const name = this.#devices.find(t, device.id)?.name ?? '';
     const taken = this.#devices.disownIn(t, strangers, c.deviceId);
+    // Of one that had gone before, the question still stood.
+    this.#drop(t, (n) => n.code === ENROLLED && strangers.includes(n.device.id));
     const others =
       strangers.length === 1
         ? ''

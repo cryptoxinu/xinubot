@@ -1860,10 +1860,11 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
-/** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. */
+/** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
 export interface NoticeDevice {
   id: DeviceId;
   shownTo: DeviceId[];
+  letInBy?: DeviceId;
 }
 
 export interface ModelRef {

@@ -125,7 +125,19 @@ export function gatewayModule(o: {
       const files = new FileIntake({ host: h, intake });
       const words = new OwnerWords({ host: h, intake, devices });
       parts = {
-        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words, files },
+        ...{
+          host: h,
+          devices,
+          newcomers,
+          offers,
+          owners,
+          ownerSigned,
+          pairing,
+          presence,
+          intake,
+          words,
+          files,
+        },
         sync: new Sync({ host: h, owners }),
       };
 
@@ -135,6 +147,7 @@ export function gatewayModule(o: {
       host.provide('presence', presence);
       host.provide('pairing', pairing);
       host.provide('deltas', { push: (d) => serving?.streams.push(d) });
+      host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       mountReads(parts);
@@ -147,7 +160,6 @@ export function gatewayModule(o: {
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {
       offers.settle();
-      host.provide('openStreams', { askAgain: () => server?.askAgain() });
       devices.dropLate();
       return Promise.resolve();
     },

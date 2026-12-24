@@ -76,6 +76,7 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput<Operation>, { deviceId: string }>('POST /devices/{id}/revoke', {
     handle(t, { params }, c) {
       const deviceId = params['id'] ?? '';
+      p.newcomers.mayEnd(t, c.deviceId, deviceId);
       devices.revokeIn(t, deviceId, c.deviceId);
       return { status: 200, response: { deviceId } };
     },
@@ -85,6 +86,7 @@ export function mountDevices(p: Parts): void {
     handle(t, { params, body }, c) {
       const deviceId = params['id'] ?? '';
       const { keyId, hostInstalled } = body;
+      p.newcomers.mayEnd(t, c.deviceId, deviceId);
       devices.dropIn(t, {
         ...{ deviceId, keyId, by: c.deviceId },
         ...(hostInstalled === true ? { hostInstalled } : {}),

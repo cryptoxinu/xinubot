@@ -101,12 +101,16 @@ function noticeAction(card: CardRecord, answer: Json) {
   return said === 'ack' ? said : card.body.actions.find((a) => a === said);
 }
 
-function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'final' | 'stays' {
+function answerNotice(
+  { newcomers }: Pick<Parts, 'newcomers'>,
+  t: Tx,
+  card: CardRecord,
+  answer: Json,
+  c: CallContext,
+): 'final' | 'stays' {
   const action = noticeAction(card, answer);
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
-  // A command line can take a device's rights away. That it was the owner is said on an app.
-  if (card.body.device !== undefined && c.kind === 'cli' && action !== 'not_me')
-    throw new XinuError('policy_blocked', 'say on a phone or a Mac that this was you');
+  if (card.body.device !== undefined && action !== 'not_me') newcomers.vouches(t, card.body.device, c);
   if (action === 'ack' || action === 'keep') return 'final';
   if (action === 'open') return 'stays';
   const does = noticeActs.get(card.body.code);
@@ -122,7 +126,7 @@ type Answered = { cardId: string; threadId: string; stays?: AnswerRef };
 export function mountCards(p: Parts): void {
   const { host: h, words } = p;
   onCardAnswer('question', answerQuestion);
-  onCardAnswer('notice', answerNotice);
+  onCardAnswer('notice', (t, card, answer, c) => answerNotice(p, t, card, answer, c));
 
   /** One item of a digest. The card itself is resolved with the last item that asked for something. */
   function settleItem(t: Tx, card: CardRecord, item: string, deviceId: string, patch: CardPatch): void {
