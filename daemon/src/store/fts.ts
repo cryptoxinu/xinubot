@@ -11,3 +11,14 @@ export function mirrorMessage(db: SqlDriver, id: string, blocks: readonly Messag
     [wordsOf(blocks), id],
   );
 }
+
+const MIRRORS = ['messages_fts', 'recall_fts', 'telegram_messages_fts'];
+/**
+ * What was deleted leaves the file too: the free pages, the mirrors and the log. It needs the database for itself. The
+ * number of a row that a mirror has is a column, so writing the file again keeps it.
+ */
+export function compact(db: SqlDriver): void {
+  for (const m of MIRRORS) db.exec(`INSERT INTO ${m} (${m}) VALUES ('rebuild')`);
+  db.exec('VACUUM');
+  db.exec('PRAGMA wal_checkpoint (TRUNCATE)');
+}

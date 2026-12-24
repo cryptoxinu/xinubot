@@ -81,7 +81,7 @@ export function withTables<T>(root: string, fn: (x: Tables) => T): T {
       db?.prepare(sql).all(...params) ?? [];
     const all = rows("SELECT name, sql FROM sqlite_schema WHERE type = 'table'").map((x) => ({
       name: String(x['name']),
-      isIndex: /USING fts5/i.test(String(x['sql'])),
+      isIndex: /USING fts5\b/i.test(String(x['sql'])),
     }));
     const text = (_: string, v: unknown): unknown =>
       v instanceof Uint8Array ? Buffer.from(v).toString('latin1') : v;
