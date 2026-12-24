@@ -288,5 +288,4 @@ export const houseCommands: HouseCommands = {
 };
 /** The languages that code reads. */
 export const LANGUAGES = Object.keys(GRAMMARS);
-export const grammarOf = (language: string): Grammar =>
-  GRAMMARS[language.slice(0, 2)] ?? en;
+export const grammarOf = (language: string): Grammar => GRAMMARS[language.slice(0, 2)] ?? en;
