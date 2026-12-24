@@ -2531,15 +2531,17 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
   public var choiceId: String?
   public var why: Why?
   public var shown: String?
+  public var takenIn: Slug?
   public var until: Millis?
   public var choices: [SignInChoice]?
 
-  public init(status: Status, proof: SignInProof? = nil, choiceId: String? = nil, why: Why? = nil, shown: String? = nil, until: Millis? = nil, choices: [SignInChoice]? = nil) {
+  public init(status: Status, proof: SignInProof? = nil, choiceId: String? = nil, why: Why? = nil, shown: String? = nil, takenIn: Slug? = nil, until: Millis? = nil, choices: [SignInChoice]? = nil) {
     self.status = status
     self.proof = proof
     self.choiceId = choiceId
     self.why = why
     self.shown = shown
+    self.takenIn = takenIn
     self.until = until
     self.choices = choices
   }

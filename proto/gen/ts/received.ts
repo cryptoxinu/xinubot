@@ -2352,6 +2352,7 @@ export interface SignInAnswer {
   choiceId?: string;
   why?: "space" | "other_account" | "unknown";
   shown?: string;
+  takenIn?: Slug;
   until?: Millis;
   choices?: SignInChoice[];
 }

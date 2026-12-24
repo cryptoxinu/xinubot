@@ -486,6 +486,7 @@ export class Flow {
     const answer = {
       ...{ status: 'pending_identity' as const, choiceId: newState().slice(0, 22), why: choicesFor(claim) },
       ...{ shown: x.proof.account, until: attempt.ends, choices: ['move', 'keep', 'cancel'] as Choice[] },
+      ...(claim.kind === 'elsewhere' ? { takenIn: claim.space } : {}),
     };
     attempt.choice = { ...x, id: answer.choiceId, claim, answer };
     this.#touch(rootId);

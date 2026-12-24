@@ -87,11 +87,14 @@ export function connectionsModule(o: {
         await health.lookAtQuiet();
       });
       h.extend('dates', (dates) =>
-        dates.register('connections', () =>
-          port.dates().map(({ name, at }) => ({
-            ...{ kind: 'connection', name: `Sign-in of ${name}`, at },
-            action: 'Open Connections and sign in again.',
-          })),
+        dates.register(
+          'connections',
+          () =>
+            port.dates().map(({ name, at }) => ({
+              ...{ kind: 'connection', name: `Sign-in of ${name}`, at },
+              action: 'Open Connections and sign in again.',
+            })),
+          { announce: false }, // the sign-in card says it, once and with the button that repairs it
         ),
       );
       // After every module has registered what it has, and before the registries close.
