@@ -36,7 +36,7 @@ final class CardUITests: DemoCase {
   func testTable() {
     show("table")
     seeText("Pension Alder")
-    openFully("table", "kit.act.open", back: "card.back")
+    openFully("table", "kit.act.all", back: "card.back")
   }
 
   func testTrip() {
