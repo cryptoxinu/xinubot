@@ -3,8 +3,8 @@ import Testing
 import XinuCompat
 import XinuPlatform
 
-@Test func noPictureFromOtherBytes() {
-  #expect(Compat.image(Data("not a picture".utf8)) == nil)
+@Test func noPictureFromOtherBytes() async {
+  #expect(await Compat.picture(Data("not a picture".utf8), longest: 100) == nil)
 }
 
 @Test func symbolsAreChecked() {

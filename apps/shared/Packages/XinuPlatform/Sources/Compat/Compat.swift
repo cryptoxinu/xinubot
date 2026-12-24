@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 #if canImport(UIKit)
@@ -8,13 +9,18 @@ import SwiftUI
 
 /// What differs between iPhone and Mac and is too small for a seam.
 public enum Compat {
-  /// A picture from bytes this device already has. Nil when they are no picture.
-  public static func image(_ data: Data) -> Image? {
-    #if canImport(UIKit)
-      UIImage(data: data).map(Image.init(uiImage:))
-    #else
-      NSImage(data: data).map(Image.init(nsImage:))
-    #endif
+  /// A picture from bytes this device already has, decoded and made smaller beside the main actor, so that a large
+  /// photo does not hold up the scrolling. Nil when they are no picture.
+  @concurrent nonisolated public static func picture(_ data: Data, longest: Int) async -> Image? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: longest,
+    ]
+    return CGImageSourceCreateWithData(data as CFData, nil)
+      .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+      .map { Image(decorative: $0, scale: 1) }
   }
 
   public static func symbolExists(_ name: String) -> Bool {

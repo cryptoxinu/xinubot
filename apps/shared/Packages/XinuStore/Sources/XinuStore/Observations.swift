@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 import XinuProtocol
 
 /// The work a bot is doing in a thread, or did last.
@@ -51,6 +52,8 @@ public struct ThreadContent: Sendable, Equatable {
   public var actions: [ActionId: ActionState] = [:]
   public var outbox: [OutboxItem] = []
   public var run: RunStatus?
+  /// The events of the types that were asked for, oldest first. Each says something about one message.
+  public var notes: [EventFrame] = []
   /// The last event of this thread, which a read mark names.
   public var lastSeq: Int?
   /// There is more in the mirror than was asked for.
@@ -74,13 +77,7 @@ extension Store {
 
   public func observeComposer(_ thread: ThreadId) -> AsyncStream<ComposerText> {
     stream { db in
-      try Row.fetchOne(db, sql: "SELECT * FROM composer WHERE thread_id = ?", arguments: [thread])
-        .map { row in
-          ComposerText(
-            text: try decoded(UnsentText.self, row["json"]), baseRev: row["base_rev"],
-            dirty: row["dirty"],
-            other: try (row["other"] as String?).map { try decoded(UnsentText.self, $0) })
-        } ?? .empty
+      try XinuStore.composer(thread, db)
     }
   }
 
@@ -101,8 +98,17 @@ extension Store {
     }
   }
 
-  public func observeThread(_ id: ThreadId, limit: Int) -> AsyncStream<ThreadContent> {
-    stream { try content(id, limit: limit, $0) }
+  /// The newest messages of a thread. A cache that goes from one page to the next keeps a long thread from being
+  /// decoded again with every change.
+  public func observeThread(
+    _ id: ThreadId, limit: Int, notes: Set<String> = [], cache: ThreadCache = ThreadCache()
+  ) -> AsyncStream<ThreadContent> {
+    stream { try content(id, limit: limit, notes: notes, $0, cache) }
+  }
+
+  /// Nil when the card is gone.
+  public func observeCard(_ id: CardId) -> AsyncStream<CardRecord?> {
+    stream { db in try rows(db, "SELECT json FROM cards WHERE id = ?", [id]).first }
   }
 
   public func thread(_ id: ThreadId, limit: Int = 200) async throws -> ThreadContent {
@@ -115,11 +121,15 @@ extension Store {
     }
   }
 
-  /// The oldest event of a thread that this device has.
+  /// The oldest event of a thread that this device has read. History goes on from there.
   public func firstSeq(of thread: ThreadId) async throws -> Int? {
     try await db.read { db in
       try Int.fetchOne(
-        db, sql: "SELECT min(seq) FROM events WHERE thread_id = ?", arguments: [thread])
+        db,
+        sql: """
+          SELECT min(s) FROM (SELECT min(seq) s FROM events WHERE thread_id = ?1
+            UNION ALL SELECT first_seq FROM history WHERE thread_id = ?1)
+          """, arguments: [thread])
     }
   }
 
@@ -163,28 +173,79 @@ extension Store {
   }
 }
 
-private func content(_ id: ThreadId, limit: Int, _ db: Database) throws -> ThreadContent {
+/// What an open thread has decoded already. A row is decoded again only when its text changed.
+public final class ThreadCache: Sendable {
+  private struct Kept: Sendable {
+    let json: String
+    let record: any Sendable
+  }
+  private let kept = Mutex<[String: Kept]>([:])
+  /// How many rows were decoded, for the test that counts them.
+  let decodes = Mutex(0)
+
+  public init() {}
+
+  func record<T: Decodable & Sendable>(_ id: String, _ json: String) throws -> T {
+    if let kept = kept.withLock({ $0[id] }), kept.json == json, let record = kept.record as? T {
+      return record
+    }
+    let record = try decoded(T.self, json)
+    decodes.withLock { $0 += 1 }
+    kept.withLock { $0[id] = Kept(json: json, record: record) }
+    return record
+  }
+}
+
+private func content(
+  _ id: ThreadId, limit: Int, notes: Set<String> = [], _ db: Database,
+  _ cache: ThreadCache = ThreadCache()
+) throws -> ThreadContent {
+  func rows<T: Decodable & Sendable>(_ sql: String, _ arguments: StatementArguments) throws -> [T] {
+    try Row.fetchAll(db, sql: sql, arguments: arguments)
+      .map { try cache.record($0["id"], $0["json"]) }
+  }
   var content = ThreadContent()
-  content.thread = try rows(db, "SELECT json FROM threads WHERE id = ?", [id]).first
+  content.thread = try rows("SELECT id, json FROM threads WHERE id = ?", [id]).first
   let messages: [MessageRecord] = try rows(
-    db, "SELECT json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?",
+    "SELECT id, json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?",
     [id, limit + 1])
   content.more = messages.count > limit
   content.messages = messages.prefix(limit).reversed()
   let from = content.more ? content.messages.first.map { position($0.id) } ?? "" : ""
   content.cards = try rows(
-    db, "SELECT json FROM cards WHERE thread_id = ? AND position >= ? ORDER BY position",
+    "SELECT id, json FROM cards WHERE thread_id = ? AND position >= ? ORDER BY position",
     [id, from])
   content.drafts = try rows(
-    db, "SELECT json FROM drafts WHERE card_id IN (SELECT id FROM cards WHERE thread_id = ?)",
-    [id])
-  for row in try Row.fetchAll(db, sql: "SELECT id, state FROM actions") {
+    """
+    SELECT id, json FROM drafts
+    WHERE card_id IN (SELECT id FROM cards WHERE thread_id = ? AND position >= ?)
+    """, [id, from])
+  let named = content.cards.compactMap(actionId) + content.drafts.compactMap(\.actionId)
+  for row in try Row.fetchAll(
+    db, sql: "SELECT id, state FROM actions WHERE id IN (SELECT value FROM json_each(?))",
+    arguments: [encoded(named)])
+  {
     content.actions[row["id"]] = ActionState(rawValue: row["state"])
   }
   content.outbox = try XinuStore.outbox(db, where: "thread_id = ?", [id])
   content.run = try run(id, db)
+  if !notes.isEmpty {
+    content.notes = try rows(
+      """
+      SELECT 'event ' || seq AS id, json FROM events
+      WHERE thread_id = ? AND json IS NOT NULL AND type IN (SELECT value FROM json_each(?)) ORDER BY seq
+      """, [id, encoded(notes.sorted())])
+  }
   content.lastSeq = try lastSeq(id, db)
   return content
+}
+
+private func actionId(_ card: CardRecord) -> ActionId? {
+  switch card.body {
+  case .approval(let body): body.actionId
+  case .draft(let body): body.actionId
+  default: nil
+  }
 }
 
 private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSummary {

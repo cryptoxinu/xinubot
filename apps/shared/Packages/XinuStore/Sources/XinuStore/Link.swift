@@ -92,11 +92,13 @@ private func clientEntry(_ row: Row) -> ClientEntry? {
   return try? decoded(ClientEntry.self, encoded(fields))
 }
 
+/// The daemon's word takes the place of what was kept before. A live event has no line number, which is 0 here.
 func keep(_ entry: ClientEntry, n: Int, _ db: Database) throws {
   try db.execute(
     sql: """
       INSERT INTO ledger (id, kind, refs, proof, n) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET n = excluded.n
+      ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, refs = excluded.refs, proof = excluded.proof,
+        n = max(n, excluded.n)
       """,
     arguments: [
       entry.id, entry.kind.rawValue, try encoded(entry.refs), try encoded(entry.proof), n,

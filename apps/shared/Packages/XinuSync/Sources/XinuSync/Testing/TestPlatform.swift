@@ -11,19 +11,46 @@
       public var shown: [String] = []
       public var withdrawn: [String] = []
       public var badge = 0
+      public var scheduled: [(notice: Notice, time: NoticeTime)] = []
+      public var categories: [NoticeCategory] = []
     }
     public let state = Mutex(State())
+    public let answers = NoticeReplies()
     public init() {}
     public func register() -> PushRegistration? { nil }
-    public func show(_ notice: Notice) { state.withLock { $0.shown.append(notice.id) } }
+    public func show(_ notice: Notice) {
+      state.withLock {
+        $0.forget([notice.id])
+        $0.shown.append(notice.id)
+      }
+    }
+    public func schedule(_ notice: Notice, _ time: NoticeTime) {
+      state.withLock {
+        $0.forget([notice.id])
+        $0.scheduled.append((notice, time))
+      }
+    }
     public func withdraw(_ ids: [String]) {
       state.withLock {
         $0.withdrawn += ids
-        $0.shown.removeAll(where: ids.contains)
+        $0.forget(ids)
       }
     }
     public func delivered() -> [String] { state.withLock { $0.shown } }
+    public func pending() -> [String] { state.withLock { $0.scheduled.map(\.notice.id) } }
+    public func set(categories: [NoticeCategory]) {
+      state.withLock { $0.categories = categories }
+    }
+    public func replies() -> AsyncStream<NoticeReply> { answers.stream() }
     public func setBadge(_ count: Int) { state.withLock { $0.badge = count } }
+  }
+
+  extension TestNotifier.State {
+    /// One id is one notice, whether it was shown or waits for its time.
+    fileprivate mutating func forget(_ ids: [String]) {
+      shown.removeAll(where: ids.contains)
+      scheduled.removeAll { ids.contains($0.notice.id) }
+    }
   }
 
   public final class TestSession: SessionGuard {

@@ -15,6 +15,10 @@ public actor SyncEngine {
   /// that it connects.
   private static let quietTries = 5
   private static let quietTime: Duration = .seconds(10)
+  /// So many answers in a row about the clocks, and only a changed clock or the owner begins again.
+  private static let clockTries = 2
+  /// Before the next try of what the daemon refused for now.
+  static let retryPause: Duration = .seconds(5)
   /// How long a tap waits for a connection that is just coming back.
   private static let tapPatience: Duration = .seconds(15)
 
@@ -38,8 +42,8 @@ public actor SyncEngine {
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
   private var takesStop = false
-  private var flushing = false
-  private var flushAgain = false
+  private var flushing: Set<Lane> = []
+  private var flushAgain: Set<Lane> = []
   private var onLive: [@Sendable () async -> Void] = []
 
   init(
@@ -103,6 +107,9 @@ public actor SyncEngine {
     if current != .revoked { set(.connecting) }
   }
 
+  /// Returns when no further try follows.
+  func gaveUp() async { await loop?.value }
+
   /// Drops the wait before the next try, as when the owner taps "Try again".
   public func retry() async {
     await stop()
@@ -114,6 +121,11 @@ public actor SyncEngine {
   func pathChanged() {
     socket?.close()
     nap?.cancel()
+  }
+
+  /// Somebody set the clock of this device.
+  func clockChanged() async {
+    if case .clock = current { await retry() }
   }
 
   private func rest(after failures: Int) async {
@@ -138,11 +150,12 @@ public actor SyncEngine {
 
   private func run() async {
     var failures = 0
+    var clocks = 0
     var began = ContinuousClock.now
     while !Task.isCancelled {
       if failures == 0 { began = .now }
       do {
-        try await connect { failures = 0 }
+        try await connect { (failures, clocks) = (0, 0) }
       } catch is CancellationError {
         break
       } catch StoreError.hole, DaemonError.refused(ErrorBody.snapshotNeeded),
@@ -165,6 +178,8 @@ public actor SyncEngine {
         } else if await report(error) {
           break
         }
+        if case DaemonError.clock = error { clocks += 1 } else { clocks = 0 }
+        if clocks == Self.clockTries { break }
       }
       await live.endAll()
       await rest(after: failures)
@@ -187,11 +202,21 @@ public actor SyncEngine {
     await flush()
   }
 
-  /// Which kinds may leave now. Nil lets all go, and an empty set none.
-  private var sendable: Set<Mutation.Kind>? {
-    if isLive { return nil }
-    if case .tooOld = current, takesStop { return [.cancel, .denial] }
-    return []
+  /// Stop and Deny have a way of their own, so a large file before them holds nothing up.
+  private enum Lane: CaseIterable {
+    case urgent, rest
+
+    var kinds: Set<Mutation.Kind> {
+      switch self {
+      case .urgent: Mutation.Kind.urgent
+      case .rest: Set(Mutation.Kind.allCases).subtracting(Mutation.Kind.urgent)
+      }
+    }
+  }
+
+  private func isOpen(_ lane: Lane) -> Bool {
+    if case .tooOld = current { return takesStop && lane == .urgent }
+    return isLive
   }
 
   /// Returns true when there is nothing left to try.
@@ -351,7 +376,7 @@ public actor SyncEngine {
   func older(_ thread: ThreadId, before: Int?) async throws -> Bool {
     let query = before.map { "?before=\($0)&limit=100" } ?? "?limit=100"
     let page: RawPage = try await daemon.get("/threads/\(thread)/events\(query)")
-    try await store.backfill(page.read())
+    try await store.backfill(page.read(), of: thread)
     return page.more
   }
 
@@ -365,6 +390,8 @@ public actor SyncEngine {
     guard case .string(let type)? = fields["type"] else {
       // A refusal instead of the first event: the cursor is too old, or from before a restore.
       guard let error: ErrorBody = Lenient.decode(value) else { throw DaemonError.unreadable }
+      // The daemon proved itself in the greeting and at the opening of this stream.
+      if let side = error.tooOld { throw DaemonError.tooOld(side) }
       guard error.code == .snapshotRequired else { throw DaemonError.unsigned(error) }
       try await store.askForSnapshot()
       throw DaemonError.refused(.snapshotNeeded)
@@ -453,19 +480,23 @@ public actor SyncEngine {
 
   // MARK: Outbox
 
-  /// Sends what waits, oldest first, one at a time. Every try carries the same `clientOpId`.
+  /// Sends what waits, oldest first, one at a time in each lane. Every try carries the same `clientOpId`.
   func flush() async {
-    flushAgain = true
-    guard !flushing else { return }
-    flushing = true
-    defer { flushing = false }
-    while flushAgain {
-      flushAgain = false
-      while case let kinds = sendable, kinds?.isEmpty != true,
-        let item = try? await store.nextToSend(at: daemon.now().millis, only: kinds)
+    async let urgent: Void = flush(.urgent)
+    async let rest: Void = flush(.rest)
+    _ = await (urgent, rest)
+  }
+
+  private func flush(_ lane: Lane) async {
+    flushAgain.insert(lane)
+    guard flushing.insert(lane).inserted else { return }
+    defer { flushing.remove(lane) }
+    while flushAgain.remove(lane) != nil {
+      while isOpen(lane),
+        let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
       {
         do {
-          try await upload(filesOf: item)
+          try await upload(item.files)
           let (method, path) = Self.split(item.mutation.route)
           _ = try await daemon.send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
@@ -474,23 +505,31 @@ public actor SyncEngine {
           if await refused(item, body) { return }
         } catch {
           // The item stays as it is and goes again with the next connection.
-          socket?.close()
+          reconnect()
           return
         }
       }
     }
   }
 
-  /// Returns true when sending stops for now.
+  /// Returns true when this lane stops for now.
   private func refused(_ item: OutboxItem, _ body: ErrorBody) async -> Bool {
+    if let side = body.tooOld {
+      // Nothing is wrong with the item. It waits until the two understand each other again.
+      try? await store.settle(item.id, .queued)
+      let isUrgent = item.mutation.kind.isUrgent
+      if !isUrgent { await say(tooOld: side, isProven: true) }
+      reconnect()
+      return true
+    }
     if body.code == .staleEpoch || body.details?["reason"] == .string("ledger_pending") {
       try? await store.askForSnapshot()
-      socket?.close()
+      reconnect()
       return true
     }
     if body.retryable {
       Task {
-        try? await clock.sleep(for: .seconds(5))
+        try? await clock.sleep(for: Self.retryPause)
         await flush()
       }
       return true
@@ -499,12 +538,21 @@ public actor SyncEngine {
     return false
   }
 
-  private func upload(filesOf item: OutboxItem) async throws {
-    for case .attachment(let file) in item.blocks {
-      // Without the bytes here the daemon has them already: the text came from another device.
-      guard let data = store.file(file.blob) else { continue }
+  /// Ends the stream. The loop begins a new one, and what waits goes with it.
+  func reconnect() { socket?.close() }
+
+  /// Without the bytes here the daemon has them already: the text came from another device.
+  func upload(_ blobs: [Sha256]) async throws {
+    for blob in blobs {
+      guard let data = store.file(blob) else { continue }
       _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
     }
+  }
+
+  /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
+  func read(_ path: String) async throws -> Data {
+    guard isLive else { throw TransportError.hostSilent }
+    return try await daemon.send("GET", path)
   }
 
   static func split(_ route: String) -> (method: String, path: String) {
@@ -524,8 +572,13 @@ public actor SyncEngine {
     while true {
       if isLive {
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          if let side = (error as? DaemonError)?.body?.tooOld {
+            await say(tooOld: side, isProven: true)
+            reconnect()
+            throw DaemonError.tooOld(side)
+          }
           guard Self.mayPass(error), ContinuousClock.now < end else { throw error }
-          socket?.close()
+          reconnect()
         }
       }
       try await clock.sleep(for: .milliseconds(200))

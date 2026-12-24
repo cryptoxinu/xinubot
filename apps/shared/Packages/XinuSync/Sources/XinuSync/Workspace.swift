@@ -22,13 +22,17 @@ public enum WorkspaceError: Error, Equatable {
 /// `renew` and `submit`, and each shows Face ID.
 @MainActor @Observable
 public final class Workspace {
-  public static let largestFile = 50 * 1024 * 1024
+  public nonisolated static let largestFile = 50 * 1024 * 1024
+  /// So long after the last touch the daemon hears that nobody is there.
+  static let idleAfter: Duration = .seconds(60)
   /// One message as it is sent, files not counted.
   public static let largestMessage = 1_000_000
   /// Room for the revision and the id of the operation.
   private static let messageMargin = 128
 
-  public let store: Store
+  public nonisolated let store: Store
+  /// The notices of the system.
+  public nonisolated let notices: any Notifier
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
@@ -45,7 +49,9 @@ public final class Workspace {
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
+  @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
+  @ObservationIgnored private var idling: Task<Void, Never>?
 
   init(
     platform: Platform, store: Store, identity: Identity, transport: any Transport,
@@ -59,6 +65,8 @@ public final class Workspace {
     vault = platform.keys
     keys = identity.keys
     links = platform.links
+    notices = platform.notifier
+    self.clock = clock
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
@@ -76,9 +84,10 @@ public final class Workspace {
   func open() async {
     let ownerState = ownerState
     let store = store
-    await engine.whenLive {
+    // The engine keeps this for its whole life, and `ownerState` keeps the engine.
+    await engine.whenLive { [weak ownerState] in
       let threads = (try? await store.threadsWithUnsentText()) ?? []
-      await ownerState.resume(threads)
+      await ownerState?.resume(threads)
     }
     let states = await engine.state
     watching = [
@@ -93,12 +102,18 @@ public final class Workspace {
       Task { [engine] in
         for await _ in await engine.daemon.transport.pathChanges { await engine.pathChanged() }
       },
+      Task { [engine] in
+        let changes = NotificationCenter.default.notifications(named: .NSSystemClockDidChange)
+        for await _ in changes.map({ _ in }) { await engine.clockChanged() }
+      },
     ]
     await engine.start()
+    await touched()
   }
 
   func close() async {
     for task in watching { task.cancel() }
+    idling?.cancel()
     await engine.stop()
     try? store.close()
   }
@@ -108,7 +123,24 @@ public final class Workspace {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
   }
-  func set(active: Bool) async { await engine.set(presence: active ? .active : .idle) }
+
+  // MARK: Presence
+
+  /// The owner touched something, or came back. Without another touch for a while they count as away.
+  func touched() async {
+    idling?.cancel()
+    idling = Task { [engine, clock] in
+      try? await clock.sleep(for: Self.idleAfter)
+      if !Task.isCancelled { await engine.set(presence: .idle) }
+    }
+    await engine.set(presence: .active)
+  }
+
+  /// The app is no longer in front.
+  func left() async {
+    idling?.cancel()
+    await engine.set(presence: .idle)
+  }
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
@@ -138,13 +170,27 @@ public final class Workspace {
     Task { await engine.flush() }
   }
 
-  /// Keeps a copy of the file, which the outbox uploads before the message that names it.
-  public func attach(_ data: Data, name: String, mediaType: String) throws -> AttachmentBlock {
+  /// Keeps a copy of the file, which the outbox uploads before the message that names it. Hashing and writing a large
+  /// one takes a while, so it happens beside the main actor.
+  @concurrent nonisolated public func attach(
+    _ data: Data, name: String, mediaType: String
+  ) async throws -> AttachmentBlock {
     guard data.count <= Self.largestFile else { throw WorkspaceError.tooLarge }
     let sha = sha256Hex(data)
     try store.keepOwnFile(data, as: sha)
     return AttachmentBlock(
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
+  }
+
+  /// The same for a file of another app, which is not read when it is too large.
+  @concurrent nonisolated public func attach(
+    contentsOf url: URL, name: String, mediaType: String
+  ) async throws -> AttachmentBlock {
+    let isOpen = url.startAccessingSecurityScopedResource()
+    defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    guard size ?? 0 <= Self.largestFile else { throw WorkspaceError.tooLarge }
+    return try await attach(Data(contentsOf: url), name: name, mediaType: mediaType)
   }
 
   public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
@@ -171,13 +217,14 @@ public final class Workspace {
 
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
-    try await engine.older(thread, before: seq)
+    guard link.isLive else { throw TransportError.hostSilent }
+    return try await engine.older(thread, before: seq)
   }
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
-  public func blob(_ sha: Sha256) async throws -> Data {
+  @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
     if let data = store.file(sha) { return data }
-    let data = try await engine.daemon.send("GET", "/blobs/\(sha)")
+    let data = try await engine.read("/blobs/\(sha)")
     guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
     try? store.keepSeenFile(data, as: sha)
     return data

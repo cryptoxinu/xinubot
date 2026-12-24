@@ -10,8 +10,12 @@ public enum OutboxState: String, Codable, Sendable {
 
 /// Something the owner did that the daemon has not taken yet.
 public struct Mutation: Codable, Sendable, Equatable {
-  public enum Kind: String, Codable, Sendable {
+  public enum Kind: String, Codable, Sendable, CaseIterable {
     case message, answer, decision, denial, cancel, seen, other
+
+    /// What ends something. It never waits behind the rest.
+    public static let urgent: Set<Kind> = [.cancel, .denial]
+    public var isUrgent: Bool { Self.urgent.contains(self) }
   }
 
   public let kind: Kind
@@ -81,8 +85,16 @@ public enum OutboxError: Error, Equatable { case full }
 
 public enum OutboxLimits {
   public static let items = 50
+  /// Stop and Deny have as much room again, which nothing else can fill, and leave before everything else.
+  public static let urgent = 50
   public static let age: Millis = 48 * 60 * 60 * 1000
 }
+
+/// The names of the kinds are the app's own.
+private func isOne(of kinds: Set<Mutation.Kind>) -> String {
+  "(kind IN (\(kinds.map { "'\($0.rawValue)'" }.sorted().joined(separator: ", "))))"
+}
+private let urgent = isOne(of: Mutation.Kind.urgent)
 
 extension Store {
   /// With `emptying` the unsent text of that thread goes in the same step, so what the owner wrote is always in one of
@@ -91,9 +103,24 @@ extension Store {
     _ mutation: Mutation, id: UUID, at now: Millis, emptying thread: ThreadId? = nil
   ) async throws {
     try await db.write { db in
+      let isUrgent = mutation.kind.isUrgent
+      if mutation.kind == .cancel {
+        // A new tap on Stop takes the place of one that got nowhere.
+        try db.execute(
+          sql: """
+            DELETE FROM outbox WHERE kind = 'cancel' AND route = ?
+              AND state IN ('held', 'refused', 'expired')
+            """, arguments: [mutation.route])
+      }
       let waiting = try Int.fetchOne(
-        db, sql: "SELECT count(*) FROM outbox WHERE state IN ('queued', 'sending', 'held')")!
-      guard waiting < OutboxLimits.items else { throw OutboxError.full }
+        db,
+        sql: """
+          SELECT count(*) FROM outbox
+          WHERE state IN ('queued', 'sending', 'held') AND \(urgent) = ?
+          """, arguments: [isUrgent])!
+      guard waiting < (isUrgent ? OutboxLimits.urgent : OutboxLimits.items) else {
+        throw OutboxError.full
+      }
       try put(mutation, id: id, at: now, db)
       if let thread { try emptyComposer(thread, db) }
     }
@@ -130,15 +157,13 @@ extension Store {
           WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
           """, arguments: [now - OutboxLimits.age, now])
       let epoch = try XinuStore.link(db).epoch
-      // The names of the kinds are the app's own.
-      let filter =
-        kinds.map { "AND kind IN (\($0.map { "'\($0.rawValue)'" }.joined(separator: ", ")))" } ?? ""
+      let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""
       guard
         let row = try Row.fetchOne(
           db,
           sql: """
             SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
-            ORDER BY n LIMIT 1
+            ORDER BY \(urgent) DESC, n LIMIT 1
             """, arguments: [epoch])
       else { return nil }
       let item = try OutboxItem(row)

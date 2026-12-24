@@ -27,7 +27,7 @@ import XinuStore
       try await workspace.store.thread(thread, limit: 1).thread != nil
     }
     await mac.turn { $0.unreachable = .hostSilent }
-    let file = try workspace.attach(
+    let file = try await workspace.attach(
       Data("canary file".utf8), name: "c.txt", mediaType: "text/plain")
     try await workspace.send([.attachment(file)], in: thread)
     try await workspace.say("canary words")

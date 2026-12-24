@@ -101,8 +101,11 @@ struct Device {
 }
 
 extension Workspace {
-  func texts(_ id: ThreadId = thread) async throws -> [String] {
-    try await store.thread(id, limit: 10_000).messages.flatMap(\.blocks).compactMap {
+  func texts(
+    _ id: ThreadId = thread, of role: MessageRecord.Role? = nil
+  ) async throws -> [String] {
+    let messages = try await store.thread(id, limit: 10_000).messages
+    return messages.filter { role == nil || $0.role == role }.flatMap(\.blocks).compactMap {
       if case .text(let block) = $0 { block.text } else { nil }
     }
   }

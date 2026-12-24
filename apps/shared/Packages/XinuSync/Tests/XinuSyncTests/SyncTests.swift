@@ -3,6 +3,7 @@ import Testing
 import XinuProtocol
 import XinuSigning
 import XinuStore
+import XinuVerify
 
 @testable import XinuSync
 
@@ -49,12 +50,6 @@ import XinuStore
     let mine = try await workspace.texts().filter { $0.hasPrefix("mine") }
     #expect(Set(mine).count == mine.count)
     await workspace.close()
-  }
-
-  private func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
-    MessageRecord(
-      id: await daemon.id("msg"), threadId: thread, role: .bot, source: .bot,
-      blocks: [.text(TextBlock(text: text))], origin: .agent, createdAt: Date().millis)
   }
 
   @Test func aCursorThatIsTooOldReadsASnapshot() async throws {
@@ -216,6 +211,94 @@ import XinuStore
     }
   }
 
+  /// Two answers about the clocks, and then no more until the clock changes or the owner asks.
+  @Test(.timeLimit(.minutes(1))) func aWrongClockIsNotAskedAgainAndAgain() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.refusalsAreSigned = false
+      $0.refusals["/sync"] = ErrorBody(
+        code: .unauthenticated, message: "", retryable: false,
+        details: ["now": .integer(Int64(Date(timeIntervalSinceNow: 300).millis))])
+      $0.cut()
+    }
+    await workspace.engine.gaveUp()
+    guard case .clock = workspace.link else {
+      Issue.record("\(workspace.link)")
+      return
+    }
+    await daemon.turn { $0.refusals = [:] }
+    await workspace.engine.clockChanged()
+    try await eventually("live again") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  /// What a screen asks for by itself goes nowhere before the host proved itself.
+  @Test func aPictureIsNotAskedOfAnImpostor() async throws {
+    let daemon = FakeDaemon()
+    let data = Data("picture".utf8)
+    await daemon.keep(data)
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.impostor = true
+      $0.cut()
+    }
+    try await eventually("it says so") { workspace.link == .notVerified }
+    let before = await daemon.seen.count
+    await #expect(throws: TransportError.hostSilent) { try await workspace.blob(sha256Hex(data)) }
+    await #expect(throws: TransportError.hostSilent) {
+      try await workspace.older(thread, before: nil)
+    }
+    #expect(await daemon.seen.count == before)
+    await daemon.turn { $0.impostor = false }
+    try await eventually("live again") { workspace.link.isLive }
+    #expect(try await workspace.blob(sha256Hex(data)) == data)
+    await workspace.close()
+  }
+
+  /// The run at work comes with the snapshot, so Stop is there when the app comes back after a long time.
+  @Test func aRunGoesOnThroughASnapshot() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await workspace.pauseSync()
+    await daemon.turn {
+      $0.run("run_old", .succeeded, in: thread)
+      $0.run("run_1", .running, in: thread)
+      $0.oldest = $0.log.last!.seq + 1
+    }
+    await daemon.add(message: await botMessage("one more", daemon))
+    await daemon.turn { $0.oldest = $0.log.last!.seq + 1 }
+    await workspace.resumeSync()
+    try await eventually("the run is here") {
+      try await workspace.store.thread(thread).run?.isActive == true
+    }
+    try await workspace.cancel(run: "run_1", in: thread)
+    try await eventually("it stops") {
+      try await workspace.store.thread(thread).run?.state == .cancelled
+    }
+    await workspace.close()
+  }
+
+  /// The line of the ledger is kept as the daemon signed it, and a restored daemon gets the same one back.
+  @Test func aDroppedDeviceStaysDroppedAfterARestore() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let other = try await Device(daemon, id: "dev_2")
+    let key = try #require(try other.vault.signers(other.keys).approval).keyId
+    try await daemon.drop("dev_2")
+    try await eventually("kept") { try await workspace.store.ledger().count == 1 }
+    let line = try #require(try await workspace.store.ledger().first)
+    #expect(line.kind == .device && line.id == "dev_2" && line.refs == [key])
+    #expect(verifySignature(try proofText(line), line.proof.sig, daemon.publicKey))
+    await daemon.restore(for: "dev_1")
+    try await eventually("told") { await daemon.ledgers == [[line]] }
+    await workspace.close()
+  }
+
   @Test func aStreamThatNobodySignedIsNotRead() async throws {
     let daemon = FakeDaemon()
     await daemon.turn { $0.signsStream = false }
@@ -310,6 +393,53 @@ import XinuStore
     #expect(try await one.store.outbox().isEmpty)
   }
 
+  /// Two texts stand against each other. One is sent, and the other stays: on the daemon, there and on offer here.
+  @Test func sendingOneTextNeverClearsTheOther() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let one = try await Device(daemon, id: "dev_1").open()
+    let two = try await Device(daemon, id: "dev_2").open()
+    await one.pauseSync()
+    await one.ownerState.type(unsent("from one"), in: thread)
+    await two.ownerState.type(unsent("from two"), in: thread)
+    try await eventually("two is stored") { await daemon.state["unsent:\(thread)"] != nil }
+    await one.resumeSync()
+    try await eventually("both are here") {
+      try await one.store.composer(thread).other?.text == "from two"
+    }
+    try await one.say("from one")
+    try await eventually("it is sent") { try await two.texts() == ["from one"] }
+    let kept = await daemon.state["unsent:\(thread)"]?.value
+    #expect(kept.flatMap { Lenient.decode($0) as UnsentText? }?.text == "from two")
+    #expect(try await two.store.composer(thread).text.text == "from two")
+    let here = try await one.store.composer(thread)
+    #expect(here.text.isEmpty && here.other?.text == "from two")
+  }
+
+  /// The daemon takes no text that names a file it does not have, so the file goes first.
+  @Test func aTextWithANewFileReachesTheOtherDevice() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let one = try await Device(daemon, id: "dev_1").open()
+    let two = try await Device(daemon, id: "dev_2").open()
+    let data = Data("notes".utf8)
+    let file = try await one.attach(data, name: "a.txt", mediaType: "text/plain")
+    let text = UnsentText(text: "with a file", ranges: [], attachments: [file])
+    await one.ownerState.type(text, in: thread)
+    try await eventually("it is there") { try await two.store.composer(thread).text == text }
+    #expect(try await two.blob(file.blob) == data)
+
+    // More files than a message may have: neither the text nor any of them goes out.
+    let more = try await one.attach(Data("more".utf8), name: "b.txt", mediaType: "text/plain")
+    let many = UnsentText(
+      text: "", ranges: [], attachments: Array(repeating: more, count: 101))
+    let before = await daemon.seen.count
+    await one.ownerState.type(many, in: thread)
+    await one.ownerState.settle(thread, useOther: false)
+    #expect(await daemon.seen.count == before)
+    #expect(try await one.store.composer(thread).text == many)
+  }
+
   @Test func aSentMessageClearsOnlyItsOwnRevision() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
@@ -328,6 +458,7 @@ import XinuStore
   @Test func aReadMarkNeverGoesBack() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
+    for n in 0..<9 { await daemon.add(message: await botMessage("old \(n)", daemon)) }
     let workspace = try await Device(daemon, id: "dev_1").open()
     await workspace.ownerState.read(thread, upTo: 9)
     await workspace.ownerState.read(thread, upTo: 4)
@@ -354,6 +485,12 @@ import XinuStore
     #expect(await lost.next() == .roster)
     #expect(await one.ownerState.get(.roster)?.rev == 7)
   }
+}
+
+func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
+  MessageRecord(
+    id: await daemon.id("msg"), threadId: thread, role: .bot, source: .bot,
+    blocks: [.text(TextBlock(text: text))], origin: .agent, createdAt: Date().millis)
 }
 
 @MainActor @Suite struct LiveWords {

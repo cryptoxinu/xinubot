@@ -83,7 +83,16 @@ import XinuStore
     }
     try await eventually("it says which side") { workspace.link == .tooOld(.app) }
     try await workspace.say("waits")
-    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    // The daemon proved itself before it said so, so Stop and Deny still go to it.
+    try await workspace.cancel(run: "run_1", in: thread)
+    try await workspace.deny("act_1", expiresAt: nil, thread: thread, card: nil)
+    try await eventually("stop and no arrive") {
+      let paths = await daemon.seen.map(\.path)
+      return paths.contains("/runs/run_1/cancel") && paths.contains("/actions/act_1/decision")
+    }
+    let message = try #require(
+      try await workspace.store.outbox().first { $0.mutation.kind == .message })
+    #expect(message.state == .queued)
     #expect(await !daemon.seen.contains { $0.path.hasSuffix("/messages") })
     await daemon.turn { $0.refusals["/stream"] = nil }
     try await eventually("sent") { try await workspace.texts().contains("waits") }
@@ -113,6 +122,23 @@ import XinuStore
       }
       #expect(await !daemon.seen.contains { $0.path == "/runs/run_1/cancel" })
     }
+    await workspace.close()
+  }
+
+  /// The Mac was updated under an open stream, and only the next message hears of it.
+  @Test func aMessageIsNotGivenUpForAnUpdate() async throws {
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.refusals["/threads"] = ErrorBody(code: .clientTooOld, message: "", retryable: false)
+      $0.refusals["/stream"] = $0.refusals["/threads"]
+    }
+    try await workspace.say("waits")
+    try await eventually("it says which side") { workspace.link == .tooOld(.app) }
+    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    await daemon.turn { $0.refusals = [:] }
+    try await eventually("sent") { try await workspace.texts() == ["waits"] }
     await workspace.close()
   }
 }

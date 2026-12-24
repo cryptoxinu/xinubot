@@ -88,9 +88,58 @@ private let hour: Millis = 3_600_000
     #expect(try await store.outbox().map(\.state) == [.accepted])
   }
 
+  /// An answer that waits for the owner after a new pairing is worth nothing once its card is closed or gone.
+  @Test(arguments: [true, false]) func aHeldAnswerEndsWithItsCard(live: Bool) async throws {
+    func card(_ state: CardState) -> CardRecord {
+      CardRecord(
+        id: "crd_1", threadId: thread, state: state, createdBy: .bot,
+        body: .text(TextCard(markdown: "Hi")))
+    }
+    try await store.replace(with: snapshot(cards: [card(.open)]))
+    try await store.enqueue(
+      Mutation(kind: .answer, route: "POST /cards/crd_1/answer", cardId: "crd_1"), id: UUID(),
+      at: 0)
+    try await store.replace(with: snapshot(epoch: 2, cards: [card(.open)]))
+    #expect(try await store.outbox().map(\.state) == [.held])
+    if live {
+      _ = try await store.apply([event(1, .cardUpdated(CardChanged(card: card(.resolved))))])
+    } else {
+      try await store.replace(with: snapshot(epoch: 2))
+    }
+    #expect(try await store.outbox().map(\.state) == [.expired])
+  }
+
+  /// A second tap on Stop is one Stop, and with the end of the run none is left.
+  @Test func stopLeavesWithItsRun() async throws {
+    let stop = Mutation(kind: .cancel, route: "POST /runs/run_1/cancel", threadId: thread)
+    for state in [OutboxState.refused, .expired] {
+      try await store.enqueue(stop, id: UUID(), at: 0)
+      try await store.settle(#require(try await store.outbox().first).id, state)
+    }
+    try await store.enqueue(stop, id: UUID(), at: 0)
+    #expect(try await store.outbox().map(\.state) == [.queued])
+    _ = try await store.apply([
+      event(1, .runState(RunStateChanged(runId: "run_1", state: .succeeded)))
+    ])
+    #expect(try await store.outbox().isEmpty)
+  }
+
   @Test func theListHasAnEnd() async throws {
     for _ in 0..<OutboxLimits.items { _ = try await add() }
     await #expect(throws: OutboxError.full) { _ = try await add() }
+  }
+
+  @Test func stopAndDenyHaveRoomOfTheirOwnAndGoFirst() async throws {
+    for _ in 0..<OutboxLimits.items { _ = try await add() }
+    let deny = try await add(.denial)
+    let stop = try await add(.cancel)
+    for id in [deny, stop] {
+      #expect(try await store.nextToSend(at: 1)?.id == id)
+      try await store.settle(id, .accepted)
+    }
+    #expect(try await store.nextToSend(at: 1)?.mutation.kind == .message)
+    for _ in 0..<OutboxLimits.items { _ = try await add(.cancel) }
+    await #expect(throws: OutboxError.full) { _ = try await add(.cancel) }
   }
 }
 
@@ -133,7 +182,47 @@ private let hour: Millis = 3_600_000
     try await store.applyState([unsentEntry("theirs", rev: 3)])
     let composer = try await store.composer(thread)
     #expect(composer.text.text == "mine" && composer.other?.text == "theirs")
-    #expect(composer.baseRev == 3 && composer.dirty)
+    // Revision 3 holds words that this text did not grow from. A message that named it would clear them.
+    #expect(composer.baseRev == 0 && composer.dirty)
+  }
+
+  @Test func sendingMineKeepsTheirsOnOffer() async throws {
+    try await store.applyState([unsentEntry("both", rev: 2)])
+    try await store.type(unsent("mine"), in: thread)
+    try await store.applyState([unsentEntry("theirs", rev: 3, stateSeq: 2)])
+    #expect(try await store.composer(thread).baseRev == 2)
+    try await store.enqueue(
+      Mutation(kind: .message, route: route), id: UUID(), at: 0, emptying: thread)
+    var composer = try await store.composer(thread)
+    #expect(composer.text.isEmpty && composer.other?.text == "theirs")
+    // What the other device writes from here on is what is offered, and what it empties is not.
+    try await store.applyState([unsentEntry("theirs, longer", rev: 4, stateSeq: 3)])
+    composer = try await store.composer(thread)
+    #expect(composer.text.isEmpty && composer.other?.text == "theirs, longer")
+    try await store.applyState([unsentEntry(nil, rev: 5, stateSeq: 4)])
+    composer = try await store.composer(thread)
+    #expect(composer.other == nil && composer.baseRev == 5)
+  }
+
+  @Test func theOwnersChoiceGoesOnTopOfBoth() async throws {
+    for useOther in [true, false] {
+      let store = try Store(.memory, of: "one")
+      try await store.type(unsent("mine"), in: thread)
+      try await store.applyState([unsentEntry("theirs", rev: 3)])
+      try await store.choose(useOther: useOther, in: thread)
+      let composer = try await store.composer(thread)
+      #expect(composer.text.text == (useOther ? "theirs" : "mine"))
+      #expect(composer.baseRev == 3 && composer.other == nil && composer.dirty == !useOther)
+    }
+  }
+
+  /// The echo of an earlier put of this device is no text of another one.
+  @Test func anEchoIsNoConflict() async throws {
+    try await store.speak(as: "dev_2", at: 0)
+    try await store.type(unsent("one two"), in: thread)
+    try await store.applyState([unsentEntry("one", rev: 4)])
+    let composer = try await store.composer(thread)
+    #expect(composer.other == nil && composer.baseRev == 4 && composer.dirty)
   }
 
   @Test func anUnchangedTextFollowsTheOtherDevice() async throws {

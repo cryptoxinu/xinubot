@@ -6,6 +6,7 @@
   import XinuProtocol
   import XinuSecurity
   import XinuStore
+  import XinuVerify
 
   @testable import XinuSync
 
@@ -33,7 +34,7 @@
       }
       try await soon("all of it is there, once and in order") {
         let waiting = try await workspace.store.outbox()
-        return try await workspace.texts(talk) == sent && waiting.isEmpty
+        return try await workspace.texts(talk, of: .owner) == sent && waiting.isEmpty
       }
       cuts.loseAnswer()
       let other = try await workspace.newThread(bot: "primary", space: "work").id
@@ -51,7 +52,7 @@
         .pair(.first, try await server.code())
       let talk = try await first.newThread(bot: "primary", space: "work").id
       let data = Data("some notes".utf8)
-      let file = try first.attach(data, name: "notes.txt", mediaType: "text/plain")
+      let file = try await first.attach(data, name: "notes.txt", mediaType: "text/plain")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
       let second = try await App(Cuts()).pair(.first, try await server.code())
@@ -64,6 +65,45 @@
       }
       await first.close()
       await second.close()
+    }
+
+    /// The real policy asks, and takes a permission only for what it offered: "for this task" names the task (rule 15).
+    @Test(arguments: [ApprovalDecision.once, .task, .always])
+    func aPermissionIsTakenAsItWasOffered(decision: ApprovalDecision) async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let talk = try await workspace.newThread(bot: "primary", space: "personal").id
+      func ask() async throws {
+        try await workspace.send([.text(TextBlock(text: "post it", inputKind: .typed))], in: talk)
+      }
+      func content() async throws -> ThreadContent { try await workspace.store.thread(talk) }
+
+      try await ask()
+      try await soon("it asks") { try await content().cards.contains { $0.kind == "approval" } }
+      let card = try #require(try await content().cards.first { $0.kind == "approval" })
+      let approval = try verify(card)
+      #expect(
+        approval.choices.contains(decision), "\(approval.rule), on the floor: \(approval.floor)")
+      try await workspace.decide(
+        approval, decision, reason: "Post it", thread: talk, card: card.id)
+      try await soon("it was done") {
+        let now = try await content()
+        let waiting = try await workspace.store.outbox()
+        return now.cards.allSatisfy { $0.state == .resolved } && waiting.isEmpty
+          && now.actions[approval.actionId] == .confirmed && now.run?.state == .succeeded
+      }
+      let first = try await content().run?.id
+
+      // The next message is another task. Only a standing permission reaches it.
+      try await ask()
+      try await soon("it is done, or it asks again") {
+        let now = try await content()
+        let open = now.cards.count { $0.kind == "approval" && $0.state == .open }
+        guard decision == .always else { return open == 1 }
+        return now.cards.count == 1 && now.run?.id != first && now.run?.state == .succeeded
+      }
+      await workspace.close()
     }
 
     @Test func aNewFaceMeansNewKeysAndTheOldDeviceEnds() async throws {
@@ -103,7 +143,7 @@
       }
       cuts.greet(as: nil)
       await workspace.retry()
-      try await soon("sent") { try await workspace.texts(talk) == ["waits"] }
+      try await soon("sent") { try await workspace.texts(talk, of: .owner) == ["waits"] }
       await workspace.close()
     }
 
@@ -234,12 +274,13 @@
     private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     private var lines: AsyncLineSequence<FileHandle.AsyncBytes>.AsyncIterator
 
-    init() throws {
+    init(asks: Bool = false) throws {
       let command = try #require(command)
       let output = Pipe()
       process.executableURL = URL(filePath: "/usr/bin/env")
       process.arguments =
         command + ["--data", folder.path, "--port", String(Int.random(in: 20_000..<60_000))]
+        + (asks ? ["--asks"] : [])
       process.standardInput = input
       process.standardOutput = output
       process.standardError = FileHandle.nullDevice
