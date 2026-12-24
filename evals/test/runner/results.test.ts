@@ -9,7 +9,7 @@ import { checkLog } from '../../src/log-check.ts';
 import { BUDGETS, type Budget, type Metric, judge } from '../../src/metrics.ts';
 import { resultsOf, runFiles, select } from '../../src/runner.ts';
 import { sayMetric, saidIn } from '../../src/say.ts';
-import { JOURNEYS, SUITES, filesOf, forgotten } from '../../src/suites.ts';
+import { type Journey, JOURNEYS, SUITES, filesOf, filesOfJourney, forgotten } from '../../src/suites.ts';
 import { type Results, changeOf, tableOf } from '../../src/table.ts';
 
 const AT = '2027-01-15T03:00:00.000Z';
@@ -135,24 +135,25 @@ test('log.check: each kind of row that says too little is found', () => {
 });
 
 test('stub.rules: a stub and a part never pass, and one is forgotten once its tools are there', () => {
-  for (const j of JOURNEYS.filter((x) => x.is === 'stub'))
-    assert.throws(() => select({ journey: j.id }), new RegExp(`owned by ${j.owner}`));
+  for (const j of JOURNEYS) {
+    const files = filesOfJourney(ROOT, j);
+    if (files.length > 0) assert.deepEqual(select({ journey: j.id }), files);
+    else assert.throws(() => select({ journey: j.id }), new RegExp(`owned by ${j.owner}`));
+  }
+  assert.ok(select({ journey: 'S10' }).length > 0);
   const ran = [
     { name: 'S10.undone: words', file: 'x/journey-s10/a.test.ts', ok: true, skipped: false, ms: 1 },
   ];
   const r = resultsOf([], ran, { commit: 'c', startedAt: AT, seed: 1, whole: false });
   assert.deepEqual(r.journeys, [{ id: 'S10', case: 'S10.undone', full: false, ok: true, ms: 1 }]);
   assert.match(tableOf(r, null, null), /\| S10 \| S10\.undone \| part \|/);
-  const s5 = JOURNEYS.filter((j) => j.id === 'S5');
-  assert.deepEqual(forgotten(new Set(['mail']), s5), []);
-  assert.deepEqual(forgotten(new Set(['slack']), s5), ['S5']);
-  assert.deepEqual(
-    forgotten(
-      new Set(['slack']),
-      s5.map((j) => ({ ...j, is: 'whole' as const })),
-    ),
-    [],
-  );
+  const s10 = JOURNEYS.filter((j) => j.id === 'S10');
+  const whole: Journey[] = s10.map((j) => ({ ...j, whole: true }));
+  const tools = new Set(['draft_message', 'mail']);
+  assert.deepEqual(forgotten(new Set(['mail']), ROOT, s10), []);
+  assert.deepEqual(forgotten(tools, ROOT, s10), ['S10'], 'a part');
+  assert.deepEqual(forgotten(tools, ROOT, whole), []);
+  assert.deepEqual(forgotten(tools, tmpdir(), whole), ['S10'], 'called whole, and it has no case');
   for (const s of Object.keys(SUITES)) assert.ok(filesOf(ROOT, s).length > 0, s);
 });
 

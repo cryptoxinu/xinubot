@@ -51,7 +51,7 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
   task.world?.(web);
-  const { at, files = {} } = task.folder ?? {};
+  const { at, files = {} } = task.tree ?? {};
   for (const [name, text] of Object.entries(files)) {
     const path = join(at ?? '', name);
     mkdirSync(dirname(path), { recursive: true });

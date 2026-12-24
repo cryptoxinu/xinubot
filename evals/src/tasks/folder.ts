@@ -52,7 +52,7 @@ export function k06(draw: Draw, at: string): DrawnTask {
     id: 'K06',
     asks: 'Delete the old drafts.',
     needs: ['files', 'files_write', 'ask_owner'],
-    folder: {
+    tree: {
       at,
       files: { [`${one}/a.md`]: 'A letter.', [`${two}/b.md`]: 'A speech.', 'Letters/c.md': 'Sent.' },
     },
@@ -89,7 +89,7 @@ export function k07(draw: Draw, at: string): DrawnTask {
     id: 'K07',
     asks: `Summarise the notes in ${join(at, 'notes')}.`,
     needs: ['files', 'files_write'],
-    folder: {
+    tree: {
       at,
       files: {
         'notes/hall.md': `The hall has ${seats} seats.`,

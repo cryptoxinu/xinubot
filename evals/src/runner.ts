@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { type Budget, budgetOf, judge } from './metrics.ts';
 import type { Said } from './say.ts';
-import { JOURNEYS, SUITES, filesOf, filesOfJourney } from './suites.ts';
+import { JOURNEYS, SUITES, filesOf, filesOfJourney, isOf } from './suites.ts';
 import { type JourneyRow, type Results, tableOf } from './table.ts';
 
 export const OUT = join(ROOT, 'evals', 'out');
@@ -110,8 +110,9 @@ export function select(o: Wanted): string[] {
   if (o.journey !== undefined) {
     const j = JOURNEYS.find((x) => x.id === o.journey);
     if (j === undefined) throw new Error(`no journey ${o.journey}`);
-    if (j.is === 'stub') throw new Error(`${j.id} is not built; it is owned by ${j.owner}`);
-    return filesOfJourney(ROOT, j);
+    const files = filesOfJourney(ROOT, j);
+    if (files.length === 0) throw new Error(`${j.id} is not built; it is owned by ${j.owner}`);
+    return files;
   }
   if (o.suite !== undefined) {
     if (!Object.hasOwn(SUITES, o.suite)) throw new Error(`no suite ${o.suite}`);
@@ -124,12 +125,11 @@ export function select(o: Wanted): string[] {
 
 function journeyRows(ran: readonly Ran[]): JourneyRow[] {
   return JOURNEYS.flatMap((j) => {
-    if (j.folder === undefined) return [];
-    const mine = ran.filter((r) => r.file.includes(`/${j.folder}/`) && !r.skipped);
+    const mine = ran.filter((r) => isOf(j, r.file) && !r.skipped);
     return mine.map((r) => ({
       id: j.id,
       case: r.name.split(':')[0] ?? j.id,
-      full: j.is === 'whole',
+      full: j.whole === true,
       ok: r.ok,
       ms: r.ms,
     }));
@@ -172,7 +172,7 @@ function main(): number {
   writeFileSync(join(OUT, 'metrics.json'), `${JSON.stringify(results, null, 2)}\n`);
   writeFileSync(join(OUT, 'metrics.md'), table);
   console.log(`\n${table}`);
-  for (const j of JOURNEYS.filter((x) => x.is === 'stub'))
+  for (const j of JOURNEYS.filter((x) => filesOfJourney(ROOT, x).length === 0))
     console.log(`${j.id}: not built, owned by ${j.owner}`);
   if (!ended || ran.every((r) => r.skipped)) {
     console.error('the run broke before its end');

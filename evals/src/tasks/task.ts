@@ -39,7 +39,7 @@ export interface DrawnTask {
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */
-  folder?: { at: string; files: Record<string, string> };
+  tree?: { at: string; files: Record<string, string> };
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
   check(o: Outcome): string[];
 }

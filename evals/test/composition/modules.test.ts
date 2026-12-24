@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import { ROOT } from '../../../tools/src/lib.ts';
+import { forgotten } from '../../src/suites.ts';
 import { wiredBy } from '../../src/world/planted.ts';
 
 /** Off in a checkout, and why: what they need is no dependency of ours. */
@@ -37,4 +39,13 @@ test('modules.real: the list that ships starts with no stand-in, every extension
     Object.keys(OFF),
   );
   for (const h of off) assert.match(h.reason ?? '', OFF[h.module] ?? /^$/);
+
+  const all = d.host.port('toolRegistry').all();
+  const tools = all.flatMap((x) => [x.name, ...Object.keys(x.operations).map((op) => `${x.name}.${op}`)]);
+  assert.ok(tools.includes('files.read'));
+  assert.deepEqual(
+    forgotten(new Set(tools), ROOT),
+    [],
+    'its tools are there, and its lane left the journey undone',
+  );
 });
