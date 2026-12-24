@@ -80,6 +80,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           deltas: () => h.optional('deltas'),
           pickModels,
           choice,
+          citations: () => h.optional('citations'),
           newId: idMaker(clock),
         }),
       );

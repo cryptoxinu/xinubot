@@ -703,6 +703,19 @@ interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Ar
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
   search(q: string, o: SearchOpts): Promise<SearchResult[]> }
+// Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
+// reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
+interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
+  source: string;                                        // never without a version; source: an origin fixed in our code
+  integrity: string }                                    // `sha256-` or `sha512-` and the digest, frozen in the action
+interface PackageFetcher {
+  // Before the card: what would come, its dependencies included. It reads the lists of the source and no package.
+  resolve(ref: PackageRef, signal: AbortSignal): Promise<ApprovedPackage[]>;
+  // After the approval: takes the packages from the action itself, never from a command or a model. Name, version and
+  // digest of each file are checked against it. One that differs fails the whole call and leaves no file behind.
+  // The job gets the files read-only and installs from them, still without a way to the source.
+  fetch(actionId: string, signal: AbortSignal): Promise<{ of: ApprovedPackage; path: string }[]>;
+}
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
 type CanSend = 'ok' | 'host_locked' | 'permission_missing' | 'unsupported' | 'reply_window' | 'out_of_scope'

@@ -1,0 +1,252 @@
+import type { Json, MessageBlock } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { BETWEEN, addressIn, ownWords } from '../policy/named-sites.ts';
+import type { AddressFacts } from '../policy/types.ts';
+import { Registry } from '../registry.ts';
+import type { BlobStore, Store } from '../store/index.ts';
+import { type StoredCall, type StoredResult, readBlob, readJson } from '../tools/stored.ts';
+
+/** An address that a source gave, and where it stood. */
+export interface Link {
+  url: string;
+  /** `owner`, `search`, the origin of a page, or a stable id as `mail:<id>`. Without white space. */
+  from: string;
+}
+/** A tool step as it was stored. */
+export interface ReadStep {
+  operation: string;
+  args: Json;
+  result: StoredResult;
+}
+export type LinksOf = (s: ReadStep) => Link[];
+
+const readers = new Registry<string, LinksOf>('reader of links');
+/**
+ * In `wire`: how the addresses in the results of a tool are found again. Code that read the source says where they
+ * stood, never the page or the model. A tool of which nobody says so gives none: what a shell prints or a file of the
+ * bot holds can be text that the model wrote itself.
+ */
+export const registerLinks = (tool: string, fn: LinksOf): void => readers.add(tool, fn);
+
+export interface AddressRecord {
+  /** What the policy must know of an address in this thread (rules 25 to 27). */
+  facts(threadId: string, url: string): Promise<AddressFacts>;
+  /** The names on X, in small letters, that the owner wrote or a source linked to in this thread. */
+  handles(threadId: string): Promise<ReadonlySet<string>>;
+}
+
+const MAX_URL = 2048;
+const MAX_STEPS = 2000;
+const MAX_MESSAGES = 1000;
+const MAX_FILE = 1_000_000;
+/** Of so many steps the links are kept in memory. What a step holds never changes. */
+const KEPT_STEPS = 5000;
+const MAX_LEVELS = 8;
+
+/** One spelling for one address: without the fragment, which no site hears of, and as `https`, as it is asked for. */
+export function plainAddress(url: string): URL | null {
+  const u = URL.parse(url);
+  if (u === null || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null;
+  if (u.protocol === 'http:') u.protocol = 'https:';
+  u.hash = '';
+  return u;
+}
+
+/** Signs that end a sentence and no address. */
+const ENDS = new Set('.,;:!?*_…');
+/** By hand, from the back: a pattern would begin anew at each of a million dots. */
+function withoutEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && ENDS.has(s[end - 1] ?? '')) end -= 1;
+  return s.slice(0, end);
+}
+/** Every address that stands in a text, as it stands there. Its time grows with the text and no faster. */
+export function addressesIn(text: string): string[] {
+  const found = text.match(/https?:\/\/[^\s<>"'`{}|\\^]+/gi) ?? [];
+  return found.flatMap((x) => {
+    // `](address)`: what follows the bracket is no part of it.
+    const bracket = x.slice(0, MAX_URL + 1).search(/[)\]]/);
+    const whole = x.length > MAX_URL ? [] : [withoutEnd(x)];
+    return [...new Set([...whole, ...(bracket < 0 ? [] : [x.slice(0, bracket)])])];
+  });
+}
+/** Places of X that are nobody's name. */
+const NO_HANDLE = new Set('i home search explore intent share hashtag settings messages login'.split(' '));
+/** Whose page or post of X this is, in small letters. */
+function handleIn(url: string): string | null {
+  const u = URL.parse(url);
+  if (u === null || !/^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(u.hostname)) return null;
+  const name = (u.pathname.split('/', 2)[1] ?? '').toLowerCase();
+  return /^\w{1,15}$/.test(name) && !NO_HANDLE.has(name) ? name : null;
+}
+
+/** The address with its part behind the site as one text, in which a model can write. */
+const tail = (u: URL): string => u.pathname + u.search;
+/** The characters of `now` that `given` does not have in the same place, from both ends. */
+export function differing(given: string, now: string): number {
+  if (given === now) return 0;
+  let start = 0;
+  while (start < Math.min(given.length, now.length) && given[start] === now[start]) start += 1;
+  let end = 0;
+  const most = Math.min(given.length, now.length) - start;
+  while (end < most && given.at(-1 - end) === now.at(-1 - end)) end += 1;
+  // To leave something out tells something too.
+  return Math.max(1, now.length - start - end);
+}
+
+const rankOf = (from: string): number => (from === 'owner' ? 0 : from === 'search' ? 1 : 2);
+
+export class StoredAddresses implements AddressRecord {
+  readonly #store: () => Store;
+  readonly #blobs: () => BlobStore;
+  readonly #kept = new Map<string, Link[]>();
+
+  constructor(o: { store: () => Store; blobs: () => BlobStore }) {
+    this.#store = o.store;
+    this.#blobs = o.blobs;
+  }
+
+  async facts(threadId: string, url: string): Promise<AddressFacts> {
+    const asked = plainAddress(url);
+    const unknown: AddressFacts = {
+      ...{ url, unchanged: false, siteGiven: false, composedLength: url.length, ownerNamed: false },
+      masked: false,
+    };
+    if (asked === null) return unknown;
+    const given = (await this.#given(threadId)).flatMap((l) => {
+      const at = plainAddress(l.url);
+      return at?.origin === asked.origin
+        ? [{ from: l.from, composed: differing(tail(at), tail(asked)) }]
+        : [];
+    });
+    // `sort` keeps the order of those that are equal, so the first source stands before a later one.
+    const [nearest] = given.sort((a, b) => a.composed - b.composed || rankOf(a.from) - rankOf(b.from));
+    if (nearest === undefined) return { ...unknown, composedLength: asked.host.length + tail(asked).length };
+    return {
+      ...{ url, unchanged: nearest.composed === 0, siteGiven: true, composedLength: nearest.composed },
+      ...{ ownerNamed: given.some((g) => g.from === 'owner'), learnedFrom: nearest.from, masked: false },
+    };
+  }
+
+  async handles(threadId: string): Promise<ReadonlySet<string>> {
+    const messages = this.#store().readTx((r) =>
+      threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id)),
+    );
+    const words = messages.filter((m) => m.own).flatMap((m) => m.blocks.flatMap(ownWords));
+    const typed = words.flatMap((w) => /^@?(\w{1,15})[.!?:…]{0,3}$/u.exec(w)?.[1]?.toLowerCase() ?? []);
+    const linked = (await this.#given(threadId)).flatMap((l) => handleIn(l.url) ?? []);
+    return new Set([...typed, ...linked]);
+  }
+
+  /** What stood in this thread since it was last emptied, and in those that gave it its task. */
+  async #given(threadId: string): Promise<Link[]> {
+    const { messages, steps } = this.#store().readTx((r) => {
+      const threads = threadsAbove(r, threadId);
+      return {
+        messages: threads.flatMap((id) => messagesIn(r, id)),
+        steps: threads.flatMap((id) => stepsIn(r, id)),
+      };
+    });
+    const said = await Promise.all(messages.map(async (m) => this.#inMessage(m)));
+    const read: Link[][] = [];
+    for (const s of steps) read.push(await this.#inStep(s));
+    return [...said, ...read].flat();
+  }
+
+  async #inMessage(m: { id: string; blocks: MessageBlock[]; own: boolean }): Promise<Link[]> {
+    const links = m.blocks.map(async (b): Promise<Link[]> => {
+      if (b.type === 'text') {
+        const text = addressesIn(b.text).map((url) => ({ url, from: `message:${m.id}` }));
+        if (!m.own) return text;
+        const words = ownWords(b);
+        const own = words.flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat());
+        const whole = new Set([...own, ...ownWhole(b.text, words)]);
+        return [...[...whole].map((url) => ({ url, from: 'owner' })), ...text];
+      }
+      return b.type === 'attachment' ? this.#inFile(b.blob, b.mediaType) : [];
+    });
+    return (await Promise.all(links)).flat();
+  }
+
+  /** A file that the owner attached. One that a bot made is no source. */
+  async #inFile(sha256: string, mediaType: string): Promise<Link[]> {
+    if (!/^(?:text\/|application\/(?:json|xml)\b)/.test(mediaType)) return [];
+    return this.#once(`file ${sha256}`, async () => {
+      const text = new TextDecoder().decode(await readBlob(this.#blobs(), sha256)).slice(0, MAX_FILE);
+      return addressesIn(text).map((url) => ({ url, from: `file:${sha256}` }));
+    });
+  }
+
+  async #inStep(s: { id: string; tool: string; blob: string }): Promise<Link[]> {
+    const linksOf = readers.get(s.tool);
+    if (linksOf === undefined) return [];
+    return this.#once(`${s.id} ${s.blob}`, async () => {
+      const { call, result } = await readJson<StoredCall>(this.#blobs(), s.blob);
+      if (result === undefined || result.isError) return [];
+      return linksOf({ operation: call.operation, args: call.args, result });
+    });
+  }
+
+  async #once(key: string, read: () => Promise<Link[]>): Promise<Link[]> {
+    const there = this.#kept.get(key);
+    if (there !== undefined) return there;
+    // What cannot be read any more has given nothing, which is the stricter answer.
+    const links = await read().catch(() => []);
+    if (this.#kept.size >= KEPT_STEPS) this.#kept.delete([...this.#kept.keys()][0] ?? '');
+    this.#kept.set(key, links);
+    return links;
+  }
+}
+
+/** An address of the owner with a bracket or a comma in it, which the words are cut at. */
+export function ownWhole(text: string, words: readonly string[]): string[] {
+  const own = new Set(words);
+  return addressesIn(text).filter((url) => own.has(url.split(BETWEEN, 1)[0] ?? ''));
+}
+
+/** This thread first, then the one whose run gave it its task. */
+function threadsAbove(r: Reader, threadId: string): string[] {
+  const all = [threadId];
+  for (let level = 0; level < MAX_LEVELS; level++) {
+    const above = r
+      .prepare(
+        `SELECT p.thread_id FROM runs c JOIN runs p ON p.id = c.parent_id
+         WHERE c.thread_id = ? ORDER BY c.id DESC LIMIT 1`,
+      )
+      .get([all.at(-1) ?? '']);
+    const id = above === undefined ? null : String(above['thread_id']);
+    if (id === null || all.includes(id)) break;
+    all.push(id);
+  }
+  return all;
+}
+
+/** A pause and a compaction go on with what there was; only a reset begins with nothing (rule 27). */
+const SINCE = `ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ? AND reason = 'reset'), 0)`;
+
+function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]; own: boolean }[] {
+  return r
+    .prepare(
+      `SELECT m.id, m.blocks, m.source, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.created_at > ${SINCE}
+       ORDER BY m.id DESC LIMIT ?`,
+    )
+    .all([id, id, MAX_MESSAGES])
+    .map((m) => ({
+      ...{ id: String(m['id']), blocks: JSON.parse(String(m['blocks'])) as MessageBlock[] },
+      // A program can write as a `cli` device, so its words are a source like any other.
+      own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli',
+    }));
+}
+function stepsIn(r: Reader, id: string): { id: string; tool: string; blob: string }[] {
+  return r
+    .prepare(
+      `SELECT s.id, s.tool, s.result_blob FROM steps s JOIN runs u ON u.id = s.run_id
+       WHERE u.thread_id = ? AND s.kind = 'tool' AND s.status = 'done' AND s.result_blob IS NOT NULL
+         AND s.started_at > ${SINCE}
+       ORDER BY s.started_at DESC, s.n DESC LIMIT ?`,
+    )
+    .all([id, id, MAX_STEPS])
+    .reverse()
+    .map((s) => ({ id: String(s['id']), tool: String(s['tool']), blob: String(s['result_blob']) }));
+}

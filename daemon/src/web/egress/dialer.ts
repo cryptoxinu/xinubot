@@ -1,0 +1,198 @@
+import { lookup } from 'node:dns/promises';
+import { type Socket, connect as connectTo, isIP } from 'node:net';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
+import type { Asker, EgressLog, OpenLine } from './log.ts';
+
+export interface DialOpts extends Asker {
+  signal?: AbortSignal;
+  /** The one address of this Mac that may be reached: a model server that the owner confirmed (rule 33). */
+  localEndpoint?: { host: string; port: number };
+}
+/** The only way out for the proxy and for fetch: it looks a name up once, checks all answers, and uses those. */
+export interface GuardedDialer {
+  connect(host: string, port: number, o: DialOpts): Promise<Socket>;
+}
+
+/** What touches the network. Tests put their own in its place; there is no switch that lets a private address pass. */
+export interface NetworkParts {
+  resolve(host: string): Promise<string[]>;
+  open(address: string, port: number): Socket;
+  own(): OwnNetwork[];
+}
+export const realNetwork: NetworkParts = {
+  resolve: async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address),
+  open: (address, port) => connectTo({ host: address, port }),
+  own: ownNetworks,
+};
+
+/** Ten seconds until the connection stands, the look-up included (rule 20). */
+const CONNECT_MS = 10_000;
+/** So long an address may take while another is left. */
+const NEXT_MS = 3_000;
+const MOST_ADDRESSES = 4;
+
+export const refusal = (reason: string): XinuError =>
+  new XinuError('policy_blocked', 'this address is not on the public internet, so it is not opened', {
+    reason,
+  });
+
+type Refuse = (reason: string, e?: XinuError) => never;
+
+export class Dialer implements GuardedDialer {
+  readonly #net: NetworkParts;
+  readonly #clock: Clock;
+  readonly #log: EgressLog;
+  readonly #open = new Set<Socket>();
+  /** Counts the pauses, so that a connection begun before one does not come up after it. */
+  #pauses = 0;
+  readonly #isPaused: () => boolean;
+
+  constructor(o: { net?: NetworkParts; clock: Clock; log: EgressLog; paused: () => boolean }) {
+    this.#net = o.net ?? realNetwork;
+    this.#clock = o.clock;
+    this.#log = o.log;
+    this.#isPaused = o.paused;
+  }
+
+  async connect(given: string, port: number, o: DialOpts): Promise<Socket> {
+    const { client, credentialId, runId, source } = o;
+    const asker: Asker = {
+      ...{ client, credentialId },
+      ...(runId === undefined ? {} : { runId }),
+      ...(source === undefined ? {} : { source }),
+    };
+    const host = hostOf(given);
+    const attempt = { ...asker, host: host ?? given, port };
+    const refuse: Refuse = (reason, e = refusal(reason)) => {
+      this.#log.refuse(attempt, reason);
+      throw e;
+    };
+    if (this.#isPaused()) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
+    if (host === null) return refuse('no_host');
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) return refuse('port');
+
+    const over = this.#deadline(o.signal);
+    const pauses = this.#pauses;
+    try {
+      const addresses = isLocalEndpoint(host, port, o)
+        ? [host === 'localhost' ? '127.0.0.1' : host]
+        : await this.#checked(host, over.signal, refuse);
+      let last: unknown;
+      for (const [i, address] of addresses.entries()) {
+        if (this.#pauses !== pauses) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
+        const line = this.#log.open({ ...attempt, address });
+        const more = i < addresses.length - 1;
+        try {
+          return this.#counted(await this.#dial(address, port, over.signal, more), line);
+        } catch (e) {
+          line.end({ bytesIn: 0, bytesOut: 0 });
+          last = e;
+          if (over.signal.aborted) break;
+        }
+      }
+      throw over.why() ?? last;
+    } finally {
+      over.end();
+    }
+  }
+
+  /** Closes every connection and stops those that are being made (rule 35). */
+  closeAll(): void {
+    this.#pauses += 1;
+    for (const s of this.#open) s.destroy();
+    this.#open.clear();
+  }
+
+  /** One refused answer refuses the name: whoever answers for it chooses which one we would take. */
+  async #checked(host: string, signal: AbortSignal, refuse: Refuse): Promise<string[]> {
+    const own = this.#net.own();
+    const named = refusedHost(host, own);
+    if (named !== null) return refuse(named);
+    if (isIP(host) !== 0) return [host];
+    const found = await until(signal, this.#net.resolve(host)).catch(() => {
+      if (signal.aborted) return refuse('timeout', late());
+      return refuse('unknown_name', unreachable('the name of the site is not known'));
+    });
+    const addresses = [...new Set(found)];
+    if (addresses.length === 0)
+      return refuse('unknown_name', unreachable('the name of the site is not known'));
+    for (const a of addresses) {
+      const reason = refusedAddress(a, own);
+      if (reason !== null) return refuse(reason);
+    }
+    return addresses.slice(0, MOST_ADDRESSES);
+  }
+
+  #dial(address: string, port: number, signal: AbortSignal, more: boolean): Promise<Socket> {
+    const { promise, resolve, reject } = Promise.withResolvers<Socket>();
+    if (signal.aborted) return Promise.reject(late());
+    const s = this.#net.open(address, port);
+    this.#open.add(s);
+    s.once('close', () => this.#open.delete(s));
+    const stop = (): void => void s.destroy(late());
+    const timer = more ? this.#clock.setTimer(NEXT_MS, stop) : null;
+    signal.addEventListener('abort', stop, { once: true });
+    const done = (): void => {
+      timer?.cancel();
+      signal.removeEventListener('abort', stop);
+      s.off('error', failed);
+      s.off('close', failed);
+    };
+    const failed = (e?: unknown): void => {
+      done();
+      // The reason of the system names an address; the code of ours does not.
+      s.on('error', () => undefined);
+      reject(e instanceof XinuError ? e : unreachable('the site does not answer'));
+    };
+    s.once('error', failed);
+    s.once('close', failed);
+    s.once('connect', () => {
+      done();
+      resolve(s);
+    });
+    return promise;
+  }
+
+  #counted(s: Socket, line: OpenLine): Socket {
+    s.once('close', () => line.end({ bytesIn: s.bytesRead, bytesOut: s.bytesWritten }));
+    return s;
+  }
+
+  #deadline(given?: AbortSignal): { signal: AbortSignal; why(): XinuError | null; end(): void } {
+    const end = new AbortController();
+    const timer = this.#clock.setTimer(CONNECT_MS, () => end.abort());
+    const signal = given === undefined ? end.signal : AbortSignal.any([given, end.signal]);
+    return {
+      signal,
+      why: () =>
+        given?.aborted === true
+          ? new XinuError('tool_failed', 'it was stopped')
+          : end.signal.aborted
+            ? late()
+            : null,
+      end: () => timer.cancel(),
+    };
+  }
+}
+
+const late = (): XinuError => new XinuError('timeout', 'the site did not answer in time');
+const unreachable = (message: string): XinuError => new XinuError('tool_failed', message);
+
+function until<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = (): void => reject(late());
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+const LOOPBACK = /^(?:localhost|::1|127(?:\.\d{1,3}){3})$/;
+/** Exactly the host and port that were confirmed, on this Mac itself, and never for a page or for Chrome. */
+function isLocalEndpoint(host: string, port: number, o: DialOpts): boolean {
+  const e = o.localEndpoint;
+  if (e === undefined || o.client === 'chrome' || o.client === 'fetch') return false;
+  return LOOPBACK.test(host) && hostOf(e.host) === host && e.port === port;
+}

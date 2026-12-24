@@ -74,7 +74,7 @@ Trial data only. No real account is connected.
 | L11 | Bots and spaces | done | | | | | | | | |
 | L40 | Model control | changes_requested | | | | | Needs L04, L05, L06, L11; terms read 2026-12-23; Part-2 wiring landed: module, resolver order, Models routes, `model_picker` card and the `model_choices` store (migration 0009); `resolve-models` honors a per-bot/everyone choice | | | Profiles per provider, one resolver, per-bot and change-for-everyone, Fixed/Balanced switching; a reached limit never switches within a vendor (R-148, `not_allowed`), choosing an account is a setting; round-A fixes landed, round-B trace pending |
 | L12 | Memory | todo | | | | | | | | |
-| L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
+| L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
