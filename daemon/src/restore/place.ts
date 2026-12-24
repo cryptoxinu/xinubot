@@ -108,12 +108,13 @@ export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
 }
 
 /**
- * A restore goes on without a file only when the owner has said so of that file. After a rollback what is here already
+ * A restore goes on without a file only when the owner has said so of that file, now or when it was lost. After a rollback what is here already
  * stays, so nothing is lost by it that the snapshot lacks.
  */
 function mayGoWithout(j: Journal, found: Found): void {
   if (j.kind === 'rollback') return;
-  const open = found.lost.filter((l) => j.without?.includes(l.plain) !== true);
+  const past = new Set([...found.letGo, ...(j.without ?? [])]);
+  const open = [...found.lost.map((l) => l.plain), ...found.lostBefore].filter((name) => !past.has(name));
   if (open.length === 0) return;
   throw new XinuError('conflict', `${open.length} files of this backup cannot be opened`, {
     reason: 'files_lost',

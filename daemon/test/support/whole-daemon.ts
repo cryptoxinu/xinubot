@@ -66,16 +66,16 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 };
 
 export interface WholeDaemon {
-  /** Its data folder, from which another one can start when this one has ended. */
-  root: string;
   host: Host;
   store: OpenedStore;
   port: number;
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
-  /** The Xinu Host that started it, with the vault that it keeps. */
+  /** The Xinu Host that started it. */
   mac: FakeHelper;
+  /** Its data folder, from which another one can start when this one has ended. */
+  root: string;
   /** The log. */
   lines: string[];
   /** A phone that is paired, and holds an approval key. With `again` it is not paired yet. */
@@ -87,6 +87,10 @@ export interface WholeDaemon {
   thread(): Promise<string>;
   /** So much time has passed at once. Timers that were set before go on as they are. */
   later(ms: number): void;
+  /** So much time has passed at once, and what waited for a moment in it is called, as the timers of a computer do. */
+  waited(ms: number): Promise<void>;
+  /** The owner, or a time server, sets the time of day. No time passes. */
+  setClock(by: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
@@ -130,6 +134,8 @@ export async function wholeDaemon(
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
+    /** How far the time of day of this Mac is wrong at the start. */
+    clockOff?: number;
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule, root: string) => DaemonModule;
@@ -157,10 +163,25 @@ export async function wholeDaemon(
   const redactor = new PatternRedactor();
   const lines: string[] = [];
   let passed = 0;
+  let off = o.clockOff ?? 0;
+  const timers = new Set<{ at: number; fire: () => void }>();
   const clock: Clock = {
-    now: () => systemClock.now() + passed,
+    now: () => systemClock.now() + passed + off,
     elapsed: () => systemClock.elapsed() + passed,
-    setTimer: (ms, fn) => systemClock.setTimer(ms, fn),
+    setTimer(ms, fn) {
+      const cancel = (): void => {
+        timers.delete(timer);
+        real.cancel();
+      };
+      const fire = (): void => {
+        cancel();
+        fn();
+      };
+      const timer = { at: clock.elapsed() + ms, fire };
+      const real = systemClock.setTimer(ms, fire);
+      timers.add(timer);
+      return { cancel };
+    },
   };
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
@@ -198,6 +219,24 @@ export async function wholeDaemon(
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
   let link!: HelperLink;
+
+  /**
+   * What the owner has set up: a key and a model for each space, the other sign-ins, and the limits. `by`: once more,
+   * after a restore.
+   */
+  const setUp = (tx: Tx, by?: Signer): void => {
+    const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
+      ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
+      ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
+    }));
+    for (const s of [...first, ...more]) {
+      const keyName = first.includes(s) ? KEY : keyOf(s.id);
+      const at = { baseUrl: server.baseUrl(s.wire), keyName };
+      putSignIn(tx, { ...s, ...at, store: () => store, clock, ...(by === undefined ? {} : { by }) });
+    }
+    for (const key of ['day', 'month'])
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() }, by);
+  };
 
   let store!: OpenedStore;
   let host!: Host;
@@ -276,21 +315,7 @@ export async function wholeDaemon(
   let process: DaemonProcess | null = null;
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
-
-  /** What the owner sets up and signs, so that a model may be asked. `by`: once more, after a restore. */
-  const signIns = (tx: Tx, by?: Signer): void => {
-    const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
-      ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
-      ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
-    }));
-    for (const s of [...first, ...more]) {
-      const at = { baseUrl: server.baseUrl(s.wire), keyName: first.includes(s) ? KEY : keyOf(s.id) };
-      putSignIn(tx, { ...s, ...at, store: () => store, clock, ...(by === undefined ? {} : { by }) });
-    }
-    for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() }, by);
-  };
-  if (o.again === undefined && o.root === undefined) store.tx((tx) => signIns(tx));
+  if (o.root === undefined && o.again === undefined) store.tx((tx) => setUp(tx));
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
@@ -317,12 +342,21 @@ export async function wholeDaemon(
     await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, mac, lines, phone, clients, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
     later: (ms) => void (passed += ms),
+    async waited(ms) {
+      passed += ms;
+      const due = [...timers].filter((x) => x.at <= clock.elapsed()).sort((a, b) => a.at - b.at);
+      for (const timer of due) {
+        if (timers.has(timer)) timer.fire();
+        await Promise.resolve();
+      }
+    },
+    setClock: (by) => void (off += by),
     stop,
     signIn: () =>
       store.tx((tx) => {
-        if (phone.approve !== null) signIns(tx, signerOf(phone.id, phone.approve));
+        if (phone.approve !== null) setUp(tx, signerOf(phone.id, phone.approve));
       }),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });

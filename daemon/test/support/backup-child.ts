@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Home } from '../../src/bots/home-repo.ts';
+import { emptyFolders } from '../../src/backup/place.ts';
 import type { Destination } from '../../src/backup/destination.ts';
 import { FolderDestination } from '../../src/backup/folder-destination.ts';
 import type { KeyBundle } from '../../src/backup/recovery-key.ts';
@@ -70,12 +71,13 @@ const runner = new BackupRunner({
   ledger: () => ({
     purges: () => lab.purges,
     head: () => lab.purges.length,
-    exchange: () => Promise.resolve(),
+    exchange: () => Promise.resolve(lab.purges.length),
   }),
   key: () => Promise.resolve(lab.key),
   superseded: () => Promise.resolve(),
 });
-runner.clear();
+// As every start does, before the database is opened.
+emptyFolders(join(dir.root, 'backup'));
 const { set } = await runner.run('nightly');
 store.close();
 process.stdout.write(`${JSON.stringify({ set, calls })}\n`);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
@@ -7,7 +7,7 @@ import { trouble } from '../../src/backup/destination.ts';
 import { STALE_MS } from '../../src/backup/retention.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { XinuError } from '../../src/errors.ts';
-import { type BackupLab, backupLab, flip } from '../support/backup-lab.ts';
+import { type BackupLab, GB, backupLab, flip } from '../support/backup-lab.ts';
 import { FakeDestination } from '../support/fake-destination.ts';
 import { DAY, HOUR, jobsOf } from '../support/jobs-lab.ts';
 
@@ -177,7 +177,7 @@ test('blob.damaged_here: a good copy at the destination is put back by itself, a
   }
   assert.deepEqual(notices(), [], 'nobody is asked, and no card tells of it alone');
   const rows = lab.audit.entries.filter((e) => e.body['did'] === 'put_back').map((e) => e.body['files']);
-  assert.deepEqual(rows, [1, 1]);
+  assert.deepEqual(rows, [[picture], [picture]]);
 
   for (const text of ['one', 'two']) {
     rmSync(join(lab.dir.blobs, String(await lab.say(text, 500))));
@@ -187,6 +187,91 @@ test('blob.damaged_here: a good copy at the destination is put back by itself, a
   const [first = '', second = ''] = words('backup_file_lost');
   assert.match(first, / 2 damaged files were put back from the backup\.$/);
   assert.ok(!second.includes('put back'), 'told once');
+});
+
+test('blob.damaged_here: the third repair, or many at once, says that the disk may be failing', async (t) => {
+  const lab = await backupLab(t);
+  const { b, notices, words } = jobsOf(lab);
+  lab.configured();
+  const picture = String(await lab.say('a photo of the harbour', 3000));
+  await lab.many(12);
+  await b.run('nightly');
+  const breaks = async (files: string[], days: number): Promise<void> => {
+    for (const f of files) rmSync(join(lab.dir.blobs, f));
+    await lab.clock.advance(days * DAY);
+    await b.run('nightly');
+    for (const f of files) assert.ok(existsSync(join(lab.dir.blobs, f)));
+  };
+  // The same file each time, however long it takes.
+  await breaks([picture], 1);
+  await breaks([picture], 100);
+  assert.deepEqual(notices(), []);
+  await breaks([picture], 100);
+  assert.deepEqual(notices(), ['disk_failing']);
+  assert.match(
+    words('disk_failing')[0] ?? '',
+    /keep going bad.*how a disk fails.*3 damaged files were put back/,
+  );
+  // Another file each time, in a short while. The count began anew.
+  const files = readdirSync(lab.dir.blobs).filter((f) => f !== picture && /^[0-9a-f]{64}$/.test(f));
+  await breaks(files.slice(0, 1), 1);
+  await breaks(files.slice(1, 2), 1);
+  assert.equal(notices().length, 1);
+  await breaks(files.slice(2, 3), 1);
+  assert.equal(notices().length, 2);
+  await breaks(files.slice(0, 10), 1);
+  assert.equal(notices().length, 3, 'ten at once are enough');
+});
+
+test('blob.damaged_here: nothing is put back where there is no room for it', async (t) => {
+  const lab = await backupLab(t);
+  const { b, notices } = jobsOf(lab);
+  lab.configured();
+  const picture = String(await lab.say('a photo of the harbour', 3000));
+  const path = join(lab.dir.blobs, picture);
+  await b.run('nightly');
+  rmSync(path);
+  // The run finds it, and the disk is full before the file is there.
+  lab.to.beforeGet = (name) => {
+    if (name.startsWith('blobs/')) throw new XinuError('disk_low', 'no room');
+  };
+  await b.run('nightly');
+  let asked = 0;
+  lab.to.beforeGet = (name) => {
+    if (name.startsWith('blobs/')) asked += 1;
+  };
+  lab.free = 1;
+  assert.equal(await b.putBack(), 0);
+  assert.deepEqual([existsSync(path), asked], [false, 0], 'it is not even fetched');
+  assert.deepEqual(notices(), []);
+  lab.free = 100 * GB;
+  assert.equal(await b.putBack(), 1);
+  assert.ok(existsSync(path));
+});
+
+test('blob.damaged_here: "the backup still has it" is taken back when it turns out that it has not', async (t) => {
+  const lab = await backupLab(t);
+  const { b, notices } = jobsOf(lab);
+  lab.configured();
+  const picture = String(await lab.say('a photo of the harbour', 3000));
+  await b.run('nightly');
+  rmSync(join(lab.dir.blobs, picture));
+  lab.to.beforeGet = (name) => {
+    if (name.startsWith('blobs/')) throw new XinuError('disk_low', 'no room');
+  };
+  for (let n = 0; n < 3; n++) {
+    await lab.clock.advance(DAY);
+    await b.run('nightly');
+  }
+  assert.deepEqual(notices(), ['backup_file_damaged']);
+  lab.to.beforeGet = null;
+  flip(await storedAt(lab, picture), -100);
+  for (let n = 0; n < 3; n++) {
+    await lab.clock.advance(DAY);
+    await b.run('nightly');
+  }
+  assert.deepEqual(notices(), ['backup_file_damaged', 'backup_file_lost']);
+  assert.equal(b.status().filesLost, 1);
 });
 
 test('blob.damaged_here: the owner is asked only when putting it back failed twice', async (t) => {

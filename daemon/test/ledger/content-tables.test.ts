@@ -13,6 +13,8 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ entities: 'name handles', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
+    // The automations (L19a) are the first to write it.
+    occurrences: 'event_blob',
     proposals: 'target diff source diff_blob change',
   },
   'the conversation and what was done in it (L12, by the calls of the store)': {
@@ -53,8 +55,6 @@ const GOES: Record<string, Record<string, string>> = {
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
   },
-  // Nothing writes this table before then.
-  'nobody yet: the automations (L19a) write it and let it go': { occurrences: 'event_blob' },
 };
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */

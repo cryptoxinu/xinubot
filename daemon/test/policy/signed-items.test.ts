@@ -259,10 +259,10 @@ test('limits.signed', async (t) => {
   await t.test('nobody else reads the table', () => {
     const src = join(import.meta.dirname, '..', '..', 'src');
     const readers = globSync('**/*.ts', { cwd: src })
-      // The list of what goes into a backup names every table and reads none.
-      .filter((f) => !f.startsWith('policy/') && f !== 'backup/set.ts')
-      // A purge looks for words to take away there, and decides nothing by an item.
-      .filter((f) => f !== 'memory/purge/rows.ts')
+      .filter((f) => !f.startsWith('policy/'))
+      // A purge looks for words to take away there, and the list of what goes into a backup names every table. Neither
+      // decides anything by an item.
+      .filter((f) => f !== 'memory/purge/rows.ts' && f !== 'backup/set.ts')
       .filter((f) => /\bpolicy_items\b/.test(readFileSync(join(src, f), 'utf8')));
     assert.deepEqual(readers, [], 'an item is read through signed-items.ts, which checks its signature');
   });

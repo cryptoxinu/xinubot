@@ -30,8 +30,8 @@ export class SystemJobs {
   }
 
   /**
-   * At a start: a row for each registered job, with its due time kept when it was missed. One later than the next time
-   * from now on was counted from a clock that ran ahead, and is counted anew.
+   * At a start, and when the clock was put back: a row for each registered job, with its due time kept when it was missed.
+   * One later than the next time from now on was counted from a clock that ran ahead, and is counted anew.
    */
   reconcile(): void {
     const e = this.#e;
@@ -66,9 +66,24 @@ export class SystemJobs {
     }
   }
 
+  /** Whether a due time is later than the next one from now on. */
+  #isAhead(): boolean {
+    const now = this.#e.clock.now();
+    return this.#e.store.readTx((r) => {
+      const zone = ownerZone(r);
+      return r
+        .prepare(
+          'SELECT schedule, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?))',
+        )
+        .all([JSON.stringify([...jobs.keys()])])
+        .some((j) => Number(j['next_due_at']) > nextDue(String(j['schedule']), now, zone));
+    });
+  }
+
   #next(): void {
     const e = this.#e;
     if (this.#running || e.stopping || this.#ready.size === 0) return;
+    if (this.#isAhead()) this.reconcile();
     const row = e.store.readTx((r) =>
       r
         .prepare(
@@ -79,7 +94,9 @@ export class SystemJobs {
         .get([JSON.stringify([...this.#ready]), e.clock.now()]),
     );
     if (row === undefined) return;
-    e.wakes.set('job', Number(row['due']), () => {
+    const due = Number(row['due']);
+    e.wakes.set('job', due, () => {
+      if (due > e.clock.now()) return this.#next();
       this.#running = true;
       void this.#run(String(row['name'])).finally(() => {
         this.#running = false;

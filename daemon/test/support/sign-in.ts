@@ -26,8 +26,8 @@ export interface SignIn {
 export const accountId = (id: string): string => `acc_${id.padStart(26, '0')}`;
 
 /**
- * A sign-in at a provider as the owner has set it up: the account, the signed entry of its space, and the prices. `by`: the
- * account is there already, and the owner signs in and signs again with this key.
+ * A sign-in at a provider as the owner has set it up: the account, the signed entry of its space, and the prices.
+ * `by`: the account is there already, and the owner signs in and signs again with this key.
  */
 export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock; by?: Signer }): string {
   const account = accountId(o.id);

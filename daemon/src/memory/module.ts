@@ -9,7 +9,6 @@ import { onNoticeAction } from '../gateway/mount.ts';
 import { mountMemory } from '../gateway/routes/memory.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import type { RevocationLedger } from '../ports.ts';
 import { registerFacts } from '../policy/index.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { Prefix } from '../prompt/types.ts';
@@ -68,8 +67,6 @@ declare module '../host.ts' {
     textVectors: TextVectors;
     /** For text that other parts hold and want found (R-173). */
     indexer: Indexer;
-    /** L34. */
-    revocationLedger: RevocationLedger;
     /** L91b. */
     finders: Finders;
   }

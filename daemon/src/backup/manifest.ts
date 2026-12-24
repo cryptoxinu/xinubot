@@ -35,6 +35,8 @@ export interface Claim {
   at: number;
   /** When a second copy of the same installation found the sets of the first and stopped (rule 34). */
   twin?: number;
+  /** The number of the newest line of the ledger that lies there. One that ends before it is an old one (rule 23). */
+  ledger?: number;
 }
 /** `kept.age`: the owner keeps this set although these purges came after it. */
 export interface Kept {
@@ -113,7 +115,7 @@ export function readClaim(text: string): Claim {
     isText(c['installId']) &&
     isCount(c['epoch']) &&
     isCount(c['at']) &&
-    (c['twin'] === undefined || isCount(c['twin']));
+    [c['twin'], c['ledger']].every((n) => n === undefined || isCount(n));
   return right ? (c as unknown as Claim) : damaged('claim');
 }
 

@@ -18,7 +18,7 @@ import { reasonOf, trouble } from '../backup/destination.ts';
 import { type BackupManifest, damaged, isNewer } from '../backup/manifest.ts';
 import type { SealedPlace, Worker } from '../backup/place.ts';
 import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
-import { blobName, inSet, readSetName } from '../backup/set.ts';
+import { blobName, inOrder, inSet, readSetName } from '../backup/set.ts';
 import type { CopyFacts } from '../backup/snapshot.ts';
 import type { Whereabouts } from '../backup/whereabouts.ts';
 import { flushFolder } from '../bots/git/objects.ts';
@@ -46,7 +46,7 @@ type Wanted = Pick<BackupManifest, 'epoch' | 'headSeq' | 'schemaVersion' | 'home
   /** Files that were lost before the set was made. */
   lost: string[];
 };
-/** What is known before anything is opened. */
+/** What is known before all of it is looked at. */
 interface Fetched extends Pick<
   Found,
   'setAt' | 'ledgerN' | 'purges' | 'keys' | 'claimEpoch' | 'ledgerCopy' | 'lost'
@@ -81,7 +81,7 @@ export async function fetchSet(o: {
   // Before anything large is fetched for nothing.
   if (m.schemaVersion > newestSchema()) isNewer();
   const { claim } = await readHolder(place);
-  const copy = await ledgerOf(place);
+  const copy = await ledgerOf(place, claim?.ledger ?? 0);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
   const { sample } = o;
   const blobs = sample === undefined ? m.blobs : sample(m.blobs);
@@ -101,7 +101,7 @@ export async function fetchSet(o: {
       damaged(f.name === 'db.age' ? 'database' : 'history of the files');
   }
   const tried: string[] = [];
-  const lost: LostFile[] = (m.lost ?? []).map((l) => ({ plain: l.plain, stored: null }));
+  const lost: LostFile[] = [];
   for (const b of blobs) {
     const to = join(parts.blobs, b.plain);
     const isHere = (await worker.do('digest', { path: to })) === b.plain;
@@ -209,9 +209,7 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   const named = new Set([...wanted.blobs, ...wanted.lost]);
   if (facts.blobs.length !== named.size || facts.blobs.some((b) => !named.has(b.sha256)))
     throw trouble('blob_missing');
-  // The owner knows of these, and has let them go.
-  const past = new Set(facts.letGo.filter((name) => wanted.lost.includes(name)));
-  const lost = f.lost.filter((l) => !past.has(l.plain));
+  const lost = [...f.lost];
   for (const sha256 of f.kept ? f.tried : []) {
     const path = join(parts.blobs, sha256);
     if ((await worker.do('digest', { path })) === sha256) continue;
@@ -220,8 +218,11 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   }
   const gone = new Set(lost.map((l) => l.plain));
   const opened = f.tried.filter((name) => !gone.has(name));
+  // What the set never had is no fault of the set. A test does not fail for it, and a restore says it all the same.
+  const before = wanted.lost;
+  const lacks = [...gone, ...before];
   const names: Whereabouts[] =
-    lost.length === 0 ? [] : await worker.do('whereabouts', { path: parts.database, files: [...gone] });
+    lacks.length === 0 ? [] : await worker.do('whereabouts', { path: parts.database, files: lacks });
   writeNew(parts.lost, JSON.stringify(names));
   rmSync(parts.home, { recursive: true, force: true });
   await worker.do('unpack', { pack: parts.pack, to: parts.home, commit: wanted.homeCommit });
@@ -229,7 +230,10 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   flushFolder(files.staging);
   const checks: Check[] = [
     ...['seal', 'database', 'audit', 'home'].map((name) => ({ name, ok: true })),
-    { name: 'blobs', ok: gone.size === 0, detail: `${opened.length} of ${named.size} opened` },
+    {
+      ...{ name: 'blobs', ok: gone.size === 0 },
+      detail: `${opened.length} of ${wanted.blobs.length} opened${before.length === 0 ? '' : `, ${before.length} lost before it was made`}`,
+    },
     f.ledgerCopy === 'ok'
       ? { name: 'ledger', ok: true }
       : { name: 'ledger', ok: false, detail: 'there is no copy of the ledger' },
@@ -237,24 +241,30 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   const { setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy } = f;
   return {
     ...{ v: 1, setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy, checks, database, lost },
+    ...{ lostBefore: before, letGo: facts.letGo.filter((name) => before.includes(name)) },
     ...{ epoch: wanted.epoch, auditHead: wanted.auditHead, homeCommit: wanted.homeCommit },
     ...{ blobs: wanted.blobs.filter((name) => !gone.has(name)), opened, kept: f.kept },
   };
 }
 
 /**
- * The ledger as it lies there; null when there is none, none that can be opened, or one that ends before what any set
- * there has known (rule 23): a folder that went back in time holds a ledger that is right in itself and lacks the end.
+ * The ledger as it lies there; null when there is none, none that can be opened, or one that ends before what the claim
+ * or any set there has known (rule 23): a folder that went back in time holds a ledger that is right in itself
+ * and lacks the end. When the newest set does not say what it has known, nobody can tell, and it counts as lacking too.
  */
-async function ledgerOf(place: SealedPlace): Promise<{ keys: string[]; text: string } | null> {
+async function ledgerOf(
+  place: SealedPlace,
+  claimed: number,
+): Promise<{ keys: string[]; text: string } | null> {
   try {
     const text = await place.getText('ledger.age');
     if (text === null) return null;
     const { keys, lines } = readCopy(text);
     const head = lines.at(-1)?.n ?? 0;
     const has = new Set(lines.flatMap((l) => (l.kind === 'purge' ? [l.tombstoneId] : [])));
-    for (const m of await manifestsAt(place))
-      if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
+    const sets = await manifestsAt(place);
+    if (sets === null || claimed > head) return null;
+    for (const m of sets) if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
     return { keys, text: text.slice(text.indexOf('\n') + 1) };
   } catch (e) {
     if (['set_damaged', 'set_forged'].includes(reasonOf(e) ?? '')) return null;
@@ -262,15 +272,19 @@ async function ledgerOf(place: SealedPlace): Promise<{ keys: string[]; text: str
   }
 }
 
-/** Every manifest there that this program can read. */
-async function manifestsAt(place: SealedPlace): Promise<BackupManifest[]> {
+/** Every manifest there that this program can read; null when it cannot read the newest. */
+async function manifestsAt(place: SealedPlace): Promise<BackupManifest[] | null> {
+  const sets = [...(await setsThere(place.to))].flatMap(([set, files]) =>
+    files.has('manifest.age') ? (readSetName(set) ?? []) : [],
+  );
+  const newest = sets.toSorted(inOrder).at(-1);
   const found: BackupManifest[] = [];
-  for (const [set, files] of await setsThere(place.to)) {
-    if (!files.has('manifest.age') || readSetName(set) === null) continue;
+  for (const { name } of sets) {
     try {
-      found.push(await manifestOf(place, set));
+      found.push(await manifestOf(place, name));
     } catch (e) {
       if (!isUnreadable(e)) throw e;
+      if (name === newest?.name) return null;
     }
   }
   return found;

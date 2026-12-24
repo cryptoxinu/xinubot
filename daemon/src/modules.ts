@@ -61,13 +61,6 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     { module: claudePlanModule() },
     { module: botsModule({ dir: o.dir }), whenPaused: true },
-    // Of the copy of a daemon that waits nothing is purged: its line in the ledger would end the way back.
-    ...(o.waits === undefined
-      ? [
-          { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
-          { module: memoryModule({ dir: o.dir }) },
-        ]
-      : []),
     { module: coreToolsModule({ folder: o.dir.root }) },
     { module: coreShellModule({ folder: o.dir.root }) },
     // A switch on the wall and its tile stay in step while the bots are paused.
@@ -82,8 +75,16 @@ export const modules = (o: {
       module: ledgerModule({ dir: o.waits === undefined ? o.dir : dataDir(o.waits.root) }),
       whenPaused: true,
     },
-    // A backup of that copy would take the place of the newest one.
-    ...(o.waits === undefined ? [{ module: backupModule({ dir: o.dir }), whenPaused: true as const }] : []),
+    // Of the copy of a daemon that waits nothing is purged, as its line in the ledger would end the way back, and a backup
+    // of it would take the place of the newest one.
+    ...(o.waits === undefined
+      ? [
+          // Behind the ledger, which knows at a start what a purge that was cut off has written there.
+          { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
+          { module: memoryModule({ dir: o.dir }) },
+          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+        ]
+      : []),
     { module: vaultModule(), whenPaused: true },
     { module: viewsModule(), whenPaused: true },
     {

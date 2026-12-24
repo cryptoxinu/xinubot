@@ -74,12 +74,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     t.append({ type: 'system.paused', payload: { by: 'restore' } });
     tellOnce(t, 'restore_report', at, at);
     // The owner has read of these before they let the restore go on without them.
-    if (f.lost.length > 0)
-      noteTold(
-        t,
-        f.lost.map((l) => l.plain),
-        at,
-      );
+    const lacks = [...f.lost.map((l) => l.plain), ...f.lostBefore];
+    noteTold(t, Object.fromEntries(lacks.map((name) => [name, 'lost' as const])), at);
   });
 }
 

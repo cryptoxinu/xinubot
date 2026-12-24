@@ -59,6 +59,13 @@ export async function claimPlace(
   return { is: 'ours', twin: claim.twin ?? null };
 }
 
+/** After the ledger there: how far it goes, in a second place. A claim that is not ours, or not to be read, stays. */
+export async function noteLedger(place: SealedPlace, installId: string, head: number): Promise<void> {
+  const { claim, stated } = await readHolder(place);
+  if (claim === null || !stated || claim.installId !== installId || claim.ledger === head) return;
+  await place.putText('claim.age', JSON.stringify({ ...claim, ledger: head } satisfies Claim));
+}
+
 /** For the first copy, which reads it at its next run. It is the last thing that a second copy writes there. */
 export async function noteTwin(
   place: SealedPlace,
@@ -69,7 +76,7 @@ export async function noteTwin(
   if (claim?.twin === undefined)
     await place.putText(
       'claim.age',
-      JSON.stringify({ ...me, at: claim?.at ?? now, twin: now } satisfies Claim),
+      JSON.stringify({ ...claim, ...me, at: claim?.at ?? now, twin: now } satisfies Claim),
     );
 }
 

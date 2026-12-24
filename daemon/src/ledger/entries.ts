@@ -1,35 +1,7 @@
 import type { Proof, ProofBody } from '@xinu/proto';
+import type { MemoryLedgerEntry } from '../ports.ts';
 
 // The lines of `ledger/revocations.jsonl`: ids, digests, key ids and times, and never a text, a reason, a name or a path.
-
-/** Of memory (L12). */
-export interface PurgeEntry {
-  v: 1;
-  kind: 'purge';
-  tombstoneId: string;
-  at: number;
-  refs: string[];
-  digests: string[];
-  gitObjects: string[];
-  keepOldSets: boolean;
-}
-export interface ForgetEntry {
-  v: 1;
-  kind: 'forget' | 'forget_undone';
-  tombstoneId: string;
-  at: number;
-  refs: string[];
-}
-/** A message that was seen deleted at its service. `digests`: of its ids, as rows get new ones. */
-export interface ServiceDeleteEntry {
-  v: 1;
-  kind: 'service_delete';
-  id: string;
-  at: number;
-  account: string;
-  digests: string[];
-}
-export type MemoryLedgerEntry = PurgeEntry | ForgetEntry | ServiceDeleteEntry;
 
 /** Trust that ended, and does not come back with an older copy of the database (SEC-172). */
 export type TrustEntry = { v: 1; at: number } & (
