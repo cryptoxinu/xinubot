@@ -20,10 +20,11 @@ import { PER_DAY, type PictureNote, type Pictures } from '../../pictures/types.t
 import type { Redactor } from '../../ports.ts';
 import { contextPolicy } from '../../runtime/provider-check.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { type Link, type ReadStep, addressesIn } from '../../web/address-record.ts';
 import { headOf } from '../cut.ts';
 import { pictureType } from '../files/kinds.ts';
 import { readEffect, readFacts, readOnce } from '../files/outside.ts';
-import { type FileParts, type Known, facts } from '../files/parts.ts';
+import { type FileParts, type Known, facts, textAt } from '../files/parts.ts';
 import { MAX_READ_BYTES } from '../files/hash.ts';
 import { isDigest } from '../files/read.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
@@ -73,8 +74,14 @@ export function lookTool(p: LookParts): Tool {
   async function look(args: LookArgs, ctx: ToolContext): Promise<ToolResult> {
     const { blob, name, known, head } = await source(p, args.file, ctx);
     const labels = asData(known.labels);
+    // Code says where it comes from, for the record of addresses.
+    const where = name.startsWith('/') ? { path: name } : known.origin === 'owner' ? { attached: true } : {};
     const answer = (value: JsonObject, isError = false): ToolResult => ({
-      ...{ content: facts(value), origin: 'untrusted', labels },
+      ...{
+        content: facts({ ...where, ...value }),
+        origin: 'untrusted',
+        labels,
+      },
       ...(isError ? { isError: true } : {}),
     });
     const isPdf = head.includes('%PDF-');
@@ -110,7 +117,10 @@ export function lookTool(p: LookParts): Tool {
     ctx: ToolContext;
   }
 
-  /** What was said of a picture is found again. An answer to one question does not take the place of a description. */
+  /**
+   * What was said of a picture is found again. An answer to one question does not take the place of a description, and
+   * it is never the text of a page: the bot has put the question, so it could have written the answer.
+   */
   function describe(
     { blob, name, labels, ctx }: Subject,
     page: number,
@@ -119,7 +129,7 @@ export function lookTool(p: LookParts): Tool {
     whole: boolean,
   ): void {
     const ref = p.rows.refer({ blob, page, labels, ...(isDigest(name) ? {} : { name }) }, ctx);
-    if (!whole && ref.description !== null) return;
+    if (!whole && (page > 0 || ref.description !== null)) return;
     const text = p.redactor().redact(said, 'store').text;
     p.rows.mark(ref.id, {
       ...{ state: ref.state === 'shown' ? 'shown' : page === 0 ? ref.state : 'described', text },
@@ -237,6 +247,15 @@ export function lookTool(p: LookParts): Tool {
       readFacts(p.files(), { path: (args as LookArgs).file, says: 'Look at this file' }, ctx),
     summary: () => 'Looking at a picture',
   };
+}
+
+/** The addresses that code has read in a picture that the owner sent or that lies outside the workspace. What a model says of one is no source. */
+export function lookLinks({ result }: ReadStep): Link[] {
+  const [first] = result.content.map((b) => (b.type === 'text' ? b.text : ''));
+  const said = JSON.parse(first ?? '{}') as JsonObject;
+  return said['note'] === true && (said['attached'] === true || said['path'] !== undefined)
+    ? addressesIn(textAt(said, 'text')).map((url) => ({ url, from: 'file' }))
+    : [];
 }
 
 /** What became of the pages, without the text of them all. */

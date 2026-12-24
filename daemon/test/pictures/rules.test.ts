@@ -25,7 +25,7 @@ const entry = (d: WholeDaemon, slug: string, model: string, more: Record<string,
 const BOARD = { text: 'MERIDIAN', coverage: 3 };
 const nowhere = (d: WholeDaemon & { pixels(): string[][] }, blob: string): void => {
   assert.ok(!d.pixels().flat().includes(copied(blob)));
-  for (const s of d.script.seen.filter((s) => s.provider === 'other'))
+  for (const s of d.script.seen.filter((s) => s.provider === 'eyes'))
     assert.doesNotMatch(saidIn(s), /MERIDIAN/);
 };
 
@@ -38,6 +38,37 @@ test('pictures.policy: a provider that may train on what it gets is never the on
   assert.deepEqual(
     d.script.seen.map((s) => s.provider),
     ['fake'],
+  );
+  assert.match(
+    saidIn(d.script.seen[0]),
+    /no model that can see pictures may get this content under the rules/,
+  );
+});
+
+test('pictures.policy: from a space that stays on this Mac no picture and none of its words leave', async (t) => {
+  // The model of the talk runs on this Mac and is blind, and the one that sees is elsewhere.
+  const d = await pictureDaemon(
+    t,
+    [
+      then((all) =>
+        calls('look', { op: 'at', file: /file ([0-9a-f]{64})/.exec(all)?.[1] ?? '', question: 'Colour?' }),
+      ),
+      answers('It has to stay here.'),
+    ],
+    { blind: true, signIns: [SEER] },
+  );
+  entry(d, 'fake', 'main', { local: true, models: [{ model: 'main', role: 'primary' }] });
+  d.store.tx((tx) =>
+    signed(tx, {
+      ...{ kind: 'thing_setting', key: 'local_only.personal', value: true, at: d.host.clock.now() },
+    }),
+  );
+  const { bytes, blob } = d.eyes.picture(BOARD);
+  await d.shows(await d.thread(), 'What is it?', { bytes, name: 'board.png' });
+  nowhere(d, blob);
+  assert.deepEqual(
+    d.script.seen.map((s) => s.provider),
+    ['fake', 'fake'],
   );
   assert.match(
     saidIn(d.script.seen[0]),

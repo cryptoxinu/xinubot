@@ -78,6 +78,8 @@ test('scan.page: one page is looked at with a question, by a model that sees', a
   await d.shows(await d.thread(), 'What is the total on page 2?', { bytes, name: 'bill.pdf' });
   assert.deepEqual(d.pixels(), [[], [copied(blob, 2)], [], []]);
   assert.match(result(d, 2), /"text":"412\.80","readBy":"eyes\/seer","note":false/);
+  // The bot has put the question, so the answer is not the text of the page for `doc`.
+  assert.equal(d.rows('SELECT description FROM picture_refs WHERE page = 2')[0]?.['description'], null);
   assert.match(result(d, 3), /the file has 2 pages|not_found|invalid_file/);
 });
 

@@ -9,6 +9,7 @@ import { XinuError } from '../../src/errors.ts';
 import { idMaker } from '../../src/ids.ts';
 import { PictureDesk } from '../../src/pictures/desk.ts';
 import { PictureRows } from '../../src/pictures/rows.ts';
+import { readScan } from '../../src/pictures/scan.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { settle } from '../support/fake-clock.ts';
 import { NO_LABELS, tempStore } from '../support/temp-store.ts';
@@ -120,4 +121,28 @@ test('pictures.takeover: a copy that is not what Xinu Host has named, or that is
   await assert.rejects(desk.make(blob), { code: 'ELOOP' });
   assert.equal(existsSync(join(s.dir.blobs, `.up-media-${'a'.repeat(64)}`)), false);
   assert.equal(rows.note(blob), null);
+});
+
+test('pictures.bounds: of a scan of 101 pages a hundred are read, and the last one is named', async (t) => {
+  const { eyes, desk, rows, put } = lab(t);
+  const bytes = Buffer.from('%PDF-1.7 a long one');
+  const words = { text: 'three words here' };
+  const blob = eyes.knows(bytes, Array<typeof words>(101).fill(words));
+  await put(bytes);
+  const told: string[] = [];
+  const done = await readScan(
+    { desk, rows },
+    {
+      ...{ blob, bare: null, signal: new AbortController().signal, left: () => 60_000 },
+      at: { threadId: 'thr_none', space: 'work', runId: 'run_none' },
+      progress: (line) => void told.push(line),
+      look: () => assert.fail('no page is empty'),
+      keep: () => assert.fail('no page is empty'),
+    },
+  );
+  assert.deepEqual([done.total, done.read.length, eyes.calls.length], [101, 100, 100]);
+  assert.deepEqual(done.unread, [
+    { pages: [101], why: 'only 100 pages of one file are read. Ask for a page by its number' },
+  ]);
+  assert.equal(told.length, 9, 'after every ten pages it says how far it is');
 });

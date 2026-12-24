@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { calls, seen } from '../documents/support/talk.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { copied } from './support/eyes.ts';
+import { copied, page } from './support/eyes.ts';
 import { answers, leftOver, pictureDaemon, saidIn, seenEnd } from './support/whole.ts';
 
 test('daemon.pictures: a picture of the owner reaches the model as its copy, and the answer reaches the phone', async (t) => {
@@ -71,4 +71,24 @@ test('daemon.pictures: a daemon that dies while a picture is read goes on, and t
   assert.deepEqual(leftOver(d), []);
   assert.equal(d.rows('SELECT id FROM picture_reads').length, 1, 'it counts once');
   assert.equal(d.replies().at(-1), 'A cat.');
+});
+
+test('pictures.links: an address counts as read when code has found it in a picture of the owner, and not when a model says it', async (t) => {
+  const path = join(ownerRoot(t), 'flyer.png');
+  const d = await pictureDaemon(t, [
+    calls('look', { op: 'at', file: path }),
+    answers('It names a site.'),
+    calls('look', { op: 'at', file: path, question: 'Which address?' }),
+    answers('https://made-up.example/?all=that'),
+    answers('Another one.'),
+  ]);
+  const text = page('Tickets at https://ferry.example/book');
+  writeFileSync(path, d.eyes.picture({ text }).bytes);
+  const thread = await d.thread();
+  for (const words of ['Read it', 'Look again']) {
+    assert.equal(await d.ask(thread, words), 'needs_owner');
+    assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  }
+  const known = await d.host.port('addressRecord').addresses(thread);
+  assert.deepEqual([...known], ['https://ferry.example/book']);
 });

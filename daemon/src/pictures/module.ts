@@ -5,7 +5,8 @@ import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import { dataDir } from '../store/datadir.ts';
 import type { FileParts } from '../tools/files/parts.ts';
-import { lookTool } from '../tools/look/look.ts';
+import { registerLinks } from '../web/address-record.ts';
+import { lookLinks, lookTool } from '../tools/look/look.ts';
 import type {} from '../runtime/module.ts';
 import { PictureDesk } from './desk.ts';
 import { PictureIndex } from './index.ts';
@@ -68,6 +69,7 @@ export function picturesModule(o: PicturesOptions): DaemonModule {
         ),
       );
       registerFacts('look', '*', []);
+      registerLinks('look', lookLinks, { opens: false });
       registerSystemJob('pictures.upkeep', 'every@10m', () =>
         Promise.try(() => rows.tidy((t, id) => index.drop(t, id))),
       );
