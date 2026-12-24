@@ -1,110 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import { sha256, writeManifest } from '../../src/host-app.ts';
-import { ROOT } from '../../src/lib.ts';
 import { scratchDir } from '../helpers.ts';
-
-const mac = { skip: process.platform !== 'darwin' && 'needs macOS' };
-const APPS = {
-  host: { name: 'Xinu Host', id: 'dev.example.xinubot.host' },
-  clientMac: { name: 'Xinu Bot', id: 'dev.example.xinubot.client' },
-};
-type Kind = keyof typeof APPS;
-const COMMIT = 'a'.repeat(40);
-
-/**
- * The real scripts in a folder of the test. No machine of a test has a Developer ID, so `codesign` and the look-up of
- * the provenance are stand-ins that answer what a file beside them says, and the apps go to a folder of the test.
- */
-function lab(t: TestContext) {
-  const root = scratchDir(t);
-  const at = (...p: string[]) => join(root, ...p);
-  for (const d of ['scripts', 'apps/mac/Config', 'Applications', 'bin'])
-    mkdirSync(at(d), { recursive: true });
-  writeFileSync(
-    at('apps/mac/Config/Identity.local.xcconfig'),
-    'XINU_TEAM = TEAM\nXINU_PREFIX = dev.example.xinubot\nXINU_REPOSITORY = example/xinubot\n',
-  );
-  const program = (name: string, text: string) => {
-    writeFileSync(at('bin', name), `#!/bin/bash\n${text}\n`);
-    chmodSync(at('bin', name), 0o755);
-  };
-  program(
-    'codesign',
-    `bad=$(cat '${at('bad')}' 2>/dev/null)
-case "$*" in
-  *notarized*) [ "$bad" != notarisation ] ;;
-  *subject.OU*) [ "$bad" != team ] ;;
-  *) [ "$bad" != signature ] ;;
-esac`,
-  );
-  program('gh', `[ "$(cat '${at('bad')}' 2>/dev/null)" != provenance ] && [[ "$*" == *${COMMIT}* ]]`);
-  // What is open on the Mac of a test is not its business.
-  program('pgrep', `[ "$(cat '${at('bad')}' 2>/dev/null)" = open ]`);
-  // An account of a test may be no administrator, and gives nothing to root.
-  program(
-    'sudo',
-    `[ "$(cat '${at('bad')}' 2>/dev/null)" != administrator ] || exit 1
-echo "$*" >> '${at('sudo.log')}'
-case "$1" in -v | */chown) exit 0 ;; esac
-exec "$@"`,
-  );
-  for (const name of ['verify-release.sh', 'install-mac.sh']) {
-    const text = readFileSync(join(ROOT, 'scripts', name), 'utf8')
-      .replace(/^CODESIGN=.*$/m, `CODESIGN='${at('bin/codesign')}'`)
-      .replace(/^GH=.*$/m, `GH='${at('bin/gh')}'`)
-      .replace(/^PGREP=.*$/m, `PGREP='${at('bin/pgrep')}'`)
-      .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
-      .replace(/^APPLICATIONS=.*$/m, `APPLICATIONS='${at('Applications')}'`);
-    writeFileSync(at('scripts', name), text);
-    chmodSync(at('scripts', name), 0o755);
-  }
-  return {
-    at,
-    bad: (check: string) => writeFileSync(at('bad'), check),
-    image(kind: Kind, o: { id?: string; version?: string } = {}): string {
-      const folder = at(`image-${kind}`);
-      const contents = join(folder, `${APPS[kind].name}.app`, 'Contents');
-      mkdirSync(contents, { recursive: true });
-      const info = {
-        CFBundleIdentifier: o.id ?? APPS[kind].id,
-        CFBundleShortVersionString: '1.2',
-        CFBundleVersion: '7',
-      };
-      writeFileSync(join(contents, 'Info.plist'), JSON.stringify(info));
-      const file = at(`${kind}.dmg`);
-      execFileSync('/usr/bin/hdiutil', ['makehybrid', '-quiet', '-hfs', '-o', file, folder]);
-      const { size } = statSync(file);
-      const entry = {
-        bundleId: APPS[kind].id,
-        version: o.version ?? '1.2',
-        build: 7,
-        commit: COMMIT,
-        sha256: sha256(file),
-        size,
-        minMacos: '27.0',
-      };
-      writeFileSync(at('release.json'), JSON.stringify({ [kind]: entry }));
-      return file;
-    },
-    run(script: string, ...args: string[]) {
-      const r = spawnSync(at('scripts', script), args, { encoding: 'utf8' });
-      return { status: r.status, text: r.stdout + r.stderr };
-    },
-  };
-}
+import { APPS, lab, mac } from './lab.ts';
 
 for (const kind of ['host', 'clientMac'] as const) {
   test(`install-check: ${APPS[kind].name} is installed only when every check passed`, mac, (t) => {
@@ -122,6 +22,9 @@ for (const kind of ['host', 'clientMac'] as const) {
     }
     l.bad('open');
     assert.match(l.run('install-mac.sh', image).text, /is open, here or under another account/);
+    // No answer about open programs is not the answer that none is open.
+    l.bad('unanswered');
+    assert.match(l.run('install-mac.sh', image).text, /not known whether .* is open/);
     l.bad('administrator');
     assert.match(l.run('install-mac.sh', image).text, /not an administrator/);
     assert.deepEqual(readdirSync(app), ['old']);
@@ -139,7 +42,7 @@ for (const kind of ['host', 'clientMac'] as const) {
     // It belongs to root before it stands at its place.
     const steps = readFileSync(l.at('sudo.log'), 'utf8').split('\n');
     const owned = steps.findIndex((s) => s.startsWith('/usr/sbin/chown -R root:wheel '));
-    const placed = steps.findIndex((s) => s.endsWith(`.new ${app}`));
+    const placed = steps.findIndex((s) => s.trimEnd().endsWith(`.new ${app}`));
     assert.ok(owned >= 0 && placed > owned, steps.join('\n'));
     assert.equal(statSync(app).mode & 0o022, 0);
   });
