@@ -1,4 +1,5 @@
 import type { Clock } from '../../src/ports.ts';
+import { quiet } from './outside.ts';
 
 /** A clock that stands still until a test moves it. */
 export class FakeClock implements Clock {
@@ -30,7 +31,10 @@ export class FakeClock implements Clock {
     return { cancel: () => void (this.#timers = this.#timers.filter((t) => t !== timer)) };
   }
 
-  /** Moves time and runs what falls due, in order. Lets promises settle before, between and after. */
+  /**
+   * Moves time and runs what falls due, in order. Lets promises settle before, between and after, and what they read from
+   * the disk: no time passes while the disk works, so a slow one brings no test into a time limit.
+   */
   async advance(ms: number): Promise<void> {
     const end = this.#elapsed + ms;
     await settle();
@@ -61,7 +65,5 @@ export class FakeClock implements Clock {
   }
 }
 
-/** Lets everything run that waits for nothing but its turn. */
-export const settle = async (): Promise<void> => {
-  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
-};
+/** Lets everything run that waits for nothing but its turn or a file. */
+export const settle = (): Promise<void> => quiet(3);
