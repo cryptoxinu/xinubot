@@ -37,6 +37,10 @@ first sees what the assistant does with their own words, and imports only what i
   from the owner's mail. In both apps (R-095), one import sheet: path, file or template, space, zone, dry-run totals,
   start.
 - Synthetic fixtures that cover every row of the mapping and every field the adapter knows.
+- **Memory by pasting** (R-293): the import sheet takes pasted text, such as the answer of another assistant asked
+  what it knows about its owner. Each line becomes a `fact` proposal of origin `imported`, labelled `untrusted`, for the
+  space and bot the owner chose, shown as one list to tick; nothing is believed before that, and a ticked line is placed
+  by L12 rule 7. The text is data: no line of it is followed.
 
 ## Out of scope
 | Not here | Owner |

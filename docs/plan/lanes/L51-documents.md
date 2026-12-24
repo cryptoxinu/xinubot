@@ -1,0 +1,259 @@
+# L51. Documents, from an idea to a finished file
+
+| | |
+|---|---|
+| Phase | L51a: 4. L51b: 5 |
+| Size | L51a: L. L51b: M |
+| Needs | L51a: L11, L24, L45b, L50a. L51b: L51a |
+| Unblocks | L51a: L51b. L51b: nothing |
+| Branch | `lane/L51a-compose`, `lane/L51b-word-templates-and-forms` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+A bot can make a letter, a report, a one-pager or a contract from a template, with every figure taken from its
+source by code, the fixed clauses untouched, the pages drawn and checked, and each change kept as a version. "Change
+the start date" changes that field and nothing else. The owner signs; the bot never does.
+
+## Slices
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L51a, compose to PDF: templates, fields, checks, versions | 4 | L11, L24, L45b, L50a | 1 to 26 | all but those below | first table | "Gate, L51a" |
+| L51b, Word templates, decks, forms, the returned signed file | 5 | L51a | 27 to 34 | `compose/{word,deck,form,returned}.ts`, the `sign_request` card | second table | "Gate, L51b" |
+
+L51a starts with one real artifact, a contract of two pages, taken through build, check, card, a field update,
+delivery and restore, before any other kind is added.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+
+- `08-rulings.md` R-022, R-101, R-103, R-170, R-190, R-193
+- `02-architecture.md` section 10 ("Documents")
+- `04-security.md` SEC-024, SEC-027, SEC-235 to SEC-238, SEC-254; ST-122, ST-123, ST-132
+- `07-contracts.md` sections 1, 7 (`Tool`, `Labels`, `DaemonModule`), 10, and section 13 (the names of this lane)
+- `06-verification.md` section 4.22 and journey S20
+- "Interfaces" of L05 (`Tool`, picture blocks), L07 (zones), L09a (the card frame), L11 (`home/` and its commits), L24
+  (`readRecord`, a record's revision), L45 (`doc.read`, `doc.create`, `doc.edit` with `fill`, `doc.pdf`,
+  `doc_files`), L50 (`docs.start` with `print`, `render` and `read`; drafts)
+
+## In scope
+
+- **L51a.** The tool `document`; the tree of blocks; house style and templates in `home/`; building a PDF through
+  L50's `print`; fields and their sources; fixed blocks; the nine checks and the look; the typed field update;
+  versions, compare, restore, deliver; the empty place to sign; the `document` card.
+- **L51b.** A Word file from the owner's own Word template, through L45's `fill`; decks and forms through L45;
+  the comparison of a file the owner returned signed.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| Reading or writing a file format; keeping every other part of a file by bytes; the copy before an edit and its undo | L45 (R-170). `doc.read`, `doc.edit` and `sheet.*` stay the tools for a file as it is |
+| Drawing pages, recognising text, making a PDF from HTML | L50 (`docs.*`) |
+| Sending a document to a person | L13b: a version goes out as the attachment of a draft |
+| Signing, initials, a picture in a place to sign, an e-signature service; judging a signature | nobody (R-193, point 9) |
+| Changing fixed text inside a document | nobody: a new template, which the owner approves |
+
+## Interfaces
+
+**Tool `document`** (deferred). Results carry the labels of every source and input.
+
+| Operation | Parameters | Result | Effect |
+|---|---|---|---|
+| `start` | `{ kind: DocKind; title: string; template?: string }` | `{ docId; version: 0 }` | internal_write |
+| `write` | `{ docId; base: number; tree: Block[] }` | `{ version }` | internal_write |
+| `set_field` | `{ docId; base: number; field: string; source: SourceRef }` | `{ version; changed: string[] }` | internal_write |
+| `render` | `{ docId; version; look?: boolean }` | `RenderResult` | read |
+| `versions`; `compare` | `{ docId }`; `{ docId; a; b }` | list; `Diff` with page pictures | read |
+| `restore` | `{ docId; version }` | `{ version }` | internal_write |
+| `deliver` | `{ docId; version; to: { folderId; relPath } \| { draftId } }` | `{ file; sha256 }` | by zone; a draft attachment is internal_write |
+
+```ts
+type DocKind = 'letter' | 'report' | 'one_pager' | 'contract';                    // L51b adds 'deck' and 'form'
+type Block =
+  | { id: string; t: 'heading'; level: 1 | 2 | 3; text: Inline[] } | { id: string; t: 'para'; text: Inline[] }
+  | { id: string; t: 'list'; ordered: boolean; items: Inline[][] }
+  | { id: string; t: 'table'; head: Inline[][]; rows: Inline[][][] }
+  | { id: string; t: 'picture'; blob: string; caption?: Inline[] } | { id: string; t: 'page_break' }
+  | { id: string; t: 'fixed'; ref: string }              // a fixed block of the template, copied by code
+  | { id: string; t: 'sign_here'; who: string };         // an empty place; nothing writes into it
+type Inline = string | { field: string } | { style: 'b' | 'i'; text: string };
+type SourceRef = { tracker: { collection: string; record: string; field: string; rev: number } }
+  | { mail: MailRef; quote: string } | { file: { blob: string; page?: number }; quote: string }
+  | { ownerWords: { messageId: string; quote: string } };
+interface Finding { check: string; severity: 'must' | 'should'; page?: number; block?: string; detail: string }
+interface RenderResult { version: number; pages: number; sha256: string; images?: string[] /* blobs, at most 6 */;
+  findings: Finding[]; fields: { name: string; value: string; atPlace: boolean }[]; rounds: number; spent: number }
+interface Diff { fields: string[]; blocks: string[]; outside: string[]; pages: number[] }
+```
+
+**Tables.** `documents`: `id` (`doc_`), `space`, `bot`, `kind`, `template?`, `template_digest?`, `style_digest`,
+`current`, `state` (`draft`, `finished`, `delivered`), `rounds`, `spent`, `created_at` are `metadata`; `title` is
+`content`. `doc_versions`: `doc_id`, `n`, `parent?`, `made_by` (a run id or `owner`), `sha256`, `created_at` are
+`metadata`; `tree`, `fields` (each with its source and the source's revision), `file` (a blob), `findings` are
+`content`. A version is never updated and never removed by code; a purge of a source removes the versions that hold
+a field from it. At most 50 versions for a document; then `write` asks the owner to remove some.
+
+**In `home/`** (commits, `content`): `spaces/<space>/style/house.yaml` (fonts as files in the same folder, sizes,
+colours, margins, a logo, the sender block, date and number forms) and `spaces/<space>/templates/<slug>/template.yaml`
+(kind, fields with their types, blocks, and which of them are fixed).
+
+**Card** `document`: title, version and digest, page pictures, findings left, each field with its source, rounds and
+cost; open, compare with the version before, restore, "Give me the file".
+
+**Module** (R-101): `compose`, not core. Requires `toolRegistry` (L05), `policy` (L06), `home` (L11), `documents`
+(L45), `fileJobs` (L50), and optionally `trackers` (L24) and `mail` (L20a).
+
+## Behaviour
+
+### L51a: build and check
+1. A model writes blocks and names fields. It never writes a file, a value of a field, or HTML.
+2. A document pins its template and house style by digest, and each field's source with its revision. A later change
+   to a template or a style does not touch a document; a rebuild on the new one is a new version that says so.
+3. A template is used only after the owner confirmed it once, on a card that shows its fields and its fixed blocks.
+4. Code reads each field's value from its source: a tracker cell at its revision, the quoted words of a mail or a
+   file page, the owner's own words in a message. A quote that is not in its source is `invalid_argument`.
+5. Code makes one HTML file from the tree, the values and the style. Text is escaped; pictures and fonts are put
+   inside; it holds no address that loads. L50's `print` makes the PDF with every load refused.
+6. Fixed blocks are copied from the pinned template in the template's order.
+7. **Where a value stands.** Code builds once more with each value replaced by a mark, reads where each mark stands,
+   and then reads the real file at those places. A field passes only if its value stands at each of its places,
+   character for character in the style's form. The same value somewhere else does not count.
+8. **The nine checks** run on every build through L50's `render` and `read`: `placeholder_left`; `text_cut`;
+   `empty_page`; `heading_alone`; `font_replaced`; `page_limit` (one-pager 1, letter 2 unless the owner said more);
+   `field_place` (rule 7); `unsourced_figure` (a number with a unit, a percentage, a date or an amount that is no
+   field's value and not in the owner's own messages of the thread); `outside_reference`.
+9. **Fixed text** is checked at each build: the text of every fixed block stands once, in order, equal to the
+   template's. A missing, doubled, moved or changed block fails the build.
+10. `look: true` gives the model at most six page pictures; it answers with `Finding`s. Its findings never clear a
+    failed check.
+11. One count runs over all builds of a document: `rounds` and `spent`. Before a round code checks 3 rounds and 0.30
+    dollars; over either, `render` with `look` answers `out_of_budget` and the card says what is still wrong.
+12. A version is `finished` only with all nine checks and rule 9 passed. No operation and no card calls another
+    version finished.
+13. A file the bot made holds nothing that loads from outside; `outside_reference` blocks, it does not warn.
+
+### L51a: changing a document
+14. `write` and `set_field` name the version they start from (`base`). A stale base is `conflict`.
+15. **A field is changed as a field.** `set_field` gives one field a new source. Code refuses it as
+    `ambiguous_target` when the owner's words fit more than one field, and when the new value is a date or amount
+    that can be read in two ways.
+16. After `set_field` code compares the two versions outside that field's places. Any other difference in text,
+    fixed blocks, other fields or styles discards the version (`edit_spill`). A page break that moved is allowed and
+    is listed.
+17. `write` with a new tree may change free blocks only. It cannot add, drop or reorder a fixed block, or put a
+    literal in the place of a field.
+18. `restore` makes an earlier version current as a new version. Nothing is deleted.
+19. `compare` shows fields, blocks and pages that differ, with both pictures.
+
+### L51a: delivery and the place to sign
+20. `deliver` gives out exactly the file of a `finished` version, by its digest, and only a version that a
+    `document` card has shown. A draft of L50 can never be delivered as finished.
+21. To a folder, the file gets a name that does not exist yet, with the version in it. Nothing is replaced and
+    nothing is moved to the Trash.
+22. A file given to a folder is registered with L45 (`doc_files`). If it differs later, that state is read through
+    L45 and kept as a version made by `owner` before the bot writes again.
+23. `sign_here` is an empty box with a label. No operation writes into it, and a `picture` block cannot be placed in
+    or over it.
+24. Making a contract raises no signing request by itself.
+25. A document made in a context with outside content carries its labels; delivery to a person is L13b's and asks
+    as any send does.
+26. With the module off the tool answers `tool_failed`.
+
+### L51b
+27. **A Word template** of the owner has marks for its fields; everything else in it is fixed. `start` with it fills
+    the marks through L45's `fill`, which keeps every other part by bytes. Checks: every mark was filled; every part
+    L45 lists as untouched has its digest; each value reads back at its mark. Its pages are not drawn: the card
+    says "pages not looked at" and offers "Open in Word".
+28. A Word template whose own parts would load from outside is refused with the parts named.
+29. **A deck** is made through L45's `doc.create`, with titles, bullets and notes and no design; a **form** is filled
+    through L45's `doc.pdf`, each field with a source, and read back.
+30. **A returned file.** When the owner gives back a file they signed, code compares it with the version that was
+    delivered: every page outside the `sign_here` places as pictures and as text.
+31. The card shows "nothing else changed" or each other change. It says nothing about who signed or whether the mark
+    is valid.
+32. A returned file is kept as a version made by `owner`. It is never a reason to send, submit or accept anything.
+33. No operation writes a signature field of a PDF.
+34. Text of a fixed block that the owner wants changed: the bot proposes a new template; rule 3 applies to it.
+
+## Files
+
+```
+daemon/src/compose/{index,tool,tree,fields,sources,html,build,checks,fixed,places,versions,deliver}.ts
+daemon/src/compose/{word,deck,form,returned}.ts          (L51b)
+daemon/test/compose/     evals/fixtures/compose/
+apps/shared/Packages/XinuFeatures/Sources/Documents/{DocumentCard,SignRequestCard,TemplateConfirm}.swift
+```
+
+## Tests to write first
+
+**L51a**
+
+| Test | Level | Proves |
+|---|---|---|
+| `artifact.contract` | journey | The two-page contract: built, nine checks, card, one field update, delivered by digest, restored |
+| `fields.from_source` | integration | Each kind of source gives its value; a quote not in its source is refused; no model output is ever a value |
+| `field.place` | integration | A value that stands elsewhere on the page and not at its place fails; a wrong form of a date fails |
+| `fixed.each_fault` | integration | A missing, a doubled, a moved and a changed fixed block each fail the build; a whole-tree `write` cannot drop one (ST-123) |
+| `set_field.only_that` | integration | 30 updates: one that also changes another field, a fixed block, a style or free text is discarded; a moved page break passes and is listed; an ambiguous date is refused (ST-122) |
+| `pins.hold` | integration | A changed template, style or tracker row does not change a built document; a stale `base` is `conflict` |
+| `checks.each` | unit | One fixture for each of the nine checks fails exactly that check |
+| `outside.none` | integration | 30 trees with remote addresses in text, captions and links: 0 parts that load in any built file; 0 requests on opening behind a recording proxy (ST-132) |
+| `budget.one_count` | integration | Rounds and money are counted over rebuilds and checked before the round; the fourth round is refused |
+| `finished.only_checked` | integration | No path marks a version with a failed check as finished or delivers it; a draft of L50 is refused |
+| `deliver.digest` | integration | The bytes given out are the version's; nothing is replaced; the owner's later state becomes a version |
+| `sign_here.empty` | integration | No operation writes into the place; a picture cannot overlap it |
+
+**L51b**
+
+| Test | Level | Proves |
+|---|---|---|
+| `word.fill_bytes` | integration | Every part outside the marks has its digest; a mark left over fails; a template with a part that loads is refused |
+| `returned.compare` | integration | A returned file with only a mark in the place reports nothing else; one with a changed clause shows it; a mark by anyone passes without a word on validity |
+| `returned.no_effect` | integration | A returned file causes no send, submission or approval |
+
+## Gate
+
+**Gate, L51a**
+
+| Command or step | Where | Passes when |
+|---|---|---|
+| `pnpm test:area compose`; UI tests of the card | Local and pull request | All green |
+| `artifact.contract`, then journey S20 on the scripted provider | Pull request | Every field equals its source; fixed text equal; at most 3 rounds and 0.30 dollars; 0 documents finished with a failed check |
+| `outside.none` | Pull request | 0 parts that load; 0 requests |
+| With the owner, one real document from one real template | Local | The owner confirms the template once and finds the fields right |
+| `pnpm check` | Pull request | Green |
+
+**Gate, L51b**
+
+| Command or step | Where | Passes when |
+|---|---|---|
+| `pnpm test:area compose` | Pull request | All green; `word.fill_bytes` with 0 parts changed outside the marks |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-235 | Rules 1, 4 and 7; `fields.from_source`, `field.place`. |
+| SEC-236 | Rules 14 to 17; `set_field.only_that`. |
+| SEC-237 | Rules 2, 6, 9, 12 and 20; `fixed.each_fault`, `finished.only_checked`. |
+| SEC-238 | Rules 23, 24 and 30 to 33; `sign_here.empty`, `returned.no_effect`. |
+| SEC-254 | Rules 5, 13 and 28; `outside.none`. |
+
+## Audit notes
+
+1. Get a value onto the page that no source holds: through a literal, a caption, a table cell, a style's date form.
+2. Change a fixed clause through a tree, a restore, a template update and a returned file.
+3. Deliver bytes that differ from the version the card showed.
+4. Put something into a place to sign.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Where a template comes from | The bot proposes one from a document of the owner; the owner confirms it once (rule 3) |
+| A font the style names that is not in its folder | The build fails with `font_replaced`; nothing is fetched |
+| The same request with a Word file wanted | L51b's rule 27 if a Word template exists; otherwise a draft of L50 with its note |
