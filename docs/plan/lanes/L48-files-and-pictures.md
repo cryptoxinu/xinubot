@@ -92,7 +92,7 @@ interface Pictures {
 
 **Helper namespace `media`**, in Xinu Host, by the system's own frameworks: `media.convert` (a blob in; JPEG out, long
 side at most 1,568 pixels, turned upright, with no location and no maker notes), `media.text` (the text the system
-recognises in a picture, with no network), `media.page` (one page of a PDF as a JPEG of that size). Each takes and
+recognises in a picture, with no network, and whether the careful reader has read it), `media.page` (one page of a PDF as a JPEG of that size). Each takes and
 gives blobs, never paths.
 
 **Tables** (entry 517). `blob_notes`: what the bytes say, once for each picture, page and version of the copy.
@@ -137,7 +137,7 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 | 14 | **The model copy.** A model never gets an original, also under load. Code makes, once for a picture, a JPEG with the long side at most 1,568 pixels, upright, with no location, through `media.convert`. Before any allocation it checks: at most 50 megapixels, the first frame of a moving picture, 200 MB decoded for a message. A request carries at most the pictures the catalogue allows for that model, 5 where it says nothing. |
 | 15 | **One request gives the answer and the note.** Code reads the words first, and a picture whose words answer for it goes to no model; one that shows a secret never does (entry 516). When the bot's model has `images` and the space allows that provider for these labels, the turn's first request carries the model copy, and no other request does. The note is the text read on the host plus what that reply said about the picture; no second request is made. A Send with more pictures than one request may carry goes in order, in requests of that size, each with the owner's question and each picture in exactly one of them; the last one answers, with the notes of the earlier ones as text. When the bot's model cannot see, code sends the copy once, with the owner's question, to the cheapest allowed model that can; its answer is the note, the bot's model gets it as text, and the reply says "read by {model}". |
 | 16 | **None allowed.** Every path obeys the space's provider rules, the description too: a space that is not public needs a provider with a signed no-training entry, and a space set to "this Mac only" sends no picture anywhere. Then the bot works from the text read on the host, or stops with `missing`: `refused`, `provider`, and says which rule stands in the way. |
-| 17 | **The note, made once.** One note for a picture, a page and a version of the copy. Two requests for the same one wait for one job. The text passes the same masking of codes and card numbers as mail before it is stored. A retry and a `look` are charged and shown as such. |
+| 17 | **The note, made once.** One note for a picture, a page and a version of the copy. Two requests for the same one wait for one job. The text passes the same masking of codes and card numbers as mail before it is stored. A retry and a `look` are charged, count for the day and are shown as such. Only what the careful reader of the system has read is a note; after the quick one alone the picture is "not read yet", no copy is made, and it is read again. |
 | 18 | **Pixels go out once.** The history holds a picture as a text line from the start. The pixels ride only on the first model request after it arrived; from the next request of the same run on, and in every later turn and session, that place holds the note. So tool steps do not send it again, any model can go on, and a new session opens without it. |
 | 19 | **Look again.** `look.at` sends the model copy with a question to a model that can see, by rule 15, and returns text. It is how a bot reads a detail the note lacks, a picture from mail or a download, and a page of a scanned PDF (`media.page`). |
 | 20 | **Found again.** The note is given to L12's `Indexer` as one entry of kind `document`, with the picture's labels, space, date and thread. "The photo of the whiteboard with the roadmap" finds it months later, and the bot sends the `file` card again. Never in automatic recall (R-173). |
@@ -150,8 +150,8 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 |---|---|
 | 23 | **Reserved before sending.** A picture's tokens are reserved by the catalogue's rule for that model, and by L04's fixed 5,000 where it has none. |
 | 24 | **What it costs.** With the model copy, one picture is about 2,400 tokens in. The note is that plus about 200 tokens out on the cheapest seeing model. The usage screen shows pictures as their own line. |
-| 25 | **A day's bound.** At most 40 model reads of pictures in a day for a space by default. Over that a picture keeps its text only, and the answer names what was not read. |
-| 26 | **The host's load.** `media.text` and `media.convert` run one at a time and wait while the host reports load above L03's admission mark, up to 30 seconds. After that the bot says the picture is not read yet and reads it when the host allows. |
+| 25 | **A day's bound.** At most 40 model reads of pictures in a day for a space by default, each sending counted. Over that a picture keeps its text only, and the answer names what was not read. |
+| 26 | **The host's load.** `media.text` and `media.convert` run one at a time and wait while the host reports load above L03's admission mark, up to 30 seconds. After that the bot says the picture is not read yet and reads it when the host allows. The steps that open a file from outside run in a sandbox; the recogniser cannot, and gets only the JPEG that was drawn there (entry 515). |
 
 ### What is not read (L48b)
 
@@ -159,7 +159,7 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 |---|---|
 | 27 | **Said plainly.** A file no tool can read is named to the model with its kind and size and "not read" (L07 rule 29), and the bot tells the owner rather than guessing from the name. |
 | 28 | **Video and sound.** Stored and shown as files with their length. No model gets them. The bot says that it cannot watch or listen yet, and offers what it can do: a still the owner picks, or the text the owner dictates. |
-| 29 | **Purge.** `blob_notes`, the model copies and the entries are purge places; purging a picture removes all three. |
+| 29 | **Purge.** `blob_notes`, the model copies and the entries are purge places; purging a picture removes all three, in the space of the message that brought it, once no other message there has it. |
 
 ## Tasks this lane brings
 

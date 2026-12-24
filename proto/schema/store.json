@@ -954,6 +954,8 @@
         "hides": { "type": "json", "mark": "metadata" },
         "confidence": { "type": "integer", "mark": "metadata" },
         "coverage": { "type": "integer", "mark": "metadata" },
+        "careful": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "judged_by": { "type": "text", "mark": "metadata" },
         "fault": {
           "type": "text",
           "optional": true,
@@ -994,6 +996,7 @@
         "blob": { "type": "text", "mark": "metadata" },
         "page": { "type": "integer", "mark": "metadata" },
         "kind": { "type": "text", "values": ["turn", "reader", "look"], "mark": "metadata" },
+        "sent": { "type": "integer", "values": [0, 1], "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
