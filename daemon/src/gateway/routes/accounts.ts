@@ -12,7 +12,8 @@ import type {
   RouteId,
   SignInAnswer,
 } from '@xinu/proto';
-import type { By, FinishRequest } from '../../connections/flow.ts';
+import type { By } from '../../connections/attempt.ts';
+import type { FinishRequest } from '../../connections/flow.ts';
 import type { Connections } from '../../connections/service.ts';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
