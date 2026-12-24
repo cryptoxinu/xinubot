@@ -361,6 +361,35 @@
         "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
       }
     },
+    "OwnerHouseRemove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_remove" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerHouseNoHeat": {
+      "description": "What the thing runs does not heat, so it goes on without a signature again. name is what the owner read: the daemon refuses it when the thing has another name by then.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_no_heat" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerResume": {
       "type": "object",
       "additionalProperties": false,
@@ -613,6 +642,8 @@
         { "$ref": "#/$defs/OwnerResolve" },
         { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerDevice" },
+        { "$ref": "#/$defs/OwnerHouseRemove" },
+        { "$ref": "#/$defs/OwnerHouseNoHeat" },
         { "$ref": "#/$defs/OwnerVaultSetup" },
         { "$ref": "#/$defs/OwnerVaultChoice" },
         { "$ref": "#/$defs/OwnerVaultDevice" },

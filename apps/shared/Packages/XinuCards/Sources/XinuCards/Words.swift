@@ -24,6 +24,7 @@ public enum Words {
     case .grantRenewal: "Renewal"
     case .notice: "Notice"
     case .modelPicker: "Model"
+    case .house: "House"
     case .view: "Overview"
     case .secretForm: "For the vault"
     case .unknown:

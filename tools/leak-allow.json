@@ -197,16 +197,34 @@
     "rule": "phone",
     "path": "daemon/test/web/query-check.test.ts",
     "reason": "Two invented numbers outside the ranges kept for fiction, replaced since",
-    "commits": [
-      "34ab49546bcce1c5c5e39d896d0f1279c719f457"
-    ]
+    "commits": ["34ab49546bcce1c5c5e39d896d0f1279c719f457"]
   },
   {
     "rule": "private-host",
     "path": "daemon/src/tools/web/fetch-tool.ts",
     "reason": "The name of a field in code, `o` with `local`, renamed since",
-    "commits": [
-      "74add993de6777bf96a1322bebbf2996285c956e"
-    ]
+    "commits": ["74add993de6777bf96a1322bebbf2996285c956e"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/src/house/local/address.ts",
+    "reason": "An invented range in a comment, to show the notation, reworded since",
+    "commits": ["e3ca332b54ecbd901bf5d664bbdf8f5b3ba2f10c"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/house/dialer.test.ts",
+    "reason": "Invented addresses of a home network and of others, which the house must reach or refuse; nothing is sent to one"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/house/dialer.test.ts",
+    "reason": "An invented name of a lamp, which the house must refuse to look up"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/house/find.test.ts",
+    "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, put together from parts since",
+    "commits": ["3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"]
   }
 ]
