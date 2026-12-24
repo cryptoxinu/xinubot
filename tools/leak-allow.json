@@ -208,5 +208,15 @@
     "commits": [
       "74add993de6777bf96a1322bebbf2996285c956e"
     ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/mcp/remote.test.ts",
+    "reason": "Addresses that every private network has, which no connector may reach"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/connectors/more.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
   }
 ]
