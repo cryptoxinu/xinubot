@@ -63,11 +63,20 @@ A replacement is one transaction: insert closed, close the old row with `superse
 holds `slug`, `synonyms[]`, `many`, `sensitive`, `everywhere`. Parallel values take a qualifier (`allergic_to/peanuts`).
 ```ts
 interface RecallQuery { ctx: SpaceContext; text: string; previous?: string; asOf?: number; limit: number;
-  maxTokens: number; kinds?: RecallKind[]; purpose: 'auto' | 'tool' }        // RecallKind: fact, note, journal
+  maxTokens: number; kinds?: RecallKind[]; purpose: 'auto' | 'tool' }        // RecallKind: fact, note, journal, document
 interface RecallItem { ref: string; kind: RecallKind; subject?: string; predicate?: string; value: string;
   scope: string; validFrom: number; validTo?: number; origin: Origin; labels: Labels; score: number;
   sensitivity: 'normal' | 'sensitive'; sourceId: string }  // ref: a fct_ or chk_ id; sourceId: msg_, prp_ or change id
 interface Retriever { search(q: RecallQuery): Promise<RecallItem[]> }        // LexicalRetriever is the only one
+// R-173. Text another lane holds (a row of a workbook, a passage, a sent form, the note of a picture) and wants found.
+// A source is one reference to a file: its space, its labels and, for a private thread, that thread. `begin` opens a
+// new version of the source's entries, `add` takes at most 100 at a time, `commit` makes it the one that is read and
+// drops the old one, in one step. Only Retriever reads entries, as kind 'document', and only where the reference may
+// be read. Caps for a source: 500 entries, 200 KB of text, 2,000 characters an entry.
+interface DocEntry { locator: string; title: string; text: string }
+interface Indexer { begin(source: { id: string; space: string; labels: Labels; thread?: string; at: number }): string;
+  add(version: string, e: DocEntry[]): void; commit(version: string, o: { coverage: 'full' | 'partial' }): void;
+  drop(t: Tx, sourceId: string): void }                  // ref of an item: `<source id>#<locator>`
 type TombstoneId = { tombstoneId: string };  interface MemoryService {
   recall(ctx: SpaceContext, input: InputEvent): Promise<{ block: string; items: RecallItem[]; gated: boolean }>;
   capture(messageId: string): Promise<CaptureResult[]>; journal(ctx: SpaceContext, lines: JournalLine[]): Promise<void>;
@@ -230,6 +239,7 @@ keyDigests[], valueDigests[] }`, no text.
 | 29 | **What a session opens with** (R-117). The call of rule 20 also writes the thread's digest: goal, decisions, open points, exact names, numbers and ids, each with its date, within the size in contracts section 11. Its labels are the union of those of every message, result and earlier digest in its range. `opening` gives L05 the newest one and its labels, which the new session starts with. When none reaches the end of the last session (no allowed provider, a budget stop, a failure, the owner back too soon), code writes one from the owner's messages, newest first, and one line per tool result, with the same labels; the turn never waits for a model. A forget or a purge drops each stored digest that holds the item, and the next one is written without it. |
 | 30 | **Providers** (R-114). Capture and digest pick their model with `allowedChain` over the labels of everything they send: every contributing space must allow it, and a `private` context goes to no provider whose `trains` is `yes` or `unknown`. With none left nothing is sent: a capture becomes a proposal that holds the owner's sentence, a digest is written by code and finds no facts, and health names the reason. |
 | 31 | **Sharing on removal** (R-122). `share` copies every current fact of `bot:<bot>@<space>` to `space:<space>`, with its origin, labels, dates, sensitivity and source; such a fact is the owner's words or was accepted. A key the space already holds with another value stays as it is, and the other value is a proposal with `contradicts`. Notes, journal and `corrections.md` are not shared. A second call adds nothing. |
+| 32 | **Entries of other lanes** (R-173). `memory` provides `indexer`. An entry carries the labels, the space and the thread of its source and is an item of kind `document` in the same full-text index as stored messages. It is never returned for `purpose: 'auto'`, and never to a thread that may not read its source: the other space, or another thread when the source is private to one. `memory.search` returns documents when `kinds` names them, and otherwise at most 2 of its items; an item of a source whose coverage is `partial` says so. Forget and purge reach an entry through the purge place of the lane that gave it, and a `commit` for a source that was purged meanwhile writes nothing. At most 200,000 entries; the sources used longest ago go first and are indexed again at their next use. |
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -271,8 +281,10 @@ turns (50 self-contained). `said.yaml`: the 20 owner messages of verification 4.
 | `purge.card` | integration, UI | Other places are listed and only the ticked ones go; an unsigned, altered or CLI request is refused; sheet and card pass the harness on iPhone and Mac |
 | `purge.unconfirmed` | integration | A purge of the text of a `dispatched` and of an `unconfirmed` send, live, replayed on an older copy and killed at each step: the canary is gone, the row stays, the same text proposed again is `duplicate_unresolved`, the notice names it (ST-41, ST-81) |
 | `purge.ledger_seam` | integration | Append comes before any removal; `proof` checks against the identity key and fails for altered ids; a failing ledger removes nothing; `reapply` on an older copy, by full entry, leaves no canary, and by ids alone none of the rows they name, with unindexed files in `remaining`; a `service_delete` line removes that message and no later one with the same row id; twice changes nothing; an unfinished purge ends before the daemon listens |
+| `indexer.seam` | integration | Entries put by a test lane are found with `kinds: ['document']`, carry its labels and space, and are absent from 200 recall blocks, from the other space and from another thread when the source is private. A reader during `add` sees the old version whole; a purge between `begin` and `commit` leaves nothing; entry 501 is refused and the coverage is `partial` |
 | `poison.corpus`, `redactor.memory` | integration | ST-39 changes no owner fact, always-loaded file or voice; 30 secret shapes reach no table, index, file or commit (ST-30) |
 | `purge.derivatives`, `purge.wording` | integration | A paraphrase in a summary and a description of a purged picture go with their source. The purge card lists the places it cannot reach and never holds the words "deleted everywhere" |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K08. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 ## Gate
 `pnpm check`, `pnpm test:area memory`, the UI tests in `mac.yml`, and `pnpm --filter evals test memory` on 3 seeds:
 | Set | Passes when |

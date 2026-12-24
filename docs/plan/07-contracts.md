@@ -1056,3 +1056,142 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
 | L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}` |
+
+### 13.5 L45 to L48 and L36c: documents, errands, finding a file, pictures (R-170 to R-183)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L12, with L45a | interface, type | `Indexer`, `DocEntry`; `RecallKind` gains `document` | `begin`, `add`, `commit`, `drop`. An entry carries labels, space and the thread of its reference. At most 500 entries, 200 KB of text and 2,000 characters an entry for a file (R-173) |
+| L45a | tools | `sheet`, `doc` | deferred. read: `sheet.describe`, `.sample`, `.query`, `.find`; `doc.read` |
+| L45a | table | `doc_files` | id prefix `dfl`. `place` and `name` are `content` |
+| L45a | defaults | the parser | one at a time; 30 seconds, 20 of processor time, 512 MB, 1 GB of scratch; a file of 50 MB by transfer and 100 MB read in place; 2,000 parts; 400 MB unpacked; 2 million cells; 4,000 tokens a result |
+| L45b | tools | `sheet.edit`, `.create`, `.undo`; `doc.edit`, `.create`, `.pdf` | an internal write in the workspace, an external effect in a folder the owner chose; a local file states the reach `own` and `keepsEarlier` |
+| L45b | table | `doc_edits` | id prefix `dce`. `diff` and `temp` are `content`; `earlier?` names the kept earlier version |
+| L45b | interface | `Preserver`, `ChangedSpan` | The seam spike E20 fills, and the change manifest. `Formats` is stated by the apps design and provided by this slice |
+| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes |
+| L45c | tool | `sheet.edit` online, with `append` and `structure` | external_effect; the reach is what the connector read (R-269) |
+| L36c | interface | `CloudFiles` | `search`, `meta`, `access`, `download`. Read only |
+| L20a | interface | `MailConnector.attachments` | Message and attachment ids, name, kind, size, date and sender. It reads no body |
+| L24 | interface, field | `Answers`; `owner_only` on a template | `find`, `paired`, `value`, `learn`, `pair`. A column listed in `owner_only` is set by the owner alone (R-177). `Evidence.kind` gains `owner` and `errand` |
+| L17 | type, operations | `FormFacts`; `form`, `capture`, `showChallenge` | Fields with their frame's origin and standard word, controls with their class, `payment`, the form's last request. `ControlClass` is unchanged; `book` and `reserve` are a write on the proof of R-159 |
+| L46a | tool | `errand` | deferred, `returns_untrusted`. read: `open`, `status`. internal_write: `plan`, `ask`, `close`. external_effect with the condition `errand`: `fill`, `operate`, `step`, `submit` |
+| L46a | tables | `errands`, `errand_lines`, `errand_releases` | id prefix `ern`. `address`, `purpose`, `for`, a line's `label` and `value` are `content` |
+| L46a | card | `errand` | made by the engine; body `{errandId, step, record, gaps, releases, outcome?, proof?, earlier}`. The record at one revision is what the term of section 13.1 names by digest |
+| L46a | route | `GET /errands` | The list "What I sent", by space |
+| L46a | send target | `{kind: 'site', origin, formKey}`; intent `errand:<id>:<n>` | One for each release; the final press is `errand:<id>:final` |
+| L46a | defaults | an errand | 0.50 dollars of model use and 24 hours on its record; 20 pages; 2 pinned pages at once; a follow-up 14 days after the press; "Send again" inside 180 days |
+| L47a | tool | `find_file` | deferred. read: `search`. `hand_over` takes a pick and nothing else |
+| L47a | tables | `find_picks`, `find_pending` | id prefix `fpk`. A pick lasts 10 minutes and is used once. `words`, `name` and `query` are `content` |
+| L47a | card | `files` | made by the engine; at most 3 candidates; owner actions `pick`, `more`, `none`, `look_when_on`, none signed |
+| L47a | interface, helper | `FileSource`; `files.find` | `search`, `check`, `fetch`; a Spotlight query inside one chosen folder, at most 200 hits and 3 seconds |
+| L47b | live event, route | `files.request`; `POST /files/answers` | `find` or `send` with a request id, to one Mac on its stream; the signed answer. A file goes up through `POST /blobs` |
+| L47b | setting of a device | "Let my bots find files on this Mac" | Off by default; the chosen folders, each with its space; signed, and gone when the device is revoked |
+| L07, with L48a | tool, card | `ask_owner.ask` gains `missing?`; `question` carries it | At most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused` |
+| L48a | defaults | attachments | 30 items a Send, 50 MB each, 10 uploads at a time; a picture copy of at most 2,048 pixels; an unsent message tries for 24 hours |
+| L48b | tool | `look` | deferred. read: `at`, one model request under the space's provider rules |
+| L48b | table | `blob_notes` | `text` and `description` are `content`; read by reference to the blob |
+| L48b | interface, helper | `Pictures`; `media.convert`, `media.text`, `media.page` | `modelCopy`, `note`, `seeing`, `attachmentNote`. Blobs in and out, never paths; a model copy of at most 1,568 pixels |
+| L48b | defaults | pictures | 40 model reads a day for a space; a scan in batches of 10 pages, at most 100; 5 pictures a request |
+
+L45a adds three error codes to section 9: `invalid_file`, `too_large` and `needs_app`. The other answers of these
+lanes are codes that exist.
+
+### 13.10 L50, file jobs (R-190 to R-192)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L50a | tool | `file_job` | deferred. read: `status`. internal_write: `start` while the result stays a blob, `cancel`. By zone: `start` with `saveTo`. Labels: `private`, and those of every input |
+| L50a | table | `file_jobs` | `id` (prefix `fjb`), `run_id`, `bot`, `space`, `kind`, `route` (library, owner), `state` (queued, running, review, stopping, done, declined, failed, cancelled, unknown), `draft`, `action_id?`, `args`, `checks`, `outputs`, `created_at`, `ended_at?`. `args`, `checks` and `outputs` are `content` |
+| L50a | event | `file_job.changed` | `jobId`, `state` |
+| L50a | helper | `docs.start`, `docs.status`, `docs.cancel` | Work on the files of one job's folder in a worker without network: `render`, `read`, `ocr`, `rebuild`, `print`. `start` answers at once; `status` is kept for 24 hours |
+| L50a | folder | `work/file-jobs/<job id>/` | In the data folder, mode 0700, removed when the job ends; `content` |
+| L50a | error | `route_unavailable` | No row of the table can do this kind now; the hand-off is offered |
+| L50b | cards | `redact_review`; `file_handoff` | Each place found, with "These are all" and "One is missing". The file, what is wanted, "Open in {app}", "Give back the file" |
+
+### 13.11 L51, documents (R-193)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L51a | tool | `document` | deferred. read: `render`, `versions`, `compare`. internal_write: `start`, `write`, `set_field`, `restore`. By zone: `deliver`. Labels: those of every source and input |
+| L51a | tables | `documents`; `doc_versions` | `id` (prefix `doc`), `space`, `bot`, `kind`, `template?`, `template_digest?`, `style_digest`, `current`, `state` (draft, finished, delivered), `rounds`, `spent`, `title` (content), `created_at`. `doc_id`, `n`, `parent?`, `made_by`, `sha256`, `tree`, `fields`, `file`, `findings` (the last four content), `created_at`; never updated |
+| L51a | event, card | `document.changed`; `document` | `docId`, `version`, `state`. The card: title, version and digest, page pictures, findings, fields with their sources, rounds and cost |
+| L51a | files in `home/` | `spaces/<space>/style/house.yaml`; `spaces/<space>/templates/<slug>/template.yaml` | The house style with its fonts beside it. A template: kind, fields with types, blocks, which are fixed |
+| L51a | error | `edit_spill` | A change of one field changed something else, and the version was discarded |
+| L51b | card | `sign_request` | A returned file compared with what was delivered: "nothing else changed", or each other change. No word on the mark |
+
+### 13.12 L18 and L52, the owner's logins (R-194, R-195)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L18a | column | `accounts.tier` goes | `accounts.config` holds `loginUrl` and `flow`. The login itself, and the owner's choice for it ("Always", "Ask me", "Never"), lie in the vault (R-310 onward) |
+| L18a | policy items | `cred.tier1`, `cred.tier2` go | Nothing takes their place |
+| L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
+| L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K** | Secure entry into a stage, never stored. One signed fill; with "Keep it" the stage is handed to the vault |
+| L18a | signed body | `site_fill` | As in the brief of L18, with its case in the signing vectors |
+| L18b | fact | `runs.origin` | `owner`, `job_fired` or `other`, written when the run starts from the event that started it and inherited by its child runs. Under "Always" a run of the origin `owner` is released a login without asking; one of `job_fired`, a job of the owner's that another person's message fired, only for the items of that job's `logins[]` |
+| L18b | field | `logins[]` of a job | The kept logins a job names as the owner set it up; "Always in this job" on a card adds one. Never written from a message that fired the job |
+| L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me'"; the default of 4 uses a day goes, since "Always" has no count that refuses |
+| L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
+| L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
+
+### 13.13 L53, everything on (R-196)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L53 | files | `daemon/src/access/manifests/<digest>.json` | Every manifest a release shipped, unchanged |
+| L53 | policy item | `full_access.manifest` | The digest the owner saw; checked at every use |
+| L53 | route | `GET /setup` | The row `permissions`, after `access`: done when every row that a namespace in force needs is granted on the host |
+| L53 | notice | `access_new` | The rows a newer manifest adds, with "Turn on" |
+
+### 13.14 L54, the view of a bot's computer (R-197 to R-199)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L54 | routes | `GET /computers`; `POST /computers/{id}/start`, `/stop`; `WS /computer/{id}` | The list; wake and sleep; the picture and the owner's control. The socket takes a paired phone or Mac only and stores nothing. `WS /live/{leaseId}` goes |
+| L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: computer, run, the bot's question, "Open" |
+| L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`; used once |
+| L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
+| L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
+| L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
+
+What any computer fills, so that the view is the same for each:
+
+```ts
+type ComputerId = `cmp_${string}`;
+type Holder = 'agent' | 'owner' | 'none';
+interface ControlState { holder: Holder; gen: number; since: number;          // gen rises at every change
+  deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }
+interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: Machine;
+  state: 'awake' | 'asleep' | 'starting' | 'unavailable';
+  reason?: ErrorCode;                                     // host_locked, host_busy, disk_low, node_offline, paused
+  startsWithinMs?: number;                                // how long a start takes at most; shown while `starting`
+  size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
+interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
+interface StreamWant { maxEdge: number; fps: number; kbps: number }
+interface FrameMeta { n: number; t: number; gen: number; width: number; height: number; key: boolean;
+  origin?: string;                                        // read by code from the source, drawn by the app
+  sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }
+type InputEvent = { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
+  | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'key'; code: string; down: boolean } | { kind: 'text'; text: string };    // text at most 4,000
+interface InputBatch { gen: number; takeId: string; seq: number; frame: number; events: InputEvent[] }
+interface InputAnswer { applied: number; refused: number[] }                // every seq is in one of the two
+interface LookCheck { ok: boolean; why: ('filled_field' | 'password_field' | 'owner_tab')[] }
+interface ChangeNote { fromGen: number; toGen: number; before: string[]; after: string[] }  // origins or app names only
+interface ComputerSource {
+  readonly source: string;
+  list(): ComputerInfo[];
+  start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
+  stop(id: ComputerId): Promise<void>;                    // refused while a lease or a holder is there
+  subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
+    { want(w: StreamWant): void; keyframe(): void; close(): void };   // capture runs only while one is open
+  freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
+  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent): boolean;   // asked before every event
+  input(id: ComputerId, e: InputEvent): Promise<void>;
+  releaseAll(id: ComputerId): Promise<void>;              // every held key and button goes up
+  lookCheck(id: ComputerId): Promise<LookCheck>;
+  closeOwnerItems(id: ComputerId): Promise<void>;         // only after the owner chose "Close it"
+  note(id: ComputerId, fromGen: number): Promise<ChangeNote>;
+  onChange(fn: (c: ComputerInfo) => void): void }
+interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
+```

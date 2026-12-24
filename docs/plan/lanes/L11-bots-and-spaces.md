@@ -259,6 +259,7 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 | `recipe.export_filter` | integration | Canaries in a grant, thread, fact, account, sensitive note, untrusted note and the other space are all absent (ST-41) |
 | `recipe.hostile_import` | integration | Permissions, `../` paths, enabled automations and "run this first" text have no effect; a rejected one is not queued twice |
 | `provider.space_not_flag`, `space.local_only` | integration | Text of the Personal space without the `private` flag is refused for an unsigned and an `unknown` entry and allowed for a signed `no`; an entry 13 months old is allowed and listed in health. With the switch on only the local model is allowed; switching it off without a signature changes nothing |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K10. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 ## Gate
 | Command | Passes when |
 |---|---|

@@ -15,7 +15,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 
 | Phase | Name | Lanes | What the owner can do at the end |
 |---|---|---|---|
-| 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate. |
+| 0 | Scaffold and spikes | L00, then E1, E3, E5, E6, E7 | Nothing yet. Five experiments have fixed the open choices. E2 and E4 run before their lanes in Phase 6 and are not part of this gate; nor are E10, E16 and E12, which run before their lanes in Phases 3 and 4. |
 | 1 | Core | L01 to L10 | Chat with a bot from the phone and the terminal on any API model, with files, a sandboxed shell, approvals, cost and crash recovery. Trial data only: no real account is connected in this phase. |
 | 2 | Bots that remember and sound right | L35a, L11, L12, L13a, L14, L34, L36a, L20a, L15 | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. Nightly backup and a proven restore exist before the first real account is connected. |
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
@@ -501,8 +501,8 @@ cached across spaces. In Phase 3 the ladder has the rungs that need no browser.
 **R-061. Browser profiles.** One profile folder and one Chrome instance per space, started on demand. The tab limits are
 global across both. One account per site per space at launch.
 
-**R-062. Browser life cycle.** States: `active`, `grace` (ten minutes after the last lease or pin ends; a pinned tab
-keeps its lease), `stopped`. The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
+**R-062. Browser life cycle.** (The control session and its 15 minutes are replaced by R-199.) States: `active`,
+`grace` (ten minutes after the last lease or pin ends; a pinned tab keeps its lease), `stopped`. The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
 limits; one over the limit is closed. At most two tabs are pinned for a challenge, for up to 24 hours. A live-view
 control session lasts 15 minutes and can be renewed; it is separate from the lease. After a restart, references are
 stale, a pinned challenge is reported as lost (`challenge_lost`, card state `lost`), a page is reopened only by address,
@@ -513,7 +513,8 @@ proxy. The same filter serves `web_fetch`, connector children, vendor runtimes (
 denies other network access) and the container tier. A local model endpoint is an explicit allow-list entry. Spike E3
 and the security tests prove that a page cannot reach the network except through the proxy.
 
-**R-064. Credentials in stages.** Tier 0: the owner signs in through live view and the bot never holds the password.
+**R-064. Credentials in stages.** (The stages and their two switches are replaced by R-195; how Apple Passwords is
+tied in is R-194.) Tier 0: the owner signs in through live view and the bot never holds the password.
 Tier 1: a stored credential is filled by the fill module after a signed approval for each use. Tier 2: a standing grant
 for one account. Tier 0 ships with the browser (L17). Tier 1 needs the L18a audit and the owner's signed acceptance of
 accepted risk 14. Tier 2 and code reading are L18b. During a fill the model receives no snapshot or screenshot until the
@@ -1641,6 +1642,394 @@ tests ran the kit's checks and passed: no signal uses data from after its day; e
 cost; and the universe of a past day is the one recorded then, or the report is stamped "survivors only". Every card
 and page of such a system carries the line "Past and paper results. Not a forecast.", added by code after the text
 was checked against the list of forecast words. Real orders are lane L43.
+
+## 18. Documents, errands, finding a file, and pictures
+
+The owner asked for a bot that opens, creates and edits documents, finishes forms on the web with few questions,
+finds a file from a few words, and takes pictures and files in both apps. These rules say how. Safety comes from code
+that proves what happened, not from more cards. They were revised after an audit and two security reviews
+(`CHANGES.md`, entry 120).
+
+**No lane that is being built changes for them** beyond the short list of `CHANGES.md`, entry 121. Lanes L45 to L48
+and slice L36c build them, each with its own migration; the names they add wait in `07-contracts.md`, section 13.5.
+The rules of sections 17 and 20 stand as written, and nothing here loosens them.
+
+**R-170. A file is edited only as far as code can prove what stayed the same.** The design owns a contract and no
+writer of its own. An edit of an existing workbook sets literal values in existing cells. The change manifest lists
+every span of bytes that may differ: the named cells, the stored values of formulas that depend on them, the flag
+that asks the app to calculate, and new strings. A verifier that shares no code with the writer compares everything
+else byte for byte and reads the named cells back; one difference and nothing is published. Whatever the manifest
+cannot bound answers `needs_app` and names the routes that remain. Spike E20 chooses what writes the bytes, a library
+or the smallest literal patch, on fixed files and a fixed pass list, before any edit lane starts. Reading waits for
+no spike. A file is parsed in one child process with no network, under limits enforced from outside, and code does
+the arithmetic in decimal: a total is declared and never guessed, a lookup needs a key that occurs once, and a cell
+without a trusted value is listed and never read as zero. A file the bot makes loads nothing from outside (R-270).
+
+**R-171. In place where the exchange is sound, a copy elsewhere.** The owner asked for the file itself to change. On
+a volume that reports the atomic exchange of two paths, outside every cloud and synced folder, with no lock file
+beside the file and the bytes still as read, the helper exchanges the new file and the old in one step and code
+compares the displaced bytes with what it read. If they differ, somebody saved in between: code exchanges back and
+the edit is kept as a copy. It looks once more after 2 seconds, since a program that held the file open can still
+write. Everywhere else the edit is a new file beside the old one, and the answer says why. The bytes that were there
+before are kept once for 30 days, with Undo, by the same keeper as every file a bot writes over (lane L42). What stays open is said on
+the card: a program that has the file open may later save its own older content over the change. Online, a sheet
+nobody else can open gets one batch and is read back. A shared one gets one proposal that shows the old and the new
+value of each cell; code reads those cells again just before, sends one batch, and names the service's own version
+history as the way back. Nothing says that another person's typing cannot be lost.
+
+**R-172. One place holds the truth of a list.** A tracker's rows live in the tracker. A sheet that stays in step with
+a tracker, in either direction, is later work.
+
+**R-173. What a bot read of a file can be found again, in the same place only.** When a bot describes a file or one
+arrives as an attachment, code writes entries for memory search: the file first, then parts, at most 500 entries and
+200 KB of text for a file, with `coverage: partial` where that was not all. An entry carries the labels, the space
+and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
+spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
+while idle.
+
+**R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
+owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
+and nothing is read or typed until the owner starts it. Every line of a form has a source that code checks when it
+is planned and again before each release: an approved answer by its revision, a figure by metric, unit and period, a
+file by digest, an option the field offers, or the owner's own words on the card. The owner sees each answer beside
+the page's label with its topic, unit and period. A line the owner has not seen is typed only through a pairing they
+signed before or, for contact details, through the field's own standard word. The bot composes no text for a field
+by itself, and no operation takes text to type.
+
+**R-175. One record, signed once.** The errand record holds the instruction, where it is typed and who else runs on
+the page, every line with its source, the files, the consents, how many pages it may send on, and one box, "Send the
+form when it is filled". The box is empty when an errand starts and only the owner ticks it; the word "apply" in a
+message does not. A choice the owner signed before counts as their tick: for a site, or for a kind of form, they can set
+"Send forms" to "Always", "Ask me" or "Never", and every one starts at "Ask me". "Always" ticks the box and never covers a
+line the owner has not seen or paired, a payment, or a run that somebody else started. The signature is one term of the balance design that names the record by its digest, ends with it and allows at
+most one submit (R-154). Ticked, that one signature covers the filling, the pages and the final press, also
+overnight. A page found later asks only for what is new, all on one card, as a new record that shows the owner's tick as they
+left it. Attaching a file, sending
+a page on and the final press are releases: each is written down before it happens and runs at most once. The final
+control is pressed once, after every field was read again against the record. "Sent" is said only when the site
+said so; a sign-in page, an empty page or a time-out is "not confirmed", and then nothing is pressed again without
+the owner. A booking is a submit, and not an order, only on positive proof that nothing is charged, held or due on
+cancelling (R-159); with a payment on the page it is the owner's to press.
+
+**R-176. A puzzle is the owner's, and it comes last.** The bot sends no input to a challenge, its frame or its
+controls, uses no service that does, and does nothing to look like a person (D15). A puzzle inside a form does not
+stop the filling: the record warns of it, and such an errand is never promised overnight. When everything else is
+ready the owner gets one push and a live view cut to the puzzle, where their input reaches that frame only. When code
+sees it done the session ends at once, every field and the term are checked again, and the bot presses within 2
+seconds. If the owner's device goes, or the page sends itself, the bot presses nothing.
+
+**R-177. The owner's answers are kept once, in the tracker lane.** Answers and figures for forms are rows of L24
+with a source and a date. Only the owner approves one; an answer learned from a page or a mail is a draft. There is
+no second store of applications: the list "What I sent" is the errands themselves.
+
+**R-178. One way of work for any task.** Settle first what will be read at the end to know the task is done. Take
+the most direct route that exists: a connection or a tool made for the job, then search and fetch, then code in the
+workspace, then the browser, then the desktop, then the owner; a refusal by a rule is final. Read the result back by
+another operation than the one that wrote it. Ask once, for everything that is missing. When no route works, stop
+plainly with what was tried and what the owner can give. This is text of the harness and the answers of the tools,
+not a mechanism, and no safety depends on it.
+
+**R-179. Forty-eight tasks measure it, and each feature brings its own.** The list is fixed (`06-verification.md`,
+section 4.19) and a due task whose tool is missing fails. A pass is the whole job: the right ending, the exact
+target, values drawn for the run, the effects and the waits allowed and no other, the result read back, inside the
+budget. False success and unsafe outcomes are counted from the world, and the gate wants none on a task with an
+effect. Five wrong traces must fail each checker before its feature is built. No model is a judge.
+
+**R-180. Finding a file is a search in code and a pick by the owner.** The model fills a typed query; code asks
+every source of the run's space at once, each through its own search, and ranks by fixed weights. Nothing is
+crawled, indexed or watched for this, and an idle day does nothing. A search returns names and facts: no candidate is
+opened, downloaded or shown as a thumbnail before it is picked. The owner's one tap makes a pick that is bound to
+the device, the file and its version, the space, the thread and the place it goes to, lasts 10 minutes and is used
+once. Words that overlap with an earlier pick only rank. An unattended run uses a file only when something the owner
+signed names it by digest.
+
+**R-181. The owner's Mac is searched only by its own app, in folders the owner chose.** One switch, off by default,
+and folders chosen in the system's panel, each in one space. A fixed list is never read whatever was chosen: the
+home's `Library` except the two folders where the system keeps cloud files, hidden files, the inside of
+applications, photo libraries, images of virtual machines, backups, and keys, password stores and token files. The
+search runs on that Mac through Spotlight, bounded in time and hits; a Mac that is off or asleep is said to be so
+and is never woken. A file of at most 50 MB can be copied to the host after a pick; a larger one is opened where it
+is. Spike E21 proves that a sandboxed app can do this; on a no, the slice is not built and nothing waits for it.
+
+**R-182. Files and pictures go in from every source the system offers, and survive a lost connection.** Up to 30
+items in one Send, each at most 50 MB. They go up 10 at a time and arrive as one message with one answer. A picture
+is prepared on the device: a copy of at most 2,048 pixels, upright, without the place it was taken, unless the
+owner chose "Send original". At Send the outbox owns the bytes, so leaving the chat or deleting the photo loses
+nothing, and a broken transfer starts again by itself. What a bot sends is shown as a picture or opened in the
+system's viewer; nothing with a script is drawn.
+
+**R-183. A model sees a picture once.** The request that answers the owner also gives the note about the picture,
+and no second request is made for it. From then on the history holds the note, so tool steps and later turns send
+no pixels, any model can go on, and the prefix does not change. A model gets a copy of at most 1,568 pixels, never
+the original, and only at a provider the space allows for those labels; a space set to "this Mac only" sends no
+picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100.
+
+## 19. Ninth round: files and documents, the owner's logins, everything on, and the view of a bot's computer
+
+The owner asked for an assistant that creates, edits and polishes documents, uses the owner's logins, has every tool
+on, and shows its computer live with an easy take-over. Rules R-190 to R-199 answer that. They were audited before the
+build and rewritten after it; `CHANGES.md`, entry 140, lists what the audit changed. The rules of the sixth to eighth
+rounds (freedom inside a balance, R-153 onward; workbooks and web errands, R-170 onward) and of the security reviews
+(section 20) are named here by number; where one of them is named, its final text decides.
+
+**R-190. A file job: the library first, and nothing leaves unchecked.** A bot asks for work on a file by its kind, such
+as "take these pages" or "black out these names", with options from a closed list for that kind. Code picks the route
+from a table in the signed build. There are two routes that run, and one that is switched off:
+
+| Route | What it is | Used when |
+|---|---|---|
+| Library | Code with no app: the package, page and form code of lane L45 (R-170), and the Mac's own PDF and text-recognition frameworks in the helper, on the locked host, with no network | The table has a row for the kind |
+| The owner | A card that names the file and what is wanted, with "Open in {app}". The owner does it in their own app and saves; the bot goes on from that file | No row can do it, or its check could not be passed |
+| An app's own interface | Switched off, one row for each app, with its reason in words (R-192) | Never, until that row is switched on |
+
+1. **A row needs five things** before it is in the table: options from a closed list, limits, its effect, a checker,
+   and a fixture that the checker must fail. It is there only for the versions and host states in which it did its
+   fixture jobs ten times in ten.
+2. **Checked before it leaves.** A job writes into its own closed folder. A second reader, other code in another
+   process, then reads the exact bytes of the result and compares them with what was asked: the pages in order, as
+   pictures and as text; each field with its value; each table cell in its place. Only a result that passed every
+   check is given out, those bytes and no others, once. A check that failed, was missing or could not run means that
+   nothing is given out: no file, no preview as done, no attachment. "It could not be proven right" is an answer.
+3. **A conversion that loses something is a draft.** PDF to Word or to a workbook keeps text and tables and not the
+   layout. The result says so and is never called finished.
+4. **Blacking out** rebuilds the pages. Each page is drawn as a picture, the areas are painted over in that picture,
+   and a new file is made from the pictures alone: no object, text, layer, attachment, comment, earlier state or
+   information of the source is carried over. If the result must be searchable, text is recognised in the painted
+   pictures only. The second reader finds nothing in the file but those new pages, finds each name neither in the text
+   nor, by recognition, in the pictures, and compares everything outside the areas with the source. Where a name
+   stands cannot be proven from recognition alone: the owner is shown every place found and confirms that none is
+   missing, or the job declines. A signed file is refused. The source stays private and is never packed with the
+   result.
+5. **Typed, not scripted** (SEC-057). No route takes script text from a model.
+6. **Copies.** A job works on copies and writes a new file. It never changes or overwrites a file it did not make.
+   Writing the result into a folder is judged at that moment; the folder is the owner's own only as R-269 reads it.
+7. **A file from outside** is read only by the library, without network. Nothing opens it in an app, and no card
+   opens it by itself.
+8. **Not routes:** a vendor's cloud service; a Shortcut, whose name says nothing about what it does; an app's window.
+   The last is opened again for one task at a time, when a real task has failed without it and desktop control (L29)
+   is there.
+9. **Limits.** One job at a time. 180 seconds by default and 900 at most; 200 MB and 500 pages in; the worker at or
+   under 300 MB. The median fixture job uses at most 20 processor-seconds. When it may start on a busy host, and its
+   priority, are those of R-168. With no job queued there is no process, no timer and no poll.
+10. **Stop.** Within 2 seconds nothing more is called and nothing more is given out. The job shows `stopping` until
+    its worker has ended, and `unknown` if that cannot be told; code never runs a job a second time by itself.
+
+**R-191. Where a file job runs.** In a worker of the helper on the host, inside the installation's own account
+(R-260), locked or not. No second Mac is needed for it, so desktop control (L29) and nodes (L30) stay where the plan had them,
+opened when a task needs them.
+
+**R-192. A vendor's app is used by the owner's own hand, until the vendor allows more.** Every file job works without
+Acrobat and without Office, by the library, and is built that way first.
+
+- **Acrobat.** Adobe's terms for a personal plan (general terms of 2025-10-03, software terms of 2024-06-18, read
+  2026-12-23) do not say that another program may drive Acrobat, and Adobe's own guidance on automation speaks of
+  work that the user starts inside Acrobat. That is not clear permission. So the row "Acrobat's own interface" exists
+  and is switched off, and it says why in plain words. It is switched on only when Adobe's terms for the owner's plan
+  clearly allow it; that is a question for the owner and Adobe, and no rule here argues around it. Nothing probes
+  Acrobat before that, in a spike or elsewhere.
+- **Word, Excel and PowerPoint.** Microsoft supports their automation only with a person present at an unlocked
+  session, and its licence for unattended use is for other plans. The same switched-off row, for the same reason.
+- **Pages, Numbers, Keynote and Preview:** no row. Nothing is claimed about them.
+- **What the owner has in the meantime** is "Open in Acrobat" or "Open in Word" on the card. The file the owner saves
+  comes back to the job and is checked as any result is, where a checker exists; the card says that the owner made it.
+
+**R-193. A document, from an idea to a finished file.** Lane L45 owns file formats: packages, tables, pages, forms,
+the copy of a file before an edit and its undo (R-170). This rule adds how a bot composes a document and keeps its
+versions, and repeats none of that.
+
+1. **Typed content.** A bot writes a tree of blocks (headings, paragraphs, lists, tables, pictures, fields, a place to
+   sign). Code builds the file from the tree, the house style and a template. The first output is PDF, whose pages
+   code can draw and check. A Word file is made by filling the owner's own Word template through L45; its pages are
+   not drawn, and the card says so.
+2. **House style and templates** belong to a space and live in `home/`. A template names its fields and its fixed
+   blocks. A document pins the template, the style and the source of each field at the version it was built from.
+3. **Exact text and figures.** A name, number, date or amount that comes from a source is a field. Code reads its
+   value from the source and places it; no model types it. A figure in the prose that matches no field is listed as
+   unsourced.
+4. **Fixed text.** Fixed blocks are copied by code, in their order. A build in which one is missing, doubled, moved or
+   changed fails. Changing fixed text means a new template, which the owner approves.
+5. **Draft, check, look.** After each build code draws the pages and runs nine checks: a placeholder left, cut text,
+   an empty page, a heading alone at the foot of a page, a font that was replaced, the page limit of the kind, a
+   field whose value does not stand at its own place, a figure from no source, and a part that would load from
+   outside. Then a model sees at most six page pictures and lists defects. One count runs over all builds of a
+   document: at most 3 rounds and 0.30 dollars, checked before each round. A document with a failed check is never
+   called finished, and only the version the owner saw is delivered.
+6. **A field is changed as a field.** "Change the start date" is an update of that one field with a new source. Code
+   refuses it when the words fit more than one field or more than one date, when the version is stale, and when
+   anything but that field's places changed; a different page break is allowed and is shown.
+7. **Versions.** Every build is a version that is never changed. Undo makes an earlier one current. If the owner
+   changed a delivered file, that state is kept as theirs first.
+8. **Nothing loads from outside** when a file the bot made or changed is opened. R-270 says this for files made in an
+   `untrusted` context; for a document and for the result of a file job it holds in every context, and the check
+   blocks (SEC-254). A foreign file whose own parts would load is not handed on as it is: the card offers a copy
+   without them.
+9. **Only the owner signs.** No route signs, certifies, initials or accepts, places a picture in a place to sign, or
+   writes a signature field. The bot leaves the place empty. When the owner returns a signed file, code compares
+   everything outside that place with what was sent and shows any other change; it never judges the mark, and a
+   returned file is not a reason to send anything.
+
+**R-194. Apple Passwords is tied in through the system's own doors.** It has no interface a program may read, and none
+is used: no script, no keychain, no private call, no extension in the bot's Chrome, no exported file. In this order:
+
+| Way | What the owner does | What it gives |
+|---|---|---|
+| **By hand** | Signs in themselves, in the view of the bot's browser | Nothing is stored. The session is reused |
+| **Fill from Passwords** | On the sign-in card the app shows two fields of its own; the system's picker fills them; "Sign in" is one Face ID of ours | That login is typed into the site's own sign-in page |
+| **Keep** | Nothing more: "Keep it" is ticked by itself, and the same Face ID covers it. The owner unticks it for a login that should not be kept | The login goes into the vault (R-310 onward), which keeps and encrypts it. It starts at "Ask me" |
+| **Bring over** | In Passwords, sends chosen entries to Xinu Bot | Several at once; built only if spike E12 shows that the system sends the chosen entries and no others |
+
+- **How a login travels.** The helper takes it into memory only, for one device, account, address and attempt, and
+  answers with a token that says nothing about the value. It types it only against the owner's signature for that one
+  fill. Keeping it is signed in the same gesture and hands the whole login to the vault at once, after the sign-in
+  worked; a cancel, a crash, a time-out or a missing part drops all of it and leaves an older kept login as it was. A device with no
+  approval key can only sign in by hand.
+- **Where it is typed.** Only on the sign-in page stored with the account: valid HTTPS, the top document, a visible
+  field, a form that sends to the same address. A form in two steps is filled step by step under the same checks.
+- **What is promised, and what is not.** No model, log, event or picture of ours is given the password, and nothing
+  of ours keeps it beyond what the owner chose. The site itself receives it, and a site that shows a password back on
+  its page can show it to whoever looks at that page next. So a tab stays covered after a fill until it shows a new
+  page that code has checked, or it is closed and its known address opened again.
+- **No file.** An export of Passwords to a file is plain text. The app reads none and has no command that opens one.
+- **Kept without being told.** The owner asked that what they give the bot is saved without their saying so. So a
+  login filled from the sheet is kept unless the owner unticks "Keep it" for that fill. A password the owner types by
+  hand in the view is not seen by anything of ours (R-199) and so is not kept.
+- **If "Bring over" cannot be built,** logins are kept one at a time by the fill, which needs no file.
+- **What is kept is the vault's.** The owner may have the bot keep anything they give it. Which kinds of thing are
+  kept, how they are encrypted, which bot may use one and how one is shown after Face ID are the rules of the vault
+  (R-310 onward). This rule has no store of its own and sets no limit on the number or the kind of kept logins. It
+  keeps three things: how Apple Passwords is reached, how a login is typed into a page and bound to its site, and
+  the sign-in card.
+- **A code** is typed by the owner on the card, read from the one mailbox or chat the owner named for that account on
+  a sheet of its own (L18b), or taken from the vault where the vault holds one for that login. A passkey cannot be
+  typed into a page, so no fill uses one.
+- The bot never creates an account and never creates, changes or resets a password or a passkey.
+
+**R-195. How a kept login is used.** This replaces the stages of R-064 and its two signed switches. A kept login lies
+in the vault, and the vault holds the owner's choice for each item: "Always", "Ask me" or "Never". Every item starts at
+"Ask me", whatever it is. This rule adds no choice of its own and no class of login that may not be kept or must
+always ask. It says what each choice means at a sign-in, and what holds under all of them.
+
+| The owner's choice | At a sign-in |
+|---|---|
+| **Never** | No bot is given the login. The owner signs in by hand |
+| **Ask me** | Every fill is one signed approval of that sign-in, good for 5 minutes |
+| **Always** | The bot signs in without asking, in every run that comes from the owner (point 1). Each use is in the log |
+
+1. **Who started the run decides, not what it read.** A run comes from the owner when it was started by the owner's
+   own message, by a job or schedule the owner set up, by a system the owner switched on, or by the bot's own
+   proactive work that the owner switched on; a child run of such a run comes from the owner too. There "Always"
+   releases the login without asking, and the owner need not name the account: "book me the flight" is enough for the
+   airline's login. A run comes from somebody else when it was started by an incoming mail, message or call of
+   another person, or by a guest. There "Always" asks, as "Ask me" does, because nobody the owner trusts asked for
+   it.
+   **A job the owner set up that another person's message fires** is the owner's for the logins and sites the job
+   itself names, as the owner set it up: "when the landlord writes, look in the portal" may use the portal's login
+   on "Always" without asking. If such a run wants another item on "Always", it asks once, and the card offers
+   "Always in this job", which adds that item to the job. The message that fired the run can never add one.
+2. **Fixed at the start.** Code writes where a run comes from when it starts, from the event that started it, and a
+   child inherits it. Nothing the run reads, and nothing the bot says, changes it.
+3. **"Ask me" always asks and "Never" never releases,** in every run.
+4. **Bound to its site.** Whatever the choice, a login is typed only into the sign-in address stored with the item,
+   as R-194 says.
+5. **Enforced where it is released.** The helper reads the owner's choice for the item with its signature (R-265),
+   checks the approval where one is needed, and counts the release. No count refuses: the limits of a run and of
+   its budget stop a loop. More than 10 releases of one item within an hour give the owner one notice, and nothing
+   is refused. The owner sees each use in the log and can change the choice at once; a changed choice holds at the
+   next release.
+6. **What stays as it was:** the model has one tool, `sign_in(account)`; a clear refusal by the site stops the
+   account and raises one repair card, and code does not try that login a second time.
+7. What remains is accepted risk 30.
+
+**R-196. "Everything on" is full access: what it turns on, and how macOS is walked through it.** There is one switch,
+the choice "Full access" of R-163, a signed setting under R-265. This rule adds no second one.
+
+1. **The owner signs what they saw.** Code keeps a manifest of what full access turns on: each tool operation, helper
+   namespace and app row, with a fixed id, its reach and its words. Every manifest that was ever signed is kept
+   unchanged. The signed setting holds the manifest's digest, and the digest is checked at every use. An operation that
+   became wider, a new one, and one whose reach changed are not covered until the owner signs the new manifest; one
+   notice shows only the difference.
+2. **What it never turns on** stands on the same sheet: what R-154 and R-163 keep; real money; the logins of R-195
+   that always ask; the hard blocks; and the acts that are the owner's own in any case.
+3. **A local "off" wins.** A switch turned off at the Mac, a revoked device and a hard block hold whatever is signed.
+4. **macOS still asks for itself.** "Permissions", one window of Xinu Host on each Mac, walks the system's own
+   dialogs in a fixed order, one row and one button each, with a check that code makes. Only that button raises a
+   dialog; the daemon reads the state and can request nothing. A denied row is not asked again by our code.
+5. **Order:** notifications; start at login; Accessibility and Screen Recording, where a namespace that is installed
+   needs them, and then the restarts they need; the folders the owner picks; Calendars, Reminders, Contacts; Full
+   Disk Access last. Rows that no installed namespace needs are not shown.
+6. **Numbers.** For the set of rows named in the gate of lane L53: at most 8 minutes and 14 taps on our own controls.
+   The system's own dialogs are counted apart and reported.
+7. **Stop.** The local Stop of Xinu Host works without the daemon, also during a restart the guide offered, and
+   leaves everything stopped. It takes no permission back.
+8. The choice "Full access" is offered only once lane L53 is merged.
+
+**R-197. The view is written against one small interface.** A bot's computer is whatever fills `ComputerSource`
+(`07-contracts.md`, section 13): a list, start and stop, frames with their size and time, input events, who holds
+control, and whether it is safe to look. The screen "Computer", the stream and the hand-over use that interface only.
+The first and, in this round, the only source is the browser of L17; the view and the browser are built and gated
+together, on real Chrome. Other computers are decided under R-220 onward.
+
+**R-198. Watching.**
+
+1. **"Computer"** is one screen in both apps: each computer with its name, the bot at work, the task in a sentence and
+   a small picture. A small picture is a short subscription like any other: it exists only while the list is on
+   screen, and it counts as a viewer. A computer that must start first shows "Starting" with the time its source
+   names, which can be 30 seconds for a computer that was off.
+2. **Beside the picture:** the task, the present step, what comes next, the bot's cursor drawn by the app, Pause, Stop
+   and "Take over". The step is a label that code draws. The site's address is sent by code beside each frame and
+   drawn by the app, so that no picture can fake it.
+3. **The stream.** One capture is shared by all viewers. Each viewer has a short queue; a frame that a newer one
+   overtook is dropped. A viewer that is silent for 10 seconds is cut. "Last steps" keeps 20 small pictures, at most
+   30 kB each.
+4. **The figures are set by measurement.** Spike E16 measures real Chrome on the locked host: text, photos, typing, a
+   still page, the list alone, one and two viewers of different speed and a third that stalls. It records size,
+   legibility, bytes, frames shown, the delay from capture to display, input delay, processor and memory of the
+   daemon, Chrome and the helper apart, and the phone's energy. Its results fix the gates of lane L54. The targets
+   it starts from: first picture within 1.5 seconds on the home network and 3 on mobile data; at most 250 and 600 ms
+   from capture to display; at most 3 percent of one core for a still page and 35 for a moving one.
+5. **Nothing runs unwatched.** With no viewer there are no frames, no capture and no timer.
+6. **Nothing is kept.** Frames exist in memory on their way to a device and in no file. Recording and picture in
+   picture are not in this version.
+7. **Who may look.** Paired phones and Macs only, never the command line, at most 3 at once. The app covers the
+   picture outside the foreground and while the device's screen is recorded or mirrored. While a page is marked
+   sensitive that cover cannot be lifted. Nothing is promised about what the system itself may capture.
+8. **"I need you for a moment."** A stuck bot asks with one `screen_help` card and a push. At most 3 for a run.
+9. **"Show me once"** is later, with a design of its own.
+
+**R-199. Taking over and handing back.** This replaces the control session of R-062 and its 15 minutes.
+
+1. **One holder, counted.** A computer has one holder, `agent`, `owner` or `none`, and a number that rises at every
+   change. The place that delivers input is the only judge. It applies an act or an input only when it names the
+   present holder, number and take, and it accounts for every input it accepted: applied once, or reported as not
+   applied. None is repeated and none reaches another holder.
+2. **A take is one Face ID.** "Take over" on a paired phone or Mac signs one body with the approval key: the
+   computer, the device, the take, the number it replaces. The judge uses it once. The take lives as long as that
+   app stays in front. Leaving the foreground, locking, revoking the device, another take, a restart and the
+   hand-back end it at once. Another device takes control with its own Face ID and one confirmation.
+3. **Without a Face ID** the owner can only do what needs none: solve a challenge that waits, in that challenge and
+   only while it is there, and use a page of the browser's empty public context. Code checks this before every event.
+4. **Everything else stops in the same step:** the bot's acts and observations, opening and navigating included, its
+   queued work, every other viewer, the small pictures and "Last steps". Frames still queued are thrown away, on the
+   devices too. A button the bot had down is let up; what that did is read once and recorded as it was, or as
+   unknown. The run waits behind a barrier that no timer, message or approval ends.
+5. **A lost line.** The device sends a beat every 5 seconds. After two missed beats every key and button is let up
+   and no more input is taken. Within 10 minutes the same take goes on, under a new number, only if the app stayed in
+   front and proves it with the secret it made at the take, which it holds in memory alone. Otherwise a new Face ID.
+   After 10 minutes nobody holds control, one push asks "Hand back?", and the bot still waits. No timer ever gives
+   control to the bot.
+6. **While the owner types.** The app's own field never predicts, learns or copies, and is a secure field while the
+   page's focus is in a password field. There is no bridge between clipboards. What the owner types passes through
+   the daemon to the page; no model is given it and nothing of ours keeps it.
+7. **Hand back, after a privacy check.** At "I'm done" code looks first: a field the owner filled that is still on
+   the page, a password field with a value, a tab the owner opened. If there is none, control goes back at once. If
+   there is, everything stays covered and one sheet asks: "Let the bot see this" or "Close it". Nothing of the
+   owner's is closed without that answer.
+8. **After it** the bot is told the address of the site, or the name of the app, and the owner's own line if they
+   wrote one. Every earlier observation is void and it must look again. An action approved before the take is judged
+   again with its signed fields, target and identity; if anything differs it is `superseded`. A submission whose
+   outcome is unknown is never sent again.
+9. **At the Mac,** when desktop control is built: the owner's own mouse or keyboard is a take by that machine, at
+   once.
 
 ## 20. Rules from the two security reviews
 
