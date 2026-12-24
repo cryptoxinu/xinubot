@@ -214,12 +214,15 @@ test('migrate.any_order: a migration with a lower number still runs when its lan
   const one = (n: number): (typeof shipped)[number] => ({
     ...{ version: highest + n, name: `lane-${n}.sql`, sql: `CREATE TABLE lane_${n} (a TEXT) STRICT` },
   });
-  const open = (...more: number[]) => tempStore(t, { dir: s.dir, migrations: [...shipped, ...more.map(one)] });
+  const open = (...more: number[]) =>
+    tempStore(t, { dir: s.dir, migrations: [...shipped, ...more.map(one)] });
   open(3).close();
   open(1, 2, 3).close();
   const again = open(1, 2, 3);
   again.raw((db) => {
-    const names = db.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'lane\\_%' ESCAPE '\\' ORDER BY 1");
+    const names = db.prepare(
+      "SELECT name FROM sqlite_schema WHERE name LIKE 'lane\\_%' ESCAPE '\\' ORDER BY 1",
+    );
     assert.deepEqual(
       names.all().map((r) => r['name']),
       ['lane_1', 'lane_2', 'lane_3'],

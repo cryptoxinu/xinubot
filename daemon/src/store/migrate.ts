@@ -20,7 +20,8 @@ export function shippedMigrations(dir = join(import.meta.dirname, 'migrations'))
     .sort()
     .map((name) => ({ version: Number(name.slice(0, 4)), name, sql: readFileSync(join(dir, name), 'utf8') }));
   for (const [i, m] of found.entries()) {
-    if (m.version <= (found[i - 1]?.version ?? 0)) throw new XinuError('tool_failed', `migration ${m.name} is out of order`);
+    if (m.version <= (found[i - 1]?.version ?? 0))
+      throw new XinuError('tool_failed', `migration ${m.name} is out of order`);
   }
   return found;
 }
@@ -51,8 +52,12 @@ export function migrate(
   for (const [version, was] of had) {
     const m = migrations.find((x) => x.version === version);
     if (m === undefined)
-      throw new XinuError('conflict', `the database had migration ${version}, which this program does not know`);
-    if (was !== digest(m)) throw new XinuError('conflict', `migration ${m.name} was changed after it had run`);
+      throw new XinuError(
+        'conflict',
+        `the database had migration ${version}, which this program does not know`,
+      );
+    if (was !== digest(m))
+      throw new XinuError('conflict', `migration ${m.name} was changed after it had run`);
   }
   const from = Math.max(0, ...had.keys());
   let to = from;
