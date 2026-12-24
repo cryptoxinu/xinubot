@@ -511,7 +511,10 @@ space). (Amended by R-246: it was one Chrome instance per space.)
 **R-062. Browser life cycle.** (The control session and its 15 minutes are replaced by R-199.) States: `active`,
 `grace` (two minutes after its last use, which is the last action in a tab or the end of the last lease; a pinned
 tab keeps its lease, and Chrome is never closed while the owner looks at the view or has taken over), `stopped`.
-(Amended by R-246: the grace was ten minutes.) The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
+(Amended by R-246: the grace was ten minutes.) (Amended after spike E3, CHANGES 211:) a browser that never rests is
+restarted when it holds more than 0.5 GB with no tab open, or after 12 hours, whichever comes first, and only while no
+run and no owner holds a lease on it; what is signed in stays, since it lies in the profile. The memory watchdog stops
+Chrome at once. Pop-ups and new targets count against both
 limits; one over the limit is closed. At most two tabs are pinned for a challenge, for up to 24 hours. A live-view
 control session lasts 15 minutes and can be renewed; it is separate from the lease. After a restart, references are
 stale, a pinned challenge is reported as lost (`challenge_lost`, card state `lost`), a page is reopened only by address,
@@ -1596,7 +1599,8 @@ for two installations, the operator's own and one hosted, and for no third. Anot
 10. **The browser,** for every installation: pictures at scale 1; at most three tabs; one open Chrome for each
     installation, whatever the number of spaces, with the profiles still apart; closed two minutes after its last
     use, but never while its owner looks at the live view or has taken over; known advertising hosts blocked in the
-    installation's own proxy, with a switch for each site when a page breaks. R-061 and R-062 are amended to this.
+    installation's own proxy, with a switch for each site when a page breaks. While such a switch is on, or the list of
+    hosts is missing or broken, one tab (spike E3). R-061 and R-062 are amended to this.
 11. **Disk.** A hosted installation writes only to its volume, and the volume's limit stops it before the host is
     short. Inside the limit it keeps a floor for its journal, its audit log and an orderly stop, and it confirms
     only what is durably written. The warden also watches the start disk and the hosted account's home there: under
@@ -2897,7 +2901,8 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 6. **Room on a shared host** (the capacity measurement of 2026-12-23; R-246, point 10, whose text decides). The
    browser runs at picture scale 1. A person
    has at most 3 tabs and one open Chrome. It is closed 2 minutes after its last use, and never while the owner looks
-   or holds control. Known advertising hosts are blocked, with a switch for each site.
+   or holds control. Known advertising hosts are blocked, with a switch for each site. While that switch is on, or the
+   list is missing or broken, one tab is open and not three (spike E3).
 
 **R-222. The bot's Mac: one guest, our own code, awake only for work.**
 

@@ -154,7 +154,7 @@ These are the rules every lane is judged against. They come from the failures fo
 - **Tab governor.** A tab is leased to a run. There is a cap per run (3) and a cap in total (8), counted across both
   instances. Pop-ups and new targets count against both, and one over the limit is closed. A lease ends when the run
   ends or after 5 idle minutes, and its tab closes.
-- **Life cycle.** An instance is `active` while it has leases, in `grace` for ten minutes after the last one, and then
+- **Life cycle.** An instance is `active` while it has leases, in `grace` for two minutes after its last use, and then
   `stopped`. A pinned tab keeps its lease. When memory passes a set limit the watchdog stops Chrome at once. After a
   restart all references are stale, a page is reopened only by its address, and no form is submitted again.
 - **Challenge handling.** Bot walls and CAPTCHAs are detected by page signals. The run waits in state `needs_owner`, the
