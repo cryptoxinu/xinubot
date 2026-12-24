@@ -1108,7 +1108,18 @@ public struct PolicyPendingAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// authority is of kind policy or folder; grants hold the signed bodies of grants.
+/// lines holds keys of the lines of an edited file; without it the whole change is declined.
+public struct PolicyDeclineRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var lines: [String]?
+
+  public init(clientOpId: ClientOpId, lines: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.lines = lines
+  }
+}
+
+/// authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file.
 public struct PolicyConfirmRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var authority: OwnerSigned?
@@ -2518,6 +2529,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/proposals/{id}/resolve", auth: .device, approvalKey: ["proposal"], mutation: true, transient: false),
     Route(method: "GET", path: "/policy", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/policy/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/policy/pending/{id}/decline", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/policy/confirm", auth: .device, approvalKey: ["policy", "grant", "folder"], mutation: true, transient: false),
     Route(method: "GET", path: "/memory/search", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/memory/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),

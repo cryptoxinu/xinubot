@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
-import { setUnattendedGate, registerFloor } from '../../src/policy/index.ts';
+import { registerFloor, registerGrantLimit, setUnattendedGate } from '../../src/policy/index.ts';
 import { type Call, post, read, send } from '../fakes/fixture-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { BOTH, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
@@ -173,6 +173,32 @@ test('dispatch.judged_again', async (t) => {
       );
       assert.equal(p.port('policy').askedMost(0)?.ruleId, by === 'owner' ? 'mode.ask' : undefined);
     }
+  });
+
+  await t.test('a send of the owner whose grant has reached its limit since', async (t) => {
+    let reached = false;
+    const p = await policyStart(t, {
+      wire: () =>
+        registerGrantLimit('fixture_card_send', 'send', () =>
+          reached ? { limit: 'texts_per_day', retryAt: 0 } : null,
+        ),
+    });
+    p.known(p.slack, 'C1');
+    const call = { ...send(post(p.slack)), tool: 'fixture_card_send' };
+    const { subject, tool, operation } = call;
+    assert.ok(subject !== null);
+    const grant = p.grant({ tool, operation, subject });
+    const w = await p.atWork();
+    const { action } = await p.propose(w.ctx, call);
+    const id = action?.id ?? '';
+    assert.equal(p.action(id).authorisedBy, `grant:${grant}`);
+    reached = true;
+    assert.equal(reasonOf(await settled(() => p.send(w.ctx, id))), 'needs_approval');
+    assert.deepEqual([p.action(id).state, p.grantRow(grant).uses, p.service.done], ['superseded', 0, []]);
+    // Its draft is its card, so nothing takes its place; the owner hears of the limit, and the rule is kept with it.
+    assert.equal(p.cards('approval').length, 0);
+    assert.equal(p.cards('notice').filter((c) => c.body['code'] === 'grant_limit').length, 1);
+    assert.ok(p.action(id).decision.rules.some((r) => r.ruleId === 'grant.limit'));
   });
 
   await t.test('the authority of an action is not another one', async (t) => {

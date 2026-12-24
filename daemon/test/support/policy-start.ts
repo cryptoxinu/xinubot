@@ -7,6 +7,7 @@ import type {
   GrantBody,
   Json,
   JsonObject,
+  SignedAuthority,
   Labels,
   MessageBlock,
   OwnerBody,
@@ -140,7 +141,7 @@ export interface PolicyTest {
   signedRoute(
     id: RouteId,
     body: JsonObject,
-    o?: { params?: Record<string, string>; by?: Signer },
+    o?: { params?: Record<string, string>; by?: Signer; grants?: SignedAuthority[] },
   ): Promise<JsonObject>;
   auditRows(kind?: string): { n: number; kind: string; body: JsonObject }[];
 }
@@ -462,7 +463,7 @@ export async function policyStart(
       return response as T;
     },
     signedRoute(id, body, more = {}) {
-      const { by = p.phone, params = {} } = more;
+      const { by = p.phone, params = {}, grants } = more;
       const full = {
         ...{
           v: 1,
@@ -473,7 +474,8 @@ export async function policyStart(
         },
         ...body,
       } as unknown as OwnerBody;
-      return p.route(id, { params, body: { authority: by.sign(full) } }, p.context(by, full));
+      const sent = { authority: by.sign(full), ...(grants === undefined ? {} : { grants }) };
+      return p.route(id, { params, body: sent }, p.context(by, full));
     },
     auditRows: (kind) =>
       read((r) => r.prepare('SELECT n, kind, body FROM audit_log ORDER BY n').all())

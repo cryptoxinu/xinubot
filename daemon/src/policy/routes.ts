@@ -5,6 +5,7 @@ import type {
   Operation,
   OwnerSigned,
   PolicyConfirmRequest,
+  PolicyDeclineRequest,
   PolicyPendingAnswer,
   PolicyPendingRequest,
   SignedAuthority,
@@ -51,16 +52,24 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
-    handle: (t, { body }, c) => ok(o.changes.stage(t, body.items, { device: c.deviceId })),
+    handle: (t, { body }) => ok(o.changes.stage(t, body.items)),
+  });
+
+  mount<RouteInput<PolicyDeclineRequest>, Answer>('POST /policy/pending/{id}/decline', {
+    handle(t, { params, body }, c) {
+      const pendingId = params['id'] ?? '';
+      o.changes.decline(t, pendingId, body.lines, c.deviceId);
+      return ok({ pendingId });
+    },
+    after: () => o.confirmed(),
   });
 
   mount<RouteInput<PolicyConfirmRequest>, Answer>('POST /policy/confirm', {
     handle(t, { body }, c) {
-      const { authority, grants } = body;
-      if ((authority === undefined) === (grants === undefined || grants.length === 0))
-        throw new XinuError('invalid_argument', 'confirm one change, or the grants of one sheet');
-      if (authority !== undefined) confirmChange(t, o, authority, c);
-      else confirmGrants(t, o, grants ?? [], c);
+      const { authority, grants = [] } = body;
+      if (authority !== undefined) confirmChange(t, o, { authority, grants }, c);
+      else if (grants.length > 0) confirmGrants(t, o, grants, c);
+      else throw new XinuError('invalid_argument', 'confirm one change, or the grants of one sheet');
       return ok({ policyVersion: policyVersion(t) });
     },
     after: () => o.confirmed(),
@@ -131,12 +140,18 @@ export function mountPolicy(o: RouteParts): void {
   });
 }
 
-function confirmChange(t: Tx, o: RouteParts, signed: OwnerSigned, c: CallContext): void {
+function confirmChange(
+  t: Tx,
+  o: RouteParts,
+  { authority, grants }: { authority: OwnerSigned; grants: readonly SignedAuthority[] },
+  c: CallContext,
+): void {
   if (c.signed?.kind === 'folder') {
-    o.changes.confirmFolder(t, o.authority.require(c, 'folder', {}), signed);
+    if (grants.length > 0) throw new XinuError('invalid_argument', 'a folder brings no grant');
+    o.changes.confirmFolder(t, o.authority.require(c, 'folder', {}), authority);
     return;
   }
-  o.changes.confirm(t, o.authority.require(c, 'policy', {}), signed);
+  o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority, grants);
 }
 
 /** Every body of the sheet, or none: a renewal card, or a grant that was asked for in Settings. */

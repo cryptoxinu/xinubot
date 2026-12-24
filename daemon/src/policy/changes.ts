@@ -1,44 +1,49 @@
 import type {
   AutomationRef,
-  GrantBody,
   Json,
   OwnerSigned,
   PolicyPendingAnswer,
   ProposalRecord,
   SignedAuthority,
 } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import { type Reader, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
+import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
+import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from './gateway-ports.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { applierOf } from './registries.ts';
 import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
 import {
-  type FolderItem,
   type SettingItem,
   diffOf,
   folderDiff,
   folderItem,
-  grantDiff,
+  grantText,
   mintFrom,
   settingItems,
+  textOf,
   wholeEntry,
 } from './staging.ts';
-import type { AutomationDigests, OwnerBodyOf } from './types.ts';
+import type { AutomationDigests, Grants, OwnerBodyOf } from './types.ts';
+import {
+  type FileChange,
+  type FileLine,
+  type Waiting,
+  fileText,
+  grantsOf,
+  itemsOf,
+  shownLines,
+  targetOf,
+} from './waiting.ts';
 
 const KEEP_MS = 7 * 24 * 60 * 60_000;
-
-/** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
-type Waiting =
-  | { of: 'items'; items: SettingItem[]; policyVersion: number }
-  | { of: 'folder'; item: FolderItem }
-  | { of: 'grant'; body: GrantBody; switches: { tainted: boolean; disclosure: boolean } };
 
 export interface ChangeParts {
   clock: Clock;
@@ -46,6 +51,8 @@ export interface ChangeParts {
   newId: ReturnType<typeof idMaker>;
   digests: () => AutomationDigests | null;
   ledger: () => LedgerPort | null;
+  bots: Bots;
+  grants: () => Grants;
 }
 
 export const policyVersion = (r: Reader): number => Number(meta(r, 'policy_version') ?? 0);
@@ -58,42 +65,71 @@ export class PolicyChanges {
     this.#o = o;
   }
 
-  /** `from`: the device that asked, or the file that was changed on the disk. */
-  stage(t: Tx, given: readonly Json[], from: { device: string } | { file: string }): PolicyPendingAnswer {
+  /** What a device asks for. */
+  stage(t: Tx, given: readonly Json[]): PolicyPendingAnswer {
     const [first] = given;
     const kind = typeof first === 'object' && first !== null && !Array.isArray(first) ? first['kind'] : null;
-    const id = this.#o.newId('prp');
     if (kind === 'grant') {
-      const { item, body } = mintFrom(t, given, { grantId: this.#o.newId('grt'), now: this.#o.clock.now() });
+      const { bots, clock, newId } = this.#o;
+      const { item, body } = mintFrom(t, given, { grantId: newId('grt'), now: clock.now(), bots });
       const switches = { tainted: item.coversTainted === true, disclosure: item.coversDisclosure === true };
-      return this.#keep(t, id, { of: 'grant', body, switches }, grantDiff(body, item), from);
+      return this.#keep(t, { of: 'grant', body, switches }, textOf([grantText(body, switches)]));
     }
     if (kind === 'folder') {
       const item = folderItem(given, () => this.#o.newId('fld'));
-      return this.#keep(t, id, { of: 'folder', item }, folderDiff(item), from);
+      return this.#keep(t, { of: 'folder', item }, folderDiff(item));
     }
     const items = settingItems(given).map((i) => wholeEntry(t, i));
     const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
     const automations = this.#affected(items);
     return {
-      ...this.#keep(t, id, waiting, diffOf(t, items), from),
+      ...this.#keep(t, waiting, diffOf(t, items)),
       ...(automations.length === 0 ? {} : { automations }),
     };
   }
 
-  #keep(
-    t: Tx,
-    id: string,
-    waiting: Waiting,
-    text: string,
-    from: { device: string } | { file: string },
-  ): PolicyPendingAnswer {
-    const diff = 'file' in from ? `Changed in the file ${from.file}\n${text}` : text;
+  /** What a file on the disk asks for now, in the place of what it asked for before. */
+  proposeFile(t: Tx, file: RulesFile, lines: FileLine[]): void {
+    const [open] = this.#waitingRows(t).filter(({ w }) => w.of === 'file' && w.file === file);
+    if (open !== undefined) {
+      if (open.w.of === 'file' && lines.length > 0 && this.#stands(t, open.w, open.diff, lines)) return;
+      this.#settle(t, open.id, 'lapsed', null);
+    }
+    if (lines.length === 0) return;
+    const change: FileChange = { of: 'file', file, lines, policyVersion: policyVersion(t) };
+    this.#keep(t, change, fileText(t, change));
+  }
+
+  /** Whether the change that waits still says what the file does, over the rules of now. */
+  #stands(t: Tx, w: FileChange, diff: string, lines: readonly FileLine[]): boolean {
+    // Each reading mints a grant anew, with an id and an end of its own.
+    const asked = (all: readonly FileLine[]): Json =>
+      all.map(({ grant, ...line }) => ({
+        ...line,
+        ...(grant === undefined
+          ? {}
+          : { grant: { ...grant, body: { ...grant.body, grantId: '', notAfter: 0 } } }),
+      })) as unknown as Json;
+    const soon = this.#o.clock.now() + KEEP_MS;
+    try {
+      return (
+        w.policyVersion === policyVersion(t) &&
+        sameJson(asked(w.lines), asked(lines)) &&
+        w.lines.every((l) => l.grant === undefined || l.grant.body.notAfter > soon) &&
+        fileText(t, w) === diff
+      );
+    } catch {
+      return false; // a grant of it has ended
+    }
+  }
+
+  #keep(t: Tx, waiting: Waiting, diff: string): PolicyPendingAnswer {
+    const id = this.#o.newId('prp');
     const source = canonicalJson(waiting as unknown as Json);
     if (t.clean(diff) !== diff || t.clean(source) !== source)
       throw new XinuError('invalid_argument', 'a rule holds no secret');
     // What was changed on the disk could have been changed by any program.
-    const [origin, tainted] = 'file' in from ? ['untrusted', 1] : ['owner', 0];
+    const [origin, tainted] = waiting.of === 'file' ? ['untrusted', 1] : ['owner', 0];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -102,41 +138,98 @@ export class PolicyChanges {
     return { pendingId: id, diff, diffDigest: sha256Hex(diff), policyVersion: policyVersion(t) };
   }
 
-  /** Puts a change in force. `body` is what the gateway has checked, `signed` the bytes that are kept. */
-  confirm(t: Tx, body: OwnerBodyOf<'policy'>, signed: OwnerSigned): void {
+  /**
+   * Puts a change in force. `body` is what the gateway has checked, `signed` the bytes that are kept, and `grants` the
+   * signed body of every new grant that an edited file asks for.
+   */
+  confirm(
+    t: Tx,
+    body: OwnerBodyOf<'policy'>,
+    signed: OwnerSigned,
+    grants: readonly SignedAuthority[] = [],
+  ): void {
     checkSigned(t, signed, body);
     const { row, waiting } = this.#open(t, body.pendingId);
-    if (waiting.of !== 'items')
+    if (waiting.of !== 'items' && waiting.of !== 'file')
       throw new XinuError('approval_mismatch', 'this change is signed in another form');
     const version = policyVersion(t);
     if (waiting.policyVersion !== version || body.policyVersion !== version)
       throw new XinuError('conflict', 'the rules have changed since this was shown', {
         policyVersion: version,
       });
-    const text = diffOf(t, waiting.items);
     const diff = String(row['diff']);
-    if (body.diffDigest !== sha256Hex(diff) || (diff !== text && !diff.endsWith(`\n${text}`)))
+    const text = waiting.of === 'file' ? fileText(t, waiting) : diffOf(t, waiting.items);
+    if (body.diffDigest !== sha256Hex(diff) || diff !== text)
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
-    const automations = this.#named(waiting.items, body.automations ?? []);
+    const items = itemsOf(waiting);
+    const automations = this.#named(items, body.automations ?? []);
+    const lines = waiting.of === 'file' ? waiting.lines : [];
+    this.#exchange(t, lines, grants, body.deviceId);
+    if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
     const hostCounted = hostMayApprove(t);
-    for (const item of waiting.items) this.#apply(t, item, body.deviceId, { ...signed, diff });
+    for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
     this.#settle(t, body.pendingId, 'accepted', body.deviceId);
-    this.#lapse(t, "json_extract(source, '$.policyVersion') < ?", version + 1);
+    // What else waits was shown over the rules of before.
+    for (const { id, w } of this.#waitingRows(t))
+      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
         ...{ pendingId: body.pendingId, diffDigest: body.diffDigest, policyVersion: version + 1 },
         ...{ deviceId: body.deviceId, keyId: signed.keyId },
-        items: waiting.items.map(({ kind, key, value }) => ({
+        ...(waiting.of === 'file' ? { file: waiting.file } : {}),
+        items: items.map(({ kind, key, value }) => ({
           ...{ kind, key, set: value !== null, valueSha256: sha256Hex(canonicalJson(value)) },
         })),
         ...(automations.length === 0 ? {} : { automations: automations.map((a) => `${a.bot}/${a.slug}`) }),
       },
     });
+  }
+
+  /** The grants of an edited file: those that go, and those that come, each with a signature of its own (R-106). */
+  #exchange(t: Tx, lines: readonly FileLine[], signed: readonly SignedAuthority[], deviceId: string): void {
+    const wanted = lines.flatMap((l) => (l.grant === undefined ? [] : [l.grant]));
+    const byId = new Map(signed.map((s) => [grantIdOf(s), s]));
+    if (byId.size !== wanted.length || signed.length !== wanted.length)
+      throw new XinuError('approval_mismatch', 'each new grant of this change is signed, and nothing else');
+    const now = this.#o.clock.now();
+    for (const { body: minted, switches } of wanted) {
+      const s = byId.get(minted.grantId);
+      if (s === undefined) throw new XinuError('approval_mismatch', 'another grant was signed');
+      this.#o.bots.require(t, minted.bot, minted.space);
+      putGrant(t, this.#o.audit, s, checkMinted(t, s, { minted, switches, deviceId, now }), now);
+    }
+    for (const { ends } of lines) if (ends !== undefined) this.#o.grants().revoke(t, ends, 'replaced');
+  }
+
+  /**
+   * The owner does not want this: all of it, or some lines of an edited file. It takes nothing but the device, for it
+   * only leaves the rules as they are.
+   */
+  decline(t: Tx, id: string, keys: readonly string[] | undefined, deviceId: string): void {
+    const { waiting } = this.#open(t, id);
+    if (waiting.of === 'file') {
+      const lines = waiting.lines.filter((l) => keys?.includes(l.key) ?? true);
+      if (lines.length === 0 || (keys !== undefined && lines.length !== new Set(keys).size))
+        throw new XinuError('invalid_argument', 'this change has no such line');
+      settleEntries(t, waiting.file, lines, this.#o.clock.now());
+    } else if (keys !== undefined)
+      throw new XinuError('invalid_argument', 'only the change of a file is declined by the line');
+    this.#settle(t, id, 'rejected', deviceId);
+    const declined = keys === undefined ? 'all' : [...new Set(keys)];
+    this.#o.audit.append(t, { kind: 'policy', body: { pendingId: id, declined, deviceId } });
+  }
+
+  /** In the transaction that removes a bot: what waits for it is for nobody any more. */
+  endBot(t: Tx, bot: string): void {
+    const names = (i: SettingItem): boolean => i.key.startsWith(`${bot}/`) || i.key.startsWith(`${bot}.`);
+    for (const { id, w } of this.#waitingRows(t))
+      if (grantsOf(w).some((g) => g.body.bot === bot) || itemsOf(w).some(names))
+        this.#settle(t, id, 'lapsed', null);
   }
 
   /** A folder is signed by its path, so that the helper can check the same body. */
@@ -170,6 +263,7 @@ export class PolicyChanges {
     if (row === undefined) return false;
     const { waiting } = this.#open(t, String(row['id']));
     if (waiting.of !== 'grant') return false;
+    this.#o.bots.require(t, waiting.body.bot, waiting.body.space);
     const now = this.#o.clock.now();
     const body = checkMinted(t, signed, {
       ...{ minted: waiting.body, switches: waiting.switches, deviceId, now },
@@ -181,32 +275,36 @@ export class PolicyChanges {
 
   /** Those that wait, for `GET /policy`. */
   waiting(r: Reader): Json[] {
-    return r
-      .prepare("SELECT * FROM proposals WHERE kind = 'rule' AND state = 'open' ORDER BY id")
-      .all()
-      .map((row) => {
-        const waiting = JSON.parse(String(row['source'])) as Waiting;
-        const diff = String(row['diff']);
-        return {
-          ...{
-            pendingId: String(row['id']),
-            diff,
-            diffDigest: sha256Hex(diff),
-            createdAt: Number(row['created_at']),
-          },
-          fromDisk: row['tainted'] === 1,
-          ...(waiting.of === 'items' ? { items: waiting.items, policyVersion: waiting.policyVersion } : {}),
-          ...(waiting.of === 'folder' ? { folder: { ...waiting.item } } : {}),
-          ...(waiting.of === 'grant'
-            ? { grant: { ...waiting.body } as unknown as Json, switches: { ...waiting.switches } }
-            : {}),
-        };
-      });
+    return this.#waitingRows(r).map(({ id, w, diff, createdAt }) => {
+      const automations = this.#affected(itemsOf(w));
+      return {
+        ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
+        ...(w.of === 'items' ? { items: w.items, policyVersion: w.policyVersion } : {}),
+        ...(w.of === 'folder' ? { folder: { ...w.item } } : {}),
+        ...(w.of === 'grant' ? { grant: w.body, switches: w.switches } : {}),
+        ...(w.of === 'file' ? { file: w.file, policyVersion: w.policyVersion, lines: shownLines(r, w) } : {}),
+        ...(automations.length === 0 ? {} : { automations }),
+      } as unknown as Json;
+    });
   }
 
-  /** What nobody has confirmed for a week is asked for again when it is still wanted. */
+  /** What nobody has confirmed for a week is asked for again when it is still wanted. An edited file still stands. */
   sweep(t: Tx): void {
-    this.#lapse(t, 'created_at <= ?', this.#o.clock.now() - KEEP_MS);
+    const old = this.#o.clock.now() - KEEP_MS;
+    for (const { id, w, createdAt } of this.#waitingRows(t))
+      if (w.of !== 'file' && createdAt <= old) this.#settle(t, id, 'lapsed', null);
+  }
+
+  #waitingRows(r: Reader): { id: string; w: Waiting; diff: string; createdAt: number }[] {
+    return r
+      .prepare(
+        "SELECT id, source, diff, created_at FROM proposals WHERE kind = 'rule' AND state = 'open' ORDER BY id",
+      )
+      .all()
+      .map((x) => ({
+        ...{ id: String(x['id']), w: JSON.parse(String(x['source'])) as Waiting },
+        ...{ diff: String(x['diff']), createdAt: Number(x['created_at']) },
+      }));
   }
 
   #open(t: Tx, id: string): { row: Row; waiting: Waiting } {
@@ -219,6 +317,10 @@ export class PolicyChanges {
 
   #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature): void {
     const { kind, key, value } = item;
+    if (kind === 'denial') {
+      t.prepare('DELETE FROM denials WHERE id = ?').run([key]);
+      return;
+    }
     t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'").run([kind, key]);
     if (value !== null)
       t.prepare(
@@ -260,14 +362,7 @@ export class PolicyChanges {
     return [...named];
   }
 
-  #lapse(t: Tx, where: string, p: number): void {
-    const rows = t
-      .prepare(`SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND ${where}`)
-      .all([p]);
-    for (const { id } of rows) this.#settle(t, String(id), 'lapsed', null);
-  }
-
-  #settle(t: Tx, id: string, state: 'accepted' | 'lapsed', by: string | null): void {
+  #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
     t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
     this.#tell(t, 'proposal.resolved', id);
   }
@@ -289,8 +384,10 @@ export class PolicyChanges {
   }
 }
 
-/** By which a signed folder or grant finds its change. */
-function targetOf(w: Waiting): string {
-  if (w.of === 'grant') return `grant:${w.body.grantId}`;
-  return w.of === 'folder' ? `folder:${w.item.folderId}` : 'policy';
+function grantIdOf(s: SignedAuthority): string {
+  try {
+    return parseSignedBody(s.body, ['grant']).grantId;
+  } catch {
+    throw new XinuError('approval_mismatch', 'this is no signed grant');
+  }
 }

@@ -157,10 +157,17 @@ export function coversDisclosureTo(c: Case): boolean {
 export class StoredGrants implements Grants {
   readonly #audit: AuditSink;
   readonly #now: () => number;
+  readonly #waiting: () => { endBot(t: Tx, bot: string): void };
 
-  constructor(o: { audit: AuditSink; now: () => number }) {
+  constructor(o: {
+    audit: AuditSink;
+    now: () => number;
+    /** The changes that wait. */
+    waiting: () => { endBot(t: Tx, bot: string): void };
+  }) {
     this.#audit = o.audit;
     this.#now = o.now;
+    this.#waiting = o.waiting;
   }
 
   revoke(t: Tx, grantId: string, reason: string): void {
@@ -181,6 +188,14 @@ export class StoredGrants implements Grants {
 
   suspendAll(t: Tx): void {
     this.#suspendWhere(t, '1', [], 'restore');
+  }
+
+  endBot(t: Tx, bot: string): void {
+    const rows = t
+      .prepare("SELECT id FROM grants WHERE bot = ? AND state <> 'revoked' ORDER BY id")
+      .all([bot]);
+    for (const { id } of rows) this.revoke(t, String(id), 'bot_removed');
+    this.#waiting().endBot(t, bot);
   }
 
   /** Rule 19: a key is no longer in force. Its standing grants wait for a new signature, its task grants end. */

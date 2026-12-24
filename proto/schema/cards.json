@@ -358,7 +358,7 @@
       "additionalProperties": false,
       "required": ["grants", "dueAt"],
       "properties": {
-        "grants": { "type": "array", "items": { "$ref": "#/$defs/GrantRenewal" } },
+        "grants": { "type": "array", "items": { "$ref": "#/$defs/GrantRenewal" }, "maxItems": 50 },
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },

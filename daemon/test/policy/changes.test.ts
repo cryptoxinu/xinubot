@@ -1,65 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { AutomationRef, Json, JsonObject, OwnerBody, PolicyPendingAnswer } from '@xinu/proto';
-import type { Host } from '../../src/host.ts';
+import { test } from 'node:test';
+import type { AutomationRef, Json, JsonObject, OwnerBody } from '@xinu/proto';
 import { onPolicyConfirm } from '../../src/policy/registries.ts';
 import type { AutomationDigests } from '../../src/policy/types.ts';
 import { type Call, reply, send } from '../fakes/fixture-tools.ts';
-import { FakeDevices } from '../support/devices.ts';
 import { rest } from '../support/engine-start.ts';
-import { type PolicyTest, policyStart } from '../support/policy-start.ts';
+import { SEND, changesStart, confirm, itemOf, setting, stage, waiting } from '../support/policy-changes.ts';
 import { other, ruleIds, write } from '../support/policy-table.ts';
 import { reasonOf, settled } from '../support/race.ts';
 import type { Signer } from '../support/signer.ts';
 
 const DAY = 24 * 60 * 60_000;
-const SEND = '*/*/fixture_send.send';
-const setting = (value: Json, key = SEND): JsonObject => ({ kind: 'thing_setting', key, value });
-
-async function start(t: TestContext, wire: (h: Host) => void = () => undefined) {
-  const devices = new FakeDevices();
-  const p = devices.of(
-    await policyStart(t, {
-      wire(h) {
-        devices.wire(h);
-        wire(h);
-      },
-    }),
-  );
-  p.known(p.mail, 'sam@known.example');
-  p.thread();
-  return { p, devices };
-}
-const stage = (p: PolicyTest, ...items: JsonObject[]): Promise<PolicyPendingAnswer> =>
-  p.route('POST /policy/pending', { body: { items } });
-/** The signature of the owner on a change, as the sheet shows it. */
-const confirm = (p: PolicyTest, a: PolicyPendingAnswer, more: JsonObject = {}, by?: Signer) => {
-  const { pendingId, diffDigest, policyVersion } = a;
-  const body = { kind: 'policy', pendingId, diffDigest, policyVersion, ...more };
-  return p.signedRoute('POST /policy/confirm', body, by === undefined ? {} : { by });
-};
-const itemOf = (p: PolicyTest, key: string): string | null => {
-  const row = p.read((r) =>
-    r.prepare("SELECT value FROM policy_items WHERE key = ? AND state = 'in_force'").get([key]),
-  );
-  return row === undefined ? null : String(row['value']);
-};
-const waiting = (p: PolicyTest): { diff: string; tainted: number; origin: string }[] =>
-  p
-    .read((r) =>
-      r.prepare("SELECT diff, tainted, origin FROM proposals WHERE state = 'open' ORDER BY id").all(),
-    )
-    .map((x) => ({
-      diff: String(x['diff']),
-      tainted: Number(x['tainted']),
-      origin: String(x['origin']),
-    }));
 
 test('policy.confirm', async (t) => {
   await t.test('nothing is in force before the signature, and then all of it at once', async (t) => {
-    const { p } = await start(t);
+    const { p } = await changesStart(t);
     const w = await p.atWork();
     const a = await stage(p, setting('block'), setting('always_ask', 'primary/work/fixture_other.do'));
     assert.equal(a.diff.split('\n').length, 2);
@@ -73,7 +30,7 @@ test('policy.confirm', async (t) => {
     assert.equal(row?.body['deviceId'], p.phone.deviceId);
   });
   await t.test('what was shown is what is signed', async (t) => {
-    const { p } = await start(t);
+    const { p } = await changesStart(t);
     const a = await stage(p, setting('allow'));
     const b = await stage(p, setting('block', '*/*/fixture_other.do'));
     for (const wrong of [
@@ -89,7 +46,7 @@ test('policy.confirm', async (t) => {
     assert.deepEqual([itemOf(p, SEND), waiting(p)], [null, []]);
   });
   await t.test('what is no change is refused', async (t) => {
-    const { p } = await start(t);
+    const { p } = await changesStart(t);
     const bad: JsonObject[][] = [
       [],
       Array.from({ length: 21 }, (_, i) => setting('block', `*/*/tool${i}.do`)),
@@ -116,8 +73,48 @@ test('policy.confirm', async (t) => {
   });
 });
 
+test('policy.take_back_never', async (t) => {
+  const { p } = await changesStart(t);
+  const w = await p.atWork();
+  const refuse = async (thread: string): Promise<string> => {
+    const { action } = await p.propose(w.ctx, send(reply(p.mail, thread)));
+    p.decide(action?.id ?? '', 'never');
+    return action?.id ?? '';
+  };
+  const answer = async (thread: string): Promise<string> =>
+    (await p.judge(w.ctx, send(reply(p.mail, thread), 'Another text'))).answer;
+  const back = (key: string, value: Json = null): JsonObject => ({ kind: 'denial', key, value });
+  const [one, two] = [await refuse('th-1'), await refuse('th-2')];
+  const { denials } = await p.route<{ denials: { id: string }[] }>('GET /policy');
+  assert.deepEqual(denials.map((d) => d.id).sort(), [one, two].sort());
+  // Allowing the operation everywhere does not undo it.
+  await confirm(p, await stage(p, setting('allow')));
+  assert.equal(await answer('th-1'), 'block');
+
+  await assert.rejects(stage(p, back('act_none')), { code: 'conflict' });
+  await assert.rejects(stage(p, back(one, 'allow')), { code: 'invalid_argument' });
+  const a = await stage(p, back(one));
+  assert.match(
+    a.diff,
+    /^No longer "Never": primary may ask again for fixture_send\.send to .*th-1.*\(loosens\)$/,
+  );
+  assert.equal(await answer('th-1'), 'block', 'nothing before the signature');
+  const second = await stage(p, back(one));
+  await assert.rejects(confirm(p, a, { diffDigest: '0'.repeat(64) }), { code: 'approval_mismatch' });
+  await confirm(p, a);
+  assert.deepEqual([await answer('th-1'), await answer('th-2')], ['ask', 'block']);
+  await assert.rejects(confirm(p, second), { code: 'conflict' });
+  await assert.rejects(stage(p, back(one)), { code: 'conflict' });
+  assert.equal(p.auditRows('policy').filter((r) => JSON.stringify(r.body).includes(one)).length, 1);
+
+  // One that is gone when the signature comes, though the rules are of the same version.
+  const c = await stage(p, back(two));
+  p.tx((t) => t.prepare('DELETE FROM denials').run([]));
+  await assert.rejects(confirm(p, c), { code: 'conflict' });
+});
+
 test('self_widening', async (t) => {
-  const { p } = await start(t);
+  const { p } = await changesStart(t);
   const { root } = p.f.dir;
   const w = await p.atWork({ mode: 'run_everything' });
   const { tool, operation, subject } = send(reply(p.mail));
@@ -188,6 +185,7 @@ test('self_widening', async (t) => {
       'more: 1',
       '- 1',
       'items: [{ kind: limit, key: day, value: 1 }]',
+      'items: [{ kind: denial, key: act_1, value: 1 }]',
     ];
     for (const text of bad) {
       writeFileSync(rulesFile, text);
@@ -197,22 +195,24 @@ test('self_widening', async (t) => {
     symlinkSync(grantsFile, rulesFile);
     await read();
     assert.equal(itemOf(p, '*/*/fixture_other.do'), '"always_ask"');
-    assert.equal(waiting(p).length, 2);
+    assert.deepEqual(waiting(p).length, 1, 'what no file says any more waits no longer');
     const notices = p.cards('notice').filter((c) => c.body['code'] === 'rules_file_unreadable');
-    assert.equal(notices.length, 1);
+    assert.equal(notices.filter((c) => c.state === 'open').length, 1);
 
-    // A confirmed change writes both files again, as they are in force.
+    // A confirmed change writes the rules again, and no file whose edit has no answer.
     rmSync(rulesFile);
     await confirm(p, await stage(p, setting('block')));
     assert.match(readFileSync(rulesFile, 'utf8'), /value: block/);
-    assert.match(readFileSync(grantsFile, 'utf8'), /th-1/);
-    assert.deepEqual(waiting(p).length, 1, 'the change of the rules was of an older version');
+    assert.match(readFileSync(grantsFile, 'utf8'), /th-2/);
+    assert.deepEqual(waiting(p).length, 1);
   });
 });
 
 test('owner_signed.kinds', async (t) => {
   const folders: Json[] = [];
-  const { p } = await start(t, () => onPolicyConfirm('folder', '', (_, item) => void folders.push(item)));
+  const { p } = await changesStart(t, () =>
+    onPolicyConfirm('folder', '', (_, item) => void folders.push(item)),
+  );
   const w = await p.atWork();
   const { action } = await p.propose(w.ctx, send(reply(p.mail)));
   p.decide(action?.id ?? '', 'once');
@@ -307,7 +307,7 @@ test('policy.automations', async (t) => {
     affected: (bot, next) => (next.tools.length > 0 ? affected.filter((a) => a.bot === bot) : []),
     approve: (_, refs) => void approved.push(...refs),
   };
-  const { p } = await start(t, (h) => {
+  const { p } = await changesStart(t, (h) => {
     h.provide('automationDigests', digests);
     onPolicyConfirm(
       'bot_permission',
@@ -344,7 +344,7 @@ test('policy.automations', async (t) => {
 
 test('host_approval', async (t) => {
   const HOST = 'mac_approval_on_host';
-  const { p, devices } = await start(t);
+  const { p, devices } = await changesStart(t);
   const allowed = (): boolean => p.port('hostApproval').allowed();
   const mac = devices.enrol(p.phone, 'The host', { hostInstalled: true });
   devices.signIn(mac);

@@ -4,6 +4,7 @@ import { type Reader, epochOf } from '../engine/rows.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
+import type { Bots } from './bots.ts';
 import { findAccount, sameJson } from './case.ts';
 import { type GrantRow, accountOf, bindingOf, longestGrant, readGrant } from './grants.ts';
 import { checkMinted, mint, putGrant } from './minting.ts';
@@ -11,12 +12,15 @@ import type { Grants } from './types.ts';
 
 /** How long before its end a grant is offered again (07, section 11). */
 const LEAD_MS = 7 * 24 * 60 * 60_000;
+/** Grants on one sheet, and signatures in one request. The rest comes when this sheet has its answer. */
+const MAX_GRANTS = 50;
 const NO_LABELS = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
 export interface RenewalParts {
   clock: Clock;
   audit: AuditSink;
   grants: Grants;
+  bots: Bots;
   newId: ReturnType<typeof idMaker>;
 }
 
@@ -40,8 +44,11 @@ export class Renewal {
   /** Brings the card in line with the grants of now. Called by the daily job and after a grant has changed. */
   refresh(t: Tx): void {
     const open = openCard(t);
-    const offered = this.#due(t).map((g) => this.#offer(t, g, open));
-    const grants = offered.filter((x) => x !== null);
+    const isShown = (g: GrantRow): boolean => open?.grants.some((x) => x.replaces === g.id) ?? false;
+    const due = this.#due(t).filter(({ body }) => this.#o.bots.canHold(t, body.bot, body.space));
+    const grants = [...due.filter(isShown), ...due.filter((g) => !isShown(g))]
+      .flatMap((g) => this.#offer(t, g, open) ?? [])
+      .slice(0, MAX_GRANTS);
     if (grants.length === 0) {
       if (open !== null) t.updateCard(open.id, { state: 'superseded' });
       return;
@@ -61,6 +68,7 @@ export class Renewal {
     const open = openCard(t);
     const offer = open?.grants.find((g) => g.body.grantId === grantId);
     if (open === null || offer === undefined) return false;
+    this.#o.bots.require(t, offer.body.bot, offer.body.space);
     const now = this.#o.clock.now();
     const body = checkMinted(t, signed, {
       minted: { ...offer.body, coversTainted: false, coversDisclosure: false },

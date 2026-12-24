@@ -85,13 +85,15 @@ export function registerFloor(
 }
 export const floorRules = (w: Where): FloorRule[] => matching(floors, w).map((x) => x.fn);
 /** For the test that compares what is registered with the table of the contract. */
-export const listFloors = (): (Place & { module: string })[] =>
-  floors.keys().flatMap((k) => {
-    const x = floors.get(k);
+export const listFloors = (): (Place & { module: string })[] => listed(floors);
+function listed<F>(r: Registry<string, Rule<F>>): (Place & { module: string })[] {
+  return r.keys().flatMap((k) => {
+    const x = r.get(k);
     if (x === undefined) return [];
     const { tool, operation, kind } = x;
-    return [{ tool, operation, kind, module: floors.moduleOf(k) ?? '' }];
+    return [{ tool, operation, kind, module: r.moduleOf(k) ?? '' }];
   });
+}
 
 /**
  * States which facts a call of this operation must bring. Every operation says so, also one that needs none: an
@@ -103,6 +105,17 @@ export function registerFacts(tool: string, operation: string, needs: readonly N
 }
 /** Undefined for an operation that nobody described. */
 export const neededFacts = (w: Where): ReadonlySet<NeededFact> | undefined => matching(facts, w)[0]?.fn;
+
+/** For the test that finds a tool of which nobody has said what it states (L05). */
+export const listFacts = (): { tool: string; operation: string; needs: NeededFact[]; module: string }[] =>
+  listed(facts).map(({ tool, operation, module }) => ({
+    ...{
+      tool,
+      operation,
+      module,
+      needs: [...(facts.get(placeKey({ tool, operation, kind: null }))?.fn ?? [])],
+    },
+  }));
 
 /** The handles that wrote in the thread a send answers. One function for each kind of account. */
 export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject, PolicyPendingAnswer } from '@xinu/proto';
 import { onPolicyConfirm } from '../../src/policy/registries.ts';
+import { ceilingOf, runCeiling, undoSeconds } from '../../src/policy/signed-items.ts';
 import { post, read, reply, send } from '../fakes/fixture-tools.ts';
 import { FakeDevices } from '../support/devices.ts';
 import { BOTH, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { ruleIds, table } from '../support/policy-table.ts';
-import { type Signer, newSigner } from '../support/signer.ts';
+import { type Signer, newSigner, putItem } from '../support/signer.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 const SEND = 'fixture_send.send';
@@ -150,6 +153,136 @@ test('settings.signed', async (t) => {
     await look();
     assert.deepEqual(faults(p), ['degraded', 'ok']);
   });
+});
+
+test('limits.signed', async (t) => {
+  const limit = (p: PolicyTest, key: string): number | null => p.read((r) => ceilingOf(r, key));
+  const plant = (p: PolicyTest, kind: string, key: string, value: Json): void =>
+    p.tx((t) => putItem(t, { kind, key, value, signature: null, at: p.clock.now() }));
+  const raise = (p: PolicyTest, name: string, ceilingMicro: number): Promise<JsonObject> =>
+    p.signedRoute('POST /limits/raise', { kind: 'limit', limit: name, ceilingMicro });
+
+  await t.test('a limit counts as the owner signed it, and not as somebody wrote it', async (t) => {
+    const { p } = await settings(t);
+    plant(p, 'limit', 'day', { ceilingMicro: 999_000_000_000 });
+    assert.equal(limit(p, 'day'), null, 'as if it were not set, and so nothing is paid for');
+    await raise(p, 'day', 5_000_000);
+    assert.equal(limit(p, 'day'), 5_000_000);
+    await raise(p, 'month', 9_000_000);
+    const mine = kept(p, 'day');
+    change(p, 'day', { value: '{"ceilingMicro":999000000000}' });
+    assert.equal(limit(p, 'day'), null);
+    change(p, 'day', { value: '{"ceilingMicro":9000000}', signature: JSON.stringify(kept(p, 'month')) });
+    assert.equal(limit(p, 'day'), null, 'the signature of another limit');
+    change(p, 'day', { value: '{"ceilingMicro":5000000}', signature: JSON.stringify(mine) });
+    assert.equal(limit(p, 'day'), 5_000_000);
+    p.f.store?.bumpEpoch('restore', 7);
+    assert.equal(limit(p, 'day'), null, 'signed before a restore');
+  });
+
+  await t.test('one that only takes away holds as it stands', async (t) => {
+    const { p } = await settings(t);
+    plant(p, 'limit', 'bot_day:primary', { ceilingMicro: 100 });
+    plant(p, 'limit', 'unattended_day', { ceilingMicro: 'much' });
+    assert.deepEqual([limit(p, 'bot_day:primary'), limit(p, 'unattended_day')], [100, 0]);
+    const run = (): number => p.read((r) => runCeiling(r, () => 1000));
+    plant(p, 'limit', 'run', { ceilingMicro: 5000 });
+    assert.equal(run(), 1000);
+    plant(p, 'limit', 'run', { ceilingMicro: 10 });
+    assert.equal(run(), 10);
+    await raise(p, 'run', 5000);
+    assert.equal(run(), 5000);
+  });
+
+  await t.test('the time to undo is shortened by the owner alone', async (t) => {
+    const { p, stage, confirm } = await settings(t);
+    const seconds = (): number => p.read(undoSeconds);
+    plant(p, 'thing_setting', 'undo_seconds', 0);
+    assert.equal(seconds(), 10);
+    plant(p, 'thing_setting', 'undo_seconds', 25);
+    assert.equal(seconds(), 25);
+    await confirm(await stage({ kind: 'thing_setting', key: 'undo_seconds', value: 0 }));
+    assert.equal(seconds(), 0);
+  });
+
+  await t.test('a planted sign-in is not carried into what the owner signs next', async (t) => {
+    const { p, stage } = await settings(t);
+    const entry = (profiles: JsonObject): JsonObject => ({ kind: 'model', profiles });
+    plant(p, 'provider_entry', 'work/example', entry({ planted: true }));
+    const { diff } = await stage({
+      ...{ kind: 'provider_entry', key: 'work/example', value: entry({ mine: true }) },
+    });
+    assert.doesNotMatch(diff, /planted/);
+  });
+
+  await t.test('the screen and the health say what does not count', async (t) => {
+    const { p } = await settings(t);
+    await raise(p, 'day', 5_000_000);
+    plant(p, 'limit', 'month', { ceilingMicro: 1 });
+    plant(p, 'provider_entry', 'work/example', { kind: 'model' });
+    p.item('thing_setting', `*/*/${SEND}`, 'block');
+    p.item('thing_setting', '*/*/fixture_other.do', 'allow');
+    const { tool, operation, subject } = send(reply(p.mail));
+    assert.ok(subject !== null);
+    const [good, used, spoilt, old] = [
+      p.grant({ tool, operation, subject }),
+      p.grant({ tool, operation, subject, maxUses: 1 }),
+      p.grant({ tool, operation, subject }),
+      p.grant({ tool, operation, subject, notAfter: p.clock.now() + 1000 }),
+    ];
+    p.tx((t) => {
+      t.prepare('UPDATE grants SET uses = 1 WHERE id = ?').run([used]);
+      t.prepare('UPDATE grants SET covers_tainted = 1 WHERE id = ?').run([spoilt]);
+    });
+    await p.clock.advance(10 * 60_000);
+    interface Shown {
+      items: { key: string; counts: boolean; why?: string; revision: number | null }[];
+      grants: { id: string; counts: boolean; why?: string }[];
+    }
+    const shown = await p.route<Shown>('GET /policy');
+    const items = Object.fromEntries(shown.items.map((i) => [i.key, [i.counts, i.why]]));
+    assert.deepEqual(items, {
+      ...{ day: [true, undefined], month: [false, 'unsigned'], 'work/example': [false, 'unsigned'] },
+      ...{ [`*/*/${SEND}`]: [true, undefined], '*/*/fixture_other.do': [true, undefined] },
+    });
+    assert.ok(shown.items.every((i) => (i.revision === null) === (i.why === 'unsigned')));
+    const grants = Object.fromEntries(shown.grants.map((g) => [g.id, [g.counts, g.why]]));
+    assert.deepEqual(grants, {
+      ...{ [good]: [true, undefined], [used]: [false, 'approval_expired'] },
+      ...{ [spoilt]: [false, 'bad_signature'], [old]: [false, 'approval_expired'] },
+    });
+    const [fault] = p.events('health.changed').filter((e) => e['component'] === 'policy');
+    assert.match(fault?.['detail'] as string, /month/);
+    assert.match(fault?.['detail'] as string, /work\/example/);
+  });
+
+  await t.test('nobody else reads the table', () => {
+    const src = join(import.meta.dirname, '..', '..', 'src');
+    const readers = globSync('**/*.ts', { cwd: src })
+      .filter((f) => !f.startsWith('policy/'))
+      .filter((f) => /\bpolicy_items\b/.test(readFileSync(join(src, f), 'utf8')));
+    assert.deepEqual(readers, [], 'an item is read through signed-items.ts, which checks its signature');
+  });
+});
+
+test('settings.keys', async (t) => {
+  const { p, stage } = await settings(t);
+  const wide = `x: not set -> 1\nthing_setting */*/${SEND}`;
+  for (const key of [wide, 'a b', 'a\u2028b', '', 'é', 'x'.repeat(513)])
+    for (const kind of ['thing_setting', 'provider_entry', 'bot_permission'])
+      await assert.rejects(stage({ kind, key, value: 'allow' }), { code: 'invalid_argument' }, key);
+  // What a change does is judged with the wider rules it uncovers or covers.
+  p.item('thing_setting', `*/*/${SEND}`, 'always_ask');
+  const says = async (value: Json, key = `primary/work/${SEND}`): Promise<boolean> =>
+    (await stage({ kind: 'thing_setting', key, value })).diff.endsWith(' (loosens)');
+  assert.deepEqual(
+    [await says('allow'), await says('block'), await says('always_ask')],
+    [true, false, false],
+  );
+  p.item('thing_setting', `primary/work/${SEND}`, 'block');
+  assert.equal(await says(null), true, 'without it the question comes back, which is less than a block');
+  p.item('thing_setting', `primary/work/${SEND}`, 'allow');
+  assert.equal(await says(null), false);
 });
 
 /** The owner's two steps in Settings, over the real routes. */

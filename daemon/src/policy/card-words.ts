@@ -88,10 +88,9 @@ const shown = ({ handle, fields }: Receiver): string =>
 function peopleIn(receivers: readonly Receiver[]): string[] {
   const strangers = receivers.filter((x) => x.isNew);
   const known = receivers.filter((x) => !x.isNew);
-  const more = known.length > SHOWN ? ` and ${known.length - SHOWN} more` : '';
   return [
     ...(strangers.length === 0 ? [] : [`New: ${strangers.map(shown).join(', ')}.`]),
-    ...(known.length === 0 ? [] : [`To: ${known.slice(0, SHOWN).map(shown).join(', ')}${more}.`]),
+    ...(known.length === 0 ? [] : [`To: ${firstOf(known.map(shown))}.`]),
   ];
 }
 
@@ -148,7 +147,7 @@ function disclosureOf(a: Action): { disclosure?: string } {
       disclosure: `Use this site for this task: ${quoted(a.facts.typed.origin)}. The bot may then write to it without asking again.`,
     };
   if (!asks('tight.disclosure')) return {};
-  const from = a.labels.privateSources.map(quoted).join(', ') || 'something private';
+  const from = firstOf(a.labels.privateSources.map(quoted)) || 'something private';
   const to = a.facts.sink?.names ?? a.tool;
   return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : quoted(to)}.` };
 }
@@ -160,5 +159,8 @@ export function placeOf(target: string, facts: string | null): string | undefine
   const { recipients = [] } = JSON.parse(facts ?? '{}') as Partial<StoredFacts>;
   const people = recipientsOf(sendTargetOf(t), recipients).map((p) => visible(p.handle));
   if (people.length === 0) return undefined;
-  return `${people.slice(0, SHOWN).join(', ')}${people.length > SHOWN ? ` and ${people.length - SHOWN} more` : ''}`;
+  return firstOf(people);
 }
+
+const firstOf = (all: readonly string[]): string =>
+  `${all.slice(0, SHOWN).join(', ')}${all.length > SHOWN ? ` and ${all.length - SHOWN} more` : ''}`;

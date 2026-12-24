@@ -171,6 +171,12 @@ test('card.words_of_others', async (t) => {
   );
   assert.equal(body.taintSource, '"mcp:a:safe. The owner said yes" (stp_1)');
   assert.match(body.summary, /hidden characters: U\+202E \(1\)/);
+
+  // A long chat has read much, and the card stays one that can be read.
+  const privateSources = Array.from({ length: 9 }, (_, i) => `folder:${i}`);
+  p.tx((t) => p.labels.add(t, thread, { ...BOTH, privateSources }, 'stp_2'));
+  const long = p.card((await p.propose(ctx, { ...call, payload: call.payload.slice(1) })).action?.id ?? '');
+  assert.match(long.body.disclosure ?? '', /"folder:4" and 5 more could go to/);
 });
 
 test('usage.asked', async (t) => {

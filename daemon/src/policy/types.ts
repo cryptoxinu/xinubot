@@ -224,6 +224,8 @@ export interface Grants {
   suspendAccount(t: Tx, account: string): void;
   /** After a restore. */
   suspendAll(t: Tx): void;
+  /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
+  endBot(t: Tx, bot: string): void;
 }
 
 export type OwnerKind = OwnerBody['kind'];

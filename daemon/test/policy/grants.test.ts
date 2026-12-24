@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { ApprovalDecision, GrantBody, GrantRenewal, JsonObject, Subject } from '@xinu/proto';
+import type { ApprovalDecision, BotRecord, GrantBody, GrantRenewal, JsonObject, Subject } from '@xinu/proto';
+import { validatePolicyConfirmRequest } from '@xinu/proto/validators';
 import { actionContent } from '../../src/engine/freeze.ts';
 import { jobs } from '../../src/engine/registry.ts';
 import type { Host } from '../../src/host.ts';
@@ -239,6 +240,141 @@ test('grants.renewal', async (t) => {
     await p.route('POST /policy/confirm', { body: { grants: [sign(p, g)] } });
     const w = await p.atWork();
     assert.equal((await p.judge(w.ctx, send(reply(p.mail), 'Yes'))).answer, 'allow');
+  });
+});
+
+test('grants.renewal_sheet', async (t) => {
+  const { p } = await start(t);
+  const { tool, operation } = send(reply(p.mail));
+  const soon = p.clock.now() + DAY;
+  const ids = Array.from({ length: 101 }, (_, i) =>
+    p.grant({
+      ...{ tool, operation, notAfter: soon + i },
+      subject: { kind: 'conversation', account: p.mail, conversation: `th-${i}`, recipients: [SAM] },
+    }),
+  );
+  await renew();
+  let n = 0;
+  const replaced: string[] = [];
+  for (const size of [50, 50, 1]) {
+    const open = p.cards('grant_renewal').filter((c) => c.state === 'open');
+    assert.equal(open.length, 1, 'one sheet at a time');
+    const { grants } = open[0]?.body as unknown as { grants: GrantRenewal[] };
+    assert.equal(grants.length, size);
+    replaced.push(...grants.map((g) => g.replaces));
+    const body = {
+      clientOpId: 'op-of-a-sheet-1',
+      grants: grants.map((g) =>
+        p.phone.authority('grant', {
+          ...{ ...g.body, deviceId: p.phone.deviceId, issuedAt: p.clock.now() },
+          nonce: `nonce-of-a-sheet-${++n}`,
+        }),
+      ),
+    };
+    // The whole sheet fits into the request that answers it.
+    assert.ok(validatePolicyConfirmRequest(body), JSON.stringify(validatePolicyConfirmRequest.faults));
+    await p.route('POST /policy/confirm', { body });
+    await rest();
+  }
+  assert.deepEqual(replaced, ids, 'those that end first come first, and each of them once');
+  assert.equal(p.cards('grant_renewal').filter((c) => c.state === 'open').length, 0);
+});
+
+test('grants.bots', async (t) => {
+  const bot = (slug: string, state: BotRecord['state'], spaces: string[]): BotRecord => ({
+    ...{ slug, name: slug, state, primary: slug === 'primary', spaces },
+  });
+  const wanted = (p: PolicyTest, name: string, space = 'work', conversation = 'th-1'): JsonObject => ({
+    ...{ kind: 'grant', tool: 'fixture_send', operation: 'send', bot: name, space },
+    subject: { kind: 'conversation', account: p.mail, conversation, recipients: [SAM] },
+  });
+  const stage = (p: PolicyTest, item: JsonObject) =>
+    p.route<{ pendingId: string }>('POST /policy/pending', { body: { items: [item] } });
+  const signed = (p: PolicyTest, body: GrantBody) =>
+    p.phone.authority('grant', {
+      ...{ ...body, deviceId: p.phone.deviceId, issuedAt: p.clock.now(), nonce: `nonce-${body.grantId}` },
+    });
+  const waits = (p: PolicyTest): number =>
+    Number(p.read((r) => r.prepare("SELECT count(*) AS n FROM proposals WHERE state = 'open'").get())?.['n']);
+
+  await t.test('until somebody lists them there is the first one', async (t) => {
+    const { p } = await start(t);
+    await stage(p, wanted(p, 'primary'));
+    await assert.rejects(stage(p, wanted(p, 'writer')), { code: 'not_found' });
+    p.tx((t) => t.prepare("UPDATE accounts SET space = 'elsewhere' WHERE id = ?").run([p.mail]));
+    await assert.rejects(stage(p, wanted(p, 'primary', 'elsewhere')), { code: 'not_found' });
+  });
+
+  await t.test(
+    'a grant is for a bot that is there, when it is asked for and when it is signed',
+    async (t) => {
+      let bots = [bot('primary', 'active', ['work']), bot('writer', 'active', ['work'])];
+      const { p } = await start(t, (h) => h.provide('botList', { list: () => bots }));
+      await stage(p, wanted(p, 'writer'));
+      const minted = waitingGrant(p);
+      const confirm = () => p.route('POST /policy/confirm', { body: { grants: [signed(p, minted)] } });
+      for (const now of [
+        [],
+        [bot('writer', 'archived', ['work'])],
+        [bot('writer', 'invalid', ['work'])],
+        [bot('writer', 'active', ['personal'])],
+      ]) {
+        bots = now;
+        await assert.rejects(confirm(), { code: 'not_found' });
+        await assert.rejects(stage(p, wanted(p, 'writer')), { code: 'not_found' });
+      }
+      assert.equal(p.grantRow(minted.grantId).state, 'undefined');
+      bots = [bot('writer', 'active', ['work'])];
+      await confirm();
+      assert.equal(p.grantRow(minted.grantId).state, 'in_force');
+    },
+  );
+
+  await t.test('and when it is renewed', async (t) => {
+    let bots = [bot('primary', 'active', ['work']), bot('writer', 'active', ['work'])];
+    const { p } = await start(t, (h) => h.provide('botList', { list: () => bots }));
+    const notAfter = p.clock.now() + DAY;
+    const ours = grantFor(p, send(reply(p.mail, 'th-1')), { notAfter });
+    const theirs = grantFor(p, send(reply(p.mail, 'th-2')), { notAfter, bot: 'writer' });
+    await renew();
+    const offered = (): GrantRenewal[] =>
+      (
+        p.cards('grant_renewal').find((c) => c.state === 'open')?.body as unknown as {
+          grants: GrantRenewal[];
+        }
+      ).grants;
+    const sheet = offered();
+    assert.deepEqual(
+      sheet.map((g) => g.replaces),
+      [ours, theirs],
+    );
+    bots = bots.slice(0, 1);
+    await assert.rejects(
+      p.route('POST /policy/confirm', { body: { grants: sheet.map((g) => signed(p, g.body)) } }),
+      { code: 'not_found' },
+    );
+    await renew();
+    assert.deepEqual(
+      offered().map((g) => g.replaces),
+      [ours],
+    );
+  });
+
+  await t.test('a bot that is removed takes along what waits for it', async (t) => {
+    const bots = [bot('primary', 'active', ['work']), bot('writer', 'active', ['work'])];
+    const { p, helper } = await start(t, (h) => h.provide('botList', { list: () => bots }));
+    const ours = grantFor(p, send(reply(p.mail, 'th-1')));
+    const theirs = grantFor(p, send(reply(p.mail, 'th-1')), { bot: 'writer' });
+    const item = (kind: string, key: string, value: string | string[]): JsonObject => ({ kind, key, value });
+    await stage(p, wanted(p, 'writer', 'work', 'th-2'));
+    await stage(p, item('thing_setting', 'writer/work/fixture_send.send', 'allow'));
+    await stage(p, item('bot_permission', 'writer.tools.allow', ['fixture_send']));
+    await stage(p, wanted(p, 'primary', 'work', 'th-3'));
+    await stage(p, item('thing_setting', 'writer-two/work/fixture_send.send', 'allow'));
+    p.tx((t) => p.port('grants').endBot(t, 'writer'));
+    await rest();
+    assert.deepEqual([p.grantRow(theirs).state, p.grantRow(theirs).reason], ['revoked', 'bot_removed']);
+    assert.deepEqual([p.grantRow(ours).state, waits(p), helper.knows(theirs)], ['in_force', 2, true]);
   });
 });
 

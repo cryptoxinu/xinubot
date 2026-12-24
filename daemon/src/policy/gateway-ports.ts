@@ -1,5 +1,6 @@
 import type {
   ApprovalBody,
+  BotRecord,
   CardKind,
   CardRecord,
   Json,
@@ -57,6 +58,11 @@ export interface DeviceService {
   onRevoked(fn: OnRevoked): void;
 }
 
+/** The bots of the installation (L11). */
+export interface BotList {
+  list(t: Tx): BotRecord[];
+}
+
 export interface OwnerSignedCheck {
   /** The one check of an `OwnerSigned` body, also for one that came on no route. */
   check<K extends OwnerBody['kind']>(
@@ -84,5 +90,6 @@ declare module '../host.ts' {
     ledgerPort: LedgerPort;
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;
+    botList: BotList;
   }
 }

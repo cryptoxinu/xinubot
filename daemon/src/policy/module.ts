@@ -10,6 +10,7 @@ import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { Approvals } from './approvals.ts';
+import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
 import { PolicyChanges } from './changes.ts';
 import { StoredContactsSent } from './contacts-sent.ts';
@@ -85,10 +86,11 @@ function build(h: Host, dir: DataDir) {
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
   });
-  const grants = new StoredGrants({ audit, now: () => clock.now() });
-  const renewal = new Renewal({ clock, audit, grants, newId });
-  const changes = new PolicyChanges({
-    ...{ clock, audit, newId },
+  const bots = new Bots(() => h.optional('botList'));
+  const grants: StoredGrants = new StoredGrants({ audit, now: () => clock.now(), waiting: () => changes });
+  const renewal = new Renewal({ clock, audit, grants, bots, newId });
+  const changes: PolicyChanges = new PolicyChanges({
+    ...{ clock, audit, newId, bots, grants: () => grants },
     digests: () => h.optional('automationDigests'),
     ledger: () => h.optional('ledgerPort'),
   });
@@ -96,7 +98,9 @@ function build(h: Host, dir: DataDir) {
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
   const trust = new StoredTrustFeed({ store, clock, log });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
-  const files = new RulesFiles({ store, clock, log, changes, folder: join(dir.root, 'home', 'rules') });
+  const files = new RulesFiles({
+    ...{ store, clock, log, changes, bots, newId, folder: join(dir.root, 'home', 'rules') },
+  });
 
   h.provide('gate', policy);
   h.provide('policy', policy);
@@ -138,7 +142,7 @@ function build(h: Host, dir: DataDir) {
     signals: () => h.port('signals'),
     confirmed() {
       dropHostKeys();
-      files.write();
+      files.sync();
       checkItems();
     },
   });
@@ -172,7 +176,7 @@ function build(h: Host, dir: DataDir) {
   }
 
   function upkeep(): void {
-    files.read();
+    files.sync();
     dropHostKeys();
     checkItems();
   }
@@ -248,6 +252,7 @@ function build(h: Host, dir: DataDir) {
       );
     if (has((e) => e.type === 'grant.changed' && (e.payload as { state: string }).state !== 'in_force'))
       safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
+    if (has((e) => e.type === 'grant.changed')) files.sync();
     if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
   }
 

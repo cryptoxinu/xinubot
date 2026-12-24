@@ -2,6 +2,8 @@ import type { GrantBody, Json, JsonObject, Subject } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
+import type { Bots } from './bots.ts';
 import { findAccount } from './case.ts';
 import { accountOf, bindingOf, longestGrant } from './grants.ts';
 import { mint } from './minting.ts';
@@ -16,7 +18,10 @@ const MAX_ITEMS = 20;
 
 /** One form for every key, so that none can write a second line into the text that the owner signs. */
 const ANY_KEY = /^[\w:.*/@+-]{1,512}$/;
-const ITEM_KINDS = ['thing_setting', 'bot_permission', 'provider_entry'] as const;
+/** Kinds that a file on the disk may change. */
+export const FILE_KINDS = ['thing_setting', 'bot_permission', 'provider_entry'] as const;
+/** `denial`: takes one "Never" back, by its id. */
+const ITEM_KINDS = [...FILE_KINDS, 'denial'] as const;
 
 /** One item of a change. A value of null takes the item out of force. */
 export type SettingItem = { kind: (typeof ITEM_KINDS)[number]; key: string; value: Json };
@@ -46,19 +51,21 @@ const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !==
 /** The items of one change, all of one kind. Anything that nobody would read later is refused here. */
 export function settingItems(given: readonly Json[]): SettingItem[] {
   if (given.length < 1 || given.length > MAX_ITEMS) wrong('a change has 1 to 20 items');
-  const items = given.map((v) => {
-    if (!isObject(v) || Object.keys(v).sort().join() !== 'key,kind,value') return wrong('this is no item');
-    const { kind, key, value } = v;
-    const known = ITEM_KINDS.find((k) => k === kind);
-    if (known === undefined || typeof key !== 'string' || !ANY_KEY.test(key) || value === undefined)
-      return wrong('this is no item');
-    checkValue(known, key, value);
-    // Off is how a space begins, so no row has to go on saying it.
-    return { kind: known, key, value: isLocalOnlyKey(key) && value === false ? null : value };
-  });
+  const items = given.map(settingItem);
   if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
   if (new Set(items.map((i) => i.key)).size < items.length) wrong('an item is there twice');
   return items;
+}
+
+export function settingItem(v: Json): SettingItem {
+  if (!isObject(v) || Object.keys(v).sort().join() !== 'key,kind,value') return wrong('this is no item');
+  const { kind, key, value } = v;
+  const known = ITEM_KINDS.find((k) => k === kind);
+  if (known === undefined || typeof key !== 'string' || !ANY_KEY.test(key) || value === undefined)
+    return wrong('this is no item');
+  checkValue(known, key, value);
+  // Off is how a space begins, so no row has to go on saying it.
+  return { kind: known, key, value: isLocalOnlyKey(key) && value === false ? null : value };
 }
 
 /**
@@ -77,6 +84,10 @@ export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
 }
 
 function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
+  if (kind === 'denial') {
+    if (value !== null) wrong('a refusal can only be taken back');
+    return;
+  }
   if (kind === 'thing_setting') {
     if (SETTING_KEY.test(key)) {
       if (value !== null && !isSetting(value)) wrong('a setting is allow, always_ask or block');
@@ -135,9 +146,9 @@ const GRANT_FIELDS = new Set([
 
 /** Rule 33: the grant that the owner asks for in Settings, as the daemon mints it. */
 export function mintFrom(
-  r: Reader,
+  t: Tx,
   given: readonly Json[],
-  o: { grantId: string; now: number },
+  o: { grantId: string; now: number; bots: Bots },
 ): { item: GrantItem; body: GrantBody } {
   const [v] = given;
   if (given.length !== 1 || !isObject(v)) return wrong('one grant is one change');
@@ -149,14 +160,15 @@ export function mintFrom(
     return wrong('a grant names its tool, operation, bot and space');
   for (const id of [accountOf(subject), codeSource ?? null]) {
     if (id === null) continue;
-    const account = findAccount(r, id);
+    const account = findAccount(t, id);
     if (account === null) throw new XinuError('not_found', 'no such account');
     if (account.space !== space) return wrong('the account is of another space');
   }
-  const kind = accountOf(subject) === null ? null : (findAccount(r, accountOf(subject) ?? '')?.kind ?? null);
+  o.bots.require(t, bot, space);
+  const kind = accountOf(subject) === null ? null : (findAccount(t, accountOf(subject) ?? '')?.kind ?? null);
   const minted = mint({
-    ...{ grantId: o.grantId, tool, operation, subject, bot, space, epoch: epochOf(r) },
-    ...{ binding: bindingOf(r, subject), notAfter: o.now + longestGrant({ tool, operation, kind }) },
+    ...{ grantId: o.grantId, tool, operation, subject, bot, space, epoch: epochOf(t) },
+    ...{ binding: bindingOf(t, subject), notAfter: o.now + longestGrant({ tool, operation, kind }) },
     ...(codeSource === undefined ? {} : { codeSource }),
   });
   try {
@@ -172,38 +184,51 @@ const HOST_RISK =
   'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
   'you touch the sensor, so that your touch approves something else.';
 
-/** What changes, in words that code writes: this is what the owner signs, by its digest. */
-export function diffOf(r: Reader, items: readonly SettingItem[]): string {
+/** What each item changes, in words that code writes. */
+export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] {
   const loose = loosenedBy(r, items);
-  const lines = items.flatMap(({ kind, key, value }) => {
-    return [
-      itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
-      ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
-    ];
-  });
-  return withOdd(lines);
+  return items.map(({ kind, key, value }) =>
+    kind === 'denial'
+      ? [takenBack(r, key)]
+      : [
+          itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
+          ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
+        ],
+  );
+}
+/** The change as a whole: this is what the owner signs, by its digest. */
+export const diffOf = (r: Reader, items: readonly SettingItem[]): string => textOf(itemTexts(r, items));
+
+function takenBack(r: Reader, id: string): string {
+  const row = r.prepare('SELECT tool, operation, subject, bot FROM denials WHERE id = ?').get([id]);
+  if (row === undefined) throw new XinuError('conflict', 'this refusal is no longer there');
+  const who = row['bot'] === null ? 'every bot' : String(row['bot']);
+  return `No longer "Never": ${who} may ask again for ${String(row['tool'])}.${String(row['operation'])} to ${String(row['subject'])} (loosens)`;
 }
 
 export function folderDiff(f: FolderItem): string {
-  return withOdd([`A bot may ${f.access === 'read' ? 'read' : 'read and write'} the folder ${f.path}`]);
+  return textOf([[`A bot may ${f.access === 'read' ? 'read' : 'read and write'} the folder ${f.path}`]]);
 }
 
-export function grantDiff(
-  body: GrantBody,
-  item: Pick<GrantItem, 'coversTainted' | 'coversDisclosure'>,
-): string {
+const doing = (b: GrantBody): string =>
+  `${b.bot} may do ${b.tool}.${b.operation} in ${b.space} for ${canonicalJson({ ...b.subject })}`;
+export const endedGrantText = (b: GrantBody): string => `No longer without asking: ${doing(b)}`;
+
+/** What a new grant would allow. `covers`: the switches that its sheet shows. */
+export function grantText(body: GrantBody, covers: { tainted: boolean; disclosure: boolean }): string[] {
   const { subject } = body;
-  return withOdd([
-    `Without asking again, ${body.bot} may do ${body.tool}.${body.operation} in ${body.space} for ${canonicalJson({ ...subject })}`,
+  return [
+    `Without asking again, ${doing(body)}`,
     ...(subject.kind === 'contact' ? ['This covers every conversation with this person.'] : []),
-    ...(item.coversTainted === true
-      ? ['Also after reading something from outside, if you turn that on.']
-      : []),
-    ...(item.coversDisclosure === true ? ['Also when it tells something private, if you turn that on.'] : []),
+    ...(covers.tainted ? ['Also after reading something from outside, if you turn that on.'] : []),
+    ...(covers.disclosure ? ['Also when it tells something private, if you turn that on.'] : []),
     ...(body.codeSource === undefined ? [] : [`Codes are read from the account ${body.codeSource}`]),
     `It ends on ${new Date(body.notAfter).toISOString().slice(0, 10)}`,
-  ]);
+  ];
 }
 
-const withOdd = (lines: string[]): string =>
-  [...lines, ...oddCharacters(lines.join('\n'), { target: {}, words: lines })].join('\n');
+/** The parts of a change as one text, and what is odd about its characters. */
+export function textOf(parts: readonly (readonly string[])[]): string {
+  const lines = parts.flat();
+  return [...lines, ...oddCharacters(lines.join('\n'), { target: {}, words: lines })].join('\n');
+}

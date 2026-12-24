@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerFloor } from '../../src/policy/index.ts';
 import { FLOOR_CONDITIONS, signedAheadCovers } from '../../src/policy/floor.data.ts';
-import { listFloors } from '../../src/policy/registries.ts';
+import { listFacts, listFloors, registerFacts } from '../../src/policy/registries.ts';
 import type { ProposedAction, Risk } from '../../src/policy/types.ts';
 import { type Call, mail, mcp, open, post, read, reply, send } from '../fakes/fixture-tools.ts';
 import { type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
@@ -241,6 +241,15 @@ test('registry.list', async (t) => {
     assert.deepEqual(listFloors(), [
       { tool: 'draft_message', operation: 'send', kind: 'telegram', module: 'fakes' },
     ]);
+  });
+  await t.test('and what each operation must state', async (t) => {
+    await policyStart(t, { wire: () => registerFacts('page_tool', 'fetch', ['address', 'sink']) });
+    const all = listFacts();
+    const of = (tool: string) => all.filter((x) => x.tool === tool);
+    assert.deepEqual(of('page_tool'), [
+      { tool: 'page_tool', operation: 'fetch', needs: ['address', 'sink'], module: 'fakes' },
+    ]);
+    assert.deepEqual(of('mcp:*'), [{ tool: 'mcp:*', operation: '*', needs: [], module: 'policy' }]);
   });
 });
 
