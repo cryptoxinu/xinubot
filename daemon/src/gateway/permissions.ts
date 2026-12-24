@@ -103,6 +103,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /models/everyone/apply': 'write',
   'POST /models/everyone/undo': 'write',
   'GET /models/usage': 'read',
+  'GET /runtime/status': 'read',
+  'POST /runtime/install': 'write',
   'GET /health': 'read',
   'POST /pause': 'less',
   'POST /resume': 'key',

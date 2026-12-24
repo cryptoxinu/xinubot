@@ -236,6 +236,11 @@ export class Client {
     return this.#call('GET', path) as Promise<T>;
   }
 
+  /** A POST that carries no body, for the few routes (e.g. `/runtime/install`) that take none and are not mutations. */
+  post<T = JsonObject>(path: string): Promise<T> {
+    return this.#call('POST', path) as Promise<T>;
+  }
+
   /** Sent again with the same id while the connection fails, so it is done once whatever happens. */
   async change<T = JsonObject>(
     path: string,

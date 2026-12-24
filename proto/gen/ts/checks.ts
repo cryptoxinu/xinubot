@@ -106,6 +106,8 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /models/everyone/apply": { body: validateEveryoneApplyRequest, query: null, whole: [] },
   "POST /models/everyone/undo": { body: validateEveryoneUndoRequest, query: null, whole: [] },
   "GET /models/usage": { body: null, query: null, whole: [] },
+  "GET /runtime/status": { body: null, query: null, whole: [] },
+  "POST /runtime/install": { body: null, query: null, whole: [] },
   "GET /health": { body: null, query: null, whole: [] },
   "POST /pause": { body: validateOperation, query: null, whole: [] },
   "POST /resume": { body: validateSignedOperation, query: null, whole: [] },

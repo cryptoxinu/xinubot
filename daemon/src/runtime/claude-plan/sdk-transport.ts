@@ -12,6 +12,8 @@
  * `interrupt`. Each Xinu MCP tool is given its own flat `{ op, …fields }` input shape, built from its `inputSchema`,
  * so the child sees the real operations and fields rather than a blind wrapper (N5).
  */
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { XinuError } from '../../errors.ts';
 import type { Json, JsonObject } from '@xinu/proto';
 import type {
@@ -24,7 +26,6 @@ import type {
   TransportOptions,
 } from './transport.ts';
 
-const SDK_SPECIFIER = '@anthropic-ai/claude-agent-sdk';
 const ZOD_SPECIFIER = 'zod';
 
 /** The minimal Zod surface this adapter uses to describe each tool's flat `{ op, …fields }` input (N5). */
@@ -74,15 +75,21 @@ interface Sdk {
   }): SdkServerHandle;
 }
 
-async function load(): Promise<{ sdk: Sdk; z: ZodLike }> {
+/**
+ * Loads the SDK and its `zod` from the installed runtime folder alone (ruling 1, N17): `entry` is the SDK's own file,
+ * and `zod` is resolved beside it, never from any ambient `node_modules`. The one cast from the dynamic `import()` is
+ * confined here.
+ */
+async function load(entry: string): Promise<{ sdk: Sdk; z: ZodLike }> {
   try {
-    const sdk = (await import(SDK_SPECIFIER)) as Sdk;
-    const z = ((await import(ZOD_SPECIFIER)) as { z: ZodLike }).z;
+    const sdk = (await import(pathToFileURL(entry).href)) as Sdk;
+    const zodPath = createRequire(entry).resolve(ZOD_SPECIFIER);
+    const z = ((await import(pathToFileURL(zodPath).href)) as { z: ZodLike }).z;
     return { sdk, z };
-  } catch {
+  } catch (e) {
     throw new XinuError(
       'unsupported',
-      'the Claude Agent SDK is not installed; add it with the owner’s go-ahead',
+      `the Claude runtime could not be loaded from its folder (${e instanceof Error ? e.message : String(e)})`,
     );
   }
 }
@@ -144,9 +151,9 @@ function buildServer(sdk: Sdk, z: ZodLike, config: SdkMcpServerConfig): SdkServe
   });
 }
 
-/** A transport backed by the real SDK. Call `createSdkTransport()` once; it loads the SDK then. */
-export async function createSdkTransport(): Promise<SubscriptionTransport> {
-  const { sdk, z } = await load();
+/** A transport backed by the real SDK. Call it once with the installed SDK's entry file; it loads the SDK then. */
+export async function createSdkTransport(entry: string): Promise<SubscriptionTransport> {
+  const { sdk, z } = await load(entry);
   return {
     open(o: TransportOptions): SubscriptionSession {
       const inbox: (SdkUserMessage | null)[] = [];

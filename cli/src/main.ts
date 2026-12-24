@@ -5,6 +5,7 @@ import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
 import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
+import { runtime } from './commands/runtime.ts';
 import { cancel, devices, diagnose, pause, revoke, stop, usage as costs } from './commands/system.ts';
 import { inbox, newThread, read, send, threads } from './commands/talk.ts';
 import { Failure, failed, usage } from './failure.ts';
@@ -59,6 +60,14 @@ const COMMANDS: Record<string, Command> = {
   model: {
     ...{ args: [], optional: 'thread', does: 'which model answers, why, and what is left' },
     run: (c, out, [id]) => model(c, out, id),
+  },
+  runtime: {
+    ...{
+      args: ['action'],
+      optional: 'runtime',
+      does: 'status, or install claude: the vendor runtime, on your order',
+    },
+    run: (c, out, [action = '', which]) => runtime(c, out, action, which),
   },
   usage: { args: [], does: 'what it has cost', run: (c, out) => costs(c, out) },
   diagnose: { args: [], does: 'health, devices, link and audit log', run: (c, out) => diagnose(c, out) },

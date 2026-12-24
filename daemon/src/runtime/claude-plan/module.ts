@@ -16,10 +16,23 @@ import { Breakers } from '../../models/breakers.ts';
 import type { Profile } from '../../models/profiles.ts';
 import type { AllowedChain } from '../../models/types.ts';
 import type { BlobStore } from '../../store/index.ts';
+import type { GuardedDialer } from '../../web/egress/dialer.ts';
+import { Http } from '../../web/http.ts';
 import { Contexts } from '../context.ts';
 import { registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
+import type { Json } from '@xinu/proto';
+import { type RouteInput, mount } from '../../routes.ts';
+import {
+  PINS,
+  type FetchTarball,
+  type Installed,
+  type Pins,
+  type Ready,
+  installClaude,
+  verifyInstalled,
+} from './install.ts';
 import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
@@ -27,9 +40,16 @@ import type { SessionState } from './plan.ts';
 import { signedTrains } from './trains.ts';
 import type { SubscriptionTransport } from './transport.ts';
 
-/** A small readiness port so the planner (L05) can keep a bot on its native model while this lane is off. */
+/**
+ * A small readiness port so the planner (L05) can keep a bot on its native model while this lane is off, plus the two
+ * owner operations the `xinu runtime` command drives: read what is wrong, and lay the pinned runtime down.
+ */
 export interface ClaudePlanStatus {
   ready(): boolean;
+  /** Null when installed and whole; otherwise one plain sentence naming the repair command (shown in talk and status). */
+  notReady(): Promise<string | null>;
+  /** Fetches and installs the pinned runtime through the guarded egress, then loads it. The owner's go-ahead (R-147). */
+  install(): Promise<Installed>;
 }
 
 declare module '../../host.ts' {
@@ -70,7 +90,18 @@ export interface ClaudePlanOptions {
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the breaker's sign-in cause (N17). Default: the L04 `breakers` table. */
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
+  /** Fetches one pinned tarball's bytes; default is the guarded egress. Injected by the install test. */
+  fetchTarball?: FetchTarball;
+  /** The platform the pins are chosen for; default this Mac. Injected by the install test. */
+  platform?: string;
+  /** The pin set to install and verify against; default the bundled `sdk-pins.json`. Injected by the install test. */
+  pins?: Pins;
 }
+
+/** The ceiling on one tarball the installer will read through the egress (a platform binary is the largest). */
+const MAX_TARBALL_BYTES = 256 * 1024 * 1024;
+/** How long one tarball fetch may take, start to last byte. */
+const TARBALL_TIMEOUT_MS = 120_000;
 
 const DEFAULT_MAX_TURNS = 24;
 
@@ -79,6 +110,15 @@ function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<str
   const out: Record<string, string | undefined> = { ...src };
   for (const k of FORBIDDEN_ENV) delete out[k];
   return out;
+}
+
+/** What `GET /runtime/status` answers: the pinned version, whether the lane has loaded it, and the reason when not. */
+async function runtimeStatusOf(
+  s: ClaudePlanStatus,
+  version: string,
+): Promise<{ runtime: string; version: string; ready: boolean; reason: string | null }> {
+  const reason = await s.notReady();
+  return { runtime: 'claude', version, ready: s.ready(), reason };
 }
 
 /** Reads a blob's whole contents as base64, or null if it is gone. */
@@ -177,11 +217,77 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       };
 
       registerRuntime('runtime', make);
-      h.provide('claudePlan', { ready: () => transport !== null });
+
+      // A tarball fetch over the one guarded egress (the web lane's dialer), looked up when install runs so the web
+      // lane need not have started first. A test injects its own fetch against a loopback registry instead.
+      const fetchTarball: FetchTarball =
+        o.fetchTarball ??
+        (async (url: string): Promise<Uint8Array> => {
+          const dialer: GuardedDialer = h.port('guardedDialer');
+          const http = new Http({ dialer: () => dialer, clock: h.clock });
+          // The timeout is Http's own, through the clock (totalMs); the signal is only an external cancel hook, and
+          // this fetch has none, so a never-aborting one stands in. Using AbortSignal.timeout here would dodge the clock.
+          const got = await http.ask({
+            url: new URL(url),
+            signal: new AbortController().signal,
+            totalMs: TARBALL_TIMEOUT_MS,
+            maxBytes: MAX_TARBALL_BYTES,
+            asker: { credentialId: 'runtime:claude-install' },
+          });
+          if (got.status !== 200)
+            throw new XinuError('tool_failed', `the registry answered ${got.status} for ${url}`);
+          return got.body;
+        });
+      const pins = o.pins ?? PINS;
+      const check = (): Promise<Ready> =>
+        verifyInstalled({ dataDir, pins, ...(o.platform === undefined ? {} : { platform: o.platform }) });
+
+      const status: ClaudePlanStatus = {
+        ready: () => transport !== null,
+        notReady: async () => {
+          const r = await check();
+          return r.ready ? null : r.reason;
+        },
+        install: async () => {
+          const done = await installClaude({
+            dataDir,
+            fetch: fetchTarball,
+            pins,
+            log: (m) => h.log.info('claude-plan.install', { step: m }),
+            ...(o.platform === undefined ? {} : { platform: o.platform }),
+          });
+          transport = await createSdkTransport(done.entry);
+          return done;
+        },
+      };
+      h.provide('claudePlan', status);
+
+      // `xinu runtime status` and `xinu runtime install claude` reach the lane here. The install does its slow fetch in
+      // `prepare` (no store transaction); `handle` only returns the outcome. Both work while the lane is degraded, so
+      // the owner can read the reason and set it right (req 1, 4).
+      mount<RouteInput, Json>('GET /runtime/status', {
+        prepare: () => runtimeStatusOf(status, pins.version),
+        handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
+      });
+      mount<RouteInput, Json>('POST /runtime/install', {
+        prepare: async () => {
+          const done = await status.install();
+          return { runtime: 'claude', version: done.version, already: done.already, ready: status.ready() };
+        },
+        handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
+      });
     },
     async work(_h: Host, t: Try) {
       if (transport !== null) return; // injected in tests, or already loaded
-      const loaded = await createSdkTransport();
+      const ready = await verifyInstalled({
+        dataDir,
+        pins: o.pins ?? PINS,
+        ...(o.platform === undefined ? {} : { platform: o.platform }),
+      });
+      // Not installed, or a vendor file changed: leave the transport null. The runtime maker then refuses and the
+      // planner keeps such bots on their next model (L40); `xinu runtime status` shows the plain reason (R-147, req 4).
+      if (!ready.ready) return;
+      const loaded = await createSdkTransport(ready.entry);
       // A later try may have run, or the module switched off; only keep it if this try is still the live one.
       if (t.live()) transport = loaded;
     },
