@@ -1,4 +1,3 @@
-import { stat } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import type { ActionState, Json, JsonObject, TextTarget } from '@xinu/proto';
 import { Engine } from '../../src/engine/engine.ts';
@@ -116,7 +115,7 @@ export async function soon(x: EngineTest, what: string, fn: () => boolean, step 
 }
 
 /** Lets everything end that needs no timer, the reading of files too: however long a slow disk takes for one. */
-export const rest = (turns = 12): Promise<void> => quiet(turns, () => stat('/'));
+export const rest = (turns = 12): Promise<void> => quiet(turns, true);
 
 /** Lets `fn` call the step `reconcile` of the next start. */
 export function aroundReconcile(x: EngineTest, fn: (reconcile: () => void) => void): void {

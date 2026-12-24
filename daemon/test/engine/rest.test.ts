@@ -49,3 +49,12 @@ test('clock.slow_read: no time passes while a file is read, and what waits after
   assert.equal(meanwhile, 0);
   assert.deepEqual(told, ['late, at 0', 'the end, at 100', 'the limit, at 500']);
 });
+
+test('rest.beside_clock: a clock that goes on meanwhile is there first, as the looks of `rest` at the disk hold nobody up', async () => {
+  const clock = new FakeClock(0);
+  clock.setTimer(500, () => undefined);
+  let there = 0;
+  void clock.advance(1_000).then(() => (there = clock.now()));
+  await rest();
+  assert.equal(there, 1_000);
+});
