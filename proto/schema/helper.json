@@ -1397,6 +1397,12 @@
       "params": { "$ref": "#/$defs/BackupKeepParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "daemon.backup_put_back": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "daemon.restore_drill": {
       "from": "helper",
       "changes": true,

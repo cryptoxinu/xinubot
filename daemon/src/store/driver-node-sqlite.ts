@@ -14,7 +14,8 @@ function translated(e: unknown): unknown {
   if (code === FULL) return new XinuError('disk_low', 'the disk is full');
   if (code === IO_FAILED) return new XinuError('tool_failed', 'the disk could not be read or written');
   if (code === BUSY) return new XinuError('conflict', 'another process holds the database');
-  if (DAMAGED.includes(code)) return new XinuError('tool_failed', 'the database is damaged');
+  if (DAMAGED.includes(code))
+    return new XinuError('tool_failed', 'the database is damaged', { reason: 'database_damaged' });
   return e;
 }
 

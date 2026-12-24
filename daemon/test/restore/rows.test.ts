@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
-import { ACCOUNT, seedWork } from '../support/seed-rows.ts';
+import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
 import { onNewMac, pairAgain, postTool, rested, resume, says, usedDaemon } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -21,6 +21,12 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
     before: (d) => {
       seeded = String(d.rows('SELECT id FROM threads')[0]?.['id']);
       seedWork(d.store, seeded);
+      insert(d.store, 'push_tokens', [
+        {
+          ...{ device_id: d.phone.id, kind: 'alert', token: 'a-token', environment: 'sandbox', topic: 'x' },
+          ...{ push_key: 'x', created_at: 0 },
+        },
+      ]);
     },
   });
   const { disk, key, set } = used;
@@ -120,6 +126,14 @@ test('restore.epoch_fresh: one set restored twice gives two epochs and two insta
   // What the host in between has signed still counts, though its key is gone.
   const proven = second.host.port('ledgerPort').since(0, 100, 100);
   assert.deepEqual(new Set(proven.map((e) => e.id)), new Set([lost.id, used.stolen.id]));
+  const former = JSON.parse(
+    String(second.rows("SELECT value FROM meta WHERE key = 'former_identity_keys'")[0]?.['value']),
+  ) as string[];
+  assert.ok(
+    former.includes(first.host.port('identity').publicKey()),
+    'also after the next damage of the file',
+  );
+  assert.ok(former.includes(used.d.host.port('identity').publicKey()));
   const back = await pairAgain(second, phone);
   assert.ok(back.snapshots.length === 1);
 });

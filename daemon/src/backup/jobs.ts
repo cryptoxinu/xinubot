@@ -1,18 +1,45 @@
 import type { BackupStatus } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { type BackupTrouble, type Destination, reasonOf, trouble } from './destination.ts';
-import { type BACKUP_STATES, LATE_MS, Said, TELL_MS, tellOnce } from './health.ts';
-import { choosePlace, chosen, drillDueAt, lastDrillAt, lastGoodAt, lastTested, placeOf } from './known.ts';
+import {
+  type BACKUP_STATES,
+  type NoticeCode,
+  DUE_MS,
+  LATE_MS,
+  Said,
+  tellFiles,
+  tellOnce,
+  toldBy,
+} from './health.ts';
+import {
+  choosePlace,
+  chosen,
+  drillDueAt,
+  lastDrillAt,
+  lastFailure,
+  lastGoodAt,
+  lastTested,
+  noteFailure,
+  noteTestFailed,
+  noteTold,
+  placeOf,
+  testFailed,
+  toldFiles,
+} from './known.ts';
 import type { Reason } from './manifest.ts';
 import { type NotYet, mayConnectIn } from './may-connect.ts';
 import { RENEW_MS, STALE_MS } from './retention.ts';
-import type { BackupRunner, Check, RunResult, Trial } from './service.ts';
+import type { BackupRunner, Check, FilesHere, RunResult, Trial } from './service.ts';
+import { dayInWords } from './whereabouts.ts';
 
 export type BackupState = (typeof BACKUP_STATES)[number];
 const HOUR = 60 * 60 * 1000;
+const LAST_CALL_MS = 1500;
 /** From two days before a purged set must be gone, a new one is tried for. */
 const AHEAD_MS = STALE_MS - RENEW_MS;
 
@@ -38,10 +65,6 @@ export interface BackupsParts {
 export class Backups {
   readonly #p: BackupsParts;
   readonly #said: Said;
-  /** The last test of this start. */
-  #testFailed = false;
-  /** How the last try went; null: well, or none since the start. */
-  #last: string | null = null;
   #superseded = false;
   /** What was begun and nobody waits for. */
   #work: Promise<unknown> = Promise.resolve();
@@ -60,12 +83,15 @@ export class Backups {
       const run = runner.run(reason);
       this.#say();
       const done = await run;
-      this.#last = null;
+      this.#note(null);
+      this.tellFiles();
       await this.#p.ran?.(done);
+      // What had not opened was sent again, so whether it opens now is worth a look.
+      if (done.mended) this.beginTest();
       return done;
     } catch (e) {
-      const why = reasonOf(e) ?? (e instanceof XinuError ? e.code : 'failed');
-      this.#last = why;
+      const why = whyOf(e);
+      this.#note(why);
       this.#p.log.error('backup.failed', e, { reason, why });
       await this.#p.ran?.(null, why);
       throw e;
@@ -73,6 +99,20 @@ export class Backups {
       this.#say();
     }
   }
+  #last(): Why | null {
+    return this.#p.store().readTx((r) => lastFailure(r)) as Why | null;
+  }
+  #note(why: Why | null): void {
+    const { store, clock } = this.#p;
+    const now = clock.now();
+    store().tx((t) => {
+      if (lastFailure(t) !== why) noteFailure(t, why, now);
+      const since = Math.min(goodBefore(t, now) ?? 0, now);
+      const code = why === null ? undefined : AT_ONCE[why];
+      if (code !== undefined) tellOnce(t, code, since, now);
+    });
+  }
+
   /** Begins a run and leaves it to itself: what comes of it is in the state and the log. */
   begin(reason: Reason): void {
     this.#later(this.run(reason));
@@ -88,9 +128,10 @@ export class Backups {
   lend<T>(fn: (t: Trial) => Promise<T>): Promise<T> {
     return this.#p.runner.lend(fn);
   }
-  /** The name of the newest set that is whole; null: there is none. */
-  newestGood(): string | null {
-    return this.#p.runner.newestGood()?.name ?? null;
+  /** The name of the newest set that is whole, or else of the newest; null: there is none. */
+  newestToTest(): string | null {
+    const { runner } = this.#p;
+    return (runner.newestGood() ?? runner.sets().findLast((s) => runner.isKnown(s.name)))?.name ?? null;
   }
   /** Of the ledger by itself, after a new line. */
   copyLedger(): Promise<void> {
@@ -102,6 +143,17 @@ export class Backups {
   /** Of a purge: when it resolves, no plain copy is left. */
   halt(): Promise<void> {
     return this.#p.runner.stop();
+  }
+  /**
+   * Of a stop: no plain copy is left. What is on its way from the destination then has a moment to arrive, so that the
+   * emptied folder stays empty; a disk that hangs holds nobody up.
+   */
+  async close(): Promise<void> {
+    await this.halt();
+    const late = Promise.withResolvers<void>();
+    const timer = this.#p.clock.setTimer(LAST_CALL_MS, late.resolve);
+    await Promise.race([this.idle(), late.promise]);
+    timer.cancel();
   }
   /** Resolves when what was begun has ended. */
   async idle(): Promise<void> {
@@ -116,13 +168,15 @@ export class Backups {
   /** The owner has chosen the folder and typed the three groups back: a first set at once, and its test. */
   configure(p: { label: string; fingerprint: string }): void {
     const { store, clock, audit, runner } = this.#p;
+    // One under the old key, or to the old place, must not count for the new one.
+    void runner.stop();
     store().tx((t) => {
+      noteFailure(t, null, clock.now());
       choosePlace(t, p, clock.now());
       audit().append(t, { kind: 'backup', body: chosen(p) });
     });
     runner.forget();
     this.#superseded = false;
-    this.#last = null;
     this.#later(this.#first());
   }
   async #first(): Promise<void> {
@@ -137,13 +191,14 @@ export class Backups {
     if (test === null) return false;
     try {
       const { ok } = await test(set, mode);
-      this.#tested(ok, 'it did not open as it was written');
+      this.#tested(ok, mode, 'it did not open as it was written');
+      this.tellFiles();
       return ok;
     } catch (e) {
       // Not a word on the set: it was not tried.
       if (reasonOf(e) === 'busy' || reasonOf(e) === 'stopped') throw e;
       this.#p.log.error('restore.test', e);
-      this.#tested(false, reasonOf(e) ?? 'failed');
+      this.#tested(false, mode, reasonOf(e) ?? 'failed');
       return false;
     }
   }
@@ -151,23 +206,66 @@ export class Backups {
     this.#later(this.test(set, mode));
   }
   testState(): 'ok' | 'never' | 'failed' | 'drill_due' {
-    if (this.#testFailed) return 'failed';
+    if (this.#p.store().readTx((r) => testFailed(r))) return 'failed';
     if (this.#p.store().readTx((r) => lastTested(r)) === null) return 'never';
     return this.#drillLate() ? 'drill_due' : 'ok';
   }
-  #tested(ok: boolean, why: string): void {
-    this.#testFailed = !ok;
+  /** The owner hears of each drill that failed, as they wait for it, and of the weekly test once a day. */
+  #tested(ok: boolean, mode: TestMode, why: string): void {
+    const { store, clock, runner } = this.#p;
+    const now = clock.now();
+    store().tx((t) => {
+      if (testFailed(t) === ok) noteTestFailed(t, !ok, now);
+      if (ok) return;
+      const again = 'What is damaged is sent again with the next backup, within the hour.';
+      const more = runner.sets().at(-1)?.damaged === 0 ? '' : again;
+      tellOnce(t, 'restore_test_failed', mode === 'drill' ? now : now - 24 * HOUR, now, more);
+    });
     this.#said.say('restore_test', ok ? 'ok' : 'failed', ...(ok ? [] : [why]));
-    if (ok) return;
-    const { store, clock } = this.#p;
-    store().tx((t) => tellOnce(t, 'restore_test_failed', clock.now() - 24 * HOUR));
+  }
+
+  /** Files that are damaged on this Mac, each once. Of what is right again a later damage is news. */
+  tellFiles(): void {
+    const { store, clock, runner } = this.#p;
+    const here = runner.filesHere();
+    if (here === null) return;
+    store().tx((t) => {
+      const told = toldFiles(t);
+      const isNew = (f: { sha256: string }): boolean => !told.includes(f.sha256);
+      tellFiles(
+        t,
+        'backup_file_lost',
+        here.lost.filter(isNew).map((f) => ({ ...f, since: 0 })),
+      );
+      tellFiles(t, 'backup_file_damaged', here.toPutBack.filter(isNew));
+      const all = [...here.lost, ...here.toPutBack].map((f) => f.sha256);
+      const next = here.ofRun ? all : [...new Set([...told, ...all])];
+      if (next.join() !== told.join()) noteTold(t, next, clock.now());
+    });
+  }
+  /** Of Xinu Host: the good copies from the destination take the place of the damaged files here. */
+  async putBack(): Promise<number> {
+    const count = await this.#p.runner.putBack();
+    this.#say();
+    return count;
+  }
+  beginPutBack(): void {
+    this.#later(this.putBack().catch((e: unknown) => this.#p.log.error('backup.put_back', e)));
+  }
+  /** What the last run or test found on this Mac. */
+  filesHere(): FilesHere | null {
+    return this.#p.runner.filesHere();
   }
 
   /** Rule 34. */
   replaced(): void {
     this.#superseded = true;
     const at = this.#p.store().readTx((r) => placeOf(r)?.at ?? 0);
-    this.#p.store().tx((t) => tellOnce(t, 'backup_superseded', at));
+    this.#p.store().tx((t) => tellOnce(t, 'backup_superseded', at, this.#p.clock.now()));
+  }
+  /** Rule 34, on the side of the copy that goes on. */
+  twinSeen(at: number): void {
+    this.#p.store().tx((t) => tellOnce(t, 'backup_second_copy_there', at, this.#p.clock.now()));
   }
 
   // -- Jobs
@@ -180,18 +278,19 @@ export class Backups {
     this.#later(this.housekeeping().catch((e: unknown) => this.#p.log.error('backup.housekeeping', e)));
   }
   weekly(): void {
-    if (this.#configured() && this.#p.runner.newestGood() !== null) this.beginTest();
+    if (this.#configured() && this.newestToTest() !== null) this.beginTest();
   }
 
   /** Each hour: whether the place is there, what is late, what must go, and what the owner has to hear. */
   async housekeeping(): Promise<void> {
     if (!this.#configured() || this.running) return;
-    const was = this.#last;
+    const was = this.#last();
     const at = await this.#look();
     this.#say();
     if (at !== null) {
       const due = this.#due();
-      const again = was !== null || this.#isLate();
+      const newest = this.#p.runner.sets().at(-1);
+      const again = was !== null || this.#isOlder(DUE_MS) || (newest !== undefined && newest.damaged > 0);
       if (again || due) this.begin(due && !again ? 'pre_prune' : 'nightly');
     }
     this.#tell(at?.sameVolumeAsData === true);
@@ -205,7 +304,7 @@ export class Backups {
     } catch (e) {
       this.#p.log.error('backup.stat', e);
     }
-    this.#last = 'destination_missing';
+    this.#note('destination_missing');
     return null;
   }
 
@@ -222,13 +321,22 @@ export class Backups {
     store().tx((t) => {
       const place = placeOf(t);
       if (place === null) return;
-      const good = lastGoodAt(t) ?? place.at;
-      if (now - good > TELL_MS) tellOnce(t, 'backup_failed', good, SAYS[this.#last as BackupTrouble] ?? '');
-      if (sameDisk) tellOnce(t, 'backup_same_disk', place.at);
+      const day = (at: number): string => dayInWords(at, ownerZone(t));
+      const why = lastFailure(t) as Why | null;
+      const good = lastGoodAt(t);
+      const since = goodBefore(t, now);
+      // Without one that counts the first failure is told at once. A place chosen in the future was chosen by a wrong clock.
+      const chosen = place.at > now ? now - DUE_MS : place.at;
+      const by = toldBy(since ?? chosen, now) ?? (since === null ? chosen : null);
+      if (why !== null && by !== null) {
+        const last = good === null || since === null ? '' : `The last good one is of ${day(good)}. `;
+        tellOnce(t, 'backup_failed', by, now, `${last}${SAYS[why]}`);
+      }
+      if (sameDisk) tellOnce(t, 'backup_same_disk', place.at, now);
       if (waitsForNewSet && deleteBy !== null && deleteBy <= now)
-        tellOnce(t, 'backup_sets_stale', deleteBy, count === 1 ? 'It is one.' : `They are ${count}.`);
+        tellOnce(t, 'backup_sets_stale', deleteBy, now, count === 1 ? 'It is one.' : `They are ${count}.`);
       const drill = drillDueAt(t);
-      if (drill !== null && drill <= now) tellOnce(t, 'restore_drill_due', drill);
+      if (drill !== null && drill <= now) tellOnce(t, 'restore_drill_due', drill, now);
     });
   }
 
@@ -238,23 +346,32 @@ export class Backups {
     return this.#p.store().readTx((r) => placeOf(r)) !== null;
   }
   /** A last good set in the future counts as late too: the clock was wrong when it was made, or is now. */
-  #isLate(): boolean {
+  #isOlder(ms: number): boolean {
     const now = this.#p.clock.now();
     const good = this.#p.store().readTx((r) => lastGoodAt(r));
-    return good === null || now - good > LATE_MS || good > now;
+    return good === null || now - good > ms || good > now;
   }
 
   state(): BackupState {
     if (this.#superseded) return 'superseded';
     if (!this.#configured()) return 'not_configured';
     if (this.running) return 'running';
-    if (this.#last === 'destination_missing' || this.#last === 'destination_full') return this.#last;
-    if (this.#last !== null) return this.#p.runner.olderSets().waitsForNewSet ? 'prune_pending' : 'failed';
-    return this.#isLate() ? 'late' : 'ok';
+    const why = this.#last();
+    if (why === 'destination_missing' || why === 'destination_full' || why === 'second_copy') return why;
+    if (why !== null) return this.#p.runner.olderSets().waitsForNewSet ? 'prune_pending' : 'failed';
+    if (this.#isOlder(LATE_MS)) return 'late';
+    return this.#isDamaged() ? 'damaged' : 'ok';
+  }
+  /** The newest set lacks something, or this Mac does. */
+  #isDamaged(): boolean {
+    const { runner } = this.#p;
+    const { lost, toPutBack } = runner.countHere();
+    return lost > 0 || toPutBack > 0 || (runner.sets().at(-1)?.damaged ?? 0) > 0;
   }
   #say(): void {
     const state = this.state();
-    this.#said.say('backup', state, ...(this.#last === null || state === 'running' ? [] : [this.#last]));
+    const why = this.#last();
+    this.#said.say('backup', state, ...(why === null || state === 'running' ? [] : [why]));
     const tested = this.#p.store().readTx((r) => lastTested(r));
     if (tested !== null && this.#drillLate()) this.#said.say('restore_test', 'drill_due');
   }
@@ -272,6 +389,7 @@ export class Backups {
     const time = (key: string, at: number | null | undefined): object =>
       at === null || at === undefined ? {} : { [key]: at };
     const state = this.state();
+    const { lost, toPutBack } = runner.countHere();
     return {
       state,
       ...time('lastGoodAt', good),
@@ -280,12 +398,17 @@ export class Backups {
       ...time('drillDueAt', due),
       sets: runner
         .sets()
-        .filter((s) => runner.isGood(s.name))
-        .map((s) => ({ name: s.name, at: s.at, kept: s.kept !== null, stale: stale.has(s.name) })),
+        .filter((s) => runner.isKnown(s.name))
+        .map((s) => ({
+          ...{ name: s.name, at: s.at, kept: s.kept !== null, stale: stale.has(s.name) },
+          ...(s.damaged === 0 ? {} : { damaged: s.damaged }),
+        })),
+      ...(lost === 0 ? {} : { filesLost: lost }),
+      ...(toPutBack === 0 ? {} : { filesToPutBack: toPutBack }),
       destination:
         state === 'not_configured' || state === 'destination_missing' || state === 'destination_full'
           ? state
-          : (this.#last ?? 'ok'),
+          : (this.#last() ?? 'ok'),
       ledger: this.#p.ledger(),
     };
   }
@@ -300,13 +423,45 @@ export class Backups {
   }
 }
 
+/** Why a run did not work. */
+export type Why =
+  BackupTrouble | 'disk_low' | 'host_locked' | 'set_forged' | 'schema_newer' | 'format_newer' | 'failed';
+const whyOf = (e: unknown): Why => {
+  const why = reasonOf(e) ?? (e instanceof XinuError ? e.code : 'failed');
+  return why in SAYS ? (why as Why) : 'failed';
+};
+/** When the last good set was made; null: there is none, or it is of the future, and nobody knows. */
+const goodBefore = (r: Reader, now: number): number | null => {
+  const good = lastGoodAt(r);
+  return good === null || good > now ? null : good;
+};
+
+/** What waits for no second night. */
+const AT_ONCE: Partial<Record<Why, NoticeCode>> = {
+  copy_damaged: 'backup_data_damaged',
+  home_damaged: 'backup_data_damaged',
+  second_copy: 'backup_second_copy',
+};
+
 /** What stands behind the notice that no backup worked. */
-const SAYS: Partial<Record<BackupTrouble, string>> = {
+const SAYS: Record<Why, string> = {
+  busy: 'Something else was under way each time.',
+  not_configured: 'The recovery key is not on this Mac. Open Xinu Host.',
   destination_missing: 'The backup disk is not connected.',
   destination_full: 'The backup disk is full.',
   other_key: 'The folder holds backups under another recovery key.',
+  superseded: 'Another Mac has taken over from this one.',
+  second_copy: 'A second copy of this Mac makes backups in the same place.',
   snapshot_slow: 'The Mac was too busy to copy its data.',
   copy_damaged: 'The data itself does not pass its check.',
-  blob_missing: 'A stored file is missing or damaged.',
+  home_damaged: 'The history of the files of the bots is damaged.',
+  blob_missing: 'Stored files went away while they were copied.',
   not_as_written: 'The backup disk does not keep what is written to it.',
+  stopped: 'Each one was stopped before its end.',
+  disk_low: 'This Mac has too little free space to copy its data.',
+  host_locked: 'The Mac is locked since it was started. Sign in there once.',
+  set_forged: 'The folder holds something that was not made with your recovery key.',
+  schema_newer: 'The folder holds backups of a newer Xinu Bot.',
+  format_newer: 'The folder holds backups of a newer Xinu Bot.',
+  failed: 'It failed, and the log on the Mac says where.',
 };

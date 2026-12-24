@@ -152,22 +152,6 @@ test('set.consistency: commits, new files and a sweep during a run, and the set 
   assert.ok(opened.bytes.includes('during'));
 });
 
-test('a file that the live database still names and that is damaged ends the run, and nothing is published', async (t) => {
-  const lab = await backupLab(t);
-  const sha = await lab.say('a file', 3000);
-  await lab.runner.run('nightly');
-  const other = await lab.say('another', 3000);
-  for (const [name, break_] of [
-    [other, (path: string) => writeFileSync(path, 'not it')],
-    [other, (path: string) => rmSync(path)],
-  ] as const) {
-    break_(join(lab.dir.blobs, String(name)));
-    await assert.rejects(lab.runner.run('nightly'), reasonIs('blob_missing'));
-    assert.equal(lab.sets().length, 1);
-  }
-  assert.ok(sha !== null);
-});
-
 test('a blob is sent once, also after the index was lost, and nothing plain stays behind', async (t) => {
   const lab = await backupLab(t);
   await lab.say('one', 10_000);

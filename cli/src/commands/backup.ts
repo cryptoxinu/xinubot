@@ -16,6 +16,9 @@ const SAID: Readonly<Record<string, string>> = {
   failed: 'the last backup failed. It is tried again each hour',
   prune_pending: 'old backups wait until a new one is good',
   superseded: 'another Mac has taken over from these backups',
+  second_copy:
+    'a second copy of this Mac makes backups in the same place. Choose the place again on the right one',
+  damaged: 'the backup works, but something in it or on this Mac is damaged',
 };
 
 export const backupNow = (client: Client): Promise<BackupStatus> => client.get<BackupStatus>('/backup');
@@ -40,10 +43,15 @@ export async function backupStatus(client: Client, out: Output): Promise<void> {
       ...(b.lastTestAt === undefined ? [] : [`last test: ${when(b.lastTestAt)}`]),
       ...(b.lastDrillAt === undefined ? [] : [`last drill: ${when(b.lastDrillAt)}`]),
       ...(b.drillDueAt === undefined ? [] : [`next drill: ${when(b.drillDueAt)}`]),
+      ...(b.filesLost === undefined ? [] : [`damaged files that no backup has: ${b.filesLost}`]),
+      ...(b.filesToPutBack === undefined
+        ? []
+        : [`damaged files that the backup can put back: ${b.filesToPutBack}`]),
       ...b.sets.map((s) =>
-        [s.name, when(s.at), ...(s.kept ? ['kept'] : []), ...(s.stale ? ['older than a purge'] : [])].join(
-          '  ',
-        ),
+        [
+          ...[s.name, when(s.at), ...(s.kept ? ['kept'] : []), ...(s.stale ? ['older than a purge'] : [])],
+          ...(s.damaged === undefined ? [] : [`damaged: ${s.damaged} files`]),
+        ].join('  '),
       ),
     ].join('\n'),
   );
@@ -56,10 +64,12 @@ export async function backupRun(client: Client, out: Output, op?: string): Promi
   await client.change('/backup/run', {}, op);
   out.say('The backup has begun.');
   const now = await rested(client);
-  if (now.state !== 'ok' || (now.lastGoodAt ?? 0) <= before)
+  // One that names what is damaged on this Mac is a good backup of everything else.
+  if (!['ok', 'damaged'].includes(now.state) || (now.lastGoodAt ?? 0) <= before)
     throw failed(`the backup did not work: ${now.state}`);
   const newest = now.sets.toSorted((a, b) => b.at - a.at)[0];
-  out.put({ backup: now }, `done: ${newest?.name ?? ''}`);
+  const but = now.state === 'damaged' ? ', but something in it or on this Mac is damaged' : '';
+  out.put({ backup: now }, `done: ${newest?.name ?? ''}${but}`);
 }
 
 export async function backupVerify(client: Client, out: Output, set?: string): Promise<void> {

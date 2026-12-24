@@ -50,8 +50,23 @@ test('restore_test.isolated: the test runs the whole restore on a copy, which is
   const there = readdirSync(disk, { recursive: true }).sort();
   const before = [allRows(d), d.store.head().epoch];
   const seen = d.mac.calls.length;
+  // When each file was opened last: the next test takes those whose turn it is.
+  const read = (): number[] => {
+    const index = readFileSync(join(d.root, 'backup-index.json'), 'utf8');
+    const { blobs } = JSON.parse(index) as { blobs: Record<string, [string, number, number]> };
+    return Object.values(blobs).map(([, , at]) => at);
+  };
+  const newer = (than: number): number => read().filter((at) => at > than).length;
+  const since = [Math.max(...read())];
   const light = await tests.test('light');
+  assert.equal(newer(since[0] ?? 0), 20);
+  since.push(Math.max(...read()));
+  await tests.test('light');
+  assert.equal(new Set(read()).size, 2, 'the second takes the others first');
+  assert.ok(Math.min(...read()) > (since[0] ?? 0));
+  since.push(Math.max(...read()));
   const drill = await tests.test('drill');
+  assert.equal(newer(since[2] ?? 0), read().length);
   assert.deepEqual([allRows(d), d.store.head().epoch], before);
   assert.deepEqual(readdirSync(disk, { recursive: true }).sort(), there);
   const asked = d.mac.calls.slice(seen).map((c) => c.method);

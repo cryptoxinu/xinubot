@@ -1,16 +1,32 @@
 import type { HealthChanged } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
+import { ownerZone } from '../engine/zone.ts';
 import type { Store, Tx } from '../store/index.ts';
+import type { FilesHere } from './service.ts';
+import { dayInWords, inWords } from './whereabouts.ts';
 
 export const BACKUP_STATES = [
   ...['ok', 'not_configured', 'running', 'late', 'destination_missing', 'destination_full', 'failed'],
-  ...['prune_pending', 'superseded'],
+  ...['prune_pending', 'superseded', 'second_copy', 'damaged'],
 ] as const;
 
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+/** A set is due when the last one is this old. The time between them counts, not the day of the calendar. */
+export const DUE_MS = DAY;
 /** Without a good set for this long it is late: one night was missed. */
-export const LATE_MS = 26 * 60 * 60 * 1000;
-/** After two nights the owner hears of it. */
-export const TELL_MS = 50 * 60 * 60 * 1000;
+export const LATE_MS = 26 * HOUR;
+/** The owner hears of it after two nights, again after seven days, and then every fourteen. */
+const TELL_MS = [50 * HOUR, 7 * DAY] as const;
+const TELL_EVERY_MS = 14 * DAY;
+
+/** When the owner had to hear last of what has gone on since then; null: not yet. */
+export function toldBy(since: number, now: number): number | null {
+  const [first, second] = TELL_MS.map((ms) => since + ms) as [number, number];
+  if (now < first) return null;
+  if (now < second) return first;
+  return second + Math.floor((now - second) / TELL_EVERY_MS) * TELL_EVERY_MS;
+}
 
 /** Says each change of the state of a part once, as `health.changed`. */
 export class Said {
@@ -32,13 +48,18 @@ export class Said {
 }
 
 const TEXTS = {
-  backup_failed: 'There has been no good backup for two nights.',
+  backup_failed: 'There is no new backup.',
+  backup_data_damaged: 'The data on this Mac is damaged, so no new backup is made and the good ones stay.',
+  backup_second_copy:
+    'A second copy of this Mac makes backups in the same place, so this one has stopped making them. In Xinu Host, choose the place again on the Mac that should go on.',
+  backup_second_copy_there:
+    'A second copy of this Mac wanted to make backups in the same place and was turned away. If it still runs, turn Xinu Bot off there.',
   backup_same_disk:
     'Backups are on the same disk as the data. If it fails, both are gone. Choose another disk.',
   backup_sets_stale: 'Older backups still hold what you removed, because no new backup has worked yet.',
   backup_superseded:
     'Another Mac has taken over from this one, so this one is paused and makes no more backups.',
-  restore_test_failed: 'The weekly test could not open the last backup.',
+  restore_test_failed: 'A test could not open all of the last backup.',
   restore_drill_due: 'Time to try your recovery key: open Xinu Host and run a drill.',
   restore_report:
     'This Mac was restored from a backup, and everything is paused. Xinu Host shows what changed. Nothing is sent until you resume.',
@@ -47,13 +68,45 @@ const TEXTS = {
 } as const;
 export type NoticeCode = keyof typeof TEXTS;
 
-/** One card for each time that something goes wrong: none when one was made since `since`. */
-export function tellOnce(t: Tx, code: NoticeCode, since: number, more = ''): boolean {
+/** One card for each time that something goes wrong: none when one was made since `since`. One from the future is none. */
+export function tellOnce(t: Tx, code: NoticeCode, since: number, now: number, more = ''): boolean {
   const there = t
     .prepare(
-      `SELECT 1 FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ? AND created_at >= ? LIMIT 1`,
+      `SELECT 1 FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ? AND created_at BETWEEN ? AND ? LIMIT 1`,
     )
-    .get([code, since]);
+    .get([code, since, now]);
   if (there !== undefined) return false;
   return putNotice(t, { code, text: `${TEXTS[code]}${more === '' ? '' : ` ${more}`}` }) !== null;
 }
+
+const NAMED_MOST = 3;
+/**
+ * Says of damaged files which they are, each in the talk where it stands, so that no word of a talk leaves it and the
+ * card goes with the talk. When there are many talks one card counts them.
+ */
+export function tellFiles(t: Tx, code: FileNotice, files: FilesHere['toPutBack']): void {
+  if (files.length === 0) return;
+  const zone = ownerZone(t);
+  const open = t.prepare('SELECT 1 FROM threads WHERE id = ? AND archived_at IS NULL');
+  const talks = Map.groupBy(files, (f) => (f.thread !== null && open.get([f.thread]) ? f.thread : null));
+  const isFew = talks.size <= NAMED_MOST;
+  for (const [thread, those] of isFew ? talks : [[null, files] as const]) {
+    const what = inWords(those, zone);
+    const [are, them] = those.length === 1 ? ['is', 'it'] : ['are', 'them'];
+    const where = isFew ? '' : ` in ${talks.size} talks`;
+    const since = dayInWords(Math.max(...those.map((f) => f.since)), zone);
+    const text =
+      code === 'backup_file_lost'
+        ? `no backup has ${them}. Everything else is backed up.`
+        : `I still have ${them} from ${since}. Xinu Host can put ${them} back.`;
+    putNotice(t, {
+      ...{
+        code,
+        text: `${what[0]?.toUpperCase()}${what.slice(1)}${where} ${are} damaged on this Mac, and ${text}`,
+      },
+      ...(thread === null ? {} : { threadId: thread }),
+    });
+  }
+}
+/** `backup_file_lost`: nobody has a good copy. `backup_file_damaged`: the backup has one. */
+export type FileNotice = 'backup_file_lost' | 'backup_file_damaged';

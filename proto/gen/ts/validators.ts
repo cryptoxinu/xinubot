@@ -30557,7 +30557,7 @@ return errors === 0;
 }
 
 const checkBackupSet = validate811;
-const schema254 = {"type":"object","additionalProperties":false,"required":["name","at","kept","stale"],"properties":{"name":{"type":"string"},"at":{"$ref":"#/$defs/Millis"},"kept":{"type":"boolean"},"stale":{"type":"boolean"}}};
+const schema254 = {"type":"object","additionalProperties":false,"required":["name","at","kept","stale"],"properties":{"name":{"type":"string"},"at":{"$ref":"#/$defs/Millis"},"kept":{"type":"boolean"},"stale":{"type":"boolean"},"damaged":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 
 function validate811(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -30572,7 +30572,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "name") || (key0 === "at")) || (key0 === "kept")) || (key0 === "stale"))){
+if(!(((((key0 === "name") || (key0 === "at")) || (key0 === "kept")) || (key0 === "stale")) || (key0 === "damaged"))){
 validate811.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -30626,6 +30626,34 @@ var valid0 = _errs7 === errors;
 else {
 var valid0 = true;
 }
+if(valid0){
+if(data.damaged !== undefined){
+let data4 = data.damaged;
+const _errs9 = errors;
+if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
+validate811.errors = [{instancePath:instancePath+"/damaged",schemaPath:"#/properties/damaged/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs9){
+if((typeof data4 == "number") && (isFinite(data4))){
+if(data4 > 9007199254740991 || isNaN(data4)){
+validate811.errors = [{instancePath:instancePath+"/damaged",schemaPath:"#/properties/damaged/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data4 < 1 || isNaN(data4)){
+validate811.errors = [{instancePath:instancePath+"/damaged",schemaPath:"#/properties/damaged/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -30642,7 +30670,7 @@ return errors === 0;
 }
 
 const checkBackupStatus = validate813;
-const schema255 = {"type":"object","additionalProperties":false,"required":["state","sets","destination","ledger"],"properties":{"state":{"type":"string"},"lastGoodAt":{"$ref":"#/$defs/Millis"},"lastTestAt":{"$ref":"#/$defs/Millis"},"lastDrillAt":{"$ref":"#/$defs/Millis"},"drillDueAt":{"$ref":"#/$defs/Millis"},"sets":{"type":"array","items":{"$ref":"#/$defs/BackupSet"}},"destination":{"type":"string"},"ledger":{"type":"string"}}};
+const schema255 = {"type":"object","additionalProperties":false,"required":["state","sets","destination","ledger"],"properties":{"state":{"type":"string"},"lastGoodAt":{"$ref":"#/$defs/Millis"},"lastTestAt":{"$ref":"#/$defs/Millis"},"lastDrillAt":{"$ref":"#/$defs/Millis"},"drillDueAt":{"$ref":"#/$defs/Millis"},"sets":{"type":"array","items":{"$ref":"#/$defs/BackupSet"}},"filesLost":{"type":"integer","minimum":1,"maximum":9007199254740991},"filesToPutBack":{"type":"integer","minimum":1,"maximum":9007199254740991},"destination":{"type":"string"},"ledger":{"type":"string"}}};
 
 function validate813(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -30657,7 +30685,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "state") || (key0 === "lastGoodAt")) || (key0 === "lastTestAt")) || (key0 === "lastDrillAt")) || (key0 === "drillDueAt")) || (key0 === "sets")) || (key0 === "destination")) || (key0 === "ledger"))){
+if(!(func2.call(schema255.properties, key0))){
 validate813.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -30754,11 +30782,26 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.destination !== undefined){
+if(data.filesLost !== undefined){
+let data7 = data.filesLost;
 const _errs11 = errors;
-if(typeof data.destination !== "string"){
-validate813.errors = [{instancePath:instancePath+"/destination",schemaPath:"#/properties/destination/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
+validate813.errors = [{instancePath:instancePath+"/filesLost",schemaPath:"#/properties/filesLost/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs11){
+if((typeof data7 == "number") && (isFinite(data7))){
+if(data7 > 9007199254740991 || isNaN(data7)){
+validate813.errors = [{instancePath:instancePath+"/filesLost",schemaPath:"#/properties/filesLost/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data7 < 1 || isNaN(data7)){
+validate813.errors = [{instancePath:instancePath+"/filesLost",schemaPath:"#/properties/filesLost/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs11 === errors;
 }
@@ -30766,16 +30809,57 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.ledger !== undefined){
+if(data.filesToPutBack !== undefined){
+let data8 = data.filesToPutBack;
 const _errs13 = errors;
-if(typeof data.ledger !== "string"){
-validate813.errors = [{instancePath:instancePath+"/ledger",schemaPath:"#/properties/ledger/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
+validate813.errors = [{instancePath:instancePath+"/filesToPutBack",schemaPath:"#/properties/filesToPutBack/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs13){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 9007199254740991 || isNaN(data8)){
+validate813.errors = [{instancePath:instancePath+"/filesToPutBack",schemaPath:"#/properties/filesToPutBack/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data8 < 1 || isNaN(data8)){
+validate813.errors = [{instancePath:instancePath+"/filesToPutBack",schemaPath:"#/properties/filesToPutBack/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.destination !== undefined){
+const _errs15 = errors;
+if(typeof data.destination !== "string"){
+validate813.errors = [{instancePath:instancePath+"/destination",schemaPath:"#/properties/destination/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs15 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.ledger !== undefined){
+const _errs17 = errors;
+if(typeof data.ledger !== "string"){
+validate813.errors = [{instancePath:instancePath+"/ledger",schemaPath:"#/properties/ledger/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -60809,6 +60893,7 @@ export const helperMethods: {
   'daemon.backup_configure': { from: 'helper', changes: true, params: validateBackupConfigureParams, result: validateDone },
   'daemon.backup_status': { from: 'helper', changes: false, params: validateNothing, result: validateBackupStatus },
   'daemon.backup_keep': { from: 'helper', changes: true, params: validateBackupKeepParams, result: validateDone },
+  'daemon.backup_put_back': { from: 'helper', changes: true, params: validateNothing, result: validateDone },
   'daemon.restore_drill': { from: 'helper', changes: true, params: validateRestoreDrillParams, result: validateDone },
   'daemon.restore_status': { from: 'helper', changes: false, params: validateNothing, result: validator(() => true) },
   'daemon.shutdown': { from: 'helper', changes: true, params: validateNothing, result: validateDone },

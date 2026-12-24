@@ -973,6 +973,7 @@ export interface BackupSet {
   at: Millis;
   kept: boolean;
   stale: boolean;
+  damaged?: number;
 }
 
 export interface BackupStatus {
@@ -982,6 +983,8 @@ export interface BackupStatus {
   lastDrillAt?: Millis;
   drillDueAt?: Millis;
   sets: BackupSet[];
+  filesLost?: number;
+  filesToPutBack?: number;
   destination: string;
   ledger: string;
 }

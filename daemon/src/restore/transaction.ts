@@ -1,5 +1,6 @@
 import { putMeta } from '../backup/claim.ts';
 import { tellOnce } from '../backup/health.ts';
+import { noteTold } from '../backup/known.ts';
 import { nextDue } from '../engine/jobs.ts';
 import { EXPECTED_BACK } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -69,7 +70,14 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       body: { how: j.kind, set: j.set, setAt: f.setAt, from: f.auditHead.n, epoch },
     });
     t.append({ type: 'system.paused', payload: { by: 'restore' } });
-    tellOnce(t, 'restore_report', at);
+    tellOnce(t, 'restore_report', at, at);
+    // The owner has read of these before they let the restore go on without them.
+    if (f.lost.length > 0)
+      noteTold(
+        t,
+        f.lost.map((l) => l.plain),
+        at,
+      );
   });
 }
 

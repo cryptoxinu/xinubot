@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
-import { trouble } from '../backup/destination.ts';
+import { reasonOf, trouble } from '../backup/destination.ts';
 import { HelperDestination } from '../backup/helper-destination.ts';
+import type { BackupManifest } from '../backup/manifest.ts';
 import { SealedPlace, type Worker, emptyFolders } from '../backup/place.ts';
 import { type KeyBundle, parseBundle } from '../backup/recovery-key.ts';
 import { WorkerLink } from '../backup/worker-link.ts';
@@ -60,8 +61,10 @@ export interface PlaceParts {
   worker: Worker;
   /** The destination with its key, read when it is needed. */
   open: () => Promise<SealedPlace>;
-  /** For a test of a set: so many of its blobs. */
-  sample?: number;
+  /** For the weekly test of a set: these of its blobs. */
+  sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
+  /** A test finds what is damaged and asks nobody. */
+  isTest?: true;
   free?: () => Promise<number>;
 }
 
@@ -79,7 +82,9 @@ export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
     }
     if (!isPast(j, 'verified')) {
       FAULT: await faultAt('before_restore_verified');
-      files.writeFound(await verifyStaged({ worker: p.worker, files }));
+      const found = await verifyStaged({ worker: p.worker, files });
+      if (p.isTest !== true) mayGoWithout(j, found);
+      files.writeFound(found);
       FAULT: await faultAt('after_restore_verified');
       files.moved('verified');
     }
@@ -90,13 +95,29 @@ export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
     files.emptyStaging();
   } catch (e) {
     const known = diskError(e);
-    if (files.journal()?.step === 'fetched') {
+    if (reasonOf(known) === 'files_lost') {
+      // What was fetched stays for the word of the owner, and `lost.json` with it. Then all of it is looked at again.
+      files.failed(known, 'begun');
+    } else if (files.journal()?.step === 'fetched') {
       // What does not hold is fetched again from the start, or another set is.
       files.emptyStaging();
       files.failed(known, 'begun');
     } else files.failed(known);
     throw known;
   }
+}
+
+/**
+ * A restore goes on without a file only when the owner has said so of that file. After a rollback what is here already
+ * stays, so nothing is lost by it that the snapshot lacks.
+ */
+function mayGoWithout(j: Journal, found: Found): void {
+  if (j.kind === 'rollback') return;
+  const open = found.lost.filter((l) => j.without?.includes(l.plain) !== true);
+  if (open.length === 0) return;
+  throw new XinuError('conflict', `${open.length} files of this backup cannot be opened`, {
+    reason: 'files_lost',
+  });
 }
 
 async function fetched(files: RestoreFiles, j: Journal, p: PlaceParts): Promise<void> {
@@ -165,8 +186,7 @@ async function intoPlace(
   } else if (new Repository(join(home, '.git')).branch() !== found.homeCommit) lost();
   for (const name of existsSync(from.blobs) ? readdirSync(from.blobs) : [])
     await move(join(from.blobs, name), join(dir.blobs, name));
-  if (found.tried === found.blobs.length && found.blobs.some((b) => !existsSync(join(dir.blobs, b))))
-    throw trouble('blob_missing');
+  if (found.kept && found.blobs.some((b) => !existsSync(join(dir.blobs, b)))) throw trouble('blob_missing');
   if (kind === 'restore' && existsSync(from.ledger))
     await move(from.ledger, join(root, 'ledger', 'revocations.jsonl'));
   for (const folder of [dir.blobs, join(root, 'ledger'), root]) flushFolder(folder);

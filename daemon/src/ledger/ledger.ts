@@ -3,7 +3,7 @@ import { keyIdOf } from '@xinu/proto/keys';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import { reasonOf } from '../backup/destination.ts';
 import { Said } from '../backup/health.ts';
-import { placeOf } from '../backup/known.ts';
+import { RUNS_AFTER_REBUILD, noteRemovesNothing, placeOf } from '../backup/known.ts';
 import type { SealedPlace } from '../backup/place.ts';
 import type { LedgerSide } from '../backup/service.ts';
 import { defineFaultPoints, fault, faultAt } from '../engine/fault.ts';
@@ -218,6 +218,8 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
       await this.#p.pause();
     }
     if (found === 'missing' || found === 'broken' || isShort) {
+      // Before the file is whole again: killed in between, the next start would see nothing wrong with it.
+      if (!isFirst) store().tx((t) => noteRemovesNothing(t, RUNS_AFTER_REBUILD, clock.now()));
       const kept = LedgerFile.salvage(this.#p.path).filter((l) => this.#isOurs(l));
       if (kept.length + known.length > 0) this.#file.rewrite([...kept, ...known]);
     } else for (const line of known) if (this.#file.find(line.entry) === null) this.#file.add(line);

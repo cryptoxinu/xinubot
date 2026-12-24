@@ -856,7 +856,8 @@ Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause(expectedBackAt?)
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
 `daemon.backup_keep`, `daemon.restore_drill(set?)` (tries a whole backup, after Xinu Host has compared the key typed from
-paper; how it went is in `daemon.backup_status`), `daemon.restore_status` and `daemon.shutdown`. A call may take 10
+paper; how it went is in `daemon.backup_status`), `daemon.backup_put_back` (files that are damaged on this Mac come back
+from the backup), `daemon.restore_status` and `daemon.shutdown`. A call may take 10
 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
 signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
 new device's own answer, so the daemon cannot add a key the owner did not confirm. A replacement key is active, and the

@@ -29,7 +29,10 @@ export class SystemJobs {
     this.#e = e;
   }
 
-  /** At a start: a row for each registered job, with its due time kept when it was missed. */
+  /**
+   * At a start: a row for each registered job, with its due time kept when it was missed. One later than the next time
+   * from now on was counted from a clock that ran ahead, and is counted anew.
+   */
   reconcile(): void {
     const e = this.#e;
     e.store.tx((t) => {
@@ -37,12 +40,13 @@ export class SystemJobs {
       const zone = ownerZone(t);
       for (const name of jobs.keys()) {
         const schedule = jobs.get(name)?.schedule ?? '';
-        const row = t.prepare('SELECT schedule FROM system_jobs WHERE name = ?').get([name]);
-        if (row?.['schedule'] === schedule) continue;
+        const due = nextDue(schedule, now, zone);
+        const row = t.prepare('SELECT schedule, next_due_at FROM system_jobs WHERE name = ?').get([name]);
+        if (row?.['schedule'] === schedule && Number(row['next_due_at']) <= due) continue;
         t.prepare(
           `INSERT INTO system_jobs (name, schedule, next_due_at, failure_count, created_at) VALUES (?, ?, ?, 0, ?)
            ON CONFLICT (name) DO UPDATE SET schedule = excluded.schedule, next_due_at = excluded.next_due_at`,
-        ).run([name, schedule, nextDue(schedule, now, zone), now]);
+        ).run([name, schedule, due, now]);
       }
     });
   }

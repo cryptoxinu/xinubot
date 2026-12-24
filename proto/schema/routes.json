@@ -216,7 +216,8 @@
         "name": { "type": "string" },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "kept": { "type": "boolean" },
-        "stale": { "type": "boolean" }
+        "stale": { "type": "boolean" },
+        "damaged": { "type": "integer", "minimum": 1, "description": "So many of its files cannot be opened." }
       }
     },
     "BackupStatus": {
@@ -230,6 +231,8 @@
         "lastDrillAt": { "$ref": "common.json#/$defs/Millis" },
         "drillDueAt": { "$ref": "common.json#/$defs/Millis" },
         "sets": { "type": "array", "items": { "$ref": "#/$defs/BackupSet" } },
+        "filesLost": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, and in no backup." },
+        "filesToPutBack": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, and good in the backup." },
         "destination": { "type": "string" },
         "ledger": { "type": "string" }
       }
