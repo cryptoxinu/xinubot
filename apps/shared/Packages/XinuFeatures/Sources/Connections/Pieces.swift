@@ -65,7 +65,8 @@ struct PartPill: View {
   }
 }
 
-/// "Xinu Bot will read your mail and calendar", where every part can be tapped.
+/// "Xinu Bot will read your mail and calendar", where every part can be tapped. A pill ends what it says by itself, so
+/// no comma and no full stop stands after one.
 struct SuiteSentence: View {
   let parts: [ServicePart]
   @Binding var leftOut: Set<String>
@@ -78,17 +79,10 @@ struct SuiteSentence: View {
       }
       ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
         if index > 0, index == parts.count - 1 { word("and") }
-        HStack(spacing: Space.hair) {
-          PartPill(
-            name: ConnectionWords.small(part.name), isOn: !leftOut.contains(part.id),
-            id: "part.\(part.id)"
-          ) { toggle(part.id) }
-          if index < parts.count - 2 {
-            word(",").accessibilityHidden(true)
-          } else if index == parts.count - 1 {
-            word(".").accessibilityHidden(true)
-          }
-        }
+        PartPill(
+          name: ConnectionWords.small(part.name), isOn: !leftOut.contains(part.id),
+          id: "part.\(part.id)"
+        ) { toggle(part.id) }
       }
     }
   }

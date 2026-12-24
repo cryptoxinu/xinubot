@@ -49,15 +49,20 @@ typealias Seen = FakeDaemon.Seen
   /// The table of lane L36, word by word.
   @Test func everySentenceIsAsAgreed() {
     let google = DemoConnections.google(.once)
+    let can = ConnectionCan(
+      reads: ["your mail", "your calendar"], asks: ["sends mail", "changes your calendar"])
+    let first = "It asks you before it sends mail or changes your calendar."
+    #expect(Words.reads(can) == "Xinu Bot will read your mail and calendar. \(first)")
+    // The same words once it works.
+    #expect(Words.reads(can, works: true) == "Xinu Bot reads your mail and calendar. \(first)")
+    #expect(Words.asksFirst(can.asks) == first)
     #expect(
-      Words.reads(
-        ConnectionCan(reads: ["Read and search mail"], asks: ["Send mail", "Delete mail"]))
-        == "Xinu Bot will read and search mail. It asks you before it does any of this: send mail and delete mail."
+      Words.reads(ConnectionCan(reads: ["your notes"], asks: []))
+        == "Xinu Bot will read your notes."
     )
     #expect(
-      Words.suite(["Mail", "Calendar"])
-        == "Xinu Bot will read your mail and calendar. It asks you before it sends or changes anything."
-    )
+      Words.leftBehind("Google")
+        == "What your bots read at Google is still here: in talks, notes and memory.")
     #expect(Words.connect(to: "work") == "Connect to Work")
     #expect(Words.connect(to: "personal") == "Connect to Personal")
     #expect(
@@ -101,7 +106,7 @@ typealias Seen = FakeDaemon.Seen
     ("expired", "Google signed Xinu Bot out. Sign in to carry on."),
     ("revoked", "Access to Google was removed at Google. Sign in to connect again."),
     ("denied_by_owner", "You cancelled. Nothing was changed."),
-    ("more_access_needed", "Google needs one more permission for this: send mail."),
+    ("more_access_needed", "Google needs one more permission before Xinu Bot sends mail."),
     (
       "admin_must_approve",
       "Your organisation has to allow Xinu Bot first. Waiting for your administrator."
@@ -124,7 +129,7 @@ typealias Seen = FakeDaemon.Seen
     ("drill_overdue", "Test your backup once by restoring it, then add more accounts."),
     ("host_permission", "Click Grant once in Xinu Host, at the Mac."),
   ]) func everyReasonHasItsSentence(reason: String, sentence: String) {
-    var about = Words.About(service: "Google", account: "a@x.example", ask: "send mail")
+    var about = Words.About(service: "Google", account: "a@x.example", ask: "sends mail")
     about.since = "9:12"
     #expect(Words.reason(reason, about) == sentence)
   }
@@ -251,7 +256,7 @@ typealias Seen = FakeDaemon.Seen
     }
     #expect(parts.map(\.name) == ["Calendar"])
     let request = ConnectionWords.request(flow.service, name: flow.name)
-    #expect(request.contains("“Xinu Bot”") && request.contains("read and search mail"))
+    #expect(request.contains("“Xinu Bot”") && request.contains("It reads my mail and calendar."))
     scene.outcome(.granted)
     await flow.connect(without: parts[0].id)
     #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
@@ -397,13 +402,77 @@ typealias Seen = FakeDaemon.Seen
     await flow.remove("acc_1_google-calendar")
     #expect(
       flow.page
-        == .said(
-          "Calendar removed. Google still lists that access until you remove the whole connection.")
-    )
+        == .removed(
+          .init(service: "Google", part: "Calendar", accounts: ["acc_1_google-calendar"])))
+    #expect(
+      Words.leftBehind("Google", "Calendar").hasPrefix(
+        "\(Words.partRemoved("Google", "Calendar")) "))
     #expect(flow.row?.parts?.count == 1)
     await flow.remove(nil)
-    #expect(flow.isDone)
+    #expect(
+      flow.page
+        == .removed(.init(service: "Google", part: nil, accounts: ["acc_1", "acc_1_gmail"])))
     #expect(scene.model.connected.first?.words == .removing)
+  }
+
+  /// "Also forget what it read" names the account and each of its parts, and nothing goes without a signature.
+  @Test func whatWasReadIsForgottenWithASignature() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com")
+    ])
+    let flow = scene.flow(.detail, id: "acc_1")
+    await flow.remove(nil)
+    guard case .removed(let removed) = flow.page else {
+      Issue.record("nothing is offered")
+      return
+    }
+    flow.forget(removed)
+    #expect(flow.isDone)
+    #expect(await scene.asked("/memory/purge").isEmpty)
+    flow.closed()
+    try await eventually("the sheet") { scene.stage.signing != nil }
+    guard case .owner(let body)? = scene.stage.signing?.request, case .purge(let purge) = body
+    else {
+      Issue.record("something else is signed")
+      return
+    }
+    let refs = ["from:acc_1", "from:acc_1_gmail", "from:acc_1_google-calendar"]
+    #expect(purge.refs == refs)
+    // The sheet says it in words, for an id tells the owner nothing.
+    #expect(OwnerWords.title(body) == "Forget what a connection read")
+    #expect(!OwnerWords.fields(body).contains { $0.value.contains("acc_") })
+    try await scene.workspace.submit(body, reason: OwnerWords.title(body))
+    #expect(await scene.asked("/memory/purge").count == 1)
+
+    // Any other purge still names what goes.
+    let other = OwnerBody.purge(
+      OwnerPurge(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", refs: refs + ["msg:1"]))
+    #expect(OwnerWords.fields(other).map(\.value) == [(refs + ["msg:1"]).joined(separator: "\n")])
+  }
+
+  @Test func aTryThatNeverWorkedLeavesWithoutAQuestion() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.closed)
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    await flow.remove(nil)
+    #expect(flow.isDone)
+    #expect(scene.model.unfinished.isEmpty)
+  }
+
+  @Test func aSecondTryTakesThePlaceOfTheFirst() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.closed)
+    for space in ["personal", "personal", "work"] {
+      await scene.flow(.service("google")).connect(to: space)
+    }
+    #expect(scene.model.unfinished.map(\.space) == ["personal", "work"])
+  }
+
+  @Test func whatCanBeAddedStandsUnderOneHeadingWithTheSuitesFirst() async throws {
+    let scene = try await ConnectionsScene()
+    #expect(
+      scene.model.services.map(\.id) == ["google", "microsoft", "imap", "notes", "lists"])
   }
 
   /// What another device does is on this one without anybody asking for it.

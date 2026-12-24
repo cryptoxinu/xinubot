@@ -29,6 +29,7 @@ struct ConnectionSheet: View {
       ConnectedPage(flow: flow, account: account, item: item)
     case .trouble(let trouble): TroublePage(flow: flow, trouble: trouble)
     case .confirmRemoval(let part): RemovalPage(flow: flow, part: part)
+    case .removed(let removed): RemovedPage(flow: flow, removed: removed)
     case .said(let words):
       AskSheet {
         VaultFace(service: flow.name)
@@ -51,7 +52,9 @@ private struct ServicePage: View {
       HeroWords(title: Text(verbatim: service.name).exactly(), line: nil)
       if let parts = service.parts {
         SuiteSentence(parts: parts, leftOut: $flow.leftOut)
-        Say(ConnectionWords.asksFirst)
+        // Of the parts that are still in the sentence.
+        let asks = parts.filter { !flow.leftOut.contains($0.id) }.flatMap(\.can.asks)
+        if let first = ConnectionWords.asksFirst(asks) { Say(first) }
       } else if let can = service.can {
         Say(ConnectionWords.reads(can), colour: Tint.ink)
       }
@@ -228,6 +231,26 @@ private struct RemovalPage: View {
     } buttons: {
       BigPill("Remove", .danger, id: "connection.remove_now") { await flow.remove(part) }
       BigPill("Keep", .pale, id: "connection.keep") { flow.show(.detail) }
+    }
+  }
+}
+
+/// It is gone, and what was read there is not. That goes only when the owner says so, with their signature.
+private struct RemovedPage: View {
+  let flow: ConnectionFlow
+  let removed: ConnectionFlow.Removed
+
+  var body: some View {
+    AskSheet {
+      VaultFace(service: removed.service)
+      HeroWords(
+        title: Text("Removed"),
+        line: Text(verbatim: ConnectionWords.leftBehind(removed.service, removed.part)).exactly())
+    } buttons: {
+      BigPill("Done", id: "connection.done") { flow.close() }
+      WordButton("Also forget what it read", .danger, id: "connection.forget") {
+        flow.forget(removed)
+      }
     }
   }
 }

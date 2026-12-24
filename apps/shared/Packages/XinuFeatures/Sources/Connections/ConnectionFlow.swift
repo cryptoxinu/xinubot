@@ -22,7 +22,16 @@ final class ConnectionFlow {
     case connected(account: String, item: String)
     case trouble(Trouble)
     case confirmRemoval(part: AccountId?)
+    case removed(Removed)
     case said(String)
+  }
+
+  /// What was just removed. The row may be gone before the owner has read this page.
+  struct Removed: Equatable {
+    let service: String
+    /// Set when only this part went.
+    let part: String?
+    let accounts: [AccountId]
   }
 
   /// Why it went no further, and what helps.
@@ -201,16 +210,35 @@ final class ConnectionFlow {
 
   func remove(_ part: AccountId?) async {
     guard let id = part ?? id else { return }
-    let name = row?.parts?.first { $0.id == part }?.name
+    let (service, one) = (name, row?.parts?.first { $0.id == part })
+    // Where nobody ever signed in, nothing was read.
+    let isNew = one.map { $0.words == "not_finished" } ?? (row?.words == .notFinished)
+    let accounts = one.map { [$0.id] } ?? [id] + (row?.parts ?? []).map(\.id)
     await run {
       _ = try await self.host.now(Mutation(kind: .other, route: "DELETE /accounts/\(id)"))
       await self.model.load()
-      if let name, let row = self.row, row.words != .removing {
-        self.page = .said(ConnectionWords.partRemoved(self.name, name))
+      if !isNew {
+        self.page = .removed(Removed(service: service, part: one?.name, accounts: accounts))
+      } else if let one {
+        self.page = .said(ConnectionWords.partRemoved(service, one.name))
       } else {
         self.close()
       }
     }
+  }
+
+  /// Deleting for good takes the owner's signature. The sheet for it comes when this one is gone.
+  func forget(_ removed: Removed) {
+    guard host.canApprove else {
+      return show(.trouble(Trouble(sentence: Words.problem(WorkspaceError.cannotApprove))))
+    }
+    after = .sign(
+      .owner(
+        .purge(
+          OwnerPurge(
+            expiresAt: 0, epoch: 0, deviceId: "", nonce: "",
+            refs: removed.accounts.map(OwnerWords.readFrom)))))
+    close()
   }
 
   func browse(_ url: URL?) async {
@@ -471,7 +499,7 @@ final class ConnectionFlow {
     about.space = known.flatMap { $0.space == row?.space ? nil : $0.space }
     let part = row?.parts?.first { $0.reason == reason }
     let asks = service?.parts?.first { $0.id == part?.service }?.can.asks ?? service?.can?.asks
-    about.ask = asks.flatMap { $0.isEmpty ? nil : ConnectionWords.list($0) }
+    about.ask = asks.flatMap { $0.isEmpty ? nil : ConnectionWords.list($0, .or) }
     about.since = row?.lastSync.map { Words.moment(Date(millis: $0), now: host.now()) }
     about.hasEntries = (service?.entries?.count ?? 0) > 1
     about.keeps = row?.words == .working

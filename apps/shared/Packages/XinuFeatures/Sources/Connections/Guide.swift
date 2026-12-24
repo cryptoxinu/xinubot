@@ -63,8 +63,12 @@ private struct GuideStepPage: View {
   @ViewBuilder private var buttons: some View {
     switch step.kind {
     case .open:
-      let page = flow.ownPage ?? step.url.flatMap { URL(string: $0) }
-      acting("Open \(flow.name)", id: "guide.open") { await flow.browse(page) }
+      if let page = flow.ownPage ?? step.url.flatMap({ URL(string: $0) }) {
+        acting("Open \(flow.name)", id: "guide.open") { await flow.browse(page) }
+      } else {
+        // It goes on at the page that is open already.
+        BigPill("Done", id: "guide.done") { await flow.check() }
+      }
     case .copy: acting("Copy", id: "guide.copy") { Compat.copy(step.text ?? "") }
     case .admin: acting("Copy request", id: "guide.request") { Compat.copy(step.text ?? "") }
     case .enter where step.fromFile != nil:

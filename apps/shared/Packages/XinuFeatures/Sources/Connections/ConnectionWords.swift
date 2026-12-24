@@ -10,16 +10,22 @@ import XinuVerify
 enum ConnectionWords {
   // MARK: Before a connection
 
-  static func reads(_ can: ConnectionCan) -> String {
-    can.asks.isEmpty
-      ? "Xinu Bot will \(list(can.reads))."
-      : "Xinu Bot will \(list(can.reads)). It asks you before it does any of this: \(list(can.asks))."
+  /// The same two sentences before a connection and on one that works, which already does what they say.
+  static func reads(_ can: ConnectionCan, works: Bool = false) -> String {
+    let reads =
+      can.reads.isEmpty ? nil : "Xinu Bot \(works ? "reads" : "will read") \(things(can.reads))."
+    return [reads, asksFirst(can.asks)].compactMap(\.self).joined(separator: " ")
   }
 
-  static let asksFirst = "It asks you before it sends or changes anything."
+  static func asksFirst(_ asks: [String]) -> String? {
+    asks.isEmpty ? nil : "It asks you before it \(list(asks, .or))."
+  }
 
-  static func suite(_ parts: [String]) -> String {
-    "Xinu Bot will read your \(list(parts)). \(asksFirst)"
+  /// "your mail, calendar and files": the word that they share is said once.
+  static func things(_ reads: [String]) -> String {
+    let your = "your "
+    guard reads.allSatisfy({ $0.hasPrefix(your) }) else { return list(reads) }
+    return your + list(reads.map { String($0.dropFirst(your.count)) })
   }
 
   static func setup(_ service: ServiceView) -> String? {
@@ -59,6 +65,13 @@ enum ConnectionWords {
     "\(part) removed. \(s) still lists that access until you remove the whole connection."
   }
 
+  // MARK: What was read
+
+  static func leftBehind(_ s: String, _ part: String? = nil) -> String {
+    let read = "What your bots read at \(s) is still here: in talks, notes and memory."
+    return part.map { "\(partRemoved(s, $0)) \(read)" } ?? read
+  }
+
   // MARK: Choices
 
   static func looksLike(_ a: String, _ space: Slug) -> String {
@@ -95,7 +108,7 @@ enum ConnectionWords {
     var account = ""
     /// The space that holds the account already, when it is another one than was asked for.
     var space: Slug?
-    /// What a bot wanted to do, in the words of its service.
+    /// What a bot wanted to do, in the words of its service: "sends mail".
     var ask: String?
     var since: String?
     var hasEntries = false
@@ -111,7 +124,7 @@ enum ConnectionWords {
     case "revoked": "Access to \(s) was removed at \(s). Sign in to connect again."
     case "denied_by_owner": "You cancelled. Nothing was changed."
     case "more_access_needed":
-      x.ask.map { "\(s) needs one more permission for this: \($0)." }
+      x.ask.map { "\(s) needs one more permission before Xinu Bot \($0)." }
         ?? "\(s) needs one more permission for this."
     case "admin_must_approve":
       "Your organisation has to allow Xinu Bot first. Waiting for your administrator."
@@ -143,8 +156,10 @@ enum ConnectionWords {
 
   // MARK: Pieces
 
-  static func list(_ words: [String]) -> String {
-    words.map(small).formatted(.list(type: .and).locale(Locale(identifier: "en")))
+  static func list(
+    _ words: [String], _ type: ListFormatStyle<StringStyle, [String]>.ListType = .and
+  ) -> String {
+    words.map(small).formatted(.list(type: type).locale(Locale(identifier: "en")))
   }
 
   /// Inside a sentence: "read and search mail". A word that is written large as a whole stays so.
@@ -152,18 +167,6 @@ enum ConnectionWords {
     let first = words.prefix { !$0.isWhitespace }
     guard first.dropFirst().allSatisfy(\.isLowercase) else { return words }
     return words.prefix(1).lowercased() + words.dropFirst()
-  }
-
-  static func group(_ id: String) -> String {
-    switch id {
-    case "suite": "Mail, calendar and more"
-    case "mail": "Mail"
-    case "calendar": "Calendar"
-    case "chat": "Chat"
-    case "models": "Models"
-    case "home": "Home"
-    default: "More"
-    }
   }
 }
 

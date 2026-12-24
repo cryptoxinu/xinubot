@@ -208,8 +208,13 @@
         wanted = parts.compactMap { if case .string(let part) = $0 { part } else { nil } }
       }
       let parts = service.parts?.filter { wanted?.contains($0.id) ?? true }
+      // One try for each service and space: a new one takes the place of the one that nobody finished.
+      let space = text("space") ?? "personal"
+      state.rows.removeAll {
+        $0.words == .notFinished && $0.service == service.id && $0.space == space
+      }
       var made = ConnectionView(
-        id: "acc_\(n)", service: service.id, space: text("space") ?? "personal",
+        id: "acc_\(n)", service: service.id, space: space,
         label: service.name, rev: 1, words: .notFinished, paused: false,
         next: service.signIn == .key ? .key : .signIn, deadlines: [], bots: ["poppy"],
         can: ConnectionCan(
@@ -424,25 +429,33 @@
           id: "microsoft", name: "Microsoft 365", ownedBy: .personalAccount,
           steps: [
             GuideStep(
-              say: "Press New registration, and call it Xinu Bot.", kind: .open,
-              url: "https://entra.example.com"),
+              say: "You see a list of apps, and it may be empty. Press “New registration”.",
+              kind: .open, url: "https://entra.example.com"),
             GuideStep(
-              say: "Under Redirect URI choose Public client, and paste this address.", kind: .copy,
-              text: "http://localhost"),
+              say:
+                "You see a form. Write Xinu Bot in the box “Name”. Then, of the kinds of account, choose the one that names any organisation and personal accounts.",
+              kind: .open),
             GuideStep(
-              say: "Copy the Application (client) ID from the page and paste it here.",
-              kind: .enter,
-              entry: "client_id", secret: false),
-            GuideStep(say: "Xinu Bot asks Microsoft whether it knows this ID.", kind: .check),
+              say:
+                "Lower in the same form you see “Redirect URI”. Choose “Public client” in the list, paste this address beside it and press “Register”.",
+              kind: .copy, text: "http://localhost"),
+            GuideStep(
+              say:
+                "You see the page of your new app. Copy what stands beside “Application (client) ID” and paste it here.",
+              kind: .enter, entry: "client_id", secret: false),
+            GuideStep(
+              say:
+                "That was all. Press “Check”, and Xinu Bot asks Microsoft whether it knows the ID.",
+              kind: .check),
           ])),
       ServiceView(
         id: "notes", name: "Notes", aliases: [], group: "other", route: "mcp", setup: .none,
         available: true, signIn: .oauth, redirect: .appScheme,
-        can: ConnectionCan(reads: ["Read your notes"], asks: ["Change a note"])),
+        can: ConnectionCan(reads: ["your notes"], asks: ["changes a note"])),
       ServiceView(
         id: "lists", name: "Lists", aliases: [], group: "other", route: "built_in", setup: .none,
         available: true, signIn: .key,
-        can: ConnectionCan(reads: ["Read your lists"], asks: ["Add to a list"]),
+        can: ConnectionCan(reads: ["your lists"], asks: ["adds to a list"]),
         keyPage: "https://lists.example.com/keys"),
       ServiceView(
         id: "imap", name: "Other mail", aliases: ["imap"], group: "mail", route: "built_in",
@@ -469,22 +482,26 @@
           id: "google", name: "Google", ownedBy: .personalAccount,
           steps: [
             GuideStep(
-              say: "Make a project. Call it Xinu Bot, then press Create.", kind: .open,
-              url: "https://console.example.com/projectcreate"),
+              say:
+                "You see a form for a new project, which is only a name at Google. Write Xinu Bot in the box “Project name” and press “Create”.",
+              kind: .open, url: "https://console.example.com/projectcreate"),
             GuideStep(
-              say: "Choose Desktop app, press Create, then Download JSON.", kind: .open,
-              url: "https://console.example.com/clients"),
+              say: "You see a window that says the client was created. Press “Download JSON”.",
+              kind: .open),
             GuideStep(
-              say: "Choose the file that you just downloaded.", kind: .enter, entry: "client_id",
-              secret: true, fromFile: .googleClientJson),
-            GuideStep(say: "Xinu Bot asks Google whether it knows this file.", kind: .check),
+              say: "A small file is in your downloads now. Press “Choose file” and pick it.",
+              kind: .enter, entry: "client_id", secret: true, fromFile: .googleClientJson),
+            GuideStep(
+              say:
+                "That was all. Press “Check”, and Xinu Bot asks Google whether it knows the file.",
+              kind: .check),
           ]))
     }
 
     static func can(_ parts: [String]) -> ConnectionCan {
       ConnectionCan(
-        reads: parts.map { $0 == "mail" ? "Read and search mail" : "Read your calendar" },
-        asks: parts.map { $0 == "mail" ? "Send mail" : "Change your calendar" })
+        reads: parts.map { "your \($0)" },
+        asks: parts.map { $0 == "mail" ? "sends mail" : "changes your calendar" })
     }
 
     /// A connection of a suite, as it is when it works.
@@ -504,6 +521,14 @@
       }
       if row.parts != nil { row.canAdd = [] }
       change(&row)
+      // Every part lives from the one sign-in.
+      if row.words == .needsYou || row.words == .paused {
+        row.parts = row.parts?.map { part in
+          var part = part
+          part.words = row.words.rawValue
+          return part
+        }
+      }
       return row
     }
 
