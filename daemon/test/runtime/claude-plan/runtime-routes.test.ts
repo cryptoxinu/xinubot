@@ -80,7 +80,7 @@ test('runtime.routes: status names the install command, install lays the runtime
   let after: JsonObject = {};
   for (let i = 0; i < 500 && after['ready'] !== true; i++) {
     after = await phone.call('GET', '/runtime/status');
-    if (after['error'] !== null) assert.fail(`the install failed: ${String(after['error'])}`);
+    if (after['error'] !== null) assert.fail(`the install failed: ${JSON.stringify(after['error'])}`);
     if (after['ready'] !== true) await new Promise((r) => setTimeout(r, 10));
   }
   assert.equal(after['ready'], true, 'the lane loaded the runtime from its folder');

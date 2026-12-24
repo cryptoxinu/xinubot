@@ -199,7 +199,7 @@ test('audit N8: an owner stop aborts a turn still in flight', async (t) => {
 test('LN-7: a lost sign-in shows a sign_in card, and a later good answer clears it', async (t) => {
   const authFail: Step = () =>
     Promise.resolve([
-      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' } as SdkMessage,
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
       resultOk({ is_error: true }),
     ]);
   const d = await planDaemon(t, [authFail, answers('Signed in and working.')]);
