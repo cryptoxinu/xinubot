@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { XinuError } from '../../errors.ts';
 import type { Repository } from './branch.ts';
 import { parentsOf, readCommit } from './commits.ts';
 import { FRESH, OID, type Objects } from './objects.ts';
@@ -7,7 +8,8 @@ import { filesUnder } from './trees.ts';
 
 /*
  * What the owner keeps in `.git` beside the one branch of ours: other branches, tags, a stash, a worktree, what is
- * staged. A new history would hold none of it, so with any of it there none is written.
+ * staged. A new history would hold none of it, so with any of it there none is written. Commits made by hand on top of
+ * ours go along.
  */
 
 /** What git and we put here, and what goes along with a new history. Whatever else lies here is somebody's work. */
@@ -44,6 +46,28 @@ export function* byHand(
   }
 }
 
+/** The first commit made by hand that no new history could hold, as git has lost something of it, or it is too large. */
+export function unreadable(r: Repository, isOurs: (commit: string) => boolean): string | null {
+  const seen = new Set<string>();
+  for (const tip of [...r.heads(), ...r.kept().values(), ...r.done().values()]) {
+    let at = tip;
+    try {
+      for (const oid of byHand(r.objects, tip, (c) => seen.has(c) || isOurs(c))) {
+        at = oid;
+        for (const blob of filesUnder(r.objects, readCommit(r.objects, oid).tree).values()) {
+          if (!seen.has(blob)) r.objects.body(blob, 'blob');
+          seen.add(blob);
+        }
+        seen.add(oid);
+      }
+    } catch (e) {
+      if (e instanceof XinuError) return at;
+      throw e;
+    }
+  }
+  return null;
+}
+
 /** `onDisk`: the blob that a file of `home/` has now. When something cannot be read, the answer is yes. */
 export function hasMore(
   r: Repository,
@@ -54,17 +78,15 @@ export function hasMore(
   },
 ): boolean {
   try {
-    if (r.others().size > 0 || !hasOnlyKnown(r.dir)) return true;
+    if (r.others().size > 0 || !hasOnlyKnown(r.dir) || unreadable(r, o.isOurs) !== null) return true;
     const files = new Map<string, Set<string>>();
     const add = (tree: string): void => {
       for (const [path, oid] of filesUnder(r.objects, tree))
         files.set(path, (files.get(path) ?? new Set<string>()).add(oid));
     };
     const mine = new Set<string>();
-    for (const tip of [...r.heads(), ...r.kept().values()])
-      for (const oid of byHand(r.objects, tip, o.isOurs)) {
-        // A new history has one line, and a merge has two.
-        if (parentsOf(r.objects, oid).length > 1) return true;
+    for (const tip of [...r.heads(), ...r.kept().values(), ...r.done().values()])
+      for (const oid of byHand(r.objects, tip, (c) => mine.has(c) || o.isOurs(c))) {
         mine.add(oid);
         add(readCommit(r.objects, oid).tree);
       }
@@ -94,7 +116,7 @@ function hasOnlyKnown(dir: string): boolean {
 
 const ROW = 62;
 const LONG_ROW = 0x4000;
-/** What stands in the index. Throws for a form of it that we do not know. */
+/** The files that stand in the index. Throws for a form of it that we do not know. */
 export function staged(dir: string): { path: string; oid: string }[] {
   const path = join(dir, 'index');
   if (lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) return [];
@@ -108,7 +130,8 @@ export function staged(dir: string): { path: string; oid: string }[] {
     const end = all.indexOf(0, name);
     const oid = all.toString('hex', at + 40, at + 60);
     if (end < 0 || !OID.test(oid)) throw new Error('a damaged index');
-    rows.push({ path: all.toString('utf8', name, end), oid });
+    // A repository inside this one stands there with a commit of its own.
+    if (all.readUInt32BE(at + 24) !== 0o160000) rows.push({ path: all.toString('utf8', name, end), oid });
     at += (Math.floor((end - at) / 8) + 1) * 8;
   }
   return rows;

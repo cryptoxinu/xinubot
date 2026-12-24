@@ -1,7 +1,15 @@
 import { LINK, cueOf } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import { asks } from './locks.ts';
-import { isMadeUp, isOrdinary, isOtherFigure, isPlainThing, isRound } from './ordinary.ts';
+import {
+  isMadeUp,
+  isNumbered,
+  isOrdinary,
+  isOtherFigure,
+  isPlainThing,
+  isPointer,
+  isRound,
+} from './ordinary.ts';
 import { CHANGED } from './phrases.ts';
 import {
   type Token,
@@ -287,7 +295,7 @@ function following(text: string, before: Before, isMeantAnyway = false): Found[]
       const isId =
         /^[A-Z\d-]{5,}$/.test(plainText(first)) &&
         hasDigit(first.text) &&
-        (before.open === true || isMadeUp(first.text));
+        (before.open === true || (isMadeUp(first.text) && !isNumbered(first.text)));
       return isId && list.length - from === 1 ? [as(trimmed(first))] : [];
     }
     if (!canOpen(text.slice(value.start, value.end), before, isCorrected)) return [];
@@ -316,7 +324,10 @@ function following(text: string, before: Before, isMeantAnyway = false): Found[]
   const run = list.slice(from, to + 1);
   const isShaped = isOdd(first.text) || (/-/.test(first.text) && !isAddress(first.text));
   const isExpected = before.open === true || isCorrected;
-  const isMade = isMadeUp(first.text) || (isExpected && isShaped && !isPlainThing(first.text));
+  const isMade =
+    !isPointer(first.text) &&
+    ((isMadeUp(first.text) && (isExpected || !isNumbered(first.text))) ||
+      (isExpected && isShaped && !isPlainThing(first.text)));
   if (run.length === 1 && (isMade || isFigure(first, before))) return [as(trimmed(first))];
   if (run.some((t) => t.text.endsWith('?'))) return [];
   // Plain words are a value only where one was to come. Of a correction one word is.

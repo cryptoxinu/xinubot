@@ -146,7 +146,9 @@ enum VaultBox {
     -> SymmetricKey
   {
     guard let encapsulated = bytes(ofBase64url: wrap.encapsulated),
-      let sealed = bytes(ofBase64url: wrap.sealed)
+      let sealed = bytes(ofBase64url: wrap.sealed),
+      // Bytes that are no key would make CryptoKit fail with an error of its own, and with it every other item.
+      (try? P256.KeyAgreement.PublicKey(x963Representation: encapsulated)) != nil
     else { throw broken }
     var recipient = try host.recipient(encapsulated: encapsulated, info: wrapInfo)
     guard var plain = try? recipient.open(sealed, authenticating: header) else { throw broken }

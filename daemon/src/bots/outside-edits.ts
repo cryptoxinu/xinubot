@@ -5,7 +5,7 @@ import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Logger } from '../log.ts';
 import type { Redactor } from '../ports.ts';
-import { valuesIn } from '../vault/file-text.ts';
+import { masked, valuesIn } from '../vault/file-text.ts';
 import { KINDS } from '../vault/kinds.ts';
 import type { Edits } from './edits.ts';
 import { draftOfFiles, filesIn, isFromDisk, isKept } from './file-proposals.ts';
@@ -53,11 +53,11 @@ function noticeOf(paths: readonly string[], isMoreElsewhere: boolean): string {
   return `These files were ${end}: ${shown.join(', ')}${more}.${also}`;
 }
 
-/** Any version of these files without their values, and any message of a commit. */
+/** Any version of these files without their values, and any message of a commit. `own`: see `SealedFile`. */
 const cleaning =
   (files: readonly SealedFile[]) =>
-  (path: string, _: string, text: string): string =>
-    files.filter((f) => path === MESSAGE || f.path === path).reduce((s, f) => f.cleaned(s), text);
+  (path: string, text: string, own: boolean): string =>
+    files.filter((f) => path === MESSAGE || f.path === path).reduce((s, f) => f.cleaned(s, own), text);
 
 const waitsLine = (path: string): string =>
   `${path} holds something for the vault that could not be sealed yet, so your edit is not in use. Check that Xinu Host is running; the rest happens by itself.`;
@@ -74,8 +74,12 @@ function inGitLine(found: readonly { name: string; kinds: readonly string[] }[])
   const also = commits.length < found.length ? ' So does what is staged there.' : '';
   return commits.length === 1
     ? `The commit ${names[0] ?? ''} in the git history of home/ still holds ${what}.${also} I leave your own commits as they are, so it stays until you remove it with git.`
-    : `These commits in the git history of home/ still hold ${what}: ${names.join(', ')}${more}.${also} I leave your own commits as they are, so it stays until you remove it with git.`;
+    : // The names first: behind "a password:" the redactor would take one for it.
+      `The commits ${names.join(', ')}${more} in the git history of home/ still hold ${what}.${also} I leave your own commits as they are, so it stays until you remove it with git.`;
 }
+
+const stuckLine = (commit: string): string =>
+  `The commit ${commit.slice(0, 10)} in the git history of home/ holds something that git has lost or that is too large, so I cannot copy it, and the history stays as it is, with the values that it holds. It stays so until you remove that commit with git.`;
 
 /**
  * What somebody changed on the disk. It is in force nowhere: each file becomes one proposal, because any program of this
@@ -95,7 +99,7 @@ export class OutsideEdits {
 
   /** At start, and at most once a minute while a client is connected. */
   async look(): Promise<void> {
-    // First, as a commit that is done with has no name any more.
+    // First, as the line about a file says what its commit holds as well.
     this.#readCommits();
     this.scan();
     if (await this.#seal()) this.scan();
@@ -152,14 +156,20 @@ export class OutsideEdits {
     const inHistory = sealed.filter(({ edit }) => home.isInHistory(edit));
     let stays = false;
     try {
-      if (inHistory.length === 0) store().tx((t) => write(t, false));
+      if (inHistory.length === 0)
+        store().tx((t) => {
+          write(t, false);
+          this.#noteSealed(t, [...files.values()]);
+        });
       else
         await this.#withoutHistory(sealed, (t) => write(t, false)).catch((e: unknown) => {
-          if (!(e instanceof XinuError && e.details?.['reason'] === 'owners_work'))
-            log().error('bots.seal_history', e);
+          const why = e instanceof XinuError ? e.details : undefined;
+          if (why?.['reason'] !== 'owners_work') log().error('bots.seal_history', e);
           stays = true;
           store().tx((t) => {
             write(t, true);
+            this.#noteSealed(t, [...files.values()]);
+            if (typeof why?.['commit'] === 'string') this.#tellStuck(t, why['commit']);
             // The commit stays with the value in it, so what it asked for is asked now, and never read from it again.
             home.leave(
               t,
@@ -181,7 +191,7 @@ export class OutsideEdits {
   #holds(name: string, clean = cleaning([])): string[] {
     const redactor = this.#o.redactor();
     return (this.#o.home.broughtBy(name) ?? []).flatMap(({ path, text, before }) =>
-      valuesIn(redactor, path, clean(path, '', text), before).map((f) => KINDS[f.kind].short),
+      valuesIn(redactor, path, clean(path, text, true), before).map((f) => KINDS[f.kind].short),
     );
   }
   #readCommits(): void {
@@ -197,6 +207,17 @@ export class OutsideEdits {
   #coveredBy(files: readonly SealedFile[]): string[] {
     const clean = cleaning(files);
     return [...this.#holding].filter((name) => this.#holds(name, clean).length === 0);
+  }
+  /** What these hold is in the vault now, so it may go from them when the history is written anew. */
+  #noteSealed(t: Tx, files: readonly SealedFile[]): void {
+    addListed(t, 'home_sealed', this.#coveredBy(files), this.#o.clock.now());
+  }
+  /** The one commit for which no history can be written anew, once. */
+  #tellStuck(t: Tx, commit: string): void {
+    const name = `stuck ${commit}`;
+    if (listed(t, 'home_told').has(name)) return;
+    putNotice(t, { code: IN_GIT, text: stuckLine(commit) });
+    addListed(t, 'home_told', [name], this.#o.clock.now());
   }
   /** One line for what stays in git though no file holds it any more. The commits of the owner are never changed. */
   #tellCommits(): void {
@@ -253,12 +274,26 @@ export class OutsideEdits {
     };
     putNotice(t, { code: WAITS, text: waitsLine(path), threadId, labels });
   }
-  /** Writes the history anew without the values, as a purge does, with the items in the same transaction. */
+  /**
+   * Writes the history anew without the values, as a purge does, with the items in the same transaction. Commits of the
+   * owner that had to stay as they were before go along without what the vault holds of them since.
+   */
   async #withoutHistory(
     sealed: readonly { edit: OutsideEdit; file: SealedFile }[],
     also: (t: Tx) => void,
   ): Promise<void> {
-    await this.#o.home.rebuildHistory(cleaning(sealed.map(({ file }) => file)), also);
+    const { home, redactor, store } = this.#o;
+    const clean = cleaning(sealed.map(({ file }) => file));
+    const before = new Map(
+      [...store().readTx((r) => listed(r, 'home_sealed'))]
+        .flatMap((name) => home.broughtBy(name, true) ?? [])
+        .map((b) => [`${b.path}\0${b.text}`, b.before] as const),
+    );
+    await home.rebuildHistory((path, _, text, byHand) => {
+      const was = before.get(`${path}\0${text}`);
+      const now = clean(path, text, byHand);
+      return !byHand || was === undefined ? now : masked(redactor(), path, now, was);
+    }, also);
   }
 
   scan(): void {
