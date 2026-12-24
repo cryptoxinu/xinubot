@@ -1,0 +1,216 @@
+import SwiftUI
+import XinuCards
+import XinuProtocol
+import XinuSync
+
+/// All bots at the left of the Mac's window: the pinned ones on top, and at the foot what waits for the owner.
+struct Sidebar: View {
+  let model: RosterModel
+  let stage: Stage
+  @Bindable var desk: Desk
+  @State private var search = ""
+  @FocusState private var isTyping: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    VStack(spacing: 0) {
+      top
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          if desk.isSearching {
+            rows(found)
+            if found.isEmpty {
+              Text("No bot matches").font(Letters.second).foregroundStyle(Tint.text2)
+                .padding(.top, Space.xl)
+            }
+          } else {
+            if !model.pinned.isEmpty { pins }
+            rows(model.others)
+          }
+        }
+        .padding(.bottom, Space.s)
+      }
+      .scrollEdgeEffectStyle(.soft, for: .vertical)
+      .accessibilityIdentifier("roster")
+      KeyBanner(workspace: model.workspace).padding(.horizontal, Space.s)
+      foot
+    }
+    .background(Tint.side)
+    .alert("The list changed on another device", isPresented: lost) {
+      Button("OK") {}
+    } message: {
+      Text("Here is the newest one. Make your change again if you still want it.")
+    }
+  }
+
+  private var lost: Binding<Bool> {
+    Binding(get: { model.lostChange }, set: { model.lostChange = $0 })
+  }
+
+  // MARK: The top
+
+  /// The three buttons of the window stand at its left.
+  private var top: some View {
+    VStack(spacing: 0) {
+      buttons
+      if desk.isSearching {
+        SideSearch(text: $search, isTyping: $isTyping, id: "roster.search.text")
+          .padding(.horizontal, Space.m).padding(.bottom, Space.s)
+          .onSubmit { if let first = found.first { open(first) } }
+          .onAppear { isTyping = true }
+          .onDisappear { search = "" }
+          .transition(.opacity)
+      }
+    }
+    .animation(Motion.unless(reduceMotion), value: desk.isSearching)
+  }
+
+  private var buttons: some View {
+    HStack(spacing: Space.tight) {
+      Spacer(minLength: 0)
+      RoundButton("Search", "magnifyingglass", id: "roster.search") {
+        if desk.isSearching { desk.isSearching = false } else { desk.search() }
+      }
+      Menu {
+        ForEach(model.pinned + model.others) { entry in
+          ForEach(entry.bot.spaces, id: \.self) { space in
+            Button(
+              entry.bot.spaces.count > 1
+                ? "\(entry.face.name), \(Words.space(space))" : entry.face.name
+            ) { desk.start(entry.bot, in: space) }
+          }
+        }
+      } label: {
+        RoundLabel("New talk", "plus")
+      }
+      .menuIndicator(.hidden).buttonStyle(.plain).help("New talk")
+      .disabled(!model.workspace.link.isLive)
+      .accessibilityIdentifier("roster.new")
+    }
+    .padding(.horizontal, Space.m)
+    .frame(height: Size.Mac.top)
+    .contentShape(.rect)
+    .gesture(WindowDragGesture())
+  }
+
+  /// The hidden ones are found here and nowhere else.
+  private var found: [RosterModel.Entry] {
+    let words = search.trimmingCharacters(in: .whitespaces)
+    let all = model.pinned + model.others + model.hidden
+    guard !words.isEmpty else { return all }
+    return all.filter {
+      $0.face.name.localizedStandardContains(words)
+        || model.line($0).words.localizedStandardContains(words)
+    }
+  }
+
+  // MARK: The bots
+
+  private var pins: some View {
+    HStack(alignment: .top, spacing: Space.hair) {
+      ForEach(model.pinned) { entry in
+        let state = model.state(entry)
+        let isOpen = desk.bot == entry.id
+        Button {
+          open(entry)
+        } label: {
+          SidePin(entry.face, state: state, isOpen: isOpen)
+        }
+        .buttonStyle(HoverStyle(.pin, isOpen: isOpen))
+        .contextMenu { menu(entry) }
+        .help(model.line(entry).words)
+        .botLabel(entry, state: state, line: model.line(entry), time: nil)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+      }
+      // One or two pinned bots stay as wide as three would make them.
+      ForEach(model.pinned.count..<RosterModel.large, id: \.self) { _ in
+        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+      }
+    }
+    .padding(.horizontal, Space.ten).padding(.top, Space.xs).padding(.bottom, Space.s)
+  }
+
+  private func rows(_ entries: [RosterModel.Entry]) -> some View {
+    ForEach(entries) { entry in
+      let state = model.state(entry)
+      let line = model.line(entry)
+      let time = entry.newest?.last.map {
+        Words.when(Date(millis: $0.createdAt), now: model.workspace.now())
+      }
+      let isOpen = desk.bot == entry.id
+      Button {
+        open(entry)
+      } label: {
+        SideRow(entry.face, state: state, line: line.words, rank: line.rank.loudness, time: time)
+      }
+      .buttonStyle(HoverStyle(.row, isOpen: isOpen))
+      .padding(.horizontal, Space.s)
+      .contextMenu { menu(entry) }
+      .botLabel(entry, state: state, line: line, time: time)
+      .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+  }
+
+  private func open(_ entry: RosterModel.Entry) {
+    desk.open(entry)
+    desk.isSearching = false
+  }
+
+  @ViewBuilder private func menu(_ entry: RosterModel.Entry) -> some View {
+    let isHidden = model.hidden.contains(entry)
+    Button(entry.isPinned ? "Unpin" : "Pin", systemImage: entry.isPinned ? "pin.slash" : "pin") {
+      Task { await model.pin(entry.id, !entry.isPinned) }
+    }
+    Button(isHidden ? "Show" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
+      Task { await model.hide(entry.id, !isHidden) }
+    }
+    Divider()
+    ForEach(entry.bot.spaces, id: \.self) { space in
+      Button("New talk in \(Words.space(space))", systemImage: "square.and.pencil") {
+        desk.start(entry.bot, in: space)
+      }
+    }
+  }
+
+  // MARK: The foot
+
+  private var foot: some View {
+    HStack(spacing: Space.xs) {
+      if model.needsCount > 0 {
+        NeedPill(count: model.needsCount, bots: model.needing, id: "roster.needs") {
+          desk.go(.inbox)
+        }
+        .transition(.opacity)
+      }
+      Spacer(minLength: 0)
+      screen("Vault", "lock", Desk.vault)
+      screen("Routines", "repeat", Desk.routines)
+      FlatButton(
+        "Settings", "slider.horizontal.3", isOpen: desk.isInSettings, id: "roster.settings"
+      ) { desk.goToSettings() }
+    }
+    .padding(.horizontal, Space.m).padding(.top, Space.ten).padding(.bottom, Space.m)
+  }
+
+  /// Nothing stands here for a screen that the app does not have yet.
+  @ViewBuilder private func screen(
+    _ name: LocalizedStringKey, _ symbol: String, _ surface: String
+  ) -> some View {
+    if stage.catalog.hasSurface(surface) {
+      let route = SurfaceRoute(surface: surface)
+      FlatButton(name, symbol, isOpen: desk.spot == .screen(route), id: "roster.\(surface)") {
+        desk.go(.screen(route))
+      }
+    }
+  }
+}
+
+extension RosterModel.Line.Rank {
+  var loudness: SideRow.Rank {
+    switch self {
+    case .plain: .plain
+    case .unread: .unread
+    case .needs: .needs
+    }
+  }
+}

@@ -20,14 +20,17 @@ struct YouPage: View {
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
           }
-          PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
-            "faceid", "This \(Compat.deviceWord)", line: device,
+            Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
+          ) { go(.mac) }
+          PageCard(
+            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)", line: device,
             id: "you.device"
           ) { go(.device) }
         }
       }
-      .padding(.top, Space.xxl).padding(.bottom, Space.xl)
+      .padding(.top, Compat.isPhone ? Space.xxl : Size.Mac.pageTop).padding(.bottom, Space.xl)
+      .pageWidth()
     }
     .accessibilityIdentifier("you")
   }

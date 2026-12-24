@@ -1,0 +1,195 @@
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// The window of the Mac: the bots at the left, one place in the middle, and at most one panel beside it.
+struct MacShell: View {
+  let workspace: Workspace
+  let stage: Stage
+  let roster: RosterModel
+  let desk: Desk
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    let plan = desk.plan(for: desk.smallestMain)
+    HStack(spacing: 0) {
+      if plan.isDocked {
+        sidebar.frame(width: Size.sidebar).transition(.move(edge: .leading))
+      }
+      middle
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
+        .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
+      if let panel = desk.panel, !desk.isFull {
+        surface(panel).frame(width: plan.panel).besideTheTalk()
+          .transition(.move(edge: .trailing))
+      }
+    }
+    .overlay(alignment: .leading) { if !plan.isDocked, desk.sidebarFloats { floating } }
+    .overlay {
+      if let panel = desk.panel, desk.isFull { full(panel, isDocked: plan.isDocked) }
+    }
+    .overlay { signing(plan) }
+    .animation(Motion.unless(reduceMotion, Motion.sheet), value: desk.panel)
+    .animation(Motion.unless(reduceMotion, Motion.settle), value: plan.isDocked)
+    .animation(Motion.unless(reduceMotion, Motion.settle), value: desk.sidebarFloats)
+    .animation(Motion.unless(reduceMotion, Motion.settle), value: desk.isFull)
+    .animation(Motion.unless(reduceMotion, Motion.sheet), value: stage.signing?.id)
+    .background(Tint.canvas)
+    .onGeometryChange(for: CGFloat.self, of: \.size.width) { desk.width = $0 }
+    .ignoresSafeArea()
+    .environment(desk)
+    .task {
+      desk.stage = stage
+      desk.roster = roster
+    }
+    .onChange(of: stage.surface) { _, route in
+      if let route, desk.take(route) { stage.surface = nil }
+    }
+    .onChange(of: stage.signing?.id) { _, id in
+      desk.isSigning = id != nil
+      if id == nil, desk.isInTalk { desk.write() }
+    }
+    .onChange(of: roster.isLoaded, initial: true) { openFirst() }
+    .onExitCommand { leave() }
+  }
+
+  /// The window opens on the talk that is on top of the list.
+  private func openFirst() {
+    guard roster.isLoaded, desk.spot == nil else { return }
+    desk.stage = stage
+    desk.roster = roster
+    if let first = (roster.pinned + roster.others).first(where: { $0.toOpen != nil }) {
+      desk.open(first)
+    }
+  }
+
+  /// Escape: one thing at a time, the topmost first.
+  private func leave() {
+    guard !desk.isSigning else { return }
+    if desk.sidebarFloats {
+      desk.sidebarFloats = false
+    } else if desk.isSearching {
+      desk.isSearching = false
+    } else if desk.panel != nil {
+      desk.closePanel()
+    } else if !desk.isInTalk {
+      desk.back()
+    }
+  }
+
+  // MARK: The parts
+
+  private var sidebar: some View {
+    Sidebar(model: roster, stage: stage, desk: desk)
+      .accessibilityHidden(desk.isSigning)
+  }
+
+  private var floating: some View {
+    ZStack(alignment: .leading) {
+      Color.clear.contentShape(.rect).onTapGesture { desk.sidebarFloats = false }
+        .accessibilityHidden(true)
+      sidebar.frame(width: Size.sidebar).floatingSidebar()
+        .transition(.move(edge: .leading).combined(with: .opacity))
+    }
+  }
+
+  @ViewBuilder private var middle: some View {
+    Group {
+      switch desk.spot {
+      case .thread(let id):
+        ThreadScreen(
+          id, bot: roster.face(of: id), state: roster.state(of: id),
+          threads: roster.siblings(of: id), stage: stage, workspace: workspace,
+          openThread: { desk.go(.thread($0)) }
+        ) {
+          if let bot = roster.threads[id]?.thread.bot { desk.go(to: .bot(bot)) }
+        }
+        .id(id)
+      case .inbox: page(.inbox)
+      case .page(let place): page(place)
+      case .screen(let route): surface(route)
+      case nil: nothing
+      }
+    }
+    .accessibilityHidden(desk.isSigning)
+  }
+
+  private func page(_ place: Place) -> some View {
+    PlaceView(place: place, workspace: workspace, stage: stage, roster: roster) {
+      desk.go(to: $0)
+    } replace: {
+      desk.go(to: $0)
+    }
+    .id(place)
+  }
+
+  /// Stands in the header of whatever fills the middle, so it stays when that changes.
+  private func lead(isDocked: Bool) -> some View {
+    HStack(spacing: Space.tight) {
+      RoundButton("Sidebar", "sidebar.left", id: "header.sidebar") { desk.toggleSidebar() }
+      if desk.canGoBack {
+        RoundButton("Back", "chevron.left", id: "header.back") { desk.back() }
+          .transition(.opacity)
+      }
+    }
+    .padding(.top, Size.Mac.headerTop)
+    .padding(.leading, isDocked ? Space.m : Size.Mac.windowButtons)
+  }
+
+  /// What the header of a page leaves free for the buttons above.
+  private func leadWidth(isDocked: Bool) -> CGFloat {
+    let buttons: CGFloat = desk.canGoBack ? 2 : 1
+    return buttons * (Size.header + Space.tight) + (isDocked ? 0 : Size.Mac.windowButtons - Space.m)
+  }
+
+  @ViewBuilder private var nothing: some View {
+    if roster.isLoaded {
+      Hero(
+        .app, state: workspace.link.isOutOfReach ? .asleep : .idle, title: Text("No bots yet"),
+        line: Text(
+          workspace.link.isLive
+            ? "Bots that you make on your Mac show up here."
+            : "They show up when your Mac can be reached."))
+    }
+  }
+
+  /// The sheet rises where the composer was, in the column of the talk. Everything else lies under the scrim, which takes
+  /// every click; the composer lets go of the keyboard, and `Desk` and the menus do nothing until this is over.
+  private func signing(_ plan: DeskPlan) -> some View {
+    ZStack(alignment: .bottom) {
+      if let item = stage.signing {
+        Tint.scrim.contentShape(.rect).transition(.opacity)
+        SigningSheet(
+          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning
+        )
+        .frame(maxWidth: Size.macSheet)
+        .macSheet()
+        .padding(.leading, plan.isDocked ? Size.sidebar : 0)
+        .padding(.trailing, desk.panel == nil || desk.isFull ? 0 : plan.panel + Space.s)
+        .padding(Space.l)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .accessibilityAddTraits(.isModal)
+        .id(item.id)
+      }
+    }
+  }
+
+  /// A computer covers everything. Anything else leaves the sidebar where it is.
+  @ViewBuilder private func full(_ panel: SurfaceRoute, isDocked: Bool) -> some View {
+    if desk.isTakenOver {
+      surface(panel).transition(.opacity)
+    } else {
+      surface(panel).padding(Space.s).padding(.top, isDocked ? 0 : Size.Mac.top)
+        .background(Tint.canvas).padding(.leading, isDocked ? Size.sidebar : 0)
+        .transition(.opacity)
+    }
+  }
+
+  private func surface(_ route: SurfaceRoute) -> some View {
+    stage.catalog.screen(route, stage).id(route)
+      .accessibilityHidden(desk.isSigning)
+  }
+}

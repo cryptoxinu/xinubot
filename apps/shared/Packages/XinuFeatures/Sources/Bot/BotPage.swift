@@ -27,7 +27,7 @@ struct BotPage: View {
             }
           }
         }
-        .padding(.top, Space.xl).padding(.bottom, Space.xxl)
+        .padding(.top, Space.xl).padding(.bottom, Space.xxl).pageWidth()
       }
     }
     .safeAreaBar(edge: .top, spacing: 0) {

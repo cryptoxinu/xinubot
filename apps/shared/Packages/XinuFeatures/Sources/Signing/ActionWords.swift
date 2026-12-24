@@ -85,6 +85,27 @@ enum ActionWords {
     return known + rest
   }
 
+  struct Place: Equatable {
+    /// Which field of the target it is.
+    let field: String
+    let words: String
+    /// There is no more to the address than this.
+    let isWhole: Bool
+  }
+
+  /// The site that the act goes to, without "https://". Any other kind of address is never shortened.
+  static func place(_ target: JSONObject) -> Place? {
+    for key in ["origin", "url"] {
+      guard case .string(let text)? = target[key] else { continue }
+      guard let url = URL(string: text), url.scheme == "https", url.user() == nil,
+        let host = url.host(), text.hasPrefix("https://" + host)
+      else { return nil }
+      let rest = text.dropFirst(("https://" + host).count)
+      return Place(field: key, words: host, isWhole: rest.isEmpty || rest == "/")
+    }
+    return nil
+  }
+
   /// Nil for what is empty, so that no line says nothing.
   static func value(_ value: JSONValue) -> String? {
     switch value {

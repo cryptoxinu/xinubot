@@ -42,14 +42,17 @@
       case "quiet": await quiet()
       case "one": await one()
       case "names": await names()
+      // The window of the Mac shows more bots at once.
+      case _ where scene.hasPrefix("mac."):
+        await morning(String(scene.dropFirst(4)), bots: Self.bots + Self.more)
       default: await morning(scene)
       }
     }
 
     // MARK: The list
 
-    private func morning(_ scene: String) async {
-      await prepare(Self.bots, pinned: ["poppy", "mara", "post"])
+    private func morning(_ scene: String, bots: [BotRecord] = Self.bots) async {
+      await prepare(bots, pinned: ["poppy", "mara", "post"])
       await said("sprout", daysAgo: 11, "12:00", "Too cold to plant. I’ll look again in March.")
       await said("coach", daysAgo: 1, "19:20", "Nice run. 5.2 km, your fastest this month.")
       await said(
@@ -58,7 +61,13 @@
       let pumps = await talk("scout", "Heat pumps", "8:05")
       await pumps.say("8:05", .owner, "Which heat pump fits this house?")
       await pumps.work("8:05", "Comparing four heat pumps")
+      if bots.count > Self.bots.count {
+        await said("press", daysAgo: 3, "8:00", "Seven stories this morning, two about rent law.")
+        await said("fixit", daysAgo: 3, "9:00", "Plumber confirmed for Thursday at 9:00.")
+        await said("juno", daysAgo: 2, "10:00", "Permission slip sent. The bake sale is on Friday.")
+      }
       let samples = Samples(now: now)
+      if scene == "trip" { await trip(samples) }
       let trains = await talk("atlas", "Sunday", "8:40")
       await trains.say("8:40", .owner, "Home from the coast on Sunday, before dinner.")
       await trains.show("8:40", samples, Self.trains)
@@ -66,6 +75,17 @@
       await ledger(scene, samples)
       await mara(samples)
       await poppy(scene, samples)
+    }
+
+    private func trip(_ samples: Samples) async {
+      let talk = await talk("atlas", "Trip search", "9:46")
+      await talk.say("9:46", .owner, "Lisbon, 12 to 19 March.")
+      await talk.say(
+        "9:53", .bot,
+        "**Fly Larkwing on points and take the Rondo car.** The points save 145 EUR against the cheapest fare, and Rondo is 40 EUR under Wayline with your code."
+      )
+      await talk.say("9:54", .owner, "Always skip basic economy.")
+      await talk.say("9:54", .bot, "Done. No basic economy from now on.")
     }
 
     private static let trains = CardRecord.Body.question(

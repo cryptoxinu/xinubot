@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import XinuCards
 import XinuProtocol
 import XinuSigning
@@ -72,9 +73,19 @@ final class SigningModel {
     return card.diff
   }
 
+  var isLoading: Bool { if case .loading = content { true } else { false } }
+  var isRefused: Bool { if case .refused = content { true } else { false } }
+
+  var signTitle: LocalizedStringKey {
+    guard let approval else { return "Sign" }
+    return approval.earlier.isEmpty ? "Approve" : "Send anyway"
+  }
+
   // MARK: Reading
 
   func end(isVisible: Bool) {
+    // Nothing was there to read yet.
+    guard !isLoading else { return }
     isEndVisible = isVisible
     if isVisible { wasReadToTheEnd = true }
   }

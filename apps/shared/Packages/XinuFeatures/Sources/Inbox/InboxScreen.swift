@@ -27,7 +27,7 @@ struct InboxScreen: View {
           }
           if !cards.isEmpty, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
         }
-        .padding(.top, -Space.s).padding(.bottom, Space.xxl)
+        .padding(.top, -Space.s).padding(.bottom, Space.xxl).pageWidth()
       }
       .swipeActionsContainer()
     }

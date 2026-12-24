@@ -8,9 +8,12 @@ struct MacPage: View {
   let workspace: Workspace
   let roster: RosterModel
 
+  /// On the Mac "This Mac" is the one with this window, and the bots may live on another.
+  static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Connection"
+
   var body: some View {
     let trouble = LinkWords(workspace.link)
-    SidePage("This Mac", id: "mac") {
+    SidePage(Self.title, id: "mac") {
       VStack(spacing: Space.l) {
         if let trouble {
           Hero(
@@ -47,7 +50,7 @@ struct DevicePage: View {
             ? "This \(Compat.deviceWord) can approve" : "This \(Compat.deviceWord) cannot approve"),
         line: Text(
           workspace.canApprove
-            ? "What you approve is signed here with your face or finger. The app locks when you have been away for five minutes."
+            ? "What you approve is signed here with \(Compat.isPhone ? "your face or finger" : "Touch ID"). The app locks when you have been away for five minutes."
             : "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
         ))
     } buttons: {
@@ -80,18 +83,20 @@ struct SidePage<Content: View, Buttons: View>: View {
   }
 
   var body: some View {
-    ScrollView { content.padding(.bottom, Space.xl) }
-      .safeAreaBar(edge: .top, spacing: 0) {
-        HeaderBar {
-          if Compat.isPhone {
-            RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
-          }
-          TitlePill(title)
+    ScrollView {
+      content.padding(.top, Compat.isPhone ? 0 : Space.xxl).padding(.bottom, Space.xl)
+    }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      HeaderBar {
+        if Compat.isPhone {
+          RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
-        .padding(.bottom, Space.tight)
+        TitlePill(title)
       }
-      .safeAreaInset(edge: .bottom) { StepButtons { buttons } }
-      .background(Tint.canvas)
-      .accessibilityElement(children: .contain).accessibilityIdentifier(id)
+      .padding(.bottom, Space.tight)
+    }
+    .safeAreaInset(edge: .bottom) { StepButtons { buttons } }
+    .background(Tint.canvas)
+    .accessibilityElement(children: .contain).accessibilityIdentifier(id)
   }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 
 /// The answer is `{option}` for an option and `{text}` for the owner's own words.
@@ -42,7 +43,7 @@ private struct QuestionView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.card) {
-      MarkdownView(question.prompt)
+      MarkdownView(question.prompt).lines(.talk).padding(.bottom, Compat.isPhone ? 0 : -Space.hair)
       if let answer = question.answer {
         if let options = question.options, options.contains(answer) {
           ChoiceList {

@@ -8,10 +8,17 @@ import XinuSync
 public struct AppView: View {
   private let client: Client
   private let scanner: CodeScanner
+  private let desk: Desk
+  private let extras: [Registration]
 
-  public init(client: Client, scanner: CodeScanner) {
+  /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
+  public init(
+    client: Client, scanner: CodeScanner, desk: Desk = Desk(), extras: [Registration] = []
+  ) {
     self.client = client
     self.scanner = scanner
+    self.desk = desk
+    self.extras = extras
   }
 
   public var body: some View {
@@ -45,7 +52,7 @@ public struct AppView: View {
       WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace).environment(client)
+      WorkspaceView(workspace: workspace, desk: desk, extras: extras).environment(client)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -105,11 +112,12 @@ struct WorkspaceView: View {
   let workspace: Workspace
   @State private var stage: Stage
   @State private var roster: RosterModel
-  @State private var opened: Place?
+  private let desk: Desk
 
-  init(workspace: Workspace) {
+  init(workspace: Workspace, desk: Desk, extras: [Registration]) {
     self.workspace = workspace
-    let catalog = Catalog(registrations)
+    self.desk = desk
+    let catalog = Catalog(registrations + extras)
     catalog.check()
     _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
     _roster = State(initialValue: RosterModel(workspace: workspace))
@@ -120,28 +128,11 @@ struct WorkspaceView: View {
       if Compat.isPhone {
         PhoneShell(workspace: workspace, stage: stage, roster: roster)
       } else {
-        window
+        MacShell(workspace: workspace, stage: stage, roster: roster, desk: desk)
       }
     }
     .task { await roster.follow() }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
-  }
-
-  /// Bots and talk side by side.
-  private var window: some View {
-    NavigationSplitView {
-      RosterScreen(model: roster, stage: stage) { opened = $0 }
-    } detail: {
-      if let opened {
-        PlaceView(place: opened, workspace: workspace, stage: stage, roster: roster) {
-          self.opened = $0
-        } replace: {
-          self.opened = $0
-        }
-      } else {
-        ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
-      }
-    }
   }
 }
 
@@ -156,7 +147,7 @@ struct StageLayer: ViewModifier {
       .sheet(item: opened) { item in
         OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
       }
-      .sheet(item: $stage.surface) { route in
+      .sheet(item: surface) { route in
         stage.catalog.screen(route, stage).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
@@ -173,7 +164,8 @@ struct StageLayer: ViewModifier {
       } message: { problem in
         Text(problem)
       }
-      .cover(item: signing) { item in
+      // The window of the Mac draws the sheet itself, in the place of its composer.
+      .cover(item: Compat.isPhone ? signing : .constant(nil)) { item in
         SigningSheet(
           item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning)
       }
@@ -189,6 +181,18 @@ struct StageLayer: ViewModifier {
 
   private var signing: Binding<SigningItem?> {
     Binding(get: { stage.signing }, set: { if $0 == nil { stage.endSigning() } })
+  }
+
+  /// A screen that has its place in the window of the Mac is no sheet, not even for a moment.
+  private var surface: Binding<SurfaceRoute?> {
+    Binding(
+      get: {
+        stage.surface.flatMap {
+          let hasPlace = !Compat.isPhone && stage.catalog.place(of: $0.surface) != .sheet
+          return hasPlace ? nil : $0
+        }
+      },
+      set: { stage.surface = $0 })
   }
 
   private var hasProblem: Binding<Bool> {

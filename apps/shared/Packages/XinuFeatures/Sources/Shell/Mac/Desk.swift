@@ -1,0 +1,267 @@
+import Foundation
+import Observation
+import XinuCards
+import XinuProtocol
+
+/// What the window of the Mac shows, for the window itself and for the menus of the app.
+@MainActor @Observable
+public final class Desk {
+  /// What fills the middle.
+  public enum Spot: Hashable, Sendable {
+    case thread(ThreadId)
+    case inbox
+    /// The page of a bot, or one of those behind the button for the settings.
+    case page(Place)
+    /// A list with the picked item beside it: the vault, what a bot can do.
+    case screen(SurfaceRoute)
+  }
+
+  /// The screens of other lanes that this window has a button for. What else lies beside the talk or in its place says so
+  /// itself, with `Surface.place`.
+  public nonisolated static let computer = "computer"
+  public nonisolated static let comparison = "comparison"
+  public nonisolated static let vault = "vault"
+  public nonisolated static let routines = "routines"
+  public nonisolated static let canDo = "can-do"
+
+  public internal(set) var spot: Spot?
+  /// Beside the middle, one at a time.
+  public internal(set) var panel: SurfaceRoute?
+  /// The panel fills the window. For a computer it means that the owner has it.
+  public internal(set) var isFull = false
+  /// The owner's wish. A window without room for it lays the sidebar over the rest.
+  public internal(set) var wantsSidebar = true
+  public internal(set) var sidebarFloats = false
+  public internal(set) var isSearching = false
+  /// A decision to sign is open. Until it is answered nothing else in the window or the menus acts.
+  public internal(set) var isSigning = false
+  /// Each step asks the composer for the keyboard.
+  private(set) var writes = 0
+  private var before: Spot?
+  @ObservationIgnored weak var stage: Stage?
+  var roster: RosterModel?
+  var width: CGFloat = 0
+
+  public init() {}
+
+  // MARK: Going there
+
+  public func go(_ spot: Spot) {
+    guard !isSigning else { return }
+    if spot != self.spot {
+      before = self.spot
+      // A panel belongs to the talk that it was opened from.
+      panel = nil
+      isFull = false
+    }
+    self.spot = spot
+    sidebarFloats = false
+    if case .thread = spot { write() }
+  }
+
+  public var isInTalk: Bool { if case .thread? = spot { true } else { false } }
+
+  /// A page under a talk. The list of an item has its own way out.
+  var canGoBack: Bool { if case .page? = spot { before != nil } else { false } }
+
+  /// Leaves a page for the one before it.
+  public func back() { if let before { go(before) } }
+
+  public func go(to place: Place) {
+    switch place {
+    case .thread(let id): go(.thread(id))
+    case .inbox: go(.inbox)
+    case .bot, .you, .mac, .device: go(.page(place))
+    }
+  }
+
+  func showAbilities(of bot: Slug) {
+    go(.screen(SurfaceRoute(surface: Self.canDo, parameters: ["bot": bot])))
+  }
+
+  var isInSettings: Bool {
+    switch spot {
+    case .page(.you), .page(.mac), .page(.device): true
+    default: false
+    }
+  }
+
+  /// Everything that is not a bot.
+  public func goToSettings() { go(to: .you) }
+
+  public func hasScreen(_ surface: String) -> Bool { stage?.catalog.hasSurface(surface) == true }
+
+  /// True when the route has its place in the window and is there now.
+  func take(_ route: SurfaceRoute) -> Bool {
+    switch stage?.catalog.place(of: route.surface) {
+    case .beside:
+      panel = route
+      isFull = false
+    case .middle: go(.screen(route))
+    case .sheet, nil: return false
+    }
+    return true
+  }
+
+  // MARK: The panel, the sidebar and the composer
+
+  public var isPlain: Bool { panel == nil }
+
+  public func togglePanel(_ surface: String) {
+    guard !isSigning, hasScreen(surface), case .thread(let thread)? = spot else { return }
+    if panel?.surface == surface { return closePanel() }
+    panel = SurfaceRoute(surface: surface, parameters: ["thread": thread])
+  }
+
+  /// Gives the panel the whole window, or puts it back beside the talk.
+  public func fill(_ on: Bool) { if !isSigning { isFull = on && panel != nil } }
+
+  var isTakenOver: Bool { isFull && panel?.surface == Self.computer }
+
+  public func closePanel() {
+    guard !isSigning else { return }
+    if isFull { isFull = false } else { panel = nil }
+  }
+
+  func plan(for main: CGFloat) -> DeskPlan {
+    DeskPlan(width: width, wantsSidebar: wantsSidebar, panel: panelWidth, main: main)
+  }
+
+  private var panelWidth: DeskPlan.Panel? {
+    guard let panel, case .beside(let width, let least)? = stage?.catalog.place(of: panel.surface)
+    else { return nil }
+    return DeskPlan.Panel(width: width, least: least)
+  }
+
+  var smallestMain: CGFloat {
+    if case .screen? = spot { Size.list + Size.Mac.item } else { Size.Mac.chat }
+  }
+
+  public func toggleSidebar() {
+    guard !isSigning else { return }
+    let isDocked = plan(for: smallestMain).isDocked
+    if isDocked {
+      wantsSidebar = false
+    } else if wantsSidebar || sidebarFloats {
+      sidebarFloats.toggle()
+    } else {
+      wantsSidebar = true
+      sidebarFloats = !plan(for: smallestMain).isDocked
+    }
+  }
+
+  public func search() {
+    guard !isSigning else { return }
+    if !plan(for: smallestMain).isDocked { toggleSidebar() }
+    isSearching = true
+  }
+
+  /// Puts the keyboard into the composer.
+  public func write() { writes += 1 }
+
+  #if DEBUG
+    /// Opens the decision that waits in the open talk, for a picture of the sheet.
+    public func signFirst() {
+      guard case .thread(let id)? = spot, let stage,
+        let card = roster?.needs.first(where: { $0.threadId == id && $0.kind == "approval" })
+      else { return }
+      let status = CardStatus(state: card.state, link: .live, canApprove: true, now: Date())
+      guard
+        let action = stage.catalog.actions(card, status).first(where: {
+          if case .sign = $0.effect { true } else { false }
+        })
+      else { return }
+      Task { await stage.perform(action.effect, card: card) }
+    }
+  #endif
+
+  // MARK: The bots
+
+  public struct Stop: Identifiable, Sendable {
+    public let id: Slug
+    public let name: String
+  }
+
+  /// The bots in the order of the sidebar.
+  public var stops: [Stop] { entries.map { Stop(id: $0.id, name: $0.face.name) } }
+
+  private var entries: [RosterModel.Entry] { roster.map { $0.pinned + $0.others } ?? [] }
+
+  public var needsCount: Int { roster?.needsCount ?? 0 }
+
+  /// The bot whose talk is open.
+  public var bot: Slug? {
+    switch spot {
+    case .thread(let id): roster?.threads[id]?.thread.bot
+    case .screen(let route): route.parameters["bot"]
+    case .page(.bot(let bot)): bot
+    default: nil
+    }
+  }
+
+  public func face(_ bot: Slug?) -> BotLook {
+    bot.flatMap { roster?.entry($0)?.face } ?? .app
+  }
+
+  public func open(_ bot: Slug) {
+    if let entry = roster?.entry(bot) { open(entry) }
+  }
+
+  func open(_ entry: RosterModel.Entry) {
+    guard !isSigning else { return }
+    if let thread = entry.toOpen {
+      go(.thread(thread.id))
+    } else if let space = entry.bot.spaces.first {
+      start(entry.bot, in: space)
+    }
+  }
+
+  /// The bot below the open one, or above it.
+  public func step(_ by: Int) {
+    let bots = entries
+    guard !bots.isEmpty else { return }
+    let now = bots.firstIndex { $0.id == bot }
+    let next = now.map { min(max($0 + by, 0), bots.count - 1) } ?? (by > 0 ? 0 : bots.count - 1)
+    if next != now { open(bots[next]) }
+  }
+
+  /// A new talk with the open bot, in the space of the one that is open.
+  public func newTalk() {
+    guard case .thread(let id)? = spot, let thread = roster?.threads[id]?.thread,
+      let bot = roster?.entry(thread.bot)?.bot
+    else { return }
+    start(bot, in: thread.space)
+  }
+
+  func start(_ bot: BotRecord, in space: Slug) {
+    guard !isSigning, let roster else { return }
+    Task {
+      do { go(.thread(try await roster.newThread(with: bot, in: space))) } catch {
+        stage?.problem = Words.problem(error)
+      }
+    }
+  }
+}
+
+/// How the width of the window is shared. The talk keeps its smallest width: first the sidebar gives way, then the
+/// panel gets narrower, down to the least that its content can be laid out for.
+struct DeskPlan: Equatable {
+  struct Panel {
+    let width: CGFloat
+    let least: CGFloat
+  }
+
+  let isDocked: Bool
+  let panel: CGFloat
+
+  init(width: CGFloat, wantsSidebar: Bool, panel wanted: Panel?, main: CGFloat) {
+    let edge = wanted == nil ? 0 : Space.s
+    let room = width - main - edge
+    isDocked = wantsSidebar && room - (wanted?.width ?? 0) >= Size.sidebar
+    guard let wanted else {
+      panel = 0
+      return
+    }
+    panel = max(wanted.least, min(wanted.width, isDocked ? room - Size.sidebar : room))
+  }
+}

@@ -22,6 +22,9 @@ public struct ThreadScreen: View {
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
+  /// The window of the Mac.
+  @Environment(Desk.self) private var desk: Desk?
+  @State private var dropped: [URL] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
@@ -51,9 +54,14 @@ public struct ThreadScreen: View {
         .padding(.bottom, Space.s)
       }
       .safeAreaBar(edge: .bottom, spacing: 0) {
-        Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
+        Composer(model: model, botName: bot.name, dropped: $dropped, openThread: openThread) {
+          toEnd()
+        }
       }
       .background(Tint.canvas)
+      .dropDestination(for: URL.self) { urls, _ in
+        dropped = urls.filter(\.isFileURL)
+      }
       .task { await model.follow() }
       .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
         guard isAtEnd, scenePhase == .active else { return }
@@ -91,9 +99,10 @@ public struct ThreadScreen: View {
         }
       }
       .font(Letters.message)
-      .padding(.horizontal, Space.chatSide)
-      .padding(.top, Size.headerFade).padding(.bottom, Space.turn)
-      .frame(maxWidth: Size.column + Space.xxl)
+      .padding(.horizontal, Compat.isPhone ? Space.chatSide : Space.xl)
+      .padding(.top, Compat.isPhone ? Size.headerFade : Size.Mac.talkTop)
+      .padding(.bottom, Space.turn)
+      .frame(maxWidth: Size.column + 2 * Space.xl)
       .frame(maxWidth: .infinity)
     }
     .scrollPosition($position)
@@ -177,7 +186,17 @@ public struct ThreadScreen: View {
     } middle: {
       NamePill(bot, state: state, line: task, id: "thread.title", action: openBot)
     } trailing: {
+      if let desk, desk.hasScreen(Desk.computer) {
+        ComputerButton(bot: bot, isOpen: desk.panel?.surface == Desk.computer) {
+          desk.togglePanel(Desk.computer)
+        }
+      }
       Menu {
+        if let desk, desk.hasScreen(Desk.canDo), let slug = model.content.thread?.bot {
+          Button("What \(bot.name) can do", systemImage: "bolt") {
+            desk.showAbilities(of: slug)
+          }
+        }
         Button("New thread", systemImage: "square.and.pencil") { startThread() }
           .disabled(!workspace.link.isLive)
         if threads.count > 1 {
@@ -198,7 +217,7 @@ public struct ThreadScreen: View {
       } label: {
         RoundLabel("More", "ellipsis")
       }
-      .buttonStyle(.plain)
+      .menuIndicator(.hidden).buttonStyle(.plain).help("More")
       .accessibilityIdentifier("thread.menu")
     }
   }
@@ -239,7 +258,10 @@ private struct TimelineRowView: View {
         MessageView(message: message, stage: stage, quote: model.quote)
       }
     case .card(let card):
-      TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
+      TalkSide(isOwner: false, isCard: true) {
+        ThreadCard(card: card, model: model, bot: bot, stage: stage)
+          .frame(maxWidth: Compat.isPhone ? nil : Size.macCard)
+      }
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
