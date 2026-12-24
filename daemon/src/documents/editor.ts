@@ -98,12 +98,12 @@ export interface EditorParts {
   parser: ParserProcess;
   journal: EditJournal;
   clock: Clock;
-  /** Whether edited workbooks were looked at by hand in Excel and Numbers (E20). Until then none is changed. */
+  /** Whether edited workbooks were looked at by hand in Excel and Numbers (E20). Until then a change goes into a copy. */
   workbooksChecked: boolean;
 }
 
 const NOT_CHECKED =
-  'An existing Excel workbook is not changed yet, because the check of edited workbooks by hand in Excel and Numbers is still open. A new workbook can be written, and a CSV file can be changed';
+  'edited workbooks have not been checked by hand in Excel and Numbers yet, so the change is in a copy and the file itself stays as it is';
 /** Plans that wait for their run, so that a file is not worked out twice within one call. */
 const MOST_PLANS = 2;
 
@@ -131,7 +131,11 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   ): Promise<Built> {
     const input = sourceOf(file.name, file.bytes);
     const done = await this.#work({ input }, change, { signal }).catch(told);
-    this.#requireChecked(change.op, done.kind);
+    if (this.#isUnchecked(change.op, done.kind))
+      throw new XinuError(
+        'unsupported',
+        'edited workbooks have not been checked by hand in Excel and Numbers yet, so none is handed on',
+      );
     return built(done);
   }
 
@@ -231,13 +235,10 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     }
 
     const source = await this.#source(ask.path, ctx);
-    if (ask.op === 'cells' && !this.#p.workbooksChecked && /\.xls[xm]$/i.test(source.file.name))
-      throw new XinuError('unsupported', NOT_CHECKED);
     const change = changeOf(ask, context.untrusted);
     const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
     const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
     const done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
-    this.#requireChecked(ask.op, done.kind);
     const beforeTag = done.tags.input ?? '';
     const known = [source.file.knownOf(beforeTag), other?.file.knownOf(done.tags.other ?? '')].filter(
       (k) => k !== undefined,
@@ -262,16 +263,20 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     };
     if ('to' in ask)
       return this.#placed(ask, ctx, { ...draft, kind: 'new', at: this.#newPlace(ask.to, 'pdf', ctx) });
-    return this.#besideOrIn(ask, ctx, { ...draft, source });
+    return this.#besideOrIn(ask, ctx, {
+      ...draft,
+      source,
+      isUnchecked: this.#isUnchecked(ask.op, done.kind),
+    });
   }
 
   /** In the place of the old file where that is sound, and beside it everywhere else (rules 19, 21 and 25). */
   async #besideOrIn(
     ask: Extract<EditAsk, { op: 'cells' | 'text' }>,
     ctx: ToolContext,
-    d: Draft & { source: { file: DocFile; at: Resolved | null } },
+    d: Draft & { source: { file: DocFile; at: Resolved | null }; isUnchecked: boolean },
   ): Promise<Plan> {
-    const { source, ...draft } = d;
+    const { source, isUnchecked, ...draft } = d;
     const { at } = source;
     const beside = (why?: string): Promise<Plan> =>
       this.#placed(ask, ctx, {
@@ -285,6 +290,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (now?.sha256 !== draft.beforeTag) throw changedSince();
     const why = await this.#whyNot(at, now);
     if (why !== null) return beside(why);
+    if (isUnchecked && !this.#p.journal.isOurs(at.real, now.sha256)) return beside(NOT_CHECKED);
     return this.#placed(ask, ctx, { ...draft, kind: 'in_place', at, old: now });
   }
 
@@ -441,9 +447,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     }
   }
 
-  #requireChecked(op: Change['op'], kind: string): void {
-    if (op === 'cells' && kind.startsWith('xls') && !this.#p.workbooksChecked)
-      throw new XinuError('unsupported', NOT_CHECKED);
+  #isUnchecked(op: Change['op'], kind: string): boolean {
+    return op === 'cells' && kind.startsWith('xls') && !this.#p.workbooksChecked;
   }
 
   /** One process does the work, and another one that shares nothing with it checks what came of it (rule 18). */

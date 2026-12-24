@@ -130,6 +130,18 @@ export class EditJournal {
   isOurFlag(tag: string): boolean {
     return this.#one('after_tag = ?', tag)?.ownFlag === true;
   }
+  /** Whether a bot made this file, as a copy or anew, and nobody else has saved it since. */
+  isOurs(path: string, tag: string): boolean {
+    const row = this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT 1 FROM doc_edits WHERE after_tag = ? AND path = ?
+             AND EXISTS (SELECT 1 FROM doc_edits made WHERE made.path = doc_edits.path AND made.kind <> 'in_place')`,
+        )
+        .get([tag, path]),
+    );
+    return row !== undefined;
+  }
   #one(where: string, value: string): EditRow | null {
     const row = this.#p
       .store()

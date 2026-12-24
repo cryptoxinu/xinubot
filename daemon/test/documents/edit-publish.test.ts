@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { XinuError } from '../../src/errors.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
+import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import {
   DEARER,
@@ -191,22 +192,63 @@ test('publish.copy: where the exchange is not sound the edit is a new file, and 
   });
 });
 
-test('publish.gate: until the check by hand no workbook of the owner is changed, and a CSV file is', async (t) => {
+const OPEN_CHECK = /checked by hand in Excel and Numbers/;
+test('publish.gate: until the check by hand a change goes into a copy, and a workbook of the owner stays', async (t) => {
   const x = await editTools(t, { workbooksChecked: false });
   x.put('papers/prices.xlsx', PRICES);
   x.put('papers/prices.csv', 'Item,Price\nTea,4\nBread,6\n');
   x.put('papers/disguised.csv', PRICES);
   const w = await x.p.atWork();
-  refusedWith(await x.edit(w, x.path('prices.xlsx')), 'unsupported', /check of edited workbooks by hand/);
-  refusedWith(await x.edit(w, x.path('disguised.csv')), 'unsupported', /check of edited workbooks by hand/);
+  const first = made(await x.edit(w, x.path('prices.xlsx')));
+  assert.equal(first['state'], 'copy');
+  assert.match(textAt(first, 'why'), OPEN_CHECK);
+  const copy = x.names().find((n) => COPY.test(n)) ?? assert.fail(x.names().join());
+  assert.equal(textAt(first, 'path'), x.path(copy));
+  assert.ok(await isDearer(x.bytes(copy)));
   assert.deepEqual(x.bytes('prices.xlsx'), PRICES);
+
+  // The copy is the bot's own, so the next change goes into it and no second copy lies about.
+  const cells = [{ ref: 'B3', value: { n: '7' } }];
+  const second = made(await x.edit(w, x.path(copy), { changes: [{ op: 'set', sheet: 'Data', cells }] }));
+  assert.deepEqual([second['state'], second['path'], second['why']], ['done', x.path(copy), undefined]);
+  assert.ok(await isDearer(x.bytes(copy)), 'the first change is still there');
+  made(await x.call(w, 'sheet', { op: 'undo', editId: textAt(second, 'editId') }));
+  assert.equal(digest(x.bytes(copy)), first['tag']);
+  // Once the owner has saved it, it is theirs like any other.
+  const saved = oneSheet([
+    ['Item', 'Price'],
+    ['Coffee', 8],
+  ]);
+  x.put(`papers/${copy}`, saved);
+  assert.match(textAt(made(await x.edit(w, x.path(copy))), 'why'), OPEN_CHECK);
+  assert.deepEqual(x.bytes(copy), saved);
+
+  const cased = made(await x.edit(w, x.path('disguised.csv')));
+  assert.equal(cased['state'], 'copy', 'what a file is called does not count');
+  assert.deepEqual(x.bytes('disguised.csv'), PRICES);
   const tag = await x.read(w, x.path('prices.csv'));
   const c = await x.call(w, 'sheet', {
     ...{ op: 'edit', source: { path: x.path('prices.csv') }, baseTag: tag },
     changes: [{ op: 'set', sheet: 'Sheet1', cells: [{ ref: 'B2', value: { n: '5' } }] }],
   });
-  made(c);
+  assert.equal(made(c)['state'], 'done');
   assert.equal(x.bytes('prices.csv').toString(), 'Item,Price\nTea,5\nBread,6\n');
+});
+
+test('publish.gate: a workbook that the bot made is its own, and one that others see still waits for a yes', async (t) => {
+  let shared = false;
+  const x = await editTools(t, { workbooksChecked: false, place: () => ({ shared, othersRead: false }) });
+  const w = await x.p.atWork();
+  const path = x.path('new.xlsx');
+  const sheets = [{ name: 'Data', columns: [{ name: 'Price', type: 'number' }], rows: [[{ n: '4' }]] }];
+  made(await x.call(w, 'sheet', { op: 'create', path, kind: 'xlsx', sheets }));
+  const change = { changes: [{ op: 'set', sheet: 'Data', cells: [{ ref: 'A2', value: { n: '5' } }] }] };
+  assert.equal(made(await x.edit(w, path, change))['state'], 'done');
+  shared = true;
+  x.put('papers/prices.xlsx', PRICES);
+  const c = await x.edit(w, x.path('prices.xlsx'));
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.deepEqual([x.names(), x.bytes('prices.xlsx')], [['new.xlsx', 'prices.xlsx'], PRICES]);
 });
 
 test('publish.stale: a file that has changed since it was read stays as it is', async (t) => {

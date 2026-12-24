@@ -54,7 +54,7 @@ export interface DocumentsOptions {
 
 /**
  * Whether edited workbooks were opened by hand in Excel and in Numbers, with nothing to repair and nothing lost (E20).
- * Until then no existing workbook is changed. This is the one line to turn after the check.
+ * Until then a change of an existing workbook goes into a copy beside it. This is the one line to turn after the check.
  */
 const WORKBOOKS_CHECKED = false;
 
