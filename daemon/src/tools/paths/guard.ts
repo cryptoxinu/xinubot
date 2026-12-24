@@ -18,6 +18,8 @@ export interface Resolved {
 export interface PathGuard {
   /** Relative paths begin at the run's `files/`. */
   resolve(input: string, runId: string): Resolved;
+  /** The zone of a path that is real already, as one that a listing of a real folder gave. */
+  zoneOf(real: string, runId: string): Resolved;
 }
 
 const MAX_PATH = 4096;
@@ -43,8 +45,12 @@ export class FileGuard implements PathGuard {
   resolve(input: string, runId: string): Resolved {
     const root = realpathSync.native(this.#root);
     const own = join(root, 'workspaces', runId);
-    const real = realPath(isAbsolute(input) ? input : join(own, 'files', input), input);
+    return this.zoneOf(realPath(isAbsolute(input) ? input : join(own, 'files', input), input), runId);
+  }
 
+  zoneOf(real: string, runId: string): Resolved {
+    const root = realpathSync.native(this.#root);
+    const own = join(root, 'workspaces', runId);
     if (isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp'))) {
       const inWorkspace = relative(own, real);
       return isSensitive(`/${inWorkspace}`)
