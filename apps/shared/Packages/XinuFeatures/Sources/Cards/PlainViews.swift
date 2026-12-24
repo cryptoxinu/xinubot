@@ -222,7 +222,7 @@ struct PlainView: View {
   ) {
     self.context = context
     self.step = step
-    _model = State(initialValue: KitModel(view))
+    _model = State(initialValue: KitModel(view, ofEngine: true))
     sent = view
   }
 

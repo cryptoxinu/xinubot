@@ -172,6 +172,9 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    /// How often something was sent, taken or not.
+    public private(set) var tries = 0
+    public private(set) var reads = 0
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
@@ -190,6 +193,7 @@
     }
 
     public func now(_ mutation: Mutation) async throws -> JSONValue {
+      tries += 1
       if let failure { throw failure }
       if let refusal { throw refusal }
       sentNow.append(mutation)
@@ -204,6 +208,7 @@
     public func keptView(_ id: ViewId) async -> KeptView? { kept[id] }
 
     public func view(_ id: ViewId, rev: Int, in thread: ThreadId) async throws -> ViewAnswer {
+      reads += 1
       if let failure { throw failure }
       guard let view = views[id] else { throw TransportError.hostSilent }
       return ViewAnswer(view: view, cardId: "crd_01JZ0000000000000000000001", changed: changed)

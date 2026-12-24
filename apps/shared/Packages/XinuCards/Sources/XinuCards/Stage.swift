@@ -77,9 +77,23 @@ public final class Stage {
   /// Cards whose action is on its way right now.
   public private(set) var busy: Set<CardId> = []
 
+  @ObservationIgnored private var shared: [String: Weak] = [:]
+
+  private struct Weak { weak var object: AnyObject? }
+
   public init(host: any StageHost, catalog: Catalog) {
     self.host = host
     self.catalog = catalog
+  }
+
+  /// The one object of this name, for as long as somebody holds it. A card in the talk and its page show the same
+  /// thing, and what the owner changes in one stands in the other.
+  public func one<Object: AnyObject>(_ name: String, _ make: () -> Object) -> Object {
+    if let found = shared[name]?.object as? Object { return found }
+    let object = make()
+    shared = shared.filter { $0.value.object != nil }
+    shared[name] = Weak(object: object)
+    return object
   }
 
   /// The whole card, on a screen of its own.

@@ -38,13 +38,15 @@ struct ShownView: View {
   let context: CardContext
   let place: Place
   @State private var reader: ViewReader
+  /// Asked for in full size.
+  @State private var picture: Sha256?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(body: ViewCard, context: CardContext, place: Place) {
     self.context = context
     self.place = place
     sent = body
-    _reader = State(initialValue: ViewReader(body, context))
+    _reader = State(initialValue: ViewReader.of(body, context))
   }
 
   private let sent: ViewCard
@@ -52,8 +54,8 @@ struct ShownView: View {
   var body: some View {
     let model = reader.model
     Group {
-      if reader.isMissing {
-        MissingView(words: context.card.fallback, retry: { reader.read() })
+      if let why = reader.missing {
+        MissingView(words: context.card.fallback, why: why, retry: { reader.read() })
           .modifier(Ground(isCard: place == .card))
       } else {
         switch place {
@@ -70,13 +72,17 @@ struct ShownView: View {
     .animation(Motion.unless(reduceMotion, Motion.settle), value: reader.model.view.rev)
     .animation(Motion.unless(reduceMotion), value: reader.model.changed)
     .environment(\.kitPictures, reader.pictures)
-    .modifier(PictureViewer(shown: $reader.picture, stage: context.stage))
+    .modifier(PictureViewer(shown: $picture, stage: context.stage))
     .onChange(of: model.state) { reader.keep($1) }
     .task(id: sent.rev) { await reader.follow(sent.rev) }
   }
 
   private func act(_ outgoing: KitOutgoing) {
-    if case .open = outgoing, place == .card { context.open() } else { reader.take(outgoing) }
+    switch outgoing {
+    case .open where place == .card: context.open()
+    case .picture(let sha): picture = sha
+    default: reader.take(outgoing)
+    }
   }
 
   private struct Ground: ViewModifier {
@@ -92,10 +98,11 @@ struct ShownView: View {
   }
 }
 
-/// The view is on the other computer, and that cannot be reached. Its words came with the card.
+/// The view is on the other computer, and that does not give it. Its words came with the card.
 private struct MissingView: View {
   /// What the view says in words, made by the daemon.
   let words: String?
+  let why: KitFreshness.Why
   let retry: () -> Void
 
   var body: some View {
@@ -105,20 +112,44 @@ private struct MissingView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       HStack(spacing: Space.s) {
-        NoteLine(symbol: "wifi.slash", text: Text("The rest is on your Mac."))
-          .frame(maxWidth: .infinity, alignment: .leading)
+        note.frame(maxWidth: .infinity, alignment: .leading)
         QuietAction(.tryNow, id: "view.tryNow", action: retry)
       }
     }
     .padding(Space.l)
   }
+
+  private var note: NoteLine {
+    if case .because(let words) = why {
+      return NoteLine(symbol: "exclamationmark.triangle", text: Text(verbatim: words))
+    }
+    return NoteLine(symbol: "wifi.slash", text: Text("The rest is on your Mac."))
+  }
 }
 
 /// A picture of a view in the viewer of the system.
-private struct PictureViewer: ViewModifier {
+struct PictureViewer: ViewModifier {
   @Binding var shown: Sha256?
   let stage: Stage
   @State private var file: URL?
+
+  /// The viewer of the system goes by the end of the name. What a file is stands in its first bytes.
+  static func name(of data: Data) -> String {
+    let head = Array(data.prefix(12))
+    guard head.count == 12 else { return "Picture.jpg" }
+    let letters = { (range: Range<Int>) in String(decoding: head[range], as: UTF8.self) }
+    if letters(4..<8) == "ftyp" {
+      switch letters(8..<12) {
+      case "qt  ": return "Clip.mov"
+      case "heic", "heix", "mif1", "msf1", "heif": return "Picture.heic"
+      case "avif", "avis": return "Picture.avif"
+      default: return "Clip.mp4"
+      }
+    }
+    if letters(1..<4) == "PNG" { return "Picture.png" }
+    if letters(0..<4) == "GIF8" { return "Picture.gif" }
+    return letters(8..<12) == "WEBP" ? "Picture.webp" : "Picture.jpg"
+  }
 
   func body(content: Content) -> some View {
     content.quickLookPreview($file)
@@ -127,7 +158,8 @@ private struct PictureViewer: ViewModifier {
         shown = nil
         Task {
           do {
-            file = try stage.host.viewerCopy(await stage.host.blob(sha), named: "Picture.jpg")
+            let data = try await stage.host.blob(sha)
+            file = try stage.host.viewerCopy(data, named: Self.name(of: data))
           } catch { stage.problem = Words.problem(error) }
         }
       }

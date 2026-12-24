@@ -113,6 +113,80 @@ import struct Look.BotLook
     #expect(stage.problem == Words.refusal(.conflict))
   }
 
+  /// Nothing changed, so nothing may say so.
+  @Test func aRefusalOfTheSameRevisionIsNotCalledAChange() async throws {
+    host.views[id] = Samples.shown()
+    await reader.follow(1)
+    host.refusal = DaemonError.refused(
+      ErrorBody(code: .conflict, message: "not in force", retryable: false))
+    reader.take(ask())
+    try await settle("said") { stage.problem != nil }
+    #expect(stage.problem == Words.refusal(.unknown("")))
+  }
+
+  @Test func aRefusedTapIsNotSentAgain() async throws {
+    host.views[id] = Samples.shown()
+    await reader.follow(1)
+    host.views[id] = Samples.shown(rev: 2)
+    host.refusal = DaemonError.refused(
+      ErrorBody(code: .conflict, message: "rev 2", retryable: false))
+    reader.take(ask())
+    try await settle("read again") { stage.problem != nil }
+    await reader.follow(2)
+    #expect(reader.model.view.rev == 2)
+    #expect(host.tries == 1 && host.sentNow.isEmpty && host.queued.isEmpty)
+  }
+
+  @Test func theBotIsToldWhichRowWasTapped() async throws {
+    reader.take(.ask(KitAct(view: id, rev: 1, action: "cheaper", row: "noon", values: [:])))
+    try await settle("sent") { !host.sentNow.isEmpty }
+    #expect(host.sentNow.first?.body["row"] == .string("noon"))
+    reader.take(ask())
+    try await settle("sent") { host.sentNow.count == 2 }
+    #expect(host.sentNow.last?.body["row"] == nil)
+  }
+
+  /// The card behind a page shows what the owner did on the page.
+  @Test func theCardAndThePageHaveOneReader() async throws {
+    let card = Samples().card(Samples.view)
+    let context = CardContext(
+      card: card, status: CardStatus(state: .open),
+      bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
+    let body = try ViewModule.model(card)
+    let first = ViewReader.of(body, context)
+    #expect(ViewReader.of(body, context) === first)
+    host.views[id] = Samples.shown()
+    async let page: Void = first.follow(1)
+    async let talk: Void = first.follow(1)
+    _ = await (page, talk)
+    #expect(host.reads == 1)
+  }
+
+  @Test func aMacThatAnswersIsNotOutOfReach() async {
+    let gone = DaemonError.refused(ErrorBody(code: .notFound, message: "none", retryable: false))
+    host.failure = gone
+    await reader.follow(1)
+    #expect(reader.missing == .because(Words.refusal(.notFound)))
+    host.failure = nil
+    host.views[id] = Samples.shown()
+    await reader.follow(1)
+    host.failure = gone
+    await reader.follow(2)
+    #expect(reader.model.freshness == .old(.because(Words.refusal(.notFound))))
+  }
+
+  @Test(arguments: [
+    ("0000001866747970", "6d703432", "Clip.mp4"), ("0000001466747970", "71742020", "Clip.mov"),
+    ("89504e470d0a1a0a", "0000000d", "Picture.png"),
+    ("ffd8ffe000104a46", "49460001", "Picture.jpg"),
+  ]) func aClipOpensAsAClip(_ first: String, _ rest: String, _ name: String) {
+    let hex = Array(first + rest)
+    let bytes = stride(from: 0, to: hex.count, by: 2).compactMap {
+      UInt8(String(hex[$0...($0 + 1)]), radix: 16)
+    }
+    #expect(PictureViewer.name(of: Data(bytes)) == name)
+  }
+
   @Test func aChangeCanBeUndoneForHalfAMinute() async throws {
     host.views[id] = Samples.shown(rev: 2)
     host.changed = ViewLastChange(at: Date.now.millis, line: "Added the 14:05")

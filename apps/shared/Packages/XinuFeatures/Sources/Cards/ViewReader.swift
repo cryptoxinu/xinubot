@@ -16,10 +16,9 @@ import XinuSync
 @MainActor @Observable
 final class ViewReader {
   private(set) var model: KitModel
-  /// Neither the daemon nor this device has it.
-  private(set) var isMissing = false
-  /// Asked for in full size.
-  var picture: Sha256?
+  /// Why neither the daemon nor this device gives it.
+  private(set) var missing: KitFreshness.Why?
+  var isMissing: Bool { missing != nil }
 
   @ObservationIgnored private let id: ViewId
   @ObservationIgnored private let card: CardRecord
@@ -29,9 +28,15 @@ final class ViewReader {
   @ObservationIgnored private var shown = 0
   @ObservationIgnored private var images: [Sha256: CGImage] = [:]
   @ObservationIgnored private var saving: Task<Void, Never>?
+  @ObservationIgnored private var loading: Task<Void, Never>?
 
   /// How long the offer to undo a change stands (rule 20).
   private static let undoTime: Duration = .seconds(30)
+
+  /// The card and the page of a view have one reader.
+  static func of(_ body: ViewCard, _ context: CardContext) -> ViewReader {
+    context.stage.one("view.\(body.viewId)") { ViewReader(body, context) }
+  }
 
   init(_ body: ViewCard, _ context: CardContext) {
     id = body.viewId
@@ -45,12 +50,12 @@ final class ViewReader {
   /// Shows the copy of this device, then every newer revision, as long as somebody looks.
   func follow(_ rev: Int) async {
     wanted = max(wanted, rev)
-    if shown == 0, let kept = await stage.host.keptView(id) {
+    if shown == 0, let kept = await stage.host.keptView(id), shown == 0 {
       model = KitModel(kept.view, state: kept.state)
       shown = kept.view.rev
       if shown < wanted { model.freshness = .old(.notRefreshed) }
     }
-    if shown < wanted { await load() }
+    await load()
     for await latest in stage.host.revisions(of: id) {
       guard let latest, latest > shown else { continue }
       wanted = max(wanted, latest)
@@ -58,12 +63,22 @@ final class ViewReader {
     }
   }
 
-  func read() { Task { await load() } }
+  func read() { Task { await load(again: true) } }
 
-  private func load() async {
+  /// One after the other. The card and the page ask for the same revision, and one answer is enough for both.
+  private func load(again: Bool = false) async {
+    let task = Task { [before = loading] in
+      await before?.value
+      if again || shown < wanted { await fetch() }
+    }
+    loading = task
+    await task.value
+  }
+
+  private func fetch() async {
     do {
       let answer = try await stage.host.view(id, rev: wanted, in: card.threadId)
-      isMissing = false
+      missing = nil
       model.said = nil
       if shown == 0 {
         model = KitModel(answer.view, state: Self.object(answer.state))
@@ -75,7 +90,17 @@ final class ViewReader {
       model.freshness = .fresh
       offerUndo(answer.changed)
     } catch is CancellationError {} catch {
-      if shown == 0 { isMissing = true } else { model.freshness = .old(.cannotReach) }
+      if shown == 0 { missing = Self.why(error) } else { model.freshness = .old(Self.why(error)) }
+    }
+  }
+
+  /// A Mac that answers can be reached, whatever it says.
+  private static func why(_ error: any Error) -> KitFreshness.Why {
+    switch error {
+    case DaemonError.refused, DaemonError.notVerified, DaemonError.tooOld:
+      .because(Words.problem(error))
+    case is TransportError, is DaemonError: .cannotReach
+    default: .because(String(localized: "This could not be read."))
     }
   }
 
@@ -101,8 +126,8 @@ final class ViewReader {
 
   func take(_ outgoing: KitOutgoing) {
     switch outgoing {
-    case .open: break
-    case .picture(let sha): picture = sha
+    // The place that shows the view does these.
+    case .open, .picture: break
     case .copy(let words): Compat.copy(words)
     case .retry: read()
     case .undo:
@@ -121,12 +146,15 @@ final class ViewReader {
   /// Now, where the daemon listens, so that the card can say that the bot is still at the last tap. Else it waits in
   /// the outbox like everything the owner does.
   private func send(_ act: KitAct) async {
+    var body: JSONObject = [
+      "rev": .integer(Int64(act.rev)), "action": .string(act.action),
+      "values": .object(act.values),
+    ]
+    // Many rows may have one act. The bot is told which of them was tapped.
+    body["row"] = act.row.map { .string($0) }
     let tap = Mutation(
-      kind: .other, route: "POST /views/\(id)/act",
-      body: [
-        "rev": .integer(Int64(act.rev)), "action": .string(act.action),
-        "values": .object(act.values),
-      ], threadId: card.threadId, cardId: card.id)
+      kind: .other, route: "POST /views/\(id)/act", body: body, threadId: card.threadId,
+      cardId: card.id)
     do {
       guard stage.host.link.isLive else {
         try await stage.host.queue(tap)
@@ -138,9 +166,10 @@ final class ViewReader {
       let taken = try JSONDecoder().decode(ViewActAnswer.self, from: JSONEncoder().encode(answer))
       model.said = taken.held.map(Self.words)
     } catch DaemonError.refused(let body) where body.code == .conflict {
-      // The view changed under the finger. The new one is shown, and nothing was asked.
-      stage.problem = Words.refusal(.conflict)
-      await load()
+      // The view changed under the finger. The new one is shown, and nothing was asked. Where it is still the same one
+      // it was refused for another reason, and what did not happen is not said.
+      await load(again: true)
+      stage.problem = Words.refusal(shown > act.rev ? .conflict : .unknown(""))
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
   }
 
