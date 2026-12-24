@@ -493,7 +493,7 @@ export class Executor implements ToolExecutor {
     });
     return {
       ...{ runId: run.id, stepId: at.stepId, threadId: run.threadId, bot: run.bot, space: run.space },
-      ...{ attended: run.attended, signal, clock, blobs: blobs() },
+      ...{ attended: run.attended, signal, stopping: at.ctx.signal, clock, blobs: blobs() },
       cards: this.#view.flush === true ? withoutQuestions(cards) : cards,
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
     };

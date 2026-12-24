@@ -4,6 +4,7 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
 import type { Resolved } from '../paths/guard.ts';
+import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { type Edit, applyEdits, diffOf } from './edit.ts';
 import { addsOnlyGiven } from './given-addresses.ts';
@@ -154,6 +155,7 @@ export async function makeChange(
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
   const { real: path, folderId } = c.at;
   const own = { runId: ctx.runId, path, old: c.before, next: c.next };
+  requireGoing(ctx);
   if (c.at.inWorkspace !== undefined || folderId === undefined)
     await replaceFile(path, c.next, { old: c.old, folders: true });
   else if (saysKept(allowed) && c.old !== c.sha256) await p.kept.replace({ ...own, folderId });

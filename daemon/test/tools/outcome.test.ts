@@ -6,6 +6,7 @@ import type { Tool, ToolResult } from '../../src/tools/types.ts';
 import { atWork, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { fakeModule } from '../support/fake-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { type ToolTest, factsOf, fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
 
 type Does = NonNullable<Parameters<typeof fakeTool>[1][string]['does']>;
@@ -125,6 +126,49 @@ test('executor.outcome: a write that broke off is unknown and not failed; one th
   x.e.cancel(w.run.id, 'owner');
   assert.equal((await cut).code, 'outcome_unknown');
   await w.end();
+});
+
+test('executor.stopping: after a stop a tool begins no further step outside, and the one on its way still ends', async (t) => {
+  for (const how of ['cancel', 'pause', 'the end of the daemon'] as const)
+    await t.test(how, async (t) => {
+      const [begun, ended]: [number[], number[]] = [[], []];
+      const tool = fakeTool('desk', {
+        go: {
+          effect: 'external_effect',
+          async does(_, ctx) {
+            for (let n = 0; n < 10 && !ctx.stopping.aborted; n++) {
+              begun.push(n);
+              await new Promise<void>((resolve) => void ctx.clock.setTimer(300, resolve));
+              ctx.signal.throwIfAborted();
+              ended.push(n);
+            }
+            return words('done', { receipt: { level: 'submitted', ref: {}, at: ctx.clock.now() } });
+          },
+        },
+      });
+      const x = await toolStart(t, [tool]);
+      x.policy.usual = decision('allow');
+      const w = await atWork(x);
+      const call = x.call(w.ctx, 'desk', { op: 'go' }).catch(() => undefined);
+      await until('the first is on its way', () => begun.length === 1);
+      await x.clock.advance(400);
+      const over =
+        how === 'cancel'
+          ? Promise.resolve(x.e.cancel(w.run.id, 'owner'))
+          : how === 'pause'
+            ? x.e.pause(DEVICE)
+            : x.e.stop();
+      for (let i = 0; i < 20; i++) await x.clock.advance(100);
+      await Promise.all([over, call]);
+      assert.deepEqual(
+        [begun, ended],
+        [
+          [0, 1],
+          [0, 1],
+        ],
+      );
+      assert.deepEqual(states(x), ['confirmed'], 'what was done has its receipt');
+    });
 });
 
 test('executor.deadline: a call that is stopped while its facts are read never reaches the tool', async (t) => {

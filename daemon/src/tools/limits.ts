@@ -14,6 +14,11 @@ export class NeverBegun extends EffectNotApplied {
 /** The owner stopped it while it ran. */
 export class Stopped extends Error {}
 
+/** Right before a step outside. After a stop nothing new goes out; what threw this has done nothing yet. */
+export function requireGoing({ stopping }: { stopping: AbortSignal }): void {
+  if (stopping.aborted) throw new NeverBegun(null);
+}
+
 /**
  * The time and the signal of one call. Its clock runs from the start and stops for nothing but `outside`, the wait for
  * other calls. So whatever is done for the call counts, also what nobody thought of here: finding the tool, its facts,
