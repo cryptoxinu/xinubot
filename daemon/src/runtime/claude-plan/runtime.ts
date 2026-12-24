@@ -14,7 +14,7 @@
  *  - A private result never reaches a provider that may train (R-114); every outbound text is redacted at the provider
  *    boundary (rule 11); a limit ends the turn rather than offering a second login of the same vendor (standing ruling).
  */
-import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
+import type { Labels } from '@xinu/proto';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -28,11 +28,9 @@ import {
   type Entry,
   type Part,
   bare,
-  inWords,
   joined,
   labelsOf,
   part,
-  plainText,
   resultPart,
   textPart,
   withVolatile,
@@ -47,21 +45,18 @@ import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
 import { buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import { lockdown } from './lockdown.ts';
+import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
+import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
+import { readInit, verifyInit } from './session.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
-  SdkInitMessage,
   SdkMessage,
-  SdkRateLimitEvent,
   SdkResultMessage,
-  SdkUserMessage,
   SubscriptionSession,
   SubscriptionTransport,
 } from './transport.ts';
-
-type LimitInfo = SdkRateLimitEvent['rate_limit_info'];
-type Terminal = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
 
 /**
  * The slice of `Contexts` (context.ts) the runtime writes a model step through: the one blob store the native lane uses,
@@ -112,67 +107,6 @@ const DEFAULT_HANDOVER_CHARS = 120_000;
 const INTERRUPT_GRACE_MS = 5_000;
 /** How long with no frame from the child before the turn is failed as stalled (N8, ruling 7). */
 const IDLE_MS = 90_000;
-
-/**
- * The events of ONE turn. A fresh queue is made for each `send`, so an event is never routed to a past or future turn.
- * `finish()` ends the consumer's loop even when no terminal event arrived (EOF or stop), so a reader is never stranded.
- */
-class EventQueue {
-  readonly #items: RuntimeEvent[] = [];
-  #wake: (() => void) | null = null;
-  #ended = false;
-  push(e: RuntimeEvent): void {
-    if (this.#ended) return;
-    this.#items.push(e);
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
-  }
-  finish(): void {
-    this.#ended = true;
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
-  }
-  async *drain(): AsyncIterable<RuntimeEvent> {
-    for (;;) {
-      const next = this.#items.shift();
-      if (next !== undefined) {
-        yield next;
-        if (next.type === 'done' || next.type === 'waiting') return;
-        continue;
-      }
-      if (this.#ended) return;
-      await new Promise<void>((resolve) => (this.#wake = resolve));
-    }
-  }
-}
-
-function mapUsage(r: SdkResultMessage): TokenUsage {
-  const u = r.usage;
-  return {
-    input: u?.input_tokens ?? 0,
-    cachedRead: u?.cache_read_input_tokens ?? 0,
-    cacheWrite: u?.cache_creation_input_tokens ?? 0,
-    output: u?.output_tokens ?? 0,
-    units: {},
-  };
-}
-
-/** HTTP status of a failed API request to an error code: sign-in (401/403), quota (429), capacity (503/529). */
-function errorCode(status: number | null): ErrorBody['code'] {
-  if (status === 401 || status === 403) return 'provider_auth';
-  if (status === 429) return 'provider_quota';
-  if (status === 503 || status === 529) return 'provider_capacity';
-  return 'provider_error';
-}
-
-const RETRYABLE = new Set<ErrorBody['code']>(['provider_capacity', 'provider_error']);
-function bodyOf(code: ErrorBody['code'], message: string, details?: JsonObject): ErrorBody {
-  const b: ErrorBody = { code, message, retryable: RETRYABLE.has(code) };
-  if (details !== undefined) b.details = details;
-  return b;
-}
 
 /** What one turn carries while it runs. */
 interface Turn {
@@ -367,7 +301,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     const session = this.#session;
     if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
-    session.push(await this.#userMessage(handover, turn, resumed));
+    session.push(
+      await buildUserMessage(
+        { redactor: this.#deps.redactor, log: this.#deps.log, image: this.#deps.image },
+        { handover, input: turn.step.input, resumed, runId: ctx.run.id },
+      ),
+    );
 
     // An owner stop reaches the turn through the run's abort signal: end the child's turn and wake the drain at once,
     // rather than wait for a frame that a stalled child may never send (N8, ruling 7).
@@ -512,8 +451,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#session = session;
     try {
       const iterator = session.messages()[Symbol.asyncIterator]();
-      const init = await this.#readInit(iterator);
-      this.#verifyInit(init, plan.model);
+      const init = await readInit(iterator, this.#deps.clock, this.#deps.startupMs);
+      verifyInit(init, this.#expected, plan.model, this.#deps.log);
       this.#alive = true;
       this.#reader = this.#readLoop(iterator);
     } catch (e) {
@@ -541,53 +480,6 @@ export class ClaudePlanRuntime implements AgentRuntime {
       this.#pendingWait = report.wait;
       // The run waits for the owner; end the child's turn now rather than let it answer past the wait (rule 9).
       void this.#session?.interrupt().catch(() => undefined);
-    }
-  }
-
-  async #readInit(iterator: AsyncIterator<SdkMessage>): Promise<SdkInitMessage> {
-    const ms = this.#deps.startupMs ?? 10_000;
-    let cancelTimer: () => void = () => undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      const timer = this.#deps.clock.setTimer(ms, () =>
-        reject(new XinuError('unsupported', 'the runtime did not become ready in time')),
-      );
-      cancelTimer = (): void => timer.cancel();
-    });
-    try {
-      for (;;) {
-        const step = await Promise.race([iterator.next(), deadline]);
-        if (step.done === true)
-          throw new XinuError('provider_error', 'the runtime ended before it was ready');
-        const msg = step.value;
-        if (msg.type === 'result')
-          throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
-        if (msg.type === 'system' && msg.subtype === 'init') return msg;
-      }
-    } finally {
-      cancelTimer();
-    }
-  }
-
-  #verifyInit(init: SdkInitMessage, requestedModel: string): void {
-    if (init.apiKeySource !== 'none')
-      throw new XinuError('unsupported', 'claude-plan requires a subscription login, not an API key');
-    const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
-    if (xinu?.status !== 'connected')
-      throw new XinuError('unsupported', 'the Xinu tool server did not connect');
-    if (init.model !== requestedModel)
-      throw new XinuError(
-        'unsupported',
-        `the runtime chose ${init.model}, not the requested ${requestedModel}`,
-      );
-    const got = new Set(init.tools);
-    const extra = init.tools.filter((t) => !this.#expected.has(t));
-    const missing = [...this.#expected].filter((t) => !got.has(t));
-    if (extra.length > 0 || missing.length > 0) {
-      this.#deps.log.error('claude_plan.toollist', new XinuError('tool_failed', 'tool list mismatch'), {
-        extra: extra.join(','),
-        missing: missing.join(','),
-      });
-      throw new XinuError('tool_failed', 'the runtime exposed a tool list other than Xinu’s');
     }
   }
 
@@ -924,44 +816,4 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
   }
 
-  async #userMessage(
-    handover: string | null,
-    turn: Turn,
-    resumed: readonly Resumed[],
-  ): Promise<SdkUserMessage> {
-    const content: SdkUserMessage['message']['content'] = [];
-    const redact = (s: string): string => this.#deps.redactor.redact(s, 'provider').text;
-    if (handover !== null) content.push({ type: 'text', text: redact(handover) });
-    // Tell the child what became of a call it was told was waiting: the owner has answered and the action has run.
-    for (const r of resumed) {
-      if (r.result.wait !== undefined) continue;
-      const text = plainText(r.result.content) || '(the action is done)';
-      content.push({
-        type: 'text',
-        text: redact(`[a tool you asked for has now run (${r.callId}): ${text}]`),
-      });
-    }
-    for (const e of turn.step.input) {
-      for (const p of e.parts) {
-        const b = inWords(p);
-        if (b.type === 'text') {
-          if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
-        } else if (b.type === 'image') {
-          const img = this.#deps.image === undefined ? null : await this.#deps.image(b.blob, b.mediaType);
-          if (img !== null)
-            content.push({
-              type: 'image',
-              source: { type: 'base64', media_type: b.mediaType, data: img.base64 },
-            });
-          else {
-            // Never drop a picture in silence (N12): tell the reader it was left out, and record why.
-            this.#deps.log.info('claude_plan.picture_omitted', { run: turn.ctx.run.id, media: b.mediaType });
-            content.push({ type: 'text', text: '[a picture the owner attached could not be included here]' });
-          }
-        }
-      }
-    }
-    if (content.length === 0) content.push({ type: 'text', text: '(no message)' });
-    return { type: 'user', message: { role: 'user', content } };
-  }
 }
