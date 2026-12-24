@@ -35,11 +35,16 @@ test('recipe.starters: each is whole, inside every cap and switched off', (t) =>
     for (const { text } of jobs)
       assert.equal((JSON.parse(text ?? '') as { provenance: string }).provenance, 'imported');
   }
-  assert.deepEqual(starter('bot-designer').tools, [
-    'bot_admin.create',
-    'bot_admin.propose_edit',
-    'bot_admin.read',
-  ]);
+  // What a bot promises and does not name here is refused and not asked for: writing a file of the owner, say.
+  assert.deepEqual(Object.fromEntries(starters().map((slug) => [slug, starter(slug).tools])), {
+    'bot-designer': ['bot_admin.create', 'bot_admin.propose_edit', 'bot_admin.read'],
+    'chief-of-staff': ['calendar', 'draft_message', 'files_write', 'reminders', 'schedule'],
+    fundraising: ['calendar', 'draft_message', 'files_write', 'mail'],
+    'life-admin': ['browser', 'calendar', 'draft_message', 'files_write', 'mail', 'reminders'],
+    research: ['browser', 'files_write', 'schedule'],
+    travel: ['browser', 'calendar', 'draft_message', 'mail'],
+    'work-comms': ['draft_message', 'mail', 'slack'],
+  });
   assert.match(starter('chief-of-staff').profile.soul, /more than a few steps goes to a child/);
   assert.throws(() => starter('../bots/travel'), { code: 'not_found' });
 });
