@@ -6,12 +6,29 @@ import Synchronization
 public final class TestClock: HostClock {
   private struct Now {
     var time = Date(timeIntervalSince1970: 1_800_000_000)
+    var ran: Double = 100_000
+    var start = 1
     var waiting: [UUID: (until: Date, seconds: Double, one: CheckedContinuation<Void, any Error>)] =
       [:]
   }
   private let state = Mutex(Now())
   public init() {}
   public func now() -> Date { state.withLock { $0.time } }
+  public func sinceStart() -> SinceStart {
+    state.withLock { SinceStart(start: "start-\($0.start)", seconds: Int($0.ran)) }
+  }
+
+  /// Somebody sets the clock of the Mac. No time passes.
+  public func set(forward seconds: Double) { state.withLock { $0.time += seconds } }
+
+  /// The Mac starts anew, some seconds ago.
+  public func restart(secondsAgo: Double = 0) {
+    state.withLock {
+      $0.start += 1
+      $0.ran = secondsAgo
+    }
+  }
+
   /// How many wait.
   public var sleepers: Int { state.withLock { $0.waiting.count } }
 
@@ -47,6 +64,7 @@ public final class TestClock: HostClock {
   public func advance(_ seconds: Double) {
     let due = state.withLock { state in
       state.time += seconds
+      state.ran += seconds
       let due = state.waiting.filter { $0.value.until <= state.time }
       for id in due.keys { state.waiting[id] = nil }
       return due.values.sorted { $0.until < $1.until }

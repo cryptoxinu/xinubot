@@ -256,6 +256,5 @@ What L80a leaves to others, each with the lane that takes it.
 |---|---|
 | A HEAD on a branch that is not born yet goes back to `main` at the next look. No text is lost | L11 |
 | After a kill right after the database was written, with a stash or a tag made before the next start, the old history stays with the value in it, and it is not proved that a line follows | L11 |
-| A clock of the Mac set forward an hour empties the count of comparisons (`vault.guesses`): count by the time since the start as well, or accept it, as whoever sets the clock is an administrator | L81 |
 | What the owner types into a field of a composed screen (`POST /views/{id}/act`) passes the redactor alone. It goes through `Intake.take` before it is stored or sent | L90b |
 | "send Kim the wifi password marmaladejar" is missed by the code, and "send the wifi password marmaladejar to Kim" takes "to Kim" along. `suspect` hands both to the reader | L80b |

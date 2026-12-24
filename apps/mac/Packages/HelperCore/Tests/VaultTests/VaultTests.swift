@@ -207,11 +207,39 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let last = VaultSealer(host: b.host, vault: b.vault, state: b.state, clock: b.clock)
     #expect(try await guess("4471", by: last) == .new)
     // What is kept names the item and no value, and after an hour it is compared again.
-    let kept = String(decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
+    let kept = String(
+      decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
     #expect(kept.contains(itemId(1)) && !kept.contains("4471"))
     b.clock.advance(3601)
     let later = VaultSealer(host: b.host, vault: b.vault, state: b.state, clock: b.clock)
     #expect(try await guess("4471", by: later) == .same)
+  }
+
+  @Test func neitherAClockSetForwardNorANewStartOfTheMacGivesNewGuesses() async throws {
+    let b = try Bench()
+    let pin = try await b.seal([("code", "4471")], kind: "code")
+    let known = [try b.known(pin, named: false)]
+    func guess(_ code: String) async throws -> VaultSealed.How {
+      let fresh = VaultSealer(host: b.host, vault: b.vault, state: b.state, clock: b.clock)
+      return try await b.seal([("code", code)], item: 2, kind: "code", known: known, by: fresh).how
+    }
+    for n in 0..<VaultGuesses.most { #expect(try await guess("90\(10 + n)") == .new) }
+    b.clock.set(forward: 7200)
+    #expect(try await guess("4471") == .new)
+    // What passed before the start is not known, so the hour begins with it.
+    b.clock.restart(secondsAgo: 60)
+    #expect(try await guess("4471") == .new)
+    b.clock.advance(3500)
+    #expect(try await guess("4471") == .new)
+    b.clock.advance(41)
+    #expect(try await guess("4471") == .same)
+  }
+
+  @Test func theClockOfTheMacNamesItsStartAndRunsOn() {
+    let clock = SystemClock()
+    let (one, two) = (clock.sinceStart(), clock.sinceStart())
+    #expect(
+      one.start == two.start && !one.start.isEmpty && two.seconds >= one.seconds && one.seconds > 0)
   }
 
   @Test func whatCannotBeCountedIsNotAnswered() async throws {
@@ -360,7 +388,9 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
 
   @Test func whatCannotBeOpenedKeepsNoOtherFromBeingSealed() async throws {
     let (b, other) = (try Bench(), try Bench())
-    let good = [try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code")]
+    let good = [
+      try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code"),
+    ]
     let foreign = try await other.seal(login, item: 2)
     var damaged = try await b.seal(login, item: 3)
     damaged.envelope?.sealed = try #require(good[0].envelope).sealed

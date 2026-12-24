@@ -13,8 +13,8 @@ import {
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
-import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { XinuError } from '../../src/errors.ts';
+import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 import { swapFiles } from './swap-files.ts';
 
