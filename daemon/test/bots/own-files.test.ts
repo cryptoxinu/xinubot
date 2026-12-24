@@ -48,6 +48,10 @@ test('bot.read: its own texts with the commit of each, and nothing of the other 
     await assert.rejects(said({ path }), codeIs('not_found'), path);
   await assert.rejects(said({ bot: 'cleo' }), codeIs('policy_blocked'));
   await assert.rejects(said({ bot: 'nobody' }), codeIs('not_found'));
+  // A bot that has one space alone may still hold a note from the time when it had two.
+  await b.edit('bots/cleo/notes/loose.md', 'Of no space.\n');
+  const cleo = await b.atWork({ thread: b.thread('work', 'cleo') });
+  await assert.rejects(b.result(cleo, 'read', { path: 'notes/loose.md' }), codeIs('not_found'));
   const primary = await b.atWork();
   assert.ok(((await b.result(primary, 'read', { bot: 'cleo' })).said as unknown as Files).files.length > 0);
 });

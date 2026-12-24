@@ -435,6 +435,8 @@ function isReadIn(r: Reader, o: BotAdminParts, path: string, now: string, space:
   const kind = kindOf(path);
   if (kind === 'soul' || kind === 'bot' || kind === 'skill') return true;
   if (kind === 'memory') return path.endsWith(`/memory/${space}/MEMORY.md`);
+  if (kind === 'note') return spaceOfNote(now) === space;
+  if (kind !== 'automation') return false;
   const spaces = spacesOfFiles(r, { home: o.repo, roster: o.roster }, [{ path, text: now }]);
   return spaces?.length === 1 && spaces[0] === space;
 }
