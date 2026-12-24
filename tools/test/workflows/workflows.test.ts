@@ -100,6 +100,9 @@ const bad: [string, string, Parts, string][] = [
   ],
   ['pull_request_target', 'ci.yml', { on: '[pull_request_target]' }, 'forbidden-trigger'],
   ['workflow_run', 'ci.yml', { on: '\n  workflow_run:\n    workflows: [ci]' }, 'forbidden-trigger'],
+  // Anybody can comment, and the run would have the cache of main.
+  ['a comment', 'other.yml', { on: '\n  issue_comment:' }, 'forbidden-trigger'],
+  ['an issue', 'other.yml', { on: '[push, issues]' }, 'forbidden-trigger'],
   ['a self-hosted label', 'ci.yml', { runsOn: 'self-hosted' }, 'runner-not-hosted'],
   ['a self-hosted label in a list', 'ci.yml', { runsOn: '[self-hosted, ubuntu-24.04]' }, 'runner-not-hosted'],
   ['a runner group', 'ci.yml', { runsOn: '{ group: mine }' }, 'runner-not-hosted'],

@@ -5,7 +5,11 @@ import { type Finding, ROOT, isMain, report } from './lib.ts';
 
 /** Every hosted runner a job may use. A label that is not here, `self-hosted` among them, is refused. */
 const HOSTED = ['ubuntu-24.04', 'macos-26', 'xcode-27'];
-const FORBIDDEN_TRIGGERS = ['pull_request_target', 'workflow_run'];
+/**
+ * What may start a workflow. Any other event, a comment, an issue or `pull_request_target` among them, runs with the
+ * rights and the cache of `main` when somebody from outside wants it.
+ */
+const TRIGGERS = ['push', 'pull_request', 'workflow_dispatch', 'schedule', 'workflow_call'];
 /** Which environment each workflow with secrets belongs to, and what a job must require of the ref. */
 const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref?: string }>> = {
   'live.yml': { environment: 'live' },
@@ -143,7 +147,7 @@ export function checkWorkflow(file: string, source: string): Finding[] {
 
   const name = basename(file);
   const on = triggers(doc['on']);
-  for (const t of FORBIDDEN_TRIGGERS) if (t in on) add('forbidden-trigger', t);
+  for (const t of Object.keys(on)) if (!TRIGGERS.includes(t)) add('forbidden-trigger', t);
   if ('schedule' in on && (name !== 'evals.yml' || !schedulesAllowed(on['schedule'], jobs)))
     add('schedule-not-allowed');
   if (JSON.stringify(doc['permissions']) !== JSON.stringify({ contents: 'read' }))
