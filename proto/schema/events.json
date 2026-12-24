@@ -234,6 +234,19 @@
         "undone": { "type": "boolean" }
       }
     },
+    "TaskSaved": {
+      "description": "A task of a bot was learnt, changed, picked up, taken back or removed: ids only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "task", "version", "change"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "task": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "string", "maxLength": 64 },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "change": { "type": "string", "enum": ["learnt", "changed", "picked_up", "undone", "removed"] }
+      }
+    },
     "LeaseChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -356,6 +369,7 @@
     "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "memory.kept": { "payload": { "$ref": "#/$defs/MemoryKept" } },
+    "task.saved": { "payload": { "$ref": "#/$defs/TaskSaved" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },

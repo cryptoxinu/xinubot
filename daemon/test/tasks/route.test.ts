@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
 import { readSentence, readWords } from '../../src/tasks/route/read.ts';
+import type { Home } from '../../src/tasks/schema/types.ts';
 
 const SETS = join(import.meta.dirname, '../../../evals/tasks-routing');
 const TASKS = [{ name: 'trip-search', title: 'Trip search' }];
@@ -25,6 +26,25 @@ describe('route-homes', () => {
       const wrong = all.filter((s) => (read(s).home ?? 'none') !== s.home);
       assert.ok(wrong.length / all.length <= 0.05, wrong.map((s) => s.say).join('\n'));
     });
+
+  it('sends what removes, renames or takes back to the home of what it touches', () => {
+    const all = sentences('acts');
+    assert.ok(all.length > 25);
+    for (const s of all) assert.equal(read(s).home ?? 'none', s.home, s.say);
+    for (const s of all) assert.equal(read(s).act !== undefined, s.home !== 'none', s.say);
+    const of = (say: string, last: Home | null = 'task') =>
+      readSentence(say, { tasks: TASKS, recent: 'trip-search', last });
+    assert.deepEqual(of('Rename the trip search to Travel.'), {
+      ...{ home: 'task', act: 'rename', sure: true, task: 'trip-search', to: 'travel' },
+    });
+    // What was last a rule of the bot is what "that" means.
+    assert.deepEqual(
+      [of('Undo that.', 'bot_rule').home, of('Undo that.', 'bot_rule').act],
+      ['bot_rule', 'undo'],
+    );
+    // "Forget that" can mean a thing that was only talked of, so the words alone do not decide.
+    assert.equal(of('Forget that.').sure, false);
+  });
 
   it('puts no sentence that names a moment of asking into memory', () => {
     const asking = SET_NAMES.flatMap(sentences).filter((s) => s.home === 'task');

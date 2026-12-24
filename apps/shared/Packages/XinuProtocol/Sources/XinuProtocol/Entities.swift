@@ -151,10 +151,121 @@ public struct CardBlock: Codable, Sendable, Equatable {
   }
 }
 
+/// One thing that is still open after a teaching, with one button. say: what the button puts into the composer.
+public struct ReceiptLine: Codable, Sendable, Equatable {
+  public var text: String
+  public var action: Action
+  public var say: String?
+
+  public init(text: String, action: Action, say: String? = nil) {
+    self.text = text
+    self.action = action
+    self.say = say
+  }
+
+  public enum Action: OpenEnum {
+    case say
+    case openList
+    case openVault
+    case unknown(String)
+
+    public static let known: [Self] = [.say, .openList, .openVault]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "say": self = .say
+      case "open_list": self = .openList
+      case "open_vault": self = .openVault
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .say: "say"
+      case .openList: "open_list"
+      case .openVault: "open_vault"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal.
+public struct ReceiptBlock: Codable, Sendable, Equatable {
+  public let type: String
+  public var change: Change
+  public var version: String?
+  public var task: Slug?
+  public var title: String?
+  public var lines: [ReceiptLine]
+
+  public init(change: Change, version: String? = nil, task: Slug? = nil, title: String? = nil, lines: [ReceiptLine]) {
+    self.type = "receipt"
+    self.change = change
+    self.version = version
+    self.task = task
+    self.title = title
+    self.lines = lines
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, change, version, task, title, lines
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "receipt", "type")
+    self.change = try values.decode(Change.self, forKey: .change)
+    self.version = try values.decodeIfPresent(String.self, forKey: .version)
+    self.task = try values.decodeIfPresent(Slug.self, forKey: .task)
+    self.title = try values.decodeIfPresent(String.self, forKey: .title)
+    self.lines = try values.decode([ReceiptLine].self, forKey: .lines)
+  }
+
+  public enum Change: OpenEnum {
+    case learnt
+    case changed
+    case pickedUp
+    case undone
+    case removed
+    case rule
+    case unknown(String)
+
+    public static let known: [Self] = [.learnt, .changed, .pickedUp, .undone, .removed, .rule]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "learnt": self = .learnt
+      case "changed": self = .changed
+      case "picked_up": self = .pickedUp
+      case "undone": self = .undone
+      case "removed": self = .removed
+      case "rule": self = .rule
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .learnt: "learnt"
+      case .changed: "changed"
+      case .pickedUp: "picked_up"
+      case .undone: "undone"
+      case .removed: "removed"
+      case .rule: "rule"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public enum MessageBlock: Codable, Sendable, Equatable {
   case text(TextBlock)
   case attachment(AttachmentBlock)
   case card(CardBlock)
+  case receipt(ReceiptBlock)
   case unknown(String, JSONValue)
 
   public init(from decoder: any Decoder) throws {
@@ -163,6 +274,7 @@ public enum MessageBlock: Codable, Sendable, Equatable {
     case "text": self = .text(try TextBlock(from: decoder))
     case "attachment": self = .attachment(try AttachmentBlock(from: decoder))
     case "card": self = .card(try CardBlock(from: decoder))
+    case "receipt": self = .receipt(try ReceiptBlock(from: decoder))
     default: self = .unknown(tag, try JSONValue(from: decoder))
     }
   }
@@ -172,6 +284,7 @@ public enum MessageBlock: Codable, Sendable, Equatable {
     case .text(let value): try value.encode(to: encoder)
     case .attachment(let value): try value.encode(to: encoder)
     case .card(let value): try value.encode(to: encoder)
+    case .receipt(let value): try value.encode(to: encoder)
     case .unknown(_, let value): try value.encode(to: encoder)
     }
   }

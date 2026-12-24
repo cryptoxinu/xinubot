@@ -108,6 +108,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `home_changes` | `n` (primary key), `change_id`, `commit_id`, `verb`, `actor`, `origin`, `proposal_id?`, `run_id?`, `reverts?`: one row for each commit of `home/`, made in the transaction that moves `meta.home_commit` |
 | `home_paths` | `path`, `n`; primary key (`path`, `n`): the files each of them touched |
 | `memory_due` | `message_id`, `thread_id`, `read`: messages of the owner that no pass has read, or that a second reading still wants |
+| `taught` | `message_id`, `from_at`, `to_at`, `home`, `task?`, `state` (`open`, `asked`, `done`, `left`), `card_id?`, `wish?` (json): one row for each statement of the owner that has a home, by its place in the message, so that it teaches once (L89a). It holds no word of theirs; `wish` is what an open question is about |
+| `task_runs` | `id`, `run_id`, `bot`, `task`, `version`, `rev`, `plan` (json), `end?`, `ended_at?`: a task that a run works on, with its inputs. L89a makes the row and the inputs, L89b the plan |
 | `memory_audit` | `id`, `op` (among them `capture`, `audience`), `target`, `before?`, `after?`, `origin`, `run_id?` |
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
 | `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
@@ -196,7 +198,7 @@ revoked, since its signature no longer checks.
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
 | Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
-| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.diff_blob`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
+| Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.diff_blob`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items`, `taught.wish`, `task_runs.plan` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Model choices | `model_changes.steps` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
@@ -228,6 +230,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `bot.changed`, `home.changed` | `bot?`, `path`, `commit` |
 | `proposal.created`, `proposal.resolved` | proposal |
 | `memory.kept` | `threadId`, `messageId`, `refs[]`, `undone?`: what was kept from a message of the owner, ids only. The apps show "Noted" under that message (R-305) |
+| `task.saved` | `bot`, `task`, `version`, `messageId?`, `change` (`learnt`, `changed`, `picked_up`, `undone`, `removed`): a thing the owner taught was kept, changed or taken back, ids only (L89a) |
 | `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
@@ -304,6 +307,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /inbox` | Everything waiting on the owner |
 | `GET /setup` | The rows of the screen "Set up" in order (`host`, `pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `host` is done when the helper reports account, volume and posture as good, or the owner has read the fallback sentence (R-267); until then no pairing code is shown |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
+| `GET /tasks/{bot}`, `GET /tasks/{bot}/{name}` | What a bot can do, and the note of one thing that the owner taught it (section 13.19) |
+| `DELETE /tasks/{bot}/{name}`, `POST /tasks/{bot}/{name}/undo`, `POST /tasks/{bot}/{name}/bring-back`, `DELETE /tasks/{bot}/{name}/lines/{id}` | Forget it, take a change back (`version?`), bring an earlier version back (`version`), take one line out. The device key is enough |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
 | `GET /home/file`, `POST /home/file`, `GET /home/history`, `POST /home/revert` | Read or edit one file under `home/`; list its commits; revert one |
@@ -1461,7 +1466,7 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L27a, L89a | tool operation | `skill.teach` (`messageIds[]`, `task?`) | Ids of the owner's own messages of this thread and no text. `internal_write`, free in every mode; `policy_blocked` for any other id (R-373) |
 | L89a | files in `home/` | `skills/<name>/task.json`; `SKILL.md` with `metadata.xinu-task: "1"` | The typed parts of a task (R-370): `when`, `notFor`, `inputs`, `sources`, `steps`, `exact`, `rules`, `result`, `tool?`. At most 32 KB, 12 inputs, 12 sources, 40 steps, 30 rules. References to vault items and accounts only, never a value |
 | L89a | events | `task.saved` (`bot`, `task`, `version`, `messageId`, `change`: `learnt`, `changed`, `picked_up`, `undone`; ids only) | The apps show the quiet line under the message from it |
-| L89a | routes | `GET /tasks?bot=`, `GET /tasks/{bot}/{name}`, `POST /tasks/{bot}/{name}/undo`, `POST /tasks/{bot}/{name}/bring-back` (`version`), `DELETE /tasks/{bot}/{name}/lines/{id}` | The list "What [bot] can do" and the note of a task. Undo, bringing back and removing a line need the device key only, since each makes a bot do less or restores what the owner said |
+| L89a | routes | `GET /tasks/{bot}`, `GET /tasks/{bot}/{name}`, `POST /tasks/{bot}/{name}/undo`, `POST /tasks/{bot}/{name}/bring-back` (`version`), `DELETE /tasks/{bot}/{name}/lines/{id}` | The list "What [bot] can do" and the note of a task. Undo, bringing back and removing a line need the device key only, since each makes a bot do less or restores what the owner said |
 | L89a | message part | `receipt` on a bot message: `task`, `version`, `lines[]` (at most three, each with one action) | The short answer that is the receipt, made by code (R-371, point 6) |
 | L12 | interface, phrase class | `MemoryService.onTeaching`; class `task` in `triggers.yaml`; pass kinds `rule`, `procedure` | Sentences that teach are handed over with their span and stored by memory nowhere (R-374) |
 | L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: at most 700 tokens, set by code, never shortened, never given to a compaction (R-376) |

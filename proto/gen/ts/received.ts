@@ -44,6 +44,8 @@ export type StyleEventId = string;
 
 export type TaskId = string;
 
+export type TaskRunId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -147,7 +149,24 @@ export interface CardBlock {
   cardId: CardId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | UnknownMember;
+/** One thing that is still open after a teaching, with one button. say: what the button puts into the composer. */
+export interface ReceiptLine {
+  text: string;
+  action: "say" | "open_list" | "open_vault" | "unknown";
+  say?: string;
+}
+
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. */
+export interface ReceiptBlock {
+  type: "receipt";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "unknown";
+  version?: string;
+  task?: Slug;
+  title?: string;
+  lines: ReceiptLine[];
+}
+
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ReceiptBlock | UnknownMember;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget" | "unknown";
 
@@ -530,6 +549,15 @@ export interface MemoryKept {
   messageId: MessageId;
   refs: string[];
   undone?: boolean;
+}
+
+/** A task of a bot was learnt, changed, picked up, taken back or removed: ids only. */
+export interface TaskSaved {
+  bot: Slug;
+  task: Slug;
+  version: string;
+  messageId?: MessageId;
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "unknown";
 }
 
 export interface LeaseChanged {
@@ -1361,6 +1389,61 @@ export interface AddFactRequest {
 export interface AddFactAnswer {
   status: "applied" | "queued" | "duplicate" | "unknown";
   id: string;
+}
+
+export interface TaskRow {
+  name: Slug;
+  title: string;
+  when: string;
+  madeBy: "owner" | "bot" | "unknown";
+  space: Slug;
+  lastUsedAt?: Millis;
+}
+
+/** What a bot can do, in the words of the owner turned to the bot's voice by code. */
+export interface TaskList {
+  bot: Slug;
+  tasks: TaskRow[];
+}
+
+export interface TaskLine {
+  id: string;
+  part: "where" | "step" | "rule" | "asks" | "unknown";
+  text: string;
+}
+
+export interface TaskEarlier {
+  version: string;
+  at: Millis;
+  by: "owner" | "bot" | "unknown";
+}
+
+export interface TaskNote {
+  bot: Slug;
+  name: Slug;
+  title: string;
+  when: string;
+  version: string;
+  madeBy: "owner" | "bot" | "unknown";
+  lines: TaskLine[];
+  earlier: TaskEarlier[];
+}
+
+/** version: the change to take back. Without it, the last one. */
+export interface TaskUndoRequest {
+  clientOpId: ClientOpId;
+  version?: string;
+}
+
+export interface TaskBringBackRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version is the new change. gone: the task is there no more. */
+export interface TaskChangeAnswer {
+  version: string;
+  gone: boolean;
 }
 
 export interface PurgeRequest {
@@ -2517,6 +2600,7 @@ export type EventFrame =
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
   | (EventFields & { type: "memory.kept"; payload: MemoryKept })
+  | (EventFields & { type: "task.saved"; payload: TaskSaved })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -2571,6 +2655,7 @@ export interface ReceivedTypes {
   "TombstoneId": TombstoneId;
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
+  "TaskRunId": TaskRunId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
   "WikiPageId": WikiPageId;
@@ -2638,6 +2723,8 @@ export interface ReceivedTypes {
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
+  "ReceiptLine": ReceiptLine;
+  "ReceiptBlock": ReceiptBlock;
   "MessageBlock": MessageBlock;
   "RunState": RunState;
   "Needs": Needs;
@@ -2695,6 +2782,7 @@ export interface ReceivedTypes {
   "ProposalChanged": ProposalChanged;
   "PurgeApplied": PurgeApplied;
   "MemoryKept": MemoryKept;
+  "TaskSaved": TaskSaved;
   "LeaseChanged": LeaseChanged;
   "HealthChanged": HealthChanged;
   "DeviceChanged": DeviceChanged;
@@ -2825,6 +2913,14 @@ export interface ReceivedTypes {
   "AudienceAnswer": AudienceAnswer;
   "AddFactRequest": AddFactRequest;
   "AddFactAnswer": AddFactAnswer;
+  "TaskRow": TaskRow;
+  "TaskList": TaskList;
+  "TaskLine": TaskLine;
+  "TaskEarlier": TaskEarlier;
+  "TaskNote": TaskNote;
+  "TaskUndoRequest": TaskUndoRequest;
+  "TaskBringBackRequest": TaskBringBackRequest;
+  "TaskChangeAnswer": TaskChangeAnswer;
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;
   "EntitiesQuery": EntitiesQuery;

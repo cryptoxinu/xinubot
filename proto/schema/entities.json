@@ -44,11 +44,37 @@
       "required": ["type", "cardId"],
       "properties": { "type": { "const": "card" }, "cardId": { "$ref": "common.json#/$defs/CardId" } }
     },
+    "ReceiptLine": {
+      "description": "One thing that is still open after a teaching, with one button. say: what the button puts into the composer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "action"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 300 },
+        "action": { "type": "string", "enum": ["say", "open_list", "open_vault"] },
+        "say": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "ReceiptBlock": {
+      "description": "Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "change", "lines"],
+      "properties": {
+        "type": { "const": "receipt" },
+        "change": { "type": "string", "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule"] },
+        "version": { "type": "string", "maxLength": 64 },
+        "task": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 100 },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/ReceiptLine" }, "maxItems": 3 }
+      }
+    },
     "MessageBlock": {
       "oneOf": [
         { "$ref": "#/$defs/TextBlock" },
         { "$ref": "#/$defs/AttachmentBlock" },
-        { "$ref": "#/$defs/CardBlock" }
+        { "$ref": "#/$defs/CardBlock" },
+        { "$ref": "#/$defs/ReceiptBlock" }
       ]
     },
     "RunState": {

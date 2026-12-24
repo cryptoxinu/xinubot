@@ -1,6 +1,7 @@
 import { sentencesOf } from '../../memory/pass/own-words.ts';
 import { recognise } from '../../vault/recognise.ts';
 import type { Home } from '../schema/types.ts';
+import { type Act, readAct } from './acts.ts';
 import * as cue from './cues.ts';
 import { spokenPlainly } from './spoken.ts';
 
@@ -15,6 +16,8 @@ export interface Around {
   tasks?: readonly KnownTask[];
   /** The task that ran, was taught or was changed last in this thread. */
   recent?: string | null;
+  /** The home of what was taught or changed last in this thread. Without it, that of `recent`. */
+  last?: Home | null;
 }
 export interface Reading {
   /** Where the sentence belongs, or null: a question, a request for once, small talk. */
@@ -23,6 +26,10 @@ export interface Reading {
   sure: boolean;
   /** The task that is meant, for `task_rule` and for a `task` that is there already. */
   task?: string;
+  /** Something that is there is to go, to have another name or to be as before. `home` says of what kind it is. */
+  act?: Act;
+  /** For `rename`. */
+  to?: string;
 }
 
 const NONE: Reading = { home: null, sure: true };
@@ -78,6 +85,10 @@ export function readSentence(sentence: string, around: Around = {}): Reading {
   const tasks = around.tasks ?? [];
   const named = namedTask(sentence, tasks);
   const job = named ?? around.recent ?? null;
+  const recent = around.recent ?? null;
+  const last = around.last === undefined ? (recent === null ? null : ('task' as const)) : around.last;
+  const act = readAct(said, { named, recent, last });
+  if (act !== null) return act;
   const all = cue.ALL_BOTS.test(said);
   const asks = QUESTION.test(said) || (said.length === plain.length - 1 && plain.endsWith('?'));
   const timed = timedReading(said);
@@ -296,7 +307,7 @@ export function readWords(words: string, around: Around = {}): ReadStatement[] {
     const last = out.at(-1);
     const said = spokenPlainly(s.text);
     const joins = last?.home === 'task' && words.slice(last.end, s.start).trim() === '';
-    if (joins && reading.home !== 'vault' && belongsToTask(said, reading)) {
+    if (joins && reading.home !== 'vault' && reading.act === undefined && belongsToTask(said, reading)) {
       last.end = s.end;
       continue;
     }

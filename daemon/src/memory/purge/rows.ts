@@ -85,6 +85,17 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
+  // What is taught lives in `home/`; here are what a question is about and the inputs of a run.
+  {
+    ...{ name: 'taught.wish', table: 'taught', kind: 'log', ids: 'tgt:', at: 'x.created_at' },
+    key: "x.message_id || ':' || x.from_at",
+    remove: "UPDATE taught SET wish = NULL WHERE message_id || ':' || from_at = :key",
+  },
+  {
+    ...{ name: 'task_runs.plan', table: 'task_runs', kind: 'run', ids: 'trn_', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
+    goes: `SELECT id AS ref FROM task_runs WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+  },
   // Conversations.
   {
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },

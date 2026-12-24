@@ -45,6 +45,13 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /setup': 'read',
   'GET /tasks': 'read',
   'POST /tasks/{id}/cancel': 'write',
+  'GET /tasks/{bot}': 'read',
+  'GET /tasks/{bot}/{name}': 'read',
+  // Each makes a bot do less, or brings back what the owner said: the device key is enough (R-387).
+  'DELETE /tasks/{bot}/{name}': 'write',
+  'POST /tasks/{bot}/{name}/undo': 'write',
+  'POST /tasks/{bot}/{name}/bring-back': 'write',
+  'DELETE /tasks/{bot}/{name}/lines/{id}': 'write',
   'GET /bots': 'read',
   'GET /bots/{slug}': 'read',
   'POST /bots/{slug}/files': 'write',

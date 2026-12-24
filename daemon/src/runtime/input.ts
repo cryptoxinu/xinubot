@@ -34,7 +34,7 @@ export function messageParts(
   about: Labels = NONE,
 ): Part[] {
   return blocks.flatMap((b): Part[] => {
-    if (b.type === 'card') return [];
+    if (b.type === 'card' || b.type === 'receipt') return [];
     if (b.type === 'text') {
       const strange = strangeIn(b);
       const labels = strange.length === 0 ? about : unionLabels(about, { ...NONE, untrusted: true });
