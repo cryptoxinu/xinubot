@@ -1,0 +1,298 @@
+{
+ "files": 57,
+ "library": {
+  "Unsupported feature: cell outside worksheet dimension in worksheet": 1,
+  "Unsupported feature: part/content-type mismatch in xl/workbook.xml": 9,
+  "opened": 35,
+  "Calculation deferred: known calculation coverage is incomplete (requireComplete prevents known or unverified p": 2,
+  "Unsupported feature: foreign workbook metadata lookalike in workbookPr": 1,
+  "Unsupported feature: table-managed formula is missing a worksheet <f>; write the formula into each row (and to": 1,
+  "Unsupported feature: orphan table part in xl/tables/tableSingleCells1.xml": 1,
+  "Unsupported feature: defined-name formula contains structured references in table-bearing workbook": 2,
+  "Unsupported feature: unsupported officeDocument mapping in cache-only ingestion requires xl/workbook.xml": 1,
+  "Unsupported feature: orphan table part in xl/tables/_rels/table1.xml.rels": 1,
+  "Unsupported feature: external reference without a link index in Sheet0!A1: '[link-external-workbook-a.xlsx]She": 1,
+  "Unsupported feature: unsupported ZIP extra field 0x7855 in [Content_Types].xml": 1,
+  "Unsupported feature: totals formula without totals row in xl/tables/table1.xml": 1
+ },
+ "oracle": {
+  "files": 22,
+  "formulas": 2097,
+  "agree": 2061,
+  "differ": [
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!F284",
+    "COUNT(2, \"A\",  \"\",#REF!, #DIV/0!)",
+    1.0,
+    "#REF!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!L420",
+    "DOLLAR(J418:J421)",
+    "$1.00",
+    "#VALUE!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!G716",
+    "HLOOKUP(\"STRING\",$B$6:$H$12,6, TRUE)",
+    " beginsWithSpace",
+    "#N/A"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!J772",
+    "ISBLANK(J14:K14)",
+    true,
+    false
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!H824",
+    "LEFT(E12, E17)",
+    "no",
+    ""
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!G936",
+    "MODE(C9,E16,\"1\",B8)",
+    "#VALUE!",
+    1.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!H936",
+    "MODE(B8,\"1\",2,3)",
+    "#VALUE!",
+    1.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!K936",
+    "MODE(\"1\",1,#DIV/0!,2,3)",
+    "#VALUE!",
+    "#DIV/0!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!M936",
+    "MODE(B9,2,D7)",
+    "#VALUE!",
+    2.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!E992",
+    "NPER(\"0.01\", TRUE, \"10\", -20)",
+    8.744571238244413,
+    "#VALUE!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!F992",
+    "NPER(0.01, \"100\", \"1000\", -2000, TRUE)",
+    8.669093074120488,
+    "#VALUE!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!E1056",
+    "PMT(\"0.01\", \"12\", \"200\", \"-300\", TRUE)",
+    5.82661274042987,
+    "#VALUE!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!F1136",
+    "REPLACE(\"ABCDEF\", \"3.9\", \"40\", \"x\")",
+    "ABx",
+    "#VALUE!"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!H1168",
+    "RIGHT(E11, E17)",
+    "ce",
+    ""
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!J1328",
+    "SUMPRODUCT(G1330:G1330,I1330:I1330)",
+    "#VALUE!",
+    0.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!D1336",
+    "SUMX2MY2(B7:C10,C8:D11)",
+    285149.7900399997,
+    285152.0000599999
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!E1336",
+    "SUMX2MY2(D8:E11,C8:D11)",
+    "#DIV/0!",
+    -11.209960000299999
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!G1336",
+    "SUMX2MY2(E8:E14,F8:F14)",
+    "#DIV/0!",
+    -9.999999998e+19
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!I1336",
+    "SUMX2MY2(G8:G11,H8:H11)",
+    -14.438935530000002,
+    -23.438935530000002
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!E1340",
+    "SUMX2PY2(C8:C10,B15:D15)",
+    3.2100200002,
+    4.2100400003
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!F1340",
+    "SUMX2PY2(B16:D16,B16:B18)",
+    "#DIV/0!",
+    3.21
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!G1340",
+    "SUMX2PY2(B14:B16,E15:E17)",
+    "#DIV/0!",
+    6.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!H1340",
+    "SUMX2PY2(B7:B9,B16:D16)",
+    2.21,
+    7.21
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!J1340",
+    "SUMX2PY2(G7:H9,J7:J12)",
+    105.7931362501,
+    114.7871372501
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!K1340",
+    "SUMX2PY2(E7:E10,D7:D10)",
+    "#DIV/0!",
+    0.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!G1344",
+    "SUMXMY2(D7:D11,C8:C12)",
+    "#DIV/0!",
+    999999999991.2101
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!I1344",
+    "SUMXMY2(E14:E17,C9:C12)",
+    "#DIV/0!",
+    999999999991.2101
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!J1344",
+    "SUMXMY2(E15:E16,C15:C16)",
+    "#DIV/0!",
+    2.2100200001
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!D1472",
+    "VLOOKUP(534,$B$6:$H$12,2)",
+    1.00001,
+    "#N/A"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!E1472",
+    "VLOOKUP(534,$B$6:$H$12,4)",
+    "endsWithSpace ",
+    "#N/A"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "EverythingTests!F1472",
+    "VLOOKUP(534,$B$6:$H$12,4, TRUE)",
+    "endsWithSpace ",
+    "#N/A"
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "FinanceLibTests!H20",
+    "FV(B20,C20,D20,E20,F20)",
+    333891.23010253906,
+    333891.2302246094
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "StatsLibTests!H18",
+    "MODE(B1:D4,D5)",
+    1.0,
+    0.0
+   ],
+   [
+    "FormulaEvalTestData_Copy.xlsx",
+    "misc!A13",
+    "AVERAGEA(\"TRUE\",1)",
+    "#VALUE!",
+    1.0
+   ],
+   [
+    "StructuredReferences.xlsx",
+    "Formulas!A2",
+    "\\_Prime.1[Name]",
+    "one",
+    "#SPILL!"
+   ],
+   [
+    "StructuredReferences.xlsx",
+    "Formulas!A3",
+    "\\_Prime.1[Name]",
+    "two",
+    "one"
+   ]
+  ],
+  "volatile": 14
+ },
+ "patch": {
+  "edited": 352,
+  "needs_app: the header of a table": 10,
+  "needs_app: the output of a pivot table": 11,
+  "needs_app: dependant not bounded: a name": 5,
+  "needs_app: the sheet is protected": 12,
+  "needs_app: a merged cell other than the first": 1,
+  "needs_app: dependant not bounded: INDIRECT": 24,
+  "needs_app: a cell of an array or spilled formula": 3
+ },
+ "missed": [],
+ "pairs": 213,
+ "extra": 260,
+ "slack": 310,
+ "unclean": [],
+ "names": {
+  "pairs": "edits that both candidates made",
+  "extra": "cells that changed by the library",
+  "slack": "cells that the patch emptied"
+ }
+}

@@ -116,8 +116,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
 | L42d | Freedom inside a balance: replies inside their thread | todo | | | | | | | | After L13b and L20b |
 | L36c | Connections: cloud files, read | todo | | | | | | | |  |
-| E20 | Editing a workbook without losing anything | todo | | | | | | n/a | | Before L45b; needs one workbook of the owner's for the check by hand |
-| L45b | Workbooks and documents: edit | todo | | | | | | | | Starts only when E20 has passed |
+| E20 | Editing a workbook without losing anything | done | | | | | | n/a | | Our own patch (`spike-results/E20.md`). By hand: Excel and Numbers, one workbook of the owner's, before an edit ships |
+| L45b | Workbooks and documents: edit | todo | | | | | | | | May start; no edit of an existing workbook ships before E20's check by hand |
 | L47a | Find a document: host and services | todo | | | | | | | |  |
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |

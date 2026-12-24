@@ -2044,10 +2044,10 @@ The rules of sections 17 and 20 stand as written, and nothing here loosens them.
 **R-170. A file is edited only as far as code can prove what stayed the same.** The design owns a contract and no
 writer of its own. An edit of an existing workbook sets literal values in existing cells. The change manifest lists
 every span of bytes that may differ: the named cells, the stored values of formulas that depend on them, the flag
-that asks the app to calculate, and new strings. A verifier that shares no code with the writer compares everything
+that asks the app to calculate, and new text inside its cell. A verifier that shares no code with the writer compares everything
 else byte for byte and reads the named cells back; one difference and nothing is published. Whatever the manifest
-cannot bound answers `needs_app` and names the routes that remain. Spike E20 chooses what writes the bytes, a library
-or the smallest literal patch, on fixed files and a fixed pass list, before any edit lane starts. Reading waits for
+cannot bound answers `needs_app` and names the routes that remain. Spike E20 chose what writes the bytes: our own
+literal patch, on fixed files and a fixed pass list. No edit ships before a person has opened its files in Excel. Reading waits for
 no spike. A file is parsed in one child process with no network, under limits enforced from outside, and code does
 the arithmetic in decimal: a total is declared and never guessed, a lookup needs a key that occurs once, and a cell
 without a trusted value is listed and never read as zero. A file the bot makes loads nothing from outside (R-270).
