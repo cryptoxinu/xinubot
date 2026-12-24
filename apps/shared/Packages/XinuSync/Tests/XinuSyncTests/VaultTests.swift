@@ -99,7 +99,6 @@ private let values = [
     await workspace.close()
   }
 
-  /// `keys.setup`: the first signature brings the owner's key along, and the owner is asked once.
   /// The link stays live on the screen while a hole in the log is closed, and what changed meanwhile has no event here.
   @Test func theListIsReadAgainAfterEachConnection() async throws {
     let (_, workspace) = try await open()
@@ -113,6 +112,19 @@ private let values = [
     await workspace.close()
   }
 
+  /// The store tells of the list that was just read; that is no reason to ask for it again.
+  @Test func oneConnectionReadsTheListOnce() async throws {
+    let (_, workspace) = try await open()
+    try await eventually("the list is read") { workspace.secrets.content.isRead }
+    try await workspace.say("after it")
+    try await eventually("the Mac has it") {
+      await daemon.seen.contains { $0.path.hasSuffix("/messages") }
+    }
+    #expect(await daemon.seen.count { $0.path == "/vault/items" } == 1)
+    await workspace.close()
+  }
+
+  /// `keys.setup`: the first signature brings the owner's key along, and the owner is asked once.
   @Test func theFirstSignatureSetsUpTheVault() async throws {
     let (device, workspace) = try await open(setUp: false)
     #expect(await !daemon.isVaultSetUp)

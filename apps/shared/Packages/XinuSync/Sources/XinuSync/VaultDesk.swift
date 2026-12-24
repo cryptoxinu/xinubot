@@ -153,9 +153,10 @@ public final class VaultDesk {
     let changes = content.changes
     do {
       let answer: VaultItemsAnswer = try await get("/vault/items")
+      // Before the store tells of the new list: whoever watches it would else ask for the same list again.
+      (readUpTo, hasFailed) = (changes, false)
       try await store.replaceVault(answer)
       for item in try await store.outdated() { try? await keep(item) }
-      (readUpTo, hasFailed) = (changes, false)
     } catch {
       // Without a link the screen says so by itself, and the next one reads again.
       if await engine.isLive, !Task.isCancelled { hasFailed = true }
