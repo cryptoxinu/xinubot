@@ -89,7 +89,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S11, a
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
-| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 143 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, X1 to X30 and X50 to X55 |
+| 1 | Study every feature of the installed reference product | A study was made of what the installed client shows. It says nothing about how the service behaves. Section 4 gives every feature found a decision and adds our own. | none (process) | All 143 rows in section 4 have a mark and a reason: rows 1 to 106, with row 59 in two parts, X1 to X30 and X70 to X75 |
 | 2 | Check a public reconstruction of that product for malware and security flaws | Part of the repository was read twice, without running it. Nothing malicious was seen in the parts read. That does not certify it as safe and shows no server behaviour. It is not built, run or copied. | 2 (rule 10) | The project log records both readings and what they covered; no build brief sends a builder to that source |
 | 3 | A detailed plan for a small, efficient personal version on the always-on Mac that uses the computer and stores files | One daemon, one signed helper app, a browser on demand, a file workspace, and desktop control on a second Mac paired as a node | 3, 4, 10, 13 | Every Arch 13 gate passes on the host; a desktop task passes on a node with the agent cursor visible |
 | 4 | Find open computer-control projects and give the agent its own computer | Research informs the design. The agent gets a sandboxed workspace. A Linux container and a macOS virtual machine follow only when a real task has failed without them. | 3.2, 10 | The workspace refuses a write outside its folder; a container or virtual machine that is built passes its own test |
@@ -478,11 +478,11 @@ or account.
 | To the friend's first answer (steps 1 to 7) | 25 minutes |
 
 **Acceptance check:** the hermetic journey runs every step on a fake host with the fake model. Before the notice is
-signed, every route off the list of `07-contracts.md`, section 13, answers `notice_pending`, and no model request and
+signed, every route off the list of `07-contracts.md`, section 14, answers `notice_pending`, and no model request and
 no stored secret exist. No account is connected before the first copy was carried and checked. `list` prints no mark
 of the friend's data (ST-165). After step 9 every place on the list of managed things is gone (ST-166), and the
 operator's own installation answers the fixed query as before step 1 and no file of it was written. Through every
-step the isolation suite of `06-verification.md`, section 4.15, counts zero reads of one installation by the other.
+step the isolation suite of `06-verification.md`, section 4.25, counts zero reads of one installation by the other.
 The live check is done once, with a real second person on a second private network.
 
 ## 4. Feature matrix
@@ -497,7 +497,7 @@ Marks:
 
 The matrix has 143 rows. Rows 1 to 96 are features seen in the reference product's client, in the numbering of the
 feature study. Row 59 is split in two. Rows 97 to 106 are further features seen in later reading. Rows X1 to X30 and
-X50 to X55 are Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
+X70 to X75 are Xinu Bot additions. A row records what a client shows. It does not say how the reference product works on its servers.
 
 ### 4.1 Bots and identity
 
@@ -515,7 +515,7 @@ X50 to X55 are Xinu Bot additions. A row records what a client shows. It does no
 | 10 | Bot templates | Should | Useful for backup and reuse; public links are out | Bundles: export and import as one archive |
 | 11 | Catalogue of bot ideas | Must | A short set makes day one useful | Starter bots in section 5, seeded as data in Phase 2 |
 | 12 | Disk clean-up helper | Should | The host shares its disk with other work | An automation that proposes a clean-up |
-| 13 | Team bots, roles and sharing | Skip | One owner for each installation (Arch 14). Another person gets a bot of their own (row X50) | None |
+| 13 | Team bots, roles and sharing | Skip | One owner for each installation (Arch 14). Another person gets a bot of their own (row X70) | None |
 | 14 | Team projects | Skip | One owner; private projects live inside a space | Projects in a space |
 | 15 | Group chats of bots | Skip | Every bot reading every message wastes tokens | `consult_bot`, `handoff` |
 | 16 | Mention a bot in a chat | Should | Convenient; bots can already consult | Mention that starts `consult_bot` |
@@ -675,12 +675,12 @@ X50 to X55 are Xinu Bot additions. A row records what a client shows. It does no
 | X28 | Put a bot away | Should | A roster that grows needs a drawer; Phase 2 | An archived bot: out of roster and prefix, automations off, memory kept, no signature |
 | X30 | A wiki the bots keep | Must | "Where do we stand" needs an answer worked out once and kept current | Linked pages for each space, a source behind every line; lane L38 (R-145) |
 | X29 | A model that reviews actions (`auto_review`) | Later | `ask` with grants covers the owner's rules, and a model that judges is one more thing to trust and pay for | Step 8 of the policy engine is empty |
-| X50 | A bot of their own for one other person, hosted on the same Mac | Should | A second person can have the product, and the two people's data never meet. Phase 2, after the owner's own bot; one hosted person at first | A whole installation in an account and on a volume of its own: L70a, L70b (R-240, R-251, D80, D81) |
-| X51 | One app, one pairing | Should | The friend installs the same app; a second pairing is refused, and the app talks only to the bot whose keys it pinned | Pinned identity and TLS keys, `already_paired`, the proof for a restored bot (R-245, D86) |
-| X52 | The notice, read before pairing and signed before a first word | Should | The person who runs a machine could look in, and the friend must know before they join | `hosted_notice`, `notice_pending` (R-247, D84) |
-| X53 | The operator's status without content, and every act of the operator shown to the person | Should | The operator must see that a bot is healthy without seeing what it knows; the person must see what was done to their bot | `xinu-install list` from fixed fields; `operator.*` rows (R-247) |
-| X54 | A recovery key and a backup copy that the person holds, and leaving with them | Should | A friend must be able to recover and to leave without anybody's help | The key made on the phone, the relay, the carried copy, `retire`, the receipt (R-249, R-252, D87) |
-| X55 | A release of its own for each installation | Should | Each bot moves to a new build by itself, after its owner agreed; a bad build takes one bot down, not both | `place`, `place --back`; L70b, and L70c in Phase 6 (R-254, D88) |
+| X70 | A bot of their own for one other person, hosted on the same Mac | Should | A second person can have the product, and the two people's data never meet. Phase 2, after the owner's own bot; one hosted person at first | A whole installation in an account and on a volume of its own: L70a, L70b (R-240, R-251, D80, D81) |
+| X71 | One app, one pairing | Should | The friend installs the same app; a second pairing is refused, and the app talks only to the bot whose keys it pinned | Pinned identity and TLS keys, `already_paired`, the proof for a restored bot (R-245, D86) |
+| X72 | The notice, read before pairing and signed before a first word | Should | The person who runs a machine could look in, and the friend must know before they join | `hosted_notice`, `notice_pending` (R-247, D84) |
+| X73 | The operator's status without content, and every act of the operator shown to the person | Should | The operator must see that a bot is healthy without seeing what it knows; the person must see what was done to their bot | `xinu-install list` from fixed fields; `operator.*` rows (R-247) |
+| X74 | A recovery key and a backup copy that the person holds, and leaving with them | Should | A friend must be able to recover and to leave without anybody's help | The key made on the phone, the relay, the carried copy, `retire`, the receipt (R-249, R-252, D87) |
+| X75 | A release of its own for each installation | Should | Each bot moves to a new build by itself, after its owner agreed; a bad build takes one bot down, not both | `place`, `place --back`; L70b, and L70c in Phase 6 (R-254, D88) |
 
 ### 4.9 What each milestone holds
 
@@ -700,7 +700,7 @@ that an account the owner depends on needs the browser, the browser service move
 **Extended, at the end of Phase 5,** adds the full phone app, voice, skills, the bot designer, connectors and plug-ins,
 so S9 passes. Automatic learning from use and the optional phone surfaces come last.
 
-**A second person** is not part of a milestone. Rows X50 to X55 are built in Phase 2 after the owner's own lanes and
+**A second person** is not part of a milestone. Rows X70 to X75 are built in Phase 2 after the owner's own lanes and
 never hold them up; a hosted person gets every later phase as the owner does, without what R-250 leaves out. Their
 real data waits for R-256.
 
@@ -787,7 +787,7 @@ its automations off. Each answers one fixed question about its job. The full pre
 
 ## 7. Open questions for the owner
 
-Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 30 and 31 were answered on 2026-12-23, and the
+Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 40 and 41 were answered on 2026-12-23, and the
 table shows the answers.
 
 | # | Decision needed | Recommended default |
@@ -813,9 +813,9 @@ table shows the answers.
 | 19 | Whether the macOS licence and the host's disk allow a macOS guest for the agent | Do not build it. Use the workspace; the Linux container comes first if a task fails without one. |
 | 20 | Which outside services come first in the directory | Two or three the owner uses every week, each proven by a real sign-in. Others are added by address. |
 | 21 | How many seconds Send can be undone | 10. The owner can set 0 to 30. |
-| 30 | Whether the first hosted person runs on the owner's host or on a Mac of their own | **On the owner's host,** beside the owner's own installation (D81), once spikes E13 and E14 have passed and the measurement admits it (R-246). One hosted person at first. On a Mac of their own nobody but the person could look in; the notice says that in one sentence, and it is not the path. |
-| 31 | Whether the owner pays for a friend's model use | **Yes.** The plan, seat or key is in the friend's own name and is signed in or entered inside the friend's installation; the owner's own sign-in is never used for it (R-248, D85). No cut-off is promised. A key in a workspace of its own can carry a limit at the provider. |
-| 32 | How a hosted person keeps the phone app after the beta. A test build stops opening 90 days after its upload | Upload a build at least every 60 days while a person is hosted; the app warns 14 days before. The bot itself keeps working on the host meanwhile. Open: whether the owner later wants the app in the store, or the friend's phone registered for a signed build, which shows the owner that device's identifier. |
+| 40 | Whether the first hosted person runs on the owner's host or on a Mac of their own | **On the owner's host,** beside the owner's own installation (D81), once spikes E13 and E14 have passed and the measurement admits it (R-246). One hosted person at first. On a Mac of their own nobody but the person could look in; the notice says that in one sentence, and it is not the path. |
+| 41 | Whether the owner pays for a friend's model use | **Yes.** The plan, seat or key is in the friend's own name and is signed in or entered inside the friend's installation; the owner's own sign-in is never used for it (R-248, D85). No cut-off is promised. A key in a workspace of its own can carry a limit at the provider. |
+| 42 | How a hosted person keeps the phone app after the beta. A test build stops opening 90 days after its upload | Upload a build at least every 60 days while a person is hosted; the app warns 14 days before. The bot itself keeps working on the host meanwhile. Open: whether the owner later wants the app in the store, or the friend's phone registered for a signed build, which shows the owner that device's identifier. |
 
 ### 7.1 What the owner commits to
 

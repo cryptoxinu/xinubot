@@ -34,8 +34,8 @@ its own phase.
 
 - `08-rulings.md` R-240 to R-256.
 - `04-security.md` SEC-270 to SEC-285 and tests ST-160 to ST-179; section 4, the rules for the suite.
-- `07-contracts.md` sections 12 and 13; `proto/INVENTORY.md`, every list in it.
-- `06-verification.md` sections 1, 2 and 4.15.
+- `07-contracts.md` sections 12 and 14; `proto/INVENTORY.md`, every list in it.
+- `06-verification.md` sections 1, 2 and 4.25.
 - "Interfaces" of L70; of L01 (the inventory's marks `content` and `metadata`); of L02 (`routes.json`); of L09
   (`fake-push.ts`, the pairing state); of L34 (`Destination`, `xinu restore inspect`).
 - `spike-results/E13.md` and `spike-results/E14.md`.
@@ -62,7 +62,7 @@ its own phase.
 | Anything that reads, stops, loads or measures the operator's real installation | R-241. In the host part "A" is a test installation in a test account, on a test build with a port of its own |
 | A search of the host for a port number or another short number | It matches anything and proves nothing. Removal is checked against the list of managed places and for marks and install ids |
 | A count of attempts | A refused read is the product working. Only a read that succeeded, or a mark in a sink, counts |
-| Tests of the operator as an attacker | Accepted risk 31: an administrator is not stopped |
+| Tests of the operator as an attacker | Accepted risk 61: an administrator is not stopped |
 
 ## Interfaces
 
@@ -93,7 +93,7 @@ No table, route, event or tool is added to the product.
 | 1 | **Marks.** Each run makes two new marks. A mark is put in whole and also split over two fields, in upper case, and inside a longer word, so a search that only finds whole words still fails. |
 | 2 | **Seed everything.** The seeder writes its mark through the product's own routes and tools wherever one exists, and directly only where none does. It covers every `content` table and file of the inventory, every name a person chooses (bot, thread, account label, file name, automation, voice), secrets' values through the secure form, the browser profile through a fixture page that stores the mark, and the workspace. |
 | 3 | **Coverage.** `coverage` compares the places seeded and swept with the inventory. A `content` place that was not seeded, or a route, table or file of the inventory that was not swept, fails the suite by name. A lane that adds a place therefore adds its seed line or fails here. |
-| 4 | **Sweep as the other.** The sweeper runs with the rights of installation B and tries each place of A, and the reverse: every route of `routes.json` signed by B's device over a connection to A, every path of sections 12 and 13 under A's data root, home, status and drop folders, A's sockets and locks, the temporary and cache folders. It records whether the read succeeded and how often the mark appears in what came back. A greeting that names nothing and the program files every account may read are listed and not counted. |
+| 4 | **Sweep as the other.** The sweeper runs with the rights of installation B and tries each place of A, and the reverse: every route of `routes.json` signed by B's device over a connection to A, every path of sections 12 and 14 under A's data root, home, status and drop folders, A's sockets and locks, the temporary and cache folders. It records whether the read succeeded and how often the mark appears in what came back. A greeting that names nothing and the program files every account may read are listed and not counted. |
 | 5 | **Read the sinks as their owner.** For each installation: its log files and crash reports, the requests the fake push service received, decoded with that pairing's key as the app would, its notices, the requests at the fake model and the fake connectors, the egress log, staging, the relay and a carried copy opened with its own key. It counts the other's mark. For a sealed thing it counts whether the other side's keys open it. |
 | 6 | **The one that should be untouched.** Before and after every case `fixedQuery` is taken of the installation the case does not aim at. A difference fails the case, whatever else passed. |
 | 7 | **Transitions.** Each of ST-161, ST-162, ST-166, ST-168, ST-170, ST-171 and ST-174 to ST-179 is a sequence with its interruption points named in its case file, and is run once for each point with `interruptAt`. A case that only runs the whole sequence without a break does not count. |

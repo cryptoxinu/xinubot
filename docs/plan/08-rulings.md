@@ -1363,7 +1363,7 @@ command names it, reads it or changes it. Test: `operator.no_role`.
 **R-242. The registry.** A hosted installation exists on a host through one record in a registry that root owns and
 only `xinu-install` writes. The record binds what cannot be mistaken: the account's own identifier and number, the
 identifier of its data volume, a generation, the role `hosted`, its loopback port, its published port, and the folder
-of its release (`07-contracts.md`, section 13).
+of its release (`07-contracts.md`, section 14).
 
 - The operator's own installation is not in the registry and never reads it. It runs on the defaults of today whether
   the registry exists or not, so adding, losing or damaging a record cannot move it.
@@ -1403,7 +1403,7 @@ accounts signed in (ST-178), since a path convention does not bind every library
 | macOS, Chrome's program files, the private-network client | Shared | One copy for the host, owned by root. An update of one of them is an event for every installation |
 | The app's identity: bundle identifier, developer team, and the permissions macOS gives for the whole machine | Shared | So a hosted installation refuses in code what such a permission would open (R-250) |
 | Processor, memory, start disk | Shared, by rule | R-246 |
-| Names, arguments, times and sizes of processes; the system log; the system's own diagnostics | Shared, accepted | Nothing private is an argument, an environment value or a log line of ours (accepted risks 30 and 41) |
+| Names, arguments, times and sizes of processes; the system log; the system's own diagnostics | Shared, accepted | Nothing private is an argument, an environment value or a log line of ours (accepted risks 60 and 41) |
 | What a person copies by hand, and which account they sign in to at a service | A person's act | No account boundary decides it. The set-up shows which account a service reports and asks (R-248) |
 
 **R-244. Reach.** Each installation listens on its own loopback port, and the operator publishes it on its own port of
@@ -1446,7 +1446,7 @@ any owner: no address, no name, no key.
 - **Distribution.** A hosted person joins as a tester of a real beta, invited by e-mail, never by a public link. The
   review build has an invented demo of its own and never a person's data. A test build stops opening 90 days after
   its upload; the app says so 14 days before; the bot goes on working on the host meanwhile and nothing is lost. A new
-  build is uploaded by day 60. The path after the beta is the owner's decision (`01-product.md`, question 32), and no
+  build is uploaded by day 60. The path after the beta is the owner's decision (`01-product.md`, question 42), and no
   one is told to rely on the beta beyond it. The Mac app does not expire.
 
 The app carries the developer team of whoever published it, and that team sees the tester's e-mail address, the
@@ -1569,7 +1569,7 @@ On a Mac of your own, none of this would apply: nobody but you could look in."
 The signed body names the notice's version, the digest of the words shown, the daemon's key and the host's name, so it
 holds for this host and this operator only. After a move, a restore elsewhere or a new version of the words it is
 pending again. Until it is signed a hosted installation answers only the routes of the list in `07-contracts.md`,
-section 13: the greeting, pairing, its own state, the notice itself, health in fixed words, unpairing and Stop. Every
+section 14: the greeting, pairing, its own state, the notice itself, health in fixed words, unpairing and Stop. Every
 other route answers `notice_pending`, reading, uploading and streaming included. No job runs, no model is asked and no
 secret is stored. The app shows no composer, draft, attachment or secret form until then. An app too old to know the
 current words is refused with `client_too_old`. The order after pairing is: notice, ledger, synchronisation, "Set
@@ -1649,7 +1649,7 @@ sets, and the notice says so.
 - **A copy off the host.** The nightly set is written to a relay folder on the installation's own volume. A paired
   device of the person fetches the sealed files and saves them in a place the person picked on that device, checks
   every digest and the set's seal, and tells the daemon. Health shows the time the last copy left the host and turns
-  to `late` after the figure of section 13. The app asks for a place that is not only on the phone.
+  to `late` after the figure of section 14. The app asks for a place that is not only on the phone.
 - **Before real data.** One whole set has left the host and been checked on the person's device, part of the key was
   typed again, and the light test passed. Within 7 days, and then every 90, the person types the whole key and the
   app checks it against the copy.

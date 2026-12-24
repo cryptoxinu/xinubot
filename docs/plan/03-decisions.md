@@ -1061,7 +1061,7 @@ boundary for the owner's own installation, so both follow one rule. A virtual Ma
 installation it would hold 8 GB at all times.
 
 **What the account does not give.** Loopback, the list of processes and the load are shared by every account of a
-machine (R-243, accepted risks 12 and 30). A flaw in macOS that gives administrator rights ends all separation. The
+machine (R-243, accepted risks 12 and 60). A flaw in macOS that gives administrator rights ends all separation. The
 operator reads everything (D84).
 
 **How many fit.** Two installations on the first host, the operator's own and one hosted, and no third (R-251). The
@@ -1158,7 +1158,7 @@ app warns 14 days before; the bot goes on working on the host; with the next bui
 lost. Uploading by day 60 is this project's own target and renews no installed copy, so time for review and for the
 person to install is inside the 30 days left. A test programme is meant for testing: the person is a tester of a
 beta, the review build carries an invented demo, and what comes after the beta is the owner's open decision
-(`01-product.md`, question 32). A friend's phone is not one of the owner's registered devices, so the build of R-090
+(`01-product.md`, question 42). A friend's phone is not one of the owner's registered devices, so the build of R-090
 is not their route. The Mac app does not expire.
 
 **Revisit when.** The app goes to the App Store, or the operator wants two bots in one app.
@@ -1180,7 +1180,7 @@ sets, and the notice says so.
 
 **In the other direction.** The hosted person is no administrator, has no login, does not unlock the disk and reaches
 one port. Their bot runs in an account with no rights over the owner's. What they can learn is that the owner's
-installation exists and when it is busy (accepted risk 30).
+installation exists and when it is busy (accepted risk 60).
 
 **Rejected.**
 - **End-to-end encryption with the key on the person's phone.** The bot could not read mail or run a job while the

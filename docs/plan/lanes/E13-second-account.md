@@ -45,7 +45,7 @@ given and asks only what a second account adds.
 | Q6 | **Taken first.** What does the signed-in session of the hosted account cost with nothing of ours in it, after one hour and after one day? Then: with an idle installation, and with every part at its limit and the browser at three tabs. On a calm and on a busy host. Count every process of the account and the change in compressed memory and swap. | The session alone at or under 2.5 GB; with it the budget of R-246 holds: 1.7 GB at rest, 3.5 GB at the limits | Above 2.5 GB the whole budget is worked out again before anybody is invited. The first hosted installation then gets smaller limits, down to chat without a browser; under that, nobody is hosted on this host |
 | Q7 | With the hosted account signed in but not at the screen, and the screen locked: do its helper, its Keychain reads, its open volume and its daemon go on? Does a browser start there? | Yes for the first four | No hosted installation. A browser that does not start only switches the browser off for it |
 | Q8 | After a restart with nobody signed in: does anything of either installation run? Which steps, and how many minutes, until the hosted one runs, done from another Mac? | Nothing runs; the steps are written down | The steps are what the notice and the page of R-276 say. More than the operator will do means the notice says how long a restart keeps the bot away |
-| Q9 | As the hosted account: how many files, folders, sockets and temporary files of the other installation open? What does the process list show of it? How many loopback listeners of the host answer at all? | 0 opens; no argument that holds content | A place that opens is closed before L70a. What the process list shows is in the notice (accepted risk 30) |
+| Q9 | As the hosted account: how many files, folders, sockets and temporary files of the other installation open? What does the process list show of it? How many loopback listeners of the host answer at all? | 0 opens; no argument that holds content | A place that opens is closed before L70a. What the process list shows is in the notice (accepted risk 60) |
 | Q10 | With the screen, input and disk permissions given to the app in the operator's account: what does the hosted copy hold without being asked? | Any answer | It settles whether the helper's own refusal is the only barrier (R-250). The refusal is built either way |
 | Q11 | With a size limit on the hosted volume: when it is full, do the start disk and the other installation's volume keep their free space, and does the other installation write on? | Yes | No hosted installation: the fallback without a volume has no limit (R-256) |
 | Q12 | The host's lock for heavy jobs, an empty file of root with mode 0444, between the two accounts: is a second holder refused, can either account write a byte to it, and is it free at once when its holder is killed? What can one account learn from it beyond taken or free? | Refused; no byte; free at once; nothing more | No lock. One heavy job at a time is then kept by each installation alone, and the reserve gains a second heavy job (R-246) |
@@ -53,8 +53,8 @@ given and asks only what a second account adds.
 ## Read first
 
 - `08-rulings.md` R-240 to R-256, R-260. `03-decisions.md` D81, D82, D86, D88, D89, D90.
-- `04-security.md` SEC-271 to SEC-275, SEC-283; accepted risks 12 and 30.
-- `07-contracts.md` section 13.
+- `04-security.md` SEC-271 to SEC-275, SEC-283; accepted risks 12 and 60.
+- `07-contracts.md` section 14.
 - `spike-results/E3.md`, `spike-results/E6.md` and `spike-results/E14.md`.
 - The current documentation of the private-network client for forwarding a TCP port and reading its state, and
   Apple's for start items of an app in two places. Do not work from memory.

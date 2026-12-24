@@ -169,7 +169,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
 | 16 | The other Mac that desktop control runs on, and one real task for it | E4, L29, L30 |
-| 30 | For a hosted person: about an hour and one restart as administrator of the host for E13; signing in to the hosted account after each restart; the friend added as a tester and the first beta review; a test build uploaded at least every 60 days; placing the builds the person agreed to. Decided: hosted on the owner's host, paid by the owner in the friend's own name. Open: how the friend keeps the app after the beta (`01-product.md`, question 32) | E13, L70a, L70b |
+| 30 | For a hosted person: about an hour and one restart as administrator of the host for E13; signing in to the hosted account after each restart; the friend added as a tester and the first beta review; a test build uploaded at least every 60 days; placing the builds the person agreed to. Decided: hosted on the owner's host, paid by the owner in the friend's own name. Open: how the friend keeps the app after the beta (`01-product.md`, question 42) | E13, L70a, L70b |
 | 31 | The hosted person's own part: a private network of their own, a plan, seat or key in their own name, their own registrations, the recovery key written down from their phone, a place for the backup copy that is not only on the phone, and the signed notice | L70b, journey S30 |
 
 ## Notes for the next session

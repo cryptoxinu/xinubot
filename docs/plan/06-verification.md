@@ -707,7 +707,7 @@ that difference before the owner switches.
 | A thread passes 40,000 tokens between turns; a run passes 90,000 | Compaction before the next turn; compaction inside the run, with the canonical history complete |
 | A message that is only "stop", typed and as a transcript; "stop at the bakery" | The run stops as the button stops it; an ordinary message |
 
-### 4.15 Isolation suite (L71, with cases from every slice of L70)
+### 4.25 Isolation suite (L71, with cases from every slice of L70)
 
 Two installations, A and B, on one machine, each with its own mark. A case counts what one of them could really read
 of the other, what reached each one's own sinks, and whether the one that should be untouched answers a fixed query

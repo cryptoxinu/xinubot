@@ -939,7 +939,7 @@ digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs tha
 verified set is never deleted without the owner's word. A set the owner keeps past a purge is marked; restoring it
 applies the ledger again by id and warns that copies deleted before the purge can return.
 
-## 13. Installations on one host
+## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or
 installation a row belongs to. Everything under `/Library/Application Support/XinuHost/` belongs to root, is written

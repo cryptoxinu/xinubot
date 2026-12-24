@@ -1027,5 +1027,5 @@ the host
 Two installations share the machine, macOS, the app's identity with the permissions macOS gives for the whole
 machine, Chrome's program files and the private-network client, and nothing else (R-243). What the operator could
 read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
-nobody but the person could look in. The contracts are in `07-contracts.md`, section 13, and the proof is the
-isolation suite of `06-verification.md`, section 4.15.
+nobody but the person could look in. The contracts are in `07-contracts.md`, section 14, and the proof is the
+isolation suite of `06-verification.md`, section 4.25.
