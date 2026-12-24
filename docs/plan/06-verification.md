@@ -202,10 +202,10 @@ cases.
 | 2 | A remembered refusal, in `run_everything` mode | block |
 | 3 | A thing set to "block", with a grant | block |
 | 3 | A write in `read_only` mode, with a grant | block |
-| 4 | A floor condition with a matching grant | ask |
+| 4 | A condition of the floor with a term that names it; with one for the same subject that does not; a reason only a signature meets, with any term (4.3a) | allow; ask; ask |
 | 4 | A thing set to "always ask", in `run_everything` mode | ask |
 | 5 | Each of the three modes against each setting, with nothing else in play | as the table in `02-architecture.md`, section 8 |
-| 6 | An ordinary ask with a matching grant | allow |
+| 6 | An ordinary ask with a matching grant for the task, or a matching term of a mandate in force; with a standing grant that has no mandate, or one whose mandate is stopped, ended or suspended | allow; ask |
 | 6 | The same grant with another account, bot, space or operation | ask |
 | 7a | An external effect in an `untrusted` context with no grant, in every mode; a free item, or a change of the owner's own that keeps the earlier version (4.3a) | ask; not tightened |
 | 7a | A read, and an internal write, in the same context | not tightened |
@@ -231,7 +231,8 @@ cases.
 read that is allowed is still checked for a composed address and for disclosure.
 
 **Floor conditions.** One case for each. Every case runs in `run_everything` mode with a grant that would otherwise
-match, and expects ask. A signed approval of that exact action then allows it once, and the card offers no task grant.
+match but does not name the condition, and expects ask. A signed approval of that exact action then allows it once.
+Where only a signature meets the reason, the card offers no grant and no sheet.
 
 1. The owner set the thing to "always ask".
 2. A first contact.
@@ -270,9 +271,9 @@ registrations with the list.
 | A rule changes between approval and dispatch, and the action would now ask (R-016) | The signed approval still stands and the action is sent |
 | The same, and the action would now be blocked by steps 1 to 3 | refused as `stale_policy` |
 | The owner answers `task` | One Face ID signs the approval and a grant. The approval covers the first action, the grant the later ones of that run and subject, and nothing after the run |
-| The owner answers `always` (R-106) | One sheet, one Face ID: the approval and the grant are signed together. The next such action does not ask |
+| The owner answers `always` (R-106, R-153) | One Face ID signs the approval, a new term and the everyday sheet that lists it. The next such action does not ask, until Stop. An `always` with a grant and no sheet is refused |
 | `task` or `always` on an ask raised by 7a, by 7c, or by both | The sheet has one sentence and one switch for each case that raised the ask, off at first. A grant covers only what was switched on, so the owner can grant replies without granting disclosure |
-| `always` on a reply to a mail thread of three people; then a fourth joins; then a new thread with the same person | The grant names account, thread and exact recipients; ask; ask. A grant for a person as a whole can be made only on the rules screen |
+| `always` on a reply to a mail thread of three people; then a fourth joins; then a new thread with the same person | The grant names account, thread and exact recipients; ask; ask. A term for a person as a whole comes only from a sheet the owner stages |
 | An expired approval, 1 hour and 25 hours later | "Ask again" raises a new card for the same content; no longer offered |
 | The account's `binding` has risen since the signature (R-105) | The action is `superseded` and nothing is sent |
 | A Slack conversation gains a guest or is archived after the signature | Refused, and a new card shows the change |

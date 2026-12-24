@@ -1,5 +1,5 @@
 import type { MandateReach, Subject } from '@xinu/proto';
-import type { Tx } from '../../store/index.ts';
+import type { Row, Tx } from '../../store/index.ts';
 import { handleOf } from '../case.ts';
 import { settleCard } from './drafts.ts';
 import type { MandateParts } from './parts.ts';
@@ -32,7 +32,7 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
     });
     // Words that somebody wrote may name them in any form, so any trace of it takes the whole text.
     const texts = ['purpose', 'source', 'reach', 'body'].map((c) => String(row[c] ?? ''));
-    const isInText = namesOf(who).some((n) => texts.some((x) => x.toLowerCase().includes(n.toLowerCase())));
+    const isInText = isIn(texts, who);
     const inReach = isReached(m.reach, who);
     if (naming.length === 0 && !isInText && !inReach) continue;
     for (const g of naming) {
@@ -44,11 +44,7 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
         id,
       ]);
     }
-    const cards = t
-      .prepare('SELECT DISTINCT card_id FROM mandate_drafts WHERE mandate_id = ? AND card_id IS NOT NULL')
-      .all([m.id]);
-    t.prepare('DELETE FROM mandate_drafts WHERE mandate_id = ?').run([m.id]);
-    for (const c of cards) settleCard(t, String(c['card_id']), null);
+    dropDrafts(t, t.prepare('SELECT id, card_id FROM mandate_drafts WHERE mandate_id = ?').all([m.id]));
     const isOpen = m.state === 'in_force' || m.state === 'suspended';
     if (isOpen)
       raise(p, t, m.id, {
@@ -63,9 +59,24 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
         "UPDATE mandates SET purpose = '', source = NULL, reach = json_set(?, '$.purged', ?), body = ? WHERE id = ?",
       ).run([JSON.stringify(NO_REACH), tombstoneId, marker, m.id]);
   }
+  // Also those of a mandate that was never signed.
+  dropDrafts(
+    t,
+    t
+      .prepare('SELECT id, card_id, draft, source FROM mandate_drafts')
+      .all()
+      .filter((d) => isIn([String(d['draft']), String(d['source'] ?? '')], who)),
+  );
+}
+function dropDrafts(t: Tx, rows: readonly Row[]): void {
+  for (const d of rows) t.prepare('DELETE FROM mandate_drafts WHERE id = ?').run([String(d['id'])]);
+  for (const card of new Set(rows.map((d) => d['card_id'])))
+    if (typeof card === 'string') settleCard(t, card, null);
 }
 const NO_REACH: MandateReach = { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 };
 
+const isIn = (texts: readonly string[], who: Forgotten): boolean =>
+  namesOf(who).some((n) => texts.some((x) => x.toLowerCase().includes(n.toLowerCase())));
 const namesOf = (who: Forgotten): string[] =>
   [...(who.handles ?? []), who.account, who.folder?.id, who.folder?.path].filter(
     (x): x is string => typeof x === 'string' && x !== '',
