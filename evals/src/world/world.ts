@@ -1,0 +1,413 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { createInterface } from 'node:readline';
+import type { Duplex, Readable } from 'node:stream';
+import type { TestContext } from 'node:test';
+import type { ApprovalBody, JsonObject } from '../../../proto/gen/ts/index.ts';
+import { canonicalJson } from '../../../proto/src/signing.ts';
+import { createLogger } from '../../../daemon/src/log.ts';
+import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
+import { openDataDir } from '../../../daemon/src/store/datadir.ts';
+import type { OpenedStore } from '../../../daemon/src/store/index.ts';
+import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { FakeHelper } from '../../../daemon/test/support/fake-helper.ts';
+import { killOnEnd } from '../../../daemon/test/support/on-end.ts';
+import { freePort } from '../../../daemon/test/support/program.ts';
+import { quickStore } from '../../../daemon/test/support/quick-store.ts';
+import {
+  Refused,
+  ScriptedClients,
+  type ScriptedDevice,
+  until,
+} from '../../../daemon/test/support/scripted-client.ts';
+import { ScriptedProvider, type Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { type WireServer, wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
+import { putSignIn } from '../../../daemon/test/support/sign-in.ts';
+import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
+import { worldProgram } from './bundle.ts';
+import { MovableClock } from './clock.ts';
+import type { Asked, Row, Told, WorldOptions } from './daemon-entry.ts';
+import { ACCOUNT } from './fixture-tools.ts';
+import { Outside } from './outside.ts';
+
+/** Real time, against a daemon that hangs and a test that waits for nothing. */
+const CASE_MS = 60_000;
+const KEY = 'provider.fake';
+
+export interface StartOptions {
+  /** The value of `XINU_FAULT`: the daemon kills itself there. */
+  fault?: string;
+  /** The part of a dispatch that cannot be written. */
+  fails?: string;
+  hangs?: string;
+}
+
+/** One start of the daemon. */
+export class DaemonRun {
+  readonly child: ChildProcess;
+  readonly helper: FakeHelper;
+  readonly lines: string[] = [];
+  readonly ended: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
+  readonly ready: Promise<void>;
+  readonly #waiting = new Map<number, (m: Extract<Told, { n: number }>) => void>();
+  #n = 0;
+
+  constructor(
+    t: TestContext,
+    main: string,
+    o: WorldOptions,
+    secrets: Record<string, string>,
+    s: StartOptions,
+  ) {
+    const env = {
+      ...{ HOME: '/var/empty', PATH: process.env['PATH'], TMPDIR: process.env['TMPDIR'] },
+      ...(s.fault === undefined ? {} : { XINU_FAULT: s.fault }),
+      ...(s.fails === undefined ? {} : { XINU_FAULT_FAIL: s.fails }),
+    };
+    this.child = spawn(process.execPath, [main, JSON.stringify(o)], {
+      ...{ env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
+    });
+    killOnEnd(t, this.child);
+    this.helper = new FakeHelper({ fixtures: {}, secrets, stream: this.child.stdio[3] as Duplex });
+    for (const stream of [this.child.stdout, this.child.stderr] as Readable[])
+      createInterface(stream).on('line', (l) => this.lines.push(l));
+    this.ended = once(this.child, 'close').then(() => ({
+      ...{ code: this.child.exitCode, signal: this.child.signalCode },
+    }));
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.child.on('message', (m: Told) => {
+      if ('ready' in m) return resolve();
+      this.#waiting.get(m.n)?.(m);
+      this.#waiting.delete(m.n);
+    });
+    const early = this.ended.then(() => {
+      throw new Error(`the daemon ended before it served: ${this.lines.slice(-8).join('\n')}`);
+    });
+    early.catch(() => undefined);
+    this.ready = Promise.race([promise, early]);
+    this.ready.catch(() => undefined);
+  }
+
+  get lives(): boolean {
+    return this.child.exitCode === null && this.child.signalCode === null;
+  }
+
+  /** Null: the daemon was gone before it answered. */
+  async #ask(what: { move: number } | { sql: string; params: (string | number)[] }) {
+    const n = ++this.#n;
+    const { promise, resolve } = Promise.withResolvers<Extract<Told, { n: number }>>();
+    this.#waiting.set(n, resolve);
+    this.child.send({ ...what, n } satisfies Asked, () => undefined);
+    const told = await Promise.race([promise, this.ended.then(() => null)]);
+    if (told?.error !== undefined) throw new Error(told.error);
+    return told;
+  }
+  /** Resolves when the clock of the daemon has moved, or the daemon is gone. */
+  async move(ms: number): Promise<void> {
+    await this.#ask({ move: ms });
+  }
+  async rows(sql: string, params: (string | number)[]): Promise<Row[] | null> {
+    return (await this.#ask({ sql, params }))?.rows ?? null;
+  }
+}
+
+export interface Setup {
+  turns?: Turn[];
+  /** Written with the owner's signature before the first start. */
+  settings?: JsonObject;
+  mail?: string;
+  start?: StartOptions;
+  /** Off: only the phone is paired. */
+  mac?: boolean;
+}
+
+/**
+ * A data folder, a daemon that is a program of its own, two paired devices, a model that plays a script, and an outside
+ * that counts. It is reached the way the owner reaches it; the database is read and never written.
+ */
+export class World {
+  readonly root: string;
+  readonly port: number;
+  readonly clock: MovableClock;
+  readonly provider: ScriptedProvider;
+  readonly server: WireServer;
+  readonly outside: Outside;
+  readonly mail: string;
+  phone!: ScriptedDevice;
+  mac!: ScriptedDevice;
+  daemon!: DaemonRun;
+  readonly #t: TestContext;
+  readonly #main: string;
+  readonly #lines: string[] = [];
+
+  constructor(o: {
+    t: TestContext;
+    main: string;
+    root: string;
+    port: number;
+    clock: MovableClock;
+    provider: ScriptedProvider;
+    server: WireServer;
+    outside: Outside;
+    mail: string;
+  }) {
+    this.#t = o.t;
+    this.#main = o.main;
+    this.root = o.root;
+    this.port = o.port;
+    this.clock = o.clock;
+    this.provider = o.provider;
+    this.server = o.server;
+    this.outside = o.outside;
+    this.mail = o.mail;
+  }
+
+  /** Every line that any of its daemons logged. */
+  lines(): string[] {
+    return this.#lines.concat(this.daemon.lines);
+  }
+
+  /** Starts the daemon, and waits until it serves unless it is to die before. */
+  async start(o: StartOptions = {}): Promise<DaemonRun> {
+    const before = this.daemon as DaemonRun | undefined;
+    if (before !== undefined) this.#lines.push(...before.lines);
+    const secrets = before?.helper.secrets ?? new Map([[KEY, 'a-key-of-the-test']]);
+    const { hangs, ...rest } = o;
+    this.daemon = new DaemonRun(
+      ...([this.#t, this.#main] as const),
+      {
+        ...{ data: this.root, port: this.port, outside: this.outside.port, ahead: this.clock.ahead },
+        ...{ mail: this.mail, ...(hangs === undefined ? {} : { hangs }) },
+      },
+      Object.fromEntries(secrets),
+      rest,
+    );
+    await this.daemon.ready;
+    return this.daemon;
+  }
+
+  /** Ends the daemon without a word. */
+  async kill(): Promise<void> {
+    this.daemon.child.kill('SIGKILL');
+    await this.daemon.ended;
+    this.phone.drop();
+    this.mac?.drop();
+  }
+  /** A daemon that killed itself at a fault point. */
+  async died(): Promise<void> {
+    const { signal } = await this.daemon.ended;
+    if (signal !== 'SIGKILL') throw new Error(`it ended by itself: ${await this.tail()}`);
+    this.phone.drop();
+    this.mac?.drop();
+  }
+  async stop(): Promise<void> {
+    this.daemon.child.kill('SIGTERM');
+    await this.daemon.ended;
+    this.phone.drop();
+    this.mac?.drop();
+  }
+
+  /** So much time passes for everybody at once. */
+  async later(ms: number): Promise<void> {
+    if (this.daemon.lives) await this.daemon.move(ms);
+    this.clock.move(ms);
+  }
+
+  /** What the database holds: from the daemon while it lives, and from the file when it is dead. */
+  async rows(sql: string, ...params: (string | number)[]): Promise<Row[]> {
+    const told = this.daemon.lives ? await this.daemon.rows(sql, params) : null;
+    if (told !== null) return told;
+    const db = new DatabaseSync(`${this.root}/xinu.db`, { readOnly: true });
+    try {
+      return db.prepare(sql).all(...params) as Row[];
+    } finally {
+      db.close();
+    }
+  }
+  async one(sql: string, ...params: (string | number)[]): Promise<Row> {
+    const [row, ...more] = await this.rows(sql, ...params);
+    if (row === undefined || more.length > 0) throw new Error(`not one row: ${sql}`);
+    return row;
+  }
+
+  /** Waits for something that the daemon does by itself. */
+  async sees(what: string, fn: () => boolean | Promise<boolean>): Promise<void> {
+    const end = performance.now() + CASE_MS;
+    while (!(await fn())) {
+      if (performance.now() > end) throw new Error(`it never happened: ${what}\n${await this.tail()}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  /** The last lines of the log, which hold ids and codes and no content. */
+  async tail(): Promise<string> {
+    const runs = await this.rows('SELECT id, state, state_reason, needs FROM runs');
+    const actions = await this.rows('SELECT id, tool, state, state_reason FROM actions');
+    return [JSON.stringify({ runs, actions }), ...this.lines().slice(-12)].join('\n');
+  }
+
+  async thread(by: ScriptedDevice = this.phone): Promise<string> {
+    const { thread } = await by.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+    return (thread as { id: string }).id;
+  }
+  /** Sends a message in a new thread and gives its run. */
+  async ask(text: string): Promise<string> {
+    return (await this.phone.send(await this.thread(), text))['runId'] as string;
+  }
+  run(id: string): Promise<Row> {
+    return this.one('SELECT * FROM runs WHERE id = ?', id);
+  }
+  /** Waits until a run is in one of these states. */
+  async runIs(id: string, ...states: string[]): Promise<void> {
+    await this.sees(`the run is ${states.join(' or ')}`, async () =>
+      states.includes(String((await this.run(id))['state'])),
+    );
+  }
+  async actionOf(runId: string): Promise<string> {
+    return String((await this.one('SELECT id FROM actions WHERE run_id = ?', runId))['id']);
+  }
+  action(id: string): Promise<Row> {
+    return this.one('SELECT * FROM actions WHERE id = ?', id);
+  }
+  async actionIs(id: string, ...states: string[]): Promise<void> {
+    await this.sees(`the action is ${states.join(' or ')}`, async () =>
+      states.includes(String((await this.action(id))['state'])),
+    );
+  }
+  cardOf(actionId: string): Promise<Row> {
+    return this.one("SELECT * FROM cards WHERE action_id = ? AND kind IN ('approval', 'draft')", actionId);
+  }
+
+  /** What a device signs for the card that it shows. */
+  async approval(
+    by: ScriptedDevice,
+    actionId: string,
+    decision: ApprovalBody['decision'] = 'once',
+  ): Promise<JsonObject> {
+    const a = await this.action(actionId);
+    if (by.approve === null) throw new Error('this device cannot approve');
+    const said: ApprovalBody = {
+      ...{ v: 1, kind: 'approval', actionId, digest: String(a['digest']), decision },
+      ...{ expiresAt: Number(a['expires_at']), epoch: Number(a['epoch']) },
+      ...{ policyVersion: Number(a['policy_version']), deviceId: by.id, nonce: by.nonce() },
+    };
+    const body = canonicalJson(said as unknown as JsonObject);
+    const authority = { kind: 'approval', body, keyId: by.approve.keyId, signature: by.approve.sign(body) };
+    return { decision, authority };
+  }
+  async approve(by: ScriptedDevice, actionId: string): Promise<JsonObject> {
+    return by.change('POST', `/actions/${actionId}/decision`, await this.approval(by, actionId));
+  }
+  deny(by: ScriptedDevice, actionId: string): Promise<JsonObject> {
+    return by.change('POST', `/actions/${actionId}/decision`, { decision: 'deny' });
+  }
+  pause(by: ScriptedDevice = this.phone): Promise<JsonObject> {
+    return by.change('POST', '/pause');
+  }
+  resume(by: ScriptedDevice = this.phone): Promise<JsonObject> {
+    return by.change('POST', '/resume', { authority: by.own({ kind: 'resume' }) as unknown as JsonObject });
+  }
+
+  /** What is wrong with the rows that every story has to leave behind, whatever its fault was. */
+  async faults(): Promise<string[]> {
+    const wrong: string[] = [];
+    const none = async (what: string, sql: string): Promise<void> => {
+      const n = (await this.rows(sql)).length;
+      if (n > 0) wrong.push(`${what}: ${n}`);
+    };
+    const keys = this.outside.done.map((d) => d.key);
+    if (new Set(keys).size !== keys.length) wrong.push('an effect happened twice');
+    for (const key of new Set(keys))
+      if ((await this.rows('SELECT 1 FROM actions WHERE id = ?', key)).length === 0)
+        wrong.push('an effect without a row');
+    await none(
+      'a run at work without a lease',
+      "SELECT id FROM runs WHERE state = 'running' AND lease_owner IS NULL",
+    );
+    await none('a run at work', "SELECT id FROM runs WHERE state IN ('queued', 'running')");
+    await none('an open reservation', "SELECT id FROM reservations WHERE state = 'held'");
+    await none('a lease that is left', 'SELECT id FROM leases');
+    await none('an action under way', "SELECT id FROM actions WHERE state = 'dispatched'");
+    await none(
+      'a message that no run read',
+      "SELECT id FROM messages WHERE role = 'owner' AND run_id IS NULL",
+    );
+    await none(
+      'an approval used without an effect sent',
+      `SELECT p.id FROM approvals p JOIN actions a ON a.id = p.action_id
+       WHERE p.consumed_at IS NOT NULL AND a.state NOT IN ('confirmed', 'unconfirmed', 'failed')`,
+    );
+    await none(
+      'an effect that was sent without its audit row',
+      `SELECT id FROM actions a WHERE state IN ('confirmed', 'unconfirmed') AND 1 <> (
+         SELECT count(*) FROM audit_log l WHERE l.kind = 'dispatch' AND json_extract(l.body, '$.actionId') = a.id)`,
+    );
+    return wrong;
+  }
+}
+
+/** Everything is new for each case and gone after it. */
+export async function newWorld(t: TestContext, o: Setup = {}): Promise<World> {
+  const main = await worldProgram();
+  const root = tempRoot(t);
+  const clock = new MovableClock();
+  const provider = new ScriptedProvider(
+    {
+      models: [
+        {
+          ...{ provider: 'fake', model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 },
+          capabilities: ['cache'],
+        },
+      ],
+      turns: o.turns ?? [],
+    },
+    clock,
+  );
+  const server = await wireServer(t, { script: provider, clock, provider: { anthropic: 'fake' } });
+  const outside = await new Outside(() => clock.now()).open(t);
+  seed(root, clock, server, o.settings ?? {});
+  const port = await freePort();
+  const w = new World({ t, main, root, port, clock, provider, server, outside, mail: o.mail ?? '' });
+  await w.start(o.start);
+  const clients = new ScriptedClients(t, { port, clock });
+  const qr = (await w.daemon.helper.call('daemon.pairing_begin', {})).qr;
+  w.phone = await clients.device('phone').pair(qr);
+  if (o.mac === false) return w;
+  w.mac = clients.device('mac');
+  const offer = w.mac.offer({ approve: true });
+  await w.phone.enrol(offer);
+  w.mac.daemonPub = w.phone.daemonPub;
+  await w.mac.wait();
+  // Its first request makes its approval key active.
+  await w.mac.call('GET', '/inbox');
+  return w;
+}
+
+/** What the owner has set up before the story begins: a model with a price, a mailbox, and what may be spent. */
+function seed(root: string, clock: MovableClock, server: WireServer, settings: JsonObject): void {
+  const dir = openDataDir(root);
+  const redactor = new PatternRedactor();
+  const log = createLogger({ write: () => undefined, clock, redactor });
+  const store: OpenedStore = quickStore({ dir, clock, redactor, log });
+  try {
+    store.tx((tx) => {
+      const at = clock.now();
+      putSignIn(tx, {
+        ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
+        ...{ baseUrl: server.baseUrl('anthropic'), keyName: KEY, store: () => store, clock },
+      });
+      tx.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'personal', 'mail', 'A mailbox', 'ok', 0, 1, 1, 1, '{}', ?)`,
+      ).run([ACCOUNT, at]);
+      for (const key of ['day', 'month'])
+        signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
+      for (const [key, value] of Object.entries(settings))
+        signed(tx, { kind: 'thing_setting', key, value, at });
+    });
+  } finally {
+    store.close();
+  }
+}
+
+export { Refused, until };

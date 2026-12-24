@@ -1,0 +1,66 @@
+/**
+ * The daemon of the evals: the program that ships, on a clock that the test moves, with the fixture tools beside its own
+ * parts. It is a program of its own, so nothing here can come into what the owner runs. The test talks to it over the
+ * channel that Node gives a child, for what no owner can do: move the time, and start a run that no message began.
+ */
+import '../../../daemon/test/support/no-network.ts';
+import { dataDir } from '../../../daemon/src/store/datadir.ts';
+import { runProgram } from '../../../daemon/src/program.ts';
+import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
+import { MovableClock } from './clock.ts';
+import { fixtureModule, serviceOn } from './fixture-tools.ts';
+
+export interface WorldOptions {
+  data: string;
+  port: number;
+  /** The port of the counting service. */
+  outside: number;
+  /** How far the clock is ahead of the time. */
+  ahead: number;
+  /** The words of the mail that `fixture_read` gives. */
+  mail: string;
+  /** The module of this name never ends its start. */
+  hangs?: string;
+}
+export type Row = Record<string, string | number | null>;
+/** What the test asks for: that time passes, or rows. The daemon holds its database alone, so only it can read them. */
+export type Asked = { n: number; move: number } | { n: number; sql: string; params: (string | number)[] };
+export type Told = { ready: true } | { n: number; rows?: Row[]; error?: string };
+
+const o = JSON.parse(process.argv[2] ?? '') as WorldOptions;
+const clock = new MovableClock(o.ahead);
+const hanging = (m: DaemonModule): DaemonModule => ({ ...m, work: () => new Promise(() => undefined) });
+const fixtures = fixtureModule({ service: serviceOn(o.outside, () => clock.now()), mail: o.mail });
+let host: Host | null = null;
+const wire = (h: Host): void => {
+  host = h;
+  fixtures.wire(h);
+};
+const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
+  ...shipped.map((e) => (e.module.name === o.hangs ? { ...e, module: hanging(e.module) } : e)),
+  { module: { ...fixtures, wire } },
+];
+
+const answer = (m: Asked): Told => {
+  if ('move' in m) {
+    clock.move(m.move);
+    return { n: m.n };
+  }
+  if (host === null) return { n: m.n, error: 'the daemon has no store yet' };
+  const rows = host.store.readTx((r) => r.prepare(m.sql).all(m.params)) as Row[];
+  return { n: m.n, rows };
+};
+process.on('message', (m: Asked) => {
+  let told: Told;
+  try {
+    told = answer(m);
+  } catch (e) {
+    told = { n: m.n, error: String(e) };
+  }
+  process.send?.(told);
+});
+// The channel alone does not keep the program alive, and its end is the end of the test.
+process.on('disconnect', () => process.exit(4));
+
+await runProgram({ dir: dataDir(o.data), address: { port: o.port }, clock, entries });
+process.send?.({ ready: true } satisfies Told);
