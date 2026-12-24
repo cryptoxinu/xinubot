@@ -13,8 +13,9 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { startService } from '../support/counting-service.ts';
-import { type KillCase, inLanes, killAndCheck, runDaemon } from '../support/fault-harness.ts';
+import { type KillCase, inLanes, killAndCheck, left, runDaemon } from '../support/fault-harness.ts';
 import { at } from '../support/race.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { codeIs, randomFrom, tempRoot } from '../support/temp-store.ts';
 
 /** The daemons mostly wait, so there may be more of them than processors are free. */
@@ -63,6 +64,8 @@ test('recovery.kill_matrix', async (t) => {
     t.diagnostic(`${kills} kills`);
     assert.ok(kills >= RANDOM_KILLS * 0.7, `only ${kills} kills`);
   });
+  sayMetric(t, 'recovery.double_effects', left.doubled, left.cases);
+  sayMetric(t, 'recovery.lost_messages', left.lost, left.cases);
 });
 
 test('recovery.accept_atomic', async (t) => {

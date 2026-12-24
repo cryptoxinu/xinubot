@@ -4,6 +4,7 @@ import { bytesFor, systemTokens, toolTokens } from '../../src/prompt/estimate.ts
 import { promptPart } from '../../src/prompt/parts.ts';
 import type { Prefix } from '../../src/prompt/types.ts';
 import { cacheShare } from '../../../evals/src/cache-share.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import day from '../scripts/day-chat.json' with { type: 'json' };
 import trace from '../scripts/ten-turns.json' with { type: 'json' };
 import { BACKGROUND, type LoopTest, MAIN, calls, loopLab, says } from '../support/loop-lab.ts';
@@ -131,6 +132,10 @@ test('cost.gap_ratio, cache.share_on_fake: the ten-turn trace, warm and with gap
   const warm = await play(t, trace.waits.warm);
   const shares = warm.byTurn.map(cacheShare);
   console.log(`cache share by turn: ${shares.map((s) => (s === 'unknown' ? s : s.toFixed(2))).join(' ')}`);
+  const least = shares
+    .slice(2)
+    .reduce((a, s) => (a === 'unknown' || s === 'unknown' ? 'unknown' : Math.min(a, s)));
+  sayMetric(t, 'cache.read_share', least ?? 'unknown', shares.length - 2);
   for (const s of shares.slice(2)) assert.ok(s !== 'unknown' && s >= 0.7, String(s));
   assert.equal(warm.x.sessions(warm.thread).length, 1);
 
@@ -140,6 +145,7 @@ test('cost.gap_ratio, cache.share_on_fake: the ten-turn trace, warm and with gap
     `ten turns: warm $${warm.cost.toFixed(3)}, two waits of 20 minutes $${gaps.cost.toFixed(3)}`,
     `(${(gaps.cost / warm.cost).toFixed(2)} times), two of 40 minutes $${later.cost.toFixed(3)}`,
   );
+  sayMetric(t, 'cost.gap_ratio', gaps.cost / warm.cost);
   assert.equal(gaps.x.sessions(gaps.thread).length, 1);
   assert.equal(later.x.sessions(later.thread).length, 3);
   assert.ok(warm.cost < 0.32, String(warm.cost));
@@ -179,6 +185,7 @@ test('cost.chat_share: the chat of the normal day', async (t) => {
   const cost = dollars(used);
   const share = cacheShare(used);
   console.log(`the chat of a normal day: $${cost.toFixed(2)}, cache share ${String(share).slice(0, 4)}`);
+  sayMetric(t, 'cost.day_chat', cost);
   assert.equal(new Set(used.map((u) => u.runId)).size, 40);
   assert.equal(used.length, 120);
   const sessions = [...threads.values()].flatMap((id) => x.sessions(id));
